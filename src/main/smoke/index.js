@@ -30,7 +30,9 @@ const {
   titlebarMenuOpen,
   clickTitlebarButton,
   finalizeTitlebarHitsAfterProbe,
+  openActiveSessionForWalk,
   ensureTitlebarReadyForSmokeProbe,
+  activateBlankHeroForWorkspaceTools,
 } = require('./titlebar-probe');
 const { waitForHarnessContents } = require('./client-ready');
 const { readLastDesktopStart } = require('../launcher-gate');
@@ -210,7 +212,7 @@ async function firstRunWorkspaceIsClear(wc) {
 }
 
 /** Real-coordinate clicks after surfaces opens. Zero hits fail the smoke. */
-async function probeTitlebarHits(wc) {
+async function probeTitlebarHits(wc, /** @type {{ deferBlankHeroWorkspaceTools?: boolean }} */ options = {}) {
   const hits = { surfaces: 0, branch: 0, git: 0 };
   const wasAttached = wc.debugger.isAttached();
   if (!wasAttached) {
@@ -249,23 +251,21 @@ async function probeTitlebarHits(wc) {
       };
     }
 
-    const branchOpen = await openTitlebarMenu(wc, SMOKE_BRANCH);
-    if (branchOpen.ok || branchOpen.snapshot?.found) hits.branch += 1;
-    if (!branchOpen.ok) {
-      return { hits, error: `branch menu did not open ${JSON.stringify(branchOpen.snapshot)}` };
+    const onBlankHeroWithoutTools = await wc.executeJavaScript(`(() => (
+      Boolean(document.querySelector('[data-phase="hero"]'))
+      && !document.querySelector('[data-workspace-tools]')
+    ))()`).catch(() => false);
+    const branchSnap = onBlankHeroWithoutTools
+      ? await titlebarMenuSnapshot(wc, SMOKE_BRANCH).catch(() => null)
+      : null;
+    if (onBlankHeroWithoutTools && !branchSnap?.found) {
+      if (options.deferBlankHeroWorkspaceTools) {
+        return { hits, error: null, deferredWorkspaceTools: true };
+      }
+      await activateBlankHeroForWorkspaceTools(wc, clickClientCenter);
     }
-    await pressEscape(wc);
-    await waitUntil(async () => !(await titlebarMenuOpen(wc, SMOKE_BRANCH)), 3_000);
-    await sleep(200);
 
-    const gitOpen = await openTitlebarMenu(wc, SMOKE_GIT, 10_000);
-    if (gitOpen.ok || gitOpen.snapshot?.found) hits.git += 1;
-    if (!gitOpen.ok) {
-      return { hits, error: `git menu did not open ${JSON.stringify(gitOpen.snapshot)}` };
-    }
-    await pressEscape(wc);
-    await ensureDesktopOverflowMenu(wc, false);
-    return { hits, error: null };
+    return await probeWorkspaceTitlebarMenus(wc, hits);
   } finally {
     if (!wasAttached && wc.debugger.isAttached()) {
       try {
@@ -278,22 +278,49 @@ async function probeTitlebarHits(wc) {
 }
 
 /**
+ * Probe Branch and Git workspace menus on the active conversation header.
+ * @param {any} wc
+ * @param {{ surfaces: number, branch: number, git: number }} hits
+ * @returns {Promise<{ hits: { surfaces: number, branch: number, git: number }, error: string | null }>}
+ */
+async function probeWorkspaceTitlebarMenus(wc, hits) {
+  const branchOpen = await openTitlebarMenu(wc, SMOKE_BRANCH);
+  if (branchOpen.ok || branchOpen.snapshot?.found) hits.branch += 1;
+  if (!branchOpen.ok) {
+    return { hits, error: `branch menu did not open ${JSON.stringify(branchOpen.snapshot)}` };
+  }
+  await pressEscape(wc);
+  await waitUntil(async () => !(await titlebarMenuOpen(wc, SMOKE_BRANCH)), 3_000);
+  await sleep(200);
+
+  const gitOpen = await openTitlebarMenu(wc, SMOKE_GIT, 10_000);
+  if (gitOpen.ok || gitOpen.snapshot?.found) hits.git += 1;
+  if (!gitOpen.ok) {
+    return { hits, error: `git menu did not open ${JSON.stringify(gitOpen.snapshot)}` };
+  }
+  await pressEscape(wc);
+  await ensureDesktopOverflowMenu(wc, false);
+  return { hits, error: null };
+}
+
+/**
  * Prepare active titlebar controls (handling post-workspace Hero screens under Scheme 2A),
  * run real-coordinate `probeTitlebarHits`, and restore Desktop Tabs if switched.
  * @param {any} win
  * @param {any} wc
  * @param {(wc: any) => Promise<void>} pressEsc
  * @param {boolean} alreadySwitched
+ * @param {{ deferBlankHeroWorkspaceTools?: boolean }} [options]
  */
-async function runTitlebarHitsCheck(win, wc, pressEsc, alreadySwitched) {
-  /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
+async function runTitlebarHitsCheck(win, wc, pressEsc, alreadySwitched, options = {}) {
+  /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null, deferredWorkspaceTools?: boolean }} */
   let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
   let switchedAfterWorkspace = false;
   try {
     await ensureSurfacesViewport(win, wc);
     const ready = await ensureTitlebarReadyForSmokeProbe(wc);
     switchedAfterWorkspace = ready.switchedToClassic;
-    titlebarHits = await probeTitlebarHits(wc);
+    titlebarHits = await probeTitlebarHits(wc, options);
   } catch (error) {
     titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: String(error) };
   }
@@ -303,6 +330,40 @@ async function runTitlebarHitsCheck(win, wc, pressEsc, alreadySwitched) {
     pressEsc,
     alreadySwitched || switchedAfterWorkspace,
   );
+}
+
+/**
+ * Complete deferred Branch/Git workspace-menu probes after QA creates an active session.
+ * @param {any} wc
+ * @param {{ hits: { surfaces: number, branch: number, git: number }, error: string | null, deferredWorkspaceTools?: boolean }} titlebarHits
+ */
+async function completeDeferredWorkspaceTitlebarHits(wc, titlebarHits) {
+  if (!titlebarHits?.deferredWorkspaceTools) return titlebarHits;
+  const wasAttached = wc.debugger.isAttached();
+  if (!wasAttached) {
+    await wc.debugger.attach('1.3');
+  }
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      const hasDialog = await wc.executeJavaScript(`Boolean(document.querySelector('[role="dialog"]'))`).catch(() => false);
+      if (!hasDialog) break;
+      await pressEscape(wc).catch(() => { /* Best-effort dialog dismissal before reopening active session. */ });
+      await sleep(150);
+    }
+    await openActiveSessionForWalk(wc, 8_000);
+    const completed = await probeWorkspaceTitlebarMenus(wc, titlebarHits.hits);
+    return { hits: completed.hits, error: completed.error };
+  } catch (error) {
+    return { hits: titlebarHits.hits, error: String(error) };
+  } finally {
+    if (!wasAttached && wc.debugger.isAttached()) {
+      try {
+        wc.debugger.detach();
+      } catch {
+        // Detach is best-effort before process exit.
+      }
+    }
+  }
 }
 
 /**
@@ -624,7 +685,9 @@ function createSmokeRunner(deps) {
       });
       if (workspaceConnect) result.workspaceConnect = workspaceConnect;
 
-      const titlebarHits = await runTitlebarHitsCheck(win, wc, pressEscape, titlebarState.switchedFromDesktopHero);
+      let titlebarHits = await runTitlebarHitsCheck(win, wc, pressEscape, titlebarState.switchedFromDesktopHero, {
+        deferBlankHeroWorkspaceTools: flags.needsReleaseQa,
+      });
       result.titlebarHits = titlebarHits;
       console.log('[DSH_SMOKE_HITS]', JSON.stringify(titlebarHits));
 
@@ -647,6 +710,12 @@ function createSmokeRunner(deps) {
       if (trayQuitRequested) {
         await exitSmoke(0);
         return;
+      }
+
+      if (titlebarHits.deferredWorkspaceTools) {
+        titlebarHits = await completeDeferredWorkspaceTitlebarHits(wc, titlebarHits);
+        result.titlebarHits = titlebarHits;
+        console.log('[DSH_SMOKE_HITS]', JSON.stringify(titlebarHits));
       }
 
       if (qaAttached && wc.debugger.isAttached()) {

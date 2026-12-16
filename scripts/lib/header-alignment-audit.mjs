@@ -494,7 +494,7 @@ function median(values) {
  * @param {number} originX
  * @param {number} originY
  * @param {number} dpr
- * @returns {{ rowBg: Array<[number, number, number]>, centerBg: [number, number, number] }}
+ * @returns {{ rowBg: Array<[number, number, number]>, centerBg: [number, number, number], occupied: Uint8Array }}
  */
 function sampleHeaderRowBackgrounds(img, snapshot, originX, originY, dpr) {
   const occupied = new Uint8Array(img.width);
@@ -531,7 +531,47 @@ function sampleHeaderRowBackgrounds(img, snapshot, originX, originY, dpr) {
     rowBg.push([Math.round(median(rs)), Math.round(median(gs)), Math.round(median(bs))]);
   }
   const midY = Math.max(0, Math.min(img.height - 1, Math.floor(img.height / 2)));
-  return { rowBg, centerBg: rowBg[midY] ?? [255, 255, 255] };
+  return { rowBg, centerBg: rowBg[midY] ?? [255, 255, 255], occupied };
+}
+
+/**
+ * Sample median RGB across clear flanking columns near `[px0, px1]` at scanline `y`.
+ * @param {{ width: number, data: Uint8Array }} img
+ * @param {Uint8Array} occupied
+ * @param {number} px0
+ * @param {number} px1
+ * @param {number} dpr
+ * @returns {number[]}
+ */
+function findLocalClearColumns(img, occupied, px0, px1, dpr) {
+  const pad = Math.max(2, Math.round(2 * dpr));
+  const reach = Math.max(12, Math.round(32 * dpr));
+  /** @type {number[]} */
+  const cols = [];
+  for (let x = Math.max(0, px0 - pad); x >= Math.max(0, px0 - reach) && cols.length < 8; x -= 1) {
+    if (!occupied[x]) cols.push(x);
+  }
+  for (let x = Math.min(img.width - 1, px1 + pad); x <= Math.min(img.width - 1, px1 + reach) && cols.length < 16; x += 1) {
+    if (!occupied[x]) cols.push(x);
+  }
+  return cols;
+}
+
+/**
+ * @param {{ width: number, data: Uint8Array }} img
+ * @param {number[]} cols
+ * @param {number} y
+ * @param {[number, number, number]} fallback
+ * @returns {[number, number, number]}
+ */
+function sampleColumnsBg(img, cols, y, fallback) {
+  if (cols.length < 2) return fallback;
+  const rs = [], gs = [], bs = [];
+  for (const x of cols) {
+    const idx = (y * img.width + x) * 4;
+    rs.push(img.data[idx]); gs.push(img.data[idx + 1]); bs.push(img.data[idx + 2]);
+  }
+  return [Math.round(median(rs)), Math.round(median(gs)), Math.round(median(bs))];
 }
 
 /**
@@ -539,16 +579,18 @@ function sampleHeaderRowBackgrounds(img, snapshot, originX, originY, dpr) {
  * @param {{ width: number, height: number, data: Uint8Array }} img
  * @param {HeaderDomItem} item
  * @param {Array<[number, number, number]>} rowBg
+ * @param {Uint8Array} occupied
  * @param {{ originX: number, originY: number, dpr: number, innerTopPx: number, innerBottomPx: number }} geom
  * @returns {HeaderInkMeasurement | null}
  */
-function measureItemInk(img, item, rowBg, geom) {
+function measureItemInk(img, item, rowBg, occupied, geom) {
   const { originX, originY, dpr, innerTopPx, innerBottomPx } = geom;
   const xPad = item.kind === 'divider' || item.kind === 'pill' ? 1 : 0;
   const px0 = Math.max(0, Math.floor((item.x - originX - xPad) * dpr));
   const px1 = Math.min(img.width - 1, Math.ceil((item.x + item.width - originX + xPad) * dpr));
   if (px1 < px0) return null;
 
+  const localCols = findLocalClearColumns(img, occupied, px0, px1, dpr);
   const yPadPx = Math.ceil(3 * dpr);
   let scanY0 = Math.max(innerTopPx, Math.floor((item.y - originY) * dpr) - yPadPx);
   let scanY1 = Math.min(innerBottomPx, Math.ceil((item.y + item.height - originY) * dpr) + yPadPx);
@@ -570,7 +612,7 @@ function measureItemInk(img, item, rowBg, geom) {
   let maxY = -1;
   let inkPixelCount = 0;
   for (let y = scanY0; y <= scanY1; y += 1) {
-    const bg = rowBg[y];
+    const bg = sampleColumnsBg(img, localCols, y, rowBg[y]);
     for (let x = px0; x <= px1; x += 1) {
       const idx = (y * img.width + x) * 4;
       const diff = Math.max(
@@ -697,7 +739,7 @@ export function auditHeaderAlignment(pngBuf, snapshot, options = {}) {
   const originX = fullPage ? 0 : snapshot.headerRect.left;
   const originY = fullPage ? 0 : snapshot.headerRect.top;
   const dpr = snapshot.dpr || (snapshot.headerRect.width > 0 ? img.width / snapshot.headerRect.width : 1);
-  const { rowBg, centerBg: backgroundRgb } = sampleHeaderRowBackgrounds(img, snapshot, originX, originY, dpr);
+  const { rowBg, centerBg: backgroundRgb, occupied } = sampleHeaderRowBackgrounds(img, snapshot, originX, originY, dpr);
   const innerTopPx = Math.max(0, Math.round((snapshot.innerTop - originY) * dpr));
   const innerBottomPx = Math.min(img.height - 1, Math.round((snapshot.innerBottom - originY) * dpr) - 1);
   const geom = { originX, originY, dpr, innerTopPx, innerBottomPx };
@@ -705,7 +747,7 @@ export function auditHeaderAlignment(pngBuf, snapshot, options = {}) {
   /** @type {HeaderInkMeasurement[]} */
   const measurements = [];
   for (const item of snapshot.items) {
-    const measured = measureItemInk(img, item, rowBg, geom);
+    const measured = measureItemInk(img, item, rowBg, occupied, geom);
     if (measured) measurements.push(measured);
   }
   /** @type {string[]} */

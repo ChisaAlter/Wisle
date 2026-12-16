@@ -204,3 +204,39 @@ test('collectHeaderRowDomMetrics is a self-contained browser evaluation function
   assert.equal(typeof collectHeaderRowDomMetrics, 'function');
   assert.doesNotMatch(collectHeaderRowDomMetrics.toString(), /decodePngRgba|evaluateHeaderDomAlignment/);
 });
+
+test('auditHeaderAlignment subtracts local background on horizontally varying dark gradients', () => {
+  const { snapshot } = makeSyntheticHeaderFixture({ dark: true });
+  const dpr = 2;
+  const w = 320 * dpr;
+  const h = 44 * dpr;
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = (y * w + x) * 4;
+      const t = x / Math.max(1, w - 1);
+      // Strong dark horizontal+vertical gradient (varies >24 RGB across width).
+      rgba[idx] = Math.round(32 + 28 * t + (y / h) * 6);
+      rgba[idx + 1] = Math.round(52 + 26 * t + (y / h) * 6);
+      rgba[idx + 2] = Math.round(76 + 24 * t + (y / h) * 6);
+      rgba[idx + 3] = 255;
+    }
+  }
+  const fg = /** @type {[number, number, number, number]} */ ([232, 236, 244, 255]);
+  const borderCol = /** @type {[number, number, number, number]} */ ([108, 128, 152, 255]);
+  fillRect(rgba, w, 16 * dpr, 12 * dpr, 36 * dpr, 32 * dpr, [90, 140, 240, 255]);
+  fillRect(rgba, w, 44 * dpr, 16 * dpr, 72 * dpr, 28 * dpr, fg);
+  fillRect(rgba, w, 80 * dpr, 19 * dpr, 94 * dpr, 25 * dpr, fg);
+  fillRect(rgba, w, 240 * dpr, 7 * dpr, 294 * dpr, 8 * dpr, borderCol);
+  fillRect(rgba, w, 240 * dpr, 36 * dpr, 294 * dpr, 37 * dpr, borderCol);
+  fillRect(rgba, w, 240 * dpr, 7 * dpr, 241 * dpr, 37 * dpr, borderCol);
+  fillRect(rgba, w, 293 * dpr, 7 * dpr, 294 * dpr, 37 * dpr, borderCol);
+  fillRect(rgba, w, 250 * dpr, 15 * dpr, 264 * dpr, 29 * dpr, fg);
+  const png = encodeSyntheticPng(w, h, rgba);
+  const result = auditHeaderAlignment(png, snapshot);
+  assert.equal(result.ok, true, formatHeaderAlignmentReport('dark-gradient', result));
+  const pill = result.measurements.find((m) => m.label === 'pill:open-target');
+  assert.ok(pill);
+  assert.equal(pill.topClearance, 7);
+  assert.equal(pill.bottomClearance, 7);
+});

@@ -387,7 +387,7 @@ function buildSmokeTitlebarFields(state) {
 /**
  * Restore Desktop Tabs if needed and record a failure on titlebarHits when restoration fails.
  * @param {any} wc
- * @param {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} titlebarHits
+ * @param {{ hits: { surfaces: number, branch: number, git: number }, error: string | null, deferredWorkspaceTools?: boolean }} titlebarHits
  * @param {(wc: any) => Promise<void>} pressEscape
  * @param {boolean} switchedFromDesktopHero
  */
@@ -592,6 +592,61 @@ async function ensureTitlebarReadyForSmokeProbe(wc) {
   return { ok: false, mode: initial.mode || 'missing', switchedToClassic: false };
 }
 
+/**
+ * Submit a lightweight smoke prompt on a blank Hero so desktop Classic/Tabs mounts
+ * the active session header (`[data-workspace-tools]`) for Branch/Git menu probes.
+ * @param {any} wc
+ * @param {(wc: any, x: number, y: number) => Promise<void>} clickClientCenter
+ * @param {number} [timeoutMs]
+ * @returns {Promise<boolean>}
+ */
+async function activateBlankHeroForWorkspaceTools(wc, clickClientCenter, timeoutMs = 10_000) {
+  const inputBox = await waitUntil(() => wc.executeJavaScript(`(() => {
+    const root = document.querySelector('[data-composer-card], [data-composer-seat]') || document;
+    const el = root.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    el.focus();
+    return { x: Math.round(rect.x + Math.min(40, rect.width / 2)), y: Math.round(rect.y + rect.height / 2) };
+  })()`), 4_000);
+  if (!inputBox) return false;
+  await clickClientCenter(wc, inputBox.x, inputBox.y);
+  await wc.executeJavaScript(`(() => {
+    const root = document.querySelector('[data-composer-card], [data-composer-seat]') || document;
+    const el = root.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+    if (el) el.focus();
+  })()`);
+  if (typeof wc.insertText === 'function') {
+    await Promise.resolve(wc.insertText('smoke titlebar check'));
+  } else if (wc.debugger && wc.debugger.isAttached()) {
+    await wc.debugger.sendCommand('Input.insertText', { text: 'smoke titlebar check' });
+  }
+  await sleep(120);
+  const clicked = await wc.executeJavaScript(`(() => {
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const send = buttons.find((el) => {
+      const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+      return /^(?:send message|\u53d1\u9001\u6d88\u606f)$/i.test(label) && !el.disabled;
+    });
+    if (!send) return false;
+    send.click();
+    return true;
+  })()`);
+  if (!clicked && wc.debugger && wc.debugger.isAttached()) {
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13,
+    });
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13,
+    });
+  }
+  return Boolean(await waitUntil(async () => {
+    const snap = await titlebarMenuSnapshot(wc, SMOKE_BRANCH).catch(() => null);
+    return snap?.found ? true : null;
+  }, timeoutMs));
+}
+
 module.exports = {
   SMOKE_SURFACES,
   SMOKE_BRANCH,
@@ -612,4 +667,5 @@ module.exports = {
   openActiveSessionForWalk,
   probeActiveTitlebarControls,
   ensureTitlebarReadyForSmokeProbe,
+  activateBlankHeroForWorkspaceTools,
 };
