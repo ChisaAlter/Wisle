@@ -550,7 +550,7 @@ function createHarnessView(_win) {
   });
   // Opaque hex on Windows unlocks DirectFlip hardware composition in solid/gradient/wallpaper
   // modes; window-material.js switches both window and view to #00000000 only while native
-  // acrylic/mica is active. macOS keeps transparent so AppKit sidebar vibrancy shows through.
+  // acrylic/mica is active. macOS/Linux keep #00000000 for the CSS 20px rounded silhouette (no native vibrancy).
   view.setBackgroundColor?.(process.platform === 'win32' ? currentTheme().bg : '#00000000');
   return view;
 }
