@@ -129,6 +129,7 @@
       "!node_modules/dsh-shared/**",
       "assets/icon.ico",
       "assets/icon.png",
+      "assets/icon-mac.png",
       "assets/icon.svg",
       "assets/whale-head.png",
       "assets/pet-head.png",
@@ -301,7 +302,7 @@
       "include": "build/installer.nsh"
     },
     "mac": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon-mac.png",
       "category": "public.app-category.developer-tools",
       "hardenedRuntime": true,
       "gatekeeperAssess": true,
