@@ -378,13 +378,18 @@ export function patchMarkdownContainer(container, text, { rowId = '', streaming 
 
 /**
  * @param {string} text
- * @param {{ rowId?: string, streaming?: boolean }} [options]
+ * @param {{ rowId?: string, streaming?: boolean, historical?: boolean }} [options]
  */
-function buildMarkdownNodes(text, { rowId = '', streaming = false } = {}) {
+function buildMarkdownNodes(text, { rowId = '', streaming = false, historical = false } = {}) {
   const out = [];
   let fenceIndex = 0;
   for (const block of parseMarkdown(text)) {
     const isUi = block.kind === 'code' && Boolean(block.uiFence || isUiFenceLang(block.lang));
+    // A history preview must never mount, move or patch a live session card.
+    if (historical && isUi) {
+      out.push(document.createTextNode('交互卡片'));
+      continue;
+    }
     out.push(buildMarkdownBlockNode(block, { rowId, streaming, fenceIndex: isUi ? fenceIndex++ : 0 }));
   }
   return out;

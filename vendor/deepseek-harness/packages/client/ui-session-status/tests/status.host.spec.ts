@@ -87,6 +87,17 @@ it('records whether the completing turn failed', async () => {
   expect(await baseline(service)).toEqual([expect.objectContaining({ completedTurn: 2, failed: false })])
 })
 
+it('retains a stopped turn through reconnect and clears the cause on the next completion', async () => {
+  const { ctx, service } = await harness()
+  const session = ctx.sessions.create(SessionId('stopped'))
+  session.append('turn/start', { turn: 1 })
+  session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+  await service.mark(session.id, { type: 'acknowledge', throughTurn: 1 })
+  expect(await baseline(service)).toEqual([expect.objectContaining({ completedTurn: 1, endKind: 'aborted' })])
+  end(session, 2)
+  expect((await baseline(service))[0]).not.toHaveProperty('endKind')
+})
+
 it('broadcasts explicit marks to both frontends and keeps later completions unread', async () => {
   const { ctx, service } = await harness()
   const session = ctx.sessions.create(SessionId('shared'))

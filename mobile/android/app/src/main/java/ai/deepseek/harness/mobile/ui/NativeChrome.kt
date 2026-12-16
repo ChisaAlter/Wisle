@@ -101,6 +101,7 @@ internal fun WhaleWordmark(modifier: Modifier = Modifier, compact: Boolean = fal
 
 /** Geometry mirrors the product's ui-primitives current-color icons. */
 internal enum class NativeGlyph(val paths: List<String>, val filled: Boolean = false) {
+    Details(listOf("M2 2H14V14H2Z", "M10 2V14")),
     Panel(listOf("M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z", "M5.5 1.5V14.5")),
     Plus(listOf("M8 2V14", "M2 8H14")),
     NewChat(listOf("M8 1.75C11.4518 1.75 14.25 4.54822 14.25 8C14.25 11.4518 11.4518 14.25 8 14.25C4.54822 14.25 1.75 11.4518 1.75 8C1.75 4.54822 4.54822 1.75 8 1.75Z", "M8 5.25V10.75", "M5.25 8H10.75")),

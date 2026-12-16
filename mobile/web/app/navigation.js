@@ -90,6 +90,10 @@ function backOneSurface() {
   const pickerPage = state.pickerSheet === 'model' ? state.pickerPage : '';
   if (target === 'scan') { closeScan(); return; }
   if (target === 'lightbox') state.lightbox = null;
+  else if (target === 'sessionPanel') {
+    state.sessionPanel = state.sessionPanel === 'history' ? 'outline' : state.sessionPanel === 'outline' ? 'summary' : '';
+    state.historicalTurn = null;
+  }
   else if (CONFIRM_TARGETS.has(target)) state[target] = null;
   else if (target === 'git') dismissGitBack();
   else dismissBasicSurface(target);
@@ -138,10 +142,12 @@ export function scheduleNavigation() {
     lastSurfaceKey = active ? motionKey : '';
     focusScope.sync(active, active ? surfaceIdentity() : '');
     navigation.sync();
+    if (!active) emit(AppEvents.READ_VISIBLE_RESULT);
   });
 }
 
 function surfaceIdentity() {
+  if (state.sessionPanel) return `sessionPanel:${state.sessionPanel}`;
   const botsKey = state.botsOpen ? (hasBotsSubView(state) ? 'bots:sub' : 'bots') : '';
   return `${effectiveBackTarget(state)}:${state.gitDialog}:${state.settingsPane}:${state.settingsParentPane}:${state.pickerSheet}:${state.pickerPage}:${state.newSession?.step || ''}:${botsKey}`;
 }

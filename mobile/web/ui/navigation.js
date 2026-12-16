@@ -27,6 +27,7 @@ const BACK_MODAL_TARGETS = [
 
 /** @type {ReadonlyArray<readonly [string, string]>} */
 const BACK_SURFACE_TARGETS = [
+  ['sessionPanel', 'sessionPanel'],
   ['history', 'history'],
   ['sessionMenu', 'sessionMenu'],
   ['workspaceMenu', 'workspaceMenu'],

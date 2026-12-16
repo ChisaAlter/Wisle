@@ -354,6 +354,8 @@ internal data class NativeChatState(
     val sessionId: String = "",
     val title: String = "新会话",
     val rows: List<NativeRow> = emptyList(),
+    val overview: NativeSessionOverview = NativeSessionOverview(),
+    val openAtLatest: Boolean = false,
     val queue: List<NativeQueuedMessage> = emptyList(),
     val usage: NativeSessionUsage? = null,
     val loading: Boolean = false,

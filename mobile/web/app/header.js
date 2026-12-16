@@ -37,6 +37,7 @@ export function renderHeader() {
   chatTitle.textContent = row ? sessionTitle(row) : (state.cloud?.spaceName || '新会话');
   hostLine.textContent = headerHostLabel();
   phone.dataset.sessionId = row?.sessionId || '';
+  document.getElementById('session-details')?.classList.toggle('hidden', !state.sessionId);
   const showPill = Boolean(state.cwd) && !state.gitAuthError && store.gitTitle &&
     (state.gitStatus.refName != null || (!isCloudViewer() && state.gitStatus.isRepo === false));
   gitPill.classList.toggle('hidden', !showPill);

@@ -24,7 +24,9 @@ import { browseDirectory, chooseNewSessionWorkspace, clearSessionView, createBro
 import { openPicker, renderSheet } from './app/pickers.js?v=20261117-app-split';
 import { closeScan, initScanButton } from './app/scan.js?v=20261117-app-split';
 import { openWorkspacePane, renderScreen, setDrawerOpen } from './app/screens.js?v=20261117-app-split';
-import { call, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero } from './app/session.js?v=20261117-app-split';
+import { call, pullCurrentHistory, readVisibleResult, refreshHostCatalog, refreshProjections, renderBlankHero } from './app/session.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { installSessionPanel } from './app/session-panel.js?v=20261216-session';
 import { answerLegacyApproval, cancelRun, createSession, forkSession, loadHistoryPage, moveSession, openHistorySheet, respondToPendingApproval, respondToPendingQuestion, runHostCommand, runSessionConfirm, sendPrompt, startSessionConfirm, startSessionRename, submitSessionRename, unarchiveFromHistory } from './app/session-actions.js?v=20261117-app-split';
 import { changeAgentMode, changeAgentModel, closeSettings, loadModelPane, openSettings, renderSettings, renderSettingsForSession } from './app/settings.js?v=20261117-app-split';
 import { approvalActionButtons, closeGitLayer, sheetTrigger } from './app/sheets.js?v=20261117-app-split';
@@ -45,6 +47,7 @@ function registerAppBus() {
   on(AppEvents.RENDER_COMPOSER, renderComposer);
   on(AppEvents.RENDER_SLASH_POP, () => renderSlashPop());
   on(AppEvents.RENDER_LOG, renderLog);
+  on(AppEvents.READ_VISIBLE_RESULT, readVisibleResult);
   on(AppEvents.RENDER_APPROVAL, () => renderApproval());
   on(AppEvents.RENDER_SESSIONS, () => renderSessions());
   on(AppEvents.RENDER_DRAWER, () => renderDrawer());
@@ -139,6 +142,14 @@ function registerAppBus() {
 }
 
 registerAppBus();
+installSessionPanel();
+
+for (const button of el('session-filters').querySelectorAll('button')) {
+  button.addEventListener('click', () => {
+    state.statusFilter = button.dataset.filter;
+    renderDrawer();
+  });
+}
 
 el('menu').addEventListener('click', () => {
   setDrawerOpen(!phone.hasAttribute('data-drawer'));

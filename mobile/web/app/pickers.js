@@ -1,5 +1,7 @@
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- browser cache-busting query string
+import { renderSessionPanel } from './session-panel.js?v=20261216-session';
 import { isRoutable, effortsFor } from '../host/models.js';
 import { gitStatusLine } from '../ui/settings-hub.js?v=20261028-mobile';
 import { openPullRequest, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
@@ -434,6 +436,8 @@ export function renderSheet() {
   preserveSurfaceInput(sheetRoot);
   clearButtonBusy(sheetRoot);
   sheetRoot.replaceChildren();
+  document.getElementById('session-details')?.setAttribute('aria-expanded', String(Boolean(state.sessionPanel)));
+  if (state.sessionPanel) return renderSessionPanel();
   if (state.newSession) {
     renderNewSessionSheet();
     return;

@@ -46,7 +46,7 @@ export class SessionStatusService extends TypertRemoteService {
     // restored or forked log reaches no listener, so it raises none either.
     this.ctx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end') return
-      this.complete(session.id, event.data.turn, event.data.reason.kind === 'error')
+      this.complete(session.id, event.data.turn, event.data.reason.kind)
     })
   }
 
@@ -122,15 +122,18 @@ export class SessionStatusService extends TypertRemoteService {
     if (this.closing) throw this.unavailable(new Error('Session status service is closing'))
   }
 
-  private complete(sessionId: SessionId, turn: number, failed: boolean): void {
-    const next: SessionReadRecord = { ...(this.records.get(sessionId) ?? emptyRecord), completedTurn: turn, failed }
+  private complete(sessionId: SessionId, turn: number, kind: string): void {
+    const { readTurn, manualUnread } = this.records.get(sessionId) ?? emptyRecord
+    const next: SessionReadRecord = {
+      completedTurn: turn, failed: kind === 'error', readTurn, manualUnread,
+      ...kind === 'completed' || kind === 'error' ? {} : { endKind: kind },
+    }
     this.records.set(sessionId, next)
     this.publish(sessionId, next)
   }
 
   private view(sessionId: SessionId, record: SessionReadRecord): SessionReadState {
-    return { sessionId, completedTurn: record.completedTurn, failed: record.failed,
-      readTurn: record.readTurn, manualUnread: record.manualUnread }
+    return { sessionId, ...record }
   }
 
   private publish(sessionId: SessionId, record: SessionReadRecord): void {

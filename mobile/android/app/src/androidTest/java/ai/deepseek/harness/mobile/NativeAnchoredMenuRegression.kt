@@ -141,6 +141,15 @@ internal class NativeAnchoredMenuRegression(private val instrumentation: Instrum
             permissionOptions = perms,
             gitBranchSummary = "feat/android-v8",
             gitChangeCount = 2,
+            overview = NativeSessionOverview(
+                turns = listOf(
+                    NativeTurn(1, 1, "先检查 Android 构建", "已完成", beforeSeq = 10),
+                    NativeTurn(2, 10, "核对配色与 Diff", "已完成核对"),
+                ),
+                todos = listOf(NativeTodo("核对配色", "completed"), NativeTodo("检查文件改动", "in_progress")),
+                contextPercent = 42,
+                firstLoadedSeq = 10,
+            ),
         )
     }
 
@@ -206,6 +215,7 @@ internal class NativeAnchoredMenuRegression(private val instrumentation: Instrum
                                             }
                                         },
                                         onPanel = {},
+                                        onReadTurn = { listOf(NativeRow("old", "user", it.prompt, false, seq = it.seq)) },
                                         onWorkspaceMenu = {},
                                         onSessionMenu = {},
                                         onAttachment = {},
@@ -259,6 +269,28 @@ internal class NativeAnchoredMenuRegression(private val instrumentation: Instrum
             val shotDir = File(activity.getExternalFilesDir(null), "verify").apply { mkdirs() }
             trace.appendLine("SHOT_DIR=${shotDir.absolutePath}")
             capture(File(shotDir, "05_chat_main.png"))
+
+            main { click(described("会话详情")!!) }
+            await("session details") { textAny("任务进度  1 / 2") != null && textAny("上下文约 42%") != null }
+            frames(18)
+            capture(File(shotDir, "session_panel.png"))
+            main {
+                val viewport = nodes().single {
+                    it.config.contains(SemanticsActions.ScrollBy) && hasTextInSubtree(it, "对话轨迹")
+                }
+                val gap = (activity.window.decorView.height - viewport.boundsInWindow.bottom) / density()
+                check(gap >= 23f) { "Session panel overlaps the navigation bar: gapDp=$gap" }
+                trace.appendLine("PASS session panel bottom inset: $gap dp")
+            }
+            main { click(textAnyClickable("对话轨迹")!!) }
+            await("turn outline") { textAnyClickable("先检查 Android 构建") != null }
+            main { click(textAnyClickable("先检查 Android 构建")!!) }
+            await("historical turn") { textAny("历史轮次") != null && textAny("先检查 Android 构建") != null }
+            main { click(described("返回")!!) }
+            await("back to outline") { textAnyClickable("核对配色与 Diff") != null }
+            main { click(textAnyClickable("核对配色与 Diff")!!) }
+            await("jump to live timeline") { textAny("对话轨迹") == null && described("展开侧栏") != null }
+            trace.appendLine("PASS session panel, distant history and loaded prompt navigation")
 
             // 2. Open Drawer -> Verify strict left tree indent -> Toggle Multiselect
             main { click(described("展开侧栏")!!) }

@@ -147,6 +147,11 @@ internal fun NativeTimeline(
     onOpenNewSession: (() -> Unit)? = null,
     onOpenDiff: (() -> Unit)? = null,
     onStartEditMessage: ((Long, String) -> Unit)? = null,
+    jumpTo: NativeTurn? = null,
+    jumpLatest: Boolean = false,
+    onJumped: () -> Unit = {},
+    unobscured: Boolean = true,
+    onTimelineVisible: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
@@ -188,6 +193,8 @@ internal fun NativeTimeline(
     var lastSize by remember(state.sessionId) { mutableStateOf(IntSize.Zero) }
     var viewportSize by remember(state.sessionId) { mutableStateOf(IntSize.Zero) }
 
+    val visibleTail = unobscured && followTail && jumpTo == null && !jumpLatest
+    LaunchedEffect(state.sessionId, visibleTail) { onTimelineVisible(state.sessionId, visibleTail) }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) followTail = false
@@ -223,11 +230,33 @@ internal fun NativeTimeline(
         viewportSize,
         followTail,
     ) {
-        if (!state.olderLoading && !state.loading && displayItems.isNotEmpty() && (!initialShown || followTail)) {
+        if (jumpTo == null && !state.olderLoading && !state.loading && displayItems.isNotEmpty() && (!initialShown || followTail)) {
             list.scrollToItem(bottomIndex)
             initialShown = true
             unreadCount = 0
         }
+    }
+
+    LaunchedEffect(jumpTo, jumpLatest, state.loading) {
+        if (state.loading) return@LaunchedEffect
+        if (jumpLatest) {
+            list.scrollToItem(bottomIndex)
+            followTail = true
+            unreadCount = 0
+            onJumped()
+            return@LaunchedEffect
+        }
+        val turn = jumpTo ?: return@LaunchedEffect
+        val targetId = turn.anchor(filteredRows)?.id
+        val index = displayItems.indexOfFirst { it.id == targetId }
+        if (index >= 0) {
+            initialShown = true
+            followTail = false
+            list.scrollToItem(index + if (state.hasOlder) 1 else 0)
+            followTail = !list.canScrollForward
+            unreadCount = 0
+        }
+        onJumped()
     }
 
     Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -419,6 +448,7 @@ internal fun NativeTimeline(
                     .widthIn(min = 48.dp)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
+                    .semantics { contentDescription = "回到最新" }
                     .clickable(role = Role.Button) {
                         scope.launch {
                             list.animateScrollToItem(bottomIndex)
@@ -463,7 +493,7 @@ internal fun NativeTimeline(
 }
 
 @Composable
-private fun NativeTurnProcessCard(
+internal fun NativeTurnProcessCard(
     item: DisplayItem.TurnProcess,
 ) {
     val colors = dsh()
@@ -577,7 +607,7 @@ internal fun NativeConnectionNotice(state: NativeChatState, onAction: (NativeCha
 }
 
 @Composable
-private fun NativeMessage(
+internal fun NativeMessage(
     row: NativeRow,
     insideProcess: Boolean = false,
     onOpenDiff: (() -> Unit)? = null,

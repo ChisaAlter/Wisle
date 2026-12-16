@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startQaServer, qaServerOptions, qaServerUrl } from './server.mjs';
+import { prepareSessionPanel, verifySessionPanel, verifyUnreadFilter } from './session-panel.mjs';
 
 function loadPlaywright() {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -232,6 +233,7 @@ async function main() {
   });
 
   await check('打开会话：host history + 富渲染 + XSS 安全', async () => {
+    await page.evaluate(prepareSessionPanel);
     await clickByText(page, '#session-list .session', '会话 1');
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 20, 'timeline rendered');
     const state = await page.evaluate(() => ({
@@ -260,6 +262,9 @@ async function main() {
     assert(state.link === 'https://example.com/doc', 'markdown link missing');
   });
   await shot('mobile-web-phase1-timeline');
+
+  await check('会话详情、旧轮次与已加载消息跳转保留草稿', () => verifySessionPanel(page));
+  await check('未读筛选跟随电脑端已读状态', () => verifyUnreadFilter(page));
 
   await check('向上分页：seq 去重 + 滚动锚点保持', async () => {
     await page.evaluate(() => { document.querySelector('#log').scrollTop = 120; });
@@ -306,11 +311,17 @@ async function main() {
   }, { eventSeq: seq, eventText: text });
 
   await check('流事件：阅读历史时保持位置不拉底', async () => {
-    const before = await page.evaluate(() => document.querySelector('#log').scrollTop);
+    // Spacer estimates can change scrollTop while keeping the message exactly in place.
+    const position = () => page.evaluate(() => {
+      const log = document.querySelector('#log');
+      const row = [...log.children].find((item) => item.textContent === '用户第 185 条');
+      return row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    });
+    const before = await position();
     await emitMuxEvent(500, '阅读历史时到达的流事件');
     await waitFor(page, () => document.querySelector('#jump-bottom').hasAttribute('data-unseen'), 'unread while browsing history');
-    const after = await page.evaluate(() => document.querySelector('#log').scrollTop);
-    assert(after === before, `scrollTop yanked ${before} → ${after}`);
+    const after = await position();
+    assert(after === before, `reading position moved ${before} → ${after}`);
     await page.click('#jump-bottom');
     await waitFor(page, () => [...document.querySelectorAll('#log .assistant')]
       .filter(n => n.textContent.includes('阅读历史时到达的流事件')).length === 1, 'stream row appended once');

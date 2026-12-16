@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         val initialAction = if (savedInstanceState == null) intent?.action else null
         val initialData = if (savedInstanceState == null) intent?.dataString else null
         val initialNotificationSessionId = intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
+        val initialNotificationOwner = intent?.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty()
         if (initialNotificationSessionId.isNotBlank()) {
             intent?.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
         }
@@ -91,7 +92,7 @@ class MainActivity : ComponentActivity() {
             vm.desktop.setAppVersion(versionName)
             vm.loadDeferredInit(Dispatchers.IO)
             if (initialNotificationSessionId.isNotBlank()) {
-                vm.openSessionFromNotification(initialNotificationSessionId)
+                vm.openSessionFromNotification(initialNotificationSessionId, initialNotificationOwner)
             }
             if (initialAction != null || initialData != null) {
                 vm.openPairingLink(initialAction, initialData)
@@ -231,7 +232,7 @@ class MainActivity : ComponentActivity() {
         val notificationSessionId = intent.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
         if (notificationSessionId.isNotBlank()) {
             intent.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
-            vm.openSessionFromNotification(notificationSessionId)
+            vm.openSessionFromNotification(notificationSessionId, intent.getStringExtra(EXTRA_NOTIFICATION_OWNER).orEmpty())
         }
         vm.openPairingLink(intent.action, intent.dataString)
         if (intent.action == Intent.ACTION_VIEW) intent.data = null
