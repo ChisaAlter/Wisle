@@ -459,4 +459,80 @@ describe('Toast', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss price error' }))
     } finally { vi.useRealTimers() }
   })
+
+  it('pauses auto-dismiss on pointer hover and keyboard focus, then resumes remaining time', async () => {
+    vi.useFakeTimers()
+    try {
+      const onDone = vi.fn()
+      render(
+        <Toast
+          text="Saved"
+          holdMs={3000}
+          actions={[{ label: 'Undo', onClick: vi.fn() }]}
+          onDone={onDone}
+        />,
+      )
+      await settle()
+      const banner = screen.getByRole('alert')
+      expect(banner.getAttribute('aria-atomic')).toBe('true')
+
+      act(() => { vi.advanceTimersByTime(1000) })
+      fireEvent.mouseEnter(banner)
+      expect(banner.getAttribute('data-paused')).toBe('true')
+      act(() => { vi.advanceTimersByTime(10_000) })
+      expect(onDone).not.toHaveBeenCalled()
+
+      // Moving focus inside before mouse leaves keeps the timer paused.
+      const undo = screen.getByRole('button', { name: 'Undo' })
+      fireEvent.focus(undo)
+      fireEvent.mouseLeave(banner)
+      expect(banner.getAttribute('data-paused')).toBe('true')
+      act(() => { vi.advanceTimersByTime(10_000) })
+      expect(onDone).not.toHaveBeenCalled()
+
+      fireEvent.blur(undo, { relatedTarget: document.body })
+      expect(banner.getAttribute('data-paused')).toBeNull()
+      act(() => { vi.advanceTimersByTime(2999) })
+      expect(onDone).not.toHaveBeenCalled()
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(onDone).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('dismisses on Escape when focused and restores non-modal focus on unmount', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(true)
+      return (
+        <div>
+          <button type="button">Trigger button</button>
+          {open && (
+            <Toast
+              text="Action failed"
+              tone="error"
+              actions={[{ label: 'Retry', onClick: vi.fn() }]}
+              onDone={() => { setOpen(false) }}
+            />
+          )}
+        </div>
+      )
+    }
+
+    render(<Harness />)
+    await settle()
+    const trigger = screen.getByRole('button', { name: 'Trigger button' })
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    fireEvent.focusIn(retry, { relatedTarget: trigger })
+    retry.focus()
+    expect(document.activeElement).toBe(retry)
+
+    fireEvent.keyDown(retry, { key: 'Escape' })
+    await settle()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
 })

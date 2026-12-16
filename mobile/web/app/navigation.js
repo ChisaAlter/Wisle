@@ -156,7 +156,16 @@ export function preserveSurfaceInput(root) {
 }
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && effectiveBackTarget(state) !== 'root') {
+  if (event.key !== 'Escape') return;
+  if (state.gitToast && toastRoot.contains(/** @type {Node | null} */ (document.activeElement))) {
+    event.preventDefault();
+    emit(AppEvents.TOAST_DISMISS);
+    return;
+  }
+  if (effectiveBackTarget(state) !== 'root') {
     event.preventDefault(); navigation.back();
+  } else if (state.gitToast) {
+    event.preventDefault();
+    emit(AppEvents.TOAST_DISMISS);
   }
 });

@@ -66,10 +66,15 @@ export function Toast({ text, icon, tone, anchor, holdMs: requestedHold = HOLD_M
   const surface = useRef<HTMLDivElement>(null)
   const [stack, setStack] = useState<HTMLElement | null>(null)
   const [visible, setVisible] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const paused = hovered || focused
   const elapsed = useRef(0)
   const duration = useRef(holdMs)
   const [animationElapsed, setAnimationElapsed] = useState(0)
   const latestOnDone = useRef(onDone)
+  const latestVisible = useRef(visible)
+  latestVisible.current = visible
   useLayoutEffect(() => { latestOnDone.current = onDone }, [onDone])
   useLayoutEffect(() => {
     const lease = acquireToastStack(document, css.stack as string)
@@ -86,24 +91,38 @@ export function Toast({ text, icon, tone, anchor, holdMs: requestedHold = HOLD_M
     setAnimationElapsed(0)
   }, [holdMs])
   useEffect(() => {
-    if (!visible) return
+    if (!visible || paused) return
     const started = performance.now()
     const timer = setTimeout(() => { latestOnDone.current() }, Math.max(0, holdMs + FADE_MS - elapsed.current))
     return () => {
       clearTimeout(timer)
       if (duration.current !== holdMs) return
       elapsed.current += performance.now() - started
-      setAnimationElapsed(elapsed.current)
+      if (!latestVisible.current) setAnimationElapsed(elapsed.current)
     }
-  }, [holdMs, visible])
+  }, [holdMs, visible, paused])
   return <><span ref={owner} hidden data-dsh-toast-owner="" />{stack === null ? null : createPortal(
     <div
       ref={surface}
       className={css.toast}
       role="alert"
+      aria-atomic="true"
       hidden={!visible}
       data-dsh-toast=""
       data-tone={tone}
+      data-paused={paused ? 'true' : undefined}
+      onMouseEnter={() => { setHovered(true) }}
+      onMouseLeave={() => { setHovered(false) }}
+      onFocus={() => { setFocused(true) }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        latestOnDone.current()
+      }}
       style={{
         '--dsh-toast-hold': `${String(holdMs)}ms`,
         '--dsh-toast-elapsed': `${String(animationElapsed)}ms`,

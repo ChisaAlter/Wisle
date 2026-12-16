@@ -433,6 +433,11 @@
   --dsh-frame-leading-clearance: 164px;
 }
 
+/* Persistent rail keeps a 52px column on the left, so subtract 52px from the center column's inset. */
+:global([data-platform='darwin']) .frame[data-persistent-rail][data-sidebar-collapsed] {
+  --dsh-frame-leading-clearance: 112px;
+}
+
 .leadingSeat {
   position: absolute;
   top: 11px;
@@ -445,8 +450,16 @@
   --dsh-frame-leading-clearance: 88px;
 }
 
+:global([data-platform='darwin'][data-fullscreen]) .frame[data-persistent-rail][data-sidebar-collapsed] {
+  --dsh-frame-leading-clearance: 88px;
+}
+
 :global([data-platform='darwin'][data-fullscreen]) .leadingSeat {
   left: 12px;
+}
+
+:global([data-platform='darwin'][data-fullscreen]) .frame[data-persistent-rail] .leadingSeat {
+  left: 64px;
 }
 
 .bottomRow {

@@ -10,6 +10,9 @@
  * engine, so the frame width comes from a mocked getBoundingClientRect and
  * resizes are driven through the ResizeObserver stub.
  */
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { GlobalStandardProps, RenderOpts } from '@deepseek-ai/dsh-client-ui-slots'
 import { allowAllAccess, contextMenuHook, bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1683,6 +1686,30 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     expect(tracks(frame)).toEqual([SIDEBAR_RAIL, 0, 0])
     act(() => { instance.actions.toggleSidebar() })
     expect(tracks(frame)).toEqual([SIDEBAR_RAIL + SIDEBAR_DEFAULT, 0, 0])
+  })
+
+  it('aligns darwin collapsed persistent-rail clearance and fullscreen leadingSeat offsets past the 52px rail', () => {
+    document.documentElement.dataset.platform = 'darwin'
+    const { frame, instance, queryByTestId } = mountFrame(1440)
+    act(() => {
+      instance.actions.setPersistentRail(true)
+      instance.actions.toggleSidebar()
+    })
+    expect(frame.hasAttribute('data-persistent-rail')).toBe(true)
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+    expect(tracks(frame)).toEqual([SIDEBAR_RAIL, 0, 0])
+    expect(queryByTestId('shell.leading-content')?.parentElement?.hasAttribute('data-shell-leading-band')).toBe(true)
+
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/AppFrame.module.css'), 'utf8')
+    expect(css).toMatch(
+      /:global\(\[data-platform='darwin'\]\)\s*\.frame\[data-persistent-rail\]\[data-sidebar-collapsed\]\s*\{[^}]*--dsh-frame-leading-clearance:\s*112px;/,
+    )
+    expect(css).toMatch(
+      /:global\(\[data-platform='darwin'\]\[data-fullscreen\]\)\s*\.frame\[data-persistent-rail\]\[data-sidebar-collapsed\]\s*\{[^}]*--dsh-frame-leading-clearance:\s*88px;/,
+    )
+    expect(css).toMatch(
+      /:global\(\[data-platform='darwin'\]\[data-fullscreen\]\)\s*\.frame\[data-persistent-rail\]\s*\.leadingSeat\s*\{[^}]*left:\s*64px;/,
+    )
   })
 })
 

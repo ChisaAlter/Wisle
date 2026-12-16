@@ -9,7 +9,7 @@ import { options, state } from './context.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { descNode, noticeNode } from './nodes.js?v=20261117-app-split';
+import { descNode, errorNode, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 const UNREGISTERED_TERMINAL = 'Terminal cwd is outside registered workspace directories:';
@@ -18,6 +18,11 @@ const UNREGISTERED_TERMINAL = 'Terminal cwd is outside registered workspace dire
 let rendererPromise = null;
 /** @type {any} */
 let rendererModule = null;
+let rendererError = '';
+let pendingFlushFrame = 0;
+/** @type {any} */
+let pendingFlushPane = null;
+let pendingFlushTerminalId = '';
 
 /**
  * @param {unknown} error
@@ -33,16 +38,66 @@ function errorMessage(error, fallback) {
 }
 
 function loadTerminalRenderer() {
+  if (rendererModule) return Promise.resolve(rendererModule);
   if (!rendererPromise) {
+    rendererError = '';
     // @ts-expect-error -- browser cache-busting query string
     rendererPromise = import('./terminal-renderer.js?v=20261209-terminal-auto').then(
       ({ detachTerminalRenderer, renderTerminalView, updateTerminalOutputDom }) => {
         rendererModule = { detachTerminalRenderer, renderTerminalView, updateTerminalOutputDom };
+        rendererError = '';
         return rendererModule;
+      },
+      (error) => {
+        rendererPromise = null;
+        rendererError = errorMessage(error, '加载终端模块失败，请检查网络后重试');
+        return null;
       },
     );
   }
   return rendererPromise;
+}
+
+function cancelPendingOutputFlush() {
+  if (pendingFlushFrame && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pendingFlushFrame);
+  }
+  pendingFlushFrame = 0;
+  pendingFlushPane = null;
+  pendingFlushTerminalId = '';
+}
+
+function flushTerminalOutput() {
+  const pane = pendingFlushPane;
+  const terminalId = pendingFlushTerminalId;
+  pendingFlushFrame = 0;
+  pendingFlushPane = null;
+  pendingFlushTerminalId = '';
+  if (!pane || state.terminalPane !== pane || !terminalTabVisible() || pane.activeId !== terminalId || !rendererModule) return;
+  const buf = pane.buffers.get(terminalId);
+  if (!buf) return;
+  const updated = rendererModule.updateTerminalOutputDom(options, terminalId, buf.getText());
+  if (!updated) renderSettings();
+}
+
+/**
+ * @param {any} pane
+ * @param {string} terminalId
+ */
+function scheduleTerminalOutputFlush(pane, terminalId) {
+  pendingFlushPane = pane;
+  pendingFlushTerminalId = terminalId;
+  if (pendingFlushFrame) return;
+  if (typeof requestAnimationFrame === 'function') {
+    pendingFlushFrame = requestAnimationFrame(flushTerminalOutput);
+  } else {
+    flushTerminalOutput();
+  }
+}
+
+export function detachTerminalView() {
+  cancelPendingOutputFlush();
+  rendererModule?.detachTerminalRenderer?.();
 }
 
 function getTerminalClient() {
@@ -119,8 +174,7 @@ function bindStreamListener(pane, terminalClient) {
       buf.replaceFromSnapshot(event.state);
     }
     if (terminalTabVisible() && pane.activeId === event.terminalId && rendererModule) {
-      const updated = rendererModule.updateTerminalOutputDom(options, event.terminalId, buf.getText());
-      if (!updated) renderSettings();
+      scheduleTerminalOutputFlush(pane, event.terminalId);
     }
   });
 }
@@ -133,7 +187,7 @@ export function resetTerminalPane() {
   if (pane?.boundClient && pane.boundClient === getTerminalClient() && !composerOffline()) {
     for (const id of pane.subscribedIds) pane.boundClient.unsubscribeTerminal?.(id);
   }
-  rendererModule?.detachTerminalRenderer?.();
+  detachTerminalView();
   state.terminalPane = null;
 }
 
@@ -380,6 +434,20 @@ export function renderTerminalInto(container) {
   }
   const pane = ensureTerminalPane();
   if (!rendererModule) {
+    if (rendererError) {
+      const box = document.createElement('div');
+      box.className = 'term-load-error';
+      box.append(
+        errorNode(rendererError, 'term-load-error-text'),
+        primaryButton('重试加载', () => {
+          rendererError = '';
+          refreshTerminalView();
+          void loadTerminalRenderer().then(() => refreshTerminalView());
+        }),
+      );
+      container.append(box);
+      return;
+    }
     container.append(descNode('正在加载终端模块…', 'row-desc'));
     void loadTerminalRenderer().then(() => refreshTerminalView());
     return;

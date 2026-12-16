@@ -176,6 +176,7 @@ const CLIENT_FILES = [
   'packages/client/ui-files/src/client/fileSaveCoordinator.ts',
   'packages/client/ui-files/src/client/locales.ts',
   'packages/client/ui-git/src/client/BranchMenu.tsx',
+  'packages/client/ui-git/src/client/GitProgressToast.tsx',
   'packages/client/ui-git/src/client/locales.ts',
   'packages/client/ui-goal/src/client/GoalBar.module.css',
   'packages/client/ui-goal/src/client/GoalBar.tsx',

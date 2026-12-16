@@ -31,6 +31,7 @@ const t: SidebarRootComponentProps['t'] = makeTranslate({ ...commonEn, ...en })
 afterEach(() => {
   cleanup()
   delete document.documentElement.dataset.platform
+  document.documentElement.removeAttribute('data-fullscreen')
   vi.unstubAllEnvs()
   vi.useRealTimers()
   Reflect.deleteProperty(navigator, 'clipboard')
@@ -1179,4 +1180,100 @@ it('renders the 52px persistent left rail with Home, migrated dock actions, no t
   // Clicking Home when already on Home and collapsed expands the session pane.
   fireEvent.click(homeBtn)
   expect(toggleSidebar).toHaveBeenCalledTimes(1)
+})
+
+it('uses the 52px railToggleSeat in darwin desktopTabs only when fullscreen is active', async () => {
+  document.documentElement.dataset.platform = 'darwin'
+  const chrome = createSidebarChromeBridge()
+  chrome.setCollapsed(true)
+  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+
+  const view = render(
+    <HeaderLeadingControls
+      toggleSidebar={vi.fn()}
+      startSession={vi.fn()}
+      requestSearch={vi.fn()}
+      sidebarChrome={chrome}
+      trackEntryClick={vi.fn()}
+      useShortcuts={selector => selector([])}
+      useShellMode={bindSnapshotSelector(shellMode)}
+      {...allowAllAccess}
+      t={t as unknown as HeaderLeadingControlsProps['t']}
+    />,
+  )
+
+  const leading = view.container.querySelector<HTMLElement>('[data-dsh-desktop-leading]')!
+  expect(leading.querySelector('[class*="railToggleSeat"]')).toBeNull()
+
+  act(() => { document.documentElement.setAttribute('data-fullscreen', '') })
+  await waitFor(() => {
+    expect(leading.querySelector('[class*="railToggleSeat"]')).not.toBeNull()
+  })
+  const toggleBtn = leading.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')!
+  expect(toggleBtn.closest('[class*="railToggleSeat"]')).not.toBeNull()
+
+  act(() => { document.documentElement.removeAttribute('data-fullscreen') })
+  await waitFor(() => {
+    expect(leading.querySelector('[class*="railToggleSeat"]')).toBeNull()
+  })
+})
+
+it('restores keyboard focus to the external opener when darwin classic persistent rail collapses', () => {
+  document.documentElement.dataset.platform = 'darwin'
+  const nav = createSidebarNavStore().create()
+  const panelStore = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
+  const shellMode = createSnapshotStore({ mode: 'classic' as const, capable: true, desktopTabs: false })
+  const toggleSidebar = vi.fn()
+
+  const renderTree = (isCollapsed: boolean) => (
+    <>
+      {isCollapsed && <button type="button" data-sidebar-opener>Open sidebar</button>}
+      <SidebarRoot
+        collapsed={isCollapsed}
+        width={isCollapsed ? 52 : 300}
+        drawer={false}
+        useSessions={neverHook}
+        useSessionStatus={useSessionStatus}
+        useSessionRetainInfo={neverHook}
+        usePanelInfo={bindSnapshotSelector(panelStore)}
+        selectPanel={vi.fn()}
+        selectHome={vi.fn()}
+        usePanels={selector => selector([])}
+        useEntryPins={selector => selector([])}
+        useEntryActions={selector => selector(false)}
+        setPinned={vi.fn()}
+        toggleGroupBy={vi.fn()}
+        useShellMode={bindSnapshotSelector(shellMode)}
+        toggleShellMode={vi.fn()}
+        useShortcuts={selector => selector([])}
+        useContextMenu={contextMenuHook()}
+        useResource={useResource}
+        useWorkspaces={neverHook}
+        useNavTabs={sel => sel([])}
+        useStore={bindSnapshotSelector(nav.store)}
+        actions={nav.actions}
+        {...allowAllAccess}
+        startSession={vi.fn()}
+        toggleSidebar={toggleSidebar}
+        trackEntryClick={vi.fn()}
+        t={t}
+        renderFactorySlot={() => null}
+        renderSlot={((name: string) => {
+          if (name === 'sidebar.workspaces') return <button type="button">Session row</button>
+          return null
+        }) as SidebarRootComponentProps['renderSlot']}
+      />
+    </>
+  )
+
+  const view = render(renderTree(false))
+  const rowBtn = screen.getByRole('button', { name: 'Session row' })
+  fireEvent.focus(rowBtn)
+  rowBtn.focus()
+  expect(document.activeElement).toBe(rowBtn)
+
+  view.rerender(renderTree(true))
+  const opener = document.querySelector<HTMLButtonElement>('[data-sidebar-opener]')!
+  expect(opener).toBeTruthy()
+  expect(document.activeElement).toBe(opener)
 })
