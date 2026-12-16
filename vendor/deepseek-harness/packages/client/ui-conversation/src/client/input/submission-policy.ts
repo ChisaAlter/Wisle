@@ -202,26 +202,30 @@ export class ComposerSubmissionPolicy {
     void this.host?.set(COMPOSER_BEAM_STYLE_FIELD, next)
   }
 
-  /** Persist the active beam profile and its preset library as one namespace mutation. */
+  /** Persist the active beam profile and its preset library as one namespace mutation, enabling the beam if it was off. */
   async setComposerBeamConfiguration(value: ComposerBeamStyle, presets: ComposerBeamPresets): Promise<void> {
     const nextStyle = normalizeComposerBeamStyle(value)
     const nextPresets = normalizeComposerBeamPresets(presets)
+    const enableChanged = !this.composerBeam.getSnapshot()
     const styleChanged = !sameBeamStyle(this.composerBeamStyle.getSnapshot(), nextStyle)
     const presetsChanged = !sameBeamPresets(this.composerBeamPresets.getSnapshot(), nextPresets)
-    if (!styleChanged && !presetsChanged) return
+    if (!enableChanged && !styleChanged && !presetsChanged) return
     if (this.host !== undefined && !this.host.getSnapshot().writable) {
       throw new Error('composer-beam settings are not writable')
     }
+    if (enableChanged) this.composerBeam.set(true)
     this.composerBeamStyle.set(nextStyle)
     this.composerBeamPresets.set(nextPresets)
     if (this.host === undefined) return
     const ops: SettingsPathOpView[] = [
+      ...(enableChanged ? [{ op: 'set' as const, path: [COMPOSER_BEAM_FIELD], value: true }] : []),
       { op: 'set', path: [COMPOSER_BEAM_STYLE_FIELD], value: nextStyle as unknown as JsonValue },
       { op: 'set', path: [COMPOSER_BEAM_PRESETS_FIELD], value: nextPresets as unknown as JsonValue },
     ]
     await this.host.mutate(ops, this.host.getSnapshot().revision)
     const accepted = this.host.getSnapshot().value
     if (accepted === undefined
+      || (enableChanged && accepted.composerBeam !== true)
       || !sameBeamStyle(normalizeComposerBeamStyle(accepted.composerBeamStyle), nextStyle)
       || !sameBeamPresets(normalizeComposerBeamPresets(accepted.composerBeamPresets), nextPresets)) {
       throw new Error('composer-beam settings were rejected by the Host')
@@ -275,26 +279,30 @@ export class ComposerSubmissionPolicy {
     void this.host?.set(TYPING_FX_STYLE_FIELD, next)
   }
 
-  /** Persist the active typing-fx profile and its preset library as one namespace mutation. */
+  /** Persist the active typing-fx profile and its preset library as one namespace mutation, enabling typing-fx if it was off. */
   async setTypingFxConfiguration(value: TypingFxStyle, presets: TypingFxPresets): Promise<void> {
     const nextStyle = normalizeTypingFxStyle(value)
     const nextPresets = normalizeTypingFxPresets(presets)
+    const enableChanged = !this.typingFx.getSnapshot()
     const styleChanged = !sameTypingFxStyle(this.typingFxStyle.getSnapshot(), nextStyle)
     const presetsChanged = !sameTypingFxPresets(this.typingFxPresets.getSnapshot(), nextPresets)
-    if (!styleChanged && !presetsChanged) return
+    if (!enableChanged && !styleChanged && !presetsChanged) return
     if (this.host !== undefined && !this.host.getSnapshot().writable) {
       throw new Error('typing-fx settings are not writable')
     }
+    if (enableChanged) this.typingFx.set(true)
     this.typingFxStyle.set(nextStyle)
     this.typingFxPresets.set(nextPresets)
     if (this.host === undefined) return
     const ops: SettingsPathOpView[] = [
+      ...(enableChanged ? [{ op: 'set' as const, path: [TYPING_FX_FIELD], value: true }] : []),
       { op: 'set', path: [TYPING_FX_STYLE_FIELD], value: nextStyle as unknown as JsonValue },
       { op: 'set', path: [TYPING_FX_PRESETS_FIELD], value: nextPresets as unknown as JsonValue },
     ]
     await this.host.mutate(ops, this.host.getSnapshot().revision)
     const accepted = this.host.getSnapshot().value
     if (accepted === undefined
+      || (enableChanged && accepted.typingFx !== true)
       || !sameTypingFxStyle(normalizeTypingFxStyle(accepted.typingFxStyle), nextStyle)
       || !sameTypingFxPresets(normalizeTypingFxPresets(accepted.typingFxPresets), nextPresets)) {
       throw new Error('typing-fx settings were rejected by the Host')

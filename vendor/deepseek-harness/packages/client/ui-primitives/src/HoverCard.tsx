@@ -343,7 +343,7 @@ export function HoverCard({
     <span
       ref={rootRef}
       className={clsx(css.root, inline && css.inline)}
-      style={compact && open ? { anchorName } : undefined}
+      style={compact && (compactMotion ? cardMounted : open) ? { anchorName } : undefined}
       onFocus={inline ? (event) => {
         if (!disabled && event.target.matches(':focus-visible')) { setReplaced(false); cancelClose(); setPhase('open') }
       } : undefined}

@@ -115,4 +115,6 @@ html[data-window-transparency-disabled] body {
   --dsh-composer-backdrop-filter: none;
   --dsh-modal-backdrop-filter: none;
   --dsh-workspace-surface-blur: none;
+  --dsh-modal-panel-bg: var(--dsh-panel-bg);
+  --dsh-modal-mask-bg: var(--dsw-alias-bg-mask-1);
 }

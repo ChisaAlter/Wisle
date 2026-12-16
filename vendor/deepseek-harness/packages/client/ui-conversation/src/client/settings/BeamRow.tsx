@@ -88,7 +88,15 @@ export function BeamRow({
           value={appearance}
           presets={presets}
           onClose={() => { setPanelOpen(false) }}
-          onSave={saveComposerBeamConfiguration}
+          onSave={(nextStyle, nextPresets) => {
+            const result = saveComposerBeamConfiguration(nextStyle, nextPresets)
+            // Saving the style is an explicit "apply": turn the beam on if it was off.
+            if (result !== undefined && typeof (result as PromiseLike<unknown>).then === 'function') {
+              return result.then(() => { if (!enabled) setComposerBeam(true) })
+            }
+            if (!enabled) setComposerBeam(true)
+            return result
+          }}
           t={t}
         />
       )}

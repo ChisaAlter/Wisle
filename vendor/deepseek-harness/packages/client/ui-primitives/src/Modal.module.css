@@ -25,7 +25,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
 }
 
 /* Dialogs use the prominent elevation on the calibrated panel surface. */

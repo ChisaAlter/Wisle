@@ -16,8 +16,7 @@ const CSS = `
   -webkit-app-region: no-drag;
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
-    transform 180ms var(--ds-ease-spring-snappy, ease);
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease);
 }
 .dshc-launcherTrigger[data-signed-out='true'] { width: 28px; height: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
 @media (hover: hover) {
@@ -33,7 +32,6 @@ const CSS = `
 .dshc-launcherTrigger:active {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
-  transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press, ease);
 }
@@ -43,7 +41,6 @@ const CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
   .dshc-launcherTrigger { transition: none; }
-  .dshc-launcherTrigger:active { transform: none; }
 }
 .dshc-launcherRail { width: 36px; }
 .dshc-launcherRail .dshc-launcherTrigger,

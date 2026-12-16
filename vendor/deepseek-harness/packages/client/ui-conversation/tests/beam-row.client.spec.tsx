@@ -98,4 +98,13 @@ describe('BeamRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(mounted.saveComposerBeamConfiguration).not.toHaveBeenCalled()
   })
+
+  it('enables the beam when saving inside the modal while the switch is off', async () => {
+    const mounted = mount({ enabled: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Configure thinking glow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await Promise.resolve()
+    expect(mounted.saveComposerBeamConfiguration).toHaveBeenCalledWith(DEFAULT_COMPOSER_BEAM_STYLE, {})
+    expect(mounted.setComposerBeam).toHaveBeenCalledWith(true)
+  })
 })

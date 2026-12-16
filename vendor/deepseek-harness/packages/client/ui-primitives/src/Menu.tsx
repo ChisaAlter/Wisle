@@ -315,24 +315,32 @@ export function Menu({ material = 'translucent', getAnchorRect, matchAnchorWidth
   submenuEvents.current = submenu
   const close = useRef(onClose)
   close.current = onClose
+  const { mounted, state } = usePresence(open)
+  // Retain the last measured getAnchorRect position while the exit transition
+  // plays so closing does not snap the surface to `visibility: hidden`.
+  const exitRectPosition = useRef<CSSProperties | null>(null)
+  if (open) exitRectPosition.current = rectPosition ?? exitRectPosition.current
+  else if (!mounted) exitRectPosition.current = null
+  const effectiveRectPosition = open ? rectPosition : exitRectPosition.current
+  const activeAnchor = (contextual ? open : mounted) && portal && anchorRef !== undefined
   const anchorName = `--dsh-menu-trigger-${menuId.replaceAll(':', '')}`
   const [externalAnchor, setExternalAnchor] = useState<HTMLElement | null>(null)
   const positioned = !portal || anchorRef === undefined || externalAnchor !== null
   // External refs can attach after this component or replace their element
-  // without changing ref identity. Publish the anchor after all refs commit.
-  useEffect(() => {
-    if (!open || !portal || anchorRef === undefined) {
-      setExternalAnchor(null)
-      return
-    }
-    const element = anchorRef.current
-    setExternalAnchor(element)
-    if (element === null) return
-    const previous = element.style.getPropertyValue('anchor-name')
-    const priority = element.style.getPropertyPriority('anchor-name')
-    element.style.setProperty('anchor-name', anchorName)
-    return () => { element.style.setProperty('anchor-name', previous, priority) }
+  // without changing ref identity. Sync before paint and bind `anchor-name`
+  // only when the resolved element or name changes so renders don't churn it,
+  // and keep the anchor alive through the retained exit transition.
+  useLayoutEffect(() => {
+    const next = activeAnchor ? anchorRef.current : null
+    setExternalAnchor(current => (current === next ? current : next))
   })
+  useLayoutEffect(() => {
+    if (!activeAnchor || externalAnchor === null) return
+    const previous = externalAnchor.style.getPropertyValue('anchor-name')
+    const priority = externalAnchor.style.getPropertyPriority('anchor-name')
+    externalAnchor.style.setProperty('anchor-name', anchorName)
+    return () => { externalAnchor.style.setProperty('anchor-name', previous, priority) }
+  }, [activeAnchor, externalAnchor, anchorName])
   useEffect(() => {
     if (!open || !portal || exiting !== undefined) return
     const currentAnchor = (): HTMLElement | null => returnFocus?.() ?? (anchorRef === undefined ? rootRef.current : anchorRef.current)
@@ -584,11 +592,17 @@ export function Menu({ material = 'translucent', getAnchorRect, matchAnchorWidth
       </div>
     )}
   </>
-  const { mounted, state } = usePresence(open)
   const active = open && exiting === undefined && !submenu.page
   const roleActive = exiting === undefined && !submenu.page
+  // Real browsers blur focused descendants when `inert` is applied; jsdom does
+  // not, so clear focus from inactive/retiring lists synchronously on close.
+  useLayoutEffect(() => {
+    if (!active && document.activeElement instanceof HTMLElement && listRef.current?.contains(document.activeElement)) {
+      document.activeElement.blur()
+    }
+  }, [active])
   const cardStyle: CSSProperties & { '--dsh-menu-visible-rows'?: number } = {
-    ...(portal ? (getAnchorRect === undefined ? { positionAnchor: anchorName } : rectPosition ?? { visibility: 'hidden' }) : {}),
+    ...(portal ? (getAnchorRect === undefined ? { positionAnchor: anchorName } : effectiveRectPosition ?? { visibility: 'hidden' }) : {}),
     ...(maxVisibleRows === undefined ? {} : { '--dsh-menu-visible-rows': maxVisibleRows }),
   }
   const updateSearch = (value: string): void => {

@@ -86,7 +86,15 @@ export function TypingFxRow({
           value={style}
           presets={presets}
           onClose={() => { setPanelOpen(false) }}
-          onSave={saveTypingFxConfiguration}
+          onSave={(nextStyle, nextPresets) => {
+            const result = saveTypingFxConfiguration(nextStyle, nextPresets)
+            // Saving the style is an explicit "apply": turn typing effects on if they were off.
+            if (result !== undefined && typeof (result as PromiseLike<unknown>).then === 'function') {
+              return result.then(() => { if (!enabled) setTypingFx(true) })
+            }
+            if (!enabled) setTypingFx(true)
+            return result
+          }}
           t={t}
         />
       )}

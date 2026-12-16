@@ -42,4 +42,11 @@ describe('DisclosureRow.module.css font-size axis', () => {
       'height: calc(14px + var(--dsh-content-font-delta, 0px))',
     ]))
   })
+
+  it('keeps the borderless leading disclosure button free of press-scale wobble', () => {
+    const leadingBtn = declarations('button.leading').join('; ')
+    expect(leadingBtn).not.toMatch(/\btransform\b/)
+    expect(leadingBtn).not.toContain('--ds-ease-spring-snappy')
+    expect(declarationText).not.toMatch(/button\.leading:active\s*\{[^}]*transform\s*:/)
+  })
 })

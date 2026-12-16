@@ -85,5 +85,15 @@ describe('TypingFxRow', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Echo speed' }), { target: { value: '200' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(mounted.saveTypingFxConfiguration).not.toHaveBeenCalled()
+    expect(mounted.setTypingFx).not.toHaveBeenCalled()
+  })
+
+  it('enables typing effects when saving inside the modal while the switch is off', async () => {
+    const mounted = mount({ enabled: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Configure typing effects' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await Promise.resolve()
+    expect(mounted.saveTypingFxConfiguration).toHaveBeenCalledWith(DEFAULT_TYPING_FX_STYLE, {})
+    expect(mounted.setTypingFx).toHaveBeenCalledWith(true)
   })
 })
