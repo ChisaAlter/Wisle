@@ -85,12 +85,6 @@ const CHROME_ROWS: readonly ChromeRow[] = [
     height: ['height', '44px'],
   },
   {
-    file: SIDEBAR,
-    selector: '.railTop',
-    markup: 'client/ui-sidebar/src/client/SidebarRoot.tsx',
-    height: ['height', '44px'],
-  },
-  {
     file: CONVERSATION,
     selector: '.header',
     markup: 'client/ui-conversation/src/client/skeleton/ConversationHeader.tsx',

@@ -13,19 +13,6 @@
   gap: 4px;
 }
 
-.collapsedRailPair {
-  gap: 8px;
-}
-
-.railToggleSeat {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 44px;
-}
-
 .iconButton {
   flex: none;
   display: inline-flex;

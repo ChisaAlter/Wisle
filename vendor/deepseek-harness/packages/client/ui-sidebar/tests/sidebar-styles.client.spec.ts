@@ -127,8 +127,8 @@ describe('SidebarRoot.module.css', () => {
     expect(css).not.toContain(':not(.fading)')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.get('margin-top')).toBe('6px')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.has('margin-left')).toBe(false)
-    expect(declarations('.persistentRoot .newSessionRow')?.get('margin-top')).toBe('6px')
-    expect(declarations('.root[data-desktop-tabs-active]:not(.collapsed):not(.persistentRoot) > .newSessionRow:first-child')?.get('margin-top')).toBe('4px')
+    expect(declarations('.root[data-desktop-tabs-active]:not(.collapsed) > .newSessionRow:first-child')?.get('margin-top')).toBe('4px')
+    expect(declarations(":global(html:not([data-windows-titlebar])) .root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] + .newSessionRow")?.get('margin-top')).toBe('4px')
     expect(declarations('.topStrip')?.get('height')).toBe('52px')
     expect(declarations('.root.collapsed')?.get('padding')).toBe('18px 10px 6px')
   })
@@ -370,10 +370,8 @@ describe('SidebarRoot.module.css', () => {
     expect(searchFocus?.get('--search-box-shadow')).not.toContain('--dsw-focus-ring-color')
   })
 
-  it('keeps sidebar dock and rail popup triggers stationary on active press', () => {
+  it('keeps sidebar dock popup triggers stationary on active press', () => {
     expect(declarations('.dockBtn[aria-haspopup]')?.get('transition')).not.toContain('transform')
     expect(declarations('.dockBtn[aria-haspopup]:active')?.get('transform')).toBe('none')
-    expect(declarations('.railBtn[aria-haspopup]')?.get('transition')).not.toContain('transform')
-    expect(declarations('.railBtn[aria-haspopup]:active')?.get('transform')).toBe('none')
   })
 })
