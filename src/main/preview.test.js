@@ -2820,4 +2820,64 @@ test('preview-common state and zoom helpers degrade cleanly when view is null or
   assert.equal(pipWindowTitle(destroyedSession), '预览 · Saved Title');
 });
 
+test('live controller actions register synchronously before closeAll and mid-wake pickElement aborts cleanly', async (t) => {
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'wisle-preview-sync-close-'));
+  t.after(() => fs.rm(userData, { recursive: true, force: true }));
+
+  // 1. Live fast path: synchronous pickElement + navigation/controller ops followed immediately by closeAll.
+  const base = fakeAttach();
+  const preview = createPreviewController({ attach: base.attach, userDataPath: userData });
+  const t1 = await preview.open({ url: 'http://127.0.0.1:3000/live' });
+  const pick1 = preview.pickElement(t1.id);
+  const backPromise = preview.back(t1.id);
+  const forwardPromise = preview.forward(t1.id);
+  const reloadPromise = preview.reload(t1.id);
+  const hardReloadPromise = preview.hardReload(t1.id);
+  const schemePromise = preview.setColorScheme(t1.id, 'dark');
+  const devToolsPromise = preview.openDevTools(t1.id);
+  const shotPromise = preview.captureScreenshot(t1.id);
+  await preview.closeAll();
+
+  assert.deepEqual(await pick1, { ok: false, message: 'cancelled' });
+  for (const res of await Promise.all([backPromise, forwardPromise, reloadPromise, hardReloadPromise, schemePromise, devToolsPromise])) {
+    assert.equal(res.ok, true);
+  }
+  await shotPromise;
+
+  // 2. Hibernated wake path: closing mid-wake aborts pickElement cleanly with unknown preview id.
+  let clock = 0;
+  let attachCount = 0;
+  let releaseWake = null;
+  const wakeBase = fakeAttach();
+  const wakePreview = createPreviewController({
+    now: () => clock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 1000,
+    attach(opts) {
+      attachCount += 1;
+      const view = wakeBase.attach(opts);
+      if (attachCount === 3) {
+        view.webContents.loadURL = () => new Promise((resolve) => { releaseWake = resolve; });
+      }
+      return view;
+    },
+  });
+  const w1 = await wakePreview.open({ url: 'http://127.0.0.1:3000/wake-pick' });
+  clock = 100;
+  await wakePreview.hide(w1.id);
+  clock = 5000;
+  await wakePreview.open({ url: 'http://127.0.0.1:3000/other' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(wakeBase.destroyed.includes(w1.id), true);
+
+  const wakePick = wakePreview.pickElement(w1.id);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(typeof releaseWake, 'function');
+  await wakePreview.close(w1.id);
+  releaseWake();
+  assert.deepEqual(await wakePick, { ok: false, message: 'unknown preview id' });
+  await wakePreview.closeAll();
+});
+
+
 
