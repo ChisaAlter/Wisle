@@ -232,7 +232,7 @@ describe('FilesPanel', () => {
     await screen.findByRole('treeitem', { name: /d0/ })
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'leaf' } })
     await waitFor(() => { expect(pending.size).toBe(4) })
-    expect(screen.getByRole('status').textContent).toBe('Searching files…')
+    expect(screen.getByRole('status').textContent).toBe('Searching…')
     for (const batch of [[3, 1, 2, 0], [7, 5, 6, 4]]) {
       await act(async () => {
         for (const index of batch) {
@@ -394,7 +394,7 @@ describe('FilesPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Mention in composer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }))
     expect(mentionFile).toHaveBeenCalledWith(SID, 'README.md')
     expect(screen.queryByRole('heading')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -991,8 +991,8 @@ describe('FilesPanel', () => {
 
     // Delete to trash via context menu + confirmation modal.
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: /guide\.ts/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete to trash' }))
-    const confirmBtn = await screen.findByRole('button', { name: 'Delete to trash' })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }))
+    const confirmBtn = await screen.findByRole('button', { name: 'Move to trash' })
     fireEvent.click(confirmBtn)
     await waitFor(() => {
       expect(deleteToTrash).toHaveBeenCalledWith('/tmp/proj', 'guide.ts')
@@ -2114,11 +2114,11 @@ describe('FilePreview', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
     expect(writeFile).not.toHaveBeenCalled()
     disk = 'third'
-    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk with draft' }))
+    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk' }))
     fireEvent.click(within(failure).getByText('Compare changes'))
     await waitFor(() => { expect(failure.querySelector('pre')?.textContent).toBe('third') })
     expect(writeFile).not.toHaveBeenCalled()
-    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk with draft' }))
+    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk' }))
     await waitFor(() => {
       expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'mine again', 'third')
     })

@@ -150,7 +150,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       }
       admit();
       if (typeof sendGuarded !== 'function') {
-        throw Object.assign(new Error(`渠道 ${channelLabel} 未提供受保护投递器。`), { knownUnsent: true });
+        throw Object.assign(new Error(`渠道 ${channelLabel} 未配置安全投递通道。`), { knownUnsent: true });
       }
       return sendGuarded(route, effectId, text);
     },
@@ -231,7 +231,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
     if (!resolveImChannelTaskEnabled({ home: resolveHome(), channel, accountId: botId })) {
       return `当前 ${channelLabel} 渠道已关闭后台 /task 任务功能。`;
     }
-    if (!service?.available) return '后台任务服务不可用，未接纳。';
+    if (!service?.available) return '后台任务服务不可用，未接收任务。';
     if (!actor || !isSingleOwner(actor)) {
       return '当前用户不能提交后台任务。';
     }
@@ -246,14 +246,14 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       accountId: botId,
     });
     if (!resolvedSession && syncResolution.targetKind !== 'group') {
-      return '当前机器人未进入鲸鱼娘共享对话，未接纳后台任务。';
+      return '当前机器人未进入 Wisle 助手共享对话，未接收后台任务。';
     }
     await ensureOwnerSynced(actor);
     const route = { channel, botId, incarnation, actor, chatId, messageId };
-    if (await routeStatus(route) !== 'ready') return '原渠道已失效，未接纳任务。';
+    if (await routeStatus(route) !== 'ready') return '原渠道已失效，未接收任务。';
     const owner = lookupOwnerRecord();
     if (!owner || owner.actor !== actor) {
-      return '请先在桌面设置完成当前 IM 机器人的唯一主人配对授权。';
+      return '请先在桌面端「设置 › 远程 › 消息渠道」完成当前机器人的授权用户配对。';
     }
     let staged;
     try {
@@ -269,7 +269,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       const prior = service.store.tasks.get(
         `task-${crypto.createHash('sha256').update(JSON.stringify([eventId])).digest('hex').slice(0, 32)}`,
       );
-      if (prior) return `此消息已接纳 ${prior.id}，状态：${prior.state}；未重复执行。`;
+      if (prior) return `此消息已接收任务 ${prior.id}（状态：${prior.state}），无需重复提交。`;
       const home = resolveHome();
       let inputMessage = message;
       if (!message?.files?.length && resolveReferencedMessage) {
@@ -300,11 +300,11 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
         ? staged.files.map((file) => file.name)
         : command.files;
       if (!Array.isArray(selected) || !selected.length) {
-        return 'files 必须写本条消息附件的文件名。';
+        return '请指定本条消息附带的文件名。';
       }
       const files = selected.map((name) => {
         const file = staged.files.find((f) => f.name === name);
-        if (!file) throw new Error('files 包含本条消息未附带的文件。');
+        if (!file) throw new Error('指定的文件不在本条消息的附件中。');
         return path.join(home, 'data', 'whale-task-inbound', file.path);
       });
       const normalizedCommand = command.natural
@@ -324,9 +324,9 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       await service.recordInbound(origin, text);
       const task = await service.accept(origin);
       service.schedule(task.id);
-      return `已接纳 ${task.id}，正在后台整理；完成后回到本${channelLabel}会话。\n这是接纳回执，尚未完成。可发 /task status ${task.id} 查询，或 /task stop ${task.id} 停止。`;
+      return `已接收任务 ${task.id}，正在后台整理，完成后将回到本${channelLabel}会话。\n可发送 /task status ${task.id} 查看进度，或 /task stop ${task.id} 停止。`;
     } catch (error) {
-      return `未接纳后台任务：${error.message}`;
+      return `未能接收后台任务：${error.message}`;
     } finally {
       await staged?.cleanup();
     }
@@ -347,7 +347,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       && (!['status', 'stop', 'resume'].includes(cmd.action)
         || Object.keys(cmd).some((key) => !['action', 'taskId'].includes(key)))
     ) {
-      return 'action 仅支持 status、stop、resume，不接受模型或资料修改。';
+      return '仅支持 status、stop、resume 操作，不接受模型或资料修改。';
     }
     if (!service?.available || !actor) return '后台任务服务不可用。';
     await ensureOwnerSynced(actor);
@@ -390,7 +390,7 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       }
       if (cmd.action === 'resume') {
         await service.resume(task.id, control);
-        return `已明确继续 ${task.id}。`;
+        return `已恢复任务 ${task.id}。`;
       }
       // Task data never enters the ordinary bridge sender: it uses the same guarded boundary.
       sendingStatus = true;

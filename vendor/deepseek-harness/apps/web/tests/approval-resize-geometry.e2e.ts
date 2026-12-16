@@ -71,7 +71,7 @@ describe('desktop fork: approval takeover covers the resized composer card', () 
     const input = page.locator('[data-composer-input]').first()
     await input.waitFor()
     await page.locator('[aria-label^="Access mode"]').click()
-    await page.getByRole('menuitem', { name: 'Read Only' }).click()
+    await page.getByRole('menuitem', { name: 'Read only' }).click()
     await dragEdge(page, 'right', -180, 0)
     await dragEdge(page, 'top', 0, -120)
 

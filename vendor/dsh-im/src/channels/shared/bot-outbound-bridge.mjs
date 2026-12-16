@@ -113,7 +113,7 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
   return JSON.stringify({
     schema: '2.0',
     header: {
-      title: { tag: 'plain_text', content: `需要你拍板 · ${title}` },
+      title: { tag: 'plain_text', content: `待你确认 · ${title}` },
       template: 'orange',
     },
     body: { elements },
@@ -124,10 +124,10 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
  * Build a Feishu Schema 2.0 Coordinator Plan-Gate interactive card JSON string.
  */
 export function buildFeishuPlanGateCard({ groupId, groupName, messageId, threadId = '', steps = [], summary = '' }) {
-  const title = cleanStr(groupName) || cleanStr(groupId) || 'Group Room';
+  const title = cleanStr(groupName) || cleanStr(groupId) || '群聊协作室';
   const stepLines = (Array.isArray(steps) ? steps : []).map((step, idx) => {
-    const botLabel = cleanStr(step?.botName) || cleanStr(step?.botId) || 'Bot';
-    const task = cleanStr(step?.task) || '(未说明任务)';
+    const botLabel = cleanStr(step?.botName) || cleanStr(step?.botId) || '队友';
+    const task = cleanStr(step?.task) || '（未说明任务）';
     return `${idx + 1}. **${botLabel}** — ${task}`;
   });
   const bodyLines = [
@@ -138,7 +138,7 @@ export function buildFeishuPlanGateCard({ groupId, groupName, messageId, threadI
   return JSON.stringify({
     schema: '2.0',
     header: {
-      title: { tag: 'plain_text', content: `Coordinator Plan · ${title} (${stepLines.length} steps)` },
+      title: { tag: 'plain_text', content: `协作执行计划 · ${title}（${stepLines.length} 步）` },
       template: 'blue',
     },
     body: {
@@ -154,7 +154,7 @@ export function buildFeishuPlanGateCard({ groupId, groupName, messageId, threadI
               weight: 1,
               elements: [{
                 tag: 'button',
-                text: { tag: 'plain_text', content: 'Approve Plan' },
+                text: { tag: 'plain_text', content: '批准执行计划' },
                 type: 'primary',
                 width: 'fill',
                 behaviors: [{
@@ -169,7 +169,7 @@ export function buildFeishuPlanGateCard({ groupId, groupName, messageId, threadI
               weight: 1,
               elements: [{
                 tag: 'button',
-                text: { tag: 'plain_text', content: 'Reject' },
+                text: { tag: 'plain_text', content: '拒绝' },
                 type: 'default',
                 width: 'fill',
                 behaviors: [{
@@ -226,13 +226,13 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
     card: {
       kind: 'needs_you',
       format: 'slack-block-kit',
-      title: `需要你拍板 · ${title}`,
+      title: `待你确认 · ${title}`,
       itemUid,
       ...versionFields,
       fallbackText: text,
       blocks: [
-        { type: 'header', text: { type: 'plain_text', text: `需要你拍板 · ${title}`, emoji: true } },
-        { type: 'section', text: { type: 'mrkdwn', text: `*来源 Bot*：${botLabel}\n${summary}` } },
+        { type: 'header', text: { type: 'plain_text', text: `待你确认 · ${title}`, emoji: true } },
+        { type: 'section', text: { type: 'mrkdwn', text: `*来源*：${botLabel}\n${summary}` } },
         {
           type: 'actions',
           elements: [
@@ -299,7 +299,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
     const fullText = commandLines.length > 0 ? buildCommandFallbackText(text, commandLines) : text;
     if (channel === 'dingtalk') {
       const mdLines = [
-        `### 需要你拍板 · ${title}`,
+        `### 待你确认 · ${title}`,
         '',
         `- 来源：${botLabel}`,
         `- 说明：${summary}`,
@@ -310,7 +310,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
         card: {
           kind: 'needs_you',
           format: 'dingtalk-markdown',
-          title: `需要你拍板 · ${title}`,
+          title: `待你确认 · ${title}`,
           markdown: mdLines.join('\n'),
           itemUid,
           ...versionFields,
@@ -323,7 +323,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
       card: {
         kind: 'needs_you',
         format: 'command-fallback',
-        title: `需要你拍板 · ${title}`,
+        title: `待你确认 · ${title}`,
         summary,
         botId,
         itemUid,
@@ -352,22 +352,22 @@ const PLAN_GATE_RENDERERS = Object.freeze({
     card: {
       kind: 'plan_gate',
       format: 'slack-block-kit',
-      title: `Coordinator Plan · ${steps.length} steps`,
+      title: `协作执行计划 · ${steps.length} 步`,
       groupId,
       planMessageId: messageId,
       threadId,
       fallbackText: text,
       blocks: [
-        { type: 'header', text: { type: 'plain_text', text: `Coordinator Plan · ${steps.length} steps`, emoji: true } },
+        { type: 'header', text: { type: 'plain_text', text: `协作执行计划 · ${steps.length} 步`, emoji: true } },
         {
           type: 'context',
-          elements: [{ type: 'mrkdwn', text: `Group Room: *${groupName}*` }],
+          elements: [{ type: 'mrkdwn', text: `群聊协作室：*${groupName}*` }],
         },
         {
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: stepLines.length > 0 ? stepLines.join('\n') : 'Awaiting approval to execute plan.',
+            text: stepLines.length > 0 ? stepLines.join('\n') : '等待你审批执行计划。',
           },
         },
         {
@@ -375,14 +375,14 @@ const PLAN_GATE_RENDERERS = Object.freeze({
           elements: [
             {
               type: 'button',
-              text: { type: 'plain_text', text: 'Approve Plan', emoji: true },
+              text: { type: 'plain_text', text: '批准执行计划', emoji: true },
               style: 'primary',
               action_id: 'plan_gate_approve',
               value: JSON.stringify({ action: 'plan_gate_approve', groupId, planMessageId: messageId, threadId }),
             },
             {
               type: 'button',
-              text: { type: 'plain_text', text: 'Reject', emoji: true },
+              text: { type: 'plain_text', text: '拒绝', emoji: true },
               style: 'danger',
               action_id: 'plan_gate_reject',
               value: JSON.stringify({ action: 'plan_gate_reject', groupId, planMessageId: messageId, threadId }),
@@ -394,8 +394,8 @@ const PLAN_GATE_RENDERERS = Object.freeze({
   }),
   telegram: ({ groupId, messageId, threadId, text }) => {
     const inlineKeyboard = [[
-      { text: 'Approve Plan', callback_data: `plan_gate:approve:${groupId}:${messageId}` },
-      { text: 'Reject', callback_data: `plan_gate:reject:${groupId}:${messageId}` },
+      { text: '批准执行计划', callback_data: `plan_gate:approve:${groupId}:${messageId}` },
+      { text: '拒绝', callback_data: `plan_gate:reject:${groupId}:${messageId}` },
     ]];
     return {
       text,
@@ -421,8 +421,8 @@ const PLAN_GATE_RENDERERS = Object.freeze({
       components: [{
         type: 1,
         components: [
-          { type: 2, style: 3, label: 'Approve Plan', custom_id: `plan_gate:approve:${groupId}:${messageId}` },
-          { type: 2, style: 4, label: 'Reject', custom_id: `plan_gate:reject:${groupId}:${messageId}` },
+          { type: 2, style: 3, label: '批准执行计划', custom_id: `plan_gate:approve:${groupId}:${messageId}` },
+          { type: 2, style: 4, label: '拒绝', custom_id: `plan_gate:reject:${groupId}:${messageId}` },
         ],
       }],
     },
@@ -438,7 +438,7 @@ const PLAN_GATE_RENDERERS = Object.freeze({
     const fullText = commandLines.length > 0 ? buildCommandFallbackText(text, commandLines) : text;
     if (channel === 'dingtalk') {
       const mdLines = [
-        `### Coordinator Plan · ${groupName} (${steps.length} steps)`,
+        `### 协作执行计划 · ${groupName}（${steps.length} 步）`,
         '',
         ...stepLines,
         ...(commandLines.length > 0 ? ['', ...commandLines] : []),
@@ -448,7 +448,7 @@ const PLAN_GATE_RENDERERS = Object.freeze({
         card: {
           kind: 'plan_gate',
           format: 'dingtalk-markdown',
-          title: `Coordinator Plan · ${groupName}`,
+          title: `协作执行计划 · ${groupName}`,
           markdown: mdLines.join('\n'),
           groupId,
           planMessageId: messageId,
@@ -462,7 +462,7 @@ const PLAN_GATE_RENDERERS = Object.freeze({
       card: {
         kind: 'plan_gate',
         format: 'command-fallback',
-        title: `Coordinator Plan · ${groupName}`,
+        title: `协作执行计划 · ${groupName}`,
         groupId,
         planMessageId: messageId,
         threadId,
@@ -488,13 +488,13 @@ export function buildNeedsYouCardPayload({
 }) {
   const normChannel = normalizeChannel(channel) || 'feishu';
   const capability = getChannelCardCapability(normChannel);
-  const title = cleanStr(item?.title) || '需要你拍板';
+  const title = cleanStr(item?.title) || '待你确认';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
   const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
   const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
-  const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
-  const text = [`[需要你拍板] ${title}`, `来源：${botLabel}`, summary, item?.link ? `链接：${item.link}` : '']
+  const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle 助手';
+  const text = [`[待你确认] ${title}`, `来源：${botLabel}`, summary, item?.link ? `链接：${item.link}` : '']
     .filter(Boolean)
     .join('\n');
 
@@ -526,17 +526,17 @@ export function buildPlanGateCardPayload({
   const normChannel = normalizeChannel(channel) || 'feishu';
   const capability = getChannelCardCapability(normChannel);
   const cleanGroupId = cleanStr(groupId);
-  const cleanGroupName = cleanStr(groupName) || cleanGroupId || 'Group Room';
+  const cleanGroupName = cleanStr(groupName) || cleanGroupId || '群聊协作室';
   const cleanMessageId = cleanStr(messageId);
   const cleanThreadId = cleanStr(threadId);
   const normalizedSteps = Array.isArray(steps) ? steps : [];
   const stepLines = normalizedSteps.map((step, idx) => {
-    const botLabel = cleanStr(step?.botName) || cleanStr(step?.botId) || 'Bot';
-    const task = cleanStr(step?.task) || '(未说明任务)';
+    const botLabel = cleanStr(step?.botName) || cleanStr(step?.botId) || '队友';
+    const task = cleanStr(step?.task) || '（未说明任务）';
     return `${idx + 1}. ${botLabel} — ${task}`;
   });
   const text = [
-    `[Coordinator Plan · ${cleanGroupName} · ${normalizedSteps.length} steps]`,
+    `[协作执行计划 · ${cleanGroupName} · ${normalizedSteps.length} 步]`,
     ...(stepLines.length > 0 ? stepLines : [cleanStr(summary) || '等待你审批执行计划。']),
   ].join('\n');
 

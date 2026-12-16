@@ -72,13 +72,13 @@ export interface BotParkedBadgeProps {
 function formatParkedReasonLabel(reason: string, zh: boolean): string {
   const clean = reason.trim();
   if (clean === 'node_offline') {
-    return zh ? '目标节点离线 (node_offline)' : 'Target node offline (node_offline)';
+    return zh ? '目标节点已离线' : 'Target node is offline';
   }
   if (clean === 'node_offline_during_verify') {
-    return zh ? '验证期间节点离线 (node_offline_during_verify)' : 'Node offline during verify';
+    return zh ? '验证期间目标节点已离线' : 'Target node went offline during verification';
   }
   if (clean === 'park_deadline_exceeded') {
-    return zh ? '泊车超时 (park_deadline_exceeded)' : 'Park deadline exceeded';
+    return zh ? '等待节点重连已超时' : 'Reconnection wait timed out';
   }
   return clean;
 }
@@ -103,7 +103,7 @@ export function BotParkedBadge({ reason, deadline, showReason = true }: BotParke
         data-dsh-bots-parked-badge=""
         title={tooltip || undefined}
       >
-        {tr('bots.work.parkedBadge', zh ? '[已泊车]' : '[Parked]')}
+        {tr('bots.work.parkedBadge', zh ? '[已挂起]' : '[Paused]')}
       </span>
       {showReason && friendly && (
         <span
@@ -350,7 +350,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
             )}
             {files.length > 0 && (
               <span className="dsh-bots-badge">
-                {zh ? `${files.length} 个变更文件` : `${files.length} file(s)`}
+                {zh ? `${files.length} 个变更文件` : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
               </span>
             )}
             {previewClean === true && (
@@ -361,7 +361,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
             {(!changed && (previewClean === false || previewConflicts.length > 0)) && (
               <span className="dsh-bots-badge dsh-bots-badge-danger">
                 {zh
-                  ? `检测到冲突 (${previewConflicts.length || 1})`
+                  ? `检测到冲突（${previewConflicts.length || 1}）`
                   : `Conflicts (${previewConflicts.length || 1})`}
               </span>
             )}

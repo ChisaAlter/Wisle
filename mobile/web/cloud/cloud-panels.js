@@ -65,16 +65,16 @@ export function formatBillingSummaryLine(billing) {
     return `余额 ${balance} · 本期已用 ${used} / 配额 ${quota}${suffix}`;
   }
   if (!sub.enforcementEnabled && !sub.includedComputeMinutes && !sub.maxConcurrentSandboxes) {
-    return `未启用套餐限制 · 余额 ${balance} · 本期已用 ${used}${suffix}`;
+    return `未启用方案限制 · 余额 ${balance} · 本期已用 ${used}${suffix}`;
   }
   const plan = formatPlanTierLabel(sub);
   if (sub.planId === 'free' && sub.enforcementEnabled) {
-    return `${plan} · 云沙箱 0 分钟（本地/自建免费） · 余额 ${balance}${suffix}`;
+    return `${plan} · 云端沙箱 0 分钟（本地/自建免费） · 余额 ${balance}${suffix}`;
   }
   if (sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0) {
     const h1 = formatComputeHours(sub.remainingComputeMinutes, 60);
     const h2 = formatComputeHours(sub.remainingComputeMinutes, 120);
-    return `${plan} · 剩余 ${sub.remainingComputeMinutes} 分钟（1C/2G ${h1}h · 2C/4G ${h2}h） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance}${suffix}`;
+    return `${plan} · 剩余 ${sub.remainingComputeMinutes} 分钟（1C/2G ${h1} 小时 · 2C/4G ${h2} 小时） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance}${suffix}`;
   }
   return `${plan} · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance} · 本期已用 ${used}${suffix}`;
 }
@@ -140,7 +140,7 @@ export function renderExternalAuthProvidersBlock({
   if (providers.length > 0) {
     const label = document.createElement('p');
     label.className = 'cloud-info';
-    label.textContent = '第三方账号快捷登录：';
+    label.textContent = '第三方登录';
     const list = document.createElement('div');
     list.className = 'cloud-oauth-list';
     for (const provider of providers) {
@@ -165,8 +165,8 @@ export function renderExternalAuthProvidersBlock({
       anchor.href = safeHref;
       anchor.target = '_blank';
       anchor.rel = 'noopener noreferrer';
-      anchor.textContent = '如未自动跳转，点此打开授权页';
-      linkRow.append(anchor, document.createTextNode('（完成后可粘贴登录凭证继续）'));
+      anchor.textContent = '打开授权页';
+      linkRow.append(anchor, document.createTextNode('（完成后粘贴登录凭据）'));
       wrap.append(linkRow);
     } catch {
       /* Ignore unsafe pending URLs */
@@ -217,7 +217,7 @@ function buildBillingSummaryCard(billing, sub, ui) {
 function appendBillingLedgerRows(wrap, billing, ui) {
   if (!Array.isArray(billing.items) || billing.items.length === 0) return;
   const { hairRow, valueNode, descNode } = ui;
-  const ledgerTitle = descNode('近期账本流水：', 'row-desc');
+  const ledgerTitle = descNode('近期账单明细', 'row-desc');
   const ledgerList = document.createElement('div');
   ledgerList.className = 'group';
   for (const item of billing.items.slice(0, 3)) {
@@ -248,7 +248,7 @@ function renderEmptyBillingSection(options, ui, loading, error, refreshBtn) {
 
 /** @param {string} owner @param {string} [currentUser] */
 function billingOwnerLabel(owner, currentUser) {
-  if (!owner) return '节点未提供归属信息';
+  if (!owner) return '服务器未提供归属信息';
   return owner === currentUser ? '我的账户' : '空间所有者账户';
 }
 
@@ -372,7 +372,7 @@ export function renderBundleMigrationSection({
   wrap.append(exportRow);
 
   if (!sessionId) {
-    wrap.append(descNode('先打开一个云端会话即可导出备份文件。', 'row-desc'));
+    wrap.append(descNode('打开云端会话后可导出备份', 'row-desc'));
   } else if (exportedBundle) {
     const digest = String(exportedBundle.bundleSha256 || '').slice(0, 16);
     const idLabel = exportedBundle.bundleId || exportedBundle.sessionId || sessionId;
@@ -411,7 +411,7 @@ export function renderBundleMigrationSection({
 
   options.append(sectionNode(
     '会话备份与迁移',
-    '导出当前会话记录以便备份，或将已有备份导入到当前云端空间。',
+    '导出当前会话或导入已有备份',
     wrap,
   ));
 }
@@ -490,7 +490,7 @@ export function renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId, switching
     title.textContent = space.name;
     const hint = document.createElement('span');
     hint.className = 'sheet-hint';
-    const specTag = space.sandboxMachineSize === 'm_2c4g' ? '2C/4G (2x)' : '1C/2G (1x)';
+    const specTag = space.sandboxMachineSize === 'm_2c4g' ? '2C/4G（2x）' : '1C/2G（1x）';
     hint.textContent = `${space.kind === 'team' ? '团队空间' : '个人空间'} · ${spaceRole(space.role)} · ${specTag}`;
     main.append(title, hint);
     btn.append(main);
@@ -565,7 +565,7 @@ export function renderSignedInCloudCardBody({
     for (const space of spaces) {
       const opt = document.createElement('option');
       opt.value = space.id;
-      opt.textContent = space.role ? `${space.name} (${spaceRole(space.role)})` : space.name;
+      opt.textContent = space.role ? `${space.name}（${spaceRole(space.role)}）` : space.name;
       if (space.id === selectedSpaceId) opt.selected = true;
       select.append(opt);
     }
@@ -587,7 +587,7 @@ export function renderSignedInCloudCardBody({
   connectBtn.type = 'button';
   connectBtn.className = 'primary-btn cloud-connect-btn';
   connectBtn.disabled = busy;
-  connectBtn.textContent = '直连云端空间';
+  connectBtn.textContent = '进入云端空间';
   applyButtonBusy(connectBtn, submitting, { label: '连接中…' });
   connectBtn.addEventListener('click', () => onConnect(selectedSpaceId));
 
@@ -677,7 +677,7 @@ export function renderCloudServerSelector({
     probeBtn.type = 'button';
     probeBtn.className = 'ghost-btn';
     probeBtn.disabled = busy || probing;
-    probeBtn.textContent = probing ? '探测中…' : '探测';
+    probeBtn.textContent = probing ? '测试中…' : '测试连接';
     probeBtn.addEventListener('click', onProbe);
     serverRow.append(urlLabel, urlInput, probeBtn);
     formWrap.append(serverRow);
@@ -725,7 +725,7 @@ export function renderCloudCredentialInputs({
 }) {
   const authTabs = document.createElement('div');
   authTabs.className = 'cloud-tabs';
-  for (const [kind, label] of [['password', '账密登录'], ['token', 'Token 登录']]) {
+  for (const [kind, label] of [['password', '账号密码登录'], ['token', 'Token 登录']]) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.className = 'cloud-tab';
@@ -776,14 +776,14 @@ export function renderCloudCredentialInputs({
     const tokenLabel = document.createElement('label');
     tokenLabel.className = 'sr-only';
     tokenLabel.htmlFor = tokenId;
-    tokenLabel.textContent = 'Wisle Bearer JWT Token';
+    tokenLabel.textContent = 'Wisle 登录凭据';
     const tokenInput = document.createElement('input');
     tokenInput.id = tokenId;
     tokenInput.className = 'cloud-input';
     tokenInput.type = 'password';
     tokenInput.autocomplete = 'off';
-    tokenInput.placeholder = '粘贴 Wisle 登录凭证';
-    tokenInput.setAttribute('aria-label', 'Wisle 登录凭证');
+    tokenInput.placeholder = '粘贴 Wisle 登录凭据';
+    tokenInput.setAttribute('aria-label', 'Wisle 登录凭据');
     tokenInput.value = token;
     tokenInput.disabled = busy;
     tokenInput.addEventListener('input', () => onTokenInput(tokenInput.value));

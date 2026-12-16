@@ -13,9 +13,9 @@ import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
 
 const CONFIRM_TIMEOUT_MS = 240_000;
 
-export const DECLINED_TEXT = '用户拒绝了这次操作，不要重试，除非用户再次明确要求。';
-export const CHANNEL_UNAVAILABLE_TEXT = '桌面确认通道不可用（未配置桌面控制通道地址或凭据），未执行这次操作。';
-export const CHANNEL_ERROR_TEXT = '桌面确认通道请求失败，未执行这次操作';
+export const DECLINED_TEXT = '用户拒绝了本次操作，除非用户再次明确要求，否则不要重试。';
+export const CHANNEL_UNAVAILABLE_TEXT = '无法连接桌面确认窗口，未执行本次操作。';
+export const CHANNEL_ERROR_TEXT = '桌面确认请求失败，未执行本次操作';
 
 export function controlConfig() {
   const url = String(process.env.DSH_DESKTOP_INSTALL_URL ?? '').trim();
@@ -47,7 +47,7 @@ function classifyConfirmPayload(response, data) {
     };
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-    return { ok: false, reason: 'channel-error', status: response.status, error: '桌面确认通道返回了非对象响应' };
+    return { ok: false, reason: 'channel-error', status: response.status, error: '桌面确认返回了无效响应' };
   }
   if (data.ok === true) {
     return { ...data, ok: true };
@@ -56,7 +56,7 @@ function classifyConfirmPayload(response, data) {
   if (data.declined === true) {
     return { ...data, ok: false, declined: true, reason: 'declined', error: error || DECLINED_TEXT };
   }
-  return { ...data, ok: false, reason: 'channel-error', error: error || '桌面确认通道未返回明确允许状态' };
+  return { ...data, ok: false, reason: 'channel-error', error: error || '桌面确认未返回明确的允许结果' };
 }
 
 async function post(control, pathname, body) {
@@ -86,7 +86,7 @@ async function post(control, pathname, body) {
       return { ok: false, reason: 'channel-error', status: response.status, error: `HTTP ${response.status}` };
     }
     const message = error instanceof Error ? error.message : String(error || 'invalid json');
-    return { ok: false, reason: 'channel-error', status: response.status, error: `无效 JSON 响应：${message}` };
+    return { ok: false, reason: 'channel-error', status: response.status, error: `确认响应解析失败：${message}` };
   }
   return classifyConfirmPayload(response, data);
 }

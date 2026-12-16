@@ -37,12 +37,12 @@ function mount(opts: { enabled?: boolean; writable?: boolean } = {}) {
 describe('ResizeRow', () => {
   it('writes the Switch immediately and disables it when the Host is not writable', () => {
     const writable = mount()
-    const toggle = screen.getByRole('switch', { name: 'Resize input by dragging' })
+    const toggle = screen.getByRole('switch', { name: 'Resizable composer' })
     expect(toggle).toHaveProperty('checked', false)
     fireEvent.click(toggle)
     expect(writable.setComposerResize).toHaveBeenCalledWith(true)
     cleanup()
     mount({ enabled: true, writable: false })
-    expect(screen.getByRole('switch', { name: 'Resize input by dragging' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'Resizable composer' })).toHaveProperty('disabled', true)
   })
 })

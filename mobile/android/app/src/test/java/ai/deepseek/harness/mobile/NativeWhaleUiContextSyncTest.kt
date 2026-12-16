@@ -225,7 +225,7 @@ class NativeWhaleUiContextSyncTest {
             val value = foldNativeHistory(entries).first().whaleUi!!.statePatch!!
             assertEquals(expected, value.outcome)
             assertTrue(value.statePatch.isEmpty())
-            assertFalse(formatWhaleUiStatePatchSummary(value, null, "zh").contains("已原地更新"))
+            assertFalse(formatWhaleUiStatePatchSummary(value, null, "zh").contains("已更新交互界面状态"))
         }
     }
 
@@ -276,15 +276,15 @@ class NativeWhaleUiContextSyncTest {
         assertEquals("latest", patch.targetId)
         assertFalse(patch.streaming)
         assertEquals(PatchOutcome.Confirmed, patch.outcome)
-        assertFalse(formatWhaleUiStatePatchSummary(patch, null, "zh").contains("已原地更新"))
+        assertFalse(formatWhaleUiStatePatchSummary(patch, null, "zh").contains("已更新交互界面状态"))
         val result = WhaleUiStatePatchResult(true, false, "latest", patch.statePatch.keys.toList())
         assertEquals(setOf("\$budget", "\$region"), patch.statePatch.keys)
         assertEquals(
-            "已原地更新 Whale UI 状态（\$budget, \$region）",
+            "已更新交互界面状态（\$budget, \$region）",
             formatWhaleUiStatePatchSummary(patch, result, locale = "zh"),
         )
         assertEquals(
-            "Updated Whale UI state in place (\$budget, \$region)",
+            "Updated interactive view state (\$budget, \$region)",
             formatWhaleUiStatePatchSummary(patch, result, locale = "en"),
         )
     }

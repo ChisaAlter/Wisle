@@ -129,7 +129,7 @@ function parseCustomIceServersText(text) {
     const parts = trimmed.split('|').map((p) => p.trim());
     const urls = parts[0];
     if (!/^(?:stuns?|turns?):/i.test(urls)) {
-      throw new Error(`无效的 STUN/TURN 地址：${urls}`);
+      throw new Error(`无效的网络服务器地址：${urls}`);
     }
     parsed.push({
       urls,
@@ -454,10 +454,10 @@ function parseAndValidateOffer(api, offerUrl) {
   try {
     offer = api.parseConnectionOfferFromUrl(offerUrl);
   } catch {
-    throw new Error('无效的配对链接（需要 dshd offer）');
+    throw new Error('无效的配对链接');
   }
   if (!offer || !offer.serverId) {
-    throw new Error('无效的配对链接（需要 dshd offer）');
+    throw new Error('无效的配对链接');
   }
   const pairingToken = offer.authBootstrap?.pairingToken;
   const expiresAt = offer.authBootstrap?.expiresAtMs;
@@ -471,7 +471,7 @@ function parseAndValidateOffer(api, offerUrl) {
   const relayEndpoint = migratedRelay.relayEndpoint;
   const lanEndpoints = normalizeLanEndpoints(offer.lan?.endpoints);
   if (!relayEndpoint && !lanEndpoints.length) {
-    throw new Error('配对 offer 缺少中继主机或局域网地址');
+    throw new Error('配对链接缺少中继服务器或局域网地址');
   }
   const offerIceServers = normalizeIceServerList(offer.iceServers);
   return {
@@ -517,7 +517,7 @@ function buildInitialRelayDeviceAuth(api, serverId, pairingToken, stored) {
       deviceSecret: stored.deviceSecret,
     };
   }
-  throw new Error('需要扫码配对或已保存的设备密钥');
+  throw new Error('需要扫码配对或使用已保存的配对凭据');
 }
 
 /**
@@ -675,7 +675,7 @@ export async function reconnectSticky(api, serverId, options = {}) {
     onTransportModeChange: handleTransportModeChange,
     onRelayDeviceAuthResult: (result) => {
       if (result?.ok !== false) return;
-      authError = new Error('这台设备的配对授权已失效，请重新扫码配对');
+      authError = new Error('当前设备的配对授权已失效，请重新扫码配对');
       client.setReconnectEnabled(false);
     },
   });

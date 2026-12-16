@@ -484,7 +484,11 @@ export function RemoteSettingsSection({ t }) {
         machine={editing}
         onSaved={(result) => {
           setFormOpen(false); setEditing(null)
-          if (result && result.warning) setErr(result.warning + (result.warningDetail ? ` (${result.warningDetail})` : ''))
+          if (result && result.warning) {
+            setErr(result.warning === 'secret-store-failed'
+              ? t('form.secretStoreWarning')
+              : result.warning + (result.warningDetail ? `（${result.warningDetail}）` : ''))
+          }
           refresh()
         }}
         onCancel={() => { setFormOpen(false); setEditing(null) }}

@@ -229,9 +229,12 @@ function eventSummaryText(ev: WorkItemEvent, zh: boolean): string {
     return data.text;
   }
   if (ev.kind === 'status' && typeof data.to === 'string') {
-    const reason = typeof data.reason === 'string' && data.reason.trim() ? `（${data.reason.trim()}）` : '';
-    const labels: Record<string, string> = { planned: '已计划', review: '待验收', done: '已完成', working: '进行中', waiting: '等待回访', needs_you: '需要你', canceled: '已取消' };
-    return zh ? `状态变更为${labels[data.to] || data.to}${reason}` : `Status changed to ${data.to}${reason}`;
+    const reason = typeof data.reason === 'string' && data.reason.trim()
+      ? (zh ? `（${data.reason.trim()}）` : ` (${data.reason.trim()})`)
+      : '';
+    const labelsZh: Record<string, string> = { planned: '已计划', review: '待验收', done: '已完成', working: '进行中', waiting: '等待跟进', needs_you: '需要你', canceled: '已取消' };
+    const labelsEn: Record<string, string> = { planned: 'Planned', review: 'In review', done: 'Done', working: 'Working', waiting: 'Waiting', needs_you: 'Needs you', canceled: 'Canceled' };
+    return zh ? `状态变更为${labelsZh[data.to] || data.to}${reason}` : `Status changed to ${labelsEn[data.to] || data.to}${reason}`;
   }
   if (ev.kind === 'snoozed') {
     return zh ? '已设置延后提醒' : 'Snoozed item';
@@ -977,7 +980,7 @@ export function BotItemDetailView({
         <button
           type="button"
           className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-          title={zh ? '返回列表 (Esc / Alt+←)' : 'Back (Esc / Alt+Left)'}
+          title={zh ? '返回列表（Esc / Alt+←）' : 'Back (Esc / Alt+Left)'}
           onClick={onBack}
         >
           <IconChevronLeft size={12} />
@@ -1000,7 +1003,7 @@ export function BotItemDetailView({
             type="button"
             className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
             disabled={!prevUid}
-            title={zh ? '上一条 (Alt+Ctrl/⌘+↑)' : 'Previous item (Alt+Cmd/Ctrl+Up)'}
+            title={zh ? '上一条（Alt+Ctrl/⌘+↑）' : 'Previous item (Alt+Cmd/Ctrl+Up)'}
             onClick={() => {
               if (prevUid) {
                 focusAfterStepRef.current = 'prev';
@@ -1015,7 +1018,7 @@ export function BotItemDetailView({
             type="button"
             className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
             disabled={!nextUid}
-            title={zh ? '下一条 (Alt+Ctrl/⌘+↓)' : 'Next item (Alt+Cmd/Ctrl+Down)'}
+            title={zh ? '下一条（Alt+Ctrl/⌘+↓）' : 'Next item (Alt+Cmd/Ctrl+Down)'}
             onClick={() => {
               if (nextUid) {
                 focusAfterStepRef.current = 'next';
@@ -1029,7 +1032,7 @@ export function BotItemDetailView({
       </div>
 
       {(loading && !item) || (item && item.uid !== itemUid) ? (
-        <div className="dsh-bots-item-skeleton" aria-busy="true" aria-label={zh ? '正在加载条目详情' : 'Loading item'}>
+        <div className="dsh-bots-item-skeleton" aria-busy="true" aria-label={zh ? '正在加载工作项详情' : 'Loading item'}>
           <div className="dsh-bots-pcard">
             <div className="dsh-bots-skel-line" style={{ width: '24%', height: 12 }} />
             <div className="dsh-bots-skel-line" style={{ width: '82%', height: 18 }} />
@@ -1051,7 +1054,7 @@ export function BotItemDetailView({
           </div>
         </div>
       ) : !item ? (
-        <div className="dsh-bots-empty">{zh ? '未找到该工作条目' : 'Item not found.'}</div>
+        <div className="dsh-bots-empty">{zh ? '未找到该工作项' : 'Item not found.'}</div>
       ) : (
         <>
           <div className="dsh-bots-pcard">
@@ -1387,7 +1390,7 @@ export function BotItemDetailView({
             >
               <BotChevron open={decisionsOpen} size={12} />
               <IconFileText size={12} />
-              <span>{zh ? '决策审计表 (decisions TSV)' : 'Decision audit (TSV)'}</span>
+              <span>{zh ? '决策记录' : 'Decision log'}</span>
               <span className="dsh-bots-badge">{decisionRows.length}</span>
             </button>
             <BotDisclosure open={decisionsOpen}>
@@ -1482,7 +1485,7 @@ export function BotItemDetailView({
                     >
                       <div className="dsh-bots-row">
                         <span style={{ fontWeight: 600, fontSize: 11.5 }}>
-                          {ev.actor?.kind === 'owner' ? (zh ? '你' : 'You') : (ev.actor?.kind || 'Bot')}
+                          {ev.actor?.kind === 'owner' ? (zh ? '你' : 'You') : (ev.actor?.kind || (zh ? '队友' : 'Teammate'))}
                         </span>
                         <span className="dsh-bots-muted">{formatRelativeTime(ev.createdAt, now, locale)}</span>
                       </div>
@@ -1566,7 +1569,7 @@ export function BotItemDetailView({
 
             {hasOpenQuestion && !replyingActive && (
               <div className="dsh-bots-plain-banner">
-                <span>{zh ? '普通评论模式（不会结题）' : 'Plain comment (won’t close question)'}</span>
+                <span>{zh ? '普通评论（不结题）' : 'Plain comment (keeps question open)'}</span>
                 <button
                   type="button"
                   className="dsh-bots-link-btn"
@@ -1606,9 +1609,12 @@ export function BotItemDetailView({
               ref={composerRef}
               className={`dsh-bots-ptextarea dsh-bots-composer-textarea ${composerGlow ? 'dsh-bots-composer-glow' : ''}`.trim()}
               rows={replyingActive ? 4 : 2}
-              placeholder={replyingActive
-                ? (zh ? '回复机器人的提问，或粘贴/拖入图片与文件… (Ctrl+Enter 发送)' : 'Reply to the question, or paste/drop files… (Ctrl+Enter)')
-                : (zh ? '添加评论，或粘贴/拖入图片与文件… (Ctrl+Enter 发送)' : 'Add a comment, or paste/drop files… (Ctrl+Enter)')}
+              placeholder={(() => {
+                const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '') ? '⌘Enter' : 'Ctrl+Enter';
+                return replyingActive
+                  ? (zh ? `回复提问，支持粘贴图片或文件（${mod} 发送）` : `Reply, or paste/drop files… (${mod})`)
+                  : (zh ? `添加评论，支持粘贴图片或文件（${mod} 发送）` : `Add a comment, or paste/drop files… (${mod})`);
+              })()}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               onPaste={handlePaste}

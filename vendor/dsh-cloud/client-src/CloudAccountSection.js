@@ -18,6 +18,24 @@ import { SafeToast } from './SafeToast.js';
 
 const h = React.createElement;
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
+const NOTICE_LOCALE_KEYS = Object.freeze({
+  'handoff-local-ok': 'notice.handoffLocalOk',
+  'handoff-cloud-ok': 'notice.handoffCloudOk',
+  'bundle-export-ok': 'notice.bundleExportOk',
+  'bundle-import-ok': 'notice.bundleImportOk',
+});
+
+/**
+ * Format structured store notice codes into localized UI text.
+ * @param {string} notice
+ * @param {Function} t
+ * @returns {string}
+ */
+function formatCloudNotice(notice, t) {
+  const key = /** @type {Record<string, string>} */ (NOTICE_LOCALE_KEYS)[notice];
+  return key ? t(key) : notice;
+}
+
 const FALLBACK_DEEPSEEK_STATE = Object.freeze({
   available: false,
   signedIn: false,
@@ -99,7 +117,7 @@ export function createCloudAccountSection({
       !activeError && cloudState.notice
         ? h(SafeToast, {
           key: `notice:${cloudState.notice}`,
-          text: cloudState.notice,
+          text: formatCloudNotice(cloudState.notice, t),
           tone: 'success',
           holdMs: 3500,
           onDone: clearToast,

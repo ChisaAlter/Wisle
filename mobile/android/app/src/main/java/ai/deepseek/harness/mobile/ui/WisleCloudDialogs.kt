@@ -294,7 +294,7 @@ internal fun WisleCloudLoginDialog(
         title = "登录云端空间",
         onDismiss = onDismiss,
         feedback = vm.cloudAuthError,
-        feedbackHint = "支持官方云或自建服务端，输入账号密码或 Bearer Token 登录。",
+        feedbackHint = "官方云 · 自建服务器",
         actions = {
             val canProbe = !vm.cloudAuthBusy && targetServerUrl.isNotBlank()
             val canSubmit = !vm.cloudAuthBusy && targetServerUrl.isNotBlank() &&
@@ -377,7 +377,7 @@ internal fun WisleCloudLoginDialog(
         Text("服务器类型", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CloudModeTab(
-                label = "官方云 (whaleisle.net)",
+                label = "官方云（whaleisle.net）",
                 selected = useOfficial,
                 enabled = !vm.cloudAuthBusy,
                 modifier = Modifier.weight(1f),
@@ -395,13 +395,13 @@ internal fun WisleCloudLoginDialog(
             NativeField(
                 value = customServerUrl,
                 onValueChange = { customServerUrl = it },
-                label = "自建服务器地址（https://...）",
+                label = "自建服务器地址（https://…）",
                 enabled = !vm.cloudAuthBusy,
             )
         }
         vm.cloudProbeInfo?.let { info ->
             Text(
-                text = "已识别：${info.displayName}（${if (info.serverMode == "official") "官方云" else "自建服"} · ${info.authMethods.joinToString("/").ifBlank { "Bearer" }}）",
+                text = "已识别：${info.displayName}（${if (info.serverMode == "official") "官方云" else "自建服务器"} · ${info.authMethods.joinToString("/").ifBlank { "Bearer" }}）",
                 color = colors.labelTertiary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -412,7 +412,7 @@ internal fun WisleCloudLoginDialog(
         Text("登录方式", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CloudModeTab(
-                label = "账密登录",
+                label = "账号密码登录",
                 selected = authTab == "password",
                 enabled = !vm.cloudAuthBusy,
                 modifier = Modifier.weight(1f),
@@ -595,7 +595,7 @@ private fun CloudSignOutDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         },
     ) {
         Text(
-            text = "将断开云端空间并清除本机的登录状态。已配对的电脑和本地设置不受影响。",
+            text = "将断开云端空间并清除此设备的登录状态。已配对的电脑和本地设置不受影响。",
             color = dsh().labelSecondary,
             fontSize = 13.sp,
             lineHeight = 20.sp,
@@ -612,7 +612,7 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
     var confirmSignOut by remember { mutableStateOf(false) }
 
     Text(
-        text = "Wisle 账号用于登录官方云或自建服务端并管理云端空间；它与电脑或云空间内部使用的 DeepSeek 模型账号相互独立。",
+        text = "用于登录云端空间，与 DeepSeek 模型账号独立。",
         color = colors.labelSecondary,
         fontSize = 12.sp,
         lineHeight = 18.sp,
@@ -720,7 +720,7 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "服务器：${session.serverDisplayName.ifBlank { session.serverOrigin }}（${if (session.serverMode == "official") "官方云" else "自建服"} · ${session.serverOrigin}）",
+                text = "服务器：${session.serverDisplayName.ifBlank { session.serverOrigin }}（${if (session.serverMode == "official") "官方云" else "自建服务器"} · ${session.serverOrigin}）",
                 color = colors.labelSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -869,10 +869,10 @@ internal fun formatBillingCents(cents: Long?, currency: String = "USD"): String 
 }
 
 internal fun formatSubscriptionPlanTier(sub: CloudSubscriptionSummary): String = when (sub.planId.trim().lowercase()) {
-    "free" -> "Free"
+    "free" -> "免费版"
     "pro" -> "Pro"
     "max" -> "Max"
-    else -> sub.planName.ifBlank { sub.planId }.ifBlank { "Free" }
+    else -> sub.planName.ifBlank { sub.planId }.ifBlank { "免费版" }
 }
 
 private fun formatComputeHours(minutes: Long, divisor: Double): String {
@@ -983,7 +983,7 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             val statusLabel = subscriptionStatusLabel(sub.status)
             val computeDetail = when {
                 sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled ->
-                    "0 分钟（Free 仅限本地电脑与自建服务）"
+                    "0 分钟（免费版仅限本地电脑与自建服务器）"
                 sub.includedComputeMinutes > 0L || sub.remainingComputeMinutes > 0L -> {
                     val h1 = formatComputeHours(sub.remainingComputeMinutes, 60.0)
                     val h2 = formatComputeHours(sub.remainingComputeMinutes, 120.0)
@@ -1030,7 +1030,7 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             val sign = if ((item.amountCents ?: 0) > 0) "+" else ""
             val label = item.description.ifBlank { item.kind }
             Text(
-                text = "账本：$label ($sign${formatBillingCents(item.amountCents, item.currency)})",
+                text = "账单明细：$label（$sign${formatBillingCents(item.amountCents, item.currency)}）",
                 color = colors.labelTertiary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -1070,7 +1070,7 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
     ) {
         if (session.activeSpaceId.isNotBlank() && !vm.isOwnedCloudSpace(session, session.activeSpaceId)) {
             Text(
-                text = "当前为他人共享空间，兑换码将激活到个人账户（不会更改此共享空间配额）。",
+                text = "共享空间：兑换码将激活到个人账号，不影响此空间配额。",
                 color = colors.labelTertiary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -1178,12 +1178,12 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
             }
         }
         val specHint = when {
-            isEnforcedFree -> "Free 套餐在官方云仅支持本地与自建模式，激活兑换码后可调整云沙箱规格。"
-            activeSpace == null -> "请先选择云端空间。"
-            !canConfigure -> "当前账号不能修改此空间的算力规格。"
-            vm.cloudSandboxConfigBusy -> "正在更新当前空间算力规格…"
-            !sub.enforcementEnabled -> "此节点未启用套餐限制。"
-            else -> "2C/4G 规格按 2x 扣减算力分钟。"
+            isEnforcedFree -> "免费版仅支持本地与自建，激活兑换码后可调整。"
+            activeSpace == null -> "请先选择云端空间"
+            !canConfigure -> "无权修改此空间算力规格"
+            vm.cloudSandboxConfigBusy -> "正在更新算力规格…"
+            !sub.enforcementEnabled -> "未启用方案限制"
+            else -> "2C/4G 按 2 倍消耗算力时长"
         }
         Text(
             text = specHint,

@@ -42,7 +42,7 @@ test('fetchOlderTimeline requests the before-window with the cursor', async () =
 });
 
 test('fetchOlderTimeline rejects a missing cursor and surfaces payload errors', async () => {
-  await assert.rejects(() => fetchOlderTimeline({}, 'a1', null), /没有可用的历史游标/);
+  await assert.rejects(() => fetchOlderTimeline({}, 'a1', null), /没有更多历史记录/);
   const client = {
     async fetchAgentTimeline() {
       return { error: 'agent not loaded' };

@@ -10,8 +10,8 @@ import {
 test('extensionStatusLabel maps all known statuses and keeps unknown verbatim', () => {
   assert.equal(extensionStatusLabel('enabled'), '已启用');
   assert.equal(extensionStatusLabel('global-disabled'), '已全局停用');
-  assert.equal(extensionStatusLabel('provider-enabled'), '按提供方启用');
-  assert.equal(extensionStatusLabel('provider-disabled'), '按提供方停用');
+  assert.equal(extensionStatusLabel('provider-enabled'), '按提供商启用');
+  assert.equal(extensionStatusLabel('provider-disabled'), '按提供商停用');
   assert.equal(extensionStatusLabel('agent-enabled'), '按会话启用');
   assert.equal(extensionStatusLabel('agent-disabled'), '按会话停用');
   assert.equal(extensionStatusLabel('future-status'), 'future-status');

@@ -216,7 +216,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
     return {
       blocked: true,
       code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-      error: `无法解析命中受保护控制端口的目标主机 ${canonical}:${port}（fail-closed）`,
+      error: `无法解析受保护的控制端口目标主机 ${canonical}:${port}，已阻止转发`,
       matchedOrigin: blockedTargets[0].origin,
       resolvedAddresses: [],
     }
@@ -226,7 +226,7 @@ export async function checkForwardTargetSafety({ targetHost, targetPort, blocked
       return {
         blocked: true,
         code: 'SSRF_CONTROL_ORIGIN_BLOCKED',
-        error: `禁止转发到解析为环回控制端口的目标 ${canonical} (${addr}:${port})`,
+        error: `禁止转发到指向本机控制端口的目标 ${canonical}（${addr}:${port}）`,
         matchedOrigin: anyLoopback.origin,
         resolvedAddress: addr,
       }

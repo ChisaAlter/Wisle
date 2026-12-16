@@ -3,6 +3,7 @@
  * for `createCloudStore`.
  */
 
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 import {
   extractAuthProviders,
   formatCloudErrorMessage,
@@ -11,15 +12,16 @@ import {
 export function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === 'string'
     ? result.error
-    : (result?.error?.message || `${method} failed`);
+    : (result?.error?.message || translateCloud(getActiveCloudLocale(), 'error.operationFailed'));
   return formatCloudErrorMessage(rawMsg);
 }
 
 function formatFailureText(method, res, err) {
+  const fallback = translateCloud(getActiveCloudLocale(), 'error.operationFailed');
   if (err !== undefined) {
-    return formatCloudErrorMessage(err) || `${method} failed`;
+    return formatCloudErrorMessage(err) || fallback;
   }
-  return extractResultErrorMessage(method, res) || `${method} failed`;
+  return extractResultErrorMessage(method, res) || fallback;
 }
 
 export function isFailedBridgeResult(result) {
@@ -77,7 +79,7 @@ export function createCloudOAuthController(ctx) {
    */
   const runOAuthSignIn = async (method, args = []) => {
     if (isDisposed() || !bridge || typeof bridge[method] !== 'function') {
-      return { ok: false, error: `${method} unavailable` };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
     const opGen = ++epochs.authOpGen;
     setOAuthPhase('starting');

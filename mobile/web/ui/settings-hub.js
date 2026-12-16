@@ -5,7 +5,7 @@ function channelLabel(origin) {
   try {
     const { protocol, port } = new URL(origin);
     if (protocol === 'https:') return 'HTTPS';
-    if (protocol === 'http:') return port ? '局域网 :' + port : '局域网';
+    if (protocol === 'http:') return port ? `局域网（端口 ${port}）` : '局域网';
   } catch { /* No origin until a connection is available. */ }
   return '连接方式未知';
 }
@@ -173,24 +173,24 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
   ];
   if (transport === 'cloud') {
     connectionRows.push(
-      { pane: '云端空间', desc: spaceName ? `当前：${spaceName} · 切换空间与算力规格` : '切换空间与算力规格' },
-      { pane: '账号与账单', desc: billingHint || '余额、配额与兑换码' },
+      { pane: '云端空间', desc: spaceName || '空间与算力' },
+      { pane: '账号与账单', desc: billingHint || '余额 · 配额 · 兑换码' },
     );
   }
   connectionRows.push(
     transport === 'cloud'
       ? { pane: '断开云端连接', desc: '保留登录状态', danger: true, action: 'logout' }
-      : { pane: '断开这台设备', desc: '移除本机配对和草稿', danger: true, action: 'logout' },
+      : { pane: '断开此电脑', desc: '清除当前设备配对凭据', danger: true, action: 'logout' },
   );
   return [
     {
-      label: '这次连接',
+      label: '当前连接',
       rows: connectionRows,
     },
     {
       label: '当前会话',
       rows: [
-        { pane: '权限', desc: accessMode || '由提供方决定' },
+        { pane: '权限', desc: accessMode || '由提供商决定' },
         { pane: '模型', desc: '当前会话' },
         { pane: '会话用量', desc: usage || '当前会话' },
       ],
@@ -199,23 +199,23 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
       label: '工作区',
       rows: [
         { pane: '工作区', desc: gitLine || '' },
-        { pane: '文件', desc: '浏览 · 预览 · 插入路径' },
+        { pane: '文件', desc: '目录浏览 · 预览' },
       ],
     },
     {
-      label: '这台手机',
+      label: '当前设备',
       rows: [
         { pane: '外观', desc: schemeLabel(scheme) },
-        { pane: '阅读与输入', desc: '字号 · 思考过程 · Enter 发送' },
+        { pane: '阅读与输入', desc: '字号 · 思考 · 发送键' },
       ],
     },
     {
-      label: transport === 'cloud' ? '云端空间' : '电脑',
+      label: transport === 'cloud' ? '云端空间' : '电脑端',
       rows: [
-        { pane: '自动化', desc: transport === 'cloud' ? '连接电脑后管理定时任务和自主循环' : '定时任务 · 自主循环 · 运行日志' },
-        { pane: 'MCP', desc: '服务器状态 · 启用 · 测试' },
-        { pane: '技能', desc: '查看 · 调用开关' },
-        { pane: '插件', desc: '插件包与插件启停' },
+        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑' : '定时任务 · 自主循环' },
+        { pane: 'MCP', desc: 'MCP 服务器' },
+        { pane: '技能', desc: '技能开关' },
+        { pane: '插件', desc: '插件管理' },
       ],
     },
     {

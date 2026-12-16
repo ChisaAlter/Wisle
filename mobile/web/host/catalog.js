@@ -227,7 +227,7 @@ function workspaceChoices(workspaces, hostDescribe = {}) {
     scratchCwd,
     // Creating here must land in the scratch cwd, or the desktop would not
     // list the Session (it is neither a member nor a no-directory task).
-    noFolder: { id: '', name: '无工作区文件夹', cwd: scratchCwd },
+    noFolder: { id: '', name: '无工作目录', cwd: scratchCwd },
   };
 }
 

@@ -78,7 +78,7 @@ export async function submitSessionRename() {
   } catch (error) {
     if (state.sessionRename !== rename) return;
     rename.busy = false;
-    rename.error = error?.message || '电脑没有响应';
+    rename.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
     operationError(rename.error, () => {
       state.sessionRename = rename;
       renderDialog();
@@ -100,7 +100,7 @@ export async function forkSession(row) {
     renderSessions();
     if (created.sessionId) await openSession(created.sessionId);
   } catch (error) {
-    showBanner(`Fork 失败：${error?.message || '电脑没有响应'}`);
+    showBanner(`创建分支会话失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
   }
 }
 
@@ -115,7 +115,7 @@ export async function moveSession(row, direction) {
     await refreshHostCatalog();
     renderSessions();
   } catch (error) {
-    showBanner(`排序失败：${error?.message || '电脑没有响应'}`);
+    showBanner(`排序失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
   }
 }
 
@@ -131,7 +131,7 @@ async function regenerateSessionTitle(row) {
     requirePromptReceipt(value);
     setToast('已请求重新生成标题', { tone: 'info' });
   } catch (error) {
-    showBanner(`重新生成标题失败：${error?.message || '电脑没有响应'}`);
+    showBanner(`重新生成标题失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
   }
 }
 
@@ -175,7 +175,7 @@ export async function runSessionConfirm() {
   } catch (error) {
     if (state.sessionConfirm !== confirm) return;
     confirm.busy = false;
-    confirm.error = error?.message || '电脑没有响应';
+    confirm.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
     operationError(confirm.error, () => {
       state.sessionConfirm = confirm;
       renderDialog();
@@ -221,7 +221,7 @@ export async function unarchiveFromHistory(row) {
   } catch (error) {
     if (state.history !== view) return;
     view.busyId = '';
-    view.error = `取消归档失败：${error?.message || '电脑没有响应'}`;
+    view.error = `取消归档失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
     operationError(view.error, () => {
       state.history = view;
       renderSheet();

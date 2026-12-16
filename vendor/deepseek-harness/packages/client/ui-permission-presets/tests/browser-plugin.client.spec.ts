@@ -40,7 +40,7 @@ const CATALOG: PermissionCatalog = {
     {
       value: 'auto',
       name: 'Auto review',
-      description: 'Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.',
+      description: 'No sandbox; same-model review before tool calls (experimental).',
     },
   ],
 }
@@ -203,13 +203,13 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'workspace-write')?.active).toBe(true)
     expect(again.find(option => option.id === 'read-only')?.detail).toBe('Reads only.')
     expect(again.find(option => option.id === 'auto')?.detail)
-      .toBe('Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.')
+      .toBe('No sandbox; same-model review before tool calls (experimental).')
     // English built-ins use product labels; other kebab-case names title-case.
-    expect(again.map(option => option.label)).toEqual(['Read Only', 'Workspace Write', 'Full access', 'Auto review'])
+    expect(again.map(option => option.label)).toEqual(['Read only', 'Workspace write', 'Full access', 'Auto review'])
     expect(again.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
       title: 'Enable Full access?',
       description: accessEn['confirm.description'],
-      acknowledgeLabel: 'I understand the risks and want to continue',
+      acknowledgeLabel: 'I understand the risks',
       cancelLabel: 'Cancel',
       confirmLabel: 'Enable Full access',
     })
@@ -218,7 +218,7 @@ describe('ui-permission browser plugin', () => {
       confirmation: {
         title: 'Enable Auto review (experimental)?',
         description: accessEn['auto.confirm.description'],
-        acknowledgeLabel: 'I understand these risks and want to continue',
+        acknowledgeLabel: 'I understand the risks',
         cancelLabel: 'Cancel',
         confirmLabel: 'Enable Auto review',
       },
@@ -229,7 +229,7 @@ describe('ui-permission browser plugin', () => {
     expect(localized.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
       title: '确认启用完全权限？',
       description: accessZh['confirm.description'],
-      acknowledgeLabel: '我已了解风险，并愿意继续',
+      acknowledgeLabel: '我已知晓风险',
       cancelLabel: '取消',
       confirmLabel: '启用完全权限',
     })
@@ -309,7 +309,7 @@ describe('ui-permission browser plugin', () => {
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const options = await b.popup().options(proj, new AbortController().signal)
     expect(options.find(option => option.id === 'auto')?.detail)
-      .toBe('无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。')
+      .toBe('无沙箱，工具调用前由同模型自动审查（实验）')
   })
 
   it('a pick submits the /permission line; rejection and unmatched throw', async () => {

@@ -83,7 +83,7 @@ async function listReadyProviders(client, cwd) {
     }];
   });
   if (!ready.length) {
-    throw new Error('电脑端没有已就绪的智能体提供方；请先在电脑端完成提供方设置');
+    throw new Error('电脑端没有已就绪的智能体提供商，请先在电脑端完成提供商设置');
   }
   return ready;
 }
@@ -95,7 +95,7 @@ async function listReadyProviders(client, cwd) {
  */
 async function createMobileAgent(client, { workspaceId, cwd, provider, modeId, model } = {}) {
   if (typeof cwd !== 'string' || !cwd || typeof provider !== 'string' || !provider) {
-    throw new Error('请先选择工作区和提供方');
+    throw new Error('请先选择工作区和提供商');
   }
   const agent = await client.createAgent({
     provider,
@@ -157,7 +157,7 @@ function agentModelState(agent) {
  */
 async function listAgentModels(client, provider, cwd) {
   if (typeof provider !== 'string' || !provider) {
-    throw new Error('当前会话没有提供方信息');
+    throw new Error('当前会话没有提供商信息');
   }
   const payload = await client.listProviderModels(provider, cwd ? { cwd } : {});
   const message = errorMessage(payload?.error);
@@ -174,7 +174,7 @@ async function listAgentModels(client, provider, cwd) {
       : []
   ));
   if (!rows.length) {
-    throw new Error('提供方没有返回可选模型；请在电脑端检查提供方设置');
+    throw new Error('提供商没有返回可选模型，请在电脑端检查提供商设置');
   }
   return rows;
 }

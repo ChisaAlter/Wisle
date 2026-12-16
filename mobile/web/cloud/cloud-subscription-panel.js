@@ -14,8 +14,8 @@
  */
 
 const MACHINE_SPEC_OPTIONS = [
-  ['s_1c2g', '1C/2G (1x)'],
-  ['m_2c4g', '2C/4G (2x)'],
+  ['s_1c2g', '1C/2G（1x）'],
+  ['m_2c4g', '2C/4G（2x）'],
 ];
 
 /**
@@ -32,10 +32,10 @@ export function extractSubscription(billing) {
  */
 export function formatPlanTierLabel(sub) {
   const id = String(sub.planId || '').trim().toLowerCase();
-  if (id === 'free') return 'Free';
+  if (id === 'free') return '免费版';
   if (id === 'pro') return 'Pro';
   if (id === 'max') return 'Max';
-  return sub.planName || sub.planId || 'Free';
+  return sub.planName || sub.planId || '免费版';
 }
 
 /**
@@ -103,7 +103,7 @@ function formatRemainingMinutesText(sub) {
     const total = sub.includedComputeMinutes > 0
       ? `${sub.remainingComputeMinutes} / ${sub.includedComputeMinutes}`
       : String(sub.remainingComputeMinutes);
-    return `${total} 分钟（1C/2G ${h1}h · 2C/4G ${h2}h）`;
+    return `${total} 分钟（1C/2G ${h1} 小时 · 2C/4G ${h2} 小时）`;
   }
   return sub.enforcementEnabled ? '0 分钟' : '自建不限时长';
 }
@@ -116,7 +116,7 @@ function formatRemainingMinutesText(sub) {
 export function buildSubscriptionCardRows(sub, ui) {
   const { hairRow, valueNode } = ui;
   if (!sub.enforcementEnabled && !sub.includedComputeMinutes && !sub.maxConcurrentSandboxes) {
-    return [hairRow('套餐限制', '算力和并发由当前节点管理', valueNode('未启用'))];
+    return [hairRow('方案限制', '由当前服务器管理', valueNode('未启用'))];
   }
   const rows = [
     hairRow('当前方案', '', valueNode(`${formatPlanTierLabel(sub)}（${formatSubscriptionStatusLabel(sub.status)}）`)),
@@ -171,7 +171,7 @@ function renderRedeemCodeBlock({
     ),
   );
   if (isSharedNonOwner) {
-    block.append(descNode('当前为他人共享空间，兑换码将激活到个人账户（不会更改此共享空间配额）。', 'cloud-info'));
+    block.append(descNode('共享空间：兑换码将激活到个人账号，不影响此空间配额。', 'cloud-info'));
   }
 
   const row = document.createElement('div');
@@ -206,11 +206,11 @@ function renderRedeemCodeBlock({
  * @returns {string}
  */
 function resolveMachineSpecHint(isEnforcedFree, activeSpace, isAdminOrOwner, enforced = true) {
-  if (isEnforcedFree) return 'Free 套餐在官方云仅支持本地与自建模式，激活兑换码后可调整云沙箱规格。';
-  if (!activeSpace?.id) return '请先选择云端空间。';
-  if (!isAdminOrOwner) return '当前账号不能修改此空间的算力规格。';
-  if (!enforced) return '此节点未启用套餐限制。';
-  return '2C/4G 规格按 2x 扣减算力分钟。';
+  if (isEnforcedFree) return '免费版仅支持本地与自建，激活兑换码后可调整。';
+  if (!activeSpace?.id) return '请先选择云端空间';
+  if (!isAdminOrOwner) return '无权修改此空间算力规格';
+  if (!enforced) return '未启用方案限制';
+  return '2C/4G 按 2 倍消耗算力时长';
 }
 
 /**
@@ -226,7 +226,7 @@ function buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChang
   const select = document.createElement('select');
   select.className = 'cloud-select';
   select.disabled = disabled;
-  select.setAttribute('aria-label', '当前空间云沙箱算力规格');
+  select.setAttribute('aria-label', '当前空间云端沙箱算力规格');
   const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
   const enforceAllowed = Boolean(sub.enforcementEnabled && allowed.length > 0);
   for (const [value, label] of MACHINE_SPEC_OPTIONS) {
@@ -327,7 +327,7 @@ export function appendSubscriptionControls({
   onMachineSizeChange,
 }) {
   if (sub.planId === 'free' && sub.enforcementEnabled) {
-    wrap.append(ui.descNode('Free 方案在官方云仅支持本地电脑与自建服务（0 分钟云沙箱算力），激活 Pro / Max 兑换码即可开启云端沙箱。', 'cloud-info'));
+    wrap.append(ui.descNode('免费版仅支持本地电脑与自建服务器，激活 Pro / Max 兑换码开启云端沙箱。', 'cloud-info'));
   }
   wrap.append(
     renderRedeemCodeBlock({

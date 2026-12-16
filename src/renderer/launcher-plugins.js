@@ -12,8 +12,8 @@ const LAUNCHER_PLUGIN_ERROR_LABELS = {
   'missing-names': '缺少插件名称。',
   'import-in-progress': '正在执行数据导入，请等待完成后再修改插件。',
   'maintenance-in-progress': '当前正在执行安装或维护操作，请稍后再试。',
-  'import-recovery-blocked': '存在未完成的导入恢复事务，请先处理后再重试。',
-  'stop-failed': '停止桌面端失败，无法对齐插件变更。',
+  'import-recovery-blocked': '存在未完成的数据导入恢复任务，请先处理后再重试。',
+  'stop-failed': '停止桌面端失败，无法应用插件变更。',
   'verify-failed': '配置或恢复状态校验失败，请重试。',
   'config-write-failed': '写入插件配置失败，请检查权限后重试。',
 };
@@ -65,8 +65,8 @@ function forensicsSummaryText(forensics) {
   if (forensics.genericCause) {
     const recovery = window.launcherRecovery;
     const labels = recovery?.GENERIC_LABELS || {
-      oom: '检测到内存不足（OOM），与单个插件无关。',
-      'port-excluded': '端口被系统保留或无权监听（listen EACCES），与插件无关，跳过用户插件无法修复。',
+      oom: '检测到内存不足，与单个插件无关。',
+      'port-excluded': '端口被系统保留或无权监听，与插件无关，跳过用户插件无法修复。',
       'port-in-use': '检测到端口被占用，与单个插件无关。',
       'missing-node': '未找到 Node 运行时，与单个插件无关。',
     };
@@ -93,18 +93,18 @@ function renderPluginBoard(forensics, options = {}) {
     }
   }
   if (!forensics) {
-    mount(list, h('li', {}, h('span', { class: 'row-meta' }, '尚未扫描，点击「重新扫描」生成排查结果。')));
+    mount(list, h('li', {}, h('span', { class: 'row-meta' }, '点击「刷新」扫描插件')));
     return;
   }
   const allowRemove = options.allowRemove === true;
   const rows = pluginBoardRows(forensics, options.sortSuspectsFirst === true);
   if (!rows.length) {
-    mount(list, h('li', {}, h('span', { class: 'row-meta' }, '未检测到插件，当前插件环境为空。')));
+    mount(list, h('li', {}, h('span', { class: 'row-meta' }, '暂无已安装插件')));
     return;
   }
   mount(list, ...rows.map((row) => {
     const marks = [
-      row.inBox ? badge('内置组件', true) : (row.orphan ? badge('未在 profile 登记', true) : null),
+      row.inBox ? badge('内置组件', true) : (row.orphan ? badge('未登记', true) : null),
       row.officialTemplate ? badge('官方模板') : null,
       row.preset ? badge('桌面预置') : null,
       row.disabled ? badge('已禁用') : null,
@@ -112,9 +112,9 @@ function renderPluginBoard(forensics, options = {}) {
     ];
     const actions = [];
     if (row.inBox) {
-      actions.push(h('span', { class: 'row-meta' }, '桌面内置组件损坏；禁用或跳过均无效，需重装桌面端。'));
+      actions.push(h('span', { class: 'row-meta' }, '内置组件异常，需重装'));
     } else if (row.orphan) {
-      actions.push(h('span', { class: 'row-meta' }, '日志中出现但未写入 profile，无法在此禁用。'));
+      actions.push(h('span', { class: 'row-meta' }, '未在配置中，无法禁用'));
     } else if (row.officialTemplate) {
       actions.push(h('span', { class: 'row-meta', title: '官方模板插件不可禁用。' }, '不可禁用'));
     } else if (row.disabled) {
@@ -130,7 +130,7 @@ function renderPluginBoard(forensics, options = {}) {
           type: 'button',
           class: 'ghost small',
           dataset: { desktopTabHandoff: 'plugins' },
-          title: '轻量启动器不含插件工具链；点击打开完整桌面端移除插件',
+          title: '精简启动器不含插件工具链；点击打开完整桌面端移除插件',
         }, '在桌面端移除')
         : h('button', { type: 'button', class: 'danger small', dataset: { remove: row.name } }, '移除'));
     }

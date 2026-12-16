@@ -285,7 +285,14 @@ function createDesktopPetManager(options = {}) {
     if (template.length) {
       template.push({ type: 'separator' });
     }
-    template.push({ label: '隐藏桌面宠物', click: () => setEnabled(false) });
+    const isEn = (() => {
+      try {
+        return require('./desktop-locale-state').getActiveDesktopLocale().id === 'en';
+      } catch {
+        return false;
+      }
+    })();
+    template.push({ label: isEn ? 'Hide Desktop Pet' : '隐藏桌面宠物', click: () => setEnabled(false) });
     const menu = Menu.buildFromTemplate(template);
     const anchor = lastBounds || { x: 0, y: 0, width: 0, height: 0 };
     menu.popup({

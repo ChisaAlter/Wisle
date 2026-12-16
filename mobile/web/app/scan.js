@@ -59,7 +59,7 @@ function handleScanHit(raw) {
   if (outcome.kind === 'invalid') {
     if (raw !== lastInvalidScan) {
       lastInvalidScan = raw;
-      operationError('二维码里没有配对密钥，请扫桌面远程弹窗里的二维码');
+      operationError('该二维码缺少配对密钥，请扫描电脑端远程连接窗口中的二维码');
     }
     return false;
   }
@@ -108,7 +108,7 @@ async function startScan() {
   const track = scanStream.getVideoTracks()[0];
   if (track?.getCapabilities?.().torch) {
     scanTorch.classList.remove('hidden');
-    scanTorch.textContent = '手电筒';
+    scanTorch.textContent = '打开手电筒';
   }
   const loop = scanLoopId += 1;
   let lastDetect = 0;
@@ -145,7 +145,7 @@ async function toggleTorch() {
   } finally {
     scanTorch.disabled = false;
     buttonBusy(scanTorch, false);
-    scanTorch.textContent = torchOn ? '关闭手电' : '手电筒';
+    scanTorch.textContent = torchOn ? '关闭手电筒' : '打开手电筒';
   }
 }
 

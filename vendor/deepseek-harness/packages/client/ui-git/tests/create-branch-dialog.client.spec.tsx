@@ -32,9 +32,9 @@ function mount(overrides: Partial<CreateBranchDialogProps> = {}) {
 describe('CreateBranchDialog', () => {
   it('shows the create-and-checkout copy and disables submit until a name is typed', () => {
     mount()
-    expect(screen.getByRole('dialog', { name: 'Create and checkout new branch' })).toBeTruthy()
-    expect(screen.getByText('Create a new local branch from the current HEAD and switch to it immediately.')).toBeTruthy()
-    expect(screen.getByText('This version only creates and switches from the current HEAD.')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'New branch' })).toBeTruthy()
+    expect(screen.getByText('Create a local branch from HEAD and switch to it.')).toBeTruthy()
+    expect(screen.getByText('Branches from current HEAD.')).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create and switch' }).disabled).toBe(true)
   })
 

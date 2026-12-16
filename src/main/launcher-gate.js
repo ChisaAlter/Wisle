@@ -168,7 +168,7 @@ function shouldCloseLauncherAfterDesktopStart({
  */
 function updateStayHint(check, outcome) {
   if (outcome?.manualInstall === true) {
-    const message = outcome.message || '已打开安装映像，请将 Wisle 拖入 Applications 完成更新';
+    const message = outcome.message || '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新';
     return { ...check, message, hint: `${message}。完成后重新打开应用。` };
   }
   if (outcome && outcome.launched === true) {
@@ -176,7 +176,7 @@ function updateStayHint(check, outcome) {
     return { ...check, message, hint: `${message}。` };
   }
   if (outcome && outcome.openedPage === true) {
-    const message = '该版本没有安装包资产，已打开发布页';
+    const message = '该版本暂无可用的安装包，已打开发布页';
     return { ...check, message, hint: `${message}。仍可启动桌面端。` };
   }
   const message = (outcome && outcome.message) || '更新未完成，可稍后重试或手动启动桌面端';

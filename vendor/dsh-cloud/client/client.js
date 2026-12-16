@@ -2862,26 +2862,26 @@ var transferZh = {
   "handoff.toLocalShort": "\u53D6\u56DE\u5FEB\u7167\u2026",
   "handoff.toCloud": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167\u2026",
   "handoff.menuAriaSandbox": "\u4E91\u7AEF\u6C99\u7BB1\u64CD\u4F5C",
-  "handoff.menuAriaLocal": "\u4E91\u7AEF\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
+  "handoff.menuAriaLocal": "\u4E91\u7AEF\u534F\u540C\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
   "handoff.modalLocalTitle": "\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
   "handoff.modalCloudTitle": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
   "handoff.targetRepo": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
-  "handoff.targetRepoPlaceholder": "\u4F8B\u5982 D:\\repos\\my-app \u6216 /workspace/my-app",
+  "handoff.targetRepoPlaceholder": "\u4F8B\u5982\uFF1A/path/to/my-app",
   "handoff.snapshotId": "\u5FEB\u7167\u7F16\u53F7",
   "handoff.snapshotPlaceholder": "\u7C98\u8D34\u4E0A\u4F20\u65F6\u6536\u5230\u7684\u5FEB\u7167\u7F16\u53F7",
   "handoff.buildCommand": "\u672C\u5730\u6784\u5EFA\u547D\u4EE4\uFF08\u53EF\u9009\uFF09",
-  "handoff.buildCommandPlaceholder": "\u4F8B\u5982 npm test\uFF08\u53EF\u7559\u7A7A\uFF09",
+  "handoff.buildCommandPlaceholder": "\u4F8B\u5982\uFF1Anpm test\uFF08\u53EF\u7559\u7A7A\uFF09",
   "handoff.confirm": "\u5F00\u59CB\u4F20\u8F93",
   "handoff.cancel": "\u53D6\u6D88",
-  "handoff.success": "\u4ED3\u5E93\u5FEB\u7167\u5DF2\u4FDD\u5B58\u3002\u8BF7\u4FDD\u7559\u7F16\u53F7\uFF0C\u5728\u76EE\u6807\u8BBE\u5907\u9009\u62E9\u300C\u4ECE\u4E91\u7AEF\u53D6\u56DE\u300D\u5E76\u7C98\u8D34\u7F16\u53F7\u3002\u539F\u4F1A\u8BDD\u4ECD\u5728\u672C\u673A\u3002",
-  "handoff.failed": "\u672A\u786E\u8BA4\u5FEB\u7167\u4F20\u8F93\uFF0C\u8BF7\u68C0\u67E5\u5DE5\u4F5C\u7A7A\u95F4\u548C\u4ED3\u5E93\u3002",
+  "handoff.success": "\u4ED3\u5E93\u5FEB\u7167\u5DF2\u4FDD\u5B58\u3002\u8BF7\u4FDD\u7559\u7F16\u53F7\uFF0C\u5728\u76EE\u6807\u8BBE\u5907\u9009\u62E9\u300C\u4ECE\u4E91\u7AEF\u53D6\u56DE\u300D\u5E76\u7C98\u8D34\u7F16\u53F7\u3002\u539F\u4F1A\u8BDD\u4ECD\u4FDD\u7559\u5728\u672C\u673A\u3002",
+  "handoff.failed": "\u5FEB\u7167\u4F20\u8F93\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u6240\u9009\u5DE5\u4F5C\u7A7A\u95F4\u548C\u4ED3\u5E93\u72B6\u6001\u3002",
   "bundle.export": "\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF",
   "bundle.import": "\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730",
   "bundle.panelToggle": "\u4F20\u8F93\u4F1A\u8BDD",
   "bundle.panelAction": "\u4F20\u8F93\u4F1A\u8BDD\u2026",
   "bundle.modalTitle": "\u4F20\u8F93\u4F1A\u8BDD",
-  "bundle.modalExportDesc": "\u5C06\u5F53\u524D\u5BF9\u8BDD\u7684\u72EC\u7ACB\u526F\u672C\u4FDD\u5B58\u5230\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u3002",
-  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u673A\u72EC\u7ACB\u4F1A\u8BDD\u3002",
+  "bundle.modalExportDesc": "\u4FDD\u5B58\u5F53\u524D\u5BF9\u8BDD\u526F\u672C\u81F3\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
+  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u5730\u72EC\u7ACB\u4F1A\u8BDD",
   "bundle.cloudSessionId": "\u4E91\u7AEF\u4F1A\u8BDD ID\uFF08\u53EF\u9009\uFF09",
   "bundle.cloudSessionPlaceholder": "\u7559\u7A7A\u9ED8\u8BA4\u4F7F\u7528\u5F53\u524D\u4E91\u7AEF\u4F1A\u8BDD",
   "bundle.bundleId": "\u4F1A\u8BDD\u526F\u672C ID\uFF08\u53EF\u9009\uFF09",
@@ -2893,30 +2893,30 @@ var transferZh = {
   "bundle.exportSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF\uFF1A{id}",
   "bundle.importSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730\uFF1A{id}",
   "bundle.failed": "\u4F20\u8F93\u5931\u8D25\uFF1A{error}",
-  "transfer.titleToCloud": "\u4FDD\u5B58\u5230\u4E91\u7AEF",
+  "transfer.titleToCloud": "\u4F20\u8F93\u5230\u4E91\u7AEF",
   "transfer.titleToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE",
   "transfer.modeLabel": "\u4F20\u8F93\u65B9\u5F0F",
   "transfer.modeLiveTitle": "\u4ED3\u5E93\u5FEB\u7167",
-  "transfer.modeLiveToCloudDesc": "\u4FDD\u5B58\u6682\u5B58\u3001\u672A\u6682\u5B58\u548C\u672A\u8DDF\u8E2A\u7684\u6587\u4EF6\u3002\u4E0D\u4F1A\u8F6C\u79FB\u5BF9\u8BDD\u6216\u542F\u52A8\u4EFB\u52A1\u3002",
-  "transfer.modeLiveToLocalDesc": "\u5C06\u6307\u5B9A\u5FEB\u7167\u6062\u590D\u5230\u57FA\u7EBF\u76F8\u540C\u3001\u6CA1\u6709\u672C\u5730\u6539\u52A8\u7684\u4ED3\u5E93\u3002",
+  "transfer.modeLiveToCloudDesc": "\u4EC5\u4FDD\u5B58\u4ED3\u5E93\u6539\u52A8\u5FEB\u7167\uFF0C\u4E0D\u79FB\u52A8\u5F53\u524D\u5BF9\u8BDD",
+  "transfer.modeLiveToLocalDesc": "\u6309\u7F16\u53F7\u6062\u590D\u5FEB\u7167\u81F3\u65E0\u6539\u52A8\u7684\u540C\u57FA\u7EBF\u4ED3\u5E93",
   "transfer.modeCopyTitle": "\u590D\u5236\u4F1A\u8BDD",
-  "transfer.modeCopyToCloudDesc": "\u53EA\u590D\u5236\u5386\u53F2\u548C\u9644\u4EF6\uFF0C\u539F\u4F1A\u8BDD\u4ECD\u53EF\u7EE7\u7EED\u3002",
-  "transfer.modeCopyToLocalDesc": "\u53D6\u56DE\u5386\u53F2\u548C\u9644\u4EF6\uFF0C\u53E6\u5EFA\u672C\u673A\u4F1A\u8BDD\u3002",
+  "transfer.modeCopyToCloudDesc": "\u590D\u5236\u5BF9\u8BDD\u5386\u53F2\u4E0E\u9644\u4EF6\uFF0C\u539F\u4F1A\u8BDD\u4FDD\u7559",
+  "transfer.modeCopyToLocalDesc": "\u62C9\u53D6\u5386\u53F2\u4E0E\u9644\u4EF6\u5E76\u65B0\u5EFA\u672C\u5730\u4F1A\u8BDD",
   "transfer.repoFolderLabel": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
   "transfer.repoFolderPlaceholder": "\u9009\u62E9\u6216\u8F93\u5165\u672C\u5730\u6587\u4EF6\u5939\u8DEF\u5F84",
   "transfer.browse": "\u6D4F\u89C8\u2026",
   "transfer.advancedOptions": "\u9AD8\u7EA7\u9009\u9879",
-  "transfer.advancedLiveToCloudHint": "\u5FEB\u7167\u6709\u6709\u6548\u671F\uFF0C\u4E0D\u4F1A\u6301\u7EED\u540C\u6B65\u3002\u76EE\u6807\u4ED3\u5E93\u9700\u5DF2\u6709\u76F8\u540C\u7684\u57FA\u7EBF\u63D0\u4EA4\u3002",
-  "transfer.advancedCopyToCloudHint": "\u526F\u672C\u4FDD\u5B58\u5728\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u4E0D\u5305\u542B\u4ED3\u5E93\u6587\u4EF6\u3002",
-  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E00\u4E2A\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u7136\u540E\u518D\u5F00\u59CB\u4F20\u8F93\u3002",
+  "transfer.advancedLiveToCloudHint": "\u5FEB\u7167\u6709\u65F6\u6548\u6027\uFF0C\u9700\u76F8\u540C\u57FA\u7EBF\u63D0\u4EA4",
+  "transfer.advancedCopyToCloudHint": "\u4FDD\u5B58\u81F3\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u4E0D\u542B\u4ED3\u5E93\u6587\u4EF6",
+  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
   "handoff.restore": "\u6062\u590D\u4ED3\u5E93\u5FEB\u7167",
   "handoff.stage": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
-  "handoff.applied": "\u5FEB\u7167\u5DF2\u6062\u590D\u5230 {path}\u3002\u4F1A\u8BDD\u6CA1\u6709\u79FB\u52A8\u3002",
-  "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u6709\u672C\u5730\u4FEE\u6539\u6216\u57FA\u7EBF\u4E0D\u540C\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002",
-  "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u6CA1\u6709\u901A\u8FC7\u3002",
+  "handoff.applied": "\u5FEB\u7167\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u5F53\u524D\u5BF9\u8BDD\u4FDD\u6301\u539F\u4F4D\u3002",
+  "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u5B58\u5728\u672C\u5730\u4FEE\u6539\u6216\u57FA\u7EBF\u4E0D\u540C\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002",
+  "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u672A\u901A\u8FC7\u3002",
   "transfer.changed": "\u8D26\u53F7\u6216\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F20\u8F93\u7A97\u53E3\u3002",
-  "bundle.unconfirmed": "\u6CA1\u6709\u6536\u5230\u72EC\u7ACB\u526F\u672C\u7684\u7F16\u53F7\uFF0C\u8BF7\u5728\u76EE\u6807\u4F4D\u7F6E\u6838\u5BF9\u3002",
-  "bundle.saved": "\u5386\u53F2\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\u3002\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u53E6\u4E00\u53F0\u7535\u8111\u53D6\u56DE\u4F1A\u8BDD\u3002",
+  "bundle.unconfirmed": "\u672A\u80FD\u786E\u8BA4\u4F1A\u8BDD\u526F\u672C\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u524D\u5F80\u76EE\u6807\u4F4D\u7F6E\u6838\u5BF9\u3002",
+  "bundle.saved": "\u5386\u53F2\u8BB0\u5F55\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u5176\u4ED6\u8BBE\u5907\u53D6\u56DE\u4F1A\u8BDD\u3002",
   "bundle.sessionId": "\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
   "bundle.copyId": "\u4F1A\u8BDD\u526F\u672C\u7F16\u53F7",
   "bundle.chooseId": "\u586B\u5199\u4F1A\u8BDD\u7F16\u53F7\u6216\u526F\u672C\u7F16\u53F7",
@@ -2927,12 +2927,12 @@ var transferEn = {
   "handoff.toLocal": "Retrieve repository snapshot",
   "handoff.toLocalShort": "Retrieve snapshot\u2026",
   "handoff.toCloud": "Save repository snapshot\u2026",
-  "handoff.menuAriaSandbox": "Cloud Sandbox actions",
-  "handoff.menuAriaLocal": "Cloud Local Runner actions",
+  "handoff.menuAriaSandbox": "Cloud sandbox actions",
+  "handoff.menuAriaLocal": "Cloud local runner actions",
   "handoff.modalLocalTitle": "Retrieve repository snapshot",
   "handoff.modalCloudTitle": "Save repository snapshot",
   "handoff.targetRepo": "Local repository folder",
-  "handoff.targetRepoPlaceholder": "e.g. D:\\repos\\my-app or /workspace/my-app",
+  "handoff.targetRepoPlaceholder": "e.g. /path/to/my-app",
   "handoff.snapshotId": "Snapshot ID",
   "handoff.snapshotPlaceholder": "Paste the ID returned after upload",
   "handoff.buildCommand": "Local build command (optional)",
@@ -2940,14 +2940,14 @@ var transferEn = {
   "handoff.confirm": "Start transfer",
   "handoff.cancel": "Cancel",
   "handoff.success": "Snapshot saved. Keep this ID and use Retrieve from cloud on the destination. The conversation stays here.",
-  "handoff.failed": "Snapshot transfer not confirmed. Check the space and repository.",
-  "bundle.export": "Copy session to Cloud",
-  "bundle.import": "Copy session to Local",
-  "bundle.panelToggle": "Transfer Session",
-  "bundle.panelAction": "Transfer Session\u2026",
-  "bundle.modalTitle": "Transfer Session",
-  "bundle.modalExportDesc": "Save a portable copy of this conversation to your cloud space.",
-  "bundle.modalImportDesc": "Save an independent copy of this cloud conversation on this device.",
+  "handoff.failed": "Snapshot transfer failed. Check the workspace and repository.",
+  "bundle.export": "Copy session to cloud",
+  "bundle.import": "Copy session to local",
+  "bundle.panelToggle": "Transfer session",
+  "bundle.panelAction": "Transfer session\u2026",
+  "bundle.modalTitle": "Transfer session",
+  "bundle.modalExportDesc": "Save a copy of this conversation to cloud",
+  "bundle.modalImportDesc": "Save this cloud conversation locally",
   "bundle.cloudSessionId": "Cloud session ID (optional)",
   "bundle.cloudSessionPlaceholder": "Defaults to active cloud session",
   "bundle.bundleId": "Session copy ID (optional)",
@@ -2959,29 +2959,29 @@ var transferEn = {
   "bundle.exportSuccess": "Copied session to cloud: {id}",
   "bundle.importSuccess": "Copied session to local: {id}",
   "bundle.failed": "Transfer failed: {error}",
-  "transfer.titleToCloud": "Save to cloud",
+  "transfer.titleToCloud": "Transfer to cloud",
   "transfer.titleToLocal": "Retrieve from cloud",
   "transfer.modeLabel": "Transfer mode",
   "transfer.modeLiveTitle": "Repository snapshot",
-  "transfer.modeLiveToCloudDesc": "Save staged, unstaged and untracked files without moving the conversation or starting a task.",
-  "transfer.modeLiveToLocalDesc": "Restore by ID into a clean repository at the matching base commit.",
+  "transfer.modeLiveToCloudDesc": "Snapshot repo changes without moving this chat",
+  "transfer.modeLiveToLocalDesc": "Restore snapshot by ID into a clean matching repo",
   "transfer.modeCopyTitle": "Copy session",
-  "transfer.modeCopyToCloudDesc": "Copy history and attachments only. The original stays available.",
-  "transfer.modeCopyToLocalDesc": "Retrieve history and attachments as a separate local session.",
+  "transfer.modeCopyToCloudDesc": "Copy history and attachments; original stays",
+  "transfer.modeCopyToLocalDesc": "Retrieve history and attachments as a local session",
   "transfer.repoFolderLabel": "Local repository folder",
   "transfer.repoFolderPlaceholder": "Choose or enter a local folder path",
   "transfer.browse": "Browse\u2026",
   "transfer.advancedOptions": "Advanced options",
-  "transfer.advancedLiveToCloudHint": "Snapshots expire and do not sync continuously. The target needs the same base commit.",
-  "transfer.advancedCopyToCloudHint": "The copy is saved to this space without repository files.",
-  "transfer.noSpaceWarning": "Select a cloud space in Account settings before starting a transfer.",
+  "transfer.advancedLiveToCloudHint": "Snapshots expire and require the same base commit",
+  "transfer.advancedCopyToCloudHint": "Saved to this workspace without repo files",
+  "transfer.noSpaceWarning": "Select a cloud workspace in Account settings first",
   "handoff.restore": "Restore snapshot",
   "handoff.stage": "Save snapshot",
-  "handoff.applied": "Snapshot restored to {path}. The conversation has not moved.",
+  "handoff.applied": "Snapshot restored to {path}. Your conversation stays where it is.",
   "handoff.conflict": "The repository has local changes or a different base. No files were changed.",
   "handoff.buildFailed": "Files restored to {path}, but the build failed.",
-  "transfer.changed": "The account or space changed. Reopen the transfer dialog.",
-  "bundle.unconfirmed": "No separate copy was confirmed. Check the destination.",
+  "transfer.changed": "The account or workspace changed. Reopen the transfer dialog.",
+  "bundle.unconfirmed": "Could not confirm the session copy. Check the destination.",
   "bundle.saved": "History and attachments saved. Use this ID to retrieve the conversation on another computer.",
   "bundle.sessionId": "Cloud session ID",
   "bundle.copyId": "Session copy ID",
@@ -2995,50 +2995,50 @@ var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
   "launcher.settings": "\u8BBE\u7F6E",
-  "launcher.account": "\u9CB8\u5C7F\u8D26\u53F7",
+  "launcher.account": "Wisle \u8D26\u53F7",
   "launcher.accountSignIn": "\u767B\u5F55\u8D26\u53F7\u2026",
   "launcher.accountManage": "\u8D26\u53F7\u7BA1\u7406",
-  "launcher.signIn": "\u767B\u5F55\u9CB8\u5C7F\u8D26\u53F7",
-  "launcher.signOut": "\u9000\u51FA\u9CB8\u5C7F\u8D26\u53F7",
-  "launcher.signOutWisle": "\u9000\u51FA\u9CB8\u5C7F\u8D26\u53F7",
+  "launcher.signIn": "\u767B\u5F55 Wisle \u8D26\u53F7",
+  "launcher.signOut": "\u9000\u51FA Wisle \u8D26\u53F7",
+  "launcher.signOutWisle": "\u9000\u51FA Wisle \u8D26\u53F7",
   "launcher.signOutDeepSeek": "\u9000\u51FA DeepSeek \u8D26\u53F7",
   "launcher.signedOut": "\u672A\u767B\u5F55",
   "launcher.officialCloud": "\u5B98\u65B9\u4E91",
   "launcher.selfHosted": "\u81EA\u5EFA\u670D\u52A1\u5668",
-  "launcher.noticeForeign": "\u5F53\u524D\u8BBE\u5907\u5C5E\u4E8E\u5176\u4ED6\u8D26\u53F7\u7ED1\u5B9A\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u66FF\u6362\u6216\u53D6\u6D88\u3002",
-  "launcher.noticeTombstone": "\u672C\u673A\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u9CB8\u5C7F\u8D26\u53F7\u6062\u590D\u8FDE\u63A5\u3002",
-  "launcher.noticeBroken": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u68C0\u67E5\u3002",
+  "launcher.noticeForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u5207\u6362\u6216\u53D6\u6D88\u3002",
+  "launcher.noticeTombstone": "\u672C\u673A\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55 Wisle \u8D26\u53F7\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
+  "launcher.noticeBroken": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u68C0\u67E5\u3002",
   "launcher.noticeOrphaned": "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u8BF7\u5237\u65B0\u6216\u5207\u6362\u3002",
-  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u96A7\u9053\u5DF2\u88AB\u670D\u52A1\u7AEF\u6682\u505C\uFF0C\u8BF7\u67E5\u770B\u8BE6\u60C5\u6216\u5347\u7EA7\u5BA2\u6237\u7AEF\u3002",
+  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u96A7\u9053\u5DF2\u88AB\u670D\u52A1\u7AEF\u6682\u505C\uFF0C\u8BF7\u67E5\u770B\u8BE6\u60C5\u6216\u66F4\u65B0\u5E94\u7528\u3002",
   "launcher.noticeActionRepair": "\u91CD\u65B0\u914D\u5BF9",
   "launcher.noticeActionReregister": "\u91CD\u65B0\u6CE8\u518C",
   "launcher.noticeDetails": "\u8BE6\u60C5",
-  "launcher.noticeDismiss": "\u6682\u907F\u63D0\u793A",
-  "launcher.statusCloudOnline": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u5728\u7EBF",
-  "launcher.statusCloudReconnecting": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u91CD\u8FDE\u4E2D\u2026",
-  "launcher.statusCloudOffline": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u672A\u8FDE\u63A5",
-  "launcher.statusCloudAlert": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 {state}",
+  "launcher.noticeDismiss": "\u6682\u65F6\u5173\u95ED",
+  "launcher.statusCloudOnline": "Wisle \u4E91\u7AEF \xB7 \u5728\u7EBF",
+  "launcher.statusCloudReconnecting": "Wisle \u4E91\u7AEF \xB7 \u91CD\u8FDE\u4E2D\u2026",
+  "launcher.statusCloudOffline": "Wisle \u4E91\u7AEF \xB7 \u672A\u8FDE\u63A5",
+  "launcher.statusCloudAlert": "Wisle \u4E91\u7AEF \xB7 {state}",
   "launcher.statusLocalDisconnected": "\u672C\u5730\u670D\u52A1 \xB7 \u672A\u8FDE\u63A5",
   "launcher.statusLocalConnecting": "\u672C\u5730\u670D\u52A1 \xB7 \u91CD\u8FDE\u4E2D\u2026",
-  "launcher.reconnectNow": "\u7ACB\u5373\u91CD\u65B0\u8FDE\u63A5",
-  "launcher.repairConnection": "\u4FEE\u590D\u672C\u673A\u8FDE\u63A5",
-  "launcher.resolveAccountConflict": "\u786E\u8BA4\u8D26\u53F7\u5F52\u5C5E\u2026",
-  "launcher.checkConnectionDetails": "\u67E5\u770B\u8FDE\u63A5\u72B6\u6001\u2026",
+  "launcher.reconnectNow": "\u91CD\u65B0\u8FDE\u63A5",
+  "launcher.repairConnection": "\u4FEE\u590D\u8FDE\u63A5",
+  "launcher.resolveAccountConflict": "\u5904\u7406\u8D26\u53F7\u51B2\u7A81\u2026",
+  "launcher.checkConnectionDetails": "\u8FDE\u63A5\u72B6\u6001\u2026",
   "account.nav": "\u8D26\u53F7",
   "account.title": "\u8D26\u53F7",
-  "account.summary": "\u7BA1\u7406\u9CB8\u5C7F\u4E91\u7AEF\u534F\u540C\u8D26\u53F7\u4E0E DeepSeek \u5B98\u65B9\u8D26\u53F7\u3002",
-  "account.wisleTitle": "\u9CB8\u5C7F\u8D26\u53F7",
-  "account.wisleSummarySignedOut": "\u767B\u5F55\u540E\u53EF\u5728\u5DE5\u4F5C\u7A7A\u95F4\u4FDD\u5B58\u4F1A\u8BDD\u526F\u672C\u548C\u4ED3\u5E93\u5FEB\u7167\u3002\u6C99\u7BB1\u4E0E\u6A21\u578B\u670D\u52A1\u7531\u6240\u9009\u8282\u70B9\u63D0\u4F9B\u3002",
-  "account.wisleSummaryCustom": "\u5F53\u524D\u79C1\u6709\u670D\u52A1\u5668\uFF1A{host} \xB7 \u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u534F\u540C\u4E0E\u8BBE\u5907\u96A7\u9053\u3002",
-  "account.wisleSignIn": "\u767B\u5F55\u9CB8\u5C7F",
-  "account.wisleWaiting": "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
+  "account.summary": "Wisle \u4E91\u7AEF\u8D26\u53F7\u4E0E DeepSeek \u8D26\u53F7",
+  "account.wisleTitle": "Wisle \u8D26\u53F7",
+  "account.wisleSummarySignedOut": "\u4E91\u7AEF\u6C99\u7BB1 \xB7 \u4F1A\u8BDD\u5907\u4EFD \xB7 \u4ED3\u5E93\u5FEB\u7167",
+  "account.wisleSummaryCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host}",
+  "account.wisleSignIn": "\u767B\u5F55 Wisle",
+  "account.wisleWaiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
   "account.wisleOpenAuth": "\u6253\u5F00\u6388\u6743\u9875",
   "account.wisleAccountCenter": "\u8D26\u53F7\u4E2D\u5FC3 \u2197",
   "account.wislePasswordSignIn": "\u8D26\u53F7\u5BC6\u7801\u767B\u5F55",
-  "account.serverSwitchLink": "\u4F7F\u7528\u79C1\u6709\u670D\u52A1\u5668",
-  "account.serverCurrentCustom": "\u5F53\u524D\u79C1\u6709\u670D\u52A1\u5668\uFF1A{host} \xB7 \u5207\u6362",
-  "account.serverModalTitle": "\u8FDE\u63A5\u79C1\u6709\u670D\u52A1\u5668",
-  "account.serverModalDesc": "\u5148\u6D4B\u8BD5\u81EA\u5EFA\u670D\u52A1\u5668\u7684\u8FDE\u63A5\uFF0C\u518D\u767B\u5F55\u3002\u6210\u529F\u767B\u5F55\u540E\u624D\u4F1A\u5207\u6362\u5F53\u524D\u8D26\u53F7\u548C\u7A7A\u95F4\u3002",
+  "account.serverSwitchLink": "\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668",
+  "account.serverCurrentCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host} \xB7 \u5207\u6362",
+  "account.serverModalTitle": "\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668",
+  "account.serverModalDesc": "\u6D4B\u8BD5\u8FDE\u63A5\u5E76\u767B\u5F55\u81EA\u5EFA\u670D\u52A1\u5668\uFF0C\u767B\u5F55\u6210\u529F\u540E\u5207\u6362\u8D26\u53F7\u4E0E\u5DE5\u4F5C\u7A7A\u95F4\u3002",
   "account.serverUseOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
   "account.serverFallbackTitle": "\u81EA\u5EFA\u670D\u52A1\u5668\u5907\u7528\u767B\u5F55",
   "account.wisleBadgeOnline": "\u5DF2\u767B\u5F55",
@@ -3046,13 +3046,13 @@ var zh = Object.freeze({
   "account.desktopRequired": "\u5F53\u524D\u8FD0\u884C\u5728\u7EAF\u672C\u5730\u6D4F\u89C8\u5668\u6A21\u5F0F\u4E0B\uFF0C\u8D26\u53F7\u51ED\u636E\u7531\u684C\u9762\u7AEF\u5B89\u5168\u6258\u7BA1\u3002",
   "account.serverMode": "\u8FDE\u63A5\u65B9\u5F0F",
   "account.serverOrigin": "\u670D\u52A1\u5668\u5730\u5740",
-  "account.serverOriginPlaceholder": "\u4F8B\u5982 https://your-server.com \u6216 http://IP:8790",
+  "account.serverOriginPlaceholder": "\u4F8B\u5982\uFF1Ahttps://your-server.com \u6216 http://IP:8790",
   "account.linkedNode": "\u5DF2\u5173\u8054\u81EA\u5EFA\u8282\u70B9",
   "account.connectServer": "\u8FDE\u63A5",
   "account.serverReachable": "\u670D\u52A1\u5668\u5DF2\u8FDE\u901A\uFF1A{name}",
   "account.authTabLabel": "\u8BA4\u8BC1\u65B9\u5F0F",
   "account.oauthSignIn": "\u6D4F\u89C8\u5668\u6388\u6743\u767B\u5F55",
-  "account.oauthWaiting": "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
+  "account.oauthWaiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
   "account.oauthCancel": "\u53D6\u6D88",
   "account.externalTitle": "\u7B2C\u4E09\u65B9\u767B\u5F55",
   "account.externalSignIn": "\u4F7F\u7528 {provider} \u767B\u5F55",
@@ -3063,11 +3063,11 @@ var zh = Object.freeze({
   "account.password": "\u5BC6\u7801",
   "account.passwordPlaceholder": "\u8F93\u5165\u5BC6\u7801",
   "account.displayName": "\u6635\u79F0\uFF08\u53EF\u9009\uFF09",
-  "account.displayNamePlaceholder": "\u5728\u5DE5\u4F5C\u533A\u4E0E\u8BBE\u5907\u4E2D\u663E\u793A\u7684\u540D\u79F0",
-  "account.submitSignIn": "\u767B\u5F55\u9CB8\u5C7F\u8D26\u53F7",
+  "account.displayNamePlaceholder": "\u5728\u5DE5\u4F5C\u7A7A\u95F4\u4E0E\u8BBE\u5907\u4E2D\u663E\u793A\u7684\u540D\u79F0",
+  "account.submitSignIn": "\u767B\u5F55 Wisle \u8D26\u53F7",
   "account.submitRegister": "\u521B\u5EFA\u8D26\u53F7\u5E76\u767B\u5F55",
   "account.signOut": "\u9000\u51FA\u767B\u5F55",
-  "account.identityTitle": "\u9CB8\u5C7F\u8D26\u53F7",
+  "account.identityTitle": "Wisle \u8D26\u53F7",
   "account.tunnelConnected": "\u8BBE\u5907\u96A7\u9053\u5728\u7EBF",
   "account.tunnelDisconnected": "\u8BBE\u5907\u96A7\u9053\u672A\u8FDE\u63A5",
   "account.tunnelReconnecting": "\u6B63\u5728\u91CD\u8FDE\u2026",
@@ -3077,40 +3077,46 @@ var zh = Object.freeze({
   "account.billingTitle": "\u7528\u91CF\u4E0E\u914D\u989D",
   "account.billingRefresh": "\u5237\u65B0",
   "account.billingBalance": "\u8D26\u6237\u4F59\u989D",
-  "account.billingUsage": "\u672C\u5468\u671F\u5DF2\u7528 / \u914D\u989D\u4E0A\u9650",
+  "account.billingUsage": "\u672C\u5468\u671F\u7528\u91CF / \u4E0A\u9650",
   "account.billingQuotaUnlimited": "\u4E0D\u9650\u989D",
-  "account.billingLedgerTitle": "\u6700\u8FD1\u8D26\u5355\u8BB0\u5F55",
-  "account.billingLedgerEmpty": "\u6682\u65E0\u8D26\u5355\u8BB0\u5F55",
+  "account.billingLedgerTitle": "\u6700\u8FD1\u8D26\u5355\u660E\u7EC6",
+  "account.billingLedgerEmpty": "\u6682\u65E0\u8D26\u5355\u660E\u7EC6",
   "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u8BA1\u8D39",
+  "account.billingKind.usage": "\u7528\u91CF\u6263\u8D39",
+  "account.billingKind.topup": "\u5145\u503C",
+  "account.billingKind.credit": "\u989D\u5EA6\u5165\u8D26",
+  "account.billingKind.refund": "\u9000\u6B3E",
+  "account.billingKind.adjustment": "\u8D26\u5355\u8C03\u6574",
+  "account.billingKind.subscription": "\u8BA2\u9605",
   "account.walletStatusActive": "\u94B1\u5305\u6B63\u5E38",
   "account.walletStatusFrozen": "\u94B1\u5305\u5DF2\u51BB\u7ED3",
-  "account.walletStatusExhausted": "\u4F59\u989D\u5DF2\u8017\u5C3D",
+  "account.walletStatusExhausted": "\u94B1\u5305\u4F59\u989D\u5DF2\u8017\u5C3D",
   "account.walletStatusSuspended": "\u94B1\u5305\u5DF2\u505C\u7528",
   "account.subPlanLabel": "\u5F53\u524D\u65B9\u6848",
   "account.subStatusActive": "\u751F\u6548\u4E2D",
   "account.subStatusExpired": "\u5DF2\u8FC7\u671F",
   "account.subExpiresAt": "\u5230\u671F\u65F6\u95F4\uFF1A{date}",
-  "account.subComputeMinutes": "\u7B97\u529B\u5206\u949F\u6570\uFF08\u5269\u4F59 / \u603B\u989D\uFF09",
+  "account.subComputeMinutes": "\u5269\u4F59\u7B97\u529B / \u603B\u989D",
   "account.subComputeValue": "{remaining} / {included} \u5206\u949F",
   "account.subHoursEquivalent": "\u6298\u5408\uFF1A1C/2G \u7EA6 {h1} \u5C0F\u65F6 \xB7 2C/4G \u7EA6 {h2} \u5C0F\u65F6",
   "account.subConcurrency": "\u5E76\u53D1\u4E91\u7AEF\u6C99\u7BB1",
-  "account.subFreeNotice": "\u5F53\u524D\u65B9\u6848\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\u7B97\u529B\u3002\u672C\u673A\u4EFB\u52A1\u4E0D\u6D88\u8017\u4E91\u7AEF\u7B97\u529B\u3002",
+  "account.subFreeNotice": "\u514D\u8D39\u7248\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u672C\u5730\u4EFB\u52A1\u514D\u8D39\u3002",
   "account.subRedeemLabel": "\u8BA2\u9605\u5151\u6362\u7801",
-  "account.subRedeemPlaceholder": "\u8F93\u5165 Pro / Max \u5151\u6362\u7801\uFF08\u5982 WISLE-PRO-XXXX\uFF09",
+  "account.subRedeemPlaceholder": "\u8F93\u5165\u5151\u6362\u7801\uFF08\u5982 WISLE-PRO-XXXX\uFF09",
   "account.subRedeemButton": "\u6FC0\u6D3B\u5151\u6362\u7801",
   "account.subRedeemSuccess": "\u5151\u6362\u7801\u5DF2\u6FC0\u6D3B\uFF0C\u8BA2\u9605\u65B9\u6848\u5DF2\u5237\u65B0\u3002",
   "account.subRedeemSuccessPlan": "\u5151\u6362\u6210\u529F\uFF1A\u5DF2\u542F\u7528 {plan} \u65B9\u6848\u3002",
   "account.subRedeemError": "\u5151\u6362\u7801\u6FC0\u6D3B\u5931\u8D25",
-  "account.subRedeemPersonalHint": "\u5F53\u524D\u7A7A\u95F4\u4E3A\u56E2\u961F/\u4ED6\u4EBA\u6240\u6709\uFF0C\u5151\u6362\u7801\u5C06\u6FC0\u6D3B\u81F3\u4F60\u7684\u4E2A\u4EBA\u8D26\u53F7\u3002",
+  "account.subRedeemPersonalHint": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\u4E3A\u56E2\u961F\u6216\u4ED6\u4EBA\u6240\u6709\uFF0C\u5151\u6362\u7801\u5C06\u6FC0\u6D3B\u81F3\u4F60\u7684\u4E2A\u4EBA\u8D26\u53F7\u3002",
   "account.subMachineTitle": "\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\uFF08{space}\uFF09",
   "account.subMachineDefaultSpace": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4",
   "account.subMachineS1c2g": "1C/2G \xB7 1x",
   "account.subMachineM2c4g": "2C/4G \xB7 2x",
-  "account.subMachineDisabledFree": "Free \u65B9\u6848\u5728\u5F00\u542F\u8BA1\u8D39\u6821\u9A8C\u540E\u4E0D\u53EF\u542F\u52A8\u4E91\u7AEF\u6C99\u7BB1\uFF1B\u5151\u6362 Pro / Max \u540E\u53EF\u5207\u6362\u89C4\u683C\uFF08\u7EAF\u672C\u5730\u4E0E\u81EA\u5EFA\u670D\u514D\u8D39\uFF09\u3002",
-  "account.subMachineDisabledRole": "\u4EC5\u5DE5\u4F5C\u7A7A\u95F4 Owner \u6216 Admin \u53EF\u4FEE\u6539\u6C99\u7BB1\u5BB9\u5668\u89C4\u683C\u3002",
+  "account.subMachineDisabledFree": "\u514D\u8D39\u7248\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u5347\u7EA7 Pro / Max \u540E\u53EF\u5207\u6362\u89C4\u683C\u3002",
+  "account.subMachineDisabledRole": "\u4EC5\u5DE5\u4F5C\u7A7A\u95F4\u6240\u6709\u8005\u6216\u7BA1\u7406\u5458\u53EF\u4FEE\u6539\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u3002",
   "account.subMachineDisabledNoSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u7A7A\u95F4\u3002",
   "account.subMachineSaved": "\u5DF2\u5207\u6362\u4E3A {size}",
-  "account.subMachineError": "\u6C99\u7BB1\u89C4\u683C\u66F4\u65B0\u5931\u8D25",
+  "account.subMachineError": "\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u66F4\u65B0\u5931\u8D25",
   "account.spacesTitle": "\u5DE5\u4F5C\u7A7A\u95F4",
   "account.spacesEmpty": "\u6682\u65E0\u53EF\u7528\u5DE5\u4F5C\u7A7A\u95F4",
   "account.devicesTitle": "\u914D\u5BF9\u8BBE\u5907",
@@ -3118,11 +3124,11 @@ var zh = Object.freeze({
   "account.devicesEmpty": "\u6682\u65E0\u914D\u5BF9\u8BBE\u5907",
   "account.revokeDevice": "\u79FB\u9664",
   "account.foreignTitle": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7",
-  "account.foreignDesc": "\u6B64\u8BBE\u5907\u6B64\u524D\u7ED1\u5B9A\u8FC7\u5176\u4ED6\u9CB8\u5C7F\u8D26\u53F7\u3002\u4F60\u53EF\u4EE5\u5C06\u5176\u5207\u6362\u7ED1\u5B9A\u5230\u5F53\u524D\u8D26\u53F7\uFF0C\u6216\u53D6\u6D88\u5E76\u4FDD\u6301\u539F\u72B6\u3002",
+  "account.foreignDesc": "\u6B64\u8BBE\u5907\u6B64\u524D\u7ED1\u5B9A\u8FC7\u5176\u4ED6 Wisle \u8D26\u53F7\u3002\u4F60\u53EF\u4EE5\u5C06\u5176\u5207\u6362\u7ED1\u5B9A\u5230\u5F53\u524D\u8D26\u53F7\uFF0C\u6216\u53D6\u6D88\u5E76\u4FDD\u6301\u539F\u72B6\u3002",
   "account.foreignReplace": "\u5207\u6362\u5230\u5F53\u524D\u8D26\u53F7",
   "account.foreignCancel": "\u53D6\u6D88",
   "account.brokenTitle": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38",
-  "account.brokenDesc": "\u672C\u673A\u4E91\u7AEF\u8FDE\u63A5\u51ED\u636E\u5DF2\u5931\u6548\u6216\u635F\u574F\uFF0C\u8BBE\u5907\u96A7\u9053\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u3002\u4F60\u53EF\u4EE5\u91CD\u65B0\u914D\u5BF9\u751F\u6210\u65B0\u7684\u52A0\u5BC6\u51ED\u636E\u3002",
+  "account.brokenDesc": "\u672C\u673A\u4E91\u7AEF\u8FDE\u63A5\u51ED\u636E\u5DF2\u5931\u6548\u6216\u635F\u574F\uFF0C\u8BBE\u5907\u96A7\u9053\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u3002\u4F60\u53EF\u4EE5\u91CD\u65B0\u914D\u5BF9\u4EE5\u751F\u6210\u65B0\u7684\u52A0\u5BC6\u51ED\u636E\u3002",
   "account.brokenAction": "\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E",
   "account.tombstoneTitle": "\u672C\u673A\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u540A\u9500",
   "account.tombstoneDesc": "\u6B64\u8BBE\u5907\u7684\u5386\u53F2\u8FDE\u63A5\u51ED\u636E\u5DF2\u88AB\u540A\u9500\uFF0C\u9700\u8981\u91CD\u65B0\u914D\u5BF9\u5E76\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u6807\u8BC6\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
@@ -3131,19 +3137,19 @@ var zh = Object.freeze({
   "account.orphanedDesc": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u5DF2\u4E0D\u5B58\u5728\u6B64\u8BBE\u5907\u7684\u6CE8\u518C\u8BB0\u5F55\uFF0C\u53EF\u91CD\u65B0\u6CE8\u518C\u4EE5\u6062\u590D\u8BBE\u5907\u96A7\u9053\u3002",
   "account.orphanedAction": "\u91CD\u65B0\u6CE8\u518C\u672C\u673A",
   "account.stoppedTitle": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u6682\u505C",
-  "account.stoppedDesc": "\u670D\u52A1\u7AEF\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u96A7\u9053\u8FDE\u63A5\uFF0C\u8BF7\u5347\u7EA7\u5BA2\u6237\u7AEF\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
-  "account.stoppedUpdateDesc": "\u5F53\u524D\u5BA2\u6237\u7AEF\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u5347\u7EA7\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u540E\u518D\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.stoppedDesc": "\u670D\u52A1\u7AEF\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u96A7\u9053\u8FDE\u63A5\uFF0C\u8BF7\u66F4\u65B0\u5E94\u7528\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "account.stoppedUpdateDesc": "\u5F53\u524D\u5BA2\u6237\u7AEF\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u66F4\u65B0\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u540E\u518D\u6062\u590D\u8FDE\u63A5\u3002",
   "account.keychainRetryAction": "\u91CD\u65B0\u68C0\u6D4B",
   "account.deviceReason.unauthorized": "\u670D\u52A1\u7AEF\u5DF2\u62D2\u7EDD\u672C\u673A\u65E7\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u670D\u52A1\u7AEF\u91CD\u7F6E\u6216\u8BBE\u5907\u5BC6\u94A5\u5931\u6548\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E\u3002",
-  "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u89E3\u5BC6\u672C\u673A\u4FDD\u5B58\u7684\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u7CFB\u7EDF\u91CD\u88C5\u3001\u7528\u6237\u73AF\u5883\u53D8\u66F4\u6216\u5BC6\u6587\u635F\u574F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\uFF08DPAPI / Keychain\uFF09\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u52A0\u5BC6\u51ED\u636E\uFF1B\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
-  "account.deviceReason.corrupt-envelope": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u683C\u5F0F\u5F02\u5E38\uFF0C\u65E0\u6CD5\u6821\u9A8C\u4FE1\u5C01\u7B7E\u540D\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u89E3\u5BC6\u672C\u673A\u4FDD\u5B58\u7684\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u7CFB\u7EDF\u91CD\u88C5\u3001\u7528\u6237\u73AF\u5883\u53D8\u66F4\u6216\u51ED\u636E\u635F\u574F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u52A0\u5BC6\u51ED\u636E\uFF1B\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
+  "account.deviceReason.corrupt-envelope": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.corrupt-payload": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5185\u5BB9\u635F\u574F\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.corrupt-store": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u914D\u7F6E\u6587\u4EF6\u5DF2\u635F\u574F\uFF1B\u70B9\u51FB\u91CD\u65B0\u914D\u5BF9\u5C06\u5148\u5907\u4EFD\u635F\u574F\u6587\u4EF6\uFF0C\u518D\u91CD\u5EFA\u5E72\u51C0\u51ED\u636E\u3002",
+  "account.deviceReason.corrupt-store": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u914D\u7F6E\u6587\u4EF6\u5DF2\u635F\u574F\uFF1B\u70B9\u51FB\u91CD\u65B0\u914D\u5BF9\u5C06\u5148\u5907\u4EFD\u635F\u574F\u6587\u4EF6\uFF0C\u518D\u91CD\u5EFA\u51ED\u636E\u3002",
   "account.deviceReason.binding-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u670D\u52A1\u5668\u6216\u5DE5\u4F5C\u7A7A\u95F4\u7ED1\u5B9A\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.slot-isolation-mismatch": "\u672C\u673A\u8BBE\u5907\u69FD\u4F4D\u9694\u79BB\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.slot-isolation-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.missing-token": "\u672C\u673A\u7F3A\u5C11\u8BBE\u5907\u5BC6\u94A5\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
-  "account.deviceReason.integrity-error": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5B8C\u6574\u6027\u6821\u9A8C\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.integrity-error": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.device-not-found": "\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u6CE8\u518C\u672C\u673A\u3002",
   "account.deviceReason.revoked": "\u8BE5\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u88AB\u624B\u52A8\u79FB\u9664\u6216\u670D\u52A1\u7AEF\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u51ED\u636E\u3002",
   "account.deviceReason.second-factor": "\u56E0\u5B89\u5168\u4E8C\u6B21\u9A8C\u8BC1\u7B56\u7565\uFF0C\u539F\u6709\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
@@ -3153,118 +3159,124 @@ var zh = Object.freeze({
   "account.deviceState.signed-out": "\u5DF2\u9000\u51FA",
   "account.deviceState.foreign": "\u5F52\u5C5E\u5176\u4ED6\u8D26\u53F7",
   "account.deviceState.tombstone": "\u5DF2\u79FB\u9664",
-  "account.deviceState.orphaned": "\u7A7A\u95F4\u5F02\u5E38",
+  "account.deviceState.orphaned": "\u5DE5\u4F5C\u7A7A\u95F4\u5F02\u5E38",
   "account.deviceState.broken": "\u9700\u8981\u91CD\u8FDE",
   "account.deviceState.stopped": "\u5DF2\u6682\u505C",
   "account.trustTitle": "\u672C\u673A\u6267\u884C\u5B89\u5168\u6821\u9A8C",
-  "account.trustDesc": "\u63A7\u5236\u4E91\u7AEF\u4EFB\u52A1\u5728\u672C\u673A\u6267\u884C\u547D\u4EE4\u6216\u8BFB\u5199\u5DE5\u4F5C\u533A\u65F6\u7684\u5B89\u5168\u6821\u9A8C\u5F3A\u5EA6\u3002",
+  "account.trustDesc": "\u4E91\u7AEF\u4EFB\u52A1\u5728\u672C\u673A\u6267\u884C\u65F6\u7684\u5B89\u5168\u6821\u9A8C\u7EA7\u522B",
   "account.trust.enforce": "\u4E25\u683C\u4FDD\u62A4",
   "account.trust.observe": "\u4EC5\u8BB0\u5F55",
   "account.trust.off": "\u5173\u95ED\u6821\u9A8C",
-  "account.sealIntact": "\u5B89\u5168\u6821\u9A8C\u6B63\u5E38",
-  "account.sealTampered": "\u68C0\u6D4B\u5230\u672C\u5730\u7B56\u7565\u5F02\u5E38\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4",
-  "account.lockedEnforce": "\u5F53\u524D\u5B89\u5168\u6821\u9A8C\u5DF2\u9501\u5B9A\u4E3A\u4E25\u683C\u4FDD\u62A4\uFF0C\u6682\u4E0D\u5141\u8BB8\u964D\u7EA7\u6216\u65B0\u5EFA\u514D\u786E\u8BA4\u6388\u6743\u3002",
+  "account.sealIntact": "\u6821\u9A8C\u6B63\u5E38",
+  "account.sealTampered": "\u7B56\u7565\u5F02\u5E38 \xB7 \u5DF2\u9501\u5B9A",
+  "account.lockedEnforce": "\u5B89\u5168\u6821\u9A8C\u5DF2\u9501\u5B9A\u4E3A\u4E25\u683C\u4FDD\u62A4\uFF0C\u6682\u4E0D\u53EF\u964D\u7EA7\u6216\u65B0\u589E\u6388\u6743\u3002",
+  "account.trustReason.seal-tamper": "\u672C\u673A\u5B89\u5168\u7B56\u7565\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
+  "account.trustReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
+  "account.trustReason.macos-rebrand-key-mismatch": "\u5E94\u7528\u7B7E\u540D\u4FE1\u606F\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9A8C\u8BC1\u7CFB\u7EDF\u94A5\u5319\u4E32\u8BBF\u95EE\u6743\u9650\u3002",
+  "account.trustReason.trust-tampered": "\u68C0\u6D4B\u5230\u672C\u5730\u5B89\u5168\u7B56\u7565\u6587\u4EF6\u88AB\u4FEE\u6539\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
   "account.grantsTitle": "\u514D\u786E\u8BA4\u76EE\u5F55\u6388\u6743",
   "account.grantsEmpty": "\u6682\u65E0\u514D\u786E\u8BA4\u6388\u6743\u89C4\u5219",
   "account.grantScope": "\u6743\u9650\u7EA7\u522B",
-  "account.grantScopeReadOnly": "\u4EC5\u8BFB\u53D6\u5DE5\u4F5C\u533A",
-  "account.grantScopeRun": "\u5141\u8BB8\u5199\u5165\u4E0E\u672C\u5730\u8FD0\u884C",
-  "account.grantPathPlaceholder": "\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u4F8B\u5982 D:\\repo\uFF09",
-  "account.grantRepoPlaceholder": "\u903B\u8F91\u4ED3\u5E93\u6807\u8BC6\uFF08\u53EF\u9009\uFF09",
+  "account.grantScopeReadOnly": "\u4EC5\u8BFB\u53D6",
+  "account.grantScopeRun": "\u8BFB\u5199\u4E0E\u8FD0\u884C",
+  "account.grantPathPlaceholder": "\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u4F8B\u5982\uFF1A/path/to/repo\uFF09",
+  "account.grantRepoPlaceholder": "\u4ED3\u5E93\u6807\u8BC6\uFF08\u53EF\u9009\uFF09",
   "account.grantLabelPlaceholder": "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09",
-  "account.grantTtlPlaceholder": "\u5929\u6570 (1-30)",
+  "account.grantTtlPlaceholder": "\u5929\u6570\uFF081\u201330\uFF09",
   "account.grantAdd": "\u6DFB\u52A0\u6388\u6743",
   "account.grantRevoke": "\u64A4\u9500",
   "account.linkedTitle": "\u5173\u8054\u7684\u81EA\u5EFA\u8282\u70B9",
   "account.linkedSwitchOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
-  "account.linkedCachedHint": "\u8282\u70B9\u5217\u8868\u6765\u81EA\u672C\u673A\u7F13\u5B58\uFF0C\u5207\u56DE\u5B98\u65B9\u4E91\u540E\u53EF\u7BA1\u7406\u3002",
-  "account.linkedEmpty": "\u6682\u65E0\u5173\u8054\u7684\u81EA\u5EFA Wisle-Cloud \u8282\u70B9",
-  "account.linkedPolicyAny": "\u5141\u8BB8\u4EFB\u610F Wisle \u8D26\u53F7",
-  "account.linkedPolicyOwner": "\u4EC5\u672C\u4EBA\u767B\u5F55",
+  "account.linkedCachedHint": "\u7F13\u5B58\u5217\u8868\uFF0C\u5207\u56DE\u5B98\u65B9\u4E91\u53EF\u7BA1\u7406",
+  "account.linkedEmpty": "\u6682\u65E0\u5173\u8054\u7684\u81EA\u5EFA\u8282\u70B9",
+  "account.linkedPolicyAny": "\u4EFB\u610F Wisle \u8D26\u53F7",
+  "account.linkedPolicyOwner": "\u4EC5\u672C\u4EBA",
   "account.linkedCurrentBadge": "\u5F53\u524D\u8282\u70B9",
   "account.linkedConnect": "\u8FDE\u63A5\u8282\u70B9",
   "account.linkedConnected": "\u5F53\u524D\u8FDE\u63A5",
   "account.linkedTogglePolicy": "\u5207\u6362\u7B56\u7565",
-  "account.linkedRotate": "\u8F6E\u6362\u5BC6\u94A5",
+  "account.linkedRotate": "\u66F4\u6362\u5BC6\u94A5",
   "account.linkedDelete": "\u5220\u9664",
   "account.linkedAddTitle": "\u767B\u8BB0\u65B0\u7684\u81EA\u5EFA\u8282\u70B9",
-  "account.linkedNamePlaceholder": "\u8282\u70B9\u540D\u79F0\uFF08\u4F8B\u5982 \u6211\u7684\u65B0\u52A0\u5761 VPS\uFF09",
-  "account.linkedOriginPlaceholder": "\u8282\u70B9\u5730\u5740\uFF08\u4F8B\u5982 https://node.example.com\uFF09",
+  "account.linkedNamePlaceholder": "\u8282\u70B9\u540D\u79F0\uFF08\u5982 \u65B0\u52A0\u5761\u8282\u70B9\uFF09",
+  "account.linkedOriginPlaceholder": "\u8282\u70B9\u5730\u5740\uFF08\u5982 https://node.example.com\uFF09",
   "account.linkedAllowAnyLabel": "\u5141\u8BB8\u4EFB\u610F Wisle \u5B98\u65B9\u8D26\u53F7\u4F7F\u7528\u6B64\u81EA\u5EFA\u8282\u70B9",
   "account.linkedAddButton": "\u767B\u8BB0\u8282\u70B9",
-  "account.linkedCreateSuccess": "\u81EA\u5EFA\u8282\u70B9\u5DF2\u767B\u8BB0\uFF0C\u8BF7\u53CA\u65F6\u590D\u5236\u4E0B\u65B9\u7684\u4E00\u6B21\u6027 OIDC \u914D\u7F6E\u7247\u6BB5\u3002",
+  "account.linkedCreateSuccess": "\u81EA\u5EFA\u8282\u70B9\u5DF2\u767B\u8BB0\uFF0C\u8BF7\u53CA\u65F6\u590D\u5236\u4E0B\u65B9\u7684\u4E00\u6B21\u6027\u914D\u7F6E\u7247\u6BB5\u3002",
   "account.linkedActionFailed": "\u8282\u70B9\u64CD\u4F5C\u5931\u8D25",
-  "account.linkedSecretTitle": "\u4E00\u6B21\u6027\u8282\u70B9 OIDC \u914D\u7F6E\uFF08{name}\uFF09",
-  "account.linkedSecretHint": "\u8BE5\u5BC6\u94A5\u4EC5\u663E\u793A\u4E00\u6B21\u3001\u4E0D\u4F1A\u843D\u76D8\u7F13\u5B58\uFF1B\u8BF7\u7ACB\u5373\u590D\u5236\u5230\u81EA\u5EFA\u8282\u70B9 `.env` \u540E\u5173\u95ED\u3002",
+  "account.linkedSecretTitle": "\u4E00\u6B21\u6027\u8282\u70B9\u914D\u7F6E\uFF08{name}\uFF09",
+  "account.linkedSecretHint": "\u8BE5\u5BC6\u94A5\u4EC5\u663E\u793A\u4E00\u6B21\uFF0C\u4E0D\u4F1A\u4FDD\u5B58\u5230\u672C\u5730\uFF1B\u8BF7\u7ACB\u5373\u590D\u5236\u5230\u81EA\u5EFA\u8282\u70B9 .env \u540E\u5173\u95ED\u3002",
   "account.linkedCopySnippet": "\u590D\u5236\u914D\u7F6E",
   "account.linkedCopied": "\u5DF2\u590D\u5236",
-  "account.linkedDismissSecret": "\u5173\u95ED\u5E76\u6E05\u9664\u663E\u793A",
+  "account.linkedDismissSecret": "\u5173\u95ED\u5E76\u6E05\u9664",
   "deepseek.title": "DeepSeek \u8D26\u53F7",
   "deepseek.signedIn": "\u5DF2\u767B\u5F55",
   "deepseek.signedOut": "\u672A\u767B\u5F55",
-  "deepseek.summarySignedOut": "\u767B\u5F55\u540E\u53EF\u4F7F\u7528 DeepSeek \u5B98\u65B9\u6A21\u578B\u3001\u8054\u7F51\u641C\u7D22\u4E0E\u989D\u5EA6\u7BA1\u7406\u3002",
+  "deepseek.summarySignedOut": "\u5B98\u65B9\u6A21\u578B \xB7 \u8054\u7F51\u641C\u7D22 \xB7 \u989D\u5EA6\u7BA1\u7406",
   "deepseek.signIn": "\u767B\u5F55 DeepSeek",
   "deepseek.signOut": "\u9000\u51FA\u767B\u5F55",
-  "deepseek.waiting": "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
+  "deepseek.waiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
   "deepseek.openAuth": "\u6253\u5F00\u6388\u6743\u9875",
   "deepseek.cancel": "\u53D6\u6D88",
   "deepseek.balance": "\u5145\u503C\u4F59\u989D",
   "deepseek.bonusBalance": "\u8D60\u91D1\u4F59\u989D",
   "deepseek.usage": "\u67E5\u8BE2\u7528\u91CF",
   "deepseek.topUp": "\u53BB\u5145\u503C",
-  "deepseek.loading": "\u6B63\u5728\u83B7\u53D6\u8D26\u6237\u4FE1\u606F\u2026",
-  "deepseek.unavailable": "\u524D\u5F80\u5F00\u653E\u5E73\u53F0\u67E5\u770B",
-  "modelSync.title": "Wisle \u4E91\u8FDE\u63A5\u540C\u6B65\u4E0E\u8DEF\u7531",
+  "deepseek.loading": "\u52A0\u8F7D\u8D26\u6237\u4FE1\u606F\u2026",
+  "deepseek.unavailable": "\u524D\u5F80\u5F00\u653E\u5E73\u53F0",
+  "modelSync.title": "\u4E91\u7AEF\u540C\u6B65\u4E0E\u8DEF\u7531",
   "modelSync.shortTitle": "\u4E91\u7AEF\u540C\u6B65",
   "modelSync.syncedStatus": "\u5DF2\u540C\u6B65",
   "modelSync.syncingStatus": "\u540C\u6B65\u4E2D\u2026",
-  "modelSync.routingGroupTitle": "Wisle \u4E91\u6A21\u578B\u8DEF\u7531",
-  "modelSync.routingDesc": "\u5148\u5339\u914D\u4E2A\u4EBA\u8FDE\u63A5\uFF0C\u518D\u5339\u914D\u7A7A\u95F4\u5171\u4EAB\u8FDE\u63A5\u3002\u4E24\u8005\u90FD\u6CA1\u6709\u65F6\uFF0C\u6309\u4EE5\u4E0B\u8BBE\u7F6E\u5904\u7406\u3002",
+  "modelSync.routingGroupTitle": "\u4E91\u7AEF\u6A21\u578B\u8DEF\u7531",
+  "modelSync.routingDesc": "\u6309\u4E2A\u4EBA\u3001\u7A7A\u95F4\u5171\u4EAB\u987A\u5E8F\u5339\u914D\uFF0C\u5747\u672A\u547D\u4E2D\u65F6\u6309\u4E0B\u65B9\u7B56\u7565\u5904\u7406\u3002",
   "modelSync.toggleLabel": "\u540C\u6B65\u5230\u4E91\u7AEF",
-  "modelSync.toggleDesc": "\u9ED8\u8BA4\u5173\u95ED\uFF1B\u5173\u95ED\u540E\u4EC5\u6E05\u9664\u4E91\u7AEF\u5BC6\u6587\u526F\u672C\uFF0C\u4E0D\u4F1A\u540A\u9500\u6216\u5220\u9664\u672C\u673A\u53CA\u4E0A\u6E38\u6A21\u578B\u4EE4\u724C\u3002",
-  "modelSync.offNotice": "\u4EC5\u6E05\u9664\u4E91\u7AEF\u5BC6\u6587\uFF0C\u4E0D\u540A\u9500\u672C\u673A/\u4E0A\u6E38\u4EE4\u724C\u3002",
-  "modelSync.onNotice": "\u5DF2\u52A0\u5BC6\u4E0A\u4F20\u81F3 Wisle \u4E91\u5E76\u542F\u7528\u540C\u6B65\u3002",
-  "modelSync.secretPlaceholder": "\u8F93\u5165\u8981\u52A0\u5BC6\u540C\u6B65\u7684 API Key\uFF08\u4E0D\u4F1A\u626B\u63CF\u672C\u5730\u73AF\u5883\u53D8\u91CF\uFF09",
+  "modelSync.toggleDesc": "\u4EC5\u540C\u6B65\u52A0\u5BC6\u526F\u672C\uFF0C\u5173\u95ED\u4E0D\u5F71\u54CD\u672C\u673A\u53CA\u63D0\u4F9B\u5546\u539F\u6709\u5BC6\u94A5\u3002",
+  "modelSync.offNotice": "\u5DF2\u6E05\u9664\u4E91\u7AEF\u52A0\u5BC6\u526F\u672C\uFF0C\u672A\u5F71\u54CD\u672C\u673A\u53CA\u63D0\u4F9B\u5546\u539F\u6709\u5BC6\u94A5\u3002",
+  "modelSync.onNotice": "\u5DF2\u52A0\u5BC6\u540C\u6B65\u81F3 Wisle \u4E91\u7AEF\u3002",
+  "modelSync.syncFailed": "\u4E91\u7AEF\u51ED\u636E\u540C\u6B65\u5931\u8D25",
+  "modelSync.unsyncFailed": "\u53D6\u6D88\u4E91\u7AEF\u51ED\u636E\u540C\u6B65\u5931\u8D25",
+  "modelSync.secretPlaceholder": "API Key\uFF08\u52A0\u5BC6\u540C\u6B65\uFF09",
   "modelSync.secretLabel": "API Key",
-  "modelSync.baseUrlPlaceholder": "\u53EF\u9009\u81EA\u5B9A\u4E49\u7AEF\u70B9 Base URL\uFF08https://...\uFF09",
+  "modelSync.baseUrlPlaceholder": "\u81EA\u5B9A\u4E49\u7AEF\u70B9\uFF08\u53EF\u9009\uFF09",
   "modelSync.baseUrlLabel": "\u7AEF\u70B9 Base URL",
-  "modelSync.confirmUpload": "\u52A0\u5BC6\u5E76\u540C\u6B65\u5230\u4E91\u7AEF",
+  "modelSync.confirmUpload": "\u52A0\u5BC6\u540C\u6B65",
   "modelSync.cancelUpload": "\u53D6\u6D88",
   "modelSync.scopeLabel": "\u540C\u6B65\u4F5C\u7528\u57DF",
   "modelSync.scopePersonal": "\u4E2A\u4EBA\u8FDE\u63A5",
   "modelSync.scopeSpace": "\u7A7A\u95F4\u5171\u4EAB",
-  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u7A7A\u95F4\u540E\u518D\u540C\u6B65\u81F3 \u7A7A\u95F4\u5171\u4EAB\u3002",
+  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u518D\u540C\u6B65\u81F3\u300C\u7A7A\u95F4\u5171\u4EAB\u300D\u3002",
   "modelSync.routingLabel": "\u8DEF\u7531\u7B56\u7565",
-  "modelSync.policyPersonalFirst": "\u5141\u8BB8\u4F7F\u7528\u670D\u52A1\u7AEF\u9ED8\u8BA4",
-  "account.subNoLimit": "\u6B64\u8282\u70B9\u4E0D\u6309\u5957\u9910\u9650\u5236\u6C99\u7BB1\u65F6\u957F\u548C\u5E76\u53D1\u6570\u3002",
-  "machine.nodeNoSandbox": "\u6B64\u8282\u70B9\u4E0D\u63D0\u4F9B\u6C99\u7BB1",
-  "modelSync.policyPersonalNoFallback": "\u4EC5\u4F7F\u7528\u4E2A\u4EBA\u548C\u7A7A\u95F4\u8FDE\u63A5",
+  "modelSync.policyPersonalFirst": "\u5141\u8BB8\u670D\u52A1\u7AEF\u9ED8\u8BA4",
+  "account.subNoLimit": "\u5F53\u524D\u8282\u70B9\u4E0D\u9650\u6C99\u7BB1\u65F6\u957F\u4E0E\u5E76\u53D1\u3002",
+  "machine.nodeNoSandbox": "\u8282\u70B9\u65E0\u6C99\u7BB1",
+  "modelSync.policyPersonalNoFallback": "\u4EC5\u4E2A\u4EBA\u4E0E\u7A7A\u95F4\u8FDE\u63A5",
   "badge.cloudSandbox": "\u4E91\u7AEF",
   "badge.cloudSandboxTitle": "\u4E91\u7AEF\u6C99\u7BB1",
-  "badge.cloudLocal": "\u4E91\u7AEF\xB7\u672C\u673A",
-  "badge.cloudLocalTitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
-  "badge.unconfirmed": "\u4E91\u7AEF\xB7\u4F4D\u7F6E\u5F85\u786E\u8BA4",
+  "badge.cloudLocal": "\u4E91\u7AEF \xB7 \u672C\u673A",
+  "badge.cloudLocalTitle": "\u4E91\u7AEF \xB7 \u672C\u673A",
+  "badge.unconfirmed": "\u4E91\u7AEF \xB7 \u5F85\u786E\u8BA4",
   "contextMenu.cloudGroup": "\u4E91\u7AEF\u534F\u540C",
   "modelSync.credentialType": "\u51ED\u636E\u7C7B\u578B",
   "modelSync.apiKeyOption": "API \u5BC6\u94A5",
   "modelSync.oauthOption": "OAuth \u4EE4\u724C",
   "modelSync.accessToken": "\u8BBF\u95EE\u4EE4\u724C",
   "modelSync.refreshToken": "\u5237\u65B0\u4EE4\u724C",
-  "modelSync.expiresAtMs": "\u8FC7\u671F\u65F6\u95F4\u6233\uFF08\u6BEB\u79D2\uFF0C\u53EF\u9009\uFF09",
+  "modelSync.expiresAtMs": "\u8FC7\u671F\u65F6\u95F4\uFF08\u6BEB\u79D2\uFF0C\u53EF\u9009\uFF09",
   "target.label": "\u6267\u884C\u76EE\u6807",
   "target.local": "\u672C\u673A",
   "target.cloudSandbox": "\u4E91\u7AEF\u6C99\u7BB1",
-  "target.cloudLocalWorktree": "\u4E91\u7AEF\xB7\u6302\u672C\u673A Worktree",
-  "sessionEnv.localSubtitle": "\u5F53\u524D\u68C0\u51FA",
-  "sessionEnv.sshSubtitle": "SSH \u8FDC\u7A0B\u5DE5\u4F5C\u533A",
+  "target.cloudLocalWorktree": "\u4E91\u7AEF \xB7 \u672C\u673A",
+  "sessionEnv.localSubtitle": "\u672C\u5730\u5DE5\u4F5C\u533A",
+  "sessionEnv.sshSubtitle": "SSH \u8FDC\u7A0B",
   "sessionEnv.cloudSandboxSubtitle": "\u4E91\u7AEF\u6C99\u7BB1",
-  "sessionEnv.cloudLocalSubtitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
-  "sessionEnv.moveToCloud": "\u4FDD\u5B58\u5230\u4E91\u7AEF\u2026",
+  "sessionEnv.cloudLocalSubtitle": "\u4E91\u7AEF \xB7 \u672C\u673A",
+  "sessionEnv.moveToCloud": "\u4F20\u8F93\u5230\u4E91\u7AEF\u2026",
   "sessionEnv.moveToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u2026",
   "machine.heading": "\u673A\u5668",
   "machine.cloud": "\u4E91\u7AEF",
   "machine.signedOut": "\u672A\u767B\u5F55",
-  "machine.thisPc": "\u6B64 PC",
+  "machine.thisPc": "\u672C\u673A",
   "machine.openFolder": "\u6253\u5F00\u6587\u4EF6\u5939\u2026",
   "machine.otherDevices": "\u5176\u4ED6\u8BBE\u5907",
   "machine.noOtherDevices": "\u6682\u65E0\u5176\u4ED6\u53EF\u7528\u8BBE\u5907",
@@ -3273,6 +3285,7 @@ var zh = Object.freeze({
   "machine.sshLabel": "SSH",
   "machine.sshSelectFailed": "\u5207\u6362\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 SSH \u673A\u5668\u72B6\u6001",
   "machine.switchFailed": "\u5207\u6362\u6267\u884C\u76EE\u6807\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4E91\u7AEF\u8FDE\u63A5\u540E\u91CD\u8BD5",
+  "machine.localCreateFailed": "\u521B\u5EFA\u672C\u5730\u5DE5\u4F5C\u533A\u5931\u8D25",
   "account.spaceActive": "\u5F53\u524D",
   "account.spaceKind.personal": "\u4E2A\u4EBA\u7A7A\u95F4",
   "account.spaceKind.team": "\u56E2\u961F\u7A7A\u95F4",
@@ -3284,87 +3297,111 @@ var zh = Object.freeze({
   "account.switchSpaceNamed": "\u5207\u6362\u5230 {name}",
   "account.deviceState.offline": "\u5DF2\u79BB\u7EBF",
   "account.deviceState.busy": "\u5DE5\u4F5C\u4E2D",
-  "account.billingLoading": "\u6B63\u5728\u8BFB\u53D6\u8D26\u5355\u2026",
-  "account.billingUnknown": "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u8D26\u5355\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002",
-  "account.billingOwner": "{space} \xB7 \u8D26\u5355\u5F52\u5C5E\uFF1A{owner}\uFF08{currency}\uFF09\u3002\u7B97\u529B\u5206\u949F\u3001\u4EFB\u52A1\u9884\u7B97\u548C\u6A21\u578B\u7528\u91CF\u5206\u522B\u7EDF\u8BA1\u3002",
+  "account.billingLoading": "\u6B63\u5728\u52A0\u8F7D\u8D26\u5355\u2026",
+  "account.billingUnknown": "\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\u8D26\u5355\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002",
+  "account.billingOwner": "{space} \xB7 \u8D26\u5355\u5F52\u5C5E\uFF1A{owner}\uFF08{currency}\uFF09\u3002\u7B97\u529B\u65F6\u957F\u3001\u4EFB\u52A1\u9884\u7B97\u548C\u6A21\u578B\u7528\u91CF\u5206\u522B\u7EDF\u8BA1\u3002",
   "account.billingSelf": "\u6211\u7684\u8D26\u53F7",
   "account.billingUnknownOwner": "\u672A\u63D0\u4F9B",
   "account.grantDetails": "{device} \xB7 {scope} \xB7 \u81F3 {expiry}",
   "account.grantAnyDevice": "\u4E0D\u9650\u8BBE\u5907",
-  "account.grantLocal": "\u4EC5\u5728\u672C\u673A\u8BB0\u5F55\uFF0C\u672A\u786E\u8BA4\u4E91\u7AEF\u540C\u6B65",
-  "account.grantUnknownExpiry": "\u672A\u63D0\u4F9B\u6709\u6548\u671F",
-  "modelSync.spaceBlocked": "\u8BE5\u7A7A\u95F4\u5DF2\u7981\u6B62\u56DE\u9000\u5230\u670D\u52A1\u7AEF\u9ED8\u8BA4\u3002",
-  "modelSync.savedOrder": "\u5DF2\u4FDD\u7559\u539F\u672C\u673A\u504F\u597D\u3002\u5F53\u524D\u8282\u70B9\u4E0D\u652F\u6301\u81EA\u5B9A\u4E49\u4E91\u7AEF\u987A\u5E8F\u3002",
-  "modelSync.scopeHint": "\u5C06\u540C\u6B65\u81F3\uFF1A{scope}",
-  "badge.cloudDevice": "\u4E91\u7AEF\xB7\u8BBE\u5907",
-  "badge.cloudDeviceTitle": "\u4E91\u7AEF\u8C03\u5EA6 \xB7 \u5728\u914D\u5BF9\u8BBE\u5907\u8FD0\u884C",
-  "sessionEnv.deviceSubtitle": "\u4E91\u7AEF\u8C03\u5EA6 \xB7 \u914D\u5BF9\u8BBE\u5907\u8FD0\u884C",
-  "sessionEnv.unknownDevice": "\u76EE\u6807\u8BBE\u5907\u5F85\u786E\u8BA4",
-  "machine.localFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728\u8FD9\u53F0\u7535\u8111",
-  "machine.cloudFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728\u4E91\u7AEF\uFF0C\u672C\u673A\u53EF\u79BB\u7EBF",
-  "machine.sshFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728 SSH \u4E3B\u673A\uFF0C\u9700\u4FDD\u6301\u8FDE\u63A5",
-  "machine.pairedFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u5728\u914D\u5BF9\u8BBE\u5907\uFF0C\u76EE\u6807\u8BBE\u5907\u9700\u5728\u7EBF",
-  "machine.cloudLocalFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u5728\u672C\u673A\uFF0C\u9700\u4FDD\u6301\u5728\u7EBF",
-  "machine.offline": "\u76EE\u6807\u8BBE\u5907\u5DF2\u79BB\u7EBF",
-  "machine.removed": "\u76EE\u6807\u8BBE\u5907\u5DF2\u79FB\u9664",
-  "machine.unavailable": "\u5F53\u524D\u7A7A\u95F4\u4E0D\u53EF\u7528",
-  "machine.noQuota": "\u5269\u4F59\u7B97\u529B\u4E0D\u8DB3",
-  "machine.maxRunning": "\u5E76\u53D1\u5DF2\u8FBE\u4E0A\u9650",
-  "machine.noSandbox": "\u5F53\u524D\u65B9\u6848\u4E0D\u652F\u6301\u6C99\u7BB1",
-  "machine.readonly": "\u5F53\u524D\u7A7A\u95F4\u53EA\u8BFB",
-  "machine.connectionLost": "\u4E91\u7AEF\u672A\u8FDE\u63A5",
-  "machine.needsReview": "\u65E0\u6CD5\u786E\u8BA4\u6267\u884C\u4F4D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u8282\u70B9\u80FD\u529B",
+  "account.grantLocal": "\u4EC5\u672C\u673A\u8BB0\u5F55",
+  "account.grantUnknownExpiry": "\u6709\u6548\u671F\u672A\u77E5",
+  "modelSync.spaceBlocked": "\u8BE5\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u7981\u7528\u670D\u52A1\u7AEF\u9ED8\u8BA4\u3002",
+  "modelSync.savedOrder": "\u5DF2\u4FDD\u7559\u672C\u673A\u504F\u597D\uFF0C\u5F53\u524D\u8282\u70B9\u4E0D\u652F\u6301\u81EA\u5B9A\u4E49\u4E91\u7AEF\u987A\u5E8F\u3002",
+  "modelSync.scopeHint": "\u540C\u6B65\u4F5C\u7528\u57DF\uFF1A{scope}",
+  "badge.cloudDevice": "\u4E91\u7AEF \xB7 \u8BBE\u5907",
+  "badge.cloudDeviceTitle": "\u4E91\u7AEF \xB7 \u914D\u5BF9\u8BBE\u5907",
+  "sessionEnv.deviceSubtitle": "\u4E91\u7AEF \xB7 \u914D\u5BF9\u8BBE\u5907",
+  "sessionEnv.unknownDevice": "\u5F85\u786E\u8BA4\u8BBE\u5907",
+  "machine.localFiles": "\u672C\u5730\u8FD0\u884C",
+  "machine.cloudFiles": "\u4E91\u7AEF\u6258\u7BA1",
+  "machine.sshFiles": "SSH \u8FDC\u7A0B",
+  "machine.pairedFiles": "\u914D\u5BF9\u8BBE\u5907",
+  "machine.cloudLocalFiles": "\u672C\u673A\u6267\u884C",
+  "machine.offline": "\u8BBE\u5907\u79BB\u7EBF",
+  "machine.removed": "\u8BBE\u5907\u5DF2\u79FB\u9664",
+  "machine.unavailable": "\u7A7A\u95F4\u4E0D\u53EF\u7528",
+  "machine.noQuota": "\u7B97\u529B\u4E0D\u8DB3",
+  "machine.maxRunning": "\u5E76\u53D1\u5DF2\u6EE1",
+  "machine.noSandbox": "\u4E0D\u652F\u6301\u6C99\u7BB1",
+  "machine.readonly": "\u53EA\u8BFB\u7A7A\u95F4",
+  "machine.connectionLost": "\u4E91\u7AEF\u79BB\u7EBF",
+  "machine.needsReview": "\u73AF\u5883\u5F85\u786E\u8BA4",
+  "notice.handoffLocalOk": "\u5DF2\u4ECE\u4E91\u7AEF\u6062\u590D\u4ED3\u5E93\u5FEB\u7167\u3002",
+  "notice.handoffCloudOk": "\u5DF2\u5C06\u4ED3\u5E93\u5FEB\u7167\u4F20\u8F93\u5230\u4E91\u7AEF\u3002",
+  "notice.bundleExportOk": "\u5DF2\u5C06\u4F1A\u8BDD\u526F\u672C\u4F20\u8F93\u5230\u4E91\u7AEF\u3002",
+  "notice.bundleImportOk": "\u5DF2\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4F1A\u8BDD\u526F\u672C\u3002",
+  "error.spaceNotFound": "\u6240\u9009\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5DE5\u4F5C\u7A7A\u95F4\u3002",
+  "error.serverOriginRequired": "\u8BF7\u5148\u586B\u5199\u5408\u6CD5\u7684\u670D\u52A1\u5668\u5730\u5740\uFF08\u4F8B\u5982\uFF1Ahttp://IP:8790\uFF09\u3002",
+  "error.oauthTimeout": "\u6D4F\u89C8\u5668\u6388\u6743\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55\u3002",
+  "error.oauthUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u6D4F\u89C8\u5668\u6388\u6743\uFF0C\u8BF7\u4F7F\u7528\u90AE\u7BB1\u4E0E\u5BC6\u7801\u767B\u5F55\u3002",
+  "error.officialCloudUnavailable": "\u5F53\u524D\u672A\u914D\u7F6E\u5B98\u65B9\u4E91\u670D\u52A1\uFF0C\u8BF7\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
+  "error.serverUnreachable": "\u65E0\u6CD5\u8FDE\u63A5\u670D\u52A1\u5668\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5730\u5740\u6216\u7F51\u7EDC\u8FDE\u901A\u6027\u3002",
+  "error.invalidCredentials": "\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF\u3002",
+  "error.sessionExpired": "\u767B\u5F55\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u3002",
+  "error.userAlreadyExists": "\u8BE5\u90AE\u7BB1\u6216\u7528\u6237\u540D\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55\u3002",
+  "error.invalidServerUrl": "\u670D\u52A1\u5668\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 http:// \u6216 https:// \u5F00\u5934\u3002",
+  "error.subscriptionRequired": "\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u4E0D\u652F\u6301\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u8BF7\u5148\u5151\u6362\u6216\u5347\u7EA7\u81F3 Pro / Max \u65B9\u6848\u3002",
+  "error.planLimitExceeded": "\u5DF2\u8D85\u51FA\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u9650\u989D\uFF0C\u8BF7\u8C03\u6574\u914D\u7F6E\u6216\u5347\u7EA7\u65B9\u6848\u3002",
+  "error.keychainUnavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u52A0\u5BC6\u4FDD\u5B58\u672C\u673A\u8FDE\u63A5\u51ED\u636E\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
+  "error.confirmationRequired": "\u8BE5\u8BBE\u5907\u64CD\u4F5C\u9700\u8981\u786E\u8BA4\u540E\u624D\u80FD\u6267\u884C\u3002",
+  "error.deviceForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u5207\u6362\u3002",
+  "error.operationUnavailable": "\u5F53\u524D\u4E91\u7AEF\u670D\u52A1\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "error.operationFailed": "\u64CD\u4F5C\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "error.deepseekUnavailable": "\u5F53\u524D\u73AF\u5883\u672A\u542F\u7528 DeepSeek \u8D26\u53F7\u670D\u52A1\u3002",
+  "error.deepseekSignInFailed": "\u53D1\u8D77 DeepSeek \u767B\u5F55\u5931\u8D25\u3002",
+  "error.deepseekSignOutFailed": "\u9000\u51FA DeepSeek \u8D26\u53F7\u5931\u8D25\u3002",
   ...transferZh,
   "common.close": "\u5173\u95ED",
   "common.retry": "\u91CD\u8BD5"
 });
 var en = Object.freeze({
-  "launcher.menu": "Account & Settings Menu",
+  "launcher.menu": "Account and settings menu",
   "launcher.settings": "Settings",
-  "launcher.account": "Wisle Account",
+  "launcher.account": "Wisle account",
   "launcher.accountSignIn": "Sign in\u2026",
-  "launcher.accountManage": "Manage Accounts",
+  "launcher.accountManage": "Manage accounts",
   "launcher.signIn": "Sign in to Wisle",
   "launcher.signOut": "Sign out of Wisle",
   "launcher.signOutWisle": "Sign out of Wisle",
   "launcher.signOutDeepSeek": "Sign out of DeepSeek",
   "launcher.signedOut": "Not signed in",
   "launcher.officialCloud": "Official Cloud",
-  "launcher.selfHosted": "Self-Hosted Server",
-  "launcher.noticeForeign": "Device belongs to another account. Open Account settings to switch or cancel.",
+  "launcher.selfHosted": "Self-hosted server",
+  "launcher.noticeForeign": "This device is bound to another account. Open Account settings to switch or cancel.",
   "launcher.noticeTombstone": "Device binding was revoked. Sign in again to restore connectivity.",
-  "launcher.noticeBroken": "Local cloud credential state needs attention in Account settings.",
-  "launcher.noticeOrphaned": "Active Workspace was not found. Refresh or switch Workspace.",
-  "launcher.noticeStopped": "Device tunnel was paused by the server. Check details or update the client.",
+  "launcher.noticeBroken": "Local cloud credentials need attention in Account settings.",
+  "launcher.noticeOrphaned": "Active workspace was not found. Refresh or switch workspace.",
+  "launcher.noticeStopped": "Device tunnel was paused by the server. Check details or update the app.",
   "launcher.noticeActionRepair": "Re-pair",
   "launcher.noticeActionReregister": "Re-register",
   "launcher.noticeDetails": "Details",
-  "launcher.noticeDismiss": "Dismiss notice",
+  "launcher.noticeDismiss": "Dismiss",
   "launcher.statusCloudOnline": "Wisle Cloud \xB7 Online",
   "launcher.statusCloudReconnecting": "Wisle Cloud \xB7 Reconnecting\u2026",
   "launcher.statusCloudOffline": "Wisle Cloud \xB7 Offline",
   "launcher.statusCloudAlert": "Wisle Cloud \xB7 {state}",
-  "launcher.statusLocalDisconnected": "Local Service \xB7 Disconnected",
-  "launcher.statusLocalConnecting": "Local Service \xB7 Reconnecting\u2026",
-  "launcher.reconnectNow": "Reconnect Now",
-  "launcher.repairConnection": "Repair Device Connection",
-  "launcher.resolveAccountConflict": "Resolve Account Conflict\u2026",
-  "launcher.checkConnectionDetails": "Check Connection Status\u2026",
+  "launcher.statusLocalDisconnected": "Local service \xB7 Disconnected",
+  "launcher.statusLocalConnecting": "Local service \xB7 Reconnecting\u2026",
+  "launcher.reconnectNow": "Reconnect",
+  "launcher.repairConnection": "Repair connection",
+  "launcher.resolveAccountConflict": "Resolve conflict\u2026",
+  "launcher.checkConnectionDetails": "Connection status\u2026",
   "account.nav": "Account",
   "account.title": "Account",
-  "account.summary": "Manage your Wisle collaboration account and DeepSeek official account.",
-  "account.wisleTitle": "Wisle Account",
-  "account.wisleSummarySignedOut": "Sign in to save session copies and repository snapshots. Sandbox and model availability depend on the selected server.",
-  "account.wisleSummaryCustom": "Private server: {host} \xB7 Sign in to connect workspaces and device tunnel.",
-  "account.wisleSignIn": "Sign In to Wisle",
-  "account.wisleWaiting": "Waiting for browser authorization\u2026",
-  "account.wisleOpenAuth": "Open Sign-In Page",
-  "account.wisleAccountCenter": "Account Center \u2197",
-  "account.wislePasswordSignIn": "Password Sign-In",
-  "account.serverSwitchLink": "Use private server",
-  "account.serverCurrentCustom": "Private server: {host} \xB7 Switch",
-  "account.serverModalTitle": "Server Connection",
-  "account.serverModalDesc": "Test the connection to your self-hosted server, then sign in. Your current account and space only change after sign-in.",
+  "account.summary": "Wisle Cloud and DeepSeek accounts",
+  "account.wisleTitle": "Wisle account",
+  "account.wisleSummarySignedOut": "Cloud sandboxes \xB7 Session backup \xB7 Snapshots",
+  "account.wisleSummaryCustom": "Self-hosted: {host}",
+  "account.wisleSignIn": "Sign in to Wisle",
+  "account.wisleWaiting": "Waiting for browser\u2026",
+  "account.wisleOpenAuth": "Open sign-in page",
+  "account.wisleAccountCenter": "Account center \u2197",
+  "account.wislePasswordSignIn": "Password sign-in",
+  "account.serverSwitchLink": "Use self-hosted server",
+  "account.serverCurrentCustom": "Self-hosted: {host} \xB7 Switch",
+  "account.serverModalTitle": "Connect self-hosted server",
+  "account.serverModalDesc": "Test and sign in to a self-hosted server. Your account switches after sign-in.",
   "account.serverUseOfficial": "Switch to Official Cloud",
   "account.serverFallbackTitle": "Self-hosted fallback credentials",
   "account.wisleBadgeOnline": "Signed in",
@@ -3377,220 +3414,232 @@ var en = Object.freeze({
   "account.connectServer": "Connect",
   "account.serverReachable": "Server reachable: {name}",
   "account.authTabLabel": "Sign-in method",
-  "account.oauthSignIn": "Continue in Browser",
-  "account.oauthWaiting": "Waiting for browser authorization\u2026",
+  "account.oauthSignIn": "Continue in browser",
+  "account.oauthWaiting": "Waiting for browser\u2026",
   "account.oauthCancel": "Cancel",
-  "account.externalTitle": "Single Sign-On",
+  "account.externalTitle": "Single sign-on",
   "account.externalSignIn": "Continue with {provider}",
-  "account.passwordTabSignIn": "Sign In",
-  "account.passwordTabRegister": "Create Account",
+  "account.passwordTabSignIn": "Sign in",
+  "account.passwordTabRegister": "Create account",
   "account.email": "Email",
   "account.emailPlaceholder": "name@example.com",
   "account.password": "Password",
   "account.passwordPlaceholder": "Enter password",
   "account.displayName": "Display name (optional)",
   "account.displayNamePlaceholder": "Shown across devices and workspaces",
-  "account.submitSignIn": "Sign In to Wisle",
-  "account.submitRegister": "Create Account & Sign In",
-  "account.signOut": "Sign Out",
-  "account.identityTitle": "Wisle Account",
+  "account.submitSignIn": "Sign in to Wisle",
+  "account.submitRegister": "Create account and sign in",
+  "account.signOut": "Sign out",
+  "account.identityTitle": "Wisle account",
   "account.tunnelConnected": "Device tunnel online",
   "account.tunnelDisconnected": "Device tunnel offline",
   "account.tunnelReconnecting": "Reconnecting\u2026",
   "account.tunnelReconnect": "Reconnect",
   "account.activeTasks": "Active tasks: {count}",
-  "account.advancedTitle": "Advanced & Security",
-  "account.billingTitle": "Usage & Quota",
+  "account.advancedTitle": "Advanced and security",
+  "account.billingTitle": "Usage and quota",
   "account.billingRefresh": "Refresh",
   "account.billingBalance": "Balance",
-  "account.billingUsage": "Period usage / quota limit",
+  "account.billingUsage": "Period usage / limit",
   "account.billingQuotaUnlimited": "Unlimited",
-  "account.billingLedgerTitle": "Recent activity",
+  "account.billingLedgerTitle": "Recent billing activity",
   "account.billingLedgerEmpty": "No billing entries yet",
   "account.billingUnavailable": "Billing is not enabled on this server",
-  "account.walletStatusActive": "Wallet Active",
-  "account.walletStatusFrozen": "Wallet Frozen",
-  "account.walletStatusExhausted": "Wallet Exhausted",
-  "account.walletStatusSuspended": "Wallet Suspended",
-  "account.subPlanLabel": "Current Plan",
+  "account.billingKind.usage": "Usage",
+  "account.billingKind.topup": "Top-up",
+  "account.billingKind.credit": "Credit",
+  "account.billingKind.refund": "Refund",
+  "account.billingKind.adjustment": "Adjustment",
+  "account.billingKind.subscription": "Subscription",
+  "account.walletStatusActive": "Wallet active",
+  "account.walletStatusFrozen": "Wallet frozen",
+  "account.walletStatusExhausted": "Wallet exhausted",
+  "account.walletStatusSuspended": "Wallet suspended",
+  "account.subPlanLabel": "Current plan",
   "account.subStatusActive": "Active",
   "account.subStatusExpired": "Expired",
   "account.subExpiresAt": "Expires: {date}",
-  "account.subComputeMinutes": "Compute Minutes (Remaining / Included)",
+  "account.subComputeMinutes": "Compute time",
   "account.subComputeValue": "{remaining} / {included} min",
-  "account.subHoursEquivalent": "Equivalent: ~{h1}h @ 1C/2G \xB7 ~{h2}h @ 2C/4G",
-  "account.subConcurrency": "Concurrent Sandboxes",
-  "account.subFreeNotice": "The current plan does not include cloud sandbox minutes. Local tasks do not use cloud compute.",
-  "account.subRedeemLabel": "Redemption Code",
-  "account.subRedeemPlaceholder": "Enter Pro / Max code (e.g. WISLE-PRO-XXXX)",
+  "account.subHoursEquivalent": "Equivalent: ~{h1}h at 1C/2G \xB7 ~{h2}h at 2C/4G",
+  "account.subConcurrency": "Concurrent sandboxes",
+  "account.subFreeNotice": "Free plan excludes cloud sandboxes; local tasks are free.",
+  "account.subRedeemLabel": "Redemption code",
+  "account.subRedeemPlaceholder": "Enter code (e.g. WISLE-PRO-XXXX)",
   "account.subRedeemButton": "Redeem",
   "account.subRedeemSuccess": "Code redeemed and subscription updated.",
   "account.subRedeemSuccessPlan": "Code redeemed: {plan} plan is now active.",
   "account.subRedeemError": "Failed to redeem code",
   "account.subRedeemPersonalHint": "This shared workspace is owned by someone else; redeeming applies to your personal account.",
-  "account.subMachineTitle": "Cloud Sandbox Spec ({space})",
-  "account.subMachineDefaultSpace": "Active Workspace",
+  "account.subMachineTitle": "Cloud sandbox spec ({space})",
+  "account.subMachineDefaultSpace": "Active workspace",
   "account.subMachineS1c2g": "1C/2G \xB7 1x",
   "account.subMachineM2c4g": "2C/4G \xB7 2x",
-  "account.subMachineDisabledFree": "Free plan cannot launch enforced cloud sandboxes. Redeem Pro / Max to change specs (local & self-hosted remain free).",
-  "account.subMachineDisabledRole": "Only workspace Owners or Admins can change sandbox machine size.",
+  "account.subMachineDisabledFree": "Cloud sandboxes require Pro or Max; local and self-hosted remain free.",
+  "account.subMachineDisabledRole": "Only workspace owners or admins can change sandbox machine size.",
   "account.subMachineDisabledNoSpace": "Select an active workspace first.",
   "account.subMachineSaved": "Updated sandbox spec to {size}",
   "account.subMachineError": "Failed to update sandbox spec",
   "account.spacesTitle": "Workspaces",
   "account.spacesEmpty": "No workspaces available",
-  "account.devicesTitle": "Paired Devices",
+  "account.devicesTitle": "Paired devices",
   "account.devicesRefresh": "Refresh",
   "account.devicesEmpty": "No paired devices",
   "account.revokeDevice": "Remove",
-  "account.foreignTitle": "Device Bound to Another Account",
+  "account.foreignTitle": "Device bound to another account",
   "account.foreignDesc": "This device was previously bound to another Wisle account. Switch it to your current account or cancel.",
-  "account.foreignReplace": "Switch to This Account",
+  "account.foreignReplace": "Switch to this account",
   "account.foreignCancel": "Cancel",
-  "account.brokenTitle": "Local Connection Credentials Need Repair",
+  "account.brokenTitle": "Local connection credentials need repair",
   "account.brokenDesc": "Local cloud device credentials are invalid or corrupted, so the device tunnel cannot connect. Re-pair to issue a fresh encrypted credential.",
-  "account.brokenAction": "Re-pair This Device",
-  "account.tombstoneTitle": "Device Binding Was Revoked",
+  "account.brokenAction": "Re-pair this device",
+  "account.tombstoneTitle": "Device binding was revoked",
   "account.tombstoneDesc": "This device\u2019s previous binding was revoked. Re-pair with a fresh device ID to restore connectivity.",
-  "account.tombstoneAction": "Re-pair & Restore",
-  "account.orphanedTitle": "Device Registration Not Found",
+  "account.tombstoneAction": "Re-pair and restore",
+  "account.orphanedTitle": "Device registration not found",
   "account.orphanedDesc": "This device record no longer exists in the active cloud workspace. Register this device again to reconnect.",
-  "account.orphanedAction": "Re-register Device",
-  "account.stoppedTitle": "Device Connection Paused",
-  "account.stoppedDesc": "The cloud server paused tunnel connections for this device. Please update the client or check server requirements.",
+  "account.orphanedAction": "Re-register device",
+  "account.stoppedTitle": "Device connection paused",
+  "account.stoppedDesc": "The cloud server paused tunnel connections for this device. Please update the app or check server requirements.",
   "account.stoppedUpdateDesc": "This client version is too old. Update to {version} or later to reconnect.",
   "account.keychainRetryAction": "Re-check",
   "account.deviceReason.unauthorized": "The server rejected the stored device secret (for example after a server reset or key rotation). Re-pair to issue fresh credentials.",
-  "account.deviceReason.decrypt-failed": "Unable to decrypt the stored device secret with the OS keychain. Re-pair to create a new encrypted credential.",
-  "account.deviceReason.keychain-unavailable": "OS keychain encryption is currently unavailable, so credentials cannot be read or saved. Restore OS credential services and retry.",
-  "account.deviceReason.corrupt-envelope": "Stored device credential envelope is invalid. Re-pair to rebuild it.",
-  "account.deviceReason.corrupt-payload": "Stored device credential payload is corrupted. Re-pair to rebuild it.",
+  "account.deviceReason.decrypt-failed": "Unable to decrypt the stored device secret with the system keychain. Re-pair to create a new encrypted credential.",
+  "account.deviceReason.keychain-unavailable": "The system keychain is currently unavailable, so credentials cannot be read or saved. Restore system credential services and retry.",
+  "account.deviceReason.corrupt-envelope": "Stored device credentials are invalid. Re-pair to rebuild them.",
+  "account.deviceReason.corrupt-payload": "Stored device credentials are corrupted. Re-pair to rebuild them.",
   "account.deviceReason.corrupt-store": "The local device credential store file is corrupted. Re-pairing will back up the corrupt file and create a clean pairing.",
   "account.deviceReason.binding-mismatch": "Stored device credentials do not match the current server or workspace binding. Re-pair to reset.",
-  "account.deviceReason.slot-isolation-mismatch": "Device slot isolation verification failed. Re-pair to reset.",
+  "account.deviceReason.slot-isolation-mismatch": "Stored device credentials do not match this environment. Re-pair to reset.",
   "account.deviceReason.missing-token": "Local device secret is missing. Re-pair to restore connectivity.",
-  "account.deviceReason.integrity-error": "Device credential integrity check failed. Re-pair to restore connectivity.",
+  "account.deviceReason.integrity-error": "Device credential verification failed. Re-pair to restore connectivity.",
   "account.deviceReason.device-not-found": "No matching device registration was found in the active cloud workspace. Re-register to reconnect.",
-  "account.deviceReason.revoked": "This device binding was revoked. Re-pair to mint a fresh device ID and credential.",
+  "account.deviceReason.revoked": "This device binding was revoked. Re-pair to issue a fresh device ID and credential.",
   "account.deviceReason.second-factor": "This device binding was invalidated by a second-factor security policy. Re-pair to reconnect.",
   "account.deviceReason.update-required": "The server requires a newer client version before allowing tunnel connections.",
   "account.deviceState.unpaired": "Unpaired",
   "account.deviceState.active": "Online",
-  "account.deviceState.signed-out": "Signed Out",
-  "account.deviceState.foreign": "Account Conflict",
+  "account.deviceState.signed-out": "Signed out",
+  "account.deviceState.foreign": "Account conflict",
   "account.deviceState.tombstone": "Removed",
-  "account.deviceState.orphaned": "Workspace Issue",
-  "account.deviceState.broken": "Needs Reconnect",
+  "account.deviceState.orphaned": "Workspace issue",
+  "account.deviceState.broken": "Needs reconnect",
   "account.deviceState.stopped": "Paused",
-  "account.trustTitle": "Local Execution Security",
-  "account.trustDesc": "Controls verification when cloud tasks run commands or access workspaces on this device.",
-  "account.trust.enforce": "Strict Protection",
-  "account.trust.observe": "Log Only",
+  "account.trustTitle": "Local execution security",
+  "account.trustDesc": "Security level for cloud tasks running locally",
+  "account.trust.enforce": "Strict protection",
+  "account.trust.observe": "Log only",
   "account.trust.off": "Off",
-  "account.sealIntact": "Security policy intact",
-  "account.sealTampered": "Policy anomaly detected; locked to Strict Protection",
-  "account.lockedEnforce": "Strict Protection is locked; downgrades and new unattended grants are disabled.",
-  "account.grantsTitle": "Trusted Directory Grants",
+  "account.sealIntact": "Verified",
+  "account.sealTampered": "Locked (tamper detected)",
+  "account.lockedEnforce": "Strict protection is locked; downgrades and new grants are disabled.",
+  "account.trustReason.seal-tamper": "Local security policy verification failed; locked to Strict protection.",
+  "account.trustReason.keychain-unavailable": "System keychain is unavailable; locked to Strict protection.",
+  "account.trustReason.macos-rebrand-key-mismatch": "App signing changed; please re-authorize system keychain access.",
+  "account.trustReason.trust-tampered": "Local security policy file was modified; locked to Strict protection.",
+  "account.grantsTitle": "Trusted directory grants",
   "account.grantsEmpty": "No trusted directory grants",
   "account.grantScope": "Permission",
-  "account.grantScopeReadOnly": "Read only",
+  "account.grantScopeReadOnly": "Read-only",
   "account.grantScopeRun": "Read, write & run",
-  "account.grantPathPlaceholder": "Workspace path (e.g. D:\\repo)",
-  "account.grantRepoPlaceholder": "Repository key (optional)",
+  "account.grantPathPlaceholder": "Workspace path (e.g. /path/to/repo)",
+  "account.grantRepoPlaceholder": "Repository identifier (optional)",
   "account.grantLabelPlaceholder": "Note (optional)",
-  "account.grantTtlPlaceholder": "Days (1-30)",
-  "account.grantAdd": "Add Grant",
+  "account.grantTtlPlaceholder": "Days (1\u201330)",
+  "account.grantAdd": "Add grant",
   "account.grantRevoke": "Revoke",
-  "account.linkedTitle": "Federated Self-Hosted Nodes",
+  "account.linkedTitle": "Linked self-hosted nodes",
   "account.linkedSwitchOfficial": "Switch to Official Cloud",
-  "account.linkedCachedHint": "Connected to a self-hosted node. Showing cached non-sensitive directory; switch back to Official Cloud to edit nodes.",
-  "account.linkedEmpty": "No federated self-hosted nodes linked yet",
-  "account.linkedPolicyAny": "Any Wisle User",
-  "account.linkedPolicyOwner": "Owner Only",
-  "account.linkedCurrentBadge": "Active Node",
+  "account.linkedCachedHint": "Cached list; switch to Official Cloud to manage",
+  "account.linkedEmpty": "No self-hosted nodes linked yet",
+  "account.linkedPolicyAny": "Any Wisle account",
+  "account.linkedPolicyOwner": "Owner only",
+  "account.linkedCurrentBadge": "Active node",
   "account.linkedConnect": "Connect",
   "account.linkedConnected": "Connected",
-  "account.linkedTogglePolicy": "Toggle Policy",
-  "account.linkedRotate": "Rotate Secret",
+  "account.linkedTogglePolicy": "Toggle policy",
+  "account.linkedRotate": "Replace secret",
   "account.linkedDelete": "Remove",
-  "account.linkedAddTitle": "Link Self-Hosted Node",
-  "account.linkedNamePlaceholder": "Node name (e.g. My SG VPS)",
-  "account.linkedOriginPlaceholder": "Node origin (e.g. https://node.example.com)",
-  "account.linkedAllowAnyLabel": "Allow any official Wisle user to sign into this node",
-  "account.linkedAddButton": "Register Node",
-  "account.linkedCreateSuccess": "Node registered. Copy the one-time OIDC config snippet below before closing.",
+  "account.linkedAddTitle": "Link self-hosted node",
+  "account.linkedNamePlaceholder": "Node name (e.g. Singapore)",
+  "account.linkedOriginPlaceholder": "Node URL (e.g. https://node.example.com)",
+  "account.linkedAllowAnyLabel": "Allow any official Wisle account to sign in to this node",
+  "account.linkedAddButton": "Register node",
+  "account.linkedCreateSuccess": "Node registered. Copy the one-time config snippet below before closing.",
   "account.linkedActionFailed": "Linked node operation failed",
-  "account.linkedSecretTitle": "One-Time OIDC Config ({name})",
-  "account.linkedSecretHint": "Displayed once and never saved locally. Paste into your node `.env` file before dismissing.",
-  "account.linkedCopySnippet": "Copy Config",
+  "account.linkedSecretTitle": "One-time node config ({name})",
+  "account.linkedSecretHint": "Displayed once and never saved locally. Paste into your node .env file before dismissing.",
+  "account.linkedCopySnippet": "Copy config",
   "account.linkedCopied": "Copied",
-  "account.linkedDismissSecret": "Dismiss & Clear",
-  "deepseek.title": "DeepSeek Account",
+  "account.linkedDismissSecret": "Dismiss",
+  "deepseek.title": "DeepSeek account",
   "deepseek.signedIn": "Signed in",
   "deepseek.signedOut": "Not signed in",
-  "deepseek.summarySignedOut": "Sign in to use official DeepSeek models, web search, and balance management.",
-  "deepseek.signIn": "Sign In to DeepSeek",
-  "deepseek.signOut": "Sign Out",
-  "deepseek.waiting": "Waiting for browser authorization\u2026",
-  "deepseek.openAuth": "Open Sign-In Page",
+  "deepseek.summarySignedOut": "Official models \xB7 Web search \xB7 Balance",
+  "deepseek.signIn": "Sign in to DeepSeek",
+  "deepseek.signOut": "Sign out",
+  "deepseek.waiting": "Waiting for browser\u2026",
+  "deepseek.openAuth": "Open sign-in page",
   "deepseek.cancel": "Cancel",
-  "deepseek.balance": "Top-up Balance",
-  "deepseek.bonusBalance": "Bonus Balance",
+  "deepseek.balance": "Top-up balance",
+  "deepseek.bonusBalance": "Bonus balance",
   "deepseek.usage": "Usage",
-  "deepseek.topUp": "Top Up",
-  "deepseek.loading": "Loading account details\u2026",
-  "deepseek.unavailable": "Open DeepSeek Platform",
-  "modelSync.title": "Wisle Cloud Sync & Routing",
-  "modelSync.shortTitle": "Cloud Sync",
+  "deepseek.topUp": "Top up",
+  "deepseek.loading": "Loading account\u2026",
+  "deepseek.unavailable": "DeepSeek Platform",
+  "modelSync.title": "Cloud sync & routing",
+  "modelSync.shortTitle": "Cloud sync",
   "modelSync.syncedStatus": "Synced",
   "modelSync.syncingStatus": "Syncing\u2026",
-  "modelSync.routingGroupTitle": "Wisle Cloud Model Routing",
-  "modelSync.routingDesc": "The cloud tries personal then space connections. Choose whether to use server defaults if neither is available.",
-  "modelSync.toggleLabel": "Sync to Cloud",
-  "modelSync.toggleDesc": "Off by default. Turning off clears only cloud ciphertext and never revokes local or upstream tokens.",
-  "modelSync.offNotice": "Clears only cloud ciphertext; local/upstream tokens are not revoked.",
+  "modelSync.routingGroupTitle": "Cloud model routing",
+  "modelSync.routingDesc": "Matches personal then workspace connections; fallback follows the policy below.",
+  "modelSync.toggleLabel": "Sync to cloud",
+  "modelSync.toggleDesc": "Syncs an encrypted copy; turning off keeps local and provider keys intact.",
+  "modelSync.offNotice": "Removed the encrypted cloud copy; local and provider keys were not revoked.",
   "modelSync.onNotice": "Encrypted and synced to Wisle Cloud.",
-  "modelSync.secretPlaceholder": "Enter API Key to encrypt & sync (no local env scan)",
+  "modelSync.syncFailed": "Failed to sync credential to cloud",
+  "modelSync.unsyncFailed": "Failed to remove synced cloud credential",
+  "modelSync.secretPlaceholder": "API Key (encrypted sync)",
   "modelSync.secretLabel": "API Key",
-  "modelSync.baseUrlPlaceholder": "Optional endpoint Base URL (https://...)",
+  "modelSync.baseUrlPlaceholder": "Custom endpoint (optional)",
   "modelSync.baseUrlLabel": "Endpoint Base URL",
-  "modelSync.confirmUpload": "Encrypt & Sync",
+  "modelSync.confirmUpload": "Encrypt & sync",
   "modelSync.cancelUpload": "Cancel",
-  "modelSync.scopeLabel": "Sync Scope",
+  "modelSync.scopeLabel": "Sync scope",
   "modelSync.scopePersonal": "Personal",
-  "modelSync.scopeSpace": "Space Shared",
-  "modelSync.noActiveSpace": "Select an active Space before syncing to Space shared credentials.",
-  "modelSync.routingLabel": "Routing Policy",
-  "modelSync.policyPersonalFirst": "Allow server defaults",
-  "account.subNoLimit": "This node does not enforce plan limits on sandbox minutes or concurrency.",
-  "machine.nodeNoSandbox": "This node has no sandbox",
-  "modelSync.policyPersonalNoFallback": "Personal and space only",
+  "modelSync.scopeSpace": "Workspace shared",
+  "modelSync.noActiveSpace": "Select an active workspace before syncing to workspace-shared credentials.",
+  "modelSync.routingLabel": "Routing policy",
+  "modelSync.policyPersonalFirst": "Allow server default",
+  "account.subNoLimit": "No sandbox time or concurrency limits on this node.",
+  "machine.nodeNoSandbox": "No sandbox",
+  "modelSync.policyPersonalNoFallback": "Personal & workspace only",
   "badge.cloudSandbox": "Cloud",
-  "badge.cloudSandboxTitle": "Cloud Sandbox",
+  "badge.cloudSandboxTitle": "Cloud sandbox",
   "badge.cloudLocal": "Cloud \xB7 Local",
-  "badge.cloudLocalTitle": "Cloud \xB7 Local Runner",
-  "badge.unconfirmed": "Cloud \xB7 location pending",
+  "badge.cloudLocalTitle": "Cloud \xB7 Local",
+  "badge.unconfirmed": "Cloud \xB7 Pending",
   "contextMenu.cloudGroup": "Cloud",
-  "modelSync.credentialType": "Credential Type",
+  "modelSync.credentialType": "Credential type",
   "modelSync.apiKeyOption": "API Key",
-  "modelSync.oauthOption": "OAuth Token",
-  "modelSync.accessToken": "Access Token",
-  "modelSync.refreshToken": "Refresh Token",
-  "modelSync.expiresAtMs": "Expiry timestamp (epoch ms, optional)",
-  "target.label": "Execution Target",
+  "modelSync.oauthOption": "OAuth token",
+  "modelSync.accessToken": "Access token",
+  "modelSync.refreshToken": "Refresh token",
+  "modelSync.expiresAtMs": "Expiry (ms, optional)",
+  "target.label": "Execution target",
   "target.local": "Local",
-  "target.cloudSandbox": "Cloud Sandbox",
-  "target.cloudLocalWorktree": "Cloud \xB7 Local Worktree",
-  "sessionEnv.localSubtitle": "Current checkout",
-  "sessionEnv.sshSubtitle": "SSH remote workspace",
-  "sessionEnv.cloudSandboxSubtitle": "Cloud Sandbox",
-  "sessionEnv.cloudLocalSubtitle": "Cloud \xB7 Local Runner",
-  "sessionEnv.moveToCloud": "Save to cloud\u2026",
+  "target.cloudSandbox": "Cloud sandbox",
+  "target.cloudLocalWorktree": "Cloud \xB7 Local",
+  "sessionEnv.localSubtitle": "Local workspace",
+  "sessionEnv.sshSubtitle": "SSH remote",
+  "sessionEnv.cloudSandboxSubtitle": "Cloud sandbox",
+  "sessionEnv.cloudLocalSubtitle": "Cloud \xB7 Local",
+  "sessionEnv.moveToCloud": "Transfer to cloud\u2026",
   "sessionEnv.moveToLocal": "Retrieve from cloud\u2026",
   "machine.heading": "Machines",
   "machine.cloud": "Cloud",
   "machine.signedOut": "Not signed in",
-  "machine.thisPc": "This PC",
+  "machine.thisPc": "This computer",
   "machine.openFolder": "Open folder\u2026",
   "machine.otherDevices": "Other devices",
   "machine.noOtherDevices": "No other devices available",
@@ -3599,9 +3648,10 @@ var en = Object.freeze({
   "machine.sshLabel": "SSH",
   "machine.sshSelectFailed": "Failed to switch remote workspace. Check SSH machine status.",
   "machine.switchFailed": "Failed to switch execution target. Check cloud connection and retry.",
+  "machine.localCreateFailed": "Failed to create local workspace",
   "account.spaceActive": "Active",
-  "account.spaceKind.personal": "Personal space",
-  "account.spaceKind.team": "Team space",
+  "account.spaceKind.personal": "Personal workspace",
+  "account.spaceKind.team": "Team workspace",
   "account.spaceRole.owner": "Owner",
   "account.spaceRole.admin": "Admin",
   "account.spaceRole.member": "Member",
@@ -3612,38 +3662,70 @@ var en = Object.freeze({
   "account.deviceState.busy": "Busy",
   "account.billingLoading": "Loading billing\u2026",
   "account.billingUnknown": "Billing is temporarily unavailable. Refresh to try again.",
-  "account.billingOwner": "{space} \xB7 Billed to {owner} ({currency}). Compute minutes, task budgets and model usage are tracked separately.",
+  "account.billingOwner": "{space} \xB7 Billed to {owner} ({currency}). Compute time, task budgets, and model usage are tracked separately.",
   "account.billingSelf": "my account",
   "account.billingUnknownOwner": "unknown",
   "account.grantDetails": "{device} \xB7 {scope} \xB7 Until {expiry}",
   "account.grantAnyDevice": "Any device",
-  "account.grantLocal": "Local grant; sync not confirmed",
+  "account.grantLocal": "Local only",
   "account.grantUnknownExpiry": "Unknown expiry",
-  "modelSync.spaceBlocked": "This space blocks server defaults.",
-  "modelSync.savedOrder": "Your local preference is saved. This node does not support a custom cloud order.",
-  "modelSync.scopeHint": "Sync to: {scope}",
+  "modelSync.spaceBlocked": "Server defaults are disabled in this workspace.",
+  "modelSync.savedOrder": "Local preference saved; custom cloud order is unsupported on this node.",
+  "modelSync.scopeHint": "Sync scope: {scope}",
   "badge.cloudDevice": "Cloud \xB7 Device",
-  "badge.cloudDeviceTitle": "Cloud coordination \xB7 Paired device",
+  "badge.cloudDeviceTitle": "Cloud \xB7 Paired device",
   "sessionEnv.deviceSubtitle": "Cloud \xB7 Paired device",
-  "sessionEnv.unknownDevice": "Device not confirmed",
-  "machine.localFiles": "Execution and files on this computer",
-  "machine.cloudFiles": "Execution and files in the cloud. This computer can go offline.",
-  "machine.sshFiles": "Execution and files on the SSH host. Keep the connection open.",
-  "machine.pairedFiles": "Execution and files on the paired device. Keep it online.",
-  "machine.cloudLocalFiles": "Cloud coordination. Execution and files on this computer. Keep it online.",
+  "sessionEnv.unknownDevice": "Pending device",
+  "machine.localFiles": "Local",
+  "machine.cloudFiles": "Cloud-hosted",
+  "machine.sshFiles": "SSH remote",
+  "machine.pairedFiles": "Paired device",
+  "machine.cloudLocalFiles": "Local runner",
   "machine.offline": "Device offline",
   "machine.removed": "Device removed",
-  "machine.unavailable": "No active space",
-  "machine.noQuota": "Insufficient compute minutes",
-  "machine.maxRunning": "Concurrency limit reached",
-  "machine.noSandbox": "No sandbox on this plan",
-  "machine.readonly": "Read-only space",
-  "machine.connectionLost": "Cloud disconnected",
-  "machine.needsReview": "Execution location not confirmed. Check node capabilities.",
+  "machine.unavailable": "Space unavailable",
+  "machine.noQuota": "Quota exceeded",
+  "machine.maxRunning": "Concurrency full",
+  "machine.noSandbox": "No sandbox",
+  "machine.readonly": "Read-only",
+  "machine.connectionLost": "Cloud offline",
+  "machine.needsReview": "Needs verification",
+  "notice.handoffLocalOk": "Repository snapshot restored from cloud.",
+  "notice.handoffCloudOk": "Repository snapshot transferred to cloud.",
+  "notice.bundleExportOk": "Session copy transferred to cloud.",
+  "notice.bundleImportOk": "Session copy retrieved from cloud.",
+  "error.spaceNotFound": "The selected workspace is no longer available. Please refresh workspaces.",
+  "error.serverOriginRequired": "Please enter a valid server URL (e.g. http://IP:8790).",
+  "error.oauthTimeout": "Browser authorization timed out. Please sign in again.",
+  "error.oauthUnavailable": "Browser sign-in is not enabled on this server. Please sign in with email and password.",
+  "error.officialCloudUnavailable": "Official Cloud is not configured. Please use a self-hosted server.",
+  "error.serverUnreachable": "Unable to connect to the server. Check the server URL or your network connection.",
+  "error.invalidCredentials": "Incorrect email or password.",
+  "error.sessionExpired": "Your session has expired. Please sign in again.",
+  "error.userAlreadyExists": "This email or username is already registered. Please sign in instead.",
+  "error.invalidServerUrl": "Invalid server URL. It must start with http:// or https://.",
+  "error.subscriptionRequired": "Your current plan does not include cloud sandboxes. Redeem or upgrade to Pro or Max.",
+  "error.planLimitExceeded": "Plan limit exceeded. Adjust your settings or upgrade your plan.",
+  "error.keychainUnavailable": "The system keychain is currently unavailable, so credentials cannot be encrypted and saved. Check system credential services and retry.",
+  "error.confirmationRequired": "This device action requires explicit confirmation before proceeding.",
+  "error.deviceForeign": "This device is bound to another account. Open Account settings to confirm switching.",
+  "error.operationUnavailable": "Cloud service is currently unavailable. Please try again later.",
+  "error.operationFailed": "The operation could not be completed. Please try again.",
+  "error.deepseekUnavailable": "DeepSeek account service is not enabled in this environment.",
+  "error.deepseekSignInFailed": "Failed to start DeepSeek sign-in.",
+  "error.deepseekSignOutFailed": "Failed to sign out of DeepSeek.",
   ...transferEn,
   "common.close": "Close",
   "common.retry": "Retry"
 });
+var activeCloudLocale = "zh";
+function setActiveCloudLocale(locale) {
+  const value = typeof locale === "string" ? locale.trim() : "";
+  activeCloudLocale = value || "zh";
+}
+function getActiveCloudLocale() {
+  return activeCloudLocale;
+}
 function translateCloud(locale, key, vars = {}) {
   const translated = (
     /** @type {Readonly<Record<string, string>>} */
@@ -4748,38 +4830,42 @@ function createEmptyCloudState() {
   };
 }
 var CLOUD_ERROR_PATTERNS = [
-  [/SPACE_NOT_FOUND|selected space is no longer available/i, "\u6240\u9009\u7A7A\u95F4\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5DE5\u4F5C\u7A7A\u95F4\u3002"],
-  [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, "\u8BF7\u5148\u586B\u5199\u5408\u6CD5\u7684\u670D\u52A1\u5668\u5730\u5740\uFF08\u4F8B\u5982 http://IP:8790\uFF09"],
+  [/SPACE_NOT_FOUND|selected space is no longer available/i, "error.spaceNotFound"],
+  [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, "error.serverOriginRequired"],
   [/OAUTH_CANCELLED|OAuth PKCE (manager disposed|flow cancelled)|OAuth sign-in cancelled|Sign-in superseded/i, ""],
-  [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, "\u6D4F\u89C8\u5668\u6388\u6743\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55"],
-  [/OAUTH_UNAVAILABLE/i, "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u6D4F\u89C8\u5668\u6388\u6743\uFF0C\u8BF7\u4F7F\u7528\u90AE\u7BB1\u4E0E\u5BC6\u7801\u767B\u5F55"],
-  [/OFFICIAL_CLOUD_UNAVAILABLE/i, "\u5F53\u524D\u672A\u914D\u7F6E\u5B98\u65B9\u4E91\u670D\u52A1\uFF0C\u8BF7\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668"],
-  [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, "\u65E0\u6CD5\u8FDE\u63A5\u670D\u52A1\u5668\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5730\u5740\u6216\u7F51\u7EDC\u8FDE\u901A\u6027"],
-  [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, "\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF"],
-  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, "\u767B\u5F55\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"],
-  [/USER_ALREADY_EXISTS|already exists|already registered/i, "\u8BE5\u90AE\u7BB1\u6216\u7528\u6237\u540D\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55"],
-  [/VALIDATION_ERROR.*(http|origin|url)/i, "\u670D\u52A1\u5668\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 http:// \u6216 https:// \u5F00\u5934"],
-  [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, "\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u4E0D\u652F\u6301\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u8BF7\u5148\u5151\u6362\u6216\u5347\u7EA7\u81F3 Pro / Max \u65B9\u6848"],
-  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, "\u5DF2\u8D85\u51FA\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u9650\u989D\uFF0C\u8BF7\u8C03\u6574\u914D\u7F6E\u6216\u5347\u7EA7\u65B9\u6848"],
-  [/KEYCHAIN_UNAVAILABLE/i, "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u52A0\u5BC6\u4FDD\u5B58\u672C\u673A\u8FDE\u63A5\u51ED\u636E\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5"],
-  [/CONFIRMATION_REQUIRED/i, "\u8BE5\u8BBE\u5907\u64CD\u4F5C\u9700\u8981\u660E\u786E\u786E\u8BA4\u540E\u624D\u80FD\u6267\u884C"],
-  [/DEVICE_FOREIGN/i, "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u4F7F\u7528\u8D26\u53F7\u66FF\u6362\u786E\u8BA4\u6D41\u7A0B"]
+  [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, "error.oauthTimeout"],
+  [/OAUTH_UNAVAILABLE/i, "error.oauthUnavailable"],
+  [/OFFICIAL_CLOUD_UNAVAILABLE/i, "error.officialCloudUnavailable"],
+  [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, "error.serverUnreachable"],
+  [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, "error.invalidCredentials"],
+  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, "error.sessionExpired"],
+  [/USER_ALREADY_EXISTS|already exists|already registered/i, "error.userAlreadyExists"],
+  [/VALIDATION_ERROR.*(http|origin|url)/i, "error.invalidServerUrl"],
+  [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, "error.subscriptionRequired"],
+  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, "error.planLimitExceeded"],
+  [/KEYCHAIN_UNAVAILABLE/i, "error.keychainUnavailable"],
+  [/CONFIRMATION_REQUIRED/i, "error.confirmationRequired"],
+  [/DEVICE_FOREIGN/i, "error.deviceForeign"]
 ];
-function formatCloudErrorMessage(raw) {
+function formatCloudErrorMessage(raw, locale) {
   if (raw && typeof raw === "object" && "code" in raw && /** @type {any} */
   raw.code === "OAUTH_CANCELLED") {
     return "";
   }
   const msg = raw instanceof Error ? raw.message : String(raw || "").trim();
   if (!msg) return "";
-  for (const [pattern, text] of CLOUD_ERROR_PATTERNS) {
+  const activeLocale = locale || getActiveCloudLocale();
+  for (const [pattern, key] of CLOUD_ERROR_PATTERNS) {
     if (
       /** @type {RegExp} */
       pattern.test(msg)
-    ) return (
-      /** @type {string} */
-      text
-    );
+    ) {
+      return key ? translateCloud(
+        activeLocale,
+        /** @type {string} */
+        key
+      ) : "";
+    }
   }
   return msg.replace(/^[A-Z][A-Z0-9_]+:\s*/, "");
 }
@@ -4994,14 +5080,15 @@ function mergeCloudState(prev, raw) {
 
 // client-src/cloud-store-oauth.js
 function extractResultErrorMessage(method, result) {
-  const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || `${method} failed`;
+  const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || translateCloud(getActiveCloudLocale(), "error.operationFailed");
   return formatCloudErrorMessage(rawMsg);
 }
 function formatFailureText(method, res, err) {
+  const fallback = translateCloud(getActiveCloudLocale(), "error.operationFailed");
   if (err !== void 0) {
-    return formatCloudErrorMessage(err) || `${method} failed`;
+    return formatCloudErrorMessage(err) || fallback;
   }
-  return extractResultErrorMessage(method, res) || `${method} failed`;
+  return extractResultErrorMessage(method, res) || fallback;
 }
 function isFailedBridgeResult(result) {
   return Boolean(result && typeof result === "object" && result.ok === false);
@@ -5037,7 +5124,7 @@ function createCloudOAuthController(ctx) {
   };
   const runOAuthSignIn = async (method, args = []) => {
     if (isDisposed() || !bridge || typeof bridge[method] !== "function") {
-      return { ok: false, error: `${method} unavailable` };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
     const opGen = ++epochs.authOpGen;
     setOAuthPhase("starting");
@@ -5307,7 +5394,7 @@ function createCloudSyncController(ctx) {
   };
   const runBridgeCall = async (method, args = [], onSuccess, onFailure, callOpts = {}) => {
     if (isDisposed() || !bridge || typeof bridge[method] !== "function") {
-      return { ok: false, error: `${method} unavailable` };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
     const isStaleCall = makeStaleChecker(authContextOf(getState()), callOpts);
     if (AUTH_OVERRIDE_METHODS.has(method)) {
@@ -5337,7 +5424,7 @@ function createCloudSyncController(ctx) {
   };
   const listLinkedServers = async () => {
     if (isDisposed() || !bridge || typeof bridge.listLinkedServers !== "function") {
-      return { ok: false, error: "listLinkedServers unavailable" };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
     const reqId = ++epochs.linkedServersGen;
     const startCtx = authContextOf(getState());
@@ -5379,7 +5466,7 @@ function createCloudSyncController(ctx) {
   };
   const getBillingSummary = async (opts) => {
     if (isDisposed() || !bridge || typeof bridge.getBillingSummary !== "function") {
-      return { ok: false, error: "getBillingSummary unavailable" };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
     const reqId = ++epochs.billingGen;
     const startCtx = authContextOf(getState());
@@ -5722,7 +5809,7 @@ function createCloudStore(options = {}) {
   });
   const reconnect = async (payload) => {
     if (disposed || !bridge) {
-      return { ok: false, error: "reconnect unavailable" };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
     if (typeof bridge.reconnect === "function") {
       const args = payload !== void 0 ? [payload] : [];
@@ -6135,7 +6222,7 @@ function createDeepSeekAccountStore(options = {}) {
     const remoteAccount = getRemoteAccount();
     const accountUi = getAccountUi();
     if (!remoteAccount || typeof remoteAccount.startSignIn !== "function") {
-      setState((prev) => ({ ...prev, error: "\u5F53\u524D\u73AF\u5883\u672A\u542F\u7528 DeepSeek \u8D26\u53F7\u670D\u52A1" }));
+      setState((prev) => ({ ...prev, error: translateCloud(getLocale(), "error.deepseekUnavailable") }));
       return { ok: false };
     }
     setState((prev) => ({ ...prev, busy: true, error: "" }));
@@ -6145,7 +6232,7 @@ function createDeepSeekAccountStore(options = {}) {
       const meta = defaultClientMeta(accountUi, getLocale());
       const res = await remoteAccount.startSignIn(meta, origin, desktop ? "desktop" : "web");
       if (!res?.ok) {
-        const msg = res?.error?.message || "\u53D1\u8D77 DeepSeek \u767B\u5F55\u5931\u8D25";
+        const msg = res?.error?.message || translateCloud(getLocale(), "error.deepseekSignInFailed");
         setState((prev) => ({ ...prev, busy: false, error: msg }));
         return { ok: false, error: msg };
       }
@@ -6193,7 +6280,7 @@ function createDeepSeekAccountStore(options = {}) {
       const meta = defaultClientMeta(accountUi, getLocale());
       const res = await remoteAccount.signOut(meta);
       if (!res?.ok) {
-        const msg = res?.error?.message || "\u9000\u51FA DeepSeek \u8D26\u53F7\u5931\u8D25";
+        const msg = res?.error?.message || translateCloud(getLocale(), "error.deepseekSignOutFailed");
         setState((prev) => ({ ...prev, busy: false, error: msg }));
         return { ok: false, error: msg };
       }
@@ -6959,7 +7046,7 @@ function createTargetResolver(getState, getCreateOverride) {
     const spaceId = pickSpaceId(state);
     const reason = targetUnavailable(state, target, state.targetDeviceId);
     if (reason) {
-      return { backend: "cloud", spaceId, unavailableReason: translateCloud(globalThis.navigator?.language || "en", reason) };
+      return { backend: "cloud", spaceId, unavailableReason: translateCloud(getActiveCloudLocale() || globalThis.navigator?.language || "en", reason) };
     }
     if (target === "cloud-local-target") {
       return {
@@ -8737,6 +8824,23 @@ var DEVICE_STATE_KEYS = Object.freeze([
   "stopped"
 ]);
 var ALERT_DEVICE_STATES = /* @__PURE__ */ new Set(["foreign", "broken", "tombstone", "orphaned", "stopped"]);
+var TRUST_REASON_KEYS = Object.freeze({
+  "seal-tamper": "account.trustReason.seal-tamper",
+  "keychain-unavailable": "account.trustReason.keychain-unavailable",
+  "macos-rebrand-key-mismatch": "account.trustReason.macos-rebrand-key-mismatch"
+});
+function formatTrustLockReason(rawReason, t) {
+  const text = typeof rawReason === "string" ? rawReason.trim() : "";
+  if (!text) return t("account.lockedEnforce");
+  const directKey = (
+    /** @type {Record<string, string>} */
+    TRUST_REASON_KEYS[text]
+  );
+  if (directKey) return t(directKey);
+  if (text.startsWith("trust-tampered")) return t("account.trustReason.trust-tampered");
+  if (/^[a-z0-9_.:-]+$/i.test(text)) return t("account.lockedEnforce");
+  return text;
+}
 var KNOWN_DEVICE_REASON_KEYS2 = /* @__PURE__ */ new Set([
   "unauthorized",
   "decrypt-failed",
@@ -9107,7 +9211,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
       )
     ),
     h5("div", { className: "dshc-caption" }, t("account.trustDesc")),
-    downgradeLocked ? h5("div", { className: "dshc-error", "data-trust-locked": "true" }, trust.reason || t("account.lockedEnforce")) : null,
+    downgradeLocked ? h5("div", { className: "dshc-error", "data-trust-locked": "true" }, formatTrustLockReason(trust.reason, t)) : null,
     h5(
       "div",
       { className: "dshc-row", role: "group", "aria-label": t("account.trustTitle") },
@@ -9238,6 +9342,22 @@ function formatBillingMoney(cents, currency = "USD") {
   if (code === "USD") return `${sign}$${formatted}`;
   return `${sign}${formatted} ${code}`;
 }
+var LEDGER_KIND_KEYS = Object.freeze({
+  usage: "account.billingKind.usage",
+  topup: "account.billingKind.topup",
+  credit: "account.billingKind.credit",
+  refund: "account.billingKind.refund",
+  adjustment: "account.billingKind.adjustment",
+  subscription: "account.billingKind.subscription"
+});
+function formatLedgerKind(rawKind, t) {
+  const normalized = typeof rawKind === "string" ? rawKind.trim().toLowerCase() : "";
+  const key = (
+    /** @type {Record<string, string>} */
+    LEDGER_KIND_KEYS[normalized || "usage"]
+  );
+  return key ? t(key) : String(rawKind || t("account.billingKind.usage"));
+}
 function BillingLedgerList({ ledger, currency, t }) {
   if (!Array.isArray(ledger) || ledger.length === 0) {
     return h6("div", { className: "dshc-caption", "data-cloud-billing": "ledger-empty" }, t("account.billingLedgerEmpty"));
@@ -9247,7 +9367,8 @@ function BillingLedgerList({ ledger, currency, t }) {
     { className: "dshc-list", "data-cloud-billing": "ledger" },
     ledger.slice(0, 10).map((entry, idx) => {
       const id = String(entry?.id || idx);
-      const desc = entry?.description || entry?.kind || id;
+      const kindLabel = formatLedgerKind(entry?.kind, t);
+      const desc = entry?.description || kindLabel || id;
       return h6(
         "div",
         { key: id, className: "dshc-listItem", "data-cloud-ledger-item": id },
@@ -9255,7 +9376,7 @@ function BillingLedgerList({ ledger, currency, t }) {
           "div",
           { className: "dshc-col" },
           h6("span", null, desc),
-          h6("span", { className: "dshc-caption dshc-mono" }, entry?.kind || "usage")
+          h6("span", { className: "dshc-caption" }, kindLabel)
         ),
         h6("span", { className: "dshc-mono" }, formatBillingMoney(entry?.amountCents, currency))
       );
@@ -10231,6 +10352,19 @@ function DeepSeekAccountCard({ state, deepseekStore, t }) {
 // client-src/CloudAccountSection.js
 var h8 = React8.createElement;
 var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var NOTICE_LOCALE_KEYS = Object.freeze({
+  "handoff-local-ok": "notice.handoffLocalOk",
+  "handoff-cloud-ok": "notice.handoffCloudOk",
+  "bundle-export-ok": "notice.bundleExportOk",
+  "bundle-import-ok": "notice.bundleImportOk"
+});
+function formatCloudNotice(notice, t) {
+  const key = (
+    /** @type {Record<string, string>} */
+    NOTICE_LOCALE_KEYS[notice]
+  );
+  return key ? t(key) : notice;
+}
 var FALLBACK_DEEPSEEK_STATE2 = Object.freeze({
   available: false,
   signedIn: false,
@@ -10296,7 +10430,7 @@ function createCloudAccountSection({
       }) : null,
       !activeError && cloudState.notice ? h8(SafeToast, {
         key: `notice:${cloudState.notice}`,
-        text: cloudState.notice,
+        text: formatCloudNotice(cloudState.notice, t),
         tone: "success",
         holdMs: 3500,
         onDone: clearToast
@@ -10569,7 +10703,7 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
         setUploadTarget(null);
         pushFeedback("ok", t("modelSync.offNotice"));
       } else {
-        pushFeedback("error", res?.error || "Credential unsync failed");
+        pushFeedback("error", res?.error || t("modelSync.unsyncFailed"));
       }
     };
     const handleToggle = (nextEnabled) => {
@@ -10605,7 +10739,7 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
         setUploadTarget(null);
         pushFeedback("ok", t("modelSync.onNotice"));
       } else {
-        pushFeedback("error", res?.error || "Credential sync failed");
+        pushFeedback("error", res?.error || t("modelSync.syncFailed"));
       }
     };
     return h9(
@@ -10885,7 +11019,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       triggerLabel: localHostname,
       triggerDotClass: state.tunnelConnected ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot",
       envSubtitle: t("sessionEnv.cloudLocalSubtitle"),
-      locationHint: t(state.tunnelConnected ? "machine.cloudLocalFiles" : "machine.offline")
+      locationHint: state.tunnelConnected ? "" : t("machine.offline")
     };
   }
   const matchedOther = matchedDevices[0] || null;
@@ -10905,7 +11039,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       triggerLabel: resolvedName,
       triggerDotClass: online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot",
       envSubtitle: t("sessionEnv.deviceSubtitle"),
-      locationHint: t(online ? "machine.pairedFiles" : "machine.offline")
+      locationHint: online ? "" : t("machine.offline")
     };
   }
   return {
@@ -10944,7 +11078,7 @@ function resolveConversationEnvironment({
         triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
         triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
         envSubtitle: t("sessionEnv.sshSubtitle"),
-        locationHint: t("machine.sshFiles")
+        locationHint: ""
       };
     }
     return {
@@ -10952,7 +11086,7 @@ function resolveConversationEnvironment({
       triggerLabel: localHostname,
       triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
       envSubtitle: t("sessionEnv.localSubtitle"),
-      locationHint: t("machine.localFiles")
+      locationHint: ""
     };
   }
   if (badgeKind === "cloud-unconfirmed") {
@@ -10970,7 +11104,7 @@ function resolveConversationEnvironment({
       triggerLabel: t("machine.cloud"),
       triggerDotClass: "dshc-machineDot dshc-machineDotCloud",
       envSubtitle: t("sessionEnv.cloudSandboxSubtitle"),
-      locationHint: t("machine.cloudFiles")
+      locationHint: ""
     };
   }
   return resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t });
@@ -11054,7 +11188,7 @@ function buildConversationMenuItems({
         { className: "dshc-sessionEnvInfo" },
         h11("span", { className: "dshc-sessionEnvTitle" }, triggerLabel),
         h11("span", { className: "dshc-sessionEnvSub" }, envSubtitle),
-        h11("span", { className: "dshc-locationHint" }, locationHint)
+        locationHint ? h11("span", { className: "dshc-locationHint" }, locationHint) : null
       ),
       h11("span", { className: triggerDotClass, "aria-hidden": "true" })
     )
@@ -11310,7 +11444,7 @@ async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspace
   const invokeCreate = () => workspacesSvc.create({ path: chosenPath });
   const created = typeof cloudStore?.runWithCreateTarget === "function" ? await cloudStore.runWithCreateTarget({ backend: "local", mode: "local", endpoint: "workspace/create", path: chosenPath }, invokeCreate) : await invokeCreate();
   if (!created?.workspaceId || decodeCloudId2(created.workspaceId)) {
-    throw new Error("Failed to create local workspace");
+    throw new Error(translateCloud(getActiveCloudLocale(), "machine.localCreateFailed"));
   }
   if (typeof uiWorkspaceSvc?.openWorkspace === "function") {
     let committed = false;
@@ -11345,7 +11479,7 @@ async function invokeBundleBridge(cloudStore, method, payload) {
       const raw = await bridgeFn(payload);
       return raw && typeof raw === "object" ? raw : { ok: false };
     }
-    return { ok: false, error: `${method} unavailable` };
+    return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -12206,7 +12340,7 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
   const mTitle = String(machine.name || machine.host || mId);
   const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : "";
   const userHost = `${machine.username ? `${machine.username}@` : ""}${machine.host || ""}${portPart}`;
-  const mSub = [userHost, machine.workspace].filter(Boolean).join(" \xB7 ") || t("machine.sshLabel");
+  const mSub = [userHost, machine.workspace].filter(Boolean).join(" \xB7 ") || t("machine.sshFiles");
   const isConnected = Boolean(remoteStatus?.connected && String(remoteStatus.machineId || "") === mId);
   const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
   return {
@@ -12218,8 +12352,7 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
         "span",
         { className: "dshc-menuSubText" },
         h14("span", { className: "dshc-menuRowTitle" }, mTitle),
-        h14("span", { className: "dshc-menuMeta" }, mSub),
-        h14("span", { className: "dshc-menuMeta" }, t("machine.sshFiles"))
+        h14("span", { className: "dshc-menuMeta" }, mSub)
       ),
       h14(
         "span",
@@ -12747,7 +12880,7 @@ function createHeroTargetSelector({
         "aria-haspopup": "menu",
         "aria-expanded": open,
         "aria-label": t("target.label"),
-        title: `${env.triggerLabel} \xB7 ${env.locationHint}`,
+        title: [env.triggerLabel, env.locationHint || envSubtitle].filter(Boolean).join(" \xB7 "),
         onPointerDown: (e) => {
           e?.stopPropagation?.();
         },
@@ -12810,6 +12943,15 @@ function apply(ctx) {
   const useCloudState = () => React15.useSyncExternalStore(cloudStore.subscribe, cloudStore.getSnapshot, cloudStore.getSnapshot);
   const useDeepSeekState = () => React15.useSyncExternalStore(deepseekStore.subscribe, deepseekStore.getSnapshot, deepseekStore.getSnapshot);
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-cloud: dictionaries");
+  ctx.effect(() => {
+    const syncLocale = () => setActiveCloudLocale(ctx.locale?.current);
+    syncLocale();
+    const unsub = typeof ctx.locale?.subscribe === "function" ? ctx.locale.subscribe(syncLocale) : null;
+    return () => {
+      if (typeof unsub === "function") unsub();
+      setActiveCloudLocale("zh");
+    };
+  }, "dsh-cloud: active-locale");
   ctx.effect(installCloudStyles, "dsh-cloud: styles");
   let injectedConnection = null;
   let injectedSessions = null;

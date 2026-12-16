@@ -29,7 +29,7 @@
   const badge = (text, variant) => h('span', { class: `badge${variant ? ` ${variant}` : ''}` }, text);
   const STATE_LABELS = { available: '可安装', installed: '已安装', stopped: '已停止', running: '运行中', error: '异常', unsupported: '暂不支持' };
   const STATE_VARIANTS = /** @type {Record<string, string>} */ ({ running: 'green', error: 'red', unsupported: 'warn', stopped: 'neutral', available: 'neutral', installed: 'neutral' });
-  const OWNERSHIP_LABELS = /** @type {Record<string, string>} */ ({ external: '复用本机', 'external-ui-companion': '伴生界面', 'managed-shared-config': '托管 · 共享配置', managed: '托管' });
+  const OWNERSHIP_LABELS = /** @type {Record<string, string>} */ ({ external: '本机实例', 'external-ui-companion': '伴生界面', 'managed-shared-config': '共享配置', managed: '托管' });
   const KIND_LABELS = { service: ['服务', 'amber'], tool: ['工具', ''] };
   /** @type {Record<string, string>} */
   const PHASE_LABELS = {
@@ -65,7 +65,7 @@
     }
     if (row.state !== 'unsupported') bits.push(`v${row.version || '?'}`);
     if (row.installedVersion && row.installedVersion !== row.version) {
-      bits.push(`已装 v${row.installedVersion}`);
+      bits.push(`已安装 v${row.installedVersion}`);
     }
     return bits.join(' · ');
   }
@@ -227,10 +227,10 @@
     mountNodes(host, ...rows.map((row) => {
       const marks = [
         kindBadge(row),
-        row.source === 'official' ? badge('官方组件', 'blue') : (row.source === 'bundled' ? badge('内置', 'blue') : null),
+        row.source === 'official' ? badge('官方', 'blue') : (row.source === 'bundled' ? badge('内置', 'blue') : null),
         ownershipBadge(row),
         row.updateAvailable ? badge('可更新') : null,
-        row.orphan ? badge('目录外组件', 'warn') : null,
+        row.orphan ? badge('外部', 'warn') : null,
       ];
       const detail = rowDetail(row);
       return h('li', { class: 'comp-row', dataset: { compRow: row.id } },
@@ -383,7 +383,7 @@
           row.source === 'official' ? null : componentIcon(row),
           h('div', { class: 'comp-copy' },
             h('h4', {}, name),
-            h('span', { class: 'row-meta' }, row.installedVersion ? `v${row.installedVersion}` : '外部运行中')),
+            h('span', { class: 'row-meta' }, row.installedVersion ? `v${row.installedVersion}` : '外部实例')),
           ownershipBadge(row),
           stateBadge(row)),
         h('p', { class: 'home-component-description' }, row.description || 'Wisle 扩展组件'),
@@ -573,9 +573,9 @@
     update: 'componentsUpdate', rollback: 'componentsRollback', uninstall: 'componentsUninstall',
   };
   const ACTION_ERRORS = {
-    'invalid-id': '组件 id 无效。', 'unknown-component': '组件目录中没有这个组件。', 'unknown-version': '没有该版本可供安装。',
+    'invalid-id': '组件 ID 无效。', 'unknown-component': '组件目录中没有这个组件。', 'unknown-version': '没有该版本可供安装。',
     'already-installed': '组件已安装，请使用更新。', 'not-installed': '组件未安装。', 'spawn-failed': '组件进程启动失败。',
-    'early-exit': '组件启动后立即退出，详见组件日志。', 'payload-missing': '组件负载缺失，请重新安装。',
+    'early-exit': '组件启动后立即退出，详见组件日志。', 'payload-missing': '组件文件缺失，请重新安装。',
     'no-newer-version': '已是最新版本。', 'nothing-to-rollback': '没有可回滚的版本。',
     'rollback-payload-missing': '回滚版本已被清理，无法回滚。', busy: '该组件有操作进行中。',
   };
@@ -629,7 +629,7 @@
       : {};
     pending.label = '等待确认卸载…';
     syncPendingButtons();
-    const sharedNote = info.sharedConfig ? '本机共享配置 ~/.config/magpie 将完整保留。' : '';
+    const sharedNote = info.sharedConfig ? '本机共享的 Magpie 配置文件将完整保留。' : '';
     const channelNote = row?.source === 'official' ? `桌面端的 ${name} 渠道会移除，聊天记录和其他渠道会保留。` : '';
     const defaultNote = info.defaultModel ? `当前默认模型使用 ${name}，卸载后需要重新选择默认模型。` : '';
     const ok = await window.appConfirm({
@@ -642,7 +642,7 @@
     if (!caps.canDeleteData) return { cancelled: false, argument: id };
     const removeData = await window.appConfirm({
       title: `是否同时删除 ${name} 配置？`,
-      body: `删除会清除 ${name} 的供应商密钥、账户和用量数据。保留后重新安装可继续使用。`,
+      body: `删除会清除 ${name} 的提供商密钥、账号和用量数据。保留后重新安装可继续使用。`,
       confirmText: '删除配置', cancelText: '保留配置', danger: true,
     });
     return { cancelled: false, argument: { id, removeData } };
@@ -773,7 +773,7 @@
       h('header', { class: 'page-head' },
         h('h2', {}, '组件'),
         h('span', { class: 'head-line row-meta', dataset: { compRoute: '' }, hidden: true }, '当前线路 ', h('b', { class: 'cur-line' }))),
-      h('p', { class: 'lede lede-block' }, '按需安装独立工具与服务。Magpie 可复用本机实例或由启动器托管更新，并自动接入桌面端的模型渠道。'),
+      h('p', { class: 'lede lede-block' }, '按需安装与管理扩展组件，自动接入桌面端。'),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', dataset: { compRefresh: '' } }, '刷新')),
       h('ul', { class: 'list', dataset: { compList: '' } }));
     state.list = el.querySelector('[data-comp-list]');

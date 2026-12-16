@@ -39,7 +39,7 @@ internal fun NativeMcpPanel(controller: NativeDesktopController, available: Bool
         item { NativeField(query, { query = it }, "搜索 MCP 服务器") }
         item { DesktopButton("添加 MCP 服务器", available) { controller.clearFeedback(); editing = obj() } }
         val rows = state.data.objects("servers").filter { query.isBlank() || it["spec"].objectValue().string("serverName").contains(query, true) }
-        if (state.loaded && rows.isEmpty()) item { DesktopNote(if (query.isBlank()) "电脑尚未配置 MCP 服务器" else "没有匹配的 MCP 服务器") }
+        if (state.loaded && rows.isEmpty()) item { DesktopNote(if (query.isBlank()) "暂无 MCP 服务器" else "没有匹配的 MCP 服务器") }
         itemsIndexed(rows, key = { index, row -> "${row.string("id")}:${row["spec"].objectValue().string("serverName")}:$index" }) { _, row ->
             val spec = row["spec"].objectValue()
             Column {
@@ -61,7 +61,7 @@ internal fun NativeMcpPanel(controller: NativeDesktopController, available: Bool
                         }
                         DesktopButton("删除", available) { controller.clearFeedback(); removing = row }
                     }
-                } else DesktopNote("来自电脑的配置组合，只读")
+                } else DesktopNote("内置配置 · 只读")
                 DesktopButton("测试连接", available) { controller.mcpAction("test", row.string("id")) }
                 HorizontalDivider(color = dsh().borderHair)
             }
@@ -87,7 +87,7 @@ internal fun NativeMcpPanel(controller: NativeDesktopController, available: Bool
         }
         DesktopConfirm(
             title = "删除 MCP 服务器？",
-            description = "删除“${row["spec"].objectValue().string("serverName")}”的配置与连接。",
+            description = "删除「${row["spec"].objectValue().string("serverName")}」的配置与连接。",
             enabled = available,
             close = { removing = null },
             feedback = if (confirmSubmitted) state.error else "",
@@ -206,10 +206,10 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
             item { NativeField(query, { query = it }, "搜索已安装技能") }
             item { DesktopButton("创建技能", available) { controller.clearFeedback(); editing = obj() } }
             val rows = state.data.objects("skills").filter { query.isBlank() || (it.string("name") + it.string("description") + it["groups"].toString()).contains(query, true) }
-            if (state.loaded && rows.isEmpty()) item { DesktopNote(if (query.isBlank()) "此会话未发现技能" else "没有匹配的技能") }
+            if (state.loaded && rows.isEmpty()) item { DesktopNote(if (query.isBlank()) "暂无可用技能" else "没有匹配的技能") }
             itemsIndexed(rows, key = { index, row -> "${row.string("scope")}:${row.string("source")}:${row.string("path")}:${row.string("name")}:$index" }) { _, row ->
                 NativeChoiceRow(row.string("name"), detail = row.string("description"), enabled = available, onClick = { controller.loadSkill(row.string("name")) })
-                DesktopNote(listOf(row.string("source"), row["groups"].arrayValue().joinToString(" · ") { it.text() }, if (row["modelInvocable"].flag()) "模型可调用" else "模型调用关闭", if (row["userInvocable"].flag()) "用户可调用" else "用户调用关闭").filter { it.isNotBlank() }.joinToString(" · "))
+                DesktopNote(listOf(row.string("source"), row["groups"].arrayValue().joinToString(" · ") { it.text() }, if (row["modelInvocable"].flag()) "模型可用" else "模型禁用", if (row["userInvocable"].flag()) "用户可用" else "用户禁用").filter { it.isNotBlank() }.joinToString(" · "))
             }
             item {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = dsh().borderHair)
@@ -226,7 +226,7 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
                 item { DesktopNote(controller.skillHubError) }
             }
             if (controller.skillHubSearchedQuery.isNotBlank() && controller.skillHubResults.isEmpty() && controller.skillHubError.isBlank()) {
-                item { DesktopNote("没有找到与“${controller.skillHubSearchedQuery}”相关的在线技能") }
+                item { DesktopNote("没有找到与「${controller.skillHubSearchedQuery}」相关的在线技能") }
             }
             itemsIndexed(controller.skillHubResults, key = { index, entry -> "${entry.string("repo")}:${entry.string("path")}:$index" }) { _, entry ->
                 val status = entry.string("installationStatus")
@@ -249,7 +249,7 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
                 item { DesktopToggle("模型可调用", skill["modelInvocable"].flag(), available) { controller.skillInvocation(skill, it, skill["userInvocable"].flag()) } }
                 item { DesktopToggle("用户可调用", skill["userInvocable"].flag(), available) { controller.skillInvocation(skill, skill["modelInvocable"].flag(), it) } }
                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { DesktopButton("编辑技能", available) { controller.clearFeedback(); editing = skill }; DesktopButton("删除技能", available) { controller.clearFeedback(); removing = skill.string("name") } } }
-            } else item { DesktopNote("此技能来源只读") }
+            } else item { DesktopNote("只读来源") }
             item { NativeMarkdown(skill.string("content")) }
         }
         item { DesktopBottomSpacer(state) }
@@ -273,7 +273,7 @@ internal fun NativeSkillsPanel(controller: NativeDesktopController, available: B
         }
         DesktopConfirm(
             title = "删除技能？",
-            description = "删除“$removing”的技能文件或目录。",
+            description = "删除「$removing」的技能文件或目录。",
             enabled = available,
             close = { removing = "" },
             feedback = if (confirmSubmitted) state.error else "",
@@ -347,7 +347,7 @@ private fun NativeSkillEditor(
         NativeField(description, { description = it; localError = "" }, "说明", available, 2)
         NativeField(whenToUse, { whenToUse = it }, "何时使用", available, 2)
         NativeField(groups, { groups = it }, "分组（逗号分隔）", available)
-        if (create) { NativeChoiceRow("保存到电脑用户技能", selected = root == "user-dsh", onClick = { root = "user-dsh" }); NativeChoiceRow("保存到当前项目技能", selected = root == "project-dsh", onClick = { root = "project-dsh" }) }
+        if (create) { NativeChoiceRow("用户技能", selected = root == "user-dsh", onClick = { root = "user-dsh" }); NativeChoiceRow("项目技能", selected = root == "project-dsh", onClick = { root = "project-dsh" }) }
         DesktopToggle("模型可调用", model, available) { model = it }; DesktopToggle("用户可调用", user, available) { user = it }
         NativeField(content, { content = it }, "技能正文（Markdown）", available, 4)
     }
@@ -371,7 +371,7 @@ internal fun NativePluginsPanel(controller: NativeDesktopController, available: 
         if (manageable) {
             item { NativeField(spec, { spec = it }, "安装插件包（包名 / GitHub spec / 电脑本地路径）", available) }
             item { DesktopButton("检查安装来源", available && spec.isNotBlank()) { controller.inspectPlugin(spec) } }
-        } else if (state.loaded) item { DesktopNote("此电脑未挂载插件管理服务，以下为当前插件的只读状态。") }
+        } else if (state.loaded) item { DesktopNote("未开启插件管理（只读）") }
         if (inspection.isNotEmpty()) {
             item { DesktopNote(inspection.string("name").ifBlank { state.detail.string("spec") } + " " + inspection.string("version") + "\n" + inspection.string("description").ifBlank { inspection.string("reason") }) }
             if (inspection.string("status") == "accepted") item { DesktopButton("确认安装到电脑", available && !controller.installUncertain) { controller.installPlugin(state.detail.string("spec")) } }
@@ -403,7 +403,7 @@ internal fun NativePluginsPanel(controller: NativeDesktopController, available: 
             DesktopToggle("启用插件", row["enabled"].flag(), available && row.string("patchId").isNotBlank() && row.string("readOnlyReason").isBlank()) { controller.pluginEnabled(row.string("entryId"), it) }
             if (row.string("readOnlyReason").isNotBlank()) DesktopNote(row.string("readOnlyReason"))
         }
-        if (state.loaded && bundles.isEmpty() && plugins.isEmpty()) item { DesktopNote(if (query.isBlank()) "电脑没有返回插件条目" else "没有匹配的插件") }
+        if (state.loaded && bundles.isEmpty() && plugins.isEmpty()) item { DesktopNote(if (query.isBlank()) "暂无已安装插件" else "没有匹配的插件") }
         item { DesktopBottomSpacer(state) }
     }
     if (removing.isNotBlank()) {
@@ -413,7 +413,7 @@ internal fun NativePluginsPanel(controller: NativeDesktopController, available: 
         }
         DesktopConfirm(
             title = "移除插件包？",
-            description = "从电脑的当前配置移除“$removing”。",
+            description = "从电脑的当前配置移除「$removing」。",
             enabled = available,
             close = { removing = "" },
             feedback = if (confirmSubmitted) state.error else "",
@@ -456,7 +456,7 @@ internal fun DesktopConfirm(
 
 private fun localizedTransport(raw: String): String = when (raw.lowercase()) {
     "streamable-http", "http" -> "Streamable HTTP"
-    "stdio" -> "标准输入输出 (stdio)"
+    "stdio" -> "标准输入输出（stdio）"
     "sse" -> "SSE"
     else -> raw
 }

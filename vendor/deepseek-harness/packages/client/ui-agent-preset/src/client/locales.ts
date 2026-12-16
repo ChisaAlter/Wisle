@@ -38,29 +38,29 @@ export type AgentPresetSettingsKey =
 export const en: Record<AgentPresetSettingsKey, string> = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to Wisle.',
+  sectionIntro: 'Choose agent tools and operating mode.',
 
-  seatHint: 'Choose the agent preset for your new task',
-  headerHint: 'The agent preset chosen when this task started',
+  seatHint: 'Preset for new tasks',
+  headerHint: 'Preset for this task',
   nav: 'Agent presets',
 
-  setDefault: 'Set as new task default',
+  setDefault: 'Set as default',
   view: 'View configuration',
 
   presetStandardName: 'Standard mode',
   presetStandardDescription:
-    'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+    'Code, files, and research with search, edit, and terminal tools.',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
-    'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
+    'Programmatic batch tool calls for filtering, aggregation, and bulk work.',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
-    'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
+    'Terminal and image reader only; ideal for baselines.',
   presetCordisName: 'Creator mode',
   presetCordisDescription:
-    'Customize Wisle through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
+    'Build plugins or custom presets through chat.',
 
-  inUse: 'New task default',
+  inUse: 'Default',
 
   noDescription: 'No description.',
   brokenBadge: 'Failed to load',
@@ -70,12 +70,12 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   close: 'Close',
 
-  creatorDraft: 'Let the agent help me create a preset',
-  createPlugin: 'Let the agent create a plugin',
-  createPluginDescription: 'Enter Creator mode and make your own Wisle plugin',
-  createPluginChecking: 'Checking whether Creator mode is available',
-  createPluginUnavailable: 'Temporarily unavailable. Reopen this menu to retry',
-  createPluginMissing: 'Creator mode is not included in this configuration',
+  creatorDraft: 'Create custom preset',
+  createPlugin: 'Create plugin',
+  createPluginDescription: 'Build a Wisle plugin in Creator mode',
+  createPluginChecking: 'Checking availability…',
+  createPluginUnavailable: 'Unavailable; reopen to retry',
+  createPluginMissing: 'Creator mode unavailable',
 
 }
 
@@ -83,40 +83,40 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 export const zh: Record<AgentPresetSettingsKey, string> = {
   ...guideZh,
   builtInGroup: '内置', customGroup: '自定义',
-  sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 Wisle 的能力用「创造模式」。',
+  sectionIntro: '选择智能体工具集与工作模式',
 
-  seatHint: '选择新任务使用的 Agent 预设',
-  headerHint: '本任务的 Agent 预设，在任务开始时确定',
-  nav: 'Agent 预设',
+  seatHint: '新任务预设',
+  headerHint: '当前任务预设',
+  nav: '智能体预设',
 
-  setDefault: '设为新任务默认',
+  setDefault: '设为默认',
   view: '查看配置',
 
   presetStandardName: '标准模式',
-  presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+  presetStandardDescription: '代码、文件与资料处理，按需调用检索、编辑与终端。',
   presetPtcName: 'PTC 模式',
-  presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
+  presetPtcDescription: '支持代码化批量调用工具，适合筛选、汇总与批量处理。',
   presetMinimalName: '极简模式',
-  presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
+  presetMinimalDescription: '仅终端与图片读取，适合基准测试与对比。',
   presetCordisName: '创造模式',
-  presetCordisDescription: '用对话定制 Wisle：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
+  presetCordisDescription: '通过对话编写插件或自定义工作模式。',
 
-  inUse: '新任务默认',
+  inUse: '默认',
 
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',
 
-  switchRefused: '无法切换到「{name}」：{reason}',
+  switchRefused: '无法切换到“{name}”：{reason}',
   standardUnavailable: '标准模式不可用，请恢复该模式或选择其他可用模式。',
 
   close: '关闭',
 
-  creatorDraft: '让 Agent 帮我创建预设模式',
-  createPlugin: '让 Agent 创建插件',
-  createPluginDescription: '进入创造模式，制作属于你的 Wisle 插件',
-  createPluginChecking: '正在确认创造模式是否可用',
-  createPluginUnavailable: '暂时不可用，请重新打开菜单重试',
-  createPluginMissing: '当前配置未提供创造模式',
+  creatorDraft: '创建自定义预设',
+  createPlugin: '创建插件',
+  createPluginDescription: '在创造模式中制作 Wisle 插件',
+  createPluginChecking: '检查可用性…',
+  createPluginUnavailable: '暂不可用，重开菜单重试',
+  createPluginMissing: '当前配置未启用创造模式',
 
 }
 

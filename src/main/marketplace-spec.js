@@ -198,7 +198,7 @@ function validateLocalSideloadPath(inputPath) {
   }
   const segments = withoutScheme.split(/[\\/]+/);
   if (segments.includes('..')) {
-    return { ok: false, error: '本地插件路径不能包含目录穿越片段 (..)' };
+    return { ok: false, error: '本地插件路径不能包含上级目录引用（..）' };
   }
   if (!path.isAbsolute(withoutScheme)) {
     return { ok: false, error: '本地插件路径必须是绝对路径' };

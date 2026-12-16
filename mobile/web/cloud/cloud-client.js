@@ -436,7 +436,7 @@ export class CloudGatewayClient {
     ctx.settled = true;
     this.#clearConnectionTimers();
     try { ws.close(4000, 'CONNECT_TIMEOUT'); } catch { /* ignore */ }
-    const timeoutErr = new CloudGatewayError('连接 Wisle 云端网关超时', {
+    const timeoutErr = new CloudGatewayError('连接 Wisle 云端超时', {
       code: 'CONNECT_TIMEOUT',
       retryable: true,
     });
@@ -592,7 +592,7 @@ export class CloudGatewayClient {
     const error = authRejected
       ? authErrorFromClose(code, reason)
       : new CloudGatewayError(
-        this.closed ? '连接已关闭' : (reason || `云端连接已断开 (${code})`),
+        this.closed ? '连接已关闭' : (reason || '云端连接已断开'),
         { code: 'CONNECTION_CLOSED', retryable: !this.closed },
       );
     void this.#failAttempt(ws, error, ctx, { authRejected });
@@ -636,7 +636,7 @@ export class CloudGatewayClient {
       this.connectPromise = null;
       this.#openConnection({ isReconnect: ctx.isReconnect }).then(ctx.resolve, ctx.reject);
     } else if (this.reconnectEnabled && !this.closed) {
-      this.#scheduleReconnect('令牌已刷新，正在重连');
+      this.#scheduleReconnect('登录凭据已刷新，正在重连');
     }
   }
 
@@ -774,7 +774,7 @@ export class CloudGatewayClient {
     const seq = ++this.pingSeq;
     return dispatchTrackedFrame(
       this.socket, this.pendingPings, seq, timeoutMs,
-      '云端心跳探测超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
+      '云端连接心跳超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
     );
   }
 

@@ -1315,8 +1315,8 @@ test('gitCommit featureBranch generates under Preparing and uses the model branc
       if (event.kind === 'phase') phases.push(event.title);
     }, { featureBranch: true });
     assert.equal(result.ok, true, result.message);
-    assert.equal(phases[0], 'Preparing feature ref...');
-    assert.equal(phases.includes('Generating commit message...'), false);
+    assert.equal(phases[0], 'Preparing branch…');
+    assert.equal(phases.includes('Generating commit message…'), false);
     const status = await gitStatus(cwd);
     assert.equal(status.refName, 'feature/implement-stacked-git-actions');
   } finally {

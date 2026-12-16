@@ -247,8 +247,8 @@ test('dsh-remote registers bilingual dictionaries with key parity', () => {
   assert.deepEqual(Object.keys(dicts.zh).sort(), Object.keys(dicts.en).sort(), 'zh/en key parity');
   assert.equal(dicts.zh['settings.nav'], '远程工作区');
   assert.equal(dicts.zh['settings.title'], '远程工作区');
-  assert.equal(dicts.en['settings.nav'], 'Remote SSH');
-  assert.equal(dicts.en['settings.title'], 'Remote Workspaces');
+  assert.equal(dicts.en['settings.nav'], 'Remote workspaces');
+  assert.equal(dicts.en['settings.title'], 'Remote workspaces');
 });
 
 test('dsh-remote registers the settings section and remote-flow occupants when seats declare', () => {
@@ -317,12 +317,12 @@ test('remote settings show loading before a successful empty registry', async ()
     return { status: 200, json: async () => data[url] };
   });
   const loading = fixture.render();
-  assert.match(textContent(elements(loading).find((element) => element.props.role === 'status')), /正在读取/);
-  assert.doesNotMatch(textContent(loading), /还没有保存的 SSH 机器/);
+  assert.match(textContent(elements(loading).find((element) => element.props.role === 'status')), /正在加载/);
+  assert.doesNotMatch(textContent(loading), /暂无 SSH 机器/);
   const ready = await fixture.settle();
   assert.equal(elements(ready).some((element) => element.props.role === 'status'), false);
   assert.equal(elements(ready).some((element) => element.props.role === 'alert'), false);
-  assert.match(textContent(ready), /还没有保存的 SSH 机器/);
+  assert.match(textContent(ready), /暂无 SSH 机器/);
   assert.deepEqual(requested.sort(), Object.keys(data).sort());
 });
 
@@ -347,9 +347,9 @@ for (const resource of ['machines', 'status', 'forwards']) {
     const alert = elements(failed).find((element) => element.props.role === 'alert');
     assert.ok(alert, resource + ' failure must stay visible instead of becoming null/empty');
     assert.ok(textContent(alert).includes(resource + ' read refused'));
-    assert.doesNotMatch(textContent(failed), /还没有保存的 SSH 机器/);
+    assert.doesNotMatch(textContent(failed), /暂无 SSH 机器/);
     const reload = elements(alert).find((element) => typeof element.props.onClick === 'function');
-    assert.equal(textContent(reload), '重新读取');
+    assert.equal(textContent(reload), '重新加载');
     fail = false;
     reload.props.onClick();
     assert.equal(elements(fixture.render()).some((element) => element.props.role === 'status'), true);
@@ -370,13 +370,13 @@ test('dsh-remote uses short settings.nav in sidebar and full settings.title in h
   mod.apply(ctxEn);
   slotsEn.declare('settings.section');
   const sectionEntry = slotsEn.registrations.find((entry) => entry.options.id === 'remote-workspace');
-  assert.equal(sectionEntry.options.label(), 'Remote SSH');
+  assert.equal(sectionEntry.options.label(), 'Remote workspaces');
 
   const dicts = ctxEn._locales.get('dsh-remote');
   const tEn = (key) => dicts.en[key] ?? key;
   const treeEn = sectionEntry.component({ t: tEn });
   const headerEn = elements(treeEn).find((el) => el.props && 'description' in el.props && 'title' in el.props);
-  assert.equal(headerEn.props.title, 'Remote Workspaces');
+  assert.equal(headerEn.props.title, 'Remote workspaces');
 });
 
 gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only when toggled open', async (t) => {
@@ -718,7 +718,7 @@ gatedTest('RemoteFileBody preserves user draft on 409 conflict and downloads int
     expectedMtime: 500,
     sessionId: 'sess-file',
   });
-  assert.match(env.doc.querySelector('[role="alert"]').textContent, /mtime 501/);
+  assert.match(env.doc.querySelector('[role="alert"]').textContent, /远端文件已被修改/);
   const textareaAfter = env.doc.querySelector('textarea.dshr-editorText');
   assert.ok(textareaAfter, '409 conflict must keep editor open');
   assert.equal(textareaAfter.value, 'my unsaved draft', '409 conflict must preserve user draft');
@@ -774,7 +774,7 @@ gatedTest('RemoteExplorerBody renders local empty state, expands dirs, and submi
   // 1. Local session shows explicit empty state without calling /ls
   await env.act(async () => { env.root.render(env.h(RemoteExplorerBody, makeProps('/local/project'))); });
   await env.flush();
-  assert.match(env.doc.body.textContent, /本会话不是远程工作区/);
+  assert.match(env.doc.body.textContent, /非远程工作区会话/);
   assert.equal(lsCalls.length, 0);
 
   // 2. Remote mirror resolves, loads root, expands subdirectory, and opens file
@@ -985,7 +985,7 @@ gatedTest('MachineForm validates ports, submits encryptPassword flag, and shows 
   assert.match(env.doc.querySelector('[role="alert"]').textContent, /auth failed/);
 
   // Toggle encryptPassword switch and submit save payload
-  const encryptSwitch = env.doc.querySelector('[role="dialog"] input[type="checkbox"][aria-label="存入系统钥匙串"]');
+  const encryptSwitch = env.doc.querySelector('[role="dialog"] input[type="checkbox"][aria-label="存入系统密钥链"]');
   assert.ok(encryptSwitch);
   assert.equal(encryptSwitch.checked, false);
   await env.act(async () => { encryptSwitch.click(); });

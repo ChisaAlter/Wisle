@@ -1323,13 +1323,13 @@ export async function workDiff(params: BotWorkDiffParams): Promise<BotWorkDiffRe
 
 export async function workMerge(params: BotWorkMergeParams): Promise<BotWorkMergeResult> {
   const res = await callBotRpc<BotWorkMergeResult | null>(RPC_METHODS.WORK_MERGE, { ...params });
-  if (!res?.ok) throw new Error('Missing merge receipt');
+  if (!res?.ok) throw new Error('Merge did not complete cleanly. Please try again.');
   return res;
 }
 
 export async function workDiscard(params: BotWorkDiscardParams): Promise<BotWorkDiscardResult> {
   const res = await callBotRpc<BotWorkDiscardResult | null>(RPC_METHODS.WORK_DISCARD, { ...params });
-  if (!res?.ok || !res.discarded) throw new Error('Missing discard receipt');
+  if (!res?.ok || !res.discarded) throw new Error('Discard did not complete cleanly. Please try again.');
   return res;
 }
 

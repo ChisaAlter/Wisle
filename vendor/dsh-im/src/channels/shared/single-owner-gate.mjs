@@ -454,7 +454,7 @@ export class SingleOwnerAccessGate {
     pruneExpiredPending(record, now);
     const key = cleanString(params.senderKey);
     if (key && record.owner && record.owner.senderKey !== key) {
-      throw Object.assign(new Error('已配对主人标识不匹配。'), { code: 'owner-mismatch' });
+      throw Object.assign(new Error('已配对用户标识不匹配。'), { code: 'owner-mismatch' });
     }
     const previousKey = record.owner?.senderKey ?? null;
     record.owner = null;
@@ -494,7 +494,7 @@ export class SingleOwnerAccessGate {
     const owner = {
       senderKey: deriveOwnerSenderKey(),
       platformUserId: userId,
-      displayName: cleanDisplayName(params.displayName, '已配对主人'),
+      displayName: cleanDisplayName(params.displayName, '已配对用户'),
       pairedAt: new Date(now).toISOString(),
       source: normalizedSource,
     };
@@ -593,7 +593,7 @@ export class SingleOwnerAccessGate {
     return {
       senderKey: this.#stableMigratedKey(channel, id ?? '', legacy.singleCandidate, owner?.senderKey ?? null),
       platformUserId: legacy.singleCandidate,
-      displayName: cleanDisplayName(effectiveConfig.ownerDisplayName, '已迁移主人'),
+      displayName: cleanDisplayName(effectiveConfig.ownerDisplayName, '已迁移用户'),
       pairedAt: new Date(now).toISOString(),
       source: 'migrated',
     };

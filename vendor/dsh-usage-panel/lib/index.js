@@ -2757,7 +2757,7 @@ function apply(ctx) {
       if (!reportedCostFailures.has(sessionId)) {
         reportedCostFailures.add(sessionId);
         logFailure("session.cost read failed for " + sessionId + ": " + String(err?.message ?? err));
-        logFailure("session.cost will not retry reporting this session until the plugin reloads; open \u8BBE\u7F6E \u2192 \u7528\u91CF\u7EDF\u8BA1 and click the \u300C\u4FEE\u590D\u300D button in the page header (backed up to .bak-<ts> before rewriting)");
+        logFailure("session.cost will not retry reporting this session until the plugin reloads; open \u8BBE\u7F6E \u2192 \u7528\u91CF\u4E0E\u8D39\u7528 and click the \u300C\u4FEE\u590D\u300D button in the page header (backed up to .bak-<ts> before rewriting)");
       }
       if (!failedSessionIds.includes(sessionId)) {
         failedSessionIds = [...failedSessionIds, sessionId];

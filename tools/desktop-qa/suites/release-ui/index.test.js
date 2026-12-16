@@ -581,7 +581,7 @@ test('release walk source clicks Mention and asserts the composer markdown link'
   assert.match(walk, /data-sidebar-terminal/);
   assert.match(walk, /account\.signedOutMenu/);
   assert.match(walk, /add model provider\|添加模型提供商/);
-  assert.match(walk, /custom model api\|自定义模型 api/);
+  assert.match(walk, /custom\(\?: model\)\? api\|自定义\(\?:模型\)\?\\s\*api/);
   assert.doesNotMatch(walk, /dshd-open-surface', \{ detail/);
   assert.match(walk, /git\.commitDialog/);
   assert.match(walk, /gitHeadSubject/);

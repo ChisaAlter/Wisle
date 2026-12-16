@@ -90,12 +90,15 @@ function renderVersionLead(installed, current, running = Boolean(current)) {
     noteNode.hidden = true;
   }
   const btn = $('btn-uninstall-app');
-  btn.textContent = installed?.uninstallUsesSettings
-    ? lt('launcher.versions.openAppSettings', '打开应用设置')
-    : lt('launcher.versions.uninstallApp', '卸载本机应用');
   const canUninstall = Boolean(installed?.uninstallAvailable);
-  btn.hidden = !canUninstall;
-  btn.disabled = !canUninstall;
+  if (btn) {
+    btn.dataset.uninstallMode = installed?.uninstallUsesSettings ? 'settings' : 'direct';
+    btn.textContent = installed?.uninstallUsesSettings
+      ? lt('launcher.versions.openAppSettings', '打开应用设置')
+      : lt('launcher.versions.uninstallApp', '卸载应用');
+    btn.hidden = !canUninstall;
+    btn.disabled = !canUninstall;
+  }
   const foot = $('ver-foot');
   if (foot) {
     foot.hidden = !(note || canUninstall);
@@ -118,7 +121,7 @@ function releaseActionLabel(row, current = Boolean(row?.current)) {
   if (row.newer) {
     return updateCenterApi()
       ? lt('launcher.versions.updateToVersion', '更新到此版本')
-      : lt('launcher.versions.fullDownload', '完全下载');
+      : lt('launcher.versions.fullDownload', '完整下载');
   }
   return lt('launcher.versions.switchToVersion', '切换至此版本');
 }
@@ -159,7 +162,7 @@ function releaseDetailNode(row, delta, running, current = Boolean(row?.current))
   if (row.assetName) {
     meta.push(`完整包 ${row.assetName}${row.assetSize ? ` · ${formatBytes(row.assetSize)}` : ''}`);
   } else {
-    meta.push('无 Setup 安装包');
+    meta.push('无可用安装包');
   }
   if (delta) {
     meta.push(`增量包 ${delta.name || delta.assetName || ''}${delta.size ? ` · ${formatBytes(delta.size)}` : ''}`.trim());
@@ -173,8 +176,8 @@ function releaseDetailNode(row, delta, running, current = Boolean(row?.current))
       ? h('div', { class: 'rel-detail-actions' }, ...actions)
       : (current
         ? h('div', { class: 'row-meta' }, running
-          ? lt('launcher.versions.currentlyRunningThis', '当前正在运行此版本')
-          : lt('launcher.versions.currentlyInstalledThis', '当前已安装此版本'))
+          ? lt('launcher.versions.currentlyRunningThis', '当前运行版本')
+          : lt('launcher.versions.currentlyInstalledThis', '当前已安装'))
         : null));
 }
 

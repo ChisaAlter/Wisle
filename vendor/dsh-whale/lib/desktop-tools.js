@@ -147,7 +147,7 @@ function formatPluginResult(action, args, result) {
   const restarting = result.restarting === true || result.harnessRestarted === true;
   return {
     ok: true,
-    detail: `${action} ${String(args.name ?? args.id ?? args.spec ?? '')} 完成${restarting ? '，Harness 正在重启' : ''}。`,
+    detail: `${action} ${String(args.name ?? args.id ?? args.spec ?? '')} 完成${restarting ? '，Wisle 正在重启' : ''}。`,
   };
 }
 

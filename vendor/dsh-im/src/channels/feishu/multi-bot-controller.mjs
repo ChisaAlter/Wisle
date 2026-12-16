@@ -232,8 +232,8 @@ export class MultiBotDshFeishuController {
       source: 'deepseek-harness',
       createOnly: true,
       appPreset: {
-        name: '{user} 的北汇星河 AI 助手',
-        desc: '连接飞书与 DeepSeek Harness，在聊天中使用企业 AI 助手。',
+        name: '{user} 的 Wisle AI 助手',
+        desc: '连接飞书与 Wisle，在聊天中使用 AI 助手。',
       },
       addons: {
         preset: false,

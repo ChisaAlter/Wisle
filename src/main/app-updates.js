@@ -106,23 +106,37 @@ function createUpdateFlow({
    * @param {Record<string, any>} check
    */
   function updateAskDetail(check) {
-    return plainReleaseNotes(check?.notes) || '该版本未提供更新说明。';
+    return plainReleaseNotes(check?.notes) || t('main.update.noNotes', undefined, currentLocale());
   }
 
   /**
    * @param {Record<string, any>} check
    */
   async function updateAskOptions(check) {
+    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const isEn = loc === 'en';
     const downloadMethods = await updateDownloadMethods(check);
     if (isLauncherPackage()) {
-      downloadMethods[0].disabledReason = '请在已安装的桌面程序中使用增量更新。';
+      downloadMethods[0].disabledReason = isEn
+        ? 'Use incremental updates from the installed Desktop app.'
+        : '请在已安装的桌面端中使用增量更新。';
     }
+    const latest = check.latest || check.version || '';
+    const current = check.current || currentVersion();
     return {
-      type: 'question', buttons: ['下载并更新', '稍后'], defaultId: 0, cancelId: 1,
-      title: '发现新版本', message: `更新到 v${check.latest || check.version || ''}`,
+      type: 'question',
+      buttons: isEn ? ['Download & Update', 'Later'] : ['下载并更新', '稍后'],
+      defaultId: 0,
+      cancelId: 1,
+      title: isEn ? 'New version available' : '发现新版本',
+      message: isEn ? `Update to v${latest}` : `更新到 v${latest}`,
       kind: 'update',
-      context: `当前版本 v${check.current || currentVersion()} → v${check.latest || check.version || ''}`,
-      detail: updateAskDetail(check), detailTabs: releaseNotesTabs(check?.notes), downloadMethods, noLink: true,
+      locale: loc,
+      context: isEn ? `Current version v${current} → v${latest}` : `当前版本 v${current} → v${latest}`,
+      detail: updateAskDetail(check),
+      detailTabs: releaseNotesTabs(check?.notes),
+      downloadMethods,
+      noLink: true,
     };
   }
 
@@ -152,14 +166,20 @@ function createUpdateFlow({
    * @param {any} [parent]
    */
   async function confirmUnverifiedColdStart(info, parent = getLauncherWindow()) {
+    const loc = currentLocale();
+    const isEn = loc === 'en';
+    const ver = info?.tag || info?.latest || '';
     const result = await confirmDialog(parent, {
       type: 'warning',
-      buttons: ['仍要安装', '取消'],
+      buttons: isEn ? ['Install anyway', 'Cancel'] : ['仍要安装', '取消'],
       defaultId: 1,
       cancelId: 1,
       dangerIds: [0],
-      title: '安装包无法校验',
-      message: `版本 ${info?.tag || info?.latest || ''} 未提供 SHA512SUMS.txt 校验清单，无法验证安装包完整性。仍要下载并安装吗？`,
+      locale: loc,
+      title: isEn ? 'Unverified installer' : '安装包无法校验',
+      message: isEn
+        ? `Version ${ver} does not include a checksum file, so package integrity cannot be verified. Download and install anyway?`
+        : `版本 ${ver} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`,
       noLink: true,
     });
     return result.response === 0;
@@ -279,43 +299,70 @@ function createUpdateFlow({
         state.updateInstalling = false;
       }
       if (result.launched || result.declined || (result.cancelled && result.code === 'cancelled')) return;
-      await confirmDialog(win, {
-        type: result.manualInstall || result.openedPage ? 'info' : 'error',
-        buttons: ['知道了'],
-        defaultId: 0,
-        cancelId: 0,
-        title: '安装更新',
-        message: result.manualInstall ? '请完成安装映像中的更新步骤'
-          : result.openedPage ? '此版本没有适用的安装包，已打开发布页面'
-            : result.cancelled ? '更新前未能安全结束正在运行的工作'
-            : '未能安装更新',
-        detail: result.message || result.error || result.code || '',
-        noLink: true,
-      });
+      await confirmDialog(win, installOutcomeDialogOptions(result));
       return;
     }
     if (info.status === 'error') {
-      await confirmDialog(win, {
-        type: 'error',
-        buttons: ['重试', '取消'],
-        defaultId: 0,
-        cancelId: 1,
-        title: '检查更新失败',
-        message: '无法连接更新服务，请稍后重试。',
-        detail: String(info.message || '').slice(0, 600),
-        noLink: true,
-      }).then((r) => (r.response === 0 ? openDesktopUpdate() : undefined));
+      await confirmDialog(win, checkErrorDialogOptions(info)).then((r) => (r.response === 0 ? openDesktopUpdate() : undefined));
       return;
     }
-    await confirmDialog(win, {
-      type: 'info',
-      buttons: ['知道了'],
+    await confirmDialog(win, upToDateDialogOptions());
+  }
+
+  /** @param {any} result */
+  function installOutcomeDialogOptions(result) {
+    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const isEn = loc === 'en';
+    const message = result.manualInstall
+      ? (isEn ? 'Complete the update in the opened disk image.' : '请在打开的安装映像中完成更新步骤')
+      : result.openedPage
+        ? (isEn ? 'No installer is available for this release; opened the release page.' : '此版本没有适用的安装包，已打开发布页面')
+        : result.cancelled
+          ? (isEn ? 'Could not safely stop running tasks before updating.' : '更新前未能安全结束正在运行的工作')
+          : (isEn ? 'Could not install the update.' : '未能安装更新');
+    return {
+      type: result.manualInstall || result.openedPage ? 'info' : 'error',
+      buttons: [isEn ? 'OK' : '确定'],
       defaultId: 0,
       cancelId: 0,
-      title: '检查更新',
-      message: `当前已是最新版本 ${currentVersion()}`,
+      locale: loc,
+      title: isEn ? 'Install update' : '安装更新',
+      message,
+      detail: result.message || result.error || result.code || '',
       noLink: true,
-    });
+    };
+  }
+
+  /** @param {any} info */
+  function checkErrorDialogOptions(info) {
+    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const isEn = loc === 'en';
+    return {
+      type: 'error',
+      buttons: isEn ? ['Retry', 'Cancel'] : ['重试', '取消'],
+      defaultId: 0,
+      cancelId: 1,
+      locale: loc,
+      title: isEn ? 'Update check failed' : '检查更新失败',
+      message: isEn ? 'Unable to reach the update service. Please try again later.' : '无法连接更新服务，请稍后重试。',
+      detail: String(info.message || '').slice(0, 600),
+      noLink: true,
+    };
+  }
+
+  function upToDateDialogOptions() {
+    const loc = typeof currentLocale === 'function' ? currentLocale() : 'zh-CN';
+    const isEn = loc === 'en';
+    return {
+      type: 'info',
+      buttons: [isEn ? 'OK' : '确定'],
+      defaultId: 0,
+      cancelId: 0,
+      locale: loc,
+      title: isEn ? 'Check for updates' : '检查更新',
+      message: isEn ? `You are up to date (v${currentVersion()}).` : `当前已是最新版本 v${currentVersion()}`,
+      noLink: true,
+    };
   }
 
   return {

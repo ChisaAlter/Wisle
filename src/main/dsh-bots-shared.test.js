@@ -796,7 +796,7 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
     assert.ok(typeof shared.LOCALES['zh-CN'][key] === 'string' && shared.LOCALES['zh-CN'][key].length > 0, `empty zh-CN key: ${key}`);
     assert.ok(typeof shared.LOCALES['en-US'][key] === 'string' && shared.LOCALES['en-US'][key].length > 0, `empty en-US key: ${key}`);
   }
-  assert.equal(shared.t('zh-CN', 'bots.items.status.waiting'), '等待回访');
+  assert.equal(shared.t('zh-CN', 'bots.items.status.waiting'), '等待跟进');
   assert.equal(shared.t('en-US', 'bots.items.status.waiting'), 'Waiting');
   assert.equal(shared.t('zh-CN', 'bots.items.reassign'), '移交负责人');
   assert.equal(shared.t('zh-CN', 'bots.items.answerAll'), '全部回答');

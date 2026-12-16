@@ -133,9 +133,9 @@ test('failed shared turns preserve partial replies and persisted errors while sh
     petShell.chat = async () => ({ ok: false, via: 'whale', reason: 'turn-error', reply: '第一步完成' });`);
   await pet.run(`submitChat('执行任务')`);
   assert.equal(pet.run('chatLog.some((entry) => entry.role === "her" && entry.text === "第一步完成")'), true);
-  assert.equal(pet.run('chatLog.some((entry) => entry.role === "err" && entry.text.includes("这轮没有完成"))'), true);
+  assert.equal(pet.run('chatLog.some((entry) => entry.role === "err" && entry.text.includes("本轮对话未能完成"))'), true);
   assert.equal(pet.nodes['pc-feedback'].hidden, false);
-  assert.match(pet.nodes['pc-feedback-text'].textContent, /这轮没有完成/);
+  assert.match(pet.nodes['pc-feedback-text'].textContent, /本轮对话未能完成/);
   assert.equal(pet.nodes['pc-thread'].querySelectorAll('.pc-err').length, 0, 'errors do not add a row to the conversation layout');
   pet.run(`chatRenderHistory([
     { role: 'user', text: '执行任务' }, { role: 'her', text: '第一步完成' },

@@ -48,7 +48,7 @@ export function buildDelegateConfirmRequest(args = {}, { resolvedCwd = '', effec
     tool: 'acp_delegate',
     action: 'delegate',
     effect: 'code',
-    summary: `在已配置代理 ${agent} 上启动一个可以执行命令的子任务${cwd ? `（目录：${cwd}）` : ''}`,
+    summary: `通过智能体「${agent}」启动可执行命令的子任务${cwd ? `（目录：${cwd}）` : ''}`,
     details: `${metaLines.join('\n')}\n\n${formatConfirmPromptSection(args?.prompt ?? '')}`,
   };
 }
@@ -148,7 +148,7 @@ export function createDelegationRunner({
     const agent = agentStore.getAgents().find((item) => item.id === args.agent && item.enabled);
     if (!agent) throw new Error(`Agent "${args.agent}" is not enabled. Call acp_agents for available agents.`);
     if (agent.allowAsSubagent !== true) {
-      throw new Error(`Agent "${args.agent}" is not allowed as a subagent. Enable "Allow as subagent" in Settings -> Agent, or call acp_agents for available subagents.`);
+      throw new Error(`Agent "${args.agent}" is not allowed as a subagent. Enable "Allow as subagent" in Settings → Agents, or call acp_agents for available subagents.`);
     }
     if (typeof args.prompt !== 'string' || !args.prompt.trim()) throw new Error('A non-empty task prompt is required.');
     if (!subagents?.getProvider?.(DELEGATION_PROVIDER)) throw new Error('The host subagent service is not available.');

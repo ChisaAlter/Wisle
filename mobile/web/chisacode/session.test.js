@@ -565,7 +565,7 @@ test('custom STUN/TURN servers persist in localStorage and merge with offer iceS
   assert.ok(merged.some((s) => s.urls === 'turn:turn.example.org:3478?transport=tcp'));
   assert.ok(merged.some((s) => s.urls === 'stun:stun.cloudflare.com:3478'));
 
-  assert.throws(() => parseCustomIceServersText('https://not-ice.example'), /无效的 STUN\/TURN 地址/);
+  assert.throws(() => parseCustomIceServersText('https://not-ice.example'), /无效的网络服务器地址/);
   saveCustomIceServers([]);
   assert.deepEqual(loadCustomIceServers(), []);
 });

@@ -382,7 +382,7 @@ private fun ConnectScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
-                ConnectionField(vm.paste, { vm.paste = it }, "粘贴含 #offer= 的完整链接", Modifier.focusRequester(pasteFocusRequester))
+                ConnectionField(vm.paste, { vm.paste = it }, "粘贴完整配对链接", Modifier.focusRequester(pasteFocusRequester))
             }
             else -> {
                 if (vm.error.isNotEmpty()) {

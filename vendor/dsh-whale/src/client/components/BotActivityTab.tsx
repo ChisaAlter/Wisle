@@ -126,7 +126,7 @@ function normalizeWorkItems(raw: unknown): DigestWorkItem[] {
     .filter((row) => row.uid.length > 0);
 }
 
-function extractItemRisk(item: DigestWorkItem): string | null {
+function extractItemRisk(item: DigestWorkItem, zh: boolean): string | null {
   if (typeof item.risk === 'string' && item.risk.trim()) {
     return item.risk.trim();
   }
@@ -135,7 +135,7 @@ function extractItemRisk(item: DigestWorkItem): string | null {
     return qData.risk.trim();
   }
   if (qData && typeof qData.exitCode === 'number' && qData.exitCode !== 0) {
-    return `退出码 ${qData.exitCode}`;
+    return zh ? `退出码 ${qData.exitCode}` : `Exit code ${qData.exitCode}`;
   }
   return null;
 }
@@ -521,7 +521,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             data-active={statusFilter === 'attention' ? 'true' : 'false'}
             onClick={() => toggleFilter('attention')}
           >
-            {zh ? '仅看需要你处理' : 'Only needs you'}
+            {zh ? '仅看待处理' : 'Needs you'}
           </button>
           <button
             type="button"
@@ -552,7 +552,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             </div>
             <div className="dsh-bots-muted">
               {zh
-                ? `${bot.name} 暂无待你处理或正在运行的工作条目`
+                ? `${bot.name} 暂无待你处理或正在运行的工作项`
                 : `No pending questions or active runs for ${bot.name}.`}
             </div>
           </div>
@@ -572,7 +572,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             <div className="dsh-bots-section-head">
               <span className="dsh-bots-section-title">
                 <IconSparkles size={12} />
-                <span>{zh ? '待拍板' : 'Decisions'}</span>
+                <span>{zh ? '待确认' : 'Decisions'}</span>
                 <span className="dsh-bots-badge dsh-bots-badge-warn">{needsYouTotal}</span>
               </span>
             </div>
@@ -587,7 +587,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                   {req.source && <span className="dsh-bots-badge">{req.source}</span>}
                 </div>
                 <div className="dsh-bots-muted">
-                  {req.message || (zh ? '请求向此机器人提问的权限' : 'Requested permission to ask this bot.')}
+                  {req.message || (zh ? '请求向此队友提问的权限' : 'Requested permission to ask this teammate.')}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
@@ -611,7 +611,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             {needsYouItems.map((item) => {
               const askData = item.question?.data ?? (item.question?.ask ? { ask: item.question.ask } : null);
               const shape = askData ? (botItemQuestionShape(askData) as AskQuestionShape) : null;
-              const riskText = extractItemRisk(item);
+              const riskText = extractItemRisk(item, zh);
               const recText = extractItemRecommended(item, shape);
               const evidenceLinks = [...(item.links ?? []), ...(item.evidenceLinks ?? [])];
               return (
@@ -637,7 +637,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                     <div className="dsh-bots-decision-meta">
                       {recText && (
                         <span className="dsh-bots-badge dsh-bots-badge-accent">
-                          {zh ? `推荐：${recText}` : `Rec: ${recText}`}
+                          {zh ? `推荐：${recText}` : `Recommended: ${recText}`}
                         </span>
                       )}
                       {riskText && (
@@ -710,7 +710,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       <div className="dsh-bots-psection">
         <div className="dsh-bots-section-head">
           <span className="dsh-bots-section-title">
-            <span>{zh ? '工作条目' : 'Items'}</span>
+            <span>{zh ? '工作项' : 'Items'}</span>
             <span className="dsh-bots-badge">{page ? inboxTotal : '—'}</span>
             {statusFilter === 'all' && inProgress > 0 && <span className="dsh-bots-muted">{zh ? '推进中' : 'In progress'} {inProgress}</span>}
             {statusFilter !== 'all' && <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs" onClick={() => setStatusFilter('all')}>
@@ -723,7 +723,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
               className="dsh-bots-pbtn dsh-bots-pbtn-xs"
               onClick={() => void batchStatus(staleItems.map((i) => i.uid), 'canceled')}
             >
-              {zh ? `清理 ${staleItems.length} 条陈旧项` : `Clean ${staleItems.length} stale`}
+              {zh ? `清理陈旧项（${staleItems.length}）` : `Clean stale (${staleItems.length})`}
             </button>
           )}
         </div>
@@ -891,7 +891,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       </div>
 
       {page?.nextCursor && <button type="button" className="dsh-bots-pbtn" disabled={paging}
-        onClick={() => void fetchPage(page.nextCursor)}>{zh ? '加载更多工作项' : 'Load more items'}</button>}
+        onClick={() => void fetchPage(page.nextCursor)}>{zh ? '加载更多' : 'Load more'}</button>}
       <BotActivityUpcoming
         bot={bot}
         now={now}
@@ -909,7 +909,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel', page: 'budget' })}
       >
         <div className="dsh-bots-row-left" style={{ gap: 6 }}>
-          <span className="dsh-bots-muted">{zh ? '今日费用 (UTC)' : 'Today (UTC)'}</span>
+          <span className="dsh-bots-muted">{zh ? '今日费用（UTC）' : 'Today (UTC)'}</span>
           <strong className="dsh-bots-num">{budgetCost(budgetUsage, zh)}</strong>
           {budgetUsage?.isOffPeak !== undefined && (
             <span className={`dsh-bots-badge ${budgetUsage.isOffPeak ? 'dsh-bots-badge-success' : 'dsh-bots-badge-warn'}`}>

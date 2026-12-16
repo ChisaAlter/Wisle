@@ -158,7 +158,7 @@ export function WorkspaceDirectoryPicker({
     tabIndex: -1,
   },
   h('header', { className: 'dim-directoryPickerHeader' },
-    h('h3', { id: titleId }, '选择机器人工作区目录'),
+    h('h3', { id: titleId }, '选择工作区目录'),
     listing
       ? h('nav', { className: 'dim-directoryCrumbs', 'aria-label': '当前目录' },
           crumbs.map((crumb, index) => h(React.Fragment, { key: crumb.path },
@@ -211,7 +211,7 @@ export function WorkspaceDirectoryPicker({
     },
       h('span', { className: 'dim-directoryHiddenBox', 'aria-hidden': 'true' }),
       h('span', null, '显示隐藏文件夹')),
-    h('p', { id: noticeId, className: 'dim-directoryPickerNotice' }, '切换后会清除这个机器人的旧会话映射。'),
+    h('p', { id: noticeId, className: 'dim-directoryPickerNotice' }, '切换工作区会清除当前机器人的旧会话映射。'),
     h('div', { className: 'dim-directoryPickerActions' },
       h(ActionButton, { type: 'button', variant: 'outline', size: 'md', shape: 'pill', onClick: onCancel, disabled: busy }, '取消'),
       h(ActionButton, {

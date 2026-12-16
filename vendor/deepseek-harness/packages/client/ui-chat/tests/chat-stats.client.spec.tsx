@@ -423,7 +423,7 @@ describe('composer stats pills', () => {
     const timeDialog = view.getByRole('dialog')
     expect(timeDialog.getAttribute('aria-label')).toBe('会话统计')
     expect(timeDialog.textContent).toContain('模型用时3.8秒')
-    expect(timeDialog.textContent).toContain('首 token 平均（TTFT）0.8秒')
+    expect(timeDialog.textContent).toContain('平均首字延迟（TTFT）0.8秒')
     expect(timeDialog.textContent).toContain('输出速度（TPS）20 tok/s')
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(usagePill)

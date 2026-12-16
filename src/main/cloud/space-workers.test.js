@@ -14,10 +14,10 @@ const stub = (getSpaceRuntime, role = 'owner') => createSpaceWorkers({
 
 test('the machine label distinguishes missing API, temporary failure and a projection-only node', async () => {
   for (const [get, label] of [
-    [() => { throw Object.assign(new Error('API missing'), { status: 404 }); }, /服务端未提供运行状态接口/],
-    [() => { throw new Error('Network unreachable'); }, /暂时无法连接/],
+    [() => { throw Object.assign(new Error('API missing'), { status: 404 }); }, /暂不支持状态查询/],
+    [() => { throw new Error('Network unreachable'); }, /无法连接/],
     [() => ({ spaceId, state: 'starting', statusReason: 'recovering' }), /正在恢复/],
-    [() => ({ spaceId, state: 'error', statusReason: 'runner_entry_missing' }), /未找到执行器入口/],
+    [() => ({ spaceId, state: 'error', statusReason: 'runner_entry_missing' }), /未找到运行入口/],
     [() => ({ spaceId, state: 'sleeping' }), /已休眠/],
     [() => ({ spaceId, state: 'running', workerDispatch: false }), /不支持委派/],
     [() => ({ spaceId, state: 'running', workerDispatch: 'false' }), /不支持委派/],

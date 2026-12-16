@@ -675,7 +675,7 @@ test('verifyAssetChecksum passes a good digest and rejects mismatch or missing e
     global.fetch = respond(`${'0'.repeat(128)}  Setup.exe\n`);
     await assert.rejects(
       () => verifyAssetChecksum(dest, 'Setup.exe', 'https://example.test/SHA512SUMS.txt'),
-      /sha512 不匹配/,
+      /SHA-512 不匹配/,
     );
 
     global.fetch = respond(`${digest}  Other.exe\n`);
@@ -727,7 +727,7 @@ test('installer reuses a freshly verified cache, but never launches a corrupt re
   assert.ok(states.some((state) => state.phase === 'verifying' && state.version === '9.9.9'));
   assert.ok(states.some((state) => state.phase === 'installing' && state.version === '9.9.9'));
   fs.writeFileSync(file, 'damaged-cache');
-  await assert.rejects(installFromAsset(info, null, options), /sha512 不匹配/);
+  await assert.rejects(installFromAsset(info, null, options), /SHA-512 不匹配/);
   assert.equal(downloads, 1);
   assert.equal(installs, 1, 'a failed hash must never reach the installer gate');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'updates')), []);
@@ -890,7 +890,7 @@ test('installRelease without SHA512SUMS.txt fails closed when no confirmation is
     assert.equal(result.launched, false);
     assert.equal(result.declined, true);
     assert.equal(result.unverified, true);
-    assert.match(result.message, /SHA512SUMS\.txt/);
+    assert.match(result.message, /校验文件/);
     assert.equal(fetched.some((url) => url.includes('setup.exe')), false, '拒绝后不得开始下载');
   } finally {
     global.fetch = previousFetch;
@@ -1083,7 +1083,7 @@ test('M-3: 非 Windows 打包运行时 launchUninstaller 返回 uninstaller-not-
   });
   assert.equal(result.ok, false);
   assert.equal(result.error, 'uninstaller-not-found');
-  assert.match(result.message, /设置 → 应用/);
+  assert.match(result.message, /系统应用管理/);
   assert.equal(spawns.length, 0, '非 Windows 下不得拉起任何卸载进程');
 });
 
@@ -1312,8 +1312,8 @@ test('download methods expose exact metadata and disable delta for missing cache
   const fake = fakeUpdaterChannel();
   const deps = { isPackaged: true, platform: 'win32', autoUpdater: fake, prepareDifferentialBase: async () => ({ ok: true }) };
   assert.deepEqual(await updateDownloadMethods(checked, deps), [
-    { id: 'delta', label: '增量更新', description: '只下载发生变化的部分，节省流量。' },
-    { id: 'full', label: '完全下载', description: '下载完整安装包，适合修复或重新安装。' },
+    { id: 'delta', label: '增量更新', description: '仅下载差异，更省流量' },
+    { id: 'full', label: '完整下载', description: '完整安装包，适合修复安装' },
   ]);
   const wrongBlockmap = releaseWithChecksum();
   wrongBlockmap.assets.find((asset) => asset.name.endsWith('.blockmap')).name = 'Other.exe.blockmap';

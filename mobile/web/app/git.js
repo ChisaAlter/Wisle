@@ -23,7 +23,7 @@ export function currentQuick() {
     return { label: 'Git', disabled: true, kind: 'show_hint', action: null, hint: state.gitAuthError };
   }
   if (state.gitStatus.isRepo === false) {
-    return { label: 'Initialize Git', disabled: state.gitBusy, kind: 'run_init', action: null, hint: '' };
+    return { label: '初始化 Git', disabled: state.gitBusy, kind: 'run_init', action: null, hint: '' };
   }
   // Keep the resting caption while pending so feedback cannot resize it.
   return resolveGitQuick(state.gitStatus, false);
@@ -54,7 +54,7 @@ async function refreshPullRequest(client, cwd, current) {
       state.gitStatus.pr = { state: pr.state || null, number: pr.number ?? null, url: pr.url || null };
     }
   } catch (error) {
-    if (current()) showBanner(`Git 状态已加载；拉取请求状态不可用：${error instanceof Error ? error.message : '电脑没有响应'}`);
+    if (current()) showBanner(`Git 状态已加载；PR 状态不可用：${error instanceof Error ? error.message : (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`);
   }
 }
 
@@ -165,15 +165,27 @@ function prepareGitAction(action, extra, retry) {
   return { stacked: extra.stacked || state.pendingStacked || 'commit', payload, completed: [] };
 }
 
+/** @type {Record<string, string>} */
+const GIT_STEP_LABELS = {
+  'git-commit': '提交',
+  'git-push': '推送',
+  'git-pull': '拉取',
+  'git-init': '初始化 Git',
+  'git-create-branch': '新建分支',
+  'git-switch-branch': '切换分支',
+  'git-publish': '发布仓库',
+  'git-create-change-request': '创建 PR',
+};
+
 /** @param {unknown} error @param {string} name @param {object} extra @param {object} resume */
 function reportGitFailure(error, name, extra, resume) {
   state.gitBusy = false;
   state.gitProgress = '';
-  state.gitError = error instanceof Error ? error.message : 'Git 失败';
+  state.gitError = error instanceof Error ? error.message : 'Git 操作失败';
   const done = error && typeof error === 'object' && 'completedSteps' in error ? error.completedSteps : null;
   if (Array.isArray(done) && done.length) {
     state.gitRetry = { ...resume, completed: done };
-    state.gitError = `已完成 ${done.map((step) => step.replace('git-', '')).join('、')}；${state.gitError}`;
+    state.gitError = `已完成 ${done.map((step) => GIT_STEP_LABELS[step] || step.replace('git-', '')).join('、')}；${state.gitError}`;
   }
   const errorText = state.gitError;
   if (name === 'gitCommit' && !state.gitRetry && state.commitFiles) {

@@ -157,7 +157,7 @@ test('delegate-cwd rejects Windows UNC/device paths before any filesystem call a
     assert.equal(isWhaleGirlParent(whaleParentByCwd), true);
     assert.throws(
       () => resolveDelegationCwd({ agent: 'a', prompt: 'p' }, whaleParentByCwd),
-      /显式传入安全的目标 cwd/,
+      /显式指定安全的目标目录/,
     );
     assert.equal(
       resolveDelegationCwd({ agent: 'a', prompt: 'p', cwd: safeProject }, whaleParentByCwd),

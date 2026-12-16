@@ -44,8 +44,8 @@ const truncateNotificationText = (text: string, limit: number): string => {
   if (text.length <= limit) {
     return text;
   }
-  const trimmed = text.slice(0, Math.max(0, limit - 3)).trimEnd();
-  return trimmed.length > 0 ? `${trimmed}...` : text.slice(0, limit);
+  const trimmed = text.slice(0, Math.max(0, limit - 1)).trimEnd();
+  return trimmed.length > 0 ? `${trimmed}…` : text.slice(0, limit);
 };
 
 const stripMarkdownToText = (markdown: string): string => {

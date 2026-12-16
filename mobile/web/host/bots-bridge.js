@@ -19,7 +19,7 @@ export function normalizeMobileAccessDecision(decision) {
 /** Invoke a whitelisted `bots.*` method over E2EE `dshBots.rpc`. */
 export async function callBotsRpc(/** @type {any} */ client, /** @type {string} */ method, /** @type {Record<string, unknown>} */ params = {}) {
   const name = String(method || '').trim();
-  if (!ALLOW_SET.has(name)) throw new Error(`不允许的移动端大肥鱼方法：${name || '(empty)'}`);
+  if (!ALLOW_SET.has(name)) throw new Error('不允许转发此移动端大肥鱼操作');
   return hostCall(client, 'dshBots.rpc', { method: name, params });
 }
 

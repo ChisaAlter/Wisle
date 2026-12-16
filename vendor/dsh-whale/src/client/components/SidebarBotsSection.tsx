@@ -169,7 +169,7 @@ function OptionsPopover({
         onClick={() => void botsStore.updateGlobalSettings({ sidebarProjectsFirst: !projectsFirst })}
       >
         <span style={{ width: 14 }} aria-hidden="true">{projectsFirst ? <IconCheck size={13} /> : null}</span>
-        <span>{locale === 'zh-CN' ? '工作区置顶' : 'Show projects first'}</span>
+        <span>{locale === 'zh-CN' ? '工作区置顶' : 'Show workspaces first'}</span>
       </button>
     </AccessibleMenu>
   );
@@ -748,7 +748,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label="Resize bots section"
+              aria-label={zh ? '调整大肥鱼队友分区高度' : 'Resize bots section'}
               tabIndex={0}
               className="dsh-bots-resize-handle"
               data-dragging={dragHeight !== null ? 'true' : 'false'}

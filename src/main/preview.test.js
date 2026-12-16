@@ -2227,7 +2227,7 @@ test('openPictureInPicture creates an isolated alwaysOnTop window and hides the 
     assert.equal(win.options.minimizable, false);
     assert.equal(win.options.resizable, true);
     assert.equal(win.options.backgroundColor, '#111111');
-    assert.equal(win.options.title, 'Browser preview');
+    assert.equal(win.options.title, '浏览器预览');
     assert.equal(win.options.webPreferences.contextIsolation, true);
     assert.equal(win.options.webPreferences.sandbox, true);
     assert.equal(win.options.webPreferences.nodeIntegration, false);

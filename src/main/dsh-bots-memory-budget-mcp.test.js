@@ -727,10 +727,11 @@ test('shared builtin skills & captain templates: upgraded status-brief, 4 new sk
   assert.equal(shared.BOT_TEMPLATES.length, 24);
   assert.equal(shared.BOT_BUILTIN_SKILL_IDS.length, 13);
 
-  // Upgraded status-brief includes ketchup + unslop
+  // Upgraded status-brief uses three-part structure + conciseness rules
   const brief = shared.getBuiltinSkill('status-brief');
-  assert.ok(brief.toLowerCase().includes('ketchup'));
-  assert.ok(brief.toLowerCase().includes('unslop'));
+  assert.ok(brief.includes('Needs your decision'));
+  assert.ok(brief.includes('Auto-handled'));
+  assert.ok(brief.includes('Conciseness rules'));
 
   // 4 new built-in skills exist with frontmatter
   for (const skillId of ['context-recall', 'decision-trail', 'review-and-reflect', 'interrogate-lite']) {

@@ -90,8 +90,8 @@
         "artifacts": [
           "lib/client.js"
         ],
-        "sourceHash": "028dc99994d5de6bec6e845bf3698f90fef06321606d979263146a12cc4aecbf",
-        "artifactHash": "c7c3ac284769489d0c5f146f65488a79c70008a8c99b3850847cc9a3a51a3ebb"
+        "sourceHash": "1a244e016b42d9de85401f45e79828d9439bbd7a69e6873b4a564a932aaa8421",
+        "artifactHash": "b7bb38e4cd0477cfd4eb9a76967b42055d085abd8ba9d04ad928b56db4c6476f"
       },
       "recordCommands": [
         [
@@ -145,8 +145,8 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "e49b9abfe1a4c39c36a030c584238e19818945f56c5e526793a5a32c9eb2edb8",
-        "artifactHash": "913e4a0c177bbdbed64a9f1bb8b6f376ca501ec1a9fe34f9192badd60e93a27d"
+        "sourceHash": "d76f1439d6d06f4f23b09cf64ec13929d308354efb671d5645a1547db1967c5a",
+        "artifactHash": "a8df8caa59e56fb31080e8025edcd71093836e9a817c6d26bb158dc8684c2581"
       }
     },
     "dsh-whale": {
@@ -179,8 +179,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "91bf6ef6fc25bbe118b17b54f4da2a49a26ee32708201c2bd2cf43d85bbd8f46",
-        "artifactHash": "6701788179f3f45f75fee87f07d7a7b99079970dd6b65f91a3301d29929b6d75"
+        "sourceHash": "fdde910e3e32d518c324fb6b136947a0d2cca86454a09d54b91507fb3b0df986",
+        "artifactHash": "ad4a647894869bfa4a05b5a8a28d3e9ef513d98854af42d2675a231fa666e378"
       },
       "recordCommands": [
         [

@@ -328,7 +328,7 @@ async function stageMagpieBinary(ctx) {
       throw new Error(`Magpie 文件大小异常：${stat.size}`);
     }
     if (await sha256File(stagedBin) !== rel.sha256) {
-      throw new Error('Magpie 文件 SHA256 校验失败');
+      throw new Error('Magpie 文件 SHA-256 校验失败');
     }
     if (platform !== 'win32') fs.chmodSync(stagedBin, 0o755);
     writeJsonSafe(path.join(stagingDir, 'manifest.json'), rel);
@@ -488,7 +488,7 @@ function buildUnsupportedRow(platform, arch) {
   return {
     id: MAGPIE_ID,
     name: 'Magpie',
-    description: '复用或托管官方 Magpie 网关，统一管理多供应商、订阅账号、路由与 DSH 接入。',
+    description: '多提供商模型网关与路由服务',
     version: '', installedVersion: '', latest: '', previousVersion: '',
     state: 'unsupported', ownership: 'managed', source: 'official', kind: 'service',
     enabled: false,
@@ -548,7 +548,7 @@ function buildComponentRow(ctx) {
   return {
     id: MAGPIE_ID,
     name: 'Magpie',
-    description: '复用或托管官方 Magpie 网关，统一管理多供应商、订阅账号、路由与 DSH 接入。',
+    description: '多提供商模型网关与路由服务',
     version: currentVersion || latestVersion || '0.0.0',
     installedVersion: currentVersion,
     latest: latestVersion,

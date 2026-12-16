@@ -113,7 +113,7 @@ async function start() {
 }
 start().catch(error => {
   const root = document.querySelector('#genui-root');
-  root.textContent = error instanceof Error ? error.message : 'GenUI could not start';
+  root.textContent = error instanceof Error ? error.message : (document.documentElement.lang.startsWith('zh') ? '交互视图启动失败' : 'Interactive view could not start');
   root.setAttribute('role', 'alert');
 });
 `
@@ -141,7 +141,7 @@ function assembleStandaloneHtml(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escapeHtml(artifact.spec.title ?? 'GenUI')}</title>
+  <title>${escapeHtml(artifact.spec.title ?? (artifact.presentation.locale === 'zh' ? '交互视图' : 'Interactive View'))}</title>
   <meta http-equiv="Content-Security-Policy" content="${csp}">
   <style>${STANDALONE_THEME_CSS}</style>
 </head>

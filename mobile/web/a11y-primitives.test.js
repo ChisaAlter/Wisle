@@ -291,7 +291,7 @@ test('mobile web enforces semantic lightbox image buttons, focusable overlay/scr
   assert.match(html, /<h2 id="settings-title" tabindex="-1">/);
   assert.match(html, /<h1 class="title" id="chat-title" tabindex="-1">/);
   assert.match(html, /<h1 tabindex="-1">扫描配对二维码<\/h1>/);
-  assert.match(html, /<h2 tabindex="-1">让 Wisle 看见二维码<\/h2>/);
+  assert.match(html, /<h2 tabindex="-1">需要相机权限<\/h2>/);
 
   const logRows = readFileSync(join(webRoot, 'app', 'log-rows.js'), 'utf8');
   const filesJs = readFileSync(join(webRoot, 'app', 'files.js'), 'utf8');

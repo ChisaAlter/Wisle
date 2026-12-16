@@ -1386,7 +1386,7 @@ domTest('Existing bot keeps newly uploaded custom avatar selectable when browsin
     'bots.update must receive committed upload:newsha999 avatar',
   );
   assert.ok(
-    pickerEl.querySelector('img[alt="Custom avatar"]')?.getAttribute('src')?.startsWith('data:image/png;base64,'),
+    pickerEl.querySelector('img[alt="自定义头像"], img[alt="Custom avatar"]')?.getAttribute('src')?.startsWith('data:image/png;base64,'),
     'slide 0 must retain local preview data URL',
   );
 

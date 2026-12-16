@@ -42,20 +42,20 @@ describe('PanelToggleRow', () => {
   it('writes the terminal Switch immediately and disables it when the Host is not writable', () => {
     const writable = props()
     render(<TerminalToggleRow {...writable.value} />)
-    const toggle = screen.getByRole('switch', { name: 'Terminal drawer toggle' })
+    const toggle = screen.getByRole('switch', { name: 'Terminal drawer button' })
     expect(toggle).toHaveProperty('checked', true)
     fireEvent.click(toggle)
     expect(writable.setVisible).toHaveBeenCalledWith(false)
     cleanup()
     const locked = props({ writable: false })
     render(<TerminalToggleRow {...locked.value} />)
-    expect(screen.getByRole('switch', { name: 'Terminal drawer toggle' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'Terminal drawer button' })).toHaveProperty('disabled', true)
   })
 
   it('writes the surfaces Switch', () => {
     const b = props()
     render(<SurfacesToggleRow {...b.value} />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Right Sidebar button' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Right panel button' }))
     expect(b.setVisible).toHaveBeenCalledWith(false)
   })
 })

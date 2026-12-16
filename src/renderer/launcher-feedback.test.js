@@ -117,7 +117,7 @@ test('real Electron: floating results preserve layout, safe confirmation and tas
     assert.equal(terminal.restored, true);
   }
   assert.match(result.installTerminal.failure, /fixture install failure/);
-  assert.match(result.importTerminal.failure, /未完成的导入事务/);
+  assert.match(result.importTerminal.failure, /未完成的数据导入任务/);
   assert.match(result.importRefused.feedback, /取消被拒绝：.*fixture cancellation refused/);
   assert.equal(result.importRefused.toastCount, 0, 'the visible import pane carries the refusal');
   assert.equal(result.importRefused.retryable, true);

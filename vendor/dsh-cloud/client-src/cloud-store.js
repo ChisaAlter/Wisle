@@ -24,6 +24,7 @@ import {
   routingPresetOf,
   sameAuthContext,
 } from './cloud-store-normalize.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 import { createCloudOAuthController } from './cloud-store-oauth.js';
 import { createCloudSyncController } from './cloud-store-sync.js';
 
@@ -359,7 +360,7 @@ export function createCloudStore(options = {}) {
    */
   const reconnect = async (payload) => {
     if (disposed || !bridge) {
-      return { ok: false, error: 'reconnect unavailable' };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
     if (typeof bridge.reconnect === 'function') {
       const args = payload !== undefined ? [payload] : [];

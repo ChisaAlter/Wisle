@@ -78,8 +78,8 @@ function createLauncherService(deps) {
     const en = configLocale() === 'en';
     const title = en ? 'Unverified installer' : '安装包无法校验';
     const message = en
-      ? `Release ${info?.tag || info?.latest || ''} has no SHA512SUMS.txt manifest, so the installer cannot be verified. Install anyway?`
-      : `版本 ${info?.tag || info?.latest || ''} 未提供 SHA512SUMS.txt 校验清单，无法验证安装包完整性。仍要下载并安装吗？`;
+      ? `Release ${info?.tag || info?.latest || ''} has no checksum file, so the installer cannot be verified. Install anyway?`
+      : `版本 ${info?.tag || info?.latest || ''} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`;
     if (typeof deps.askLauncherConfirm === 'function') {
       const bridged = await deps.askLauncherConfirm({
         title,
@@ -343,7 +343,7 @@ function createLauncherService(deps) {
     // protects; the two operations must never overlap.
     const blocked = blockedStartError();
     if (blocked) {
-      return Promise.resolve({ ok: false, status: 'error', error: blocked.error, message: '存在未恢复的导入事务，已阻止安装', pendingTxns: blocked.pendingTxns });
+      return Promise.resolve({ ok: false, status: 'error', error: blocked.error, message: '存在未恢复的数据导入任务，已阻止安装', pendingTxns: blocked.pendingTxns });
     }
     const guard = acquireMaintenanceSlot('install');
     if (!guard) {
@@ -360,11 +360,11 @@ function createLauncherService(deps) {
   async function installUpdateOp(onProgress, options = {}) {
     const downloadMode = options.downloadMode === undefined ? 'full' : options.downloadMode;
     if (downloadMode !== 'full' && downloadMode !== 'delta') {
-      return { status: 'error', launched: false, message: '更新方式无效，请重新选择增量更新或完全下载。' };
+      return { status: 'error', launched: false, message: '更新方式无效，请重新选择增量更新或完整下载。' };
     }
     if (isLauncherPackage()) {
       if (downloadMode === 'delta') {
-        return { status: 'error', launched: false, message: '启动器管理的桌面安装暂不支持此增量方式，请选择完全下载。' };
+        return { status: 'error', launched: false, message: '启动器管理的桌面端暂不支持此增量方式，请选择完整下载。' };
       }
       return installRuntimeOp({
         tag: options.expectedCheck?.tag, route: options.expectedCheck?.route, downloadMode: 'full',
@@ -376,7 +376,7 @@ function createLauncherService(deps) {
     }
     const blocked = blockedStartError();
     if (blocked) {
-      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的导入事务，已阻止更新', pendingTxns: blocked.pendingTxns };
+      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的数据导入任务，已阻止更新', pendingTxns: blocked.pendingTxns };
     }
     const guard = acquireMaintenanceSlot('install');
     if (!guard) {
@@ -414,7 +414,7 @@ function createLauncherService(deps) {
     // while the import slot is held or a blocked journal is unresolved.
     const blocked = blockedStartError();
     if (blocked) {
-      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的导入事务，已阻止安装', pendingTxns: blocked.pendingTxns };
+      return { status: 'error', launched: false, ok: false, error: blocked.error, message: '存在未恢复的数据导入任务，已阻止安装', pendingTxns: blocked.pendingTxns };
     }
     if (isLauncherPackage()) {
       // installRuntimeOp acquires + releases the shared slot itself.
@@ -726,7 +726,7 @@ function createLauncherService(deps) {
     async pickImportSource() {
       const win = getLauncherWindow();
       const result = await dialog.showOpenDialog(win || undefined, {
-        title: configLocale() === 'en' ? 'Choose official home' : '选择官方数据目录',
+        title: configLocale() === 'en' ? 'Choose official data folder' : '选择官方数据目录',
         defaultPath: require('node:os').homedir(),
         properties: ['openDirectory'],
       });

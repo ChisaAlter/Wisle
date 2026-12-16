@@ -547,7 +547,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       } } };
       let opened = 0;
       await refreshBotsOverview({ phone, state, onBack() {}, onConnections() { opened += 1; } });
-      assert.match(phone.textContent, /当前空间未提供大肥鱼服务/);
+      assert.match(phone.textContent, /当前工作空间未提供大肥鱼服务/);
       const button = phone.querySelector('.surface-content').querySelector('.ghost-btn');
       assert.equal(button.textContent, '打开连接详情');
       button.click();
@@ -577,7 +577,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       view.itemDecisions = [{ phase: 'execute', decision: 'needs_you', actor: 'bot:b1', notes: '请确认', evidence: '草稿', ts: '2026-01-16T14:09:00Z' }];
       const detailPhone = globalThis.document.createElement('div');
       renderBotsOverlay({ phone: detailPhone, state, visible: true, onBack: () => {} });
-      assert.match(detailPhone.textContent, /执行 · 待拍板大副 · 请确认.*草稿/s);
+      assert.match(detailPhone.textContent, /执行 · 待确认大副 · 请确认.*草稿/s);
       assert.doesNotMatch(detailPhone.textContent, /bot:b1/);
 
       // Step back pops sub-views before closing overlay

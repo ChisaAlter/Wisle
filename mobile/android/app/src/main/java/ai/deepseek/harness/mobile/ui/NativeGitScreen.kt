@@ -176,9 +176,9 @@ internal fun NativeGitScreen(
                     Text(quick.hint, color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
                 }
                 if (canSync) {
-                    GitActionButton("刷新远端状态 (Fetch)", available) { vm.gitAction(listOf("git-fetch-status")) }
+                    GitActionButton("刷新远端状态", available) { vm.gitAction(listOf("git-fetch-status")) }
                 } else if (repo && !supportsRemote) {
-                    Text("提交保存在云端工作区。此节点不支持推送或拉取。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+                    Text("仅支持本地提交，不支持推送与拉取。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
                 } else if (repo) {
                     Text("尚未设置远程仓库，提交只保存在当前仓库。", color = colors.labelSecondary, fontSize = 13.sp)
                 }
@@ -362,25 +362,25 @@ internal fun NativeGitScreen(
         item(key = "git_actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (files.isNotEmpty()) {
-                    GitActionButton(if (canSync) "仅提交 (Commit)" else "提交 (Commit)", canCommit) { execute(listOf("git-commit")) }
+                    GitActionButton(if (canSync) "仅提交" else "提交", canCommit) { execute(listOf("git-commit")) }
                 }
                 if (canSync) {
                     if (files.isNotEmpty()) {
                         GitActionButton("提交并推送", canCommit) { execute(listOf("git-commit", "git-push")) }
                         GitActionButton("提交、推送并创建 PR", canCommit) { execute(listOf("git-commit", "git-push", "git-create-change-request")) }
                     }
-                    GitActionButton("推送 (Push)", available) { execute(listOf("git-push")) }
+                    GitActionButton("推送", available) { execute(listOf("git-push")) }
                     GitActionButton("推送并创建 PR", available) { execute(listOf("git-push", "git-create-change-request")) }
                     if (diverged) {
                         Text("分支已分叉，请在电脑端合并或变基后同步。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
                     }
-                    GitActionButton("拉取 (Pull)", available && !diverged) { vm.gitAction(listOf("git-pull")) }
+                    GitActionButton("拉取", available && !diverged) { vm.gitAction(listOf("git-pull")) }
                     GitActionButton("查看 PR", available) { vm.viewPullRequest() }
                 }
                 if (supportsRemote && !status["hasPrimaryRemote"].flag()) {
                     NativeField(remote, { remote = it }, "发布到已有仓库 URL（留空创建私有仓库）", enabled = !vm.panelBusy)
                     NativeField(repositoryName, { repositoryName = it }, "新仓库名称", enabled = !vm.panelBusy)
-                    GitActionButton("发布仓库 (Publish)", available && (remote.isNotBlank() || repositoryName.isNotBlank())) {
+                    GitActionButton("发布仓库", available && (remote.isNotBlank() || repositoryName.isNotBlank())) {
                         vm.gitAction(listOf("git-publish"), obj("remoteUrl" to remote, "name" to repositoryName, "visibility" to "private"))
                     }
                 }
@@ -500,15 +500,15 @@ private fun GitActionButton(label: String, enabled: Boolean = true, onClick: () 
 
 private fun localizedGitQuickLabel(raw: String): String = when (raw) {
     "Initialize Git" -> "初始化 Git"
-    "Commit" -> "提交 (Commit)"
+    "Commit" -> "提交"
     "Commit & push" -> "提交并推送"
     "Commit, push & PR" -> "提交、推送并创建 PR"
     "View PR" -> "查看 PR"
     "Publish repository" -> "发布仓库"
-    "Push" -> "推送 (Push)"
+    "Push" -> "推送"
     "Push & create PR" -> "推送并创建 PR"
     "Sync branch" -> "同步分支"
-    "Pull" -> "拉取 (Pull)"
+    "Pull" -> "拉取"
     "Create PR" -> "创建 PR"
     else -> raw
 }

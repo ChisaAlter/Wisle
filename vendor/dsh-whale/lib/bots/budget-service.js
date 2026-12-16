@@ -203,7 +203,7 @@ function evaluateLimits(budget, usage) {
 function createBudgetExceededItem(itemsStore, botsStore, botId, summary, at) {
   if (!itemsStore || typeof itemsStore.add !== 'function') return null;
   const day = summary.dayUtc;
-  const dedupTitle = `日预算已达上限 (${day})`;
+  const dedupTitle = `日预算已达上限（${day}）`;
   const existing = itemsStore.needsYou?.({ ownerBotId: botId, now: at, includeSnoozed: true }) ?? [];
   const dup = existing.find((/** @type {any} */ item) => item.title === dedupTitle);
   if (dup) return dup;
@@ -220,7 +220,7 @@ function createBudgetExceededItem(itemsStore, botsStore, botId, summary, at) {
     chatId,
     source: { kind: 'automation', title: 'budget-guard' },
     title: dedupTitle,
-    description: `${bot?.name || botId} 今日用量已触发预算熔断（${limitDesc}）。`,
+    description: `${bot?.name || botId} 今日用量已达到每日预算上限（${limitDesc}）。`,
     status: 'needs_you',
     ask: {
       context: `该队友已触发日预算保护并暂停新回合（${limitDesc}）。`,

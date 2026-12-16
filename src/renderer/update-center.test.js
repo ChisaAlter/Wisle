@@ -58,7 +58,7 @@ test('paused offers resume; ready offers install now or later', () => {
 test('a network failure explains itself and offers the other route and a resume', () => {
   const view = describe({ ...base, phase: 'error', progress: { received: 50 * MB, total: 329 * MB },
     error: { operation: 'download', message: '下载连接中断', network: true, suggestRoute: 'github', canResume: true } });
-  assert.match(view.problem.text, /^下载未完成：下载连接中断。网络连接不稳定/);
+  assert.match(view.problem.text, /^下载未完成：下载连接中断。网络异常或线路不可达/);
   assert.deepEqual(view.problem.actions.map((a) => [a.id, a.arg, a.label]), [['setRoute', 'github', '改用 GitHub 线路']]);
   assert.deepEqual(view.actions.map((a) => a.label), ['继续下载']);
   assert.equal(view.progress.state, 'paused');
@@ -351,8 +351,8 @@ test('describeCommandError cleans IPC prefixes and maps all commands to accurate
     ['download', undefined, 'download', /^下载未完成：/, 'download', undefined],
     ['downloadFull', undefined, 'download', /^下载未完成：/, 'downloadFull', undefined],
     ['resume', undefined, 'download', /^下载未完成：/, 'resume', undefined],
-    ['install', undefined, 'install', /^安装没有启动：/, 'install', undefined],
-    ['installVersion', 'v0.3.13', 'install', /^安装没有启动：/, 'installVersion', 'v0.3.13'],
+    ['install', undefined, 'install', /^未能启动安装程序：/, 'install', undefined],
+    ['installVersion', 'v0.3.13', 'install', /^未能启动安装程序：/, 'installVersion', 'v0.3.13'],
     ['setRoute', 'github', 'setRoute', /^切换线路失败：/, 'setRoute', 'github'],
     ['setAutoDownload', false, 'setAutoDownload', /^更新自动下载设置失败：/, 'setAutoDownload', false],
     ['pause', undefined, 'pause', /^暂停下载失败：/, 'pause', undefined],
@@ -541,7 +541,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   assert.equal(byId.get('headline').textContent, '正在安装 v0.3.13');
   deferred.shift().reject(new Error('权限不足'));
   await new Promise((r) => setImmediate(r));
-  assert.equal(byId.get('problem-text').textContent, '安装没有启动：权限不足');
+  assert.equal(byId.get('problem-text').textContent, '未能启动安装程序：权限不足');
   byId.get('actions').children[0].dispatch('click');
   assert.deepEqual(calls.at(-1), ['install', undefined], 'retries the failed install command');
   deferred.shift().resolve(initial);

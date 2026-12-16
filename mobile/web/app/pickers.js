@@ -132,7 +132,7 @@ function modelRowButton(row, current) {
   const routable = isRoutable(row);
   return pickerRow({
     label: row.name,
-    hint: !routable ? '尚未配置，请在电脑端配置此模型' : (row.reasoning ? '可调整思考强度' : ''),
+    hint: !routable ? '未配置' : (row.reasoning ? '支持思考' : ''),
     current: current?.provider === row.provider && current?.model === row.id,
     enabled: !state.modelBusy && routable,
     busy: state.modelBusy && current?.provider === row.provider && current?.model === row.id,
@@ -184,7 +184,7 @@ function renderModelPickerRoot(sheet, { current, rows }) {
   moreCard.append(drillRow({
     icon: DRILL_ICONS.more, page: 'more',
     title: '更多模型',
-    value: `按提供方浏览 · ${routableCount} 个`,
+    value: `${routableCount} 个可用`,
     onClick: () => setPickerPage('more'),
   }));
   sheet.append(moreCard);
@@ -210,7 +210,7 @@ function renderModelPickerEffort(sheet, { current, rows }) {
 
 /** 模型 picker「更多模型」page: search field + provider-grouped full list. */
 function renderModelPickerMore(sheet, { current, rows, pane }) {
-  const searchInput = fieldInput(state.modelQuery, '搜索模型或提供方', (value) => {
+  const searchInput = fieldInput(state.modelQuery, '搜索模型或提供商', (value) => {
     state.modelQuery = value;
     renderRows();
   }, { label: '搜索模型' });
@@ -308,7 +308,7 @@ function renderWorkspaceMenuSheet() {
     }),
     sheetItem({
       label: '从列表移除',
-      hint: '不删除磁盘上的文件夹',
+      hint: '保留本地目录',
       onClick: () => {
         state.workspaceMenu = '';
         startSessionConfirm('workspace-delete', {
@@ -327,19 +327,19 @@ function appendGitRemoteActions(sheet, quick) {
   const status = state.gitStatus;
   const hasOpenPr = status.pr?.state === 'open';
   if (quick.kind !== 'run_pull') {
-    sheet.append(sheetItem({ label: 'Pull', enabled: !state.gitBusy, onClick: () => gitAction('gitPull') }));
+    sheet.append(sheetItem({ label: '拉取', enabled: !state.gitBusy, onClick: () => gitAction('gitPull') }));
   }
   if (quick.action !== 'push') {
     sheet.append(sheetItem({
-      label: 'Push',
+      label: '推送',
       enabled: !state.gitBusy && status.aheadCount > 0 && !status.hasWorkingTreeChanges && status.behindCount === 0,
-      hint: status.hasWorkingTreeChanges ? '请先提交或贮藏本地改动再推送。' : '',
+      hint: status.hasWorkingTreeChanges ? '需先提交或贮藏' : '',
       onClick: () => maybeConfirm('gitPush'),
     }));
   }
   if (quick.kind !== 'open_pr') {
     sheet.append(sheetItem({
-      label: hasOpenPr ? 'View PR' : 'Create PR',
+      label: hasOpenPr ? '查看 PR' : '创建 PR',
       enabled: !state.gitBusy && (hasOpenPr || (status.aheadCount > 0 && !status.hasWorkingTreeChanges)),
       onClick: () => {
         if (hasOpenPr) {
@@ -357,7 +357,7 @@ function renderGitMenu() {
   const { layer, sheet } = sheetLayer('Git', closeGitLayer);
   if (isCloudViewer()) {
     sheet.append(descNode(gitStatusLine(state.gitStatus), 'sheet-note'), sheetItem({
-      label: '更改与文件', hint: '当前空间只允许查看',
+      label: '更改与文件', hint: '只读权限',
       onClick: () => { closeGitLayer(); openSettings('工作区'); refreshGit(); },
     }));
     sheetRoot.append(layer);
@@ -402,14 +402,14 @@ function renderGitMenu() {
   const repo = status.isRepo && !state.gitAuthError;
   if (repo && (quick.action !== 'commit' || state.gitRetry) && status.hasWorkingTreeChanges) {
     sheet.append(sheetItem({
-      label: 'Commit',
+      label: '提交',
       enabled: !state.gitBusy,
       onClick: () => { state.pendingStacked = 'commit'; state.commitFiles = null; state.gitDialog = 'commit'; renderSheet(); renderDialog(); },
     }));
   }
   if (repo && status.supportsRemoteActions !== false && status.hasRemote !== false) appendGitRemoteActions(sheet, quick);
   if (repo && status.supportsRemoteActions === false) {
-    sheet.append(descNode('提交保存在云端工作区。此节点不支持推送或拉取。', 'sheet-note'));
+    sheet.append(descNode('仅支持本地提交，不支持推送与拉取。', 'sheet-note'));
   }
   if (quick.kind === 'show_hint' && quick.hint) {
     const note = document.createElement('p');
@@ -419,7 +419,7 @@ function renderGitMenu() {
   }
   sheet.append(sheetItem({
     label: '更改与文件',
-    hint: '查看未提交改动、浏览工作区文件',
+    hint: '未提交更改 · 工作区文件',
     onClick: () => {
       closeGitLayer();
       openSettings('工作区');
@@ -464,8 +464,8 @@ export function renderSheet() {
     card.className = 'card';
     card.append(
       sheetItem({ label: '拍照', onClick: () => { state.attachOpen = false; renderSheet(); fileCamera.click(); } }),
-      sheetItem({ label: '从相册选择', onClick: () => { state.attachOpen = false; renderSheet(); fileGallery.click(); } }),
-      sheetItem({ label: '从工作区选文件', onClick: () => { state.attachOpen = false; renderSheet(); openSettings('文件'); openFilesPane(); } }),
+      sheetItem({ label: '相册', onClick: () => { state.attachOpen = false; renderSheet(); fileGallery.click(); } }),
+      sheetItem({ label: '工作区文件', onClick: () => { state.attachOpen = false; renderSheet(); openSettings('文件'); openFilesPane(); } }),
     );
     sheet.append(card);
     sheetRoot.append(layer);
@@ -501,7 +501,7 @@ export function renderSheet() {
           label: branch.name,
           enabled: !state.gitBusy && !state.branchLoading && !current && switchable,
           hint: !switchable
-            ? '名称含桌面无法安全传给 git 的字符'
+            ? '分支名含不支持字符'
             : (branch.isRemote ? '远程' : current ? '当前' : ''),
           onClick: () => switchBranch(branch.isRemote ? branch.name.replace(/^origin\//, '') : branch.name),
         });
@@ -512,7 +512,7 @@ export function renderSheet() {
       }
       const canCreate = Boolean(query) && !state.branches.some((branch) => branch.name === query && !branch.isRemote);
       nodes.push(sheetItem({
-        label: canCreate ? `创建并检出分支「${query}」` : '创建并检出新分支…',
+        label: canCreate ? `新建并切换分支「${query}」` : '新建并切换分支…',
         enabled: !state.gitBusy && !state.branchLoading,
         onClick: () => {
           if (canCreate) state.newBranchName = query;

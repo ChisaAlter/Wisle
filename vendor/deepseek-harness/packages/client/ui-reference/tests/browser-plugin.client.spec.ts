@@ -433,7 +433,7 @@ describe('candidates', () => {
     await expect(source.candidates(session, request('same'))).resolves.toEqual([
       expect.objectContaining({
         name: 'same',
-        description: '(no cwd) · 3d',
+        description: 'No workspace · 3d',
       }),
     ])
   })

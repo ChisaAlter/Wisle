@@ -168,7 +168,7 @@ function createBackgroundDesktopManager(deps = {}) {
         type: 'APPEND_EVENT',
         level: 'info',
         code: 'enable',
-        message: '已开启 Windows 子会话后台桌面环境（如需还原可随时点击“还原系统配置”）。',
+        message: '已开启 Windows 子会话后台桌面环境（如需还原可随时点击「还原系统配置」）。',
       });
       await runPrecheck();
       dispatch({ type: 'PHASE', phase: activeServe ? state.phase : PHASE.IDLE, error: '' });
@@ -242,7 +242,7 @@ function createBackgroundDesktopManager(deps = {}) {
       await runPrecheck();
     }
     if (state.precheck && !state.precheck.childSessionsEnabled) {
-      const msg = 'Windows 子会话尚未启用，请先点击“启用后台桌面环境”。';
+      const msg = 'Windows 子会话尚未启用，请先点击「启用后台桌面环境」。';
       dispatch({ type: 'APPEND_EVENT', level: 'warn', code: 'child_disabled', message: msg });
       return ipcFailure('child_disabled', msg, { error: msg, snapshot: projectSnapshot(state) });
     }
@@ -275,7 +275,7 @@ function createBackgroundDesktopManager(deps = {}) {
             type: 'PHASE',
             phase: unexpected ? PHASE.ERROR : PHASE.IDLE,
             childSessionId: null,
-            error: unexpected ? `后台桌面宿主进程已退出（code=${String(code)}）` : state.lastError,
+            error: unexpected ? `后台桌面服务进程已退出（退出码 ${String(code)}）` : state.lastError,
           });
         }
       },

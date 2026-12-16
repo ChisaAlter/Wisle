@@ -993,7 +993,7 @@ describe('ModelsSection', () => {
     const baseURL = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
     // The deepseek placeholder is pinned to the public endpoint, not the
     // effective value (which may reflect a launch-environment override).
-    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (defaults to DEEPSEEK_BASE_URL)')
     fireEvent.change(baseURL, { target: { value: 'https://next2' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
@@ -1065,7 +1065,7 @@ describe('ModelsSection', () => {
     />)
     fireEvent.click(screen.getByText(en.customized))
     expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).placeholder)
-      .toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+      .toBe('https://api.deepseek.com/anthropic (defaults to DEEPSEEK_BASE_URL)')
     expect(screen.queryByLabelText(en.customApi)).toBeNull()
     expect(screen.getByText(en.deepSeekEndpointHint)).toBeTruthy()
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-messages-test' } })
@@ -1484,7 +1484,7 @@ describe('ModelsSection', () => {
     />)
     fireEvent.click(screen.getByText(en.customized))
     const baseURL = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
-    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (defaults to DEEPSEEK_BASE_URL)')
     fireEvent.change(baseURL, { target: { value: 'https://x' } })
     expect(baseURL.value).toBe('https://x')
     fireEvent.change(baseURL, { target: { value: '' } })
@@ -1647,7 +1647,7 @@ describe('ModelsSection', () => {
     const pick = await screen.findByLabelText(en.provider)
     fireEvent.click(pick)
     fireEvent.click(screen.getByRole('menuitem', { name: 'broken' }))
-    await screen.findByText(/unresolvable settings path/)
+    await screen.findByText(/Unresolvable settings path/)
     fireEvent.click(await screen.findByLabelText(en.provider))
     fireEvent.click(screen.getByRole('menuitem', { name: 'plain' }))
     await waitFor(() => {
@@ -2626,7 +2626,7 @@ it('refreshes a blank editor from saved credentials to environment detection wit
   fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder).toBe('••••••••')
   expect(screen.queryByText(/^API key source:/)).toBeNull()
-  expect(screen.queryByText(/Env var detected/)).toBeNull()
+  expect(screen.queryByText(/Environment variable detected/)).toBeNull()
   expect(face.credentials.describe).toHaveBeenCalledTimes(reads)
   face.credentials.describe.mockImplementation(refs => Promise.resolve(remoteOk(
     Object.fromEntries(refs.map(ref => [ref, { configured: true, source: 'env', writable: true }])),
@@ -2710,7 +2710,7 @@ it('detects a hidden native credential without displaying its reference', () => 
     },
   })
   expect(screen.queryByText(en.keyFallbackMissing.replace('{hint}', 'ANTHROPIC_API_KEY'))).toBeNull()
-  expect(document.body.textContent).toContain('Env var detected.')
+  expect(document.body.textContent).toContain('Environment variable detected.')
   expect(document.body.textContent).not.toMatch(/oauth/i)
 })
 
@@ -2728,7 +2728,7 @@ it.each([
   })
   expect(screen.getByText(en.keyFallbackMissing.replace('{hint}', env[0]))).toBeTruthy()
   expect(authHelpText()).toBe(en.keyHelp.replace('{env}', env[0]))
-  expect(screen.queryByText(/Env var detected/)).toBeNull()
+  expect(screen.queryByText(/Environment variable detected/)).toBeNull()
 })
 
 it('keeps a method-specific profile reference usable without displaying its name', () => {
@@ -2952,7 +2952,7 @@ it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation 
 it('localizes known llm-pi-ai route diagnostics while preserving unknown error strings', () => {
   const raw = 'llm-pi-ai: provider "magpie" model "auto/gpt-6-astra" needs a baseURL; the installed catalog does not describe this route'
   expect(localizeProviderError(raw, key => zh[key])).toBe(
-    '提供商“magpie”的模型“auto/gpt-6-astra”缺少 API 地址（baseURL）：内置目录未包含该路由，请补充 API 地址。',
+    '提供商“magpie”的模型“auto/gpt-6-astra”缺少 API 地址：内置目录未包含该路由，请补充 API 地址。',
   )
   expect(localizeProviderError(raw, t)).toContain('magpie')
   expect(localizeProviderError(raw, t)).toContain('auto/gpt-6-astra')

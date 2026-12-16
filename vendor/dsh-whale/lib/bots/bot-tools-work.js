@@ -47,10 +47,10 @@ function reportConfirmation(caller, args, machineRef, prompt) {
     tool: 'bot_work_start', action: 'start', effect: 'external', scope: machineRef,
     summary: `${caller.bot.name} 请求在 ${machineRef} 生成只读报告`,
     details: [
-      ...(args.machineSize ? [`节点规格: ${args.machineSize}`] : []),
+      ...(args.machineSize ? [`节点规格：${args.machineSize}`] : []),
       Number.isFinite(args.estimatedUsd) && args.estimatedUsd > 0
-        ? `预计占用预算: ${args.estimatedUsd} USD，实际费用由节点计费规则决定。` : '使用云端模型可能产生费用。',
-      `任务说明: ${prompt}`,
+        ? `预计占用预算：${args.estimatedUsd} USD，实际费用由节点计费规则决定。` : '使用云端模型可能产生费用。',
+      `任务说明：${prompt}`,
     ].join('\n'),
   };
 }
@@ -66,33 +66,33 @@ async function confirmWorkStart(caller, args, target, worktreeRunner, validated,
       ? await worktreeRunner.detectGitRepository(safeCwd).catch(() => ({ isGitRepo: false, repoRoot: null, headSha: null }))
       : { isGitRepo: false, repoRoot: null, headSha: null };
     if (!repo.isGitRepo || !repo.repoRoot) {
-      return errOut(`无法在非 Git 目录创建隔离 Worktree：${safeCwd}（如需直写原目录，请显式指定 useWorktree=false）。`);
+      return errOut(`无法在非 Git 目录创建隔离工作副本：${safeCwd}（如需直写原目录，请显式关闭隔离模式）。`);
     }
     if (!repo.headSha) {
-      return errOut(`无法在无提交（unborn HEAD）的 Git 仓库创建隔离 Worktree：${safeCwd}。`);
+      return errOut(`无法在尚无提交记录的 Git 仓库中创建隔离工作副本：${safeCwd}。`);
     }
   }
   const modeLabel = wantsWorktree
-    ? '隔离 Git Worktree'
-    : '非隔离直写原目录（已显式请求直写模式，将直接修改原目录）';
+    ? '隔离工作副本（Git Worktree）'
+    : '直写原目录（已显式请求直写模式，将直接修改原目录）';
   const workerLabel = machine.machineKind !== 'local'
-    ? `${machine.machineKind} (${machine.machineRef}${args.machineSize ? ` · ${args.machineSize}` : ''})`
+    ? `${machine.machineKind}（${machine.machineRef}${args.machineSize ? ` · ${args.machineSize}` : ''}）`
     : (target.kind === 'acp'
-      ? `${target.agentName} (ACP${target.model ? ` · 模型: ${target.model}` : ''})`
-      : 'Wisle Core (Native)');
+      ? `${target.agentName}（${target.model ? `模型：${target.model}` : '外部智能体'}）`
+      : 'Wisle 内置');
   const verifyDisplay = formatVerifyCommand(verifyArgv);
   return requireConfirm({
     tool: 'bot_work_start',
     action: 'start',
     effect: 'code',
-    summary: `${caller.bot.name} 请求派发编码 Worker：${workerLabel}（${modeLabel}）`,
+    summary: `${caller.bot.name} 请求派发编码执行器：${workerLabel}（${modeLabel}）`,
     details: [
-      `编码 Worker: ${workerLabel}`,
-      ...(machine.machineKind === 'local' && target.kind === 'acp' && target.model ? [`模型: ${target.model}`] : []),
-      `工作目录: ${safeCwd}`,
-      `运行模式: ${modeLabel}`,
-      verifyDisplay ? `验证命令: ${verifyDisplay}` : '验证命令: 未请求',
-      `任务说明: ${prompt}`,
+      `编码执行器：${workerLabel}`,
+      ...(machine.machineKind === 'local' && target.kind === 'acp' && target.model ? [`模型：${target.model}`] : []),
+      `工作目录：${safeCwd}`,
+      `运行模式：${modeLabel}`,
+      verifyDisplay ? `验证命令：${verifyDisplay}` : '验证命令：未请求',
+      `任务说明：${prompt}`,
     ].join('\n'),
   }, exec);
 }

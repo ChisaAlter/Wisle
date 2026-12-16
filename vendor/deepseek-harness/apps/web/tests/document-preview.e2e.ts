@@ -39,8 +39,8 @@ async function successShot(page: Page, name: string): Promise<void> {
 
 /** Check the visible loader group against the document body's center. */
 async function expectDocumentLoading(preview: Locator): Promise<void> {
-  const loading = preview.getByRole('status', { name: 'Rendering document...', exact: true })
-  await expect.poll(() => loading.textContent()).toBe('Rendering document...')
+  const loading = preview.getByRole('status', { name: 'Rendering…', exact: true })
+  await expect.poll(() => loading.textContent()).toBe('Rendering…')
   await expect.poll(() => loading.evaluate((node) => {
     const body = node.closest('[data-textpreview-body]')!.getBoundingClientRect()
     const spinner = node.querySelector('[data-state="ongoing"]')!.getBoundingClientRect()
@@ -1304,14 +1304,14 @@ else process.exit(1);
       '## Code paging', '',
       `- Viewer: ${await viewer.innerText()}`,
       `- Initial reading indicator: ${initialReading}`,
-      '- Loading feedback: centered 28px spinner with "Rendering document..."',
+      '- Loading feedback: centered 28px spinner with "Rendering…"',
       `- Lines: ${prefix.length} -> ${completed.length}`,
       `- Prefix retained: ${String(JSON.stringify(completed.slice(0, prefix.length)) === JSON.stringify(prefix))}`,
       `- Tail: ${completed.at(-1)}`,
     ].join('\n'))
 
     const officeMenus: number[] = []
-    const configurationGuide = 'Read failed: Office previews are unavailable. Enable the document preview service on the computer running DeepSeek Harness.'
+    const configurationGuide = 'Read failed: Office previews are unavailable. Enable the document preview service on the computer running Wisle.'
     for (const extension of ['doc', 'docx', 'ppt', 'pptx']) {
       await openFile(`unavailable.${extension}`)
       expect(await preview.locator('[data-document-viewer-menu]').count()).toBe(0)

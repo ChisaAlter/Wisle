@@ -21,7 +21,7 @@ export function startTaskWorker(ctx, task, control) {
   let handle;
   const run = async () => {
     const admission = ctx.get('desktopTaskAdmission');
-    if (!admission) throw new Error('桌面任务准入服务不可用。');
+    if (!admission) throw new Error('任务调度服务暂不可用。');
     const permit = admission.begin(`whale-task:${task.id}`);
     const own = { sessionId: execution.sessionId,
       agentOptions: { ...task.model, maxTokens: taskLimits.maxOutputTokens },
@@ -35,7 +35,7 @@ export function startTaskWorker(ctx, task, control) {
         const valid = () => {
           abort.signal.throwIfAborted();
           control.assertCurrent();
-          if (!admission.check()) throw new Error('桌面任务准入已锁定。');
+          if (!admission.check()) throw new Error('应用正在退出或维护，已停止任务。');
           if (Date.now() >= execution.deadlineAt) throw new Error('任务已到时限。');
         };
         const inherited = agentCtx.tools.schemas().map(tool => tool.name);

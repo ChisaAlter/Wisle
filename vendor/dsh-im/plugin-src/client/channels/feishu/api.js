@@ -111,7 +111,7 @@ export function normalizeProvisioning(value, now = Date.now()) {
   const operation = normalizeRegistrationOperation(source.operation);
   const botId = optionalString(source.botId);
   if (isTargetedAppUpdate(operation) && !botId) {
-    throw new Error("飞书服务返回的应用更新信息缺少 botId");
+    throw new Error("飞书服务返回的应用更新信息缺少机器人标识");
   }
   return {
     attemptId,
@@ -175,7 +175,7 @@ function authoritativeState(value, connected) {
 export function normalizeBotConnection(value, fallbackBotId) {
   if (!isRecord(value)) throw new Error("飞书服务返回了无效的机器人状态");
   const botId = optionalString(value.botId) ?? optionalString(fallbackBotId);
-  if (!botId) throw new Error("飞书服务返回的机器人缺少 botId");
+  if (!botId) throw new Error("飞书服务返回的机器人信息缺少标识");
   const connected = value.connected === true;
   return {
     botId,

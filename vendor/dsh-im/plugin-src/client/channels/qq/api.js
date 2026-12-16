@@ -88,7 +88,7 @@ function normalizeBot(value) {
     workspace: text(value.workspace, '', 4_096),
     agentPreset: normalizeAgentPresetId(value.agentPreset),
     bot: {
-      name: text(value.bot?.name, 'QQ机器人', 100),
+      name: text(value.bot?.name, 'QQ 机器人', 100),
       appIdMasked: text(value.bot?.appIdMasked, '应用标识已安全保存', 140),
     },
     health: {

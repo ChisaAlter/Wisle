@@ -351,7 +351,7 @@ describe('GitActionsControl', () => {
     mount({ cwd: '/work', git: status({ refName: null }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
     expect(await screen.findByText(
-      'Detached HEAD: create and checkout a branch to enable push and pull request actions.',
+      'Detached HEAD: create a branch to push or open a PR.',
     )).toBeTruthy()
   })
 
@@ -365,10 +365,10 @@ describe('GitActionsControl', () => {
       }),
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Push' }))
-    expect(await screen.findByRole('dialog', { name: 'Push to default ref?' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Checkout feature branch & continue' })).toBeNull()
+    expect(await screen.findByRole('dialog', { name: 'Push to default branch?' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'New branch & continue' })).toBeNull()
     expect(screen.getByText(
-      'This action will push local commits on "main". You can continue on this ref or create a feature ref and run the same action there.',
+      'This action will push local commits on "main". You can continue on this branch or create a feature branch and run the same action there.',
     )).toBeTruthy()
     expect(b.gitPush).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Push to main' }))
@@ -647,7 +647,7 @@ describe('GitActionsControl', () => {
       gitPush,
       gitCreateChangeRequest,
     })
-    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & create PR' }))
     await confirmStacked()
     expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
     expect(screen.getByText('gh is unavailable.')).toBeTruthy()
@@ -764,7 +764,7 @@ describe('GitActionsControl', () => {
     const onInitBroadcast = vi.fn()
     window.addEventListener('dshd-git-init', onInitBroadcast)
     fireEvent.click(await screen.findByRole('button', { name: 'Initialize Git' }))
-    expect(await screen.findByRole('status', { name: 'Initializing...' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: 'Initializing…' })).toBeTruthy()
     finish({ ok: false, message: 'cannot init' })
     expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
     expect(screen.getByText('cannot init')).toBeTruthy()
@@ -820,7 +820,7 @@ describe('GitActionsControl', () => {
 
   it('labels the main button Commit, push & PR on a feature ref with local changes', async () => {
     mount({ cwd: '/work', git: status({ hasWorkingTreeChanges: true }) })
-    expect(await screen.findByRole('button', { name: 'Commit, push & PR' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Commit, push & create PR' })).toBeTruthy()
   })
 
   it('still runs gitCommit for Commit, push & PR when live porcelain looks clean', async () => {
@@ -835,7 +835,7 @@ describe('GitActionsControl', () => {
       url: 'https://github.com/acme/demo/pull/1',
     }))
     mount({ cwd: '/work', git: preview, gitStatus, gitCommit, gitPush, gitCreateChangeRequest })
-    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & create PR' }))
     await confirmStacked()
     await waitFor(() => { expect(gitCommit).toHaveBeenCalled() })
     expect(gitPush).toHaveBeenCalled()
@@ -1031,12 +1031,12 @@ describe('GitActionsControl', () => {
       gitCommit,
     })
     await waitFor(() => {
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit, push & PR' }).disabled).toBe(false)
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit, push & create PR' }).disabled).toBe(false)
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Commit, push & PR' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Commit, push & create PR' }))
     await confirmStacked()
     expect(await screen.findByRole('status', { name: 'Generating commit message...' })).toBeTruthy()
-    expect(screen.getByText('Waiting for Git...')).toBeTruthy()
+    expect(screen.getByText('Waiting for Git…')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
     expect(gitCommit).not.toHaveBeenCalled()
     resolveLive(initial)
@@ -1080,7 +1080,7 @@ describe('GitActionsControl', () => {
       gitCreateChangeRequest,
       onGitProgress,
     })
-    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & create PR' }))
     await confirmStacked()
     await waitFor(() => { expect(gitCommit).toHaveBeenCalled() })
     const actionId = gitCommit.mock.calls[0]?.[3] as number
@@ -1130,7 +1130,7 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit & push' }))
     await confirmStacked()
-    fireEvent.click(await screen.findByRole('button', { name: 'Checkout feature branch & continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New branch & continue' }))
     await waitFor(() => {
       expect(gitCommit).toHaveBeenCalledWith('/work', '', ['a.ts'], expect.any(Number), { featureBranch: true, review: expect.objectContaining({ head: 'before' }) })
     })
@@ -1273,10 +1273,10 @@ describe('GitActionsControl', () => {
       useTitlebarGit: sel => useSyncExternalStore(titlebarGit.subscribe, () => sel(titlebarGit.getSnapshot())),
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Initialize Git' }))
-    expect(await screen.findByRole('status', { name: 'Initializing...' })).toBeTruthy()
+    expect(await screen.findByRole('status', { name: 'Initializing…' })).toBeTruthy()
     act(() => { titlebarGit.set(false) })
     expect(screen.queryByRole('button', { name: 'Initialize Git' })).toBeNull()
-    expect(screen.getByRole('status', { name: 'Initializing...' })).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Initializing…' })).toBeTruthy()
     finish({ ok: false, message: 'cannot init' })
     expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
   })

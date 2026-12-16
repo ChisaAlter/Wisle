@@ -716,7 +716,7 @@ test('更新：openDesktopUpdate 走 检查→确认→安装，updateCenter 存
     };
     installStateAliases(context, state);
     await vm.runInNewContext(fn, context)();
-    assert.deepEqual(dialogs, ['当前已是最新版本 1.0.0']);
+    assert.deepEqual(dialogs, ['当前已是最新版本 v1.0.0']);
   }
   // 可用 → 确认 → 安装（downloadMode 传递），已 launched 不再弹总结
   {

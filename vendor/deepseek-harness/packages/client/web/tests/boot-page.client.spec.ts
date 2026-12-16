@@ -14,8 +14,8 @@ describe('BootPage', () => {
   it('draws the loading skeleton before any plugin state arrives', () => {
     const { el } = mount()
     expect(el.firstElementChild?.getAttribute('data-dsh-boot')).toBe('')
-    expect(el.textContent).toContain('HARNESS')
-    expect(el.textContent).toContain('正在加载插件…')
+    expect(el.textContent).toContain('Wisle')
+    expect(el.textContent).toContain('Loading plugins…')
   })
 
   it('keeps loading while entries are active or loading', () => {
@@ -27,10 +27,10 @@ describe('BootPage', () => {
     expect(spinner?.style.getPropertyValue('--dsh-boot-arc')).toBe('180deg')
     page.setState('b', 'loading')
     expect(el.querySelector('[data-dsh-boot-spinner]')).toBe(spinner)
-    expect(el.textContent).toContain('正在加载插件 1/2')
+    expect(el.textContent).toContain('Loading plugins 1/2')
     page.setState('b', 'active')
     expect(spinner?.style.getPropertyValue('--dsh-boot-arc')).toBe('288deg')
-    expect(el.textContent).toContain('正在加载插件 2/2')
+    expect(el.textContent).toContain('Loading plugins 2/2')
     expect(el.textContent).not.toContain('Failed to load plugins')
   })
 
@@ -42,7 +42,7 @@ describe('BootPage', () => {
     expect(el.textContent).toContain('@deepseek-ai/dsh-client-ui-layout')
     expect(el.textContent).toContain('@deepseek-ai/dsh-client-ui-tool')
     expect(el.textContent).not.toContain('ok')
-    expect(el.textContent).not.toContain('正在加载插件')
+    expect(el.textContent).not.toContain('Loading plugins')
   })
 
   it('shows the complete sweep report', () => {
@@ -51,7 +51,7 @@ describe('BootPage', () => {
     page.fail(report)
     page.setState('a', 'active')
     expect(el.textContent).toContain(report)
-    expect(el.textContent).not.toContain('正在加载插件')
+    expect(el.textContent).not.toContain('Loading plugins')
   })
 
   it('exposes boot progress and failure as data attributes for the desktop probe', () => {

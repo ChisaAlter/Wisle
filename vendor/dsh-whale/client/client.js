@@ -994,18 +994,18 @@ var EN_US = Object.freeze({
   // Runtime badge
   "bots.runtime.local": "Wisle Core",
   // Options & filters
-  "bots.options.title": "Teammate options",
-  "bots.options.activeFilters_one": "Teammate options ({{count}} filter active)",
-  "bots.options.activeFilters_other": "Teammate options ({{count}} filters active)",
+  "bots.options.title": "View options",
+  "bots.options.activeFilters_one": "View options ({{count}} filter)",
+  "bots.options.activeFilters_other": "View options ({{count}} filters)",
   "bots.options.sortBy": "Sort by",
   "bots.options.sortManual": "Manual",
-  "bots.options.sortSmart": "Agent Activity",
+  "bots.options.sortSmart": "Agent activity",
   "bots.options.sortRecent": "Recent",
   "bots.options.sortName": "Name",
-  "bots.options.sortManualDescription": "Drag teammates to arrange them. New teammates go on top.",
-  "bots.options.sortSmartDescription": "Teammates that need you, then most recent activity.",
+  "bots.options.sortManualDescription": "Drag to reorder; new teammates appear on top.",
+  "bots.options.sortSmartDescription": "Needs you first, then most recent.",
   "bots.options.filters": "Filters",
-  "bots.options.hidePaused": "Hide paused teammates",
+  "bots.options.hidePaused": "Hide paused",
   "bots.options.hideSleepingWorkers": "Hide sleeping workers",
   "bots.options.allHidden": "All teammates are paused and hidden.",
   // Inline search
@@ -1023,22 +1023,22 @@ var EN_US = Object.freeze({
   "bots.row.paused": "Paused",
   "bots.row.disconnected": "Disconnected",
   "bots.row.hostDisconnected": "{{host}} disconnected",
-  "bots.row.reading": "Reading your message",
+  "bots.row.reading": "Reading",
   "bots.row.replying": "Replying",
   "bots.row.replyingIn": "Replying in {{place}}",
   "bots.row.replyingOn": "Replying on {{place}}",
   "bots.row.idle": "Idle",
-  "bots.row.waitingFor": "Waiting for {{label}}",
-  "bots.row.waitingForUntil": "Waiting for {{label}} \xB7 until {{time}}",
+  "bots.row.waitingFor": "Waiting: {{label}}",
+  "bots.row.waitingForUntil": "Waiting: {{label}} \xB7 until {{time}}",
   "bots.row.waitingCount": "Waiting on {{count}} events",
   "bots.row.runsOn": "Runs on {{host}}",
   "bots.row.rename": "Rename",
   "bots.row.settings": "Teammate settings\u2026",
   "bots.row.pause": "Pause teammate",
   "bots.row.resume": "Resume teammate",
-  "bots.row.copyPath": "Copy Path",
-  "bots.row.markRead": "Mark Read",
-  "bots.row.markUnread": "Mark Unread",
+  "bots.row.copyPath": "Copy path",
+  "bots.row.markRead": "Mark as read",
+  "bots.row.markUnread": "Mark as unread",
   "bots.row.delete": "Remove teammate",
   "bots.row.deleteTitle": "Remove {{name}}?",
   "bots.row.deleteDescription": "Its folder, with its soul and memory, stays at {{path}}.",
@@ -1046,7 +1046,7 @@ var EN_US = Object.freeze({
   "bots.row.mute": "Mute notifications",
   "bots.row.unmute": "Unmute notifications",
   "bots.row.muted": "Muted",
-  "bots.row.mutedTooltip": "Notifications muted for this teammate",
+  "bots.row.mutedTooltip": "Notifications muted",
   // Chats & workers
   "bots.chats.home": "Home Chat",
   "bots.chats.homeTooltip": "Home: the teammate's main chat. Its memory, automations and requests from others come together here.",
@@ -1070,22 +1070,22 @@ var EN_US = Object.freeze({
   "bots.chats.handoverNotice": "Active workers and waits handed over to Home Chat.",
   "bots.chats.handoverConfirmTitle": "Close this side chat?",
   "bots.chats.handoverConfirmDescription": "Running workers and scheduled wait checks will continue in Home Chat.",
-  "bots.chats.autoClosedFinished": "Auto-closed after linked items finished",
-  "bots.chats.autoClosedQuiet": "Auto-closed after 7 days without activity",
+  "bots.chats.autoClosedFinished": "Auto-closed on completion",
+  "bots.chats.autoClosedQuiet": "Auto-closed after 7d idle",
   "bots.chats.showOlder_one": "Show {{count}} older",
   "bots.chats.showOlder_other": "Show {{count}} older",
   // Center pane & first screen
-  "bots.paused.banner": "Paused. Nothing runs for you until you turn it back on.",
+  "bots.paused.banner": "Paused. Automatic runs are suspended.",
   "bots.paused.resumeAction": "Resume",
   "bots.usageLimit.hit": "Usage limit reached",
   "bots.usageLimit.badge": "Usage limit",
   "bots.usageLimit.tooltip": "Paused at daily limit. Adjust budget in settings.",
-  "bots.firstScreen.gettingSetUp": "Getting set up",
+  "bots.firstScreen.gettingSetUp": "Setting up",
   "bots.firstScreen.stepCreate": "Create teammate",
   "bots.firstScreen.stepStart": "Start {{agent}}",
   "bots.firstScreen.stepFirstMessage": "First message",
   "bots.firstScreen.retry": "Retry",
-  "bots.quiet.nothingToReport": "Nothing to report",
+  "bots.quiet.nothingToReport": "All quiet",
   // Panel tabs, header, needs you, items & snooze
   "bots.panel.tabTitle": "Whale",
   "bots.panel.guideTitle": "Whale panel",
@@ -1116,7 +1116,7 @@ var EN_US = Object.freeze({
   "bots.items.waiting": "Waiting",
   "bots.items.waitNote": "Waiting on",
   "bots.items.waitUntil": "Check back by {{time}}",
-  "bots.items.waitCheckBack": "3-day check-back",
+  "bots.items.waitCheckBack": "3-day reminder",
   "bots.items.waitDefaultWindow": "7-day wait window",
   "bots.items.reassign": "Reassign owner",
   "bots.items.reassignTo": "Reassign to {{name}}",
@@ -1137,7 +1137,7 @@ var EN_US = Object.freeze({
   "bots.items.shortcutSubmit": "Cmd/Ctrl+Enter to send all",
   "bots.items.allow": "Allow",
   "bots.items.decline": "Decline",
-  "bots.items.notNow": "Not now",
+  "bots.items.notNow": "Later",
   "bots.items.undo": "Undo",
   "bots.items.undoneToast": "Action undone",
   "bots.items.showAllLinks": "All {{count}}",
@@ -1210,7 +1210,7 @@ var EN_US = Object.freeze({
   "bots.groups.manageMembers": "Manage members\u2026",
   "bots.groups.delete": "Delete group\u2026",
   "bots.groups.allBots": "All teammates",
-  "bots.groups.onlyWhenMentioned": "Only when mentioned",
+  "bots.groups.onlyWhenMentioned": "@mentions only",
   "bots.groups.correctMention": "Correct mention",
   "bots.groups.unavailableBot": "Unavailable teammate",
   "bots.groups.allBotsCount": "All teammates \xB7 {{count}}",
@@ -1230,17 +1230,17 @@ var EN_US = Object.freeze({
   "bots.share.riskDownloadExecute": "Downloads and executes a remote file",
   "bots.worktree.keptDirty": "Kept worktree with uncommitted changes or new commits",
   "bots.worktree.cleanedMerged": "Auto-cleaned merged or stale worktree",
-  "bots.work.viewDiff": "View Diff",
-  "bots.work.hideDiff": "Hide Diff",
-  "bots.work.loadingDiff": "Loading Diff\u2026",
-  "bots.work.approveMerge": "Approve & Merge",
+  "bots.work.viewDiff": "View diff",
+  "bots.work.hideDiff": "Hide diff",
+  "bots.work.loadingDiff": "Loading diff\u2026",
+  "bots.work.approveMerge": "Approve & merge",
   "bots.work.merging": "Merging\u2026",
-  "bots.work.discardChanges": "Discard Changes",
+  "bots.work.discardChanges": "Discard changes",
   "bots.work.discarding": "Discarding\u2026",
   "bots.work.mergedToast": "Changes merged cleanly",
   "bots.work.discardedToast": "Changes discarded",
-  "bots.work.noDiff": "No textual diff changes.",
-  "bots.work.parkedBadge": "[Parked]",
+  "bots.work.noDiff": "No text changes.",
+  "bots.work.parkedBadge": "[Paused]",
   "bots.work.parkedReason": "Reason: {{reason}}",
   // Bot settings & global settings
   "settings.bots.enable": "Enable Whale Bots",
@@ -1250,8 +1250,8 @@ var EN_US = Object.freeze({
   "settings.bots.soulEdit": "Edit",
   "settings.bots.soulDoubleClickHint": "Double-click to edit",
   "settings.bots.soulEmpty": "No instructions yet. Double-click or choose Edit to write them.",
-  "settings.bots.soulConflict": "SOUL.md changed on disk.",
-  "settings.bots.memory": "Memory & Notes",
+  "settings.bots.soulConflict": "Instructions changed on disk.",
+  "settings.bots.memory": "Memory & notes",
   "settings.bots.addMemoryPlaceholder": "Remember something new\u2026",
   "settings.bots.memoryEmpty": "No notes saved yet.",
   "settings.bots.lookAround.title": "Look around",
@@ -1273,20 +1273,20 @@ var EN_US = Object.freeze({
   "settings.bots.project.unbind": "Unlink project",
   "settings.bots.permissions.title": "Permissions",
   "settings.bots.permissions.resolved": "Effective: {{preset}}",
-  "settings.bots.permissions.inherited": "Inherited from default ({{preset}})",
+  "settings.bots.permissions.inherited": "Default ({{preset}})",
   "settings.bots.permissions.readOnly": "Read-only",
   "settings.bots.permissions.workspaceWrite": "Workspace write",
   "settings.bots.permissions.autoReview": "Auto review",
   "settings.bots.permissions.fullAccess": "Full access",
   "settings.bots.notifications.muteAll": "Mute notifications",
-  "settings.bots.notifications.muteAllDesc": "Silence desktop notifications from this teammate and its workers.",
+  "settings.bots.notifications.muteAllDesc": "Mute desktop notifications from this teammate and its workers.",
   "settings.bots.soulUpdatedApplied": "Updated soul applied",
   "settings.bots.soulNoChanges": "No changes to save",
-  "settings.bots.tools.conflictSkipped": 'Skipped "{{name}}": conflicts with a host MCP server of the same name.',
+  "settings.bots.tools.conflictSkipped": 'Skipped "{{name}}": conflicts with an existing MCP server of the same name.',
   "settings.bots.webhooks.containsFilter": "Payload contains",
   "settings.bots.webhooks.containsPlaceholder": "Optional substring filter",
-  "settings.bots.writableDirs.title": "Authorized non-Git folders",
-  "settings.bots.writableDirs.description": "Allow this teammate to write files directly inside selected non-Git folders. Git repositories are rejected by the write fence.",
+  "settings.bots.writableDirs.title": "Writable non-Git folders",
+  "settings.bots.writableDirs.description": "Allow direct edits in selected non-Git folders; Git repos still use isolated worktrees.",
   "settings.bots.writableDirs.placeholder": "Enter an absolute non-Git folder path\u2026",
   "settings.bots.writableDirs.add": "Add",
   "settings.bots.writableDirs.browse": "Browse\u2026",
@@ -1304,7 +1304,7 @@ var ZH_CN = Object.freeze({
   "bots.section.emptyTemplates": "\u6A21\u677F\u5E93",
   "bots.section.templates": "\u6A21\u677F\u5E93",
   "bots.section.newBot": "\u65B0\u5EFA\u961F\u53CB",
-  "bots.section.new": "\u65B0\u5EFA\u5927\u80A5\u9C7C\u961F\u53CB\u6216\u9C7C\u7FA4",
+  "bots.section.new": "\u65B0\u5EFA\u961F\u53CB\u6216\u9C7C\u7FA4",
   "bots.section.startFromScratch": "\u4ECE\u96F6\u521B\u5EFA",
   "bots.section.browseTemplates": "\u6D4F\u89C8\u6A21\u677F\u5E93",
   "bots.section.importFromLink": "\u4ECE\u94FE\u63A5\u5BFC\u5165\u2026",
@@ -1322,19 +1322,19 @@ var ZH_CN = Object.freeze({
   // Runtime badge
   "bots.runtime.local": "Wisle \u5185\u6838",
   // Options & filters
-  "bots.options.title": "\u961F\u53CB\u663E\u793A\u9009\u9879",
-  "bots.options.activeFilters_one": "\u961F\u53CB\u663E\u793A\u9009\u9879\uFF08\u5DF2\u542F\u7528 {{count}} \u9879\u7B5B\u9009\uFF09",
-  "bots.options.activeFilters_other": "\u961F\u53CB\u663E\u793A\u9009\u9879\uFF08\u5DF2\u542F\u7528 {{count}} \u9879\u7B5B\u9009\uFF09",
+  "bots.options.title": "\u663E\u793A\u9009\u9879",
+  "bots.options.activeFilters_one": "\u663E\u793A\u9009\u9879\uFF08{{count}} \u9879\u7B5B\u9009\uFF09",
+  "bots.options.activeFilters_other": "\u663E\u793A\u9009\u9879\uFF08{{count}} \u9879\u7B5B\u9009\uFF09",
   "bots.options.sortBy": "\u6392\u5E8F\u65B9\u5F0F",
   "bots.options.sortManual": "\u624B\u52A8",
   "bots.options.sortSmart": "\u667A\u80FD\u6D3B\u8DC3\u5EA6",
   "bots.options.sortRecent": "\u6700\u8FD1\u6D3B\u8DC3",
   "bots.options.sortName": "\u540D\u79F0",
-  "bots.options.sortManualDescription": "\u62D6\u52A8\u961F\u53CB\u8C03\u6574\u987A\u5E8F\uFF0C\u65B0\u5EFA\u961F\u53CB\u9ED8\u8BA4\u7F6E\u9876\u3002",
-  "bots.options.sortSmartDescription": "\u4F18\u5148\u5C55\u793A\u9700\u8981\u4F60\u5904\u7406\u7684\u961F\u53CB\uFF0C\u5176\u6B21\u6309\u6700\u8FD1\u6D3B\u8DC3\u6392\u5E8F\u3002",
+  "bots.options.sortManualDescription": "\u62D6\u52A8\u6392\u5E8F\uFF0C\u65B0\u5EFA\u961F\u53CB\u9ED8\u8BA4\u7F6E\u9876\u3002",
+  "bots.options.sortSmartDescription": "\u5F85\u5904\u7406\u4F18\u5148\uFF0C\u5176\u6B21\u6309\u6700\u8FD1\u6D3B\u8DC3\u6392\u5E8F\u3002",
   "bots.options.filters": "\u7B5B\u9009\u6761\u4EF6",
-  "bots.options.hidePaused": "\u9690\u85CF\u5DF2\u6682\u505C\u7684\u961F\u53CB",
-  "bots.options.hideSleepingWorkers": "\u9690\u85CF\u4F11\u7720\u7684\u6267\u884C\u8005",
+  "bots.options.hidePaused": "\u9690\u85CF\u5DF2\u6682\u505C",
+  "bots.options.hideSleepingWorkers": "\u9690\u85CF\u4F11\u7720\u4EFB\u52A1",
   "bots.options.allHidden": "\u6240\u6709\u961F\u53CB\u5747\u5DF2\u6682\u505C\u5E76\u9690\u85CF\u3002",
   // Inline search
   "bots.search.open": "\u641C\u7D22\u961F\u53CB",
@@ -1349,15 +1349,15 @@ var ZH_CN = Object.freeze({
   "bots.search.matchCount_other": "{{count}} \u4E2A\u5339\u914D\u9879",
   // Row status & context menu
   "bots.row.paused": "\u5DF2\u6682\u505C",
-  "bots.row.disconnected": "\u5DF2\u65AD\u5F00\u8FDE\u63A5",
-  "bots.row.hostDisconnected": "{{host}} \u5DF2\u65AD\u5F00\u8FDE\u63A5",
-  "bots.row.reading": "\u6B63\u5728\u9605\u8BFB\u4F60\u7684\u6D88\u606F",
-  "bots.row.replying": "\u6B63\u5728\u56DE\u590D",
-  "bots.row.replyingIn": "\u6B63\u5728 {{place}} \u4E2D\u56DE\u590D",
-  "bots.row.replyingOn": "\u6B63\u5728 {{place}} \u4E0A\u56DE\u590D",
+  "bots.row.disconnected": "\u5DF2\u65AD\u5F00",
+  "bots.row.hostDisconnected": "{{host}} \u5DF2\u65AD\u5F00",
+  "bots.row.reading": "\u9605\u8BFB\u4E2D",
+  "bots.row.replying": "\u56DE\u590D\u4E2D",
+  "bots.row.replyingIn": "\u56DE\u590D\u4E2D \xB7 {{place}}",
+  "bots.row.replyingOn": "\u56DE\u590D\u4E2D \xB7 {{place}}",
   "bots.row.idle": "\u7A7A\u95F2",
-  "bots.row.waitingFor": "\u6B63\u5728\u7B49\u5F85 {{label}}",
-  "bots.row.waitingForUntil": "\u6B63\u5728\u7B49\u5F85 {{label}} \xB7 \u76F4\u5230 {{time}}",
+  "bots.row.waitingFor": "\u7B49\u5F85 {{label}}",
+  "bots.row.waitingForUntil": "\u7B49\u5F85 {{label}} \xB7 \u81F3 {{time}}",
   "bots.row.waitingCount": "\u7B49\u5F85\u4E2D\u7684\u4E8B\u4EF6\uFF1A{{count}}",
   "bots.row.runsOn": "\u8FD0\u884C\u4E8E {{host}}",
   "bots.row.rename": "\u91CD\u547D\u540D",
@@ -1365,8 +1365,8 @@ var ZH_CN = Object.freeze({
   "bots.row.pause": "\u6682\u505C\u961F\u53CB",
   "bots.row.resume": "\u6062\u590D\u961F\u53CB",
   "bots.row.copyPath": "\u590D\u5236\u8DEF\u5F84",
-  "bots.row.markRead": "\u6807\u8BB0\u4E3A\u5DF2\u8BFB",
-  "bots.row.markUnread": "\u6807\u8BB0\u4E3A\u672A\u8BFB",
+  "bots.row.markRead": "\u6807\u4E3A\u5DF2\u8BFB",
+  "bots.row.markUnread": "\u6807\u4E3A\u672A\u8BFB",
   "bots.row.delete": "\u79FB\u9664\u961F\u53CB",
   "bots.row.deleteTitle": "\u8981\u79FB\u9664 {{name}} \u5417\uFF1F",
   "bots.row.deleteDescription": "\u5176\u76EE\u5F55\uFF08\u542B\u7075\u9B42\u8BBE\u5B9A\u4E0E\u8BB0\u5FC6\u6587\u4EF6\uFF09\u4F1A\u4FDD\u7559\u5728 {{path}}\u3002",
@@ -1374,7 +1374,7 @@ var ZH_CN = Object.freeze({
   "bots.row.mute": "\u9759\u97F3\u901A\u77E5",
   "bots.row.unmute": "\u53D6\u6D88\u9759\u97F3",
   "bots.row.muted": "\u5DF2\u9759\u97F3",
-  "bots.row.mutedTooltip": "\u5DF2\u4E3A\u8BE5\u5927\u80A5\u9C7C\u961F\u53CB\u5F00\u542F\u9759\u97F3\u901A\u77E5",
+  "bots.row.mutedTooltip": "\u901A\u77E5\u5DF2\u9759\u97F3",
   // Chats & workers
   "bots.chats.home": "\u4E3B\u5BF9\u8BDD",
   "bots.chats.homeTooltip": "\u4E3B\u5BF9\u8BDD\uFF1A\u961F\u53CB\u7684\u6838\u5FC3\u4F1A\u8BDD\u3002\u5B83\u7684\u8BB0\u5FC6\u3001\u81EA\u52A8\u5316\u4EFB\u52A1\u548C\u534F\u4F5C\u8BF7\u6C42\u90FD\u4F1A\u6C47\u96C6\u4E8E\u6B64\u3002",
@@ -1395,34 +1395,34 @@ var ZH_CN = Object.freeze({
   "bots.newHomeChat.description": "\u4F1A\u4FDD\u7559\u5176\u7075\u9B42\u8BBE\u5B9A\u4E0E\u957F\u671F\u8BB0\u5FC6\uFF0C\u5F53\u524D\u5BF9\u8BDD\u4F1A\u5F52\u6863\u81F3\u5386\u53F2\u8BB0\u5F55\u3002",
   "bots.newHomeChat.dontAskAgain": "\u4E0D\u518D\u8BE2\u95EE",
   "bots.newHomeChat.confirm": "\u65B0\u5EFA\u4E3B\u5BF9\u8BDD",
-  "bots.chats.handoverNotice": "\u8FDB\u884C\u4E2D\u7684\u6267\u884C\u8005\u4E0E\u7B49\u5F85\u56DE\u8BBF\u4EFB\u52A1\u5DF2\u79FB\u4EA4\u81F3\u4E3B\u5BF9\u8BDD\u3002",
+  "bots.chats.handoverNotice": "\u8FDB\u884C\u4E2D\u7684\u6267\u884C\u8005\u4E0E\u7B49\u5F85\u8DDF\u8FDB\u4EFB\u52A1\u5DF2\u79FB\u4EA4\u81F3\u4E3B\u5BF9\u8BDD\u3002",
   "bots.chats.handoverConfirmTitle": "\u8981\u5173\u95ED\u6B64\u652F\u7EBF\u5BF9\u8BDD\u5417\uFF1F",
-  "bots.chats.handoverConfirmDescription": "\u8FD0\u884C\u4E2D\u7684\u6267\u884C\u8005\u4E0E\u7B49\u5F85\u56DE\u8BBF\u4EFB\u52A1\u5C06\u81EA\u52A8\u79FB\u4EA4\u81F3\u4E3B\u5BF9\u8BDD\u7EE7\u7EED\u6267\u884C\u3002",
-  "bots.chats.autoClosedFinished": "\u5173\u8054\u5DE5\u4F5C\u9879\u5168\u90E8\u7ED3\u6848\u540E\u5DF2\u81EA\u52A8\u6536\u8D77",
-  "bots.chats.autoClosedQuiet": "\u8FDE\u7EED 7 \u5929\u9759\u9ED8\u540E\u5DF2\u81EA\u52A8\u6536\u8D77",
+  "bots.chats.handoverConfirmDescription": "\u8FD0\u884C\u4E2D\u7684\u6267\u884C\u8005\u4E0E\u7B49\u5F85\u8DDF\u8FDB\u4EFB\u52A1\u5C06\u81EA\u52A8\u79FB\u4EA4\u81F3\u4E3B\u5BF9\u8BDD\u7EE7\u7EED\u6267\u884C\u3002",
+  "bots.chats.autoClosedFinished": "\u4EFB\u52A1\u5B8C\u6210\u540E\u81EA\u52A8\u6536\u8D77",
+  "bots.chats.autoClosedQuiet": "\u9759\u9ED8 7 \u5929\u540E\u81EA\u52A8\u6536\u8D77",
   "bots.chats.showOlder_one": "\u663E\u793A {{count}} \u6761\u66F4\u65E9\u5BF9\u8BDD",
   "bots.chats.showOlder_other": "\u663E\u793A {{count}} \u6761\u66F4\u65E9\u5BF9\u8BDD",
   // Center pane & first screen
-  "bots.paused.banner": "\u5DF2\u6682\u505C\u3002\u6062\u590D\u542F\u7528\u524D\uFF0C\u8BE5\u961F\u53CB\u4E0D\u4F1A\u6267\u884C\u4EFB\u4F55\u4EFB\u52A1\u3002",
+  "bots.paused.banner": "\u5DF2\u6682\u505C\uFF0C\u6062\u590D\u524D\u4E0D\u4F1A\u81EA\u52A8\u8FD0\u884C\u3002",
   "bots.paused.resumeAction": "\u6062\u590D",
   "bots.usageLimit.hit": "\u5DF2\u8FBE\u7528\u91CF\u4E0A\u9650",
   "bots.usageLimit.badge": "\u7528\u91CF\u4E0A\u9650",
-  "bots.usageLimit.tooltip": "\u5DF2\u8FBE\u6BCF\u65E5\u9650\u989D\u5E76\u6682\u505C\u8FD0\u884C\uFF0C\u8BF7\u5728\u961F\u53CB\u8BBE\u7F6E\u4E2D\u8C03\u6574\u9884\u7B97\u3002",
-  "bots.firstScreen.gettingSetUp": "\u6B63\u5728\u521D\u59CB\u5316\u961F\u53CB",
-  "bots.firstScreen.stepCreate": "\u521B\u5EFA\u5927\u80A5\u9C7C\u961F\u53CB",
+  "bots.usageLimit.tooltip": "\u5DF2\u8FBE\u6BCF\u65E5\u9650\u989D\u5E76\u6682\u505C\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u8C03\u6574\u9884\u7B97\u3002",
+  "bots.firstScreen.gettingSetUp": "\u521D\u59CB\u5316\u4E2D",
+  "bots.firstScreen.stepCreate": "\u521B\u5EFA\u961F\u53CB",
   "bots.firstScreen.stepStart": "\u542F\u52A8 {{agent}}",
-  "bots.firstScreen.stepFirstMessage": "\u9996\u6761\u62DB\u547C",
+  "bots.firstScreen.stepFirstMessage": "\u53D1\u9001\u9996\u6761\u6D88\u606F",
   "bots.firstScreen.retry": "\u91CD\u8BD5",
-  "bots.quiet.nothingToReport": "\u6682\u65E0\u9700\u8981\u6C47\u62A5\u7684\u5185\u5BB9",
+  "bots.quiet.nothingToReport": "\u6682\u65E0\u52A8\u6001",
   // Panel tabs, header, needs you, items & snooze
   "bots.panel.tabTitle": "\u5927\u80A5\u9C7C",
   "bots.panel.guideTitle": "\u5927\u80A5\u9C7C\u5DE5\u4F5C\u53F0",
   "bots.panel.guideDescription": "\u6982\u89C8\u3001\u8FDE\u63A5\u5668\u3001\u5BF9\u8BDD\u4E0E\u6587\u4EF6",
   "bots.panel.needYou_one": "{{count}} \u9879\u9700\u8981\u4F60\u5904\u7406",
   "bots.panel.needYou_other": "{{count}} \u9879\u9700\u8981\u4F60\u5904\u7406",
-  "bots.panel.working_one": "{{count}} \u9879\u5904\u7406\u4E2D",
-  "bots.panel.working_other": "{{count}} \u9879\u5DE5\u4F5C\u8FDB\u884C\u4E2D",
-  "bots.panel.working": "{{count}} \u9879\u5DE5\u4F5C\u8FDB\u884C\u4E2D",
+  "bots.panel.working_one": "{{count}} \u9879\u8FDB\u884C\u4E2D",
+  "bots.panel.working_other": "{{count}} \u9879\u8FDB\u884C\u4E2D",
+  "bots.panel.working": "{{count}} \u9879\u8FDB\u884C\u4E2D",
   "bots.panel.idle": "\u7A7A\u95F2",
   "bots.panel.more": "\u66F4\u591A",
   "bots.panel.settings.title": "\u8BBE\u7F6E",
@@ -1437,15 +1437,15 @@ var ZH_CN = Object.freeze({
   "bots.items.status.working": "\u8FDB\u884C\u4E2D",
   "bots.items.status.review": "\u5F85\u9A8C\u6536",
   "bots.items.status.needs_you": "\u9700\u8981\u4F60\u5904\u7406",
-  "bots.items.status.waiting": "\u7B49\u5F85\u56DE\u8BBF",
-  "bots.items.status.parked": "\u5DF2\u6CCA\u8F66",
-  "bots.items.status.done": "\u5B8C\u6210",
+  "bots.items.status.waiting": "\u7B49\u5F85\u8DDF\u8FDB",
+  "bots.items.status.parked": "\u5DF2\u6302\u8D77",
+  "bots.items.status.done": "\u5DF2\u5B8C\u6210",
   "bots.items.status.canceled": "\u5DF2\u53D6\u6D88",
-  "bots.items.waiting": "\u7B49\u5F85\u56DE\u8BBF",
+  "bots.items.waiting": "\u7B49\u5F85\u8DDF\u8FDB",
   "bots.items.waitNote": "\u7B49\u5F85\u4E8B\u9879",
-  "bots.items.waitUntil": "\u56DE\u8BBF\u65F6\u95F4\uFF1A{{time}}",
-  "bots.items.waitCheckBack": "3 \u5929\u65E0\u8FDB\u5C55\u56DE\u8BBF",
-  "bots.items.waitDefaultWindow": "\u9ED8\u8BA4 7 \u5929\u7B49\u5F85\u7A97\u53E3",
+  "bots.items.waitUntil": "\u4E0B\u6B21\u68C0\u67E5\uFF1A{{time}}",
+  "bots.items.waitCheckBack": "3 \u5929\u63D0\u9192",
+  "bots.items.waitDefaultWindow": "7 \u5929\u7B49\u5F85\u7A97\u53E3",
   "bots.items.reassign": "\u79FB\u4EA4\u8D1F\u8D23\u4EBA",
   "bots.items.reassignTo": "\u79FB\u4EA4\u7ED9 {{name}}",
   "bots.items.reassignBot": "\u5927\u80A5\u9C7C\u961F\u53CB",
@@ -1454,24 +1454,24 @@ var ZH_CN = Object.freeze({
   "bots.items.assigneeOwner": "\u8D1F\u8D23\u4EBA\uFF1A\u4F60",
   "bots.items.closeBlockedTitle": "\u6682\u65E0\u6CD5\u6807\u8BB0\u5B8C\u6210",
   "bots.items.closeBlockedWorkers": "\u8BF7\u5148\u7B49\u5F85\u6216\u505C\u6B62\u5173\u8054\u7684\u8FD0\u884C\u4E2D\u6267\u884C\u8005\uFF0C\u518D\u5B8C\u6210\u6B64\u5DE5\u4F5C\u9879\u3002",
-  "bots.items.closeBlockedWait": "\u8BF7\u5148\u7ED3\u675F\u6216\u5904\u7406\u5F53\u524D\u7684\u7B49\u5F85\u56DE\u8BBF\uFF0C\u518D\u5B8C\u6210\u6B64\u5DE5\u4F5C\u9879\u3002",
+  "bots.items.closeBlockedWait": "\u8BF7\u5148\u7ED3\u675F\u6216\u5904\u7406\u5F53\u524D\u7684\u7B49\u5F85\u8DDF\u8FDB\u9879\uFF0C\u518D\u5B8C\u6210\u6B64\u5DE5\u4F5C\u9879\u3002",
   "bots.items.forceClose": "\u4ECD\u8981\u6807\u8BB0\u5B8C\u6210",
   "bots.items.answerAll": "\u5168\u90E8\u56DE\u7B54",
-  "bots.items.submitAnswers": "\u63D0\u4EA4\u5168\u90E8\u56DE\u7B54",
-  "bots.items.sendAnswer": "\u53D1\u9001\u56DE\u7B54",
+  "bots.items.submitAnswers": "\u63D0\u4EA4\u56DE\u7B54",
+  "bots.items.sendAnswer": "\u53D1\u9001",
   "bots.items.cancelDirect": "\u53D6\u6D88\u5DE5\u4F5C\u9879",
-  "bots.items.allQuestionsCount_one": "{{count}} \u4E2A\u5F85\u62CD\u677F\u95EE\u9898",
-  "bots.items.allQuestionsCount_other": "{{count}} \u4E2A\u5F85\u62CD\u677F\u95EE\u9898",
+  "bots.items.allQuestionsCount_one": "{{count}} \u4E2A\u5F85\u786E\u8BA4\u95EE\u9898",
+  "bots.items.allQuestionsCount_other": "{{count}} \u4E2A\u5F85\u786E\u8BA4\u95EE\u9898",
   "bots.items.shortcutSubmit": "\u6309 Cmd/Ctrl+Enter \u63D0\u4EA4\u5168\u90E8",
   "bots.items.allow": "\u5141\u8BB8",
   "bots.items.decline": "\u62D2\u7EDD",
-  "bots.items.notNow": "\u7A0D\u540E\u5904\u7406",
+  "bots.items.notNow": "\u7A0D\u540E",
   "bots.items.undo": "\u64A4\u9500",
-  "bots.items.undoneToast": "\u5DF2\u64A4\u9500\u64CD\u4F5C",
+  "bots.items.undoneToast": "\u5DF2\u64A4\u9500",
   "bots.items.showAllLinks": "\u5168\u90E8 {{count}} \u6761",
   "bots.items.searchLinks": "\u641C\u7D22\u5173\u8054\u94FE\u63A5\u2026",
   "bots.items.stale": "\u957F\u671F\u65E0\u6D3B\u52A8",
-  "bots.items.snoozed": "\u5DF2\u5EF6\u540E\u63D0\u9192",
+  "bots.items.snoozed": "\u5DF2\u5EF6\u540E",
   "bots.items.snooze.later": "\u4ECA\u5929\u665A\u4E9B\u65F6\u5019",
   "bots.items.snooze.inHours": "{{count}} \u5C0F\u65F6\u540E",
   "bots.items.snooze.tomorrow": "\u660E\u5929",
@@ -1479,7 +1479,7 @@ var ZH_CN = Object.freeze({
   "bots.items.snooze.week": "\u4E00\u5468\u540E",
   "bots.items.doneMeans": "\u9A8C\u6536\u6807\u51C6",
   "bots.items.links": "\u5173\u8054\u94FE\u63A5",
-  "bots.items.empty": "\u8FD8\u6CA1\u6709\u5DE5\u4F5C\u6761\u76EE\u3002",
+  "bots.items.empty": "\u8FD8\u6CA1\u6709\u5DE5\u4F5C\u9879\u3002",
   "bots.items.recommended": "\u63A8\u8350",
   // Upcoming & Up Next (Look around)
   "bots.upcoming.title": "\u5373\u5C06\u8FD0\u884C",
@@ -1518,7 +1518,7 @@ var ZH_CN = Object.freeze({
   "bots.new.project": "\u5173\u8054\u9879\u76EE",
   "bots.new.projectPlaceholder": "\u672A\u5173\u8054\u9879\u76EE",
   "bots.legacyProject": "\u65E7\u9879\u76EE \xB7 ",
-  "bots.new.projectHint": "\u5173\u8054\u5DE5\u4F5C\u533A\u4E0A\u4E0B\u6587\u3002\u65E7\u9879\u76EE\u8BB0\u5F55\u53EF\u5728\u6982\u89C8\u4E2D\u53EA\u8BFB\u67E5\u770B\u3002",
+  "bots.new.projectHint": "\u5173\u8054\u5DE5\u4F5C\u533A\u4E0A\u4E0B\u6587\uFF0C\u6216\u5728\u300C\u5DE5\u4F5C\u53F0 \u2192 \u6982\u89C8\u300D\u67E5\u770B\u65E7\u9879\u76EE\u8BB0\u5F55\u3002",
   // Templates dialog
   "bots.templates.title": "\u5927\u80A5\u9C7C\u6A21\u677F\u5E93",
   "bots.templates.browse": "\u6D4F\u89C8\u6A21\u677F\u5E93",
@@ -1535,40 +1535,40 @@ var ZH_CN = Object.freeze({
   "bots.templates.firstChat": "\u9996\u6B21\u5BF9\u8BDD\u4F1A\u505A\u4EC0\u4E48",
   // Groups
   "bots.groups.newGroup": "\u65B0\u5EFA\u9C7C\u7FA4\u534F\u4F5C",
-  "bots.groups.manageMembers": "\u7BA1\u7406\u9C7C\u7FA4\u6210\u5458\u2026",
+  "bots.groups.manageMembers": "\u7BA1\u7406\u6210\u5458\u2026",
   "bots.groups.delete": "\u89E3\u6563\u9C7C\u7FA4\u2026",
   "bots.groups.allBots": "\u5168\u4F53\u961F\u53CB",
-  "bots.groups.onlyWhenMentioned": "\u4EC5\u5728\u88AB @ \u63D0\u53CA\u65F6\u56DE\u590D",
+  "bots.groups.onlyWhenMentioned": "\u4EC5 @\u63D0\u53CA",
   "bots.groups.correctMention": "\u66F4\u6B63\u63D0\u53CA",
   "bots.groups.unavailableBot": "\u6682\u4E0D\u53EF\u7528\u7684\u961F\u53CB",
   "bots.groups.allBotsCount": "\u5168\u4F53\u961F\u53CB \xB7 {{count}}",
   "bots.groups.mentionedCount": "\u5DF2\u63D0\u53CA {{count}} \u4F4D",
-  "bots.groups.suggestTwo": "{{a}} & {{b}}",
-  "bots.groups.suggestThree": "{{a}}\u3001{{b}} & {{c}}",
+  "bots.groups.suggestTwo": "{{a}} \u548C {{b}}",
+  "bots.groups.suggestThree": "{{a}}\u3001{{b}} \u548C {{c}}",
   "bots.groups.suggestMore": "{{a}}\u3001{{b}} \u53CA\u5176\u4ED6 {{count}} \u4F4D",
   "bots.groups.rename": "\u91CD\u547D\u540D\u9C7C\u7FA4",
   "bots.groups.renamePlaceholder": "\u8F93\u5165\u9C7C\u7FA4\u540D\u79F0",
   "bots.groups.renameThread": "\u91CD\u547D\u540D\u8BDD\u9898",
   "bots.groups.closeThread": "\u6536\u8D77\u8BDD\u9898",
   "bots.groups.reopenThread": "\u91CD\u65B0\u6253\u5F00\u8BDD\u9898",
-  "bots.groups.openRoom": "\u6253\u5F00\u9C7C\u7FA4\u534F\u4F5C\u5BA4",
-  "bots.groups.quietWakeHidden": "\u5DF2\u9690\u85CF\u9759\u9ED8\u5DE5\u4F5C\u9879\u5524\u9192",
+  "bots.groups.openRoom": "\u6253\u5F00\u7FA4\u804A\u5BA4",
+  "bots.groups.quietWakeHidden": "\u9759\u9ED8\u5524\u9192\u5DF2\u9690\u85CF",
   "bots.groups.startedAt": "\u5F00\u59CB\u4E8E {{time}}",
   // Share & Worktree
   "bots.share.riskDownloadExecute": "\u5B58\u5728\u4E0B\u8F7D\u5E76\u6267\u884C\u8FDC\u7A0B\u6587\u4EF6\u7684\u98CE\u9669",
-  "bots.worktree.keptDirty": "\u5DF2\u4FDD\u7559\u5305\u542B\u672A\u63D0\u4EA4\u6539\u52A8\u6216\u65B0\u63D0\u4EA4\u7684\u5DE5\u4F5C\u6811",
-  "bots.worktree.cleanedMerged": "\u5DF2\u81EA\u52A8\u6E05\u7406\u5DF2\u5408\u5E76\u6216\u957F\u671F\u95F2\u7F6E\u7684\u5DE5\u4F5C\u6811",
-  "bots.work.viewDiff": "\u67E5\u770B Diff",
-  "bots.work.hideDiff": "\u6536\u8D77 Diff",
-  "bots.work.loadingDiff": "\u6B63\u5728\u52A0\u8F7D Diff\u2026",
+  "bots.worktree.keptDirty": "\u5DF2\u4FDD\u7559\u5305\u542B\u672A\u63D0\u4EA4\u6539\u52A8\u6216\u65B0\u63D0\u4EA4\u7684\u9694\u79BB\u5DE5\u4F5C\u526F\u672C",
+  "bots.worktree.cleanedMerged": "\u5DF2\u81EA\u52A8\u6E05\u7406\u5DF2\u5408\u5E76\u6216\u957F\u671F\u95F2\u7F6E\u7684\u9694\u79BB\u5DE5\u4F5C\u526F\u672C",
+  "bots.work.viewDiff": "\u67E5\u770B\u6539\u52A8",
+  "bots.work.hideDiff": "\u6536\u8D77\u6539\u52A8",
+  "bots.work.loadingDiff": "\u6B63\u5728\u52A0\u8F7D\u6539\u52A8\u2026",
   "bots.work.approveMerge": "\u6279\u51C6\u5408\u5165",
   "bots.work.merging": "\u6B63\u5728\u5408\u5165\u2026",
   "bots.work.discardChanges": "\u653E\u5F03\u6539\u52A8",
   "bots.work.discarding": "\u6B63\u5728\u653E\u5F03\u2026",
   "bots.work.mergedToast": "\u5DF2\u5B89\u5168\u5408\u5165\u6539\u52A8",
-  "bots.work.discardedToast": "\u5DF2\u653E\u5F03\u6539\u52A8\u5E76\u56DE\u6536\u5DE5\u4F5C\u6811",
-  "bots.work.noDiff": "\u6682\u65E0\u53EF\u5C55\u793A\u7684\u6587\u672C\u5DEE\u5F02\u3002",
-  "bots.work.parkedBadge": "[\u5DF2\u6CCA\u8F66]",
+  "bots.work.discardedToast": "\u5DF2\u653E\u5F03\u6539\u52A8\u5E76\u6E05\u7406\u9694\u79BB\u5DE5\u4F5C\u526F\u672C",
+  "bots.work.noDiff": "\u6682\u65E0\u6587\u672C\u53D8\u66F4\u3002",
+  "bots.work.parkedBadge": "[\u5DF2\u6302\u8D77]",
   "bots.work.parkedReason": "\u539F\u56E0\uFF1A{{reason}}",
   // Bot settings & global settings
   "settings.bots.enable": "\u542F\u7528\u5927\u80A5\u9C7C\u961F\u53CB",
@@ -1577,8 +1577,8 @@ var ZH_CN = Object.freeze({
   "settings.bots.soulRead": "\u9605\u8BFB",
   "settings.bots.soulEdit": "\u7F16\u8F91",
   "settings.bots.soulDoubleClickHint": "\u53CC\u51FB\u7F16\u8F91",
-  "settings.bots.soulEmpty": "\u5C1A\u672A\u6DFB\u52A0\u6307\u4EE4\u3002\u53CC\u51FB\u6216\u70B9\u51FB\u300C\u7F16\u8F91\u300D\u5373\u53EF\u7F16\u5199\u3002",
-  "settings.bots.soulConflict": "\u78C1\u76D8\u4E0A\u7684\u4EBA\u8BBE\u8BBE\u5B9A\u5DF2\u88AB\u5916\u90E8\u4FEE\u6539\u3002",
+  "settings.bots.soulEmpty": "\u6682\u65E0\u6307\u4EE4\uFF0C\u53CC\u51FB\u6216\u70B9\u51FB\u300C\u7F16\u8F91\u300D\u7F16\u5199\u3002",
+  "settings.bots.soulConflict": "\u78C1\u76D8\u5185\u5BB9\u5DF2\u66F4\u65B0\u3002",
   "settings.bots.memory": "\u8BB0\u5FC6\u4E0E\u7B14\u8BB0",
   "settings.bots.addMemoryPlaceholder": "\u8BB0\u4F4F\u65B0\u5185\u5BB9\u2026",
   "settings.bots.memoryEmpty": "\u5C1A\u672A\u4FDD\u5B58\u4EFB\u4F55\u7B14\u8BB0\u3002",
@@ -1601,20 +1601,20 @@ var ZH_CN = Object.freeze({
   "settings.bots.project.unbind": "\u53D6\u6D88\u5173\u8054",
   "settings.bots.permissions.title": "\u6743\u9650\u7B56\u7565",
   "settings.bots.permissions.resolved": "\u5F53\u524D\u751F\u6548\uFF1A{{preset}}",
-  "settings.bots.permissions.inherited": "\u7EE7\u627F\u9ED8\u8BA4\u7B56\u7565\uFF08{{preset}}\uFF09",
+  "settings.bots.permissions.inherited": "\u7EE7\u627F\u9ED8\u8BA4\uFF08{{preset}}\uFF09",
   "settings.bots.permissions.readOnly": "\u53EA\u8BFB",
   "settings.bots.permissions.workspaceWrite": "\u5DE5\u4F5C\u533A\u53EF\u5199",
   "settings.bots.permissions.autoReview": "\u81EA\u52A8\u5BA1\u6838",
   "settings.bots.permissions.fullAccess": "\u5B8C\u5168\u6743\u9650",
   "settings.bots.notifications.muteAll": "\u9759\u97F3\u901A\u77E5",
-  "settings.bots.notifications.muteAllDesc": "\u5F00\u542F\u540E\u5C06\u9759\u97F3\u8BE5\u5927\u80A5\u9C7C\u961F\u53CB\u53CA\u5176\u6267\u884C\u8005\u7684\u5168\u90E8\u684C\u9762\u901A\u77E5\u3002",
+  "settings.bots.notifications.muteAllDesc": "\u9759\u97F3\u6B64\u961F\u53CB\u53CA\u540E\u53F0\u4EFB\u52A1\u7684\u684C\u9762\u901A\u77E5\u3002",
   "settings.bots.soulUpdatedApplied": "\u7075\u9B42\u8BBE\u5B9A\u5DF2\u66F4\u65B0\u5E76\u751F\u6548",
   "settings.bots.soulNoChanges": "\u5185\u5BB9\u672A\u53D1\u751F\u53D8\u5316",
-  "settings.bots.tools.conflictSkipped": "\u5DF2\u8DF3\u8FC7\u300C{{name}}\u300D\uFF1A\u4E0E\u5BBF\u4E3B\u540C\u540D MCP \u670D\u52A1\u51B2\u7A81\u3002",
+  "settings.bots.tools.conflictSkipped": "\u5DF2\u8DF3\u8FC7\u300C{{name}}\u300D\uFF1A\u4E0E\u5E94\u7528\u5DF2\u914D\u7F6E\u7684\u540C\u540D MCP \u670D\u52A1\u51B2\u7A81\u3002",
   "settings.bots.webhooks.containsFilter": "\u62A5\u6587\u5305\u542B\u6587\u672C",
   "settings.bots.webhooks.containsPlaceholder": "\u53EF\u9009\uFF0C\u4EC5\u89E6\u53D1\u5305\u542B\u8BE5\u6587\u672C\u7684\u8BF7\u6C42",
-  "settings.bots.writableDirs.title": "\u6388\u6743\u975E Git \u8D44\u6599\u76EE\u5F55",
-  "settings.bots.writableDirs.description": "\u5141\u8BB8\u8BE5\u961F\u53CB\u76F4\u63A5\u8BFB\u5199\u6307\u5B9A\u7684\u975E Git \u672C\u5730\u8D44\u6599\u76EE\u5F55\uFF1BGit \u4ED3\u5E93\u76EE\u5F55\u5C06\u88AB\u5199\u5165\u56F4\u680F\u62D2\u7EDD\uFF0C\u987B\u901A\u8FC7 worktree \u6D41\u7A0B\u63D0\u4EA4\u9A8C\u6536\u3002",
+  "settings.bots.writableDirs.title": "\u975E Git \u53EF\u5199\u76EE\u5F55",
+  "settings.bots.writableDirs.description": "\u5141\u8BB8\u76F4\u63A5\u8BFB\u5199\u6240\u9009\u975E Git \u76EE\u5F55\uFF1BGit \u4ED3\u5E93\u4ECD\u901A\u8FC7\u9694\u79BB\u5DE5\u4F5C\u526F\u672C\u63D0\u4EA4\u3002",
   "settings.bots.writableDirs.placeholder": "\u8F93\u5165\u975E Git \u8D44\u6599\u76EE\u5F55\u7684\u7EDD\u5BF9\u8DEF\u5F84\u2026",
   "settings.bots.writableDirs.add": "\u6DFB\u52A0",
   "settings.bots.writableDirs.browse": "\u9009\u62E9\u76EE\u5F55\u2026",
@@ -2369,12 +2369,12 @@ async function workDiff(params) {
 }
 async function workMerge(params) {
   const res = await callBotRpc(RPC_METHODS2.WORK_MERGE, { ...params });
-  if (!res?.ok) throw new Error("Missing merge receipt");
+  if (!res?.ok) throw new Error("Merge did not complete cleanly. Please try again.");
   return res;
 }
 async function workDiscard(params) {
   const res = await callBotRpc(RPC_METHODS2.WORK_DISCARD, { ...params });
-  if (!res?.ok || !res.discarded) throw new Error("Missing discard receipt");
+  if (!res?.ok || !res.discarded) throw new Error("Discard did not complete cleanly. Please try again.");
   return res;
 }
 async function updateBotWritableDirs(botId, writableDirs) {
@@ -3365,7 +3365,7 @@ function Svg({
       strokeLinecap: "round",
       strokeLinejoin: "round",
       className,
-      style: { flexShrink: 0, display: "inline-block", ...style },
+      style: { flexShrink: 0, display: "block", ...style },
       "aria-hidden": "true",
       children
     }
@@ -3422,9 +3422,9 @@ function IconCheck(props) {
 }
 function IconHome(props) {
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Svg, { ...props, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3 10.5 12 3l9 7.5" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9.5 21v-6.5h5V21" })
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3 10 12 2.5l9 7.5" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 9V19.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M9.5 20.5v-6.5h5v6.5" })
   ] });
 }
 function IconMessageSquare(props) {
@@ -4942,7 +4942,7 @@ function BotGroupDialog({ open, groupId, onClose }) {
             /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(IconUsers, { size: 16 }),
             /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { id: titleId, className: "dsh-bots-modal-title", children: editing ? tr("bots.groups.manageMembers", "Manage members\u2026").replace(/…$/, "") : tr("bots.groups.newGroup", "New group") })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": "Close", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(IconX, { size: 16 }) })
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": locale === "zh-CN" ? "\u5173\u95ED" : "Close", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(IconX, { size: 16 }) })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsh-bots-modal-body", style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
@@ -5498,7 +5498,7 @@ function AvatarPicker({
                 className: "dsh-bots-picker-seg-btn",
                 "aria-pressed": group === "whale",
                 onClick: () => handleGroupSwitch("whale"),
-                children: zh ? `\u5927\u80A5\u9C7C (${WHALE_BOT_MASCOT_IDS.length})` : `Whales (${WHALE_BOT_MASCOT_IDS.length})`
+                children: zh ? `\u5927\u80A5\u9C7C\uFF08${WHALE_BOT_MASCOT_IDS.length}\uFF09` : `Whales (${WHALE_BOT_MASCOT_IDS.length})`
               }
             ),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -5522,7 +5522,7 @@ function AvatarPicker({
               className: "dsh-bots-carousel-nav",
               "data-dir": "prev",
               onClick: () => selectIndex(activeIndex - 1),
-              "aria-label": "Previous avatar",
+              "aria-label": zh ? "\u4E0A\u4E00\u4E2A\u5934\u50CF" : "Previous avatar",
               children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconChevronLeft, { size: 15 })
             }
           ),
@@ -5561,7 +5561,7 @@ function AvatarPicker({
                       "img",
                       {
                         src: slide.dataUrl,
-                        alt: "Custom avatar",
+                        alt: zh ? "\u81EA\u5B9A\u4E49\u5934\u50CF" : "Custom avatar",
                         draggable: false,
                         style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
                       }
@@ -5579,7 +5579,7 @@ function AvatarPicker({
               className: "dsh-bots-carousel-nav",
               "data-dir": "next",
               onClick: () => selectIndex(activeIndex + 1),
-              "aria-label": "Next avatar",
+              "aria-label": zh ? "\u4E0B\u4E00\u4E2A\u5934\u50CF" : "Next avatar",
               children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconChevronRight, { size: 15 })
             }
           )
@@ -5676,7 +5676,7 @@ function AvatarPicker({
               ]
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)" }, children: zh ? "\u652F\u6301\u62D6\u653E\u6216 Ctrl+V \u7C98\u8D34" : "Drop or paste image" })
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)" }, children: zh ? `\u652F\u6301\u62D6\u653E\u6216 ${typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? "\u2318V" : "Ctrl+V"} \u7C98\u8D34` : "Drop or paste image" })
         ] }),
         undoSnapshot && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dsh-bots-search-banner", style: { margin: 0 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: zh ? "\u56FE\u7247\u5DF2\u66F4\u65B0" : "Picture updated" }),
@@ -7738,15 +7738,15 @@ var FALLBACK_RULES = [
     rule: "secret-token",
     severity: "block",
     re: /\b(sk-[\w-]{12,}|sk-ant-[\w-]{12,}|xox[abprs]-[\w-]{10,}|gh[opsu]_[\w]{16,}|github_pat_\w{16,}|AKIA[0-9A-Z]{16}|AIza[\w-]{28,})/,
-    zhReason: "\u68C0\u6D4B\u5230\u7591\u4F3C\u660E\u6587 API Key / Token \u51ED\u8BC1",
+    zhReason: "\u68C0\u6D4B\u5230\u7591\u4F3C\u660E\u6587 API Key / Token \u51ED\u636E",
     enReason: "Plaintext API key or token detected"
   },
   {
     rule: "pipe-to-shell",
     severity: "warn",
     re: /\b(curl|wget|fetch|iwr|irm)\b[^\n|]{0,200}\|\s*(sh|bash|zsh|fish|pwsh|powershell|python|node)\b/i,
-    zhReason: "\u5305\u542B\u4ECE\u8FDC\u7A0B\u4E0B\u8F7D\u5E76\u76F4\u63A5\u901A\u8FC7\u7BA1\u9053\u6267\u884C\u811A\u672C\u7684\u547D\u4EE4\uFF08pipe-to-shell\uFF09",
-    enReason: "Downloads and pipes remote content straight into a shell (pipe-to-shell)"
+    zhReason: "\u5305\u542B\u4ECE\u8FDC\u7A0B\u4E0B\u8F7D\u5E76\u76F4\u63A5\u901A\u8FC7\u7BA1\u9053\u6267\u884C\u811A\u672C\u7684\u547D\u4EE4",
+    enReason: "Downloads and pipes remote content straight into a shell"
   },
   {
     rule: "sudo-privilege",
@@ -7759,8 +7759,8 @@ var FALLBACK_RULES = [
     rule: "sends-file",
     severity: "warn",
     re: /\b(curl|wget)\b[^\n]{0,160}(?:--data-binary|-F\s|--upload-file|-d\s*@|-T\s)|(?:\bscp\b|\brsync\b)[^\n]{0,120}@/i,
-    zhReason: "\u53EF\u80FD\u5C06\u672C\u5730\u6587\u4EF6\u4E0A\u4F20\u6216\u5916\u53D1\u81F3\u5916\u90E8\u5730\u5740\uFF08sends-file\uFF09",
-    enReason: "May upload or exfiltrate local files to an external host (sends-file)"
+    zhReason: "\u53EF\u80FD\u5C06\u672C\u5730\u6587\u4EF6\u4E0A\u4F20\u6216\u5916\u53D1\u81F3\u5916\u90E8\u5730\u5740",
+    enReason: "May upload or send local files to an external host"
   },
   {
     rule: "destructive-command",
@@ -8005,7 +8005,7 @@ function tryParsePackageText(rawText, locale) {
     }
     return {
       review: null,
-      error: locale === "zh-CN" ? "\u65E0\u6548\u7684 BotPackageV1 JSON \u683C\u5F0F\uFF0C\u8BF7\u68C0\u67E5\u7C98\u8D34\u5185\u5BB9\u3002" : "Invalid BotPackageV1 JSON. Check the pasted package content."
+      error: locale === "zh-CN" ? "\u65E0\u6548\u7684\u961F\u53CB\u5206\u4EAB\u5305 JSON \u683C\u5F0F\uFF0C\u8BF7\u68C0\u67E5\u7C98\u8D34\u5185\u5BB9\u3002" : "Invalid bot package JSON. Check the pasted package content."
     };
   }
 }
@@ -8147,21 +8147,9 @@ function ExportShareBody({ bot, onClose }) {
             color: "var(--dsw-alias-label-secondary)"
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
-              zh ? "\u6280\u80FD" : "Skills",
-              ": ",
-              manifest?.skills?.length ?? 0
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
-              zh ? "\u5DE5\u5177" : "Tools",
-              ": ",
-              manifest?.tools?.length ?? 0
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
-              zh ? "\u5B9A\u65F6" : "Schedules",
-              ": ",
-              manifest?.schedules?.length ?? 0
-            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: zh ? `\u6280\u80FD\uFF1A${manifest?.skills?.length ?? 0}` : `Skills: ${manifest?.skills?.length ?? 0}` }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: zh ? `\u5DE5\u5177\uFF1A${manifest?.tools?.length ?? 0}` : `Tools: ${manifest?.tools?.length ?? 0}` }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: zh ? `\u5B9A\u65F6\uFF1A${manifest?.schedules?.length ?? 0}` : `Schedules: ${manifest?.schedules?.length ?? 0}` }),
             (prepared.redactedCount ?? prepared.redactions ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--dsw-alias-state-warn-label)" }, children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(IconShield, { size: 12 }),
               zh ? `\u5DF2\u8131\u654F ${prepared.redactedCount ?? prepared.redactions} \u5904\u654F\u611F\u4FE1\u606F` : `${prepared.redactedCount ?? prepared.redactions} secrets redacted`
@@ -8346,7 +8334,7 @@ ${f.content}`)
   return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsh-bots-modal-body", style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" }, children: zh ? "\u7C98\u8D34 BotPackageV1 JSON \u6216\u9009\u62E9 .json \u6587\u4EF6" : "Paste BotPackageV1 JSON or choose a .json file" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" }, children: zh ? "\u7C98\u8D34\u961F\u53CB\u5206\u4EAB\u5305 JSON \u6216\u9009\u62E9 .json \u6587\u4EF6" : "Paste a bot package JSON or choose a .json file" }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "input",
           {
@@ -8418,7 +8406,7 @@ ${f.content}`)
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SecurityScanPanel, { report: scanReport }),
         review.files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsh-bots-file-review-list", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsh-bots-field-label", style: { marginBottom: 4 }, children: zh ? `\u5C06\u5199\u5165\u7684 SOUL / \u6280\u80FD / \u8BB0\u5FC6\u6B63\u6587\uFF08\u70B9\u51FB\u5C55\u5F00\u5BA1\u9605\uFF09` : "Files to be written (click to inspect)" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsh-bots-field-label", style: { marginBottom: 4 }, children: zh ? "\u5C06\u5199\u5165\u7684\u4EBA\u8BBE\u3001\u6280\u80FD\u4E0E\u8BB0\u5FC6\u6B63\u6587\uFF08\u70B9\u51FB\u5C55\u5F00\u5BA1\u9605\uFF09" : "Files to be written (click to inspect)" }),
           review.files.map((file) => {
             const open = Boolean(expandedFiles[file.path]);
             return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsh-bots-file-review-item", children: [
@@ -8523,7 +8511,7 @@ function BotShareDialog({ open, mode, botId, initialJson, onClose }) {
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(IconShare, { size: 16 }),
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { id: titleId, className: "dsh-bots-modal-title", children: mode === "export" ? locale === "zh-CN" ? "\u5206\u4EAB\u5927\u80A5\u9C7C\u961F\u53CB" : "Share bot" : locale === "zh-CN" ? "\u5BFC\u5165\u5927\u80A5\u9C7C\u5206\u4EAB\u5305" : "Import bot package" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": "Close", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(IconX, { size: 16 }) })
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": locale === "zh-CN" ? "\u5173\u95ED" : "Close", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(IconX, { size: 16 }) })
         ] }),
         mode === "export" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ExportShareBody, { bot, onClose }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ImportShareBody, { initialJson, onClose })
       ] })
@@ -8761,16 +8749,16 @@ ${f.content}`)
                 children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(IconRefresh, { size: 15, className: loading ? "dsh-bots-spin" : void 0 })
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": "Close", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(IconX, { size: 16 }) })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": zh ? "\u5173\u95ED" : "Close", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(IconX, { size: 16 }) })
           ] })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dsh-bots-modal-body", style: { display: "flex", flexDirection: "column", gap: 14 }, children: [
           loading ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { padding: 36, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: "20px" }, children: [
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(IconSpinner, { size: 15 }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: zh ? "\u6B63\u5728\u626B\u63CF Orca\u3001OpenClaw\u3001Hermes \u4E0E\u65E7\u5927\u80A5\u9C7C\u76EE\u5F55\u2026" : "Scanning Orca, OpenClaw, Hermes, and WhaleIsle folders\u2026" })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { children: zh ? "\u6B63\u5728\u626B\u63CF Orca\u3001OpenClaw\u3001Hermes \u4E0E\u65E7\u7248\u5927\u80A5\u9C7C\u76EE\u5F55\u2026" : "Scanning Orca, OpenClaw, Hermes, and legacy Wisle folders\u2026" })
           ] }) : sources.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { padding: 28, textAlign: "center", display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }, children: [
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: { fontSize: 14, lineHeight: "22px", fontWeight: 600 }, children: zh ? "\u672A\u68C0\u6D4B\u5230\u672C\u5730\u53EF\u5BFC\u5165\u7684\u5927\u80A5\u9C7C\u961F\u53CB" : "No local bots found to import" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)", maxWidth: 420 }, children: zh ? "\u5DF2\u626B\u63CF ~/.orca/bots\u3001~/.openclaw\u3001~/.hermes \u4E0E WhaleIsle \u5386\u53F2\u5927\u80A5\u9C7C\u914D\u7F6E\u3002\u4F60\u4E5F\u53EF\u4EE5\u5BFC\u5165 JSON \u5206\u4EAB\u5305\u3002" : "Checked ~/.orca/bots, ~/.openclaw, ~/.hermes, and legacy WhaleIsle data. You can also import a BotPackage JSON." })
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)", maxWidth: 420 }, children: zh ? "\u5DF2\u626B\u63CF ~/.orca/bots\u3001~/.openclaw\u3001~/.hermes \u4E0E\u65E7\u7248\u5927\u80A5\u9C7C\u914D\u7F6E\u3002\u4F60\u4E5F\u53EF\u4EE5\u5BFC\u5165\u961F\u53CB\u5206\u4EAB\u5305 JSON\u3002" : "Checked ~/.orca/bots, ~/.openclaw, ~/.hermes, and legacy data. You can also import a bot package JSON." })
           ] }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { style: { maxHeight: 170, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }, children: sources.map((src) => {
               const active = src.id === selectedId;
@@ -8875,7 +8863,7 @@ ${f.content}`)
               ] }) }),
               /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(SecurityScanPanel, { report: scanReport }),
               inspectableFiles.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dsh-bots-file-review-list", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dsh-bots-field-label", style: { marginBottom: 4 }, children: zh ? "\u5C55\u5F00\u5BA1\u9605 SOUL / Skill \u6B63\u6587" : "Inspect SOUL / Skill content" }),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "dsh-bots-field-label", style: { marginBottom: 4 }, children: zh ? "\u5C55\u5F00\u5BA1\u9605\u4EBA\u8BBE\u4E0E\u6280\u80FD\u6B63\u6587" : "Inspect instructions & skill content" }),
                 inspectableFiles.map((file) => {
                   const openFile = Boolean(expandedFiles[file.path]);
                   return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "dsh-bots-file-review-item", children: [
@@ -9362,11 +9350,11 @@ function BotProjectBindingRow({ bot }) {
   );
 }
 var PERMISSION_MODES = [
-  { id: "", zhTitle: "\u7EE7\u627F\u9ED8\u8BA4\u7B56\u7565", enTitle: "Inherited default", zhDesc: "\u968F\u5BBF\u4E3B\u9ED8\u8BA4\u6743\u9650\u7B56\u7565\u81EA\u52A8\u89E3\u6790\u3002", enDesc: "Follows the inherited Harness permission preset." },
-  { id: "read-only", zhTitle: "\u53EA\u8BFB\u6A21\u5F0F", enTitle: "Read-only", zhDesc: "\u4EC5\u5141\u8BB8\u8BFB\u53D6\u6587\u4EF6\u4E0E\u67E5\u8BE2\uFF0C\u4E0D\u4FEE\u6539\u78C1\u76D8\u6216\u6267\u884C\u547D\u4EE4\u3002", enDesc: "Read files and inspect context without writing." },
-  { id: "workspace-write", zhTitle: "\u5DE5\u4F5C\u533A\u53EF\u5199", enTitle: "Workspace write", zhDesc: "\u5141\u8BB8\u5728\u5DE5\u4F5C\u533A\u548C\u961F\u53CB Home \u76EE\u5F55\u5185\u8BFB\u5199\u3002", enDesc: "Allow edits inside workspace and bot home directory." },
-  { id: "auto-review", zhTitle: "\u81EA\u52A8\u5BA1\u6279\uFF08\u9AD8\u5371\u786E\u8BA4\uFF09", enTitle: "Auto review", zhDesc: "\u5E38\u89C4\u64CD\u4F5C\u653E\u884C\uFF0C\u9AD8\u5371\u64CD\u4F5C\u5F39\u51FA\u786E\u8BA4\u3002", enDesc: "Routine actions proceed; high-risk tools require confirmation." },
-  { id: "full-access", zhTitle: "\u5B8C\u5168\u6743\u9650", enTitle: "Full access", zhDesc: "\u5141\u8BB8\u8BE5\u961F\u53CB\u76F4\u63A5\u8C03\u7528\u6240\u6709\u5DF2\u6388\u6743\u5DE5\u5177\u3002", enDesc: "Permit all authorized tools without extra prompts." }
+  { id: "", zhTitle: "\u7EE7\u627F\u9ED8\u8BA4\u7B56\u7565", enTitle: "Inherited default", zhDesc: "\u8DDF\u968F\u5168\u5C40\u6743\u9650\u8BBE\u7F6E", enDesc: "Follows global permission preset" },
+  { id: "read-only", zhTitle: "\u53EA\u8BFB\u6A21\u5F0F", enTitle: "Read-only", zhDesc: "\u4EC5\u8BFB\u53D6\u4E0E\u67E5\u8BE2\uFF0C\u4E0D\u4FEE\u6539\u6587\u4EF6", enDesc: "Read and inspect only" },
+  { id: "workspace-write", zhTitle: "\u5DE5\u4F5C\u533A\u53EF\u5199", enTitle: "Workspace write", zhDesc: "\u5141\u8BB8\u8BFB\u5199\u5DE5\u4F5C\u533A\u4E0E\u961F\u53CB\u76EE\u5F55", enDesc: "Edit inside workspace and bot folder" },
+  { id: "auto-review", zhTitle: "\u81EA\u52A8\u5BA1\u6279", enTitle: "Auto review", zhDesc: "\u5E38\u89C4\u653E\u884C\uFF0C\u9AD8\u5371\u64CD\u4F5C\u9700\u786E\u8BA4", enDesc: "Routine allowed; high-risk asks" },
+  { id: "full-access", zhTitle: "\u5B8C\u5168\u6743\u9650", enTitle: "Full access", zhDesc: "\u76F4\u63A5\u8C03\u7528\u6240\u6709\u5DF2\u6388\u6743\u5DE5\u5177", enDesc: "All authorized tools allowed" }
 ];
 function BotAgentSubpage({ bot }) {
   const { locale, tr } = useBotsLocale();
@@ -9408,7 +9396,7 @@ function BotAgentSubpage({ bot }) {
       defaultWorkerAgent: workerVal || null
     });
     botsStore.pushToast({
-      message: zh ? "\u5DF2\u66F4\u65B0\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker saved",
+      message: zh ? "\u5DF2\u66F4\u65B0\u9ED8\u8BA4\u7F16\u7801\u6267\u884C\u5668" : "Default coding worker saved",
       tone: "success"
     });
   };
@@ -9418,7 +9406,7 @@ function BotAgentSubpage({ bot }) {
       id: w.id,
       label: `${w.name} (ACP)`
     })),
-    ...currentWorkerAgent && !workerAgents.some((w) => w.id === currentWorkerAgent) ? [{ id: currentWorkerAgent, label: `${currentWorkerAgent} (${zh ? "\u5F53\u524D\u4E0D\u53EF\u7528" : "Unavailable"})` }] : []
+    ...currentWorkerAgent && !workerAgents.some((w) => w.id === currentWorkerAgent) ? [{ id: currentWorkerAgent, label: zh ? `${currentWorkerAgent}\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09` : `${currentWorkerAgent} (Unavailable)` }] : []
   ];
   const runtimeName = !bot.agent || bot.agent === "deepseek-harness" ? tr("bots.runtime.local", zh ? "Wisle \u5185\u6838" : "Wisle Core") : bot.agent;
   return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsh-bots-psection", children: [
@@ -9479,12 +9467,12 @@ function BotAgentSubpage({ bot }) {
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         SettingsRow,
         {
-          title: zh ? "\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker",
-          description: zh ? "\u5728\u9694\u79BB Git worktree \u4E2D\u901A\u8FC7 bot_work_start \u6D3E\u53D1\u7F16\u7801\u4EFB\u52A1" : "Dispatch bot_work_start coding tasks into isolated Git worktrees",
+          title: zh ? "\u9ED8\u8BA4\u7F16\u7801\u6267\u884C\u5668" : "Default coding worker",
+          description: zh ? "\u5728\u9694\u79BB\u5DE5\u4F5C\u526F\u672C\u4E2D\u6267\u884C\u7F16\u7801\u4EFB\u52A1" : "Run coding tasks in isolated worktrees",
           control: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             SettingsSelect,
             {
-              "aria-label": zh ? "\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker",
+              "aria-label": zh ? "\u9ED8\u8BA4\u7F16\u7801\u6267\u884C\u5668" : "Default coding worker",
               variant: "inline",
               size: "sm",
               align: "end",
@@ -9497,7 +9485,7 @@ function BotAgentSubpage({ bot }) {
         }
       )
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u5207\u6362\u6A21\u578B\u5C06\u7ACB\u5373\u540C\u6B65\u5230\u8BE5\u961F\u53CB\u7684\u4E3B\u5BF9\u8BDD\u4E0E\u540E\u7EED\u65B0\u5EFA\u7684\u652F\u7EBF\u804A\u5929\u3002" : "Model changes apply to this bot\u2019s Home Chat and new side chats." })
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u540C\u6B65\u751F\u6548\u4E8E\u4E3B\u5BF9\u8BDD\u4E0E\u65B0\u5EFA\u652F\u7EBF\u5BF9\u8BDD\u3002" : "Applies to Home Chat and new side chats." })
   ] });
 }
 function BotPermissionsSubpage({ bot }) {
@@ -9573,7 +9561,7 @@ function BotComputerSubpage({ bot }) {
   return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsh-bots-psection", children: [
     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dsh-bots-pcard", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsh-bots-row", children: [
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { fontWeight: 500 }, children: zh ? "\u8FD0\u884C\u4E3B\u673A" : "Host computer" }),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsh-bots-badge", children: bot.hostName || (zh ? "\u672C\u673A (Local)" : "Local") })
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsh-bots-badge", children: bot.hostName || (zh ? "\u672C\u673A" : "Local") })
     ] }) }),
     /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsh-bots-pcard", style: { gap: 8 }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsh-bots-row", children: [
@@ -9616,10 +9604,10 @@ function BotComputerSubpage({ bot }) {
 }
 function formatLookNowFailure(res, zh) {
   if (res.reason === "budget_exceeded") {
-    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u8D85\u51FA\u9884\u7B97\u9650\u5236" : "Look around skipped: budget_exceeded";
+    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u5DF2\u8FBE\u5230\u6BCF\u65E5\u9884\u7B97\u4E0A\u9650" : "Look around skipped: daily budget reached";
   }
   if (res.reason === "off_peak_only") {
-    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u4EC5\u8C37\u6BB5\u8FD0\u884C" : "Look around skipped: off_peak_only";
+    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u5F53\u524D\u4EC5\u5141\u8BB8\u8C37\u6BB5\u8FD0\u884C" : "Look around skipped: off-peak hours only";
   }
   const detail = res.summary || res.error || res.reason;
   if (res.skipped) {
@@ -9702,7 +9690,7 @@ function BotLookAroundSubpage({ bot }) {
         SettingsRow,
         {
           title: zh ? "\u542F\u7528\u5B9A\u671F\u5DE1\u89C6" : "Enable periodic sweep",
-          description: zh ? "\u5B9A\u671F\u53EA\u8BFB\u67E5\u770B\u76F8\u5173\u4E0A\u4E0B\u6587\uFF0C\u5E76\u4E3A\u4F60\u6574\u7406\u540E\u7EED\u5EFA\u8BAE\u3002" : "Periodically review context and surface suggested next actions.",
+          description: zh ? "\u5B9A\u671F\u53EA\u8BFB\u5DE1\u89C6\u4E0A\u4E0B\u6587\u5E76\u63D0\u51FA\u5EFA\u8BAE\u3002" : "Periodically scan context and suggest next steps.",
           control: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             Switch,
             {
@@ -9739,12 +9727,12 @@ function BotLookAroundSubpage({ bot }) {
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         SettingsRow,
         {
-          title: zh ? "\u4EC5\u5DE5\u4F5C\u65E5\u5DE1\u89C6\uFF08\u5468\u4E00\u81F3\u5468\u4E94\uFF09" : "Weekdays only",
+          title: zh ? "\u4EC5\u5DE5\u4F5C\u65E5\u5DE1\u89C6" : "Weekdays only",
           control: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             Switch,
             {
               checked: cfg.weekdaysOnly,
-              label: zh ? "\u4EC5\u5DE5\u4F5C\u65E5\u5DE1\u89C6\uFF08\u5468\u4E00\u81F3\u5468\u4E94\uFF09" : "Weekdays only",
+              label: zh ? "\u4EC5\u5DE5\u4F5C\u65E5\u5DE1\u89C6" : "Weekdays only",
               disabled: !cfg.on,
               onChange: (next) => void patchLook({ weekdaysOnly: next })
             }
@@ -10099,14 +10087,14 @@ function BotSoulSubpage({ bot, onRegisterLeaveGuard }) {
           }
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u5931\u7126\u6216\u79BB\u5F00\u9875\u9762\u65F6\u4F1A\u81EA\u52A8\u4FDD\u5B58\uFF1B\u5982\u9047\u5916\u90E8\u4FEE\u6539\u51B2\u7A81\u5C06\u5F39\u51FA\u786E\u8BA4\u9632\u6B62\u8986\u76D6\u4E22\u5931\u3002" : "Auto-saves on blur and close; conflicts trigger a guard prompt." }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u5931\u7126\u81EA\u52A8\u4FDD\u5B58\uFF0C\u5916\u90E8\u51B2\u7A81\u65F6\u63D0\u793A\u786E\u8BA4\u3002" : "Auto-saves on blur; prompts on conflicts." }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         SettingsDirtyBar,
         {
           dirty: dirty && !conflict,
           busy: saving,
           message: zh ? "\u4EBA\u8BBE\u4E0E\u6307\u4EE4\u6709\u672A\u4FDD\u5B58\u66F4\u6539" : "Unsaved instruction changes",
-          discardLabel: zh ? "\u8FD8\u539F" : "Discard",
+          discardLabel: zh ? "\u653E\u5F03" : "Discard",
           saveLabel: saving ? tr("settings.bots.saving", "Saving\u2026") : zh ? "\u4FDD\u5B58" : "Save",
           onDiscard: () => setDraft(diskText),
           onSave: () => void saveSoul()
@@ -10430,20 +10418,20 @@ Biggest theme first. Then a short "new this time" line for themes that weren't t
 `,
   "status-brief": `---
 name: status-brief
-description: Write a ketchup + unslop three-part status brief (in progress, auto-handled, needs your decision) in under ten lines.
+description: Write a concise three-part status brief (in progress, auto-handled, needs your decision) in under ten lines.
 ---
 
-# Status brief (ketchup + unslop)
+# Status brief
 
 A brief is read in under 30 seconds. Always under ten lines, zero filler.
 
-## Three parts (ketchup digest)
+## Three parts
 
 1. **Needs your decision (lead first if any):** questions only the owner can call, with a recommended option, key risk, and direct link/item ID.
 2. **Auto-handled:** finished work, merged PRs, resolved checks. Group routine counts ("6 issues closed") with verifiable evidence links.
 3. **In progress / blocked:** active workers or items, what is blocking them, and how long.
 
-## Unslop rules
+## Conciseness rules
 
 - Cut throat-clearing, apologies, hype, and vague adjectives ("robust", "seamlessly", "comprehensive").
 - Numbers, exit codes, and file/PR links over prose.
@@ -10498,7 +10486,7 @@ Blameless: describe systems and decisions, never fault people. Post the draft he
 `,
   "workspace-hygiene": `---
 name: workspace-hygiene
-description: When an Orca workspace is done or abandoned, and what to check before removing it.
+description: When a Wisle workspace is done or abandoned, and what to check before removing it.
 ---
 
 # Workspace hygiene
@@ -10519,7 +10507,7 @@ Never remove a workspace with uncommitted or unpushed work unless your owner nam
 
 ## Report
 
-A list: workspace, why it looks done or abandoned, and anything from the checks above. Remove only the ones your owner picks, with \`orca worktree rm\`.
+A list: workspace, why it looks done or abandoned, and anything from the checks above. Remove only the ones your owner explicitly approves.
 `,
   "context-recall": `---
 name: context-recall
@@ -10663,8 +10651,8 @@ var BOT_TEMPLATES_CODING = Object.freeze([
       }
     ],
     skills: ["bug-reproduction"],
-    example: ["Reproduced ORC-640 on Windows: paste drops the last line when it has no newline.", "Cause: the paste end marker goes out before the final chunk. Start a fix?"],
-    exampleZh: ["\u5DF2\u5728 Windows \u590D\u73B0 ORC-640\uFF1A\u7C98\u8D34\u672B\u5C3E\u65E0\u6362\u884C\u7B26\u65F6\u4F1A\u4E22\u5931\u6700\u540E\u4E00\u884C\u3002", "\u6839\u56E0\uFF1A\u7C98\u8D34\u7ED3\u675F\u6807\u8BB0\u65E9\u4E8E\u6700\u540E\u4E00\u4E2A\u5206\u5757\u53D1\u51FA\u3002\u9700\u8981\u73B0\u5728\u5F00\u59CB\u4FEE\u590D\u5417\uFF1F"]
+    example: ["Reproduced WIS-640 on Windows: paste drops the last line when it has no newline.", "Cause: the paste end marker goes out before the final chunk. Start a fix?"],
+    exampleZh: ["\u5DF2\u5728 Windows \u590D\u73B0 WIS-640\uFF1A\u7C98\u8D34\u672B\u5C3E\u65E0\u6362\u884C\u7B26\u65F6\u4F1A\u4E22\u5931\u6700\u540E\u4E00\u884C\u3002", "\u6839\u56E0\uFF1A\u7C98\u8D34\u7ED3\u675F\u6807\u8BB0\u65E9\u4E8E\u6700\u540E\u4E00\u4E2A\u5206\u5757\u53D1\u51FA\u3002\u9700\u8981\u73B0\u5728\u5F00\u59CB\u4FEE\u590D\u5417\uFF1F"]
   },
   {
     id: "dependency-updates",
@@ -10707,9 +10695,9 @@ var BOT_TEMPLATES_CODING = Object.freeze([
     titleZh: "\u5F85\u5BA1\u4EA7\u51FA\u9C7C",
     line: "A daily list of finished agent work nobody has looked at yet.",
     summaryZh: "\u6BCF\u65E5\u6C47\u603B\u5DF2\u5B8C\u6210\u4F46\u5C1A\u672A\u5BA1\u9605\u6216\u672A\u63D0 PR \u7684\u667A\u80FD\u4F53\u6539\u52A8\u3002",
-    descriptionZh: "\u4E13\u95E8\u515C\u5E95\u201C\u5DF2\u8DD1\u5B8C\u5374\u5BB9\u6613\u9057\u5FD8\u201D\u7684\u5DE5\u4F5C\u533A\u53D8\u66F4\uFF0C\u9644\u6539\u52A8\u89C4\u6A21\u4E0E\u5B8C\u6210\u65F6\u95F4\uFF0C\u907F\u514D\u6210\u679C\u6C89\u7761\u3002",
+    descriptionZh: "\u4E13\u95E8\u515C\u5E95\u300C\u5DF2\u5B8C\u6210\u5374\u5BB9\u6613\u9057\u5FD8\u300D\u7684\u5DE5\u4F5C\u533A\u53D8\u66F4\uFF0C\u9644\u6539\u52A8\u89C4\u6A21\u4E0E\u5B8C\u6210\u65F6\u95F4\uFF0C\u907F\u514D\u6210\u679C\u6C89\u7761\u3002",
     firstChat: "Lists workspaces whose agent finished with changes you haven\u2019t reviewed or turned into a pull request. Wisle already tells you when an agent is waiting on you; this covers what\u2019s done.",
-    firstMessageZh: "\u5217\u51FA\u6240\u6709\u667A\u80FD\u4F53\u5DF2\u5B8C\u6210\u6539\u52A8\u4F46\u5C1A\u672A\u5BA1\u9605\u6216\u672A\u53D1\u8D77 PR \u7684\u5DE5\u4F5C\u533A\uFF0C\u5F25\u8865\u201C\u7B49\u5F85\u5BA1\u6279\u201D\u4E4B\u5916\u7684\u6210\u679C\u76F2\u533A\u3002",
+    firstMessageZh: "\u5217\u51FA\u6240\u6709\u667A\u80FD\u4F53\u5DF2\u5B8C\u6210\u6539\u52A8\u4F46\u5C1A\u672A\u5BA1\u9605\u6216\u672A\u53D1\u8D77 PR \u7684\u5DE5\u4F5C\u533A\uFF0C\u5F25\u8865\u300C\u7B49\u5F85\u5BA1\u6279\u300D\u4E4B\u5916\u7684\u6210\u679C\u76F2\u533A\u3002",
     mascot: "K2",
     watches: "Your Wisle workspaces",
     watchesZh: "\u4F60\u7684 Wisle \u672C\u5730\u5DE5\u4F5C\u533A",
@@ -10820,7 +10808,7 @@ var BOT_TEMPLATES_RELEASES = Object.freeze([
     titleZh: "\u53D1\u5E03\u7BA1\u5BB6\u9C7C",
     line: "Tracks what\u2019s blocking the next release.",
     summaryZh: "\u7D27\u76EF\u4E0B\u4E00\u7248\u672C\u53D1\u5E03\u524D\u7684\u963B\u585E\u9879\u3001\u5931\u8D25\u68C0\u67E5\u4E0E\u5F85\u5BA1 PR\u3002",
-    descriptionZh: "\u7EF4\u62A4\u7CBE\u7B80\u6E05\u6670\u7684\u53D1\u7248\u5C31\u7EEA\u6E05\u5355\uFF0C\u4E00\u773C\u770B\u6E05\u201C\u5DF2\u963B\u585E\u201D\u8FD8\u662F\u201C\u53EF\u53D1\u5E03\u201D\uFF0C\u7A33\u7A33\u628A\u63A7\u4E0A\u7EBF\u8282\u594F\u3002",
+    descriptionZh: "\u7EF4\u62A4\u7CBE\u7B80\u6E05\u6670\u7684\u53D1\u7248\u5C31\u7EEA\u6E05\u5355\uFF0C\u4E00\u773C\u770B\u6E05\u300C\u5DF2\u963B\u585E\u300D\u8FD8\u662F\u300C\u53EF\u53D1\u5E03\u300D\uFF0C\u7A33\u7A33\u628A\u63A7\u4E0A\u7EBF\u8282\u594F\u3002",
     firstChat: "Keeps a short readiness list: failing checks, pull requests waiting for review, open blockers.",
     firstMessageZh: "\u4E3A\u4F60\u5EFA\u7ACB\u4E00\u4EFD\u53D1\u7248\u5C31\u7EEA\u6E05\u5355\uFF1A\u6C47\u603B\u5931\u8D25\u68C0\u67E5\u9879\u3001\u5F85\u5BA1 PR \u4E0E\u672A\u89E3\u9664\u963B\u585E\u9879\uFF0C\u5F00\u7BC7\u76F4\u8BF4\u53EF\u5426\u53D1\u5E03\u3002",
     mascot: "W4",
@@ -10854,14 +10842,14 @@ var BOT_TEMPLATES_RELEASES = Object.freeze([
     titleZh: "\u7248\u672C\u65E5\u5FD7\u9C7C",
     line: "Drafts the next release\u2019s notes from merged pull requests.",
     summaryZh: "\u6839\u636E\u5DF2\u5408\u5E76 PR \u81EA\u52A8\u8D77\u8349\u9762\u5411\u7528\u6237\u7684\u7248\u672C\u66F4\u65B0\u8BF4\u660E\u3002",
-    descriptionZh: "\u4ECE\u4E0A\u4E2A\u7248\u672C\u6807\u7B7E\u8D77\u63D0\u53D6\u5408\u5E76\u8BB0\u5F55\uFF0C\u6309\u201C\u65B0\u589E / \u4FEE\u590D / \u53D8\u66F4\u201D\u4E09\u7EC4\u6574\u7406\u6E05\u6670\u6613\u8BFB\u7684\u53D1\u5E03\u65E5\u5FD7\u3002",
+    descriptionZh: "\u4ECE\u4E0A\u4E2A\u7248\u672C\u6807\u7B7E\u8D77\u63D0\u53D6\u5408\u5E76\u8BB0\u5F55\uFF0C\u6309\u300C\u65B0\u589E / \u4FEE\u590D / \u53D8\u66F4\u300D\u4E09\u7EC4\u6574\u7406\u6E05\u6670\u6613\u8BFB\u7684\u53D1\u5E03\u65E5\u5FD7\u3002",
     firstChat: "Finds the last release tag and drafts notes in three groups: new, fixed, changed. You edit them here.",
-    firstMessageZh: "\u5B9A\u4F4D\u4E0A\u4E00\u4E2A\u53D1\u7248\u6807\u7B7E\u5E76\u6309\u201C\u65B0\u589E\u3001\u4FEE\u590D\u3001\u53D8\u66F4\u201D\u4E09\u7C7B\u8D77\u8349\u66F4\u65B0\u65E5\u5FD7\uFF0C\u65B9\u4FBF\u4F60\u76F4\u63A5\u5728\u6B64\u6DA6\u8272\u5B9A\u7A3F\u3002",
+    firstMessageZh: "\u5B9A\u4F4D\u4E0A\u4E00\u4E2A\u53D1\u7248\u6807\u7B7E\u5E76\u6309\u300C\u65B0\u589E\u3001\u4FEE\u590D\u3001\u53D8\u66F4\u300D\u4E09\u7C7B\u8D77\u8349\u66F4\u65B0\u65E5\u5FD7\uFF0C\u65B9\u4FBF\u4F60\u76F4\u63A5\u5728\u6B64\u6DA6\u8272\u5B9A\u7A3F\u3002",
     mascot: "E1",
     watches: "Pull requests merged since the last release",
     watchesZh: "\u81EA\u4E0A\u6B21\u53D1\u7248\u4EE5\u6765\u5DF2\u5408\u5E76\u7684 Pull Request",
     does: "Drafts release notes for users in three groups: new, fixed, changed.",
-    doesZh: "\u6309\u201C\u65B0\u589E\u3001\u4FEE\u590D\u3001\u53D8\u66F4\u201D\u4E09\u7EC4\u8D77\u8349\u9762\u5411\u7528\u6237\u7684\u66F4\u65B0\u65E5\u5FD7\u3002",
+    doesZh: "\u6309\u300C\u65B0\u589E\u3001\u4FEE\u590D\u3001\u53D8\u66F4\u300D\u4E09\u7EC4\u8D77\u8349\u9762\u5411\u7528\u6237\u7684\u66F4\u65B0\u65E5\u5FD7\u3002",
     reports: "Here, when you ask",
     reportsZh: "\u6309\u9700\u968F\u65F6\u5728\u6B64\u751F\u6210",
     connectors: ["github"],
@@ -10985,7 +10973,7 @@ var BOT_TEMPLATES_SUPPORT = Object.freeze([
     events: [],
     skills: ["issue-triage"],
     example: ["3 new questions in #help since 11 AM. Oldest: SSH remote keeps disconnecting, 2 hours.", "\u201CCan I export a bot?\u201D already has SUP-212."],
-    exampleZh: ["\u81EA 11:00 \u8D77 #help \u65B0\u589E 3 \u6761\u672A\u7B54\u63D0\u95EE\uFF0C\u6700\u4E45\u5DF2\u7B49\u5F85 2 \u5C0F\u65F6\uFF1ASSH \u8FDC\u7A0B\u9891\u7E41\u65AD\u5F00\u3002", "\u201C\u652F\u6301\u5BFC\u51FA\u961F\u53CB\u914D\u7F6E\u5417\uFF1F\u201D\u5DF2\u5173\u8054\u5DE5\u5355 SUP-212\u3002"]
+    exampleZh: ["\u81EA 11:00 \u8D77 #help \u65B0\u589E 3 \u6761\u672A\u7B54\u63D0\u95EE\uFF0C\u6700\u4E45\u5DF2\u7B49\u5F85 2 \u5C0F\u65F6\uFF1ASSH \u8FDC\u7A0B\u9891\u7E41\u65AD\u5F00\u3002", "\u300C\u652F\u6301\u5BFC\u51FA\u961F\u53CB\u914D\u7F6E\u5417\uFF1F\u300D\u5DF2\u5173\u8054\u5DE5\u5355 SUP-212\u3002"]
   },
   {
     id: "feedback",
@@ -11018,8 +11006,8 @@ var BOT_TEMPLATES_SUPPORT = Object.freeze([
     ],
     events: [],
     skills: ["feedback-themes"],
-    example: ["Top theme: pasting in the Windows terminal, 7 people, linked ORC-640.", "New this week: 3 people asked to export a bot."],
-    exampleZh: ["\u672C\u5468\u5934\u53F7\u4E3B\u9898\uFF1AWindows \u7EC8\u7AEF\u7C98\u8D34\u5F02\u5E38\uFF087 \u4F4D\u7528\u6237\u53CD\u9988\uFF0C\u5DF2\u5173\u8054 ORC-640\uFF09\u3002", "\u672C\u5468\u65B0\u9700\u6C42\uFF1A3 \u4F4D\u7528\u6237\u5E0C\u671B\u652F\u6301\u5206\u4EAB\u5927\u80A5\u9C7C\u961F\u53CB\u914D\u7F6E\u3002"]
+    example: ["Top theme: pasting in the Windows terminal, 7 people, linked WIS-640.", "New this week: 3 people asked to export a bot."],
+    exampleZh: ["\u672C\u5468\u5934\u53F7\u4E3B\u9898\uFF1AWindows \u7EC8\u7AEF\u7C98\u8D34\u5F02\u5E38\uFF087 \u4F4D\u7528\u6237\u53CD\u9988\uFF0C\u5DF2\u5173\u8054 WIS-640\uFF09\u3002", "\u672C\u5468\u65B0\u9700\u6C42\uFF1A3 \u4F4D\u7528\u6237\u5E0C\u671B\u652F\u6301\u5206\u4EAB\u5927\u80A5\u9C7C\u961F\u53CB\u914D\u7F6E\u3002"]
   },
   {
     id: "bug-intake",
@@ -11051,8 +11039,8 @@ var BOT_TEMPLATES_SUPPORT = Object.freeze([
       }
     ],
     skills: ["issue-triage"],
-    example: ["Drafted: \u201CTerminal freezes after sleep on macOS 27\u201D, steps from the thread.", "Possible duplicate of ORC-702."],
-    exampleZh: ["\u5DF2\u8D77\u8349\u5DE5\u5355\uFF1A\u300CmacOS 27 \u4F11\u7720\u5524\u9192\u540E\u7EC8\u7AEF\u5361\u6B7B\u300D\uFF0C\u5DF2\u6574\u7406\u539F\u5E16\u590D\u73B0\u6B65\u9AA4\u3002", "\u7591\u4F3C\u4E0E ORC-702 \u91CD\u590D\uFF0C\u8BF7\u786E\u8BA4\u3002"]
+    example: ["Drafted: \u201CTerminal freezes after sleep on macOS 27\u201D, steps from the thread.", "Possible duplicate of WIS-702."],
+    exampleZh: ["\u5DF2\u8D77\u8349\u5DE5\u5355\uFF1A\u300CmacOS 27 \u4F11\u7720\u5524\u9192\u540E\u7EC8\u7AEF\u5361\u6B7B\u300D\uFF0C\u5DF2\u6574\u7406\u539F\u5E16\u590D\u73B0\u6B65\u9AA4\u3002", "\u7591\u4F3C\u4E0E WIS-702 \u91CD\u590D\uFF0C\u8BF7\u786E\u8BA4\u3002"]
   },
   {
     id: "issue-triage",
@@ -11097,10 +11085,10 @@ var BOT_TEMPLATES_PLANNING = Object.freeze([
     name: "Project briefing",
     titleZh: "\u9879\u76EE\u5468\u62A5\u9C7C",
     line: "A weekly brief on the projects you pick.",
-    summaryZh: "\u6BCF\u5468\u4E3A\u4F60\u6574\u7406\u6240\u9009\u9879\u76EE\u7684\u8FDB\u5C55\u3001\u963B\u585E\u4E0E\u5F85\u62CD\u677F\u4E8B\u9879\u3002",
-    descriptionZh: "\u805A\u5408\u4ED3\u5E93\u4E0E\u9879\u76EE\u770B\u677F\u52A8\u6001\uFF0C\u63D0\u70BC\u201C\u672C\u5468\u53D8\u66F4 / \u5F53\u524D\u5361\u70B9 / \u9700\u8981\u51B3\u7B56\u201D\u4E09\u6BB5\u5F0F\u9AD8\u5C42\u7B80\u62A5\u3002",
+    summaryZh: "\u6BCF\u5468\u4E3A\u4F60\u6574\u7406\u6240\u9009\u9879\u76EE\u7684\u8FDB\u5C55\u3001\u963B\u585E\u4E0E\u5F85\u786E\u8BA4\u4E8B\u9879\u3002",
+    descriptionZh: "\u805A\u5408\u4ED3\u5E93\u4E0E\u9879\u76EE\u770B\u677F\u52A8\u6001\uFF0C\u63D0\u70BC\u300C\u672C\u5468\u53D8\u66F4 / \u5F53\u524D\u5361\u70B9 / \u9700\u8981\u51B3\u7B56\u300D\u4E09\u6BB5\u5F0F\u9AD8\u5C42\u7B80\u62A5\u3002",
     firstChat: "Writes what changed, what\u2019s blocked and what needs a decision for the projects you pick.",
-    firstMessageZh: "\u9488\u5BF9\u4F60\u5173\u6CE8\u7684\u9879\u76EE\u68B3\u7406\u6700\u65B0\u8FDB\u5C55\u3001\u53D7\u963B\u4EFB\u52A1\u4EE5\u53CA\u9700\u8981\u4F60\u62CD\u677F\u7684\u4E8B\u9879\uFF0C\u6BCF\u5468\u6309\u65F6\u5728\u6B64\u6C47\u62A5\u3002",
+    firstMessageZh: "\u9488\u5BF9\u4F60\u5173\u6CE8\u7684\u9879\u76EE\u68B3\u7406\u6700\u65B0\u8FDB\u5C55\u3001\u53D7\u963B\u4EFB\u52A1\u4EE5\u53CA\u9700\u8981\u4F60\u786E\u8BA4\u7684\u4E8B\u9879\uFF0C\u6BCF\u5468\u6309\u65F6\u5728\u6B64\u6C47\u62A5\u3002",
     mascot: "W1",
     watches: "Linear projects and GitHub repos",
     watchesZh: "Linear \u9879\u76EE\u770B\u677F\u4E0E GitHub \u4ED3\u5E93\u52A8\u6001",
@@ -11122,8 +11110,8 @@ var BOT_TEMPLATES_PLANNING = Object.freeze([
     ],
     events: [],
     skills: ["status-brief"],
-    example: ["Mobile v2: 6 issues closed, 2 waiting on design.", "Needs a decision: ORC-902, push permission copy."],
-    exampleZh: ["\u79FB\u52A8\u7AEF v2\uFF1A\u672C\u5468\u5173\u95ED 6 \u4E2A\u4EFB\u52A1\uFF0C2 \u9879\u7B49\u5F85\u8BBE\u8BA1\u7A3F\u3002", "\u5F85\u4F60\u62CD\u677F\uFF1AORC-902 \u63A8\u9001\u6743\u9650\u63D0\u793A\u6587\u6848\u5B9A\u7A3F\u3002"]
+    example: ["Mobile v2: 6 issues closed, 2 waiting on design.", "Needs a decision: WIS-902, push permission copy."],
+    exampleZh: ["\u79FB\u52A8\u7AEF v2\uFF1A\u672C\u5468\u5173\u95ED 6 \u4E2A\u4EFB\u52A1\uFF0C2 \u9879\u7B49\u5F85\u8BBE\u8BA1\u7A3F\u3002", "\u5F85\u4F60\u786E\u8BA4\uFF1AWIS-902 \u63A8\u9001\u6743\u9650\u63D0\u793A\u6587\u6848\u5B9A\u7A3F\u3002"]
   },
   {
     id: "docs-upkeep",
@@ -11131,7 +11119,7 @@ var BOT_TEMPLATES_PLANNING = Object.freeze([
     name: "Docs upkeep",
     titleZh: "\u6587\u6863\u4FDD\u9C9C\u9C7C",
     line: "Flags docs that no longer match merged code.",
-    summaryZh: "\u5BF9\u7167\u8FD1\u671F\u5408\u5E76\u7684\u4EE3\u7801\uFF0C\u63EA\u51FA\u5DF2\u8FC7\u65F6\u6216\u8868\u8FF0\u5931\u51C6\u7684\u6587\u6863\u9875\u9762\u3002",
+    summaryZh: "\u5BF9\u7167\u8FD1\u671F\u5408\u5E76\u7684\u4EE3\u7801\uFF0C\u627E\u51FA\u5DF2\u8FC7\u65F6\u6216\u8868\u8FF0\u5931\u51C6\u7684\u6587\u6863\u9875\u9762\u3002",
     descriptionZh: "\u6BD4\u5BF9\u4EE3\u7801\u53D8\u66F4\u4E0E\u4ED3\u5E93\u6587\u6863\uFF0C\u7CBE\u786E\u6307\u51FA\u9700\u8981\u540C\u6B65\u4FEE\u6539\u7684\u6587\u6863\u8DEF\u5F84\u3001\u5BF9\u5E94\u884C\u53F7\u4E0E\u5DEE\u5F02\u70B9\u3002",
     firstChat: "Reads last week\u2019s merged pull requests and lists docs pages that now say something wrong.",
     firstMessageZh: "\u901A\u8BFB\u4E0A\u5468\u5DF2\u5408\u5E76\u7684 PR\uFF0C\u5217\u51FA\u4E0E\u6700\u65B0\u5B9E\u73B0\u4E0D\u518D\u4E00\u81F4\u7684\u6587\u6863\u9875\u9762\u53CA\u9700\u8981\u4FEE\u8BA2\u7684\u5177\u4F53\u6BB5\u843D\u3002",
@@ -11168,7 +11156,7 @@ var BOT_TEMPLATES_PLANNING = Object.freeze([
     summaryZh: "\u5C06\u8BA8\u8BBA\u4E32\u6216\u96F6\u6563\u7B14\u8BB0\u63D0\u70BC\u6210\u53EF\u5171\u4EAB\u7684\u4E00\u9875\u5F0F\u65B9\u6848\u8BF4\u660E\u3002",
     descriptionZh: "\u4ECE\u957F\u8BA8\u8BBA\u4E2D\u68B3\u7406\u80CC\u666F\u95EE\u9898\u3001\u6838\u5FC3\u51B3\u7B56\u3001\u8303\u56F4\u8FB9\u754C\u4E0E\u672A\u51B3\u4E8B\u9879\uFF0C\u5FEB\u901F\u4EA7\u51FA\u6E05\u6670\u7684\u4E00\u9875\u7EB8\u89C4\u683C\u4E66\u3002",
     firstChat: "Give it a Slack thread or a doc. It drafts a one-page spec and asks about anything left open.",
-    firstMessageZh: "\u4E22\u7ED9\u5B83\u4E00\u6BB5\u8BA8\u8BBA\u4E32\u6216\u6587\u6863\u94FE\u63A5\uFF0C\u5B83\u4F1A\u8D77\u8349\u4E00\u9875\u5F0F\u65B9\u6848\u89C4\u683C\u4E66\uFF0C\u5E76\u4E3B\u52A8\u5411\u4F60\u8FFD\u95EE\u5C1A\u672A\u6572\u5B9A\u7684\u7EC6\u8282\u3002",
+    firstMessageZh: "\u5C06\u8BA8\u8BBA\u4E32\u6216\u6587\u6863\u94FE\u63A5\u53D1\u7ED9\u5B83\uFF0C\u5B83\u4F1A\u8D77\u8349\u4E00\u9875\u5F0F\u65B9\u6848\u89C4\u683C\u4E66\uFF0C\u5E76\u4E3B\u52A8\u5411\u4F60\u8FFD\u95EE\u5C1A\u672A\u6572\u5B9A\u7684\u7EC6\u8282\u3002",
     mascot: "W8",
     watches: "Slack threads and docs you hand it",
     watchesZh: "\u4F60\u4EA4\u529E\u7684 Slack \u8BA8\u8BBA\u4E32\u4E0E\u53C2\u8003\u6587\u6863",
@@ -11214,8 +11202,8 @@ var BOT_TEMPLATES_PLANNING = Object.freeze([
     ],
     events: [],
     skills: ["issue-triage"],
-    example: ["14 issues untouched since August.", "ORC-511 and ORC-688 look like the same bug."],
-    exampleZh: ["\u5171\u6709 14 \u6761\u4EFB\u52A1\u81EA 8 \u6708\u8D77\u672A\u66F4\u65B0\u3002", "ORC-511 \u4E0E ORC-688 \u7591\u4F3C\u4E3A\u540C\u4E00\u7F3A\u9677\uFF0C\u5EFA\u8BAE\u5408\u5E76\u3002"]
+    example: ["14 issues untouched since August.", "WIS-511 and WIS-688 look like the same bug."],
+    exampleZh: ["\u5171\u6709 14 \u6761\u4EFB\u52A1\u81EA 8 \u6708\u8D77\u672A\u66F4\u65B0\u3002", "WIS-511 \u4E0E WIS-688 \u7591\u4F3C\u4E3A\u540C\u4E00\u7F3A\u9677\uFF0C\u5EFA\u8BAE\u5408\u5E76\u3002"]
   }
 ]);
 var BOT_TEMPLATES_OPS = Object.freeze([
@@ -11296,7 +11284,7 @@ var BOT_TEMPLATES_PERSONAL = Object.freeze([
     name: "Replies you owe",
     titleZh: "\u5F85\u56DE\u63D0\u9192\u9C7C",
     line: "Reminds you of replies you still owe.",
-    summaryZh: "\u5E2E\u4F60\u8BB0\u4F4F\u8FD8\u6CA1\u56DE\u590D\u7684\u63D0\u95EE\uFF0C\u4EE5\u53CA\u8BF4\u8FC7\u201C\u56DE\u5934\u5904\u7406\u201D\u7684\u627F\u8BFA\u3002",
+    summaryZh: "\u5E2E\u4F60\u8BB0\u4F4F\u8FD8\u6CA1\u56DE\u590D\u7684\u63D0\u95EE\uFF0C\u4EE5\u53CA\u8BF4\u8FC7\u300C\u56DE\u5934\u5904\u7406\u300D\u7684\u627F\u8BFA\u3002",
     descriptionZh: "\u68C0\u7D22\u804A\u5929\u7EBF\u7A0B\u4E0E\u5DE5\u5355\u8BC4\u8BBA\u91CC\u6307\u5411\u4F60\u5374\u5C1A\u672A\u56DE\u590D\u7684\u5185\u5BB9\uFF0C\u6309\u65F6\u95F4\u5012\u6392\u9644\u539F\u5E16\u94FE\u63A5\uFF0C\u9632\u9057\u6F0F\u4E0D\u5931\u7EA6\u3002",
     firstChat: "Finds questions to you with no reply, and things you said you\u2019d do, in Slack threads and issue comments.",
     firstMessageZh: "\u5728 Slack \u7EBF\u7A0B\u4E0E Issue \u8BC4\u8BBA\u4E2D\u627E\u51FA\u5411\u4F60\u53D1\u95EE\u672A\u56DE\u3001\u6216\u4F60\u66FE\u7B54\u5E94\u8DDF\u8FDB\u7684\u4E8B\u9879\uFF0C\u6309\u6700\u65E9\u65F6\u95F4\u6392\u597D\u53D1\u7ED9\u4F60\u3002",
@@ -11321,8 +11309,8 @@ var BOT_TEMPLATES_PERSONAL = Object.freeze([
     ],
     events: [],
     skills: [],
-    example: ["You told a teammate \u201CI\u2019ll check tomorrow\u201D in #design, 2 days ago.", "ORC-881 has a question for you from yesterday."],
-    exampleZh: ["\u4E24\u5929\u524D\u4F60\u5728 #design \u91CC\u56DE\u590D\u540C\u4E8B\u201C\u6211\u660E\u5929\u770B\u4E00\u4E0B\u201D\uFF0C\u5C1A\u672A\u8DDF\u8FDB\u3002", "ORC-881 \u6628\u5929\u6709\u4E00\u6761\u5411\u4F60\u786E\u8BA4\u7684\u8BC4\u8BBA\u5F85\u56DE\u590D\u3002"]
+    example: ["You told a teammate \u201CI\u2019ll check tomorrow\u201D in #design, 2 days ago.", "WIS-881 has a question for you from yesterday."],
+    exampleZh: ["\u4E24\u5929\u524D\u4F60\u5728 #design \u91CC\u56DE\u590D\u540C\u4E8B\u300C\u6211\u660E\u5929\u770B\u4E00\u4E0B\u300D\uFF0C\u5C1A\u672A\u8DDF\u8FDB\u3002", "WIS-881 \u6628\u5929\u6709\u4E00\u6761\u5411\u4F60\u786E\u8BA4\u7684\u8BC4\u8BBA\u5F85\u56DE\u590D\u3002"]
   },
   {
     id: "standup",
@@ -11355,8 +11343,8 @@ var BOT_TEMPLATES_PERSONAL = Object.freeze([
     ],
     events: [],
     skills: ["status-brief"],
-    example: ["Yesterday: merged #4121, relay retry. Agents finished 2 workspaces.", "Today: ORC-702, review #4130."],
-    exampleZh: ["\u6628\u65E5\u5B8C\u6210\uFF1A\u5408\u5165 #4121 \u4E2D\u7EE7\u91CD\u8BD5\u4FEE\u590D\uFF0C\u667A\u80FD\u4F53\u5B8C\u6210 2 \u4E2A\u5DE5\u4F5C\u533A\u4EFB\u52A1\u3002", "\u4ECA\u65E5\u8BA1\u5212\uFF1A\u8DDF\u8FDB ORC-702\uFF0C\u8BC4\u5BA1 #4130\u3002"]
+    example: ["Yesterday: merged #4121, relay retry. Agents finished 2 workspaces.", "Today: WIS-702, review #4130."],
+    exampleZh: ["\u6628\u65E5\u5B8C\u6210\uFF1A\u5408\u5165 #4121 \u4E2D\u7EE7\u91CD\u8BD5\u4FEE\u590D\uFF0C\u667A\u80FD\u4F53\u5B8C\u6210 2 \u4E2A\u5DE5\u4F5C\u533A\u4EFB\u52A1\u3002", "\u4ECA\u65E5\u8BA1\u5212\uFF1A\u8DDF\u8FDB WIS-702\uFF0C\u8BC4\u5BA1 #4130\u3002"]
   },
   {
     id: "email-digest",
@@ -11431,8 +11419,8 @@ var BOT_TEMPLATES_PERSONAL = Object.freeze([
       }
     ],
     skills: [],
-    example: ["Mobile sync at 11: ORC-902 needs a decision; #4130 is waiting on you.", "Doc: \u201CPush permission copy\u201D."],
-    exampleZh: ["11:00 \u79FB\u52A8\u7AEF\u540C\u6B65\u4F1A\uFF1AORC-902 \u5F85\u62CD\u677F\uFF0C#4130 \u6B63\u7B49\u5F85\u4F60\u8BC4\u5BA1\u3002", "\u5173\u8054\u6587\u6863\uFF1A\u300A\u63A8\u9001\u6743\u9650\u63D0\u793A\u6587\u6848\u300B\u3002"]
+    example: ["Mobile sync at 11: WIS-902 needs a decision; #4130 is waiting on you.", "Doc: \u201CPush permission copy\u201D."],
+    exampleZh: ["11:00 \u79FB\u52A8\u7AEF\u540C\u6B65\u4F1A\uFF1AWIS-902 \u5F85\u786E\u8BA4\uFF0C#4130 \u6B63\u7B49\u5F85\u4F60\u8BC4\u5BA1\u3002", "\u5173\u8054\u6587\u6863\uFF1A\u300A\u63A8\u9001\u6743\u9650\u63D0\u793A\u6587\u6848\u300B\u3002"]
   }
 ]);
 
@@ -11464,7 +11452,7 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
         what: "Engineering progress and decisions",
         whatZh: "\u7814\u53D1\u8FDB\u5C55\u548C\u5F85\u786E\u8BA4\u4E8B\u9879",
         rrule: "30 9 * * 1-5",
-        prompt: "Compile a ketchup + unslop status-brief across active Work Items and worker dispatches. Highlight anything needing owner approval first."
+        prompt: "Compile a concise three-part status brief across active Work Items and worker dispatches. Highlight anything needing owner approval first."
       }
     ],
     events: [],
@@ -11475,7 +11463,7 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
     ],
     exampleZh: [
       "\u9700\u6C42\uFF1A\u5546\u57CE\u91CC\u641C\u4E0D\u5230\u5546\u54C1\u65F6\uFF0C\u4E0D\u8981\u4E00\u76F4\u8F6C\u5708\uFF0C\u63D0\u793A\u7528\u6237\u6362\u4E2A\u5173\u952E\u8BCD\u3002",
-      "\u4EA4\u4ED8\uFF1A\u65E0\u7ED3\u679C\u65F6\u5DF2\u663E\u793A\u201C\u6CA1\u6709\u627E\u5230\u5339\u914D\u9879\u3002\u8BD5\u8BD5\u66F4\u77ED\u7684\u5173\u952E\u8BCD\u3002\u201D\u6709\u7ED3\u679C\u548C\u65E0\u7ED3\u679C\u4E24\u79CD\u60C5\u51B5\u5747\u5DF2\u9A8C\u8BC1\uFF0C\u6539\u52A8\u7B49\u4F60\u9A8C\u6536\u3002"
+      "\u4EA4\u4ED8\uFF1A\u65E0\u7ED3\u679C\u65F6\u5DF2\u663E\u793A\u300C\u6CA1\u6709\u627E\u5230\u5339\u914D\u9879\u3002\u8BD5\u8BD5\u66F4\u77ED\u7684\u5173\u952E\u8BCD\u3002\u300D\u6709\u7ED3\u679C\u548C\u65E0\u7ED3\u679C\u4E24\u79CD\u60C5\u51B5\u5747\u5DF2\u9A8C\u8BC1\uFF0C\u6539\u52A8\u7B49\u4F60\u9A8C\u6536\u3002"
     ]
   },
   {
@@ -11514,15 +11502,15 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
       "Blocked: Staging deploy hook failed signature check twice \u2014 rotate secret?"
     ],
     exampleZh: [
-      "\u81EA\u52A8\u641E\u5B9A\uFF1A\u53BB\u91CD\u5904\u7406 14 \u6761 Webhook \u4E8B\u4EF6\uFF1B\u8C37\u6BB5\u8BB0\u5FC6\u6574\u7406\u5B8C\u6210\uFF08\u8D39\u7528 $0.12\uFF09\u3002",
+      "\u5DF2\u81EA\u52A8\u5904\u7406\uFF1A\u53BB\u91CD\u5904\u7406 14 \u6761 Webhook \u4E8B\u4EF6\uFF1B\u8C37\u6BB5\u8BB0\u5FC6\u6574\u7406\u5B8C\u6210\uFF08\u8D39\u7528 $0.12\uFF09\u3002",
       "\u963B\u585E\u5F85\u51B3\uFF1A\u9884\u53D1\u90E8\u7F72 Hook \u8FDE\u7EED\u4E24\u6B21\u9A8C\u7B7E\u5931\u8D25\uFF0C\u662F\u5426\u9700\u8981\u8F6E\u6362\u5BC6\u94A5\uFF1F"
     ]
   },
   {
     id: "chief-of-staff",
     category: "planning",
-    name: "Fleet chief of staff",
-    titleZh: "\u8230\u961F\u5E55\u50DA\u957F",
+    name: "Team chief of staff",
+    titleZh: "\u56E2\u961F\u534F\u8C03\u603B\u7BA1",
     line: "Coordinates teammates, confirms plans with you and summarizes progress.",
     summaryZh: "\u534F\u8C03\u591A\u4F4D\u961F\u53CB\uFF0C\u5148\u548C\u4F60\u786E\u8BA4\u5206\u5DE5\uFF0C\u518D\u8DDF\u8FDB\u8FDB\u5EA6\u548C\u4EA4\u4ED8\u3002",
     descriptionZh: "\u4E3A\u8DE8\u9879\u76EE\u5DE5\u4F5C\u62DF\u5B9A\u8BA1\u5212\uFF0C\u534F\u8C03\u961F\u53CB\u5E76\u884C\u63A8\u8FDB\uFF0C\u6C47\u603B\u5404\u9879\u6210\u679C\u3002",
@@ -11530,8 +11518,8 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
     firstMessageZh: "\u5148\u786E\u8BA4\u76EE\u6807\u548C\u5404\u4F4D\u961F\u53CB\u7684\u5206\u5DE5\uFF0C\u518D\u628A\u8BA8\u8BBA\u6574\u7406\u6210\u4E00\u9875\u8BA1\u5212\u3002",
     mascot: "W7",
     watches: "Multi-bot group threads, open decisions, and cross-project milestones",
-    watchesZh: "\u591A\u9C7C\u7FA4\u804A\u534F\u4F5C\u3001\u8DE8\u9879\u76EE\u91CC\u7A0B\u7891\u4E0E\u6240\u6709\u5F85\u62CD\u677F\u5DE5\u4F5C\u9879",
-    does: "Coordinates specialist bots behind plan-gate approval, builds 4-part context-recall capsules, and distills executive status briefs.",
+    watchesZh: "\u591A\u9C7C\u7FA4\u804A\u534F\u4F5C\u3001\u8DE8\u9879\u76EE\u91CC\u7A0B\u7891\u4E0E\u6240\u6709\u5F85\u786E\u8BA4\u5DE5\u4F5C\u9879",
+    does: "Coordinates specialist bots behind plan approval, builds 4-part context-recall capsules, and distills executive status briefs.",
     doesZh: "\u7B49\u4F60\u6279\u51C6\u8BA1\u5212\u540E\u534F\u8C03\u961F\u53CB\u5206\u5DE5\uFF0C\u5F52\u7EB3\u8FDB\u5C55\u548C\u5F85\u786E\u8BA4\u7684\u95EE\u9898\u3002",
     reports: "Here, weekday mornings and after major milestones",
     reportsZh: "\u6BCF\u4E2A\u5DE5\u4F5C\u65E5\u65E9\u95F4\u53CA\u5173\u952E\u8282\u70B9\u540E\u5728\u6B64\u6C47\u62A5",
@@ -11541,10 +11529,10 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
         id: "weekday-exec-brief",
         when: "Weekdays at 9 AM",
         whenZh: "\u5DE5\u4F5C\u65E5 09:00",
-        what: "Cross-fleet ketchup digest",
-        whatZh: "\u5168\u8230\u961F\u9AD8\u5C42\u51B3\u7B56\u7B80\u62A5",
+        what: "Cross-team status digest",
+        whatZh: "\u8DE8\u56E2\u961F\u9AD8\u5C42\u51B3\u7B56\u7B80\u62A5",
         rrule: "0 9 * * 1-5",
-        prompt: "Summarize fleet-wide progress with status-brief (ketchup + unslop) and attach a 4-part context-recall capsule for top active items."
+        prompt: "Summarize team-wide progress with status-brief and attach a 4-part context-recall capsule for top active items."
       }
     ],
     events: [],
@@ -11554,7 +11542,7 @@ var BOT_TEMPLATES_CAPTAIN = Object.freeze([
       "Progress: Confirmed the owners and next steps for four active tasks."
     ],
     exampleZh: [
-      "\u5F85\u62CD\u677F\uFF1AQ4 \u53D1\u5E03\u7FA4\u804A\u534F\u4F5C\u8BA1\u5212\uFF083 \u4F4D\u4E13\u5BB6\u9C7C\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u6279\u51C6\u6267\u884C\uFF09\u3002",
+      "\u5F85\u786E\u8BA4\uFF1AQ4 \u53D1\u5E03\u7FA4\u804A\u534F\u4F5C\u8BA1\u5212\uFF083 \u4F4D\u4E13\u5BB6\u961F\u53CB\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u6279\u51C6\u6267\u884C\uFF09\u3002",
       "\u8FDB\u5C55\uFF1A4 \u9879\u8FDB\u884C\u4E2D\u7684\u5DE5\u4F5C\u90FD\u5DF2\u660E\u786E\u8D1F\u8D23\u4EBA\u548C\u4E0B\u4E00\u6B65\u3002"
     ]
   }
@@ -11730,7 +11718,7 @@ function BotTemplatesDialog({ open, onClose }) {
             /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconSparkles, { size: 16 }),
             /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { id: titleId, className: "dsh-bots-modal-title", children: tr("bots.templates.title", "Bot templates") })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": "Close", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconX, { size: 16 }) })
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "dsh-bots-icon-btn", onClick: onClose, "aria-label": locale === "zh-CN" ? "\u5173\u95ED" : "Close", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(IconX, { size: 16 }) })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { style: { padding: "12px 24px", borderBottom: "0.5px solid var(--dsw-alias-border-l1)", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dsh-bots-search-box", style: { margin: 0, width: 240, flexShrink: 0 }, children: [
@@ -11945,7 +11933,7 @@ function CrewRulesChoice({ zh, checked, onChange }) {
       /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("input", { type: "checkbox", checked, onChange: (event) => onChange(event.target.checked) }),
       zh ? "\u4ECE\u4E0B\u4E00\u8F6E\u5F00\u59CB\u5171\u4EAB\u56E2\u961F\u7EA6\u5B9A" : "Share team conventions from the next turn"
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u9ED8\u8BA4\u53EA\u5173\u8054\u4F1A\u8BDD\uFF0C\u4FDD\u7559\u5386\u53F2\u3001\u6A21\u578B\u3001\u5DE5\u5177\u548C\u6743\u9650\u3002\u52FE\u9009\u540E\u6BCF\u8F6E\u8BFB\u53D6\u961F\u53CB\u7684 CREW.md\uFF0C\u4E0D\u5171\u4EAB\u79C1\u4EBA\u7B14\u8BB0\u548C\u5176\u4ED6\u4EFB\u52A1\u3002\u89E3\u9664\u5173\u8054\u540E\u505C\u6B62\u8BFB\u53D6\uFF0C\u5DF2\u8BFB\u5185\u5BB9\u4ECD\u5728\u5386\u53F2\u4E2D\u3002" : "Leave unchecked to link only. Sharing reads CREW.md each turn, not private notes or other tasks. History, model, tools and permissions stay unchanged. Unlinking stops future reads without changing earlier messages." })
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u9ED8\u8BA4\u53EA\u5173\u8054\u4F1A\u8BDD\uFF0C\u4FDD\u7559\u5386\u53F2\u3001\u6A21\u578B\u3001\u5DE5\u5177\u548C\u6743\u9650\u3002\u52FE\u9009\u540E\u6BCF\u8F6E\u8BFB\u53D6\u961F\u53CB\u7684\u56E2\u961F\u7EA6\u5B9A\u6587\u4EF6\uFF0C\u4E0D\u5171\u4EAB\u79C1\u4EBA\u7B14\u8BB0\u548C\u5176\u4ED6\u4EFB\u52A1\u3002\u89E3\u9664\u5173\u8054\u540E\u505C\u6B62\u8BFB\u53D6\uFF0C\u5DF2\u8BFB\u5185\u5BB9\u4ECD\u5728\u5386\u53F2\u4E2D\u3002" : "Leave unchecked to link only. Sharing reads the teammate\u2019s team conventions each turn, not private notes or other tasks. History, model, tools, and permissions stay unchanged. Unlinking stops future reads without changing earlier messages." })
   ] });
 }
 
@@ -13253,7 +13241,7 @@ function DeleteBotConfirmDialog({
       description: tr(
         "bots.row.deleteDescription",
         "Its folder, with its soul and memory, stays at {{path}}.",
-        { path: bot.homePath || "~/.whaleisle/bots" }
+        { path: bot.homePath || "~/.wisle/bots" }
       ),
       confirmLabel: tr("bots.row.deleteConfirm", "Delete bot"),
       extra: hasBlockers ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", children: [
@@ -13262,9 +13250,9 @@ function DeleteBotConfirmDialog({
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { children: zh ? "\u5B58\u5728\u672A\u4FDD\u5B58\u7684\u8349\u7A3F\uFF0C\u5DF2\u963B\u6B62\u5220\u9664" : "Unsaved drafts detected \u2014 delete blocked" })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("ul", { className: "dsh-bots-draft-blocker-list", children: [
-          blockers.soulDirty && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? "SOUL.md \u5B58\u5728\u672A\u4FDD\u5B58\u6216\u5B58\u5728\u51B2\u7A81\u7684\u4FEE\u6539" : "SOUL.md has unsaved or conflicted edits" }),
-          blockers.homeDraft && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? "\u4E3B\u5BF9\u8BDD (Home Chat) \u8F93\u5165\u6846\u5B58\u5728\u672A\u53D1\u9001\u8349\u7A3F" : "Home Chat has an unsaved message draft" }),
-          blockers.itemDraftKeys.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? `\u5DE5\u4F5C\u6761\u76EE\u8BC4\u8BBA\u533A\u5B58\u5728 ${blockers.itemDraftKeys.length} \u4EFD\u672A\u53D1\u9001\u8349\u7A3F` : `${blockers.itemDraftKeys.length} work item comment draft(s) unsent` })
+          blockers.soulDirty && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? "\u4EBA\u8BBE\u4E0E\u6307\u4EE4\u5B58\u5728\u672A\u4FDD\u5B58\u6216\u51B2\u7A81\u7684\u4FEE\u6539" : "Instructions have unsaved or conflicted edits" }),
+          blockers.homeDraft && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? "\u4E3B\u5BF9\u8BDD\u8F93\u5165\u6846\u5B58\u5728\u672A\u53D1\u9001\u8349\u7A3F" : "Home Chat has an unsaved message draft" }),
+          blockers.itemDraftKeys.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("li", { children: zh ? `\u5DE5\u4F5C\u9879\u8BC4\u8BBA\u533A\u5B58\u5728 ${blockers.itemDraftKeys.length} \u4EFD\u672A\u53D1\u9001\u8349\u7A3F` : `${blockers.itemDraftKeys.length} unsent work item comment ${blockers.itemDraftKeys.length === 1 ? "draft" : "drafts"}` })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: [
           blockers.soulDirty && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
@@ -13276,7 +13264,7 @@ function DeleteBotConfirmDialog({
                 onClose();
                 botsStore.openBotSettings(bot.id, { host: "panel", page: "soul" });
               },
-              children: zh ? "\u524D\u5F80\u4FDD\u5B58 SOUL.md" : "Go to SOUL.md"
+              children: zh ? "\u524D\u5F80\u4FDD\u5B58\u4EBA\u8BBE\u4E0E\u6307\u4EE4" : "Go to Instructions"
             }
           ),
           blockers.homeDraft && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
@@ -13746,7 +13734,7 @@ function BotConversationLeading({ sessionId }) {
               },
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(IconMessageSquare, { size: 13 }),
-                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: locale === "zh-CN" ? "\u65B0\u5EFA\u652F\u7EBF\u804A\u5929" : "New side chat" })
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: locale === "zh-CN" ? "\u65B0\u5EFA\u652F\u7EBF\u5BF9\u8BDD" : "New side chat" })
               ]
             }
           ),
@@ -13993,9 +13981,9 @@ function BotFirstScreen({ bot, className, onDismiss }) {
               /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { minWidth: 0 }, children: [
                 /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
                   /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { fontSize: 14, lineHeight: "20px", fontWeight: 600 }, children: bot.name }),
-                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", children: zh ? "\u8230\u961F\u5DF2\u5C31\u7EEA" : "Fleet ready" })
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", children: zh ? "\u56E2\u961F\u5DF2\u5C31\u7EEA" : "Team ready" })
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-muted", children: zh ? `${activeCount}/${fleetBots.length} \u4F4D\u961F\u53CB\u5728\u7EBF${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} \u9879\u5F85\u62CD\u677F` : ""}` : `${activeCount}/${fleetBots.length} bots active${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} needs you` : ""}` })
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-muted", children: zh ? `${activeCount}/${fleetBots.length} \u4F4D\u961F\u53CB\u5728\u7EBF${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} \u9879\u5F85\u786E\u8BA4` : ""}` : `${activeCount}/${fleetBots.length} bots active${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} needs you` : ""}` })
               ] })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }, children: [
@@ -14005,7 +13993,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
                   onClick: () => botsStore.setRightPanelTab("home", bot.id),
-                  children: zh ? "\u6253\u5F00\u6218\u62A5" : "Overview"
+                  children: zh ? "\u67E5\u770B\u6982\u89C8" : "Overview"
                 }
               ),
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
@@ -14013,7 +14001,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-icon-btn",
-                  "aria-label": collapsed ? zh ? "\u5C55\u5F00\u8230\u961F\u72B6\u6001" : "Expand fleet status" : zh ? "\u6536\u8D77\u8230\u961F\u72B6\u6001" : "Collapse fleet status",
+                  "aria-label": collapsed ? zh ? "\u5C55\u5F00\u56E2\u961F\u72B6\u6001" : "Expand team status" : zh ? "\u6536\u8D77\u56E2\u961F\u72B6\u6001" : "Collapse team status",
                   onClick: () => setCollapsed((prev) => !prev),
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotChevron, { open: !collapsed, size: 14 })
                 }
@@ -14066,7 +14054,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "text",
                   className: "dsh-bots-pinput",
-                  placeholder: zh ? "\u4E00\u53E5\u8BDD\u63CF\u8FF0\u9700\u6C42\uFF0C\u4E00\u952E\u5BF9\u8BDD\u5EFA\u961F\u53CB\uFF08\u5982\uFF1A\u76EF CI \u5931\u8D25\u5E76\u63D0\u4FEE\u590D PR\uFF09" : "Describe a role to spin up a teammate\u2026",
+                  placeholder: zh ? "\u8F93\u5165\u89D2\u8272\u63CF\u8FF0\uFF0C\u5FEB\u901F\u521B\u5EFA\u961F\u53CB\u2026" : "Describe a role to create a teammate\u2026",
                   value: offerPrompt,
                   onChange: (e) => setOfferPrompt(e.target.value),
                   onKeyDown: (e) => {
@@ -14096,8 +14084,8 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-icon",
-                  title: zh ? "\u65B0\u5EFA\u7FA4\u804A\u7F16\u961F" : "New bot group",
-                  "aria-label": zh ? "\u65B0\u5EFA\u7FA4\u804A\u7F16\u961F" : "New bot group",
+                  title: zh ? "\u65B0\u5EFA\u534F\u4F5C\u7FA4\u7EC4" : "New bot group",
+                  "aria-label": zh ? "\u65B0\u5EFA\u534F\u4F5C\u7FA4\u7EC4" : "New bot group",
                   onClick: () => botsStore.openModal({ kind: "group" }),
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconUsers, { size: 13 })
                 }
@@ -14419,7 +14407,7 @@ function BotGroupReplyPicker({
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconUsers, { size: 14, style: { opacity: 0.8 } }),
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { className: "dsh-bots-reply-option-text", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-pmenu-item-label", children: tr("bots.groups.allBots", "\u5168\u90E8\u961F\u53CB") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u672A @\u63D0\u53CA \u65F6\uFF0C\u6240\u6709\u6D3B\u8DC3\u961F\u53CB\u5171\u540C\u56DE\u590D" : "All active teammates reply" })
+                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u9ED8\u8BA4\u5168\u4F53\u6D3B\u8DC3\u961F\u53CB\u56DE\u590D" : "All active teammates reply" })
                 ] }),
                 replyMode.kind === "all" && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconCheck, { size: 13, className: "dsh-bots-pmenu-check" })
               ]
@@ -14437,7 +14425,7 @@ function BotGroupReplyPicker({
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconMessageSquare, { size: 14, style: { opacity: 0.8 } }),
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { className: "dsh-bots-reply-option-text", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-pmenu-item-label", children: tr("bots.groups.onlyWhenMentioned", "\u4EC5 @\u63D0\u53CA") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u53EA\u6709\u663E\u5F0F @\u961F\u53CB \u6216 @everyone \u65F6\u624D\u56DE\u590D" : "Only reply when @mentioned" })
+                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u4EC5 @\u961F\u53CB \u6216 @everyone \u65F6\u56DE\u590D" : "Reply only when @mentioned" })
                 ] }),
                 replyMode.kind === "mentions" && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconCheck, { size: 13, className: "dsh-bots-pmenu-check" })
               ]
@@ -14457,8 +14445,8 @@ function BotGroupReplyPicker({
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconShield, { size: 14, style: { opacity: 0.8 } }),
                 /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { className: "dsh-bots-reply-option-text", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-pmenu-item-label", children: zh ? "\u534F\u8C03\u8005\u8BA1\u5212\u5BA1\u6279" : "Coordinator plan-gate" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u5148\u7531\u534F\u8C03\u8005\u62DF\u5B9A\u8BA1\u5212\u5E76\u7ECF\u4F60\u6279\u51C6\u540E\u5206\u6D3E" : "Coordinator drafts plan for approval" })
+                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-pmenu-item-label", children: zh ? "\u8BA1\u5212\u5BA1\u6279\u6A21\u5F0F" : "Plan approval" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "dsh-bots-reply-option-desc", children: zh ? "\u534F\u8C03\u8005\u5148\u62DF\u5B9A\u8BA1\u5212\uFF0C\u6279\u51C6\u540E\u6267\u884C" : "Coordinator plans first, runs on approval" })
                 ] }),
                 replyMode.kind === "coordinator" && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(IconCheck, { size: 13, className: "dsh-bots-pmenu-check" })
               ]
@@ -14890,7 +14878,7 @@ function TurnStepsDisclosure({ turn, zh }) {
   if (steps.length === 0) {
     return null;
   }
-  const label = steps.length === 1 && steps[0].kind === "thinking" ? zh ? "\u601D\u8003\u8FC7\u7A0B" : "Thinking" : zh ? `\u601D\u8003\u4E0E\u5DE5\u5177\u6B65\u9AA4 (${steps.length})` : `Steps & tools (${steps.length})`;
+  const label = steps.length === 1 && steps[0].kind === "thinking" ? zh ? "\u601D\u8003\u8FC7\u7A0B" : "Thinking" : zh ? `\u601D\u8003\u4E0E\u5DE5\u5177\u6B65\u9AA4\uFF08${steps.length}\uFF09` : `Steps & tools (${steps.length})`;
   return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("div", { className: "dsh-bots-turn-steps", children: [
     /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
       "button",
@@ -15202,7 +15190,7 @@ function BotGroupRoomView() {
   };
   const draftAudience = botGroupDraftAudience(draft, sharedGroup, memberBots);
   const coordBotName = replyModeObj.kind === "coordinator" ? memberBots.find((b) => b.id === replyModeObj.coordinatorBotId)?.name ?? memberBots[0]?.name ?? "" : "";
-  const audienceLabel = replyModeObj.kind === "coordinator" && draftAudience !== "invalid" && !draftAudience.addressed ? zh ? `\u534F\u8C03\u8005\uFF1A${coordBotName}\uFF08\u5148\u51FA\u8BA1\u5212\u518D\u5BA1\u6279\uFF09` : `Coordinator: ${coordBotName} (plan-gate)` : formatBotGroupAudience(draftAudience, sharedGroup, memberBots, tr);
+  const audienceLabel = replyModeObj.kind === "coordinator" && draftAudience !== "invalid" && !draftAudience.addressed ? zh ? `\u534F\u8C03\u8005\uFF1A${coordBotName}\uFF08\u8BA1\u5212\u5BA1\u6279\uFF09` : `Coordinator: ${coordBotName} (plan approval)` : formatBotGroupAudience(draftAudience, sharedGroup, memberBots, tr);
   const appendImageFiles = async (files) => {
     const imageFiles = files.filter((f) => f.type.startsWith("image/"));
     if (imageFiles.length === 0) return;
@@ -15746,15 +15734,21 @@ function BotGroupRoomView() {
                   /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("div", { className: "dsh-bots-row", children: [
                     /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("span", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
                       /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(IconShield, { size: 13 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { children: awaitingPlan ? zh ? "\u534F\u8C03\u8005\u6267\u884C\u8BA1\u5212 \xB7 \u5F85\u4F60\u6279\u51C6" : "Coordinator Plan \xB7 Awaiting approval" : zh ? "\u534F\u8C03\u8005\u6267\u884C\u8BA1\u5212" : "Coordinator Plan" })
+                      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { children: awaitingPlan ? zh ? "\u6267\u884C\u8BA1\u5212 \xB7 \u5F85\u5BA1\u6279" : "Execution plan \xB7 Awaiting approval" : zh ? "\u6267\u884C\u8BA1\u5212" : "Execution plan" })
                     ] }),
                     /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("span", { className: "dsh-bots-row-left", style: { gap: 6 }, children: [
-                      planSteps.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-badge", children: zh ? `${planSteps.length} \u6B65\u9AA4 \xB7 Worktree \u9694\u79BB` : `${planSteps.length} ${planSteps.length === 1 ? "step" : "steps"} \xB7 Worktree isolated` }),
+                      planSteps.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-badge", children: zh ? `${planSteps.length} \u6B65\u9AA4 \xB7 \u9694\u79BB\u5DE5\u4F5C\u526F\u672C` : `${planSteps.length} ${planSteps.length === 1 ? "step" : "steps"} \xB7 Isolated worktree` }),
                       /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
                         "span",
                         {
                           className: `dsh-bots-badge ${awaitingPlan ? "dsh-bots-badge-warn" : activePlan?.status === "completed" ? "dsh-bots-badge-success" : activePlan?.status === "failed" || activePlan?.status === "rejected" ? "dsh-bots-badge-danger" : "dsh-bots-badge-accent"}`,
-                          children: activePlan?.status || (awaitingPlan ? "awaiting_approval" : "running")
+                          children: {
+                            awaiting_approval: zh ? "\u5F85\u5BA1\u6279" : "Awaiting approval",
+                            running: zh ? "\u6267\u884C\u4E2D" : "Running",
+                            completed: zh ? "\u5DF2\u5B8C\u6210" : "Completed",
+                            failed: zh ? "\u5931\u8D25" : "Failed",
+                            rejected: zh ? "\u5DF2\u62D2\u7EDD" : "Rejected"
+                          }[activePlan?.status || (awaitingPlan ? "awaiting_approval" : "running")] ?? (activePlan?.status || (awaitingPlan ? "awaiting_approval" : "running"))
                         }
                       )
                     ] })
@@ -15782,7 +15776,7 @@ function BotGroupRoomView() {
                             }
                           ),
                           verifyOutcome === "passed" && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", "data-dsh-bots-step-verify": "passed", children: zh ? "\u6821\u9A8C\u901A\u8FC7" : "Verified" }),
-                          verifyOutcome === "failed" && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", "data-dsh-bots-step-verify": "failed", children: zh ? `\u6821\u9A8C\u5931\u8D25${typeof step.verifyExitCode === "number" ? ` (${step.verifyExitCode})` : ""}` : `Verify failed${typeof step.verifyExitCode === "number" ? ` (${step.verifyExitCode})` : ""}` })
+                          verifyOutcome === "failed" && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", "data-dsh-bots-step-verify": "failed", children: zh ? `\u6821\u9A8C\u5931\u8D25${typeof step.verifyExitCode === "number" ? `\uFF08${step.verifyExitCode}\uFF09` : ""}` : `Verify failed${typeof step.verifyExitCode === "number" ? ` (${step.verifyExitCode})` : ""}` })
                         ] })
                       ] }),
                       /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("div", { className: "dsh-bots-muted", children: step.task || step.summary || "" }),
@@ -15790,7 +15784,7 @@ function BotGroupRoomView() {
                     ] }, step.stepId || `step-${sIdx}`);
                   }) }),
                   awaitingPlan && /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("div", { className: "dsh-bots-row", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6279\u51C6\u540E\u6309\u5E76\u53D1 \u22643\u3001\u6DF1\u5EA6 \u22646 \u4E0E\u9632\u73AF\u89C4\u5219\u5206\u6D3E\u6267\u884C\u3002" : "Dispatches with max concurrency 3 and loop guards upon approval." }),
+                    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6279\u51C6\u540E\u5C06\u6309\u5E76\u53D1\u9650\u5236\u5B89\u5168\u6267\u884C\u3002" : "Runs safely with concurrency guards upon approval." }),
                     /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
                       "button",
                       {
@@ -15997,7 +15991,7 @@ function BotGroupRoomView() {
             ref: textareaRef,
             className: "dsh-bots-group-composer-input",
             rows: 2,
-            placeholder: zh ? "\u53D1\u6D88\u606F\u7ED9\u9C7C\u7FA4\u6210\u5458\u2026 \u8F93\u5165 @ \u63D0\u53CA\u5927\u80A5\u9C7C\u961F\u53CB\uFF0C\u652F\u6301 Ctrl+V \u7C98\u8D34\u56FE\u7247" : "Message the group\u2026 Type @ to mention or paste images",
+            placeholder: zh ? `\u53D1\u6D88\u606F\u2026 @ \u63D0\u53CA\u961F\u53CB\uFF0C${typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? "\u2318V" : "Ctrl+V"} \u7C98\u8D34\u56FE\u7247` : "Message the group\u2026 @ to mention, paste images",
             value: draft,
             onPaste: handlePaste,
             onChange: (e) => {
@@ -16435,10 +16429,10 @@ function formatSuggestionStartFailure(res, zh) {
 }
 function formatLookNowFailure2(res, zh) {
   if (res.reason === "budget_exceeded") {
-    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u8D85\u51FA\u9884\u7B97\u9650\u5236" : "Look around skipped: budget_exceeded";
+    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u5DF2\u8FBE\u5230\u6BCF\u65E5\u9884\u7B97\u4E0A\u9650" : "Look around skipped: daily budget reached";
   }
   if (res.reason === "off_peak_only") {
-    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u4EC5\u8C37\u6BB5\u8FD0\u884C" : "Look around skipped: off_peak_only";
+    return zh ? "\u5DE1\u89C6\u8DF3\u8FC7\uFF1A\u5F53\u524D\u4EC5\u5141\u8BB8\u8C37\u6BB5\u8FD0\u884C" : "Look around skipped: off-peak hours only";
   }
   const detail = res.summary || res.error || res.reason;
   if (res.skipped) {
@@ -16449,10 +16443,10 @@ function formatLookNowFailure2(res, zh) {
 function formatAutomationRunFailure(res, name2, zh) {
   const budgetCode = res.budgetReason || res.reason;
   if (budgetCode === "budget_exceeded") {
-    return zh ? `\u4EFB\u52A1\u8DF3\u8FC7\uFF08\u8D85\u51FA\u9884\u7B97\u9650\u5236\uFF09\uFF1A${name2}` : `Automation skipped (budget_exceeded): ${name2}`;
+    return zh ? `\u4EFB\u52A1\u8DF3\u8FC7\uFF08\u5DF2\u8FBE\u5230\u6BCF\u65E5\u9884\u7B97\u4E0A\u9650\uFF09\uFF1A${name2}` : `Automation skipped (daily budget reached): ${name2}`;
   }
   if (budgetCode === "off_peak_only") {
-    return zh ? `\u4EFB\u52A1\u8DF3\u8FC7\uFF08\u4EC5\u8C37\u6BB5\u8FD0\u884C\uFF09\uFF1A${name2}` : `Automation skipped (off_peak_only): ${name2}`;
+    return zh ? `\u4EFB\u52A1\u8DF3\u8FC7\uFF08\u5F53\u524D\u4EC5\u5141\u8BB8\u8C37\u6BB5\u8FD0\u884C\uFF09\uFF1A${name2}` : `Automation skipped (off-peak hours only): ${name2}`;
   }
   if (res.skipped || res.reason === "skipped_budget") {
     const detail2 = res.budgetReason || res.error || res.summary || res.reason;
@@ -16952,12 +16946,12 @@ function BotActivityUpcoming({
             {
               type: "button",
               className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost",
-              title: zh ? "\u624B\u52A8\u586B\u5199\u5B9A\u65F6\u4EFB\u52A1\u8868\u5355" : "Quick manual form",
+              title: zh ? "\u4F7F\u7528\u8868\u5355\u521B\u5EFA\u5B9A\u65F6\u4EFB\u52A1" : "Quick manual form",
               onClick: () => {
                 setAutosSectionOpen(true);
                 setCreatingAuto((prev) => !prev);
               },
-              children: zh ? "\u624B\u52A8" : "Form"
+              children: zh ? "\u8868\u5355" : "Form"
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
@@ -16965,8 +16959,8 @@ function BotActivityUpcoming({
             {
               type: "button",
               className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
-              "aria-label": zh ? "\u5728\u4E3B\u5BF9\u8BDD\u65B0\u5EFA\u81EA\u52A8\u5316" : "New automation in Home Chat",
-              title: zh ? "\u6253\u5F00\u4E3B\u5BF9\u8BDD\u5E76\u9884\u586B\u8349\u7A3F\u521B\u5EFA\u81EA\u52A8\u5316" : "Open Home Chat with automation draft",
+              "aria-label": zh ? "\u5728\u4E3B\u5BF9\u8BDD\u4E2D\u521B\u5EFA" : "Create in Home Chat",
+              title: zh ? "\u5728\u4E3B\u5BF9\u8BDD\u4E2D\u521B\u5EFA" : "Create in Home Chat",
               onClick: handleOpenHomeForNewAutomation,
               children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(IconPlus, { size: 12 })
             }
@@ -16991,14 +16985,14 @@ function BotActivityUpcoming({
             {
               className: "dsh-bots-ptextarea",
               rows: 2,
-              placeholder: zh ? "\u89E6\u53D1\u65F6\u7ED9\u673A\u5668\u4EBA\u7684\u6307\u4EE4\u2026" : "Prompt to run when triggered\u2026",
+              placeholder: zh ? "\u89E6\u53D1\u65F6\u7ED9\u961F\u53CB\u7684\u6307\u4EE4\u2026" : "Prompt to run when triggered\u2026",
               value: autoPrompt,
               onChange: (e) => setAutoPrompt(e.target.value)
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("div", { className: "dsh-bots-row", children: [
             /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("label", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("span", { children: zh ? "\u95F4\u9694(\u5206\u949F)" : "Every (min)" }),
+              /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("span", { children: zh ? "\u95F4\u9694\uFF08\u5206\u949F\uFF09" : "Every (min)" }),
               /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
                 "input",
                 {
@@ -17020,7 +17014,7 @@ function BotActivityUpcoming({
                   className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
                   disabled: !autoPrompt.trim(),
                   onClick: () => void handleCreateAuto(),
-                  children: zh ? "\u4FDD\u5B58" : "Create"
+                  children: zh ? "\u521B\u5EFA" : "Create"
                 }
               )
             ] })
@@ -17037,7 +17031,7 @@ function BotActivityUpcoming({
             type: "button",
             className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost",
             onClick: () => setShowAllAutos(true),
-            children: zh ? `\u5C55\u5F00\u5176\u4F59 ${hiddenAutoCount} \u6761\u5B9A\u65F6\u4EFB\u52A1` : `Show ${hiddenAutoCount} more automations`
+            children: zh ? `\u5C55\u5F00\u5176\u4F59 ${hiddenAutoCount} \u9879` : `Show ${hiddenAutoCount} more`
           }
         ),
         showAllAutos && scheduledAutos.length > MAX_VISIBLE_AUTOMATIONS && /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
@@ -17046,7 +17040,7 @@ function BotActivityUpcoming({
             type: "button",
             className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost",
             onClick: () => setShowAllAutos(false),
-            children: zh ? "\u6536\u8D77\u90E8\u5206\u5B9A\u65F6\u4EFB\u52A1" : "Show fewer automations"
+            children: zh ? "\u6536\u8D77" : "Show fewer"
           }
         ),
         oneShotWaits.map((wait) => /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("div", { className: "dsh-bots-settings-row", children: [
@@ -17096,7 +17090,7 @@ function BotActivityUpcoming({
           }
         )
       ] }),
-      suggestions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u6682\u65E0\u5DE1\u89C6\u5EFA\u8BAE\u3002\u70B9\u51FB\u300C\u7ACB\u5373\u5DE1\u89C6\u300D\u8BA9\u5927\u80A5\u9C7C\u961F\u53CB\u626B\u63CF\u8FD1\u671F\u4E0A\u4E0B\u6587\u3002" : "No suggestions right now." }) : suggestions.map((sug) => {
+      suggestions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u6682\u65E0\u5DE1\u89C6\u5EFA\u8BAE\uFF0C\u70B9\u51FB\u300C\u7ACB\u5373\u5DE1\u89C6\u300D\u83B7\u53D6\u3002" : "No suggestions. Click \u201CLook now\u201D to refresh." }) : suggestions.map((sug) => {
         const unread = localUnreadIds[sug.id] !== void 0 ? localUnreadIds[sug.id] : isSuggestionUnread(sug, upNextSeenAt);
         const href = sug.link || sug.url || null;
         const busyAction = busySuggestionIds[sug.id];
@@ -17278,7 +17272,7 @@ function LegacyProjectHistory({ botId, projectId }) {
 var import_jsx_runtime22 = require("react/jsx-runtime");
 function BotItemStats({ zh, filter, counts, onSelect }) {
   const stats = [
-    ["needs_you", zh ? "\u5F85\u62CD\u677F" : "Decide"],
+    ["needs_you", zh ? "\u5F85\u786E\u8BA4" : "Decide"],
     ["review", zh ? "\u5F85\u9A8C\u6536" : "Review"],
     ["waiting", zh ? "\u7B49\u5F85\u4E2D" : "Waiting"],
     ["done", zh ? "\u5DF2\u5B8C\u6210" : "Done"]
@@ -17309,7 +17303,7 @@ function BotItemWait({ item, locale }) {
   return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(import_jsx_runtime23.Fragment, { children: [
     item.waitNote && /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("span", { className: "dsh-bots-muted", style: { overflowWrap: "anywhere" }, children: item.waitNote }),
     item.waitUntil && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("span", { className: "dsh-bots-muted", children: [
-      zh ? "\u9884\u8BA1\u56DE\u8BBF\uFF1A" : "Check back: ",
+      zh ? "\u4E0B\u6B21\u68C0\u67E5\uFF1A" : "Check back: ",
       new Date(item.waitUntil).toLocaleString(locale)
     ] })
   ] });
@@ -17547,7 +17541,7 @@ function BotItemQuestionStep({
                 disabled: locked,
                 className: "dsh-bots-ptextarea dsh-bots-qstep-other-input",
                 "aria-label": zh ? `${decision.question}\uFF1A\u5176\u4ED6\u56DE\u7B54` : `${decision.question}: Other answer`,
-                placeholder: zh ? "\u5176\u4ED6\u2026\uFF08\u81EA\u7531\u8F93\u5165\u8865\u5145\uFF09" : "Other\u2026 (type a custom answer)",
+                placeholder: zh ? "\u5176\u4ED6\u8865\u5145\u2026" : "Other\u2026",
                 value: otherVal,
                 onChange: (e) => {
                   const nextVal = e.target.value;
@@ -17597,7 +17591,7 @@ function BotItemReplyingTo({
 }) {
   const { locale } = useBotsLocale();
   const zh = locale === "zh-CN";
-  const trimmed = summary.trim() || (zh ? "\u673A\u5668\u4EBA\u63D0\u95EE" : "Bot question");
+  const trimmed = summary.trim() || (zh ? "\u961F\u53CB\u63D0\u95EE" : "Teammate question");
   return /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsh-bots-replying-to", role: "region", "aria-label": zh ? "\u6B63\u5728\u56DE\u590D\u63D0\u95EE" : "Replying to question", children: [
     /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)(
       "button",
@@ -17633,13 +17627,13 @@ var import_jsx_runtime26 = require("react/jsx-runtime");
 function formatParkedReasonLabel(reason, zh) {
   const clean = reason.trim();
   if (clean === "node_offline") {
-    return zh ? "\u76EE\u6807\u8282\u70B9\u79BB\u7EBF (node_offline)" : "Target node offline (node_offline)";
+    return zh ? "\u76EE\u6807\u8282\u70B9\u5DF2\u79BB\u7EBF" : "Target node is offline";
   }
   if (clean === "node_offline_during_verify") {
-    return zh ? "\u9A8C\u8BC1\u671F\u95F4\u8282\u70B9\u79BB\u7EBF (node_offline_during_verify)" : "Node offline during verify";
+    return zh ? "\u9A8C\u8BC1\u671F\u95F4\u76EE\u6807\u8282\u70B9\u5DF2\u79BB\u7EBF" : "Target node went offline during verification";
   }
   if (clean === "park_deadline_exceeded") {
-    return zh ? "\u6CCA\u8F66\u8D85\u65F6 (park_deadline_exceeded)" : "Park deadline exceeded";
+    return zh ? "\u7B49\u5F85\u8282\u70B9\u91CD\u8FDE\u5DF2\u8D85\u65F6" : "Reconnection wait timed out";
   }
   return clean;
 }
@@ -17660,7 +17654,7 @@ function BotParkedBadge({ reason, deadline, showReason = true }) {
         className: "dsh-bots-badge dsh-bots-badge-parked",
         "data-dsh-bots-parked-badge": "",
         title: tooltip || void 0,
-        children: tr("bots.work.parkedBadge", zh ? "[\u5DF2\u6CCA\u8F66]" : "[Parked]")
+        children: tr("bots.work.parkedBadge", zh ? "[\u5DF2\u6302\u8D77]" : "[Paused]")
       }
     ),
     showReason && friendly && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)(
@@ -17954,9 +17948,9 @@ function Submission({ botId, item, review, compact, onMutated }) {
               "tree ",
               treeShort
             ] }),
-            files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge", children: zh ? `${files.length} \u4E2A\u53D8\u66F4\u6587\u4EF6` : `${files.length} file(s)` }),
+            files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge", children: zh ? `${files.length} \u4E2A\u53D8\u66F4\u6587\u4EF6` : `${files.length} ${files.length === 1 ? "file" : "files"}` }),
             previewClean === true && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", children: zh ? "\u672A\u68C0\u6D4B\u5230\u5408\u5165\u51B2\u7A81" : "Clean merge preview" }),
-            !changed && (previewClean === false || previewConflicts.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", children: zh ? `\u68C0\u6D4B\u5230\u51B2\u7A81 (${previewConflicts.length || 1})` : `Conflicts (${previewConflicts.length || 1})` })
+            !changed && (previewClean === false || previewConflicts.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", children: zh ? `\u68C0\u6D4B\u5230\u51B2\u7A81\uFF08${previewConflicts.length || 1}\uFF09` : `Conflicts (${previewConflicts.length || 1})` })
           ] }),
           previewSummary && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("div", { className: "dsh-bots-muted", children: previewSummary }),
           files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("div", { className: "dsh-bots-work-diff-files", children: files.map((file, idx) => /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsh-bots-badge", style: { fontFamily: "var(--ds-font-family-code)" }, children: formatDiffFileLabel(file) }, `f-${idx}`)) }),
@@ -18020,9 +18014,10 @@ function eventSummaryText(ev, zh) {
     return data.text;
   }
   if (ev.kind === "status" && typeof data.to === "string") {
-    const reason = typeof data.reason === "string" && data.reason.trim() ? `\uFF08${data.reason.trim()}\uFF09` : "";
-    const labels = { planned: "\u5DF2\u8BA1\u5212", review: "\u5F85\u9A8C\u6536", done: "\u5DF2\u5B8C\u6210", working: "\u8FDB\u884C\u4E2D", waiting: "\u7B49\u5F85\u56DE\u8BBF", needs_you: "\u9700\u8981\u4F60", canceled: "\u5DF2\u53D6\u6D88" };
-    return zh ? `\u72B6\u6001\u53D8\u66F4\u4E3A${labels[data.to] || data.to}${reason}` : `Status changed to ${data.to}${reason}`;
+    const reason = typeof data.reason === "string" && data.reason.trim() ? zh ? `\uFF08${data.reason.trim()}\uFF09` : ` (${data.reason.trim()})` : "";
+    const labelsZh = { planned: "\u5DF2\u8BA1\u5212", review: "\u5F85\u9A8C\u6536", done: "\u5DF2\u5B8C\u6210", working: "\u8FDB\u884C\u4E2D", waiting: "\u7B49\u5F85\u8DDF\u8FDB", needs_you: "\u9700\u8981\u4F60", canceled: "\u5DF2\u53D6\u6D88" };
+    const labelsEn = { planned: "Planned", review: "In review", done: "Done", working: "Working", waiting: "Waiting", needs_you: "Needs you", canceled: "Canceled" };
+    return zh ? `\u72B6\u6001\u53D8\u66F4\u4E3A${labelsZh[data.to] || data.to}${reason}` : `Status changed to ${labelsEn[data.to] || data.to}${reason}`;
   }
   if (ev.kind === "snoozed") {
     return zh ? "\u5DF2\u8BBE\u7F6E\u5EF6\u540E\u63D0\u9192" : "Snoozed item";
@@ -18674,7 +18669,7 @@ ${text}` : text);
         {
           type: "button",
           className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
-          title: zh ? "\u8FD4\u56DE\u5217\u8868 (Esc / Alt+\u2190)" : "Back (Esc / Alt+Left)",
+          title: zh ? "\u8FD4\u56DE\u5217\u8868\uFF08Esc / Alt+\u2190\uFF09" : "Back (Esc / Alt+Left)",
           onClick: onBack,
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(IconChevronLeft, { size: 12 }),
@@ -18703,7 +18698,7 @@ ${text}` : text);
             type: "button",
             className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
             disabled: !prevUid,
-            title: zh ? "\u4E0A\u4E00\u6761 (Alt+Ctrl/\u2318+\u2191)" : "Previous item (Alt+Cmd/Ctrl+Up)",
+            title: zh ? "\u4E0A\u4E00\u6761\uFF08Alt+Ctrl/\u2318+\u2191\uFF09" : "Previous item (Alt+Cmd/Ctrl+Up)",
             onClick: () => {
               if (prevUid) {
                 focusAfterStepRef.current = "prev";
@@ -18720,7 +18715,7 @@ ${text}` : text);
             type: "button",
             className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
             disabled: !nextUid,
-            title: zh ? "\u4E0B\u4E00\u6761 (Alt+Ctrl/\u2318+\u2193)" : "Next item (Alt+Cmd/Ctrl+Down)",
+            title: zh ? "\u4E0B\u4E00\u6761\uFF08Alt+Ctrl/\u2318+\u2193\uFF09" : "Next item (Alt+Cmd/Ctrl+Down)",
             onClick: () => {
               if (nextUid) {
                 focusAfterStepRef.current = "next";
@@ -18732,7 +18727,7 @@ ${text}` : text);
         )
       ] })
     ] }),
-    loading && !item || item && item.uid !== itemUid ? /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-item-skeleton", "aria-busy": "true", "aria-label": zh ? "\u6B63\u5728\u52A0\u8F7D\u6761\u76EE\u8BE6\u60C5" : "Loading item", children: [
+    loading && !item || item && item.uid !== itemUid ? /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-item-skeleton", "aria-busy": "true", "aria-label": zh ? "\u6B63\u5728\u52A0\u8F7D\u5DE5\u4F5C\u9879\u8BE6\u60C5" : "Loading item", children: [
       /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-pcard", children: [
         /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-skel-line", style: { width: "24%", height: 12 } }),
         /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-skel-line", style: { width: "82%", height: 18 } }),
@@ -18752,7 +18747,7 @@ ${text}` : text);
         /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-skel-line", style: { width: "92%", height: 13 } }),
         /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-skel-line", style: { width: "64%", height: 13 } })
       ] })
-    ] }) : !item ? /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u672A\u627E\u5230\u8BE5\u5DE5\u4F5C\u6761\u76EE" : "Item not found." }) : /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)(import_jsx_runtime27.Fragment, { children: [
+    ] }) : !item ? /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u672A\u627E\u5230\u8BE5\u5DE5\u4F5C\u9879" : "Item not found." }) : /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)(import_jsx_runtime27.Fragment, { children: [
       /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-pcard", children: [
         /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-row", children: [
           /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
@@ -19057,7 +19052,7 @@ ${text}` : text);
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(BotChevron, { open: decisionsOpen, size: 12 }),
               /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(IconFileText, { size: 12 }),
-              /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { children: zh ? "\u51B3\u7B56\u5BA1\u8BA1\u8868 (decisions TSV)" : "Decision audit (TSV)" }),
+              /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { children: zh ? "\u51B3\u7B56\u8BB0\u5F55" : "Decision log" }),
               /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsh-bots-badge", children: decisionRows.length })
             ]
           }
@@ -19135,7 +19130,7 @@ ${text}` : text);
                 className: `dsh-bots-timeline-entry ${isFlashed ? "dsh-bots-timeline-flash" : ""}`.trim(),
                 children: [
                   /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-row", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { style: { fontWeight: 600, fontSize: 11.5 }, children: ev.actor?.kind === "owner" ? zh ? "\u4F60" : "You" : ev.actor?.kind || "Bot" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { style: { fontWeight: 600, fontSize: 11.5 }, children: ev.actor?.kind === "owner" ? zh ? "\u4F60" : "You" : ev.actor?.kind || (zh ? "\u961F\u53CB" : "Teammate") }),
                     /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsh-bots-muted", children: formatRelativeTime(ev.createdAt, now, locale) })
                   ] }),
                   /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { style: { fontSize: 12, whiteSpace: "pre-wrap" }, children: eventSummaryText(ev, zh) }),
@@ -19214,7 +19209,7 @@ ${text}` : text);
               }
             ),
             hasOpenQuestion && !replyingActive && /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsh-bots-plain-banner", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { children: zh ? "\u666E\u901A\u8BC4\u8BBA\u6A21\u5F0F\uFF08\u4E0D\u4F1A\u7ED3\u9898\uFF09" : "Plain comment (won\u2019t close question)" }),
+              /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { children: zh ? "\u666E\u901A\u8BC4\u8BBA\uFF08\u4E0D\u7ED3\u9898\uFF09" : "Plain comment (keeps question open)" }),
               /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(
                 "button",
                 {
@@ -19245,7 +19240,10 @@ ${text}` : text);
                 ref: composerRef,
                 className: `dsh-bots-ptextarea dsh-bots-composer-textarea ${composerGlow ? "dsh-bots-composer-glow" : ""}`.trim(),
                 rows: replyingActive ? 4 : 2,
-                placeholder: replyingActive ? zh ? "\u56DE\u590D\u673A\u5668\u4EBA\u7684\u63D0\u95EE\uFF0C\u6216\u7C98\u8D34/\u62D6\u5165\u56FE\u7247\u4E0E\u6587\u4EF6\u2026 (Ctrl+Enter \u53D1\u9001)" : "Reply to the question, or paste/drop files\u2026 (Ctrl+Enter)" : zh ? "\u6DFB\u52A0\u8BC4\u8BBA\uFF0C\u6216\u7C98\u8D34/\u62D6\u5165\u56FE\u7247\u4E0E\u6587\u4EF6\u2026 (Ctrl+Enter \u53D1\u9001)" : "Add a comment, or paste/drop files\u2026 (Ctrl+Enter)",
+                placeholder: (() => {
+                  const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? "\u2318Enter" : "Ctrl+Enter";
+                  return replyingActive ? zh ? `\u56DE\u590D\u63D0\u95EE\uFF0C\u652F\u6301\u7C98\u8D34\u56FE\u7247\u6216\u6587\u4EF6\uFF08${mod} \u53D1\u9001\uFF09` : `Reply, or paste/drop files\u2026 (${mod})` : zh ? `\u6DFB\u52A0\u8BC4\u8BBA\uFF0C\u652F\u6301\u7C98\u8D34\u56FE\u7247\u6216\u6587\u4EF6\uFF08${mod} \u53D1\u9001\uFF09` : `Add a comment, or paste/drop files\u2026 (${mod})`;
+                })(),
                 value: comment,
                 onChange: (e) => setComment(e.target.value),
                 onPaste: handlePaste,
@@ -19326,7 +19324,7 @@ function normalizeWorkItems(raw) {
     uid: String(row.uid ?? row.id ?? "")
   })).filter((row) => row.uid.length > 0);
 }
-function extractItemRisk(item) {
+function extractItemRisk(item, zh) {
   if (typeof item.risk === "string" && item.risk.trim()) {
     return item.risk.trim();
   }
@@ -19335,7 +19333,7 @@ function extractItemRisk(item) {
     return qData.risk.trim();
   }
   if (qData && typeof qData.exitCode === "number" && qData.exitCode !== 0) {
-    return `\u9000\u51FA\u7801 ${qData.exitCode}`;
+    return zh ? `\u9000\u51FA\u7801 ${qData.exitCode}` : `Exit code ${qData.exitCode}`;
   }
   return null;
 }
@@ -19687,7 +19685,7 @@ function BotActivityTab({ bot, filterOpen }) {
           className: "dsh-bots-chip",
           "data-active": statusFilter === "attention" ? "true" : "false",
           onClick: () => toggleFilter("attention"),
-          children: zh ? "\u4EC5\u770B\u9700\u8981\u4F60\u5904\u7406" : "Only needs you"
+          children: zh ? "\u4EC5\u770B\u5F85\u5904\u7406" : "Needs you"
         }
       ),
       /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)(
@@ -19719,7 +19717,7 @@ function BotActivityTab({ bot, filterOpen }) {
       ),
       /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-all-clear-body", children: [
         /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-all-clear-title", children: zh ? "\u5F53\u524D\u4E00\u5207\u987A\u5229" : "All clear" }),
-        /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-muted", children: zh ? `${bot.name} \u6682\u65E0\u5F85\u4F60\u5904\u7406\u6216\u6B63\u5728\u8FD0\u884C\u7684\u5DE5\u4F5C\u6761\u76EE` : `No pending questions or active runs for ${bot.name}.` })
+        /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-muted", children: zh ? `${bot.name} \u6682\u65E0\u5F85\u4F60\u5904\u7406\u6216\u6B63\u5728\u8FD0\u884C\u7684\u5DE5\u4F5C\u9879` : `No pending questions or active runs for ${bot.name}.` })
       ] })
     ] }),
     itemsError && /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { role: "alert", className: "dsh-bots-error-box", children: [
@@ -19739,7 +19737,7 @@ function BotActivityTab({ bot, filterOpen }) {
       needsYouTotal > 0 && /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-psection", "data-digest-section": "needs-you", children: [
         /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-section-head", children: /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("span", { className: "dsh-bots-section-title", children: [
           /* @__PURE__ */ (0, import_jsx_runtime28.jsx)(IconSparkles, { size: 12 }),
-          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { children: zh ? "\u5F85\u62CD\u677F" : "Decisions" }),
+          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { children: zh ? "\u5F85\u786E\u8BA4" : "Decisions" }),
           /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-warn", children: needsYouTotal })
         ] }) }),
         requestCount > 0 && accessRequests.map((req) => /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", children: [
@@ -19750,7 +19748,7 @@ function BotActivityTab({ bot, filterOpen }) {
             ] }),
             req.source && /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-badge", children: req.source })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-muted", children: req.message || (zh ? "\u8BF7\u6C42\u5411\u6B64\u673A\u5668\u4EBA\u63D0\u95EE\u7684\u6743\u9650" : "Requested permission to ask this bot.") }),
+          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("div", { className: "dsh-bots-muted", children: req.message || (zh ? "\u8BF7\u6C42\u5411\u6B64\u961F\u53CB\u63D0\u95EE\u7684\u6743\u9650" : "Requested permission to ask this teammate.") }),
           /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { style: { display: "flex", gap: 6 }, children: [
             /* @__PURE__ */ (0, import_jsx_runtime28.jsx)(
               "button",
@@ -19775,7 +19773,7 @@ function BotActivityTab({ bot, filterOpen }) {
         needsYouItems.map((item) => {
           const askData = item.question?.data ?? (item.question?.ask ? { ask: item.question.ask } : null);
           const shape = askData ? botItemQuestionShape(askData) : null;
-          const riskText = extractItemRisk(item);
+          const riskText = extractItemRisk(item, zh);
           const recText = extractItemRecommended(item, shape);
           const evidenceLinks = [...item.links ?? [], ...item.evidenceLinks ?? []];
           return /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", "data-dsh-bots-decision-card": item.uid, children: [
@@ -19800,7 +19798,7 @@ function BotActivityTab({ bot, filterOpen }) {
               )
             ] }),
             (recText || riskText) && /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-decision-meta", children: [
-              recText && /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-accent", children: zh ? `\u63A8\u8350\uFF1A${recText}` : `Rec: ${recText}` }),
+              recText && /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-accent", children: zh ? `\u63A8\u8350\uFF1A${recText}` : `Recommended: ${recText}` }),
               riskText && /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime28.jsx)(IconAlertTriangle, { size: 10 }),
                 /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { children: zh ? `\u98CE\u9669\uFF1A${riskText}` : `Risk: ${riskText}` })
@@ -19860,7 +19858,7 @@ function BotActivityTab({ bot, filterOpen }) {
     /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-psection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-section-head", children: [
         /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("span", { className: "dsh-bots-section-title", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { children: zh ? "\u5DE5\u4F5C\u6761\u76EE" : "Items" }),
+          /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { children: zh ? "\u5DE5\u4F5C\u9879" : "Items" }),
           /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-badge", children: page ? inboxTotal : "\u2014" }),
           statusFilter === "all" && inProgress > 0 && /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("span", { className: "dsh-bots-muted", children: [
             zh ? "\u63A8\u8FDB\u4E2D" : "In progress",
@@ -19875,7 +19873,7 @@ function BotActivityTab({ bot, filterOpen }) {
             type: "button",
             className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
             onClick: () => void batchStatus(staleItems.map((i) => i.uid), "canceled"),
-            children: zh ? `\u6E05\u7406 ${staleItems.length} \u6761\u9648\u65E7\u9879` : `Clean ${staleItems.length} stale`
+            children: zh ? `\u6E05\u7406\u9648\u65E7\u9879\uFF08${staleItems.length}\uFF09` : `Clean stale (${staleItems.length})`
           }
         )
       ] }),
@@ -20037,7 +20035,7 @@ function BotActivityTab({ bot, filterOpen }) {
         className: "dsh-bots-pbtn",
         disabled: paging,
         onClick: () => void fetchPage(page.nextCursor),
-        children: zh ? "\u52A0\u8F7D\u66F4\u591A\u5DE5\u4F5C\u9879" : "Load more items"
+        children: zh ? "\u52A0\u8F7D\u66F4\u591A" : "Load more"
       }
     ),
     /* @__PURE__ */ (0, import_jsx_runtime28.jsx)(
@@ -20060,7 +20058,7 @@ function BotActivityTab({ bot, filterOpen }) {
         onClick: () => botsStore.openBotSettings(bot.id, { host: "panel", page: "budget" }),
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsh-bots-row-left", style: { gap: 6 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u4ECA\u65E5\u8D39\u7528 (UTC)" : "Today (UTC)" }),
+            /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u4ECA\u65E5\u8D39\u7528\uFF08UTC\uFF09" : "Today (UTC)" }),
             /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("strong", { className: "dsh-bots-num", children: budgetCost(budgetUsage, zh) }),
             budgetUsage?.isOffPeak !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: `dsh-bots-badge ${budgetUsage.isOffPeak ? "dsh-bots-badge-success" : "dsh-bots-badge-warn"}`, children: budgetUsage.isOffPeak ? zh ? "\u8C37\u6BB5" : "Off-peak" : zh ? "\u5CF0\u6BB5" : "Peak" }),
             cacheHitPct !== null && /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("span", { className: "dsh-bots-muted", children: zh ? `\u7F13\u5B58 ${cacheHitPct}%` : `Cache ${cacheHitPct}%` })
@@ -20271,7 +20269,7 @@ function workerStateLabel(state, zh) {
   const map = {
     "needs-you": ["\u7B49\u5F85\u5904\u7406", "Needs you"],
     queued: ["\u6392\u961F\u4E2D", "Queued"],
-    preparing: ["\u7B49\u5F85\u63A5\u5355", "Awaiting acceptance"],
+    preparing: ["\u7B49\u5F85\u63A5\u6536", "Awaiting acceptance"],
     verifying: ["\u9A8C\u8BC1\u4E2D", "Verifying"],
     parked: ["\u7B49\u5F85\u91CD\u8FDE", "Awaiting reconnection"],
     running: ["\u8FD0\u884C\u4E2D", "Running"],
@@ -20287,7 +20285,7 @@ function workerStateLabel(state, zh) {
 function crewRoleLabel(role, zh) {
   if (role === "researcher") return zh ? "\u8C03\u7814\u5458" : "Researcher";
   if (role === "reviewer") return zh ? "\u5BA1\u6821\u5458" : "Reviewer";
-  return !role || role === "crew" ? zh ? "\u6267\u884C\u8239\u5458" : "Crew" : role;
+  return !role || role === "crew" ? zh ? "\u534F\u4F5C\u4F1A\u8BDD" : "Collaborator" : role;
 }
 function formatWorkerDuration(ms) {
   const totalSec = Math.max(0, Math.floor(ms / 1e3));
@@ -20591,7 +20589,7 @@ function BotChatsTab({ bot }) {
       setAdoptCwd("");
       setAdoptRole("crew");
       await loadCrew();
-      botsStore.pushToast({ message: zh ? "\u5DF2\u5C06\u666E\u901A\u4F1A\u8BDD\u6536\u7F16\u4E3A\u8239\u5458" : "Session adopted as crew", tone: "success" });
+      botsStore.pushToast({ message: zh ? "\u5DF2\u5173\u8054\u8BE5\u4F1A\u8BDD" : "Session linked", tone: "success" });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     } finally {
@@ -20608,7 +20606,7 @@ function BotChatsTab({ bot }) {
       if (document.activeElement === release || document.activeElement === document.body) {
         crewToggle.current?.focus({ preventScroll: true });
       }
-      botsStore.pushToast({ message: zh ? "\u5DF2\u91CA\u653E\u8BE5\u8239\u5458\u4F1A\u8BDD" : "Crew session released", tone: "info" });
+      botsStore.pushToast({ message: zh ? "\u5DF2\u89E3\u9664\u8BE5\u4F1A\u8BDD\u7684\u5173\u8054" : "Session unlinked", tone: "info" });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     } finally {
@@ -20750,7 +20748,7 @@ function BotChatsTab({ bot }) {
                 className: workerBadgeClass(enriched.state),
                 "data-dsh-bots-parked-badge": enriched.state === "parked" || enriched.parkedReason ? "" : void 0,
                 title: enriched.parkedReason ? zh ? `\u539F\u56E0\uFF1A${enriched.parkedReason}` : `Reason: ${enriched.parkedReason}` : void 0,
-                children: enriched.state !== "parked" && enriched.parkedReason ? zh ? `[\u5DF2\u6CCA\u8F66] ${workerStateLabel(enriched.state, zh)}` : `[Parked] ${workerStateLabel(enriched.state, zh)}` : workerStateLabel(enriched.state, zh)
+                children: enriched.state !== "parked" && enriched.parkedReason ? zh ? `[\u5DF2\u6302\u8D77] ${workerStateLabel(enriched.state, zh)}` : `[Paused] ${workerStateLabel(enriched.state, zh)}` : workerStateLabel(enriched.state, zh)
               }
             )
           ] }),
@@ -20984,7 +20982,7 @@ function BotChatsTab({ bot }) {
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(BotChevron, { open: crewOpen, size: 12 }),
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(IconUsers, { size: 12 }),
-              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u5DF2\u6536\u7F16\u8239\u5458" : "Adopted crew" }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u5DF2\u5173\u8054\u4F1A\u8BDD" : "Linked sessions" }),
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-badge", children: crewList.length })
             ]
           }
@@ -21002,12 +21000,12 @@ function BotChatsTab({ bot }) {
             },
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(IconPlus, { size: 11 }),
-              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u6536\u7F16\u666E\u901A\u4F1A\u8BDD\u4E3A\u8239\u5458\u2026" : "Adopt session\u2026" })
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u5173\u8054\u4F1A\u8BDD\u2026" : "Link session\u2026" })
             ]
           }
         )
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: crewPanelId, children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(BotDisclosure, { open: crewOpen, children: crewList.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4 }, children: zh ? "\u6682\u65E0\u6536\u7F16\u7684\u666E\u901A\u4F1A\u8BDD\u3002\u53EF\u628A\u5DF2\u6709\u5F00\u53D1/\u8C03\u7814\u4F1A\u8BDD\u7EB3\u5165\u5F53\u524D\u961F\u53CB\u9EBE\u4E0B\u534F\u540C\u8C03\u5EA6\u3002" : "No adopted crew sessions yet." }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }, children: crewList.map((crew) => /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: crewPanelId, children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(BotDisclosure, { open: crewOpen, children: crewList.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4 }, children: zh ? "\u6682\u65E0\u5DF2\u5173\u8054\u4F1A\u8BDD\u3002\u53EF\u5C06\u5DF2\u6709\u4F1A\u8BDD\u5173\u8054\u81F3\u6B64\u961F\u53CB\u534F\u4F5C\u3002" : "No linked sessions yet." }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }, children: crewList.map((crew) => /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
         SplitRow,
         {
           className: "dsh-bots-tree-row",
@@ -21023,7 +21021,7 @@ function BotChatsTab({ bot }) {
                 e.stopPropagation();
                 void handleReleaseCrew(crew.sessionId, crew.membershipEpoch);
               },
-              children: zh ? "\u91CA\u653E" : "Release"
+              children: zh ? "\u89E3\u9664\u5173\u8054" : "Unlink"
             }
           ),
           children: /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { style: { flex: 1, minWidth: 0, width: "100%" }, children: [
@@ -21094,14 +21092,14 @@ function BotChatsTab({ bot }) {
       ] }) }, idx)) }) : matchedChats.length === 0 && matchedWorkers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-empty", children: tr("bots.search.noMatches", "\u672A\u627E\u5230\u5339\u914D\u7ED3\u679C") }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-psection", children: [
           /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-search-section-head", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u5BF9\u8BDD (Chats)" : "Chats" }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u5BF9\u8BDD" : "Chats" }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-badge", children: matchedChats.length })
           ] }),
           matchedChats.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-muted", style: { padding: "2px 4px" }, children: zh ? "\u65E0\u5339\u914D\u5BF9\u8BDD" : "No matching chats" }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: matchedChats.map(renderChatRow) })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-psection", children: [
           /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-search-section-head", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u540E\u53F0\u4EFB\u52A1 (Workers)" : "Workers" }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { children: zh ? "\u540E\u53F0\u4EFB\u52A1" : "Workers" }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-badge", children: matchedWorkers.length })
           ] }),
           matchedWorkers.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-muted", style: { padding: "2px 4px" }, children: zh ? "\u65E0\u5339\u914D\u540E\u53F0\u4EFB\u52A1" : "No matching workers" }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 3 }, children: matchedWorkers.map(
@@ -21109,7 +21107,7 @@ function BotChatsTab({ bot }) {
           ) })
         ] })
       ] })
-    ) : shownChats.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u6682\u65E0\u804A\u5929\u8BB0\u5F55\u3002\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u65B0\u5EFA\u5BF9\u8BDD\u300D\u5F00\u59CB\u3002" : "No chats yet." }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
+    ) : shownChats.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u6682\u65E0\u5BF9\u8BDD\u8BB0\u5F55" : "No chats yet" }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
       shownChats.map(renderChatRow),
       (remaining > 0 || canShowFewer) && /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-chats-pager", children: [
         remaining > 0 && /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
@@ -21258,7 +21256,7 @@ function BotChatsTab({ bot }) {
         dialogProps: { "data-dsh-bots-adopt-modal": "" },
         children: ({ titleId, descriptionId }) => /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)(import_jsx_runtime29.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-modal-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: titleId, className: "dsh-bots-modal-title", children: zh ? "\u6536\u7F16\u666E\u901A\u4F1A\u8BDD\u4E3A\u8239\u5458" : "Adopt ordinary session as crew" }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: titleId, className: "dsh-bots-modal-title", children: zh ? "\u5173\u8054\u73B0\u6709\u4F1A\u8BDD" : "Link existing session" }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
               "button",
               {
@@ -21272,9 +21270,9 @@ function BotChatsTab({ bot }) {
             )
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsh-bots-modal-body", style: { display: "flex", flexDirection: "column", gap: 10 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: descriptionId, className: "dsh-bots-muted", children: zh ? `\u5C06\u5DF2\u6709\u666E\u901A\u4F1A\u8BDD\u7EB3\u5165\u300C${bot.name}\u300D\u7684\u8239\u5458\u7F16\u961F\uFF0C\u968F\u65F6\u53EF\u4E00\u952E\u91CA\u653E\uFF0C\u4E0D\u4F1A\u4FEE\u6539\u539F\u4F1A\u8BDD\u5386\u53F2\u3002` : `Link an existing session under "${bot.name}" as a crew member. Reversible at any time.` }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { id: descriptionId, className: "dsh-bots-muted", children: zh ? `\u5C06\u5DF2\u6709\u4F1A\u8BDD\u5173\u8054\u81F3\u300C${bot.name}\u300D\uFF0C\u968F\u65F6\u53EF\u89E3\u9664\uFF0C\u4E0D\u5F71\u54CD\u539F\u5386\u53F2\u3002` : `Link an existing session to "${bot.name}". Reversible at any time.` }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("label", { className: "dsh-bots-field", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u666E\u901A\u4F1A\u8BDD" : "Conversation" }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u9009\u62E9\u4F1A\u8BDD" : "Conversation" }),
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
                 "input",
                 {
@@ -21295,7 +21293,7 @@ function BotChatsTab({ bot }) {
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(CrewRulesChoice, { zh, checked: shareRules, onChange: setShareRules }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("label", { className: "dsh-bots-field", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u8239\u5458\u6807\u9898\uFF08\u53EF\u9009\uFF09" : "Title (optional)" }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u534F\u4F5C\u6807\u9898\uFF08\u53EF\u9009\uFF09" : "Title (optional)" }),
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
                 "input",
                 {
@@ -21314,18 +21312,18 @@ function BotChatsTab({ bot }) {
                 {
                   type: "text",
                   className: "dsh-bots-input",
-                  placeholder: "C:/repo/path",
+                  placeholder: zh ? "\u4F8B\u5982\uFF1A/path/to/repo" : "/path/to/repo",
                   value: adoptCwd,
                   onChange: (e) => setAdoptCwd(e.target.value)
                 }
               )
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("label", { className: "dsh-bots-field", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u7F16\u961F\u89D2\u8272" : "Crew role" }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u534F\u4F5C\u89D2\u8272" : "Collaboration role" }),
               /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
                 SettingsSelect,
                 {
-                  "aria-label": zh ? "\u7F16\u961F\u89D2\u8272" : "Crew role",
+                  "aria-label": zh ? "\u534F\u4F5C\u89D2\u8272" : "Collaboration role",
                   variant: "block",
                   size: "md",
                   align: "start",
@@ -21347,7 +21345,7 @@ function BotChatsTab({ bot }) {
                 "data-variant": "primary",
                 disabled: !adoptSessionId.trim() || adoptSessionId.trim() === bot.chatSessionId || adoptSessionId.trim() === bot.homeSessionId || adopting,
                 onClick: () => void handleAdoptSubmit(),
-                children: adopting ? zh ? "\u6536\u7F16\u4E2D\u2026" : "Adopting\u2026" : zh ? "\u786E\u8BA4\u6536\u7F16" : "Adopt crew"
+                children: adopting ? zh ? "\u5173\u8054\u4E2D\u2026" : "Linking\u2026" : zh ? "\u786E\u8BA4\u5173\u8054" : "Link session"
               }
             )
           ] })
@@ -21481,14 +21479,14 @@ function reduceWebhookDeleteConfirm(pending, action) {
 // vendor/dsh-whale/src/client/components/BotConnectorsTab.tsx
 var import_jsx_runtime30 = require("react/jsx-runtime");
 var CHANNEL_LABELS = {
-  feishu: { zh: "\u98DE\u4E66 (Feishu)", en: "Feishu" },
-  wecom: { zh: "\u4F01\u4E1A\u5FAE\u4FE1 (WeCom)", en: "WeCom" },
-  dingtalk: { zh: "\u9489\u9489 (DingTalk)", en: "DingTalk" },
+  feishu: { zh: "\u98DE\u4E66", en: "Feishu" },
+  wecom: { zh: "\u4F01\u4E1A\u5FAE\u4FE1", en: "WeCom" },
+  dingtalk: { zh: "\u9489\u9489", en: "DingTalk" },
   telegram: { zh: "Telegram", en: "Telegram" },
   discord: { zh: "Discord", en: "Discord" },
   slack: { zh: "Slack", en: "Slack" },
   qq: { zh: "QQ \u9891\u9053 / \u673A\u5668\u4EBA", en: "QQ" },
-  weixin: { zh: "\u5FAE\u4FE1 (Weixin)", en: "Weixin" },
+  weixin: { zh: "\u5FAE\u4FE1", en: "Weixin" },
   whatsapp: { zh: "WhatsApp", en: "WhatsApp" }
 };
 var INTERACTIVE_CARD_CHANNELS = /* @__PURE__ */ new Set(["feishu", "slack", "telegram", "discord"]);
@@ -21829,7 +21827,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
         /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-section-head", children: [
           /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("span", { className: "dsh-bots-section-title", children: [
             /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(IconPlug, { size: 13 }),
-            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? `IM \u6E20\u9053\u8DEF\u7531 (${channels.length} \u6E20\u9053)` : `IM Channels (${channels.length})` })
+            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? `IM \u6E20\u9053\u8DEF\u7531\uFF08${channels.length}\uFF09` : `IM channels (${channels.length})` })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(
             "button",
@@ -21867,8 +21865,8 @@ function BotConnectorsTab({ bot, embedded = false }) {
         (data !== null || !loadError) && /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)(import_jsx_runtime30.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-settings-row", children: [
             /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u4F5C\u4E3A\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM routing bot" }),
-              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u5355\u72EC\u7ED1\u5B9A Bot \u6216\u7FA4\u804A\u5BA4\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u5C06\u81EA\u52A8\u56DE\u9000\u5230\u6B64\u961F\u53CB\uFF1B\u901A\u9053\u51ED\u636E\u8BF7\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u914D\u7F6E\u3002" : "Unassigned IM messages fall back to this bot. Configure channel credentials in Settings \u203A Remote \u203A Channels." })
+              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM teammate" }),
+              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u914D\u7F6E\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u9ED8\u8BA4\u8F6C\u4EA4\u6B64\u961F\u53CB\u3002\u6E20\u9053\u51ED\u636E\u89C1\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u3002" : "Unassigned IM messages fall back here. Configure channels in Settings \u203A Remote \u203A Channels." })
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(
               Switch,
@@ -21884,12 +21882,12 @@ function BotConnectorsTab({ bot, embedded = false }) {
             const isGroup = ch.targetKind === "group";
             const isInteractive = ch.cardCapability === "interactive_card";
             const selectOptions = isGroup ? [
-              { id: "", label: zh ? "\u9009\u62E9\u7FA4\u804A\u5BA4..." : "Select Group Room..." },
+              { id: "", label: zh ? "\u9009\u62E9\u7FA4\u804A\u5BA4\u2026" : "Select group room\u2026" },
               ...allGroups.map((group) => {
                 const isCoordinator = typeof group.replyMode === "object" ? group.replyMode?.kind === "coordinator" : group.replyMode === "coordinator";
                 return {
                   id: group.id,
-                  label: isCoordinator ? `${group.name} (${zh ? "\u7FA4\u804A \xB7 Plan-Gate" : "Group \xB7 Plan-Gate"})` : `${group.name} (${zh ? "\u7FA4\u804A" : "Group"})`
+                  label: isCoordinator ? zh ? `${group.name}\uFF08\u7FA4\u804A \xB7 \u8BA1\u5212\u5BA1\u6279\uFF09` : `${group.name} (Group \xB7 Plan approval)` : zh ? `${group.name}\uFF08\u7FA4\u804A\uFF09` : `${group.name} (Group)`
                 };
               })
             ] : [
@@ -21928,7 +21926,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
                                 e.stopPropagation();
                                 void handleSwitchTargetKind(ch.kind, "bot");
                               },
-                              children: zh ? "Bot" : "Bot"
+                              children: zh ? "\u961F\u53CB" : "Teammate"
                             }
                           ),
                           /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(
@@ -21938,12 +21936,12 @@ function BotConnectorsTab({ bot, embedded = false }) {
                               className: `dsh-bots-segmented-btn ${isGroup ? "is-active" : ""}`,
                               "aria-pressed": isGroup,
                               disabled: saving || allGroups.length === 0,
-                              title: allGroups.length === 0 ? zh ? "\u8BF7\u5148\u521B\u5EFA\u7FA4\u804A\u5BA4" : "Create a Group Room first" : void 0,
+                              title: allGroups.length === 0 ? zh ? "\u8BF7\u5148\u521B\u5EFA\u7FA4\u804A\u5BA4" : "Create a group room first" : void 0,
                               onClick: (e) => {
                                 e.stopPropagation();
                                 void handleSwitchTargetKind(ch.kind, "group");
                               },
-                              children: zh ? "\u7FA4\u804A\u5BA4" : "Group Room"
+                              children: zh ? "\u7FA4\u804A\u5BA4" : "Group room"
                             }
                           )
                         ]
@@ -21964,7 +21962,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
                         onChange: (next) => void handleSetRouteTarget(ch.kind, ch.targetKind, next)
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { className: `dsh-bots-badge ${isInteractive ? "dsh-bots-badge-accent" : ""}`, children: isInteractive ? zh ? "\u4EA4\u4E92\u5361\u7247" : "Interactive Card" : zh ? "\u6307\u4EE4\u56DE\u9000" : "Command Fallback" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { className: `dsh-bots-badge ${isInteractive ? "dsh-bots-badge-accent" : ""}`, children: isInteractive ? zh ? "\u4EA4\u4E92\u5361\u7247" : "Interactive card" : zh ? "\u6307\u4EE4\u56DE\u9000" : "Command fallback" }),
                     /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)(
                       "div",
                       {
@@ -21997,7 +21995,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
         /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-section-head", children: [
           /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("span", { className: "dsh-bots-section-title", children: [
             /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(IconShield, { size: 13 }),
-            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "\u672C\u5730\u5165\u7AD9 Webhooks (HMAC)" : "Local Webhooks (HMAC)" })
+            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "\u672C\u5730 Webhooks\uFF08HMAC\uFF09" : "Local webhooks (HMAC)" })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)(
             "button",
@@ -22021,7 +22019,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
               onClick: () => setHmacGuideOpen((prev) => !prev),
               children: [
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(BotChevron, { open: hmacGuideOpen, size: 12 }),
-                /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "HMAC-SHA256 \u9A8C\u7B7E\u4E0E\u9632\u91CD\u653E\u8BF4\u660E" : "HMAC-SHA256 signing & replay policy" }),
+                /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "HMAC-SHA256 \u9A8C\u7B7E\u8BF4\u660E" : "HMAC-SHA256 signing" }),
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("span", { className: "dsh-bots-badge dsh-bots-badge-accent", children: [
                   "\xB1",
                   BOT_WEBHOOK_MAX_SKEW_SEC,
@@ -22032,7 +22030,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
               ]
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(BotDisclosure, { open: hmacGuideOpen, children: /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4, lineHeight: "19px" }, children: zh ? '\u5165\u7AD9\u8BF7\u6C42\u987B\u643A\u5E26 x-whale-timestamp\uFF08\xB1300s \u65F6\u95F4\u7A97\uFF09\u3001x-whale-signature\uFF08HMAC-SHA256(secret, ts + "." + rawBody)\uFF09\u4E0E x-whale-event-id\uFF0824 \u5C0F\u65F6\u5E42\u7B49\u53BB\u91CD\uFF09\u3002' : 'Inbound requests require x-whale-timestamp (\xB1300s), x-whale-signature (HMAC-SHA256 of ts + "." + rawBody), and x-whale-event-id for 24h idempotency.' }) })
+          /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(BotDisclosure, { open: hmacGuideOpen, children: /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4, lineHeight: "19px" }, children: zh ? '\u5165\u7AD9\u8BF7\u6C42\u987B\u643A\u5E26 x-whale-timestamp\uFF08\xB1300 \u79D2\u65F6\u95F4\u7A97\uFF09\u3001x-whale-signature\uFF08HMAC-SHA256(secret, ts + "." + rawBody)\uFF09\u4E0E x-whale-event-id\uFF0824 \u5C0F\u65F6\u5185\u81EA\u52A8\u53BB\u91CD\uFF09\u3002' : 'Inbound requests require x-whale-timestamp (\xB1300s), x-whale-signature (HMAC-SHA256 of ts + "." + rawBody), and x-whale-event-id for 24h idempotency.' }) })
         ] }),
         addingHook && /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-pcard", children: [
           /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(
@@ -22153,7 +22151,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-muted", children: webhooksError })
         ] }),
-        webhooks.length === 0 ? !webhooksError ? /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u5C1A\u672A\u914D\u7F6E\u672C\u5730 Webhook\u3002\u521B\u5EFA\u540E\u53EF\u63A5\u6536\u7B7E\u540D\u5916\u90E8\u4E8B\u4EF6\u89E6\u53D1\u673A\u5668\u4EBA\u5904\u7406\u3002" : "No local webhooks configured yet." }) : null : webhooks.map((hook) => {
+        webhooks.length === 0 ? !webhooksError ? /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u6682\u65E0\u672C\u5730 Webhook\u3002" : "No local webhooks configured." }) : null : webhooks.map((hook) => {
           const fullUrl = buildWebhookDisplayUrl(hook);
           return /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-pcard", "data-dsh-bots-webhook": hook.id, children: [
             /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-row", children: [
@@ -22215,14 +22213,14 @@ function BotConnectorsTab({ bot, embedded = false }) {
       {
         className: "dsh-bots-plangate-preview",
         "data-dsh-bots-plangate-preview": previewChannel.kind,
-        "aria-label": zh ? "Plan-Gate \u5361\u7247\u9884\u89C8" : "Plan-Gate Card Preview",
+        "aria-label": zh ? "\u8BA1\u5212\u5BA1\u6279\u5361\u7247\u9884\u89C8" : "Plan approval card preview",
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-plangate-preview-head", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "Plan-Gate \u5361\u7247\u9884\u89C8" : "Plan-Gate Card Preview" }),
+            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { children: zh ? "\u8BA1\u5212\u5BA1\u6279\u5361\u7247\u9884\u89C8" : "Plan approval card preview" }),
             /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { className: `dsh-bots-badge ${previewIsInteractive ? "dsh-bots-badge-accent" : ""}`, children: previewChannel.label })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-plangate-preview-body", children: /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-plangate-card", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-plangate-card-title", children: zh ? "Coordinator \u8BA1\u5212\uFF1A\u53D1\u5E03 v2.4" : "Coordinator Plan: Release v2.4" }),
+            /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { className: "dsh-bots-plangate-card-title", children: zh ? "\u534F\u8C03\u8BA1\u5212\uFF1A\u53D1\u5E03 v2.4" : "Coordinated plan: Release v2.4" }),
             /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("ol", { className: "dsh-bots-plangate-steps", children: [
               /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("li", { className: "dsh-bots-plangate-step", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { className: "dsh-bots-plangate-step-num", children: "1." }),
@@ -22245,22 +22243,22 @@ function BotConnectorsTab({ bot, embedded = false }) {
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("span", { children: [
                   /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("strong", { className: "dsh-bots-group-mention", children: "@Ops" }),
                   " ",
-                  zh ? "\u6682\u5B58\u53D1\u5E03\u4EA7\u7269\uFF08DAG \u6DF1\u5EA6 \u2264 6\uFF09" : "Stage release artifacts (DAG depth <= 6)"
+                  zh ? "\u6682\u5B58\u53D1\u5E03\u4EA7\u7269" : "Stage release artifacts"
                 ] })
               ] })
             ] }),
             previewIsInteractive ? /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)(import_jsx_runtime30.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-plangate-actions", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("button", { type: "button", className: "dsh-bots-pbtn dsh-bots-pbtn-primary", disabled: true, children: zh ? "\u6279\u51C6\u8BA1\u5212" : "Approve Plan" }),
+                /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("button", { type: "button", className: "dsh-bots-pbtn dsh-bots-pbtn-primary", disabled: true, children: zh ? "\u6279\u51C6\u8BA1\u5212" : "Approve plan" }),
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("button", { type: "button", className: "dsh-bots-pbtn", disabled: true, children: zh ? "\u62D2\u7EDD" : "Reject" })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `\u5728 ${previewChannel.label} \u70B9\u51FB\u300C\u6279\u51C6\u8BA1\u5212\u300D\u540E\uFF0CPhase 2 \u6267\u884C\u6458\u8981\u5C06\u81EA\u52A8\u56DE\u4F20\u81F3\u539F\u4F1A\u8BDD\uFF08\u5E42\u7B49\u53BB\u91CD\uFF09\u3002` : `Clicking Approve Plan in ${previewChannel.label} executes Phase 2 and posts the summary back to the originating chat (idempotent).` })
+              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `\u5728 ${previewChannel.label} \u70B9\u51FB\u300C\u6279\u51C6\u8BA1\u5212\u300D\u540E\uFF0C\u6267\u884C\u6458\u8981\u5C06\u81EA\u52A8\u56DE\u4F20\u81F3\u539F\u4F1A\u8BDD\uFF08\u91CD\u590D\u70B9\u51FB\u4E0D\u4F1A\u91CD\u590D\u6267\u884C\uFF09\u3002` : `Clicking Approve plan in ${previewChannel.label} runs the plan and posts the summary back to the originating chat (duplicate clicks are ignored).` })
             ] }) : /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)(import_jsx_runtime30.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime30.jsxs)("div", { className: "dsh-bots-wait-banner dsh-bots-tsv-mono", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { children: "/approve A9K2-7Q" }),
                 /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("div", { children: "/reject A9K2-7Q" })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `${previewChannel.label} \u4F7F\u7528\u7B7E\u540D\u77ED\u6307\u4EE4\u56DE\u9000\uFF1A\u4EC5\u539F\u914D\u5BF9\u5355\u4E3B\u4EBA\u53D1\u9001\u7684\u77ED\u7801\u624D\u53EF\u89E6\u53D1\u8BA1\u5212\u6267\u884C\u3002` : `${previewChannel.label} uses signed short command tokens: only the paired single owner can approve or reject.` })
+              /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `${previewChannel.label} \u4F7F\u7528\u7B7E\u540D\u77ED\u6307\u4EE4\u56DE\u9000\uFF1A\u4EC5\u5DF2\u914D\u5BF9\u7684\u6388\u6743\u7528\u6237\u53D1\u9001\u7684\u77ED\u7801\u53EF\u89E6\u53D1\u8BA1\u5212\u6267\u884C\u3002` : `${previewChannel.label} uses signed short command tokens: only the paired owner can approve or reject.` })
             ] })
           ] }) })
         ]
@@ -22520,7 +22518,7 @@ function BotFilesTab({ bot }) {
           busy: saving,
           saveDisabled: loadingFile,
           message: zh ? `${selectedPath} \u6709\u672A\u4FDD\u5B58\u66F4\u6539` : `Unsaved changes in ${selectedPath}`,
-          discardLabel: zh ? "\u8FD8\u539F" : "Discard",
+          discardLabel: zh ? "\u653E\u5F03" : "Discard",
           saveLabel: saving ? tr("settings.bots.saving", "Saving\u2026") : zh ? "\u4FDD\u5B58" : "Save",
           onDiscard: () => setDraft(diskContent),
           onSave: () => void handleSave()
@@ -23899,7 +23897,7 @@ function BotSkillsSubpage({ bot }) {
         ] }),
         recordResult && (recordResult.ok === false || recordResult.reason === "capture_unavailable") && /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("div", { className: "dsh-bots-timeline-entry", "data-dsh-bots-capture-unavailable": "true", children: [
           /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { style: { fontWeight: 500, fontSize: 12 }, children: zh ? "\u5F53\u524D\u73AF\u5883\u6682\u4E0D\u652F\u6301\u5C4F\u5E55\u91C7\u96C6" : "Screen capture is unavailable in this environment" }),
-          /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { className: "dsh-bots-muted", children: recordResult.message || (zh ? "\u672A\u68C0\u6D4B\u5230\u684C\u9762\u5F55\u5C4F\u6743\u9650\u6216\u5904\u4E8E\u65E0\u5934\u6A21\u5F0F\uFF0C\u53EF\u6539\u4E3A\u76F4\u63A5\u624B\u52A8\u5173\u8054\u4E0B\u65B9\u5DE5\u4F5C\u533A\u6280\u80FD\u76EE\u5F55\u3002" : "Desktop capture permission or display is unavailable. You can link a local skill folder below.") })
+          /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { className: "dsh-bots-muted", children: recordResult.message || (zh ? "\u672A\u68C0\u6D4B\u5230\u684C\u9762\u5F55\u5C4F\u6743\u9650\u6216\u5904\u4E8E\u65E0\u754C\u9762\u73AF\u5883\uFF0C\u53EF\u6539\u4E3A\u76F4\u63A5\u624B\u52A8\u5173\u8054\u4E0B\u65B9\u5DE5\u4F5C\u533A\u6280\u80FD\u76EE\u5F55\u3002" : "Desktop capture permission or display is unavailable. You can link a local skill folder below.") })
         ] }),
         recordResult && recordResult.ok !== false && draftMarkdown && /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("div", { className: "dsh-bots-row", children: [
@@ -24074,7 +24072,7 @@ function BotSharingSubpage({ bot }) {
       await botsStore.createBot({ fromPackage: parsed });
       setImportJson("");
       setReviewResult(null);
-      botsStore.pushToast({ message: zh ? "\u5DF2\u4ECE\u5206\u4EAB\u5305\u521B\u5EFA\u673A\u5668\u4EBA" : "Bot created from package", tone: "success" });
+      botsStore.pushToast({ message: zh ? "\u5DF2\u4ECE\u5206\u4EAB\u5305\u521B\u5EFA\u961F\u53CB" : "Teammate created from package", tone: "success" });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     } finally {
@@ -24084,7 +24082,7 @@ function BotSharingSubpage({ bot }) {
   return /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("div", { className: "dsh-bots-psection", children: [
     /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("div", { className: "dsh-bots-pcard", style: { gap: 8 }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { style: { fontWeight: 600 }, children: zh ? "\u5BFC\u51FA\u961F\u53CB\u914D\u7F6E\u5305" : "Export share package" }),
-      /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u81EA\u52A8\u5265\u79BB\u9690\u79C1\u8BB0\u5FC6\u4E0E\u5BC6\u94A5\u51ED\u8BC1\uFF0C\u4EC5\u5BFC\u51FA\u4EBA\u8BBE\u3001\u6280\u80FD\u4E0E\u516C\u5F00\u914D\u7F6E\u3002" : "Automatically strips private memory and credentials." }),
+      /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u81EA\u52A8\u5265\u79BB\u9690\u79C1\u8BB0\u5FC6\u4E0E\u51ED\u636E\uFF0C\u4EC5\u5BFC\u51FA\u516C\u5F00\u914D\u7F6E\u3002" : "Strips private memory and credentials." }),
       /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("label", { style: { display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("input", { type: "checkbox", className: "dsh-bots-checkbox", checked: includeSkills, onChange: (e) => setIncludeSkills(e.target.checked) }),
         /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("span", { children: zh ? "\u5305\u542B\u5DF2\u914D\u7F6E\u7684\u6280\u80FD" : "Include configured skills" })
@@ -24116,7 +24114,7 @@ function BotSharingSubpage({ bot }) {
             shape: "pill",
             onClick: () => {
               void botsStore.copyToClipboard(exportedJson).then((ok) => {
-                botsStore.pushToast({ message: ok ? zh ? "\u5DF2\u590D\u5236\u5206\u4EAB\u5305\u5185\u5BB9" : "Copied package" : "Copy failed", tone: ok ? "success" : "error" });
+                botsStore.pushToast({ message: ok ? zh ? "\u5DF2\u590D\u5236\u5206\u4EAB\u5305\u5185\u5BB9" : "Copied package" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed", tone: ok ? "success" : "error" });
               });
             },
             children: [
@@ -24257,7 +24255,7 @@ function BotMemorySubpage({ bot }) {
         content: notesDraft
       });
       setDiskNotes(notesDraft);
-      botsStore.pushToast({ message: `NOTES.md \xB7 ${tr("settings.bots.saved", "Saved")}`, tone: "success" });
+      botsStore.pushToast({ message: `${zh ? "\u957F\u671F\u7B14\u8BB0" : "Notes"} \xB7 ${tr("settings.bots.saved", "Saved")}`, tone: "success" });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     } finally {
@@ -24272,7 +24270,7 @@ function BotMemorySubpage({ bot }) {
         {
           type: "text",
           className: "dsh-bots-pinput",
-          placeholder: zh ? "\u5168\u6587\u68C0\u7D22\u8BB0\u5FC6\uFF08NOTES / \u65E5\u5FD7 / \u62A5\u544A / \u51B3\u7B56 / \u56E2\u961F\uFF09\u2026" : "Search memory (NOTES / journal / reports / decisions / team)\u2026",
+          placeholder: zh ? "\u5168\u6587\u68C0\u7D22\u8BB0\u5FC6\u2026" : "Search memory & notes\u2026",
           value: searchQuery,
           onChange: (e) => {
             setSearchQuery(e.target.value);
@@ -24322,7 +24320,7 @@ function BotMemorySubpage({ bot }) {
     ] }),
     searchHits !== null && /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-pcard", "data-dsh-bots-memory-search-results": "", children: [
       /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", children: zh ? `\u68C0\u7D22\u7ED3\u679C (${searchHits.length})` : `Search results (${searchHits.length})` }),
+        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", children: zh ? `\u68C0\u7D22\u7ED3\u679C\uFF08${searchHits.length}\uFF09` : `Search results (${searchHits.length})` }),
         /* @__PURE__ */ (0, import_jsx_runtime35.jsx)(
           "button",
           {
@@ -24346,8 +24344,8 @@ function BotMemorySubpage({ bot }) {
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-psection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", style: { fontFamily: "var(--ds-font-family-code)" }, children: "NOTES.md" }),
-        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6309\u9700\u8BFB\u5199\u7684\u957F\u671F\u7B14\u8BB0\uFF08\u538B\u7F29\u540E\u9996\u8F6E\u81EA\u52A8\u63D0\u793A\u56DE\u8BFB\uFF09" : "On-demand durable notes (re-read automatically after compaction)" })
+        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", children: zh ? "\u957F\u671F\u7B14\u8BB0" : "Notes" }),
+        /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u957F\u671F\u7B14\u8BB0 \xB7 \u4E0A\u4E0B\u6587\u538B\u7F29\u540E\u81EA\u52A8\u56DE\u8BFB" : "Durable notes \xB7 auto-reloaded after compaction" })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime35.jsx)(
         SettingsTextarea,
@@ -24372,8 +24370,8 @@ function BotMemorySubpage({ bot }) {
           dirty,
           busy: savingNotes,
           saveDisabled: loadingNotes,
-          message: zh ? "NOTES.md \u6709\u672A\u4FDD\u5B58\u66F4\u6539" : "Unsaved changes in NOTES.md",
-          discardLabel: zh ? "\u8FD8\u539F" : "Discard",
+          message: zh ? "\u957F\u671F\u7B14\u8BB0\u6709\u672A\u4FDD\u5B58\u66F4\u6539" : "Unsaved changes in notes",
+          discardLabel: zh ? "\u653E\u5F03" : "Discard",
           saveLabel: savingNotes ? tr("settings.bots.saving", "Saving\u2026") : zh ? "\u4FDD\u5B58" : "Save",
           onDiscard: () => setNotesDraft(diskNotes),
           onSave: () => void saveNotes()
@@ -24451,7 +24449,7 @@ function BotWhoCanAskSubpage({ bot }) {
   };
   return /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-psection", children: [
     requests.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-psection", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", children: zh ? `\u5F85\u5BA1\u6279\u8BF7\u6C42 (${requests.length})` : `Pending requests (${requests.length})` }),
+      /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { className: "dsh-bots-section-title", children: zh ? `\u5F85\u5BA1\u6279\u8BF7\u6C42\uFF08${requests.length}\uFF09` : `Pending requests (${requests.length})` }),
       requests.map((req) => /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", children: [
         /* @__PURE__ */ (0, import_jsx_runtime35.jsxs)("div", { className: "dsh-bots-row", children: [
           /* @__PURE__ */ (0, import_jsx_runtime35.jsx)("span", { style: { fontWeight: 600 }, children: req.requesterName || req.requesterId }),
@@ -24901,7 +24899,7 @@ function BotBudgetSubpage({ bot }) {
       /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("div", { className: "dsh-bots-row", children: [
         /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("span", { className: "dsh-bots-section-title", children: [
           /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(IconClock, { size: 13 }),
-          /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { children: zh ? "\u4ECA\u65E5\u7528\u91CF\u4E0E\u8D39\u7528 (UTC)" : "Today\u2019s usage and cost (UTC)" })
+          /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { children: zh ? "\u4ECA\u65E5\u7528\u91CF\u4E0E\u8D39\u7528\uFF08UTC\uFF09" : "Today\u2019s usage and cost (UTC)" })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
           usage?.isOffPeak !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { className: `dsh-bots-badge ${usage.isOffPeak ? "dsh-bots-badge-success" : "dsh-bots-badge-warn"}`, children: usage.isOffPeak ? zh ? "\u5F53\u524D\u8C37\u6BB5" : "Off-peak" : zh ? "\u5F53\u524D\u5CF0\u6BB5" : "Peak" }),
@@ -24945,13 +24943,13 @@ function BotBudgetSubpage({ bot }) {
       countdownText && /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("div", { className: "dsh-bots-muted", children: countdownText }),
       usage?.exceeded && /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("div", { className: "dsh-bots-timeline-entry", children: /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("div", { className: "dsh-bots-row-left", children: [
         /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(IconAlertTriangle, { size: 13 }),
-        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { style: { fontWeight: 600, fontSize: 12 }, children: zh ? "\u5DF2\u89E6\u53CA\u4ECA\u65E5\u9884\u7B97\u7194\u65AD\u4E0A\u9650" : "Daily budget limit reached" })
+        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { style: { fontWeight: 600, fontSize: 12 }, children: zh ? "\u5DF2\u8FBE\u5230\u4ECA\u65E5\u9884\u7B97\u4E0A\u9650" : "Daily budget limit reached" })
       ] }) })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("div", { className: "dsh-bots-pcard", style: { gap: 10 }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("div", { className: "dsh-bots-section-title", children: [
         /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(IconShield, { size: 13 }),
-        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { children: zh ? "\u65E5\u9884\u7B97\u4E0A\u9650\u4E0E\u81EA\u52A8\u6CBB\u7406" : "Daily limits & governance" })
+        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { children: zh ? "\u9884\u7B97\u4E0E\u5CF0\u8C37\u7B56\u7565" : "Limits & off-peak" })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("label", { className: "dsh-bots-field", children: [
         /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6BCF\u65E5\u8D39\u7528\u4E0A\u9650\uFF08\u7F8E\u5143 $\uFF0C\u7559\u7A7A\u4E0D\u9650\uFF09" : "Daily cost limit (USD $, blank = unlimited)" }),
@@ -24986,7 +24984,7 @@ function BotBudgetSubpage({ bot }) {
         )
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime36.jsxs)("label", { className: "dsh-bots-field", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u9884\u8B66\u9608\u503C (%)" : "Alert threshold (%)" }),
+        /* @__PURE__ */ (0, import_jsx_runtime36.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u9884\u8B66\u9608\u503C\uFF08%\uFF09" : "Alert threshold (%)" }),
         /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(
           Input,
           {
@@ -25006,7 +25004,7 @@ function BotBudgetSubpage({ bot }) {
           SettingsRow,
           {
             title: zh ? "\u8D85\u989D\u81EA\u52A8\u6302\u8D77" : "Pause on exceed",
-            description: zh ? "\u89E6\u53CA\u65E5\u4E0A\u9650\u540E\u6682\u505C\u81EA\u52A8\u6267\u884C\u5E76\u751F\u6210\u62CD\u677F\u5361\u63D0\u9192\u4F60\u786E\u8BA4\u3002" : "Pause background runs and notify you when daily budget is exceeded.",
+            description: zh ? "\u8D85\u989D\u540E\u6682\u505C\u81EA\u52A8\u6267\u884C\u5E76\u63D0\u9192\u786E\u8BA4\u3002" : "Pause background runs and notify on limit.",
             control: /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(
               Switch,
               {
@@ -25023,13 +25021,13 @@ function BotBudgetSubpage({ bot }) {
         /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(
           SettingsRow,
           {
-            title: zh ? "\u4EC5\u8C37\u6BB5\u8DD1\u540E\u53F0\u4EFB\u52A1" : "Off-peak only for background runs",
-            description: zh ? "\u5DE5\u4F5C\u65E5\u5CF0\u6BB5\uFF0809:00\u201312:00 / 14:00\u201318:00\uFF09\u81EA\u52A8\u987A\u5EF6\u5B9A\u65F6\u5DE1\u89C6\u4E0E\u540E\u53F0\u4EFB\u52A1\u81F3\u8C37\u6BB5\u6267\u884C\u3002" : "Defer scheduled sweeps and background automations during peak hours.",
+            title: zh ? "\u4EC5\u8C37\u6BB5\u6267\u884C\u540E\u53F0\u4EFB\u52A1" : "Off-peak background runs only",
+            description: zh ? "\u5DE5\u4F5C\u65E5\u5CF0\u6BB5\u81EA\u52A8\u987A\u5EF6\u540E\u53F0\u4EFB\u52A1\u81F3\u8C37\u6BB5\u3002" : "Defer background runs during peak hours.",
             control: /* @__PURE__ */ (0, import_jsx_runtime36.jsx)(
               Switch,
               {
                 checked: offPeakOnly,
-                label: zh ? "\u4EC5\u8C37\u6BB5\u8DD1\u540E\u53F0\u4EFB\u52A1" : "Off-peak only for background runs",
+                label: zh ? "\u4EC5\u8C37\u6BB5\u6267\u884C\u540E\u53F0\u4EFB\u52A1" : "Off-peak background runs only",
                 disabled: saving,
                 onChange: (next) => {
                   setOffPeakOnly(next);
@@ -25064,19 +25062,19 @@ function BotBudgetSubpage({ bot }) {
 // vendor/dsh-whale/src/client/components/BotSettingsView.tsx
 var import_jsx_runtime37 = require("react/jsx-runtime");
 var SUBPAGE_META = [
-  { id: "agent", zh: "\u667A\u80FD\u4F53\u548C\u6A21\u578B", en: "Agent & model", descZh: "\u6A21\u578B\u9009\u62E9\u4E0E\u63A8\u7406\u5F3A\u5EA6", descEn: "Model and reasoning effort" },
-  { id: "permissions", zh: "\u6743\u9650", en: "Permissions", descZh: "\u4F1A\u8BDD\u8D77\u59CB\u5DE5\u5177\u4E0E\u5199\u5165\u6743\u9650", descEn: "Starting permission mode" },
-  { id: "computer", zh: "\u7535\u8111\u4E0E\u76EE\u5F55", en: "Computer", descZh: "\u8FD0\u884C\u4E3B\u673A\u3001Home \u76EE\u5F55\u4E0E\u6388\u6743\u975E Git \u8D44\u6599\u76EE\u5F55", descEn: "Host, home folder, and authorized non-Git folders" },
-  { id: "look-around", zh: "\u5B9A\u671F\u5DE1\u89C6", en: "Periodic sweep", descZh: "\u5B9A\u671F\u67E5\u770B\u5DE5\u4F5C\u52A8\u6001\u4E0E\u5173\u6CE8\u91CD\u70B9", descEn: "Periodic sweep cadence and focus" },
-  { id: "soul", zh: "\u4EBA\u8BBE\u4E0E\u7075\u9B42", en: "Identity & soul", descZh: "\u4EBA\u8BBE\u3001\u804C\u8D23\u4E0E\u884C\u4E3A\u6307\u4EE4", descEn: "Identity, role, and instructions" },
-  { id: "memory", zh: "\u8BB0\u5FC6\u4E0E\u7B14\u8BB0", en: "Memory & notes", descZh: "\u67E5\u770B\u7F16\u8F91 NOTES.md \u4E0E\u5168\u6587\u641C\u7D22\u5386\u53F2\u8BB0\u5F55", descEn: "View/edit NOTES.md and FTS5 memory search" },
-  { id: "connectors", zh: "\u8FDE\u63A5\u5668", en: "Connectors", descZh: "IM \u6E20\u9053\u4E0E\u672C\u5730 Webhook \u63A5\u5165", descEn: "IM channels and local webhooks" },
-  { id: "who-can-ask", zh: "\u8C01\u53EF\u4EE5\u63D0\u95EE", en: "Who can ask", descZh: "\u5916\u90E8\u6210\u5458\u767D\u540D\u5355\u4E0E\u8BBF\u95EE\u5BA1\u6279", descEn: "Member allowlist and access requests" },
-  { id: "tools", zh: "\u6269\u5C55\u5DE5\u5177", en: "Tools", descZh: "\u6B64\u961F\u53CB\u4E13\u5C5E\u7684\u5916\u90E8\u5DE5\u5177\u8FDE\u63A5", descEn: "External tools for this teammate" },
-  { id: "skills", zh: "\u6280\u80FD", en: "Skills", descZh: "\u5173\u8054\u5DE5\u4F5C\u533A\u6280\u80FD\u76EE\u5F55\uFF08\u6700\u591A 20 \u4E2A\uFF09", descEn: "Linked workspace skill folders" },
-  { id: "sharing", zh: "\u5206\u4EAB\u4E0E\u5BFC\u5165", en: "Sharing", descZh: "\u5BFC\u51FA\u8131\u654F\u5206\u4EAB\u5305\u6216\u5BA1\u6838\u5BFC\u5165", descEn: "Export sanitized package or review import" },
-  { id: "inspector", zh: "\u6307\u4EE4\u4E0E\u5DE5\u5177\u6982\u89C8", en: "Instructions & tools", descZh: "\u53EA\u8BFB\u67E5\u770B\u751F\u6548\u6307\u4EE4\u3001\u5DE5\u5177\u6E05\u5355\u4E0E\u5386\u53F2\u7248\u672C\u5BF9\u6BD4", descEn: "Inspect active instructions, tools, and history" },
-  { id: "budget", zh: "\u8D39\u7528\u9884\u7B97\u4E0E\u5CF0\u8C37\u7B56\u7565", en: "Budget & off-peak", descZh: "\u65E5\u8D39\u7528/Token \u4E0A\u9650\u3001\u8D85\u989D\u81EA\u52A8\u6302\u8D77\u4E0E\u5CF0\u8C37\u8C03\u5EA6", descEn: "Daily limits, auto-pause, and off-peak runs" }
+  { id: "agent", zh: "\u667A\u80FD\u4F53\u548C\u6A21\u578B", en: "Agent & model", descZh: "\u6A21\u578B\u3001\u63A8\u7406\u5F3A\u5EA6\u4E0E\u7F16\u7801\u6267\u884C\u5668", descEn: "Model, effort & coding worker" },
+  { id: "permissions", zh: "\u6743\u9650", en: "Permissions", descZh: "\u5DE5\u5177\u4E0E\u6587\u4EF6\u5199\u5165\u6743\u9650", descEn: "Tool & write permissions" },
+  { id: "computer", zh: "\u7535\u8111\u4E0E\u76EE\u5F55", en: "Computer", descZh: "\u8FD0\u884C\u4E3B\u673A\u3001\u6570\u636E\u76EE\u5F55\u4E0E\u53EF\u5199\u76EE\u5F55", descEn: "Host, data & writable folders" },
+  { id: "look-around", zh: "\u5B9A\u671F\u5DE1\u89C6", en: "Look around", descZh: "\u5DE1\u89C6\u5468\u671F\u4E0E\u5173\u6CE8\u91CD\u70B9", descEn: "Cadence & focus" },
+  { id: "soul", zh: "\u4EBA\u8BBE\u4E0E\u7075\u9B42", en: "Identity & soul", descZh: "\u89D2\u8272\u8BBE\u5B9A\u4E0E\u884C\u4E3A\u51C6\u5219", descEn: "Role & guidelines" },
+  { id: "memory", zh: "\u8BB0\u5FC6\u4E0E\u7B14\u8BB0", en: "Memory & notes", descZh: "\u957F\u671F\u7B14\u8BB0\u4E0E\u8BB0\u5FC6\u68C0\u7D22", descEn: "Notes & memory search" },
+  { id: "connectors", zh: "\u8FDE\u63A5\u5668", en: "Connectors", descZh: "IM \u6E20\u9053\u4E0E\u672C\u5730 Webhook", descEn: "IM channels & webhooks" },
+  { id: "who-can-ask", zh: "\u8C01\u53EF\u4EE5\u63D0\u95EE", en: "Who can ask", descZh: "\u767D\u540D\u5355\u4E0E\u8BBF\u95EE\u5BA1\u6279", descEn: "Allowlist & approvals" },
+  { id: "tools", zh: "\u6269\u5C55\u5DE5\u5177", en: "Tools", descZh: "\u4E13\u5C5E\u5916\u90E8\u5DE5\u5177\u8FDE\u63A5", descEn: "Dedicated external tools" },
+  { id: "skills", zh: "\u6280\u80FD", en: "Skills", descZh: "\u5DE5\u4F5C\u533A\u6280\u80FD\u76EE\u5F55", descEn: "Workspace skill folders" },
+  { id: "sharing", zh: "\u5206\u4EAB\u4E0E\u5BFC\u5165", en: "Sharing", descZh: "\u8131\u654F\u5BFC\u51FA\u4E0E\u5305\u5BFC\u5165", descEn: "Export & import packages" },
+  { id: "inspector", zh: "\u6307\u4EE4\u4E0E\u5DE5\u5177\u6982\u89C8", en: "Instructions & tools", descZh: "\u751F\u6548\u6307\u4EE4\u3001\u5DE5\u5177\u4E0E\u7248\u672C\u5BF9\u6BD4", descEn: "Active instructions, tools & diffs" },
+  { id: "budget", zh: "\u8D39\u7528\u9884\u7B97\u4E0E\u5CF0\u8C37\u7B56\u7565", en: "Budget & off-peak", descZh: "\u65E5\u9650\u989D\u3001\u81EA\u52A8\u6302\u8D77\u4E0E\u5CF0\u8C37\u8C03\u5EA6", descEn: "Daily limits & off-peak runs" }
 ];
 function renderSubpageIcon(id) {
   switch (id) {
@@ -25392,7 +25390,7 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
             className: "dsh-bots-panel-avatar-trigger",
             "aria-haspopup": "dialog",
             "aria-expanded": Boolean(pickerRect),
-            title: zh ? "\u70B9\u51FB\u6216 Ctrl+V \u7C98\u8D34\u56FE\u7247\u66F4\u6362\u5934\u50CF" : "Click or paste image to change avatar",
+            title: zh ? `\u70B9\u51FB\u6216 ${typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? "\u2318V" : "Ctrl+V"} \u7C98\u8D34\u56FE\u7247\u66F4\u6362\u5934\u50CF` : "Click or paste image to change avatar",
             onClick: () => {
               const rect = avatarBtnRef.current?.getBoundingClientRect() ?? null;
               setPickerRect((prev) => prev ? null : rect);
@@ -25467,7 +25465,7 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
           SettingsRow,
           {
             title: zh ? "\u5DF2\u542F\u7528" : "Active",
-            description: zh ? "\u5173\u95ED\u540E\u6682\u505C\u54CD\u5E94\u4E0E\u5B9A\u65F6\u4EFB\u52A1\uFF0C\u4FDD\u7559\u6240\u6709\u6570\u636E\u3002" : "Pause responses and automations without deleting data.",
+            description: zh ? "\u5173\u95ED\u540E\u6682\u505C\u54CD\u5E94\u4E0E\u5B9A\u65F6\u4EFB\u52A1\uFF0C\u4FDD\u7559\u6570\u636E\u3002" : "Pause responses and automations; keep data.",
             control: /* @__PURE__ */ (0, import_jsx_runtime37.jsx)(
               Switch,
               {
@@ -25481,13 +25479,13 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
         /* @__PURE__ */ (0, import_jsx_runtime37.jsx)(
           SettingsRow,
           {
-            title: zh ? "\u7ED1\u5B9A\u4E3A\u684C\u5BA0\u52A9\u624B" : "Bind to desktop pet",
-            description: zh ? "\u684C\u5BA0\u6C14\u6CE1\u5BF9\u8BDD\u3001\u52A8\u4F5C\u4E92\u52A8\u4E0E\u9ED8\u8BA4\u5FEB\u6377\u5165\u53E3\u5C06\u6307\u5411\u6B64\u5927\u80A5\u9C7C\u961F\u53CB\u3002" : "Desktop pet chat and notifications connect to this bot.",
+            title: zh ? "\u7ED1\u5B9A\u684C\u5BA0" : "Bind to desktop pet",
+            description: zh ? "\u684C\u5BA0\u5BF9\u8BDD\u4E0E\u63D0\u9192\u6307\u5411\u6B64\u961F\u53CB\u3002" : "Connect desktop pet chat and alerts to this teammate.",
             control: /* @__PURE__ */ (0, import_jsx_runtime37.jsx)(
               Switch,
               {
                 checked: isPetBound,
-                label: zh ? "\u7ED1\u5B9A\u4E3A\u684C\u5BA0\u52A9\u624B" : "Bind to desktop pet",
+                label: zh ? "\u7ED1\u5B9A\u684C\u5BA0" : "Bind to desktop pet",
                 onChange: () => void botsStore.updateGlobalSettings({ petBotId: isPetBound ? null : bot.id })
               }
             )
@@ -25497,12 +25495,12 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
         /* @__PURE__ */ (0, import_jsx_runtime37.jsx)(
           SettingsRow,
           {
-            title: zh ? "\u957F\u671F\u65E0\u6D3B\u52A8\u6761\u76EE\u9608\u503C" : "Stale items threshold",
-            description: zh ? "\u5DF2\u8BA1\u5212\u4E0E\u8FDB\u884C\u4E2D\u6761\u76EE\u7EDF\u4E00\u4F7F\u7528\u8BE5\u65F6\u957F\u3002" : "Applies uniformly to planned and active items.",
+            title: zh ? "\u9648\u65E7\u5DE5\u4F5C\u9879\u9608\u503C" : "Stale items threshold",
+            description: zh ? "\u5DF2\u8BA1\u5212\u4E0E\u8FDB\u884C\u4E2D\u5DE5\u4F5C\u9879\u5171\u7528\u3002" : "Applies to planned and active items.",
             control: /* @__PURE__ */ (0, import_jsx_runtime37.jsx)(
               SettingsSelect,
               {
-                "aria-label": zh ? "\u957F\u671F\u65E0\u6D3B\u52A8\u6761\u76EE\u9608\u503C" : "Stale items threshold",
+                "aria-label": zh ? "\u9648\u65E7\u5DE5\u4F5C\u9879\u9608\u503C" : "Stale items threshold",
                 variant: "inline",
                 size: "sm",
                 align: "end",
@@ -25846,7 +25844,7 @@ function BotRightPanel({ sessionId, botId: explicitBotId }) {
         "data-offscreen": offscreen ? "true" : "false",
         children: /* @__PURE__ */ (0, import_jsx_runtime38.jsxs)("div", { className: "dsh-bots-panel-scroll", style: { justifyContent: "center", alignItems: "center" }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(IconBot, { size: 28, style: { opacity: 0.45 } }),
-          /* @__PURE__ */ (0, import_jsx_runtime38.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u9009\u62E9\u5DE6\u4FA7\u4EFB\u610F\u5927\u80A5\u9C7C\u961F\u53CB\u67E5\u770B\u6982\u89C8\u3001\u804A\u5929\u3001\u6587\u4EF6\u4E0E\u8BBE\u7F6E\u3002" : "Select a bot from the sidebar to inspect it." }),
+          /* @__PURE__ */ (0, import_jsx_runtime38.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u9009\u62E9\u5DE6\u4FA7\u4EFB\u610F\u5927\u80A5\u9C7C\u961F\u53CB\u67E5\u770B\u6982\u89C8\u3001\u5BF9\u8BDD\u3001\u6587\u4EF6\u4E0E\u8BBE\u7F6E\u3002" : "Select a bot from the sidebar to inspect it." }),
           /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(
             "button",
             {
@@ -25881,7 +25879,7 @@ function BotRightPanel({ sessionId, botId: explicitBotId }) {
       badge: needsYouCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime38.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-warn", children: needsYouCount }) : void 0
     },
     { id: "connectors", label: tr("bots.connectors.tab", "\u8FDE\u63A5\u5668"), icon: /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(IconPlug, { size: 13 }) },
-    { id: "chats", label: tr("bots.chats.title", "\u804A\u5929"), icon: /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(IconMessageSquare, { size: 13 }) },
+    { id: "chats", label: tr("bots.chats.title", "\u5BF9\u8BDD"), icon: /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(IconMessageSquare, { size: 13 }) },
     { id: "files", label: tr("bots.files.tab", "\u6587\u4EF6"), icon: /* @__PURE__ */ (0, import_jsx_runtime38.jsx)(IconFileText, { size: 13 }) }
   ];
   const subtitle = typeof bot.activityLine === "string" ? bot.activityLine : bot.activityLine?.text ?? bot.description ?? void 0;
@@ -25957,12 +25955,12 @@ function GlobalBotsSettings({ closeSettings }) {
     }
   };
   return /* @__PURE__ */ (0, import_jsx_runtime39.jsxs)("div", { className: "dsh-bots-global-settings", "data-dsh-bots-global-settings": "", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime39.jsxs)(SettingsGroup, { title: zh ? "\u961F\u53CB\u5165\u53E3\u4E0E\u884C\u4E3A" : "Teammate Behavior", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime39.jsxs)(SettingsGroup, { title: zh ? "\u961F\u53CB\u5165\u53E3\u4E0E\u884C\u4E3A" : "Teammate behavior", children: [
       /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
         SettingsRow,
         {
           title: tr("settings.bots.enable", "Enable bots"),
-          description: zh ? "\u5728\u4FA7\u680F\u5DE5\u4F5C\u533A\u4E0A\u65B9\u663E\u793A\u300C\u5927\u80A5\u9C7C\u961F\u53CB\u300D\u5206\u7EC4\u3002\u5173\u95ED\u540E\u4EC5\u9690\u85CF\u5165\u53E3\u5E76\u6682\u505C\u54CD\u5E94\uFF0C\u78C1\u76D8\u4E0A\u7684\u7075\u9B42\u4E0E\u8BB0\u5FC6\u4E0D\u4F1A\u5220\u9664\u3002" : "Show the Whale Bots section above Workspaces in the sidebar. Turning off keeps all files on disk.",
+          description: zh ? "\u4FA7\u680F\u663E\u793A\u300C\u5927\u80A5\u9C7C\u961F\u53CB\u300D\u5206\u7EC4\uFF1B\u5173\u95ED\u4EC5\u9690\u85CF\u5165\u53E3\uFF0C\u4FDD\u7559\u6570\u636E\u3002" : "Show Whale Bots in sidebar; turning off keeps all data.",
           control: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
             Switch,
             {
@@ -25977,7 +25975,7 @@ function GlobalBotsSettings({ closeSettings }) {
         SettingsRow,
         {
           title: tr("settings.bots.askNewHomeChat", "Ask before a new Home Chat"),
-          description: zh ? "\u91CD\u7F6E\u5927\u80A5\u9C7C\u961F\u53CB\u7684\u4E3B\u5BF9\u8BDD\u524D\u5148\u5F39\u51FA\u786E\u8BA4\u6846\u3002" : "Show a confirmation dialog before starting a fresh Home Chat.",
+          description: zh ? "\u91CD\u7F6E\u4E3B\u5BF9\u8BDD\u524D\u5F39\u51FA\u786E\u8BA4\u3002" : "Confirm before starting a fresh Home Chat.",
           control: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
             Switch,
             {
@@ -25992,7 +25990,7 @@ function GlobalBotsSettings({ closeSettings }) {
         SettingsRow,
         {
           title: zh ? "\u9690\u85CF\u961F\u53CB\u521B\u5EFA\u7684\u5DE5\u4F5C\u533A" : "Hide bot-created workspaces",
-          description: zh ? "\u5927\u80A5\u9C7C\u961F\u53CB\u6D3E\u751F\u6216\u63A5\u7BA1\u7684\u5DE5\u4F5C\u533A\u4EC5\u5C55\u793A\u5728\u961F\u53CB\u6761\u76EE\u4E0B\uFF0C\u4E0D\u5728\u666E\u901A\u5DE5\u4F5C\u533A\u5217\u8868\u4E2D\u91CD\u590D\u51FA\u73B0\u3002" : "Keep bot worker workspaces nested under their bot instead of duplicating them in Workspaces.",
+          description: zh ? "\u961F\u53CB\u5DE5\u4F5C\u533A\u4EC5\u663E\u793A\u5728\u961F\u53CB\u9879\u4E0B\uFF0C\u4E0D\u5728\u5DE5\u4F5C\u533A\u5217\u8868\u91CD\u590D\u5C55\u793A\u3002" : "Keep bot workspaces nested under their teammate.",
           control: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
             Switch,
             {
@@ -26009,7 +26007,7 @@ function GlobalBotsSettings({ closeSettings }) {
         SettingsRow,
         {
           title: zh ? "\u684C\u5BA0\u7ED1\u5B9A\u961F\u53CB" : "Desktop pet bound bot",
-          description: zh ? "\u684C\u5BA0\u5C0F\u7A97\u804A\u5929\u3001\u6C14\u6CE1\u63D0\u9192\u4E0E\u5FEB\u6377\u5165\u53E3\u5C06\u8FDE\u63A5\u6240\u9009\u5927\u80A5\u9C7C\u961F\u53CB\u7684\u4E3B\u5BF9\u8BDD\u3002" : "Connect desktop pet chat and bubble alerts to the selected bot\u2019s Home Chat.",
+          description: zh ? "\u684C\u5BA0\u5BF9\u8BDD\u4E0E\u63D0\u9192\u8FDE\u63A5\u6240\u9009\u961F\u53CB\u4E3B\u5BF9\u8BDD\u3002" : "Connect desktop pet chat and alerts to this teammate.",
           control: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
             SettingsSelect,
             {
@@ -26031,9 +26029,9 @@ function GlobalBotsSettings({ closeSettings }) {
       /* @__PURE__ */ (0, import_jsx_runtime39.jsx)("div", { "data-dsh-bots-voice-row": "", children: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
         SettingsRow,
         {
-          title: zh ? "\u684C\u5BA0\u8BED\u97F3\u4EA4\u4E92\uFF08\u652F\u6301\u63D2\u8BDD\u6253\u65AD\uFF09" : "Desktop pet voice interaction",
+          title: zh ? "\u684C\u5BA0\u8BED\u97F3\u4EA4\u4E92" : "Desktop pet voice",
           badge: voiceState?.state && voiceState.state !== "unavailable" ? /* @__PURE__ */ (0, import_jsx_runtime39.jsx)("span", { className: "dsh-bots-badge", children: voiceState.state }) : void 0,
-          description: voiceUnavailable ? zh ? "\u5F53\u524D\u73AF\u5883\u672A\u68C0\u6D4B\u5230\u53EF\u7528\u8BED\u97F3\u7AEF\u70B9\u6216\u9EA6\u514B\u98CE\uFF0C\u5DF2\u81EA\u52A8\u4FDD\u6301\u6587\u5B57\u6C14\u6CE1\u4EA4\u4E92\u3002" : "No voice endpoint or microphone detected; staying in text bubble mode." : zh ? "\u5F00\u542F\u684C\u5BA0\u4F4E\u5EF6\u8FDF\u8BED\u97F3\u5BF9\u8BDD\uFF0C\u652F\u6301\u64AD\u62A5\u4E2D\u9014\u968F\u65F6\u6253\u65AD\uFF08Barge-in\uFF09\u5E76\u5373\u65F6\u4E2D\u6B62\u5728\u9014\u63A8\u7406\u3002" : "Enable low-latency voice conversation with instant barge-in interruption.",
+          description: voiceUnavailable ? zh ? "\u672A\u68C0\u6D4B\u5230\u8BED\u97F3\u670D\u52A1\u6216\u9EA6\u514B\u98CE\uFF0C\u5F53\u524D\u4F7F\u7528\u6587\u5B57\u6C14\u6CE1\u3002" : "No voice service or microphone; using text mode." : zh ? "\u4F4E\u5EF6\u8FDF\u8BED\u97F3\u5BF9\u8BDD\uFF0C\u652F\u6301\u968F\u65F6\u6253\u65AD\u5F53\u524D\u56DE\u590D\u3002" : "Low-latency voice chat with instant interruption.",
           control: /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
             Switch,
             {
@@ -26050,7 +26048,7 @@ function GlobalBotsSettings({ closeSettings }) {
     /* @__PURE__ */ (0, import_jsx_runtime39.jsx)(
       SettingsGroup,
       {
-        title: zh ? `\u5168\u90E8\u5927\u80A5\u9C7C\u961F\u53CB (${bots.length})` : `All whale bots (${bots.length})`,
+        title: zh ? `\u5168\u90E8\u5927\u80A5\u9C7C\u961F\u53CB\uFF08${bots.length}\uFF09` : `All whale bots (${bots.length})`,
         action: /* @__PURE__ */ (0, import_jsx_runtime39.jsxs)(
           Button,
           {
@@ -26678,7 +26676,7 @@ function BotChatWorkerRows({
       const key = workerRowKey(worker, `${keyPrefix}-w-${idx}`);
       const menuKey = `worker:${key}`;
       const name2 = worker.title ?? worker.label ?? worker.statusText ?? (zh ? "\u540E\u53F0\u4EFB\u52A1" : "Worker");
-      const status = worker.state === "preparing" || worker.state === "queued" ? zh ? "\u7B49\u5F85\u63A5\u5355" : "Pending" : worker.state === "parked" ? zh ? "\u7B49\u5F85\u91CD\u8FDE" : "Reconnecting" : worker.state === "verifying" ? zh ? "\u9A8C\u8BC1\u4E2D" : "Verifying" : "";
+      const status = worker.state === "preparing" || worker.state === "queued" ? zh ? "\u7B49\u5F85\u63A5\u6536" : "Pending" : worker.state === "parked" ? zh ? "\u7B49\u5F85\u91CD\u8FDE" : "Reconnecting" : worker.state === "verifying" ? zh ? "\u9A8C\u8BC1\u4E2D" : "Verifying" : "";
       const label = status ? name2 + " \xB7 " + status : name2;
       const active = isWorkerActive(worker);
       const elapsed = active ? formatElapsedDuration2(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow) : "";
@@ -26734,7 +26732,7 @@ function BotChatWorkerRows({
               {
                 type: "button",
                 className: "dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn",
-                "aria-label": zh ? "\u66F4\u591A\u5B50\u4EE3\u7406\u64CD\u4F5C" : "Worker actions",
+                "aria-label": zh ? "\u66F4\u591A\u5B50\u667A\u80FD\u4F53\u64CD\u4F5C" : "Worker actions",
                 "aria-haspopup": "menu",
                 "aria-expanded": menuOpen,
                 onClick: (e) => {
@@ -27041,7 +27039,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
       {
         open: true,
         onClose: () => setMenuState(null),
-        ariaLabel: menuState.kind === "chat" ? zh ? "\u5BF9\u8BDD\u64CD\u4F5C\u83DC\u5355" : "Chat actions" : zh ? "\u5B50\u4EE3\u7406\u64CD\u4F5C\u83DC\u5355" : "Worker actions",
+        ariaLabel: menuState.kind === "chat" ? zh ? "\u5BF9\u8BDD\u64CD\u4F5C\u83DC\u5355" : "Chat actions" : zh ? "\u5B50\u667A\u80FD\u4F53\u64CD\u4F5C\u83DC\u5355" : "Worker actions",
         triggerEl: menuState.triggerEl,
         contextTriggerEl: menuState.contextTriggerEl,
         className: "dsh-bots-chat-row-menu",
@@ -27641,7 +27639,7 @@ function BotSidebarCard({
                     "data-dsh-bots-reorder": "up",
                     disabled: !canMoveUp,
                     "aria-label": zh ? `\u5C06 ${bot.name} \u4E0A\u79FB` : `Move ${bot.name} up`,
-                    title: zh ? "\u4E0A\u79FB (Alt+\u2191)" : "Move up (Alt+Up)",
+                    title: zh ? "\u4E0A\u79FB\uFF08Alt+\u2191\uFF09" : "Move up (Alt+Up)",
                     onClick: (e) => {
                       e.stopPropagation();
                       onMoveUp?.();
@@ -27657,7 +27655,7 @@ function BotSidebarCard({
                     "data-dsh-bots-reorder": "down",
                     disabled: !canMoveDown,
                     "aria-label": zh ? `\u5C06 ${bot.name} \u4E0B\u79FB` : `Move ${bot.name} down`,
-                    title: zh ? "\u4E0B\u79FB (Alt+\u2193)" : "Move down (Alt+Down)",
+                    title: zh ? "\u4E0B\u79FB\uFF08Alt+\u2193\uFF09" : "Move down (Alt+Down)",
                     onClick: (e) => {
                       e.stopPropagation();
                       onMoveDown?.();
@@ -27925,7 +27923,7 @@ function OptionsPopover({
             onClick: () => void botsStore.updateGlobalSettings({ sidebarProjectsFirst: !projectsFirst }),
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { style: { width: 14 }, "aria-hidden": "true", children: projectsFirst ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(IconCheck, { size: 13 }) : null }),
-              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: locale === "zh-CN" ? "\u5DE5\u4F5C\u533A\u7F6E\u9876" : "Show projects first" })
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: locale === "zh-CN" ? "\u5DE5\u4F5C\u533A\u7F6E\u9876" : "Show workspaces first" })
             ]
           }
         )
@@ -28465,7 +28463,7 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
                 {
                   role: "separator",
                   "aria-orientation": "horizontal",
-                  "aria-label": "Resize bots section",
+                  "aria-label": zh ? "\u8C03\u6574\u5927\u80A5\u9C7C\u961F\u53CB\u5206\u533A\u9AD8\u5EA6" : "Resize bots section",
                   tabIndex: 0,
                   className: "dsh-bots-resize-handle",
                   "data-dragging": dragHeight !== null ? "true" : "false",
@@ -29313,7 +29311,7 @@ function registerNativeRightSidebarTab(ctx, onRightbarChange) {
           id: "dsh-bots",
           order: 15,
           title: () => labelOf("\u5927\u80A5\u9C7C\u5DE5\u4F5C\u53F0", "Whale Bot panel"),
-          description: () => labelOf("\u6982\u89C8\u3001\u5F85\u5904\u7406\u3001\u8FDE\u63A5\u5668\u3001\u804A\u5929\u4E0E\u6587\u4EF6", "Overview, connectors, chats and files"),
+          description: () => labelOf("\u6982\u89C8\u3001\u5F85\u5904\u7406\u3001\u8FDE\u63A5\u5668\u3001\u5BF9\u8BDD\u4E0E\u6587\u4EF6", "Overview, connectors, chats, and files"),
           icon: IconBot
         }]
       }),

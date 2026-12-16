@@ -416,8 +416,8 @@ describe('pi-ai provider extras', () => {
     ])
 
     // Verify zh translations are populated for all new UI keys.
-    expect(zh.headersTitle).toBe('自定义 HTTP 请求头')
-    expect(zh.compatTitle).toBe('兼容性参数')
+    expect(zh.headersTitle).toBe('HTTP 请求头')
+    expect(zh.compatTitle).toBe('兼容性')
     expect(zh.testConnection).toBe('检测连接')
   })
 })

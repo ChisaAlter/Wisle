@@ -10,12 +10,12 @@
 export function automationRows(response, field) {
   if (response?.error) throw new Error(response.error);
   if (!Array.isArray(response?.[field])) throw new Error(field === 'runs' || field === 'entries'
-    ? '电脑端返回的运行日志不完整' : '电脑端返回的任务列表不完整');
+    ? '返回的运行日志不完整' : '返回的任务列表不完整');
   const rows = response[field];
   if (field === 'schedules' || field === 'loops') {
     const ids = new Set();
     for (const row of rows) {
-      if (!row?.id || ids.has(row.id)) throw new Error('电脑端返回的任务列表不完整，请刷新');
+      if (!row?.id || ids.has(row.id)) throw new Error('返回的任务列表不完整，请刷新');
       ids.add(row.id);
     }
   }
@@ -50,7 +50,7 @@ export function formatCadence(cadence) {
     if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `每 ${ms / 3_600_000} 小时`;
     if (ms >= 60_000 && ms % 60_000 === 0) return `每 ${ms / 60_000} 分钟`;
     if (ms >= 1_000) return `每 ${Math.round(ms / 1_000)} 秒`;
-    return `每 ${ms} ms`;
+    return `每 ${ms} 毫秒`;
   }
   return '自定义计划';
 }
@@ -142,7 +142,7 @@ export function formatScheduleRun(run) {
 export function formatLoopLogEntry(entry) {
   const time = formatAutomationTime(entry?.timestamp);
   const iter = entry?.iteration != null ? `#${entry.iteration}` : '';
-  const source = entry?.source || 'loop';
+  const source = entry?.source || '循环';
   return {
     seq: Number(entry?.seq || 0),
     meta: [time, iter, source].filter(Boolean).join(' · '),

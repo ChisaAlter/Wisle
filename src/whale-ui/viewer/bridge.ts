@@ -29,7 +29,7 @@ export type HostBridgeHandlers = {
 /** An iframe has one parent, one instance, and one pending-operation owner. */
 export function createHostBridge(onRender: (message: RenderMessage) => void, handlers?: HostBridgeHandlers) {
   const instanceId = window.name.startsWith(WHALE_FRAME_PREFIX) ? window.name.slice(WHALE_FRAME_PREFIX.length) : '';
-  if (!instanceId || window.parent === window) throw new Error('Whale UI requires its conversation host.');
+  if (!instanceId || window.parent === window) throw new Error('Interactive view requires its conversation window.');
   let parentOrigin = '*';
   let sequence = 0;
   let sourceRevision = 0;
@@ -80,7 +80,7 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
   window.addEventListener('message', receive);
   const action = async (payload: ActionPayload) => {
     if (!capabilities.actions.includes(payload.action)) {
-      throw new Error(`Whale UI host does not support the ${payload.action} action.`);
+      throw new Error(`Action "${payload.action}" is not supported.`);
     }
     if (capabilities.offline && payload.action === 'assistant') {
       throw new Error('Sending messages to the assistant is unavailable offline.');
@@ -110,7 +110,7 @@ export function createHostBridge(onRender: (message: RenderMessage) => void, han
       const url = new URL(raw, 'https://whale-ui.invalid');
       if (!raw.startsWith('/') || !resourcePaths.has(url.pathname)) return originalFetch(input, init);
       if (capabilities.offline || !capabilities.resources.includes(url.pathname as ResourcePath)) {
-        return new Response(JSON.stringify({ error: 'Whale UI host resource is unavailable.' }), {
+        return new Response(JSON.stringify({ error: 'Requested resource is unavailable.' }), {
           status: 503,
           headers: { 'Content-Type': 'application/json' },
         });

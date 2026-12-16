@@ -21,20 +21,20 @@ function parseSha256Sums(text) {
     if (!line || line.startsWith('#')) continue;
     const match = /^([a-fA-F0-9]{64})\s+\*?(?:\.\/)?([\w.-]+)$/.exec(line);
     if (!match) {
-      throw new Error(`Magpie SHA256SUMS 格式无效：${line}`);
+      throw new Error(`Magpie 校验文件格式无效：${line}`);
     }
     const name = match[2];
     if (name === '.' || name === '..') {
-      throw new Error(`Magpie SHA256SUMS 格式无效：${line}`);
+      throw new Error(`Magpie 校验文件格式无效：${line}`);
     }
     const digest = match[1].toLowerCase();
     if (sums.has(name)) {
-      throw new Error(`Magpie SHA256SUMS 存在重复条目：${name}`);
+      throw new Error(`Magpie 校验文件存在重复条目：${name}`);
     }
     sums.set(name, digest);
   }
   if (sums.size === 0) {
-    throw new Error('Magpie SHA256SUMS 为空');
+    throw new Error('Magpie 校验文件为空');
   }
   return sums;
 }
@@ -104,12 +104,12 @@ async function resolveGithubLatest({ asset, fetchImpl }) {
   const tag = `v${version}`;
   const sumsResp = await httpGet(`${GITHUB_RELEASES}/download/${tag}/SHA256SUMS`, { fetchImpl });
   if (!sumsResp.ok) {
-    throw new Error(`下载 Magpie SHA256SUMS 失败：HTTP ${sumsResp.status}`);
+    throw new Error(`下载 Magpie 校验文件失败：HTTP ${sumsResp.status}`);
   }
   const sums = parseSha256Sums(await sumsResp.text());
   const sha256 = sums.get(asset);
   if (!sha256) {
-    throw new Error(`Magpie ${tag} 校验清单缺少平台资产 ${asset}`);
+    throw new Error(`Magpie ${tag} 校验文件缺少平台安装包 ${asset}`);
   }
   return {
     id: 'magpie',
@@ -220,21 +220,21 @@ async function resolveCnbLatest({ asset, fetchImpl }) {
   const sumsAsset = assets.find((/** @type {any} */ a) => a?.name === 'SHA256SUMS');
   const binAsset = assets.find((/** @type {any} */ a) => a?.name === asset);
   if (!sumsAsset || !binAsset) {
-    throw new Error(`CNB Magpie ${release.tag_name} 缺少 SHA256SUMS 或平台资产 ${asset}`);
+    throw new Error(`CNB Magpie ${release.tag_name} 缺少校验文件或平台安装包 ${asset}`);
   }
   if (typeof binAsset.size === 'number' && (binAsset.size <= 0 || binAsset.size > MAX_BINARY_BYTES)) {
-    throw new Error(`CNB Magpie 资产大小超出限制：${binAsset.size}`);
+    throw new Error(`CNB Magpie 安装包大小超出限制：${binAsset.size}`);
   }
-  const sumsUrl = assertHttpsUrl(sumsAsset.browser_download_url || sumsAsset.download_url, 'SHA256SUMS 下载');
-  const binUrl = assertHttpsUrl(binAsset.browser_download_url || binAsset.download_url, '二进制下载');
+  const sumsUrl = assertHttpsUrl(sumsAsset.browser_download_url || sumsAsset.download_url, '校验文件下载');
+  const binUrl = assertHttpsUrl(binAsset.browser_download_url || binAsset.download_url, '安装包下载');
   const sumsResp = await httpGet(sumsUrl, { fetchImpl });
   if (!sumsResp.ok) {
-    throw new Error(`下载 CNB Magpie SHA256SUMS 失败：HTTP ${sumsResp.status}`);
+    throw new Error(`下载 CNB Magpie 校验文件失败：HTTP ${sumsResp.status}`);
   }
   const sums = parseSha256Sums(await sumsResp.text());
   const sha256 = sums.get(asset);
   if (!sha256) {
-    throw new Error(`CNB Magpie ${release.tag_name} SHA256SUMS 缺少 ${asset}`);
+    throw new Error(`CNB Magpie ${release.tag_name} 校验文件缺少 ${asset}`);
   }
   return {
     id: 'magpie',

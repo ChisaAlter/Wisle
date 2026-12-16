@@ -239,8 +239,8 @@ it('reports a failed developer-tool write and allows retry', async () => {
 
 describe('current version', () => {
   it.each([
-    ['Harness version', '1.2.3-rc.4', en],
-    ['Harness 版本', '1.2.3-rc.4', zh],
+    ['Core version', '1.2.3-rc.4', en],
+    ['核心引擎版本', '1.2.3-rc.4', zh],
   ])('renders the localized release label %s', (expectedLabel, expectedVersion, dictionary) => {
     vi.stubEnv('DSH_CLIENT_VERSION', expectedVersion)
     const translate: TriggerContentProps['t'] = (key, params) => {
@@ -292,7 +292,7 @@ describe('Host release change confirmation', () => {
     expect(dialog.textContent).toContain(en['hostRelease.description'])
     // The dialog opens without a user gesture; initial focus keeps the page.
     expect(document.activeElement?.textContent).toBe('Not now')
-    fireEvent.click(screen.getByRole('button', { name: 'Reload to load the new version' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     expect(reloadPage).toHaveBeenCalledOnce()
     expect(dismissRelease).not.toHaveBeenCalled()
     const keep = screen.getAllByRole('button', { name: 'Not now' })

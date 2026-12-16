@@ -42,7 +42,7 @@ describe('detailsCardModel', () => {
     expect(model?.items).toHaveLength(3)
     expect(model?.summary).toBe('3 automation tasks')
     expect(model?.items[0]?.fields).toContainEqual({ label: 'Repeat', value: 'Every 1 h' })
-    expect(model?.items[1]?.fields).toContainEqual({ label: 'Status', value: 'Overdue, awaiting session resume' })
+    expect(model?.items[1]?.fields).toContainEqual({ label: 'Status', value: 'Overdue' })
     expect(model?.items[2]?.fields).toContainEqual({ label: 'Repeat', value: 'Once' })
     expect(detailsCardModel(result('schedule_list', []), t, 'en')).toMatchObject({ summary: '0 automation tasks', empty: 'No automation tasks' })
     expect(detailsCardModel(result('schedule_delete', { id: 'schedule-1', deleted: true }), t, 'en')?.items[0]?.fields).toContainEqual({ label: 'Status', value: 'Deleted' })

@@ -199,7 +199,7 @@ async function walkPluginsAndMarket(wc, dismiss, rec) {
     const rows = Array.from(panel?.querySelectorAll('li') || []);
     const contentReady = names.length > 0
       ? rows.length === names.length && names.every((name) => rows.some((row) => (row.textContent || '').includes(name)))
-      : /还没有装过社区插件|No community plugins yet/.test(panel?.textContent || '');
+      : /还没有装过社区插件|暂无已安装插件|No community plugins (?:yet|installed)/.test(panel?.textContent || '');
     return tab?.getAttribute('aria-selected') === 'true' && contentReady ? { ready: true } : null;
   }, installedInventory.names), 10_000);
   rec('market.installed', Boolean(installed), installed ? '' : 'Settings market installed inventory failed or does not match its panel');

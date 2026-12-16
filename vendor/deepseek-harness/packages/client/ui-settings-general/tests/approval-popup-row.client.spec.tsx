@@ -37,13 +37,13 @@ describe('ApprovalPopupRow', () => {
       saveConfig,
     }
     mount()
-    const toggle = screen.getByRole('switch', { name: 'Show approval popup when minimized' })
+    const toggle = screen.getByRole('switch', { name: 'Background approval popup' })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await waitFor(() => { expect(toggle).toHaveProperty('disabled', false) })
     fireEvent.click(toggle)
     expect(saveConfig).toHaveBeenCalledWith({ approvalPopupEnabled: false })
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: 'Show approval popup when minimized' }).getAttribute('aria-checked')).toBe('false')
+      expect(screen.getByRole('switch', { name: 'Background approval popup' }).getAttribute('aria-checked')).toBe('false')
     })
   })
 
@@ -53,14 +53,14 @@ describe('ApprovalPopupRow', () => {
       saveConfig: async () => ({}),
     }
     mount(zh)
-    expect(screen.getByText('最小化时弹出审批窗口')).toBeTruthy()
+    expect(screen.getByText('后台审批弹窗')).toBeTruthy()
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: '最小化时弹出审批窗口' }).getAttribute('aria-checked')).toBe('false')
+      expect(screen.getByRole('switch', { name: '后台审批弹窗' }).getAttribute('aria-checked')).toBe('false')
     })
 
     cleanup()
     mount(en)
-    expect(screen.getByText('Show approval popup when minimized')).toBeTruthy()
+    expect(screen.getByText('Background approval popup')).toBeTruthy()
   })
 
   it('reverts the toggle when saveConfig rejects', async () => {
@@ -69,11 +69,11 @@ describe('ApprovalPopupRow', () => {
       saveConfig: async () => { throw new Error('disk full') },
     }
     mount()
-    const toggle = screen.getByRole('switch', { name: 'Show approval popup when minimized' })
+    const toggle = screen.getByRole('switch', { name: 'Background approval popup' })
     await waitFor(() => { expect(toggle).toHaveProperty('disabled', false) })
     fireEvent.click(toggle)
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: 'Show approval popup when minimized' }).getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByRole('switch', { name: 'Background approval popup' }).getAttribute('aria-checked')).toBe('true')
     })
   })
 })

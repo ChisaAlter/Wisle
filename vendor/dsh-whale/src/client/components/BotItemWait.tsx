@@ -6,7 +6,7 @@ export function BotItemWait({ item, locale }: { item: WorkItemFull; locale: stri
   return <>
     {item.waitNote && <span className="dsh-bots-muted" style={{ overflowWrap: 'anywhere' }}>{item.waitNote}</span>}
     {item.waitUntil && <span className="dsh-bots-muted">
-      {zh ? '预计回访：' : 'Check back: '}{new Date(item.waitUntil).toLocaleString(locale)}
+      {zh ? '下次检查：' : 'Check back: '}{new Date(item.waitUntil).toLocaleString(locale)}
     </span>}
   </>;
 }

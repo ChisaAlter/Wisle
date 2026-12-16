@@ -71,16 +71,16 @@ describe('TranscriptViewRow', () => {
   it('explains the preference and shows Standard by default', () => {
     mount()
     expect(screen.getByText('Work details')).toBeDefined()
-    expect(screen.getByText('Choose how much detail to show for tool calls')).toBeDefined()
+    expect(screen.getByText('Tool-call detail level')).toBeDefined()
     const trigger = screen.getByRole('button', { name: 'Work details' })
     expect(selectedText(trigger)).toBe('Standard')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
   })
 
   it.each([
-    [en, 'Work details', 'When to Collapse Work Details',
-      'Choose when to automatically collapse work details', 'On completion', 'On next message'],
-    [zh, '工作步骤展示', '工作步骤收起时机', '选择何时自动收起工作步骤', '回答结束后', '下次有新消息时'],
+    [en, 'Work details', 'Collapse work details',
+      'When to auto-collapse work details', 'On completion', 'On next message'],
+    [zh, '工作步骤展示', '工作步骤收起时机', '自动收起工作步骤的时机', '回答结束后', '下次发送时'],
   ] as const)('selects either collapse timing independently with localized labels (%s)', (dictionary, detailTitle, title, description, completion, nextInput) => {
     const b = mount('standard', dictionary)
     const titleElement = screen.getByText(title)
@@ -107,11 +107,11 @@ describe('TranscriptViewRow', () => {
   })
 
   it.each([
-    [en, 'Replies After Collapse', 'Choose which assistant replies stay visible when work details collapse', 'All replies', 'Final answer only'],
-    [zh, '收起后显示的回复', '工作步骤收起后，保留哪些助手回复', '全部回复', '仅最终回答'],
+    [en, 'Replies after collapse', 'Replies kept visible after collapse', 'All replies', 'Final answer only'],
+    [zh, '收起后保留回复', '收起工作步骤后保留的回复范围', '全部回复', '仅最终回答'],
   ] as const)('selects which replies stay visible below collapse timing (%s)', (dictionary, title, description, all, final) => {
     const b = mount('standard', dictionary)
-    const timingTitle = dictionary === en ? 'When to Collapse Work Details' : '工作步骤收起时机'
+    const timingTitle = dictionary === en ? 'Collapse work details' : '工作步骤收起时机'
     expect(screen.getByText(timingTitle).compareDocumentPosition(screen.getByText(title)) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(screen.getByText(description)).toBeDefined()
     const trigger = screen.getByRole('button', { name: title })
@@ -131,20 +131,20 @@ describe('TranscriptViewRow', () => {
 
   it('omits the folded-reply choice while Verbose never folds a Turn', () => {
     const b = mount('verbose')
-    expect(screen.queryByText('Replies After Collapse')).toBeNull()
+    expect(screen.queryByText('Replies after collapse')).toBeNull()
     expect(screen.getAllByRole('button')).toHaveLength(2)
     const trigger = screen.getByRole('button', { name: 'Work details' })
     expect(selectedText(trigger)).toBe('Verbose')
     fireEvent.click(trigger)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Standard' }))
     expect(b.setTranscriptView).toHaveBeenLastCalledWith('standard')
-    expect(screen.getByText('Replies After Collapse')).toBeDefined()
+    expect(screen.getByText('Replies after collapse')).toBeDefined()
   })
 
   it('follows timing changes and closes its menu without changing either preference', () => {
     const b = mount()
     act(() => { b.collapseTiming.set('next-input') })
-    const trigger = screen.getByRole('button', { name: 'When to Collapse Work Details' })
+    const trigger = screen.getByRole('button', { name: 'Collapse work details' })
     expect(selectedText(trigger)).toBe('On next message')
     fireEvent.click(trigger)
     fireEvent.pointerDown(document.body)
@@ -155,7 +155,7 @@ describe('TranscriptViewRow', () => {
 
   it('returns focus before publishing a timing change', async () => {
     const b = mount()
-    const trigger = screen.getByRole('button', { name: 'When to Collapse Work Details' })
+    const trigger = screen.getByRole('button', { name: 'Collapse work details' })
     fireEvent.click(trigger)
     const item = screen.getByRole('menuitem', { name: 'On next message' })
     item.focus()
@@ -200,7 +200,7 @@ describe('TranscriptViewRow', () => {
   it('shows all four work-detail values in Chinese', () => {
     const b = mount('compact', zh)
     expect(screen.getByText('工作步骤展示')).toBeDefined()
-    expect(screen.getByText('选择希望看到多少工具调用细节')).toBeDefined()
+    expect(screen.getByText('工具调用细节展示程度')).toBeDefined()
     const trigger = screen.getByRole('button', { name: '工作步骤展示' })
     expect(selectedText(trigger)).toBe('简洁')
     fireEvent.click(trigger)
@@ -252,17 +252,17 @@ describe('LinkOpeningRow', () => {
       useBrowserAvailable={bindSnapshotSelector(browserAvailable)}
       setLinkOpening={vi.fn()}
     />)
-    expect(screen.queryByText('Open chat links in')).toBeNull()
+    expect(screen.queryByText('Open links in')).toBeNull()
     act(() => { browserAvailable.set(true) })
-    expect(selectedText(screen.getByRole('button', { name: 'Open chat links in' }))).toBe('Default Browser')
+    expect(selectedText(screen.getByRole('button', { name: 'Open links in' }))).toBe('Default browser')
     act(() => { browserAvailable.set(false) })
-    expect(screen.queryByText('Open chat links in')).toBeNull()
+    expect(screen.queryByText('Open links in')).toBeNull()
     expect(source.getSnapshot()).toBe('new-tab')
   })
 
   it.each([
-    [en, 'Open chat links in', 'Choose where to open web links', 'In-App Sidebar', 'Default Browser'],
-    [zh, '网页链接默认打开方式', '对话中网页链接的打开位置', '应用内侧边栏', '默认浏览器'],
+    [en, 'Open links in', 'Where web links open', 'Sidebar', 'Default browser'],
+    [zh, '链接打开方式', '对话中网页链接的打开位置', '侧边栏', '默认浏览器'],
   ] as const)('selects either destination using localized labels (%s)', (dictionary, title, description, sidebar, newTab) => {
     const b = mount('compact', dictionary)
     const source = createSnapshotStore<LinkOpening>('sidebar')

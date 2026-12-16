@@ -66,7 +66,7 @@ internal fun NativeDesktopScreen(vm: DshViewModel) {
         "mcp" -> "MCP 服务器"
         "skills" -> "技能"
         "plugins" -> "插件"
-        "settings" -> "电脑设置与供应商"
+        "settings" -> "电脑设置与提供商"
         "account" -> "DeepSeek 账号"
         else -> "电脑功能"
     }
@@ -227,7 +227,7 @@ private fun NativeFilesPanel(
             val entries = state.data.objects("entries")
                 .filter { trimmed.isBlank() || it.string("name").contains(trimmed, ignoreCase = true) }
                 .sortedWith(compareBy<JsonObject> { it.string("type") != "directory" }.thenBy { it.string("name").lowercase() })
-            if (state.loaded && entries.isEmpty()) item { DesktopNote(if (trimmed.isNotBlank()) "没有匹配“$trimmed”的文件" else "此目录为空") }
+            if (state.loaded && entries.isEmpty()) item { DesktopNote(if (trimmed.isNotBlank()) "没有匹配「$trimmed」的文件" else "此目录为空") }
             itemsIndexed(entries, key = { index, entry -> "${entry.string("type")}:${entry.string("name")}:$index" }) { _, entry ->
                 val directory = entry.string("type") == "directory"
                 val entryName = entry.string("name")
@@ -239,7 +239,7 @@ private fun NativeFilesPanel(
                     onClick = {
                         val path = nativeRelativeChildOrNull(state.path, entryName)
                         if (path == null) {
-                            invalidEntryError = "电脑返回了无效的文件名称：${entryName.ifBlank { "(空)" }}"
+                            invalidEntryError = "电脑返回了无效的文件名称：${entryName.ifBlank { "（空）" }}"
                         } else if (directory) {
                             controller.listFiles(path)
                         } else {
@@ -523,7 +523,7 @@ private fun NativeDiffPanel(
                 }
             }
             val hunks = state.detail.objects("hunks")
-            if (hunks.isEmpty()) item { DesktopNote("此文件没有可显示的文本差异，可能为二进制文件或超出预览上限。") }
+            if (hunks.isEmpty()) item { DesktopNote("无文本差异（二进制或超出预览上限）") }
             hunks.forEachIndexed { index, hunk ->
                 item(key = "hunk:$index") {
                     val hunkStaged = state.detail["staged"].flag()

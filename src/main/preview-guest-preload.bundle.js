@@ -280,8 +280,48 @@
           height: Math.max(1, Math.ceil(height))
         };
       }
+      function annotationCopy2(locale) {
+        const isZh = /^zh/i.test(String(locale || (typeof navigator !== "undefined" ? navigator.language : "") || ""));
+        if (isZh) {
+          return {
+            expandEditor: "\u5C55\u5F00\u6279\u6CE8\u7F16\u8F91\u5668",
+            collapseEditor: "\u6536\u8D77\u6279\u6CE8\u7F16\u8F91\u5668",
+            commentPlaceholder: "\u63CF\u8FF0\u8981\u4FEE\u6539\u7684\u5185\u5BB9\u2026",
+            dragEditor: "\u62D6\u52A8\u6279\u6CE8\u7F16\u8F91\u5668",
+            attach: "\u9644\u52A0",
+            attachTitle: "\u9644\u52A0\u6279\u6CE8\u548C\u622A\u56FE\uFF08Enter\uFF09",
+            capturing: "\u6B63\u5728\u622A\u56FE\u2026",
+            select: "\u9009\u62E9",
+            selectTitle: "\u9009\u62E9\u9875\u9762\u5143\u7D20\uFF08V\uFF09",
+            region: "\u6846\u9009",
+            regionTitle: "\u6846\u9009\u533A\u57DF\u6216\u6279\u91CF\u9009\u62E9\u5143\u7D20\uFF08R\uFF09",
+            draw: "\u753B\u7B14",
+            drawTitle: "\u81EA\u7531\u7ED8\u5236\u6807\u8BB0\uFF08D\uFF09",
+            erase: "\u64E6\u9664",
+            eraseTitle: "\u79FB\u9664\u6279\u6CE8\u6807\u8BB0\uFF08E\uFF09"
+          };
+        }
+        return {
+          expandEditor: "Expand annotation editor",
+          collapseEditor: "Collapse annotation editor",
+          commentPlaceholder: "Describe the change\u2026",
+          dragEditor: "Drag annotation editor",
+          attach: "Attach",
+          attachTitle: "Attach annotation and screenshot (Enter)",
+          capturing: "Capturing\u2026",
+          select: "Select",
+          selectTitle: "Select elements (V)",
+          region: "Region",
+          regionTitle: "Draw a region or marquee-select elements (R)",
+          draw: "Draw",
+          drawTitle: "Draw freehand (D)",
+          erase: "Erase",
+          eraseTitle: "Remove an annotation target (E)"
+        };
+      }
       module.exports = {
         DEFAULT_ANNOTATION_THEME,
+        annotationCopy: annotationCopy2,
         cssSelector,
         htmlPreview,
         applyAnnotationTheme: applyAnnotationTheme2,
@@ -500,7 +540,7 @@
   } = require_preview_guest_protocol();
   var { resolveAnnotationSubmission } = require_preview_annotation_keyboard();
   var { computeLabelPosition } = require_preview_pick_label();
-  var { applyAnnotationTheme, captureElement } = require_preview_pick_helpers();
+  var { applyAnnotationTheme, captureElement, annotationCopy } = require_preview_pick_helpers();
   var { h, mount } = require_dom();
   var OVERLAY_ATTRIBUTE = "data-dshd-annotation-ui";
   var TOOL_ATTRIBUTE = "data-dshd-annotation-tool";
@@ -828,8 +868,9 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
     root.appendChild(editor);
     const composerRow = document.createElement("div");
     composerRow.className = "ann-row";
-    const adjust = createButton("", "Expand annotation editor");
-    adjust.setAttribute("aria-label", "Expand annotation editor");
+    const copy = annotationCopy(annotationTheme?.locale);
+    const adjust = createButton("", copy.expandEditor);
+    adjust.setAttribute("aria-label", copy.expandEditor);
     adjust.setAttribute("aria-expanded", "false");
     adjust.className = "ann-btn ann-icon";
     mount(adjust, h(
@@ -839,17 +880,17 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
     ));
     composerRow.appendChild(adjust);
     const comment = document.createElement("textarea");
-    comment.placeholder = "Describe the change\u2026";
+    comment.placeholder = copy.commentPlaceholder;
     comment.rows = 1;
     comment.className = "ann-comment";
     composerRow.appendChild(comment);
     const dragHandle = document.createElement("button");
     dragHandle.type = "button";
     dragHandle.textContent = "\u283F";
-    dragHandle.title = "Drag annotation editor";
+    dragHandle.title = copy.dragEditor;
     dragHandle.className = "ann-drag";
     composerRow.appendChild(dragHandle);
-    const submit = createButton("Attach", "Attach annotation and screenshot (Enter)");
+    const submit = createButton(copy.attach, copy.attachTitle);
     submit.className = "ann-btn ann-btn-primary";
     composerRow.appendChild(submit);
     editor.appendChild(composerRow);
@@ -1149,10 +1190,10 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
       gap.value = computed.gap === "normal" ? "0px" : computed.gap;
     };
     const tools = [
-      ["select", "Select", "Select elements (V)"],
-      ["marquee", "Region", "Draw a region or marquee-select elements (R)"],
-      ["draw", "Draw", "Draw freehand (D)"],
-      ["erase", "Erase", "Remove an annotation target (E)"]
+      ["select", copy.select, copy.selectTitle],
+      ["marquee", copy.region, copy.regionTitle],
+      ["draw", copy.draw, copy.drawTitle],
+      ["erase", copy.erase, copy.eraseTitle]
     ];
     for (const [candidate, label, title] of tools) {
       const button = createButton(label, title);
@@ -1219,8 +1260,8 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
         stylePanel.style.display = selected.size > 0 ? "grid" : "none";
         dragHandle.style.display = "block";
         adjust.setAttribute("aria-expanded", "true");
-        adjust.title = "Collapse annotation editor";
-        adjust.setAttribute("aria-label", "Collapse annotation editor");
+        adjust.title = copy.collapseEditor;
+        adjust.setAttribute("aria-label", copy.collapseEditor);
         if (selected.size > 0) syncStyleControls();
       } else {
         editorExpanded = false;
@@ -1228,8 +1269,8 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
         stylePanel.style.display = "none";
         dragHandle.style.display = "none";
         adjust.setAttribute("aria-expanded", "false");
-        adjust.title = "Expand annotation editor";
-        adjust.setAttribute("aria-label", "Expand annotation editor");
+        adjust.title = copy.expandEditor;
+        adjust.setAttribute("aria-label", copy.expandEditor);
       }
       queueEditorLayout();
     });
@@ -1459,7 +1500,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
       if (pendingCapture || selected.size === 0 && regions.length === 0 && strokes.length === 0) return;
       pendingCapture = true;
       submit.disabled = true;
-      submit.textContent = "Capturing\u2026";
+      submit.textContent = copy.capturing;
       void Promise.all(Array.from(selected.values()).map(async (target) => {
         const element = captureElement(target.element);
         if (!element) return null;

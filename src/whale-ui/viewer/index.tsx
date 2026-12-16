@@ -270,7 +270,7 @@ function Viewer() {
     if (event.type === 'continue_conversation') await bridge.action({ action: 'assistant', message: event.humanFriendlyMessage, formState: event.formState, context: event.params?.context });
     else if (event.type === 'open_url' && typeof event.params?.url === 'string') await bridge.action({ action: 'open-url', url: event.params.url });
     else if (event.type === 'CopyToClipboard' && typeof event.params?.text === 'string') await bridge.action({ action: 'clipboard', text: event.params.text });
-    else throw new Error(`Whale UI does not provide the ${event.type} host action.`);
+    else throw new Error(`Action "${event.type}" is not supported.`);
     return { ok: true };
   }, [bridge]);
   return <main ref={root} className="whale-viewer-root">

@@ -366,14 +366,14 @@ export function createWhaleIsleMcp({
     const taskCwd = String(previousTask.cwd || '').trim();
     const metaLines = [
       ...(taskCwd ? [`目标目录：${taskCwd}`] : []),
-      `目标代理：${agentLabel}（子会话：${targetId}）`,
+      `目标智能体：${agentLabel}（子会话：${targetId}）`,
       ...(previousTask.model ? [`模型：${previousTask.model} | 权限模式：${previousTask.runtimeMode || 'inherit'} | 交互模式：${previousTask.interactionMode || 'default'}`] : []),
     ];
     const confirmation = await confirmModelAction({
       tool: 'send_message',
       action: 'followup',
       effect: 'code',
-      summary: `在已结束的已配置代理 ${agentLabel} 上继续启动新一轮可执行命令的子任务${taskCwd ? `（目录：${taskCwd}）` : ''}`,
+      summary: `在智能体「${agentLabel}」中继续执行新一轮子任务${taskCwd ? `（目录：${taskCwd}）` : ''}`,
       details: `${metaLines.join('\n')}\n\n${formatConfirmPromptSection(args.message)}`,
     }, { signal: session.signal });
     if (confirmation.ok !== true) return DECLINED_TEXT;

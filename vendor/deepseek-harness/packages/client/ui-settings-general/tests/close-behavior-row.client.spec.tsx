@@ -40,12 +40,12 @@ describe('CloseBehaviorRow', () => {
     }
     mount()
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Minimize to tray/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
     })
-    expect(screen.getByText('When closing the window')).toBeTruthy()
-    expect(screen.getByText(/quit and stop the local Harness service/)).toBeTruthy()
+    expect(screen.getByText('Close button')).toBeTruthy()
+    expect(screen.getByText('Action when closing the window')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /Minimize to tray/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Run in background/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Quit' }))
     expect(saveConfig).toHaveBeenCalledWith({ closeToTray: false })
     expect(screen.getByRole('button', { name: /Quit/ })).toBeTruthy()
@@ -62,9 +62,9 @@ describe('CloseBehaviorRow', () => {
       expect(screen.getByRole('button', { name: /Quit/ })).toBeTruthy()
     })
     fireEvent.click(screen.getByRole('button', { name: /Quit/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Minimize to tray' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Run in background' }))
     expect(saveConfig).toHaveBeenCalledWith({ closeToTray: true })
-    expect(screen.getByRole('button', { name: /Minimize to tray/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
   })
 
   it('keeps the tray default when config is missing, unreadable, or incomplete', async () => {
@@ -74,7 +74,7 @@ describe('CloseBehaviorRow', () => {
       saveConfig,
     }
     mount()
-    expect(screen.getByRole('button', { name: /Minimize to tray/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
 
     cleanup()
     ;(window as Window & { shell?: unknown }).shell = {
@@ -83,15 +83,15 @@ describe('CloseBehaviorRow', () => {
     }
     mount()
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Minimize to tray/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
     })
 
     cleanup()
     delete (window as Window & { shell?: unknown }).shell
     mount()
-    fireEvent.click(screen.getByRole('button', { name: /Minimize to tray/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Run in background/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Quit' }))
-    expect(screen.getByRole('button', { name: /Minimize to tray/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Run in background/ })).toBeTruthy()
     expect(saveConfig).not.toHaveBeenCalled()
   })
 
@@ -118,7 +118,7 @@ describe('CloseBehaviorRow', () => {
     await act(async () => { resolveConfig({ closeToTray: false }) })
 
     mount()
-    const trigger = screen.getByRole('button', { name: /Minimize to tray/ })
+    const trigger = screen.getByRole('button', { name: /Run in background/ })
     expect(trigger).toHaveProperty('disabled', true)
     await act(async () => { resolveConfig({ closeToTray: true }) })
     await waitFor(() => { expect(trigger).toHaveProperty('disabled', false) })

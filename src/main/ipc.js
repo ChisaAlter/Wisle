@@ -48,9 +48,9 @@ function sendPluginProgress(event, payload) {
   }
 }
 
-const HARNESS_DOWN_AFTER_ADD = '插件已写入 web profile，但 Harness 没有起来。请从现有入口重启，不要再安装一次。';
-const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但 Harness 没有起来。请从现有入口重启，不要再次更新。';
-const HARNESS_DOWN_AFTER_REMOVE = '插件已从 web profile 移除，但 Harness 没有起来。请从现有入口重启，不要再卸载一次。';
+const HARNESS_DOWN_AFTER_ADD = '插件已安装，但核心服务未能自动重启。请通过现有入口重启，无需重复安装。';
+const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但核心服务未能自动重启。请通过现有入口重启，无需重复更新。';
+const HARNESS_DOWN_AFTER_REMOVE = '插件已卸载，但核心服务未能自动重启。请通过现有入口重启，无需重复卸载。';
 const WALLPAPER_CATALOG_KINDS = new Set(['bing', 'wallhaven', 'catalog']);
 
 function finiteNumber(value) {
@@ -95,7 +95,7 @@ async function restartAfterProfileWrite(event, result, startHarness, downError, 
   if (result.ok !== true || typeof startHarness !== 'function') {
     return result;
   }
-  sendPluginProgress(event, { phase: 'restart', line: '正在重启 Harness' });
+  sendPluginProgress(event, { phase: 'restart', line: '正在重启核心服务…' });
   let restarted;
   try {
     restarted = clearPluginSkip
@@ -168,12 +168,17 @@ function registerIpc({
     // serialized align chain.
     const confirmOverwriteUnreadableCredentials = typeof presentNativeMessageBox === 'function'
       ? async () => {
+        const isEn = String(loadConfig().locale || '').toLowerCase().startsWith('en');
         const res = await presentNativeMessageBox({
           type: 'warning',
-          title: '确认覆盖无法解密的凭据文件',
-          message: '检测到现有加密凭据与当前系统钥匙串密钥不匹配，无法读取原有凭据',
-          detail: '这通常发生在 macOS 升级到 Wisle 后拒绝了旧版钥匙串访问。继续保存将先把无法读取的 credentials.json 另存为带时间戳的加密备份，再写入您新输入的凭据。',
-          buttons: ['取消', '备份并覆盖保存'],
+          title: isEn ? 'Overwrite unreadable credentials' : '确认覆盖无法解密的凭据文件',
+          message: isEn
+            ? 'Existing encrypted credentials do not match the current system keychain key and cannot be read.'
+            : '检测到现有加密凭据与当前系统钥匙串密钥不匹配，无法读取原有凭据',
+          detail: isEn
+            ? 'This usually happens after macOS denies legacy keychain access following an upgrade to Wisle. Continuing will save a timestamped encrypted backup of the unreadable credentials file before writing your new credentials.'
+            : '这通常发生在 macOS 升级到 Wisle 后拒绝了旧版钥匙串访问。继续保存将先把无法读取的凭据文件另存为带时间戳的加密备份，再写入你新输入的凭据。',
+          buttons: isEn ? ['Cancel', 'Back up & overwrite'] : ['取消', '备份并覆盖保存'],
           defaultId: 0,
           cancelId: 0,
           noLink: true,

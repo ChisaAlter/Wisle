@@ -96,5 +96,5 @@ test('skills and plugins keep only identified rows', () => {
   assert.equal(view.plugins[0].editable, true);
   assert.equal(view.bundles[0].editable, false);
   assert.equal(view.bundles[0].readOnlyReason, '插件包未安装');
-  assert.equal(pluginResultMessage({ application: 'restart-required', restartReason: '内核插件' }), '修改已保存，电脑端重启后生效：内核插件');
+  assert.equal(pluginResultMessage({ application: 'restart-required', restartReason: '内核插件' }), '修改已保存，服务重启后生效：内核插件');
 });

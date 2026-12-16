@@ -68,7 +68,7 @@ export function normalizeSingleOwnerBot(raw) {
   const owner = isRecord(raw.owner) && cleanText(raw.owner.senderKey)
     ? Object.freeze({
         senderKey: cleanText(raw.owner.senderKey),
-        displayName: cleanText(raw.owner.displayName) || '已配对主人',
+        displayName: cleanText(raw.owner.displayName) || '已配对用户',
         pairedAt: cleanText(raw.owner.pairedAt) || null,
         source: cleanText(raw.owner.source) || 'paired',
       })
@@ -259,7 +259,7 @@ export function SingleOwnerPairingPanel({
         requestId: item.requestId,
         confirm: true,
       },
-      `已批准「${item.displayName}」成为唯一主人。`,
+      `已批准「${item.displayName}」成为授权用户。`,
     );
   };
 
@@ -281,7 +281,7 @@ export function SingleOwnerPairingPanel({
     event.preventDefault();
     const rawCode = cleanText(codeInputs[bot.botId] ?? '').toUpperCase();
     if (!/^[A-Z0-9]{4,12}$/.test(rawCode)) {
-      pushFeedback({ tone: 'error', text: '请输入 4-12 位字母或数字配对短码。' });
+      pushFeedback({ tone: 'error', text: '请输入 4–12 位字母或数字配对短码。' });
       return;
     }
     const ok = await runMutation(
@@ -293,7 +293,7 @@ export function SingleOwnerPairingPanel({
         code: rawCode,
         confirm: true,
       },
-      '已通过短码完成唯一主人配对。',
+      '已通过短码完成授权用户配对。',
     );
     if (ok && mountedRef.current) {
       setCodeInputs((current) => ({ ...current, [bot.botId]: '' }));
@@ -312,7 +312,7 @@ export function SingleOwnerPairingPanel({
         senderKey: target.owner.senderKey,
         confirm: true,
       },
-      '已撤销唯一主人绑定。',
+      '已撤销授权用户绑定。',
     );
     if (ok && mountedRef.current) {
       setRevokeTarget(null);
@@ -328,13 +328,13 @@ export function SingleOwnerPairingPanel({
   return h('section', {
     className: 'dim-surfaceCard dim-pairingCard',
     'data-single-owner-panel': channel,
-    'aria-label': '单人私人助理配对',
+    'aria-label': '单人助理配对',
   },
   h('div', { className: 'dim-pairingHeader' },
     h('div', { className: 'dim-pairingHeaderCopy' },
-      h('h3', { className: 'dim-pairingTitle' }, '单人私人助理配对'),
+      h('h3', { className: 'dim-pairingTitle' }, '单人助理配对'),
       h('p', { className: 'dim-pairingSubtitle' },
-        '仅允许唯一已配对主人在私聊中使用鲸鱼娘；界面仅展示脱敏称呼与配对短码，不暴露原始平台 ID。'),
+        '仅限已授权用户私聊使用，界面自动脱敏'),
     ),
     h(ActionButton, {
       variant: 'outline',
@@ -358,12 +358,12 @@ export function SingleOwnerPairingPanel({
       })
     : null,
   loading
-    ? h('p', { className: 'dim-pairingHint' }, '正在读取单人配对状态…')
+    ? h('p', { className: 'dim-pairingHint' }, '正在加载单人配对状态…')
     : bots.length === 0
       ? h('p', { className: 'dim-pairingHint', 'data-pairing-empty': 'true' },
           passiveLoadError
-            ? localizeText('暂时无法读取配对状态，请稍后点击刷新。')
-            : `${localizeText(label)} 尚未产生配对记录。接入机器人后，用本人账号私聊机器人即可在此批准唯一主人。`)
+            ? localizeText('暂时无法加载配对状态，请稍后点击刷新。')
+            : `${localizeText(label)} 暂无配对记录，接入后私聊机器人即可在此批准。`)
       : h('div', { className: 'dim-pairingBotList' },
           bots.map((bot) => {
             const codeValue = codeInputs[bot.botId] ?? '';
@@ -379,7 +379,7 @@ export function SingleOwnerPairingPanel({
                 h('strong', { className: 'dim-pairingBotId' }, bot.botId),
                 h('span', {
                   className: `dim-pairingState ${bot.owner ? 'is-paired' : 'is-unpaired'}`,
-                }, bot.owner ? '已配对唯一主人' : '待配对'),
+                }, bot.owner ? '已配对' : '待配对'),
               ),
               bot.owner
                 ? h(ActionButton, {
@@ -389,7 +389,7 @@ export function SingleOwnerPairingPanel({
                     loading: revokingThis,
                     disabled: busyKey !== '',
                     onClick: () => setRevokeTarget(bot),
-                  }, '撤销唯一主人')
+                  }, '撤销授权')
                 : null,
             ),
             bot.owner
@@ -403,7 +403,7 @@ export function SingleOwnerPairingPanel({
               : h('div', { className: 'dim-pairingPendingBlock' },
                   bot.pending.length === 0
                     ? h('p', { className: 'dim-pairingHint' },
-                        '尚未配对唯一主人。请使用本人账号私聊该机器人获取配对短码，或在下方直接输入短码批准。')
+                        '私聊机器人获取配对短码，或在下方输入批准。')
                     : h('ul', { className: 'dim-pairingPendingList' },
                         bot.pending.map((item) => {
                           const approveBusy = busyKey === `approve:${bot.botId}:${item.requestId}`;
@@ -448,7 +448,7 @@ export function SingleOwnerPairingPanel({
                     variant: 'form',
                     className: 'dim-pairingCodeInput',
                     'aria-label': '配对短码',
-                    placeholder: '输入私聊收到的配对短码',
+                    placeholder: '输入配对短码',
                     maxLength: 12,
                     value: codeValue,
                     disabled: busyKey !== '',
@@ -463,7 +463,7 @@ export function SingleOwnerPairingPanel({
                     'data-pairing-action': 'approve-code',
                     loading: approvingCodeThis,
                     disabled: busyKey !== '' || cleanText(codeValue).length === 0,
-                  }, '通过短码批准')),
+                  }, '短码批准')),
                 ),
             );
           }),
@@ -473,9 +473,9 @@ export function SingleOwnerPairingPanel({
         busy: busyKey === `revoke:${revokeTarget.botId}`,
         onClose: () => setRevokeTarget(null),
       },
-      h('strong', null, '撤销唯一主人绑定？'),
+      h('strong', null, '撤销授权用户绑定？'),
       h('p', null,
-        `撤销「${revokeTarget.owner.displayName}」后，该账号将立即失去此机器人的鲸鱼娘访问权限，后续需重新私聊并在此批准配对短码。`),
+        `撤销「${revokeTarget.owner.displayName}」后，该账号将立即失去此机器人的 Wisle 助手访问权限，后续需重新私聊并在此批准配对短码。`),
       h('div', { className: 'dim-viewActions' },
         h(ActionButton, {
           variant: 'outline',

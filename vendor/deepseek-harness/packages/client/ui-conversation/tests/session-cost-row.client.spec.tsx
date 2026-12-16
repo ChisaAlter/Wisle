@@ -257,7 +257,7 @@ describe('session cost trigger matrix', () => {
   it('hides the whole row while the session-cost switch is off, even on a DeepSeek route', () => {
     const view = mount({ provider: 'deepseek-official' })
     expect(rowOf(view)).toBeNull()
-    expect(screen.queryByText('Session cost: ¥0.00')).toBeNull()
+    expect(screen.queryByText('Cost: ¥0.00')).toBeNull()
     expect(screen.queryByText('Peak hours')).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -286,7 +286,7 @@ describe('session cost trigger matrix', () => {
       prices: { 'my-relay': { inputCacheHit: 0, inputCacheMiss: 1, output: 0 } },
       usage: usageOf(routeRow('anthropic-relay', 'my-relay', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })),
     })
-    expect(screen.getByText('Session cost: ¥1.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥1.00')).toBeTruthy()
     expect(screen.queryByText('Peak hours')).toBeNull()
     const card = openCard(view)
     expect(card.dialog.getAttribute('aria-label')).toBe('Session cost')
@@ -320,7 +320,7 @@ describe('session cost trigger matrix', () => {
       sessionCost: true,
       usage: ZERO_USAGE,
     })
-    expect(screen.getByText('Session cost: ¥0.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥0.00')).toBeTruthy()
     const card = openCard(view)
     // Nothing billed yet: the one block describes the route about to be billed.
     expect(card.text).toBe(
@@ -333,7 +333,7 @@ describe('session cost trigger matrix', () => {
 
   it('paints the cost when the switch is on and a DeepSeek route is detected', () => {
     mount({ provider: 'deepseek', model: 'deepseek-v4-flash', sessionCost: true })
-    expect(screen.getByText('Session cost: ¥0.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥0.00')).toBeTruthy()
   })
 
   it('keeps the cost visible with the phase switch off, in neutral period colors', () => {
@@ -359,7 +359,7 @@ describe('session cost trigger matrix', () => {
     expect(rowOf(view)).toBeNull()
     view.setSessionCost(true)
     expect(rowOf(view)).not.toBeNull()
-    expect(screen.getByText('Session cost: ¥0.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥0.00')).toBeTruthy()
     expect(screen.getByText('Peak hours')).toBeTruthy()
   })
 
@@ -478,7 +478,7 @@ describe('session cost figure and same-line layout', () => {
     const row = rowOf(view)!
     expect(row.textContent).toContain('Peak hours')
     expect(row.textContent).toContain('Switches in')
-    expect(row.textContent).toContain('Session cost:')
+    expect(row.textContent).toContain('Cost:')
     // Same line: the trigger is a child of the row div, not a sibling block.
     expect(row.querySelector('[class*="cost"]')).not.toBeNull()
   })
@@ -491,7 +491,7 @@ describe('session cost figure and same-line layout', () => {
       usage: usageOf(routeRow('deepseek-official', 'deepseek-v4-pro', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })),
     })
     // v4-pro miss input at 9.0 CNY/M peak = 9.00 CNY.
-    expect(screen.getByText('Session cost: ¥9.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥9.00')).toBeTruthy()
   })
 
   it('prices every route of a multi-model conversation at its own column', () => {
@@ -512,7 +512,7 @@ describe('session cost figure and same-line layout', () => {
       usage,
     })
     // 1,000,000 relay miss at 1.0 CNY/M (100 fen) + official flash at 3.0 (300 fen).
-    expect(screen.getByText('Session cost: ¥4.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥4.00')).toBeTruthy()
     const card = openCard(view)
     expect(card.text).toBe(
       'Session cost¥4.00'
@@ -541,7 +541,7 @@ describe('session cost figure and same-line layout', () => {
       routeRow('deepseek-official', 'deepseek-v4-flash', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 }),
     )
     const view = mount({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionCost: true, usage })
-    expect(screen.getByText('Session cost: ¥3.00 (some models unpriced)')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00 (partial)')).toBeTruthy()
     const card = openCard(view)
     expect(card.text).toBe(
       'Session cost¥3.00' + en['sessionCost.partialNote']
@@ -565,16 +565,16 @@ describe('session cost figure and same-line layout', () => {
       routeRow('deepseek-official', 'deepseek-v4-flash', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 }),
     )
     const view = mount({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionCost: true, usage })
-    expect(screen.getByText('Session cost: ¥3.00 (some models unpriced)')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00 (partial)')).toBeTruthy()
     openCard(view)
     expect(cardText()).toContain('relay/glm-5.3-flashNo price set')
   })
 
   it('reprices live when the usage projection moves (incremental host fold)', () => {
     const view = mount({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionCost: true })
-    expect(screen.getByText('Session cost: ¥0.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥0.00')).toBeTruthy()
     view.setUsage(FLASH_SAMPLE)
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
   })
 
   it('keeps an open card live through a sample and a price edit', () => {
@@ -597,9 +597,9 @@ describe('session cost figure and same-line layout', () => {
       sessionCost: true,
       usage: usageOf(routeRow('deepseek-official', 'deepseek-v4-flash', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })),
     })
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
     view.setPrices({ 'deepseek-v4-flash': { inputCacheHit: 0.1, inputCacheMiss: 1, output: 9 } })
-    expect(screen.getByText('Session cost: ¥1.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥1.00')).toBeTruthy()
   })
 })
 
@@ -620,7 +620,7 @@ describe('delegated subagent consumption', () => {
         id: CHILD, parentId: SESSION, origin: 'subagent', displayTitle: 'Docs relay', usage: childUsage,
       })),
     })
-    expect(screen.getByText('Session cost: ¥6.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥6.00')).toBeTruthy()
     const card = openCard(view)
     expect(routeRows()).toHaveLength(1)
     expect(card.text).toBe(
@@ -694,7 +694,7 @@ describe('delegated subagent consumption', () => {
         listedRow({ id: GRANDCHILD, parentId: CHILD, origin: 'subagent', displayTitle: 'Sub relay', usage: grandchildUsage }),
       ),
     })
-    expect(screen.getByText('Session cost: ¥7.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥7.00')).toBeTruthy()
     openCard(view)
     expect(cardText()).toContain('Subagents (2) · Cost ¥4.00 · Hit 0 (0%) · miss 2M · output 0')
     fireEvent.click(disclosureOf())
@@ -714,7 +714,7 @@ describe('delegated subagent consumption', () => {
         listedRow({ id: CHILD, parentId: OTHER_SESSION, origin: 'subagent', displayTitle: 'Elsewhere', usage: childUsage }),
       ),
     })
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
     openCard(view)
     expect(cardText()).not.toContain('Subagents')
   })
@@ -730,7 +730,7 @@ describe('delegated subagent consumption', () => {
         listedRow({ id: CHILD, parentId: SESSION, origin: 'subagent', displayTitle: 'Docs relay', usage: unpricedChild }),
       ),
     })
-    expect(screen.getByText('Session cost: ¥3.00 (some models unpriced)')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00 (partial)')).toBeTruthy()
     openCard(view)
     // The subtotal prices nothing, so it says so rather than printing ¥0.00.
     expect(cardText()).toContain('Subagents (1) · No price set · Hit 0 (0%) · miss 1M · output 0')
@@ -752,7 +752,7 @@ describe('delegated subagent consumption', () => {
       list: listOf(listedRow({ id: SESSION }), ...childrenOf(50, childUsage)),
     })
     // 1M + 50M miss on the official flash column = ¥153.00.
-    expect(screen.getByText('Session cost: ¥153.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥153.00')).toBeTruthy()
     openCard(view)
     expect(routeRows()).toHaveLength(1)
     expect(cardText()).toContain('Subagents (50) · Cost ¥150.00 · Hit 0 (0%) · miss 50M · output 0')
@@ -777,11 +777,11 @@ describe('delegated subagent consumption', () => {
         id: CHILD, parentId: SESSION, origin: 'subagent', displayTitle: 'Docs relay', usage: ZERO_USAGE,
       })),
     })
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
     view.setList(listOf(listedRow({ id: SESSION }), listedRow({
       id: CHILD, parentId: SESSION, origin: 'subagent', displayTitle: 'Docs relay', usage: childUsage,
     })))
-    expect(screen.getByText('Session cost: ¥6.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥6.00')).toBeTruthy()
   })
 
   it('leaves the figure on the current Session while the child reports no usage', () => {
@@ -794,7 +794,7 @@ describe('delegated subagent consumption', () => {
         listedRow({ id: CHILD, parentId: SESSION, origin: 'subagent', displayTitle: 'Docs relay' }),
       ),
     })
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
     openCard(view)
     // Nothing to itemize: a child with no reported usage has no row.
     expect(cardText()).not.toContain('Subagents')
@@ -810,7 +810,7 @@ describe('delegated subagent consumption', () => {
       useProjection={bindProjection(createSnapshotStore<BilledUsageProjection | undefined>(currentUsage))}
       t={tEn}
     />)
-    expect(screen.getByText('Session cost: ¥3.00')).toBeTruthy()
+    expect(screen.getByText('Cost: ¥3.00')).toBeTruthy()
     const trigger = view.container.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')!
     fireEvent.click(trigger)
     expect(cardText()).toBe(

@@ -1163,12 +1163,12 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
 
   const sidInput = adoptModal.querySelector('input[type="text"]');
   await setReactInputValue(sidInput, 'sess-new-crew');
-  const confirmAdoptBtn = [...adoptModal.querySelectorAll('button')].find((b) => b.textContent?.includes('确认收编'));
+  const confirmAdoptBtn = [...adoptModal.querySelectorAll('button')].find((b) => b.textContent?.includes('确认关联'));
   assert.ok(confirmAdoptBtn && !confirmAdoptBtn.disabled, `confirmAdoptBtn must be enabled (input value=${sidInput.value})`);
   await act(async () => { confirmAdoptBtn.click(); });
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.crew.adopt' && c.params?.sessionId === 'sess-new-crew'));
-  const releaseBtn = [...dom.window.document.querySelectorAll('[data-dsh-bots-crew-row] button')].find((b) => b.textContent?.trim() === '释放');
+  const releaseBtn = [...dom.window.document.querySelectorAll('[data-dsh-bots-crew-row] button')].find((b) => b.textContent?.trim() === '解除关联');
   await act(async () => { releaseBtn.click(); });
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.crew.release' && c.params?.sessionId === 'sess-ord-1'));
@@ -2063,7 +2063,7 @@ domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation
   lookNowOutcome = { ok: false, skipped: true, reason: 'budget_exceeded', botId: 'bot-whale' };
   await act(async () => { lookNowBtn.click(); });
   await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：超出预算限制/.test(toast.text)));
+  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：已达到每日预算上限/.test(toast.text)));
 
   // 6. Automation "运行": row buttons disable while in flight, sends background:true, handles ok:false & alreadyRunning.
   const autoRunDeferred = createDeferred();
@@ -2094,12 +2094,12 @@ domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation
   autoRunOutcome = { ok: false, skipped: true, reason: 'skipped_budget', budgetReason: 'budget_exceeded', automationId: 'auto-1' };
   await act(async () => { autoRunBtn.click(); });
   await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（超出预算限制）：每日晨报/.test(toast.text)));
+  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（已达到每日预算上限）：每日晨报/.test(toast.text)));
 
   autoRunOutcome = { ok: false, skipped: true, reason: 'skipped_budget', budgetReason: 'off_peak_only', automationId: 'auto-1' };
   await act(async () => { autoRunBtn.click(); });
   await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（仅谷段运行）：每日晨报/.test(toast.text)));
+  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（当前仅允许谷段运行）：每日晨报/.test(toast.text)));
 
   autoRunOutcome = { ok: false, error: '执行队列已满' };
   await act(async () => { autoRunBtn.click(); });
@@ -2172,7 +2172,7 @@ domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation
   const lookCallsAfter = rpcCalls.filter((c) => c.method === 'bots.lookAround.lookNow');
   assert.equal(lookCallsAfter.length, prevLookCount + 1);
   assert.equal(lookCallsAfter.at(-1).params.background, true);
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：超出预算限制/.test(toast.text)));
+  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：已达到每日预算上限/.test(toast.text)));
 });
 
 domTest('sidebar active highlight clears when switching to ordinary session, blank new session, or non-bot global panel', async (t) => {
@@ -4230,13 +4230,13 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   await flush();
   assert.equal(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/Docs"]'), null);
 
-  // 2. Work Item review Diff / Merge / Discard actions & [已泊车] parked badge.
+  // 2. Work Item review Diff / Merge / Discard actions & [已挂起] parked badge.
   const parkedBadge = doc.querySelector('[data-dsh-bots-parked-badge]');
-  assert.ok(parkedBadge, 'parked item must render [已泊车] badge');
-  assert.match(parkedBadge.textContent || '', /\[已泊车\]/);
+  assert.ok(parkedBadge, 'parked item must render [已挂起] badge');
+  assert.match(parkedBadge.textContent || '', /\[已挂起\]/);
   const parkedReason = doc.querySelector('[data-dsh-bots-parked-reason]');
   assert.ok(parkedReason, 'parked item must render parkedReason hint');
-  assert.match(parkedReason.textContent || '', /node_offline/);
+  assert.match(parkedReason.textContent || '', /目标节点已离线/);
 
   const reviewCard1 = doc.querySelector('[data-dsh-bots-work-review="item-review-1"]');
   assert.ok(reviewCard1, 'status=review item must render BotWorkReviewPanel');
