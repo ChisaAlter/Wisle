@@ -442,7 +442,7 @@ test('host plugin registers dynamic LLM adapter, handles RPC catalog/toggle/test
     })) {
       titleChunks.push(chunk);
     }
-    assert.deepEqual(titleChunks, [{ type: 'finish', reason: 'stop' }], 'auxiliary title requests must not start a native conversation');
+    assert.deepEqual(titleChunks, [{ type: 'finish', reason: { kind: 'stop' } }], 'auxiliary title requests must not start a native conversation');
 
     // 3. Test ACP handshake endpoint
     const testRes = await callRpc('agent/test', { id: 'codex' });

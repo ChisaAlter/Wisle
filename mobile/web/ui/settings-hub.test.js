@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   channelLabel,
+  extractNextPromptSetting,
   gitStatusLine,
   schemeLabel,
   schemeIsDark,
   hostSettingsSection,
+  nextPromptMutatePayload,
   settingsGroups,
+  syncNextPromptSetting,
+  toggleNextPromptSetting,
 } from './settings-hub.js';
 import { parseVcsStatus } from '../git/vcs-parse.js';
 
@@ -115,4 +119,56 @@ test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud
   assert.match(groups[4].rows[0].desc, /连接电脑后/);
   assert.equal(groups[0].rows[1].desc, '当前：Tokyo-Space-01 · 切换空间与算力规格');
   assert.equal(groups[0].rows[2].desc, '余额 ¥48.20 · 配额与兑换码');
+});
+
+test('ui-conversation.nextPrompt helpers parse defaults, mutate host settings, and roll back on error', async () => {
+  assert.deepEqual(extractNextPromptSetting(null), { enabled: true, revision: null, writable: true });
+  assert.deepEqual(extractNextPromptSetting({
+    writable: true,
+    namespaces: [{ ns: 'ui-conversation', revision: 4, value: { nextPrompt: false } }],
+  }), { enabled: false, revision: 4, writable: true });
+
+  assert.deepEqual(nextPromptMutatePayload(4, true), {
+    args: {
+      ns: 'ui-conversation',
+      expectedRevision: 4,
+      ops: [{ op: 'set', path: ['nextPrompt'], value: true }],
+    },
+  });
+
+  const calls = [];
+  const setting = { enabled: true, revision: null, writable: true, loaded: false, loading: false, busy: false };
+  const fakeClient = { id: 'host' };
+  const hostCall = async (_client, method, payload) => {
+    calls.push([method, payload]);
+    if (method === 'settings.describe') {
+      return { writable: true, namespaces: [{ ns: 'ui-conversation', revision: 7, value: { nextPrompt: true } }] };
+    }
+    if (method === 'settings.mutate') {
+      return { ns: 'ui-conversation', revision: 8, value: { nextPrompt: payload.args.ops[0].value } };
+    }
+    throw new Error(`unexpected ${method}`);
+  };
+
+  await syncNextPromptSetting({ hostCall, client: fakeClient, setting });
+  assert.equal(setting.enabled, true);
+  assert.equal(setting.revision, 7);
+  assert.equal(setting.loaded, true);
+
+  const ok = await toggleNextPromptSetting({ hostCall, client: fakeClient, setting });
+  assert.equal(ok, true);
+  assert.equal(setting.enabled, false);
+  assert.equal(setting.revision, 8);
+  assert.deepEqual(calls.at(-1), ['settings.mutate', nextPromptMutatePayload(7, false)]);
+
+  const errors = [];
+  const failed = await toggleNextPromptSetting({
+    hostCall: async () => { throw new Error('network down'); },
+    client: fakeClient,
+    setting,
+    onError: (msg) => errors.push(msg),
+  });
+  assert.equal(failed, false);
+  assert.equal(setting.enabled, false);
+  assert.deepEqual(errors, ['network down']);
 });

@@ -654,3 +654,61 @@ test('adapter listModels and resolveModel normalize reasoning efforts into host-
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('adapter intercepts auxiliary calls (including next-prompt) with FinishReason { kind: stop } without starting ACP turns', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-aux-call-'));
+  const storeFile = path.join(dir, 'agents.json');
+  saveAgentsConfig([
+    {
+      id: 'aux-agent',
+      name: 'Aux Agent',
+      enabled: true,
+      command: process.execPath,
+      models: [{ id: 'default' }],
+    },
+  ], storeFile);
+  const manager = createAcpAgentsManager({}, { storeFile });
+  let readyCalls = 0;
+  let promptCalls = 0;
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async () => { readyCalls += 1; });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', () => { promptCalls += 1; });
+  try {
+    const cases = [
+      {
+        provider: 'acp:aux-agent',
+        model: 'default',
+        purpose: 'next-prompt',
+        tools: [],
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'predict next message' }] }],
+        signal: new AbortController().signal,
+      },
+      {
+        provider: 'acp:aux-agent',
+        model: 'default',
+        purpose: 'session-title',
+        tools: [],
+        messages: [{ role: 'user', content: 'generate a title' }],
+        signal: new AbortController().signal,
+      },
+      {
+        provider: 'acp:aux-agent',
+        model: 'default',
+        tools: [],
+        messages: [{ role: 'user', content: 'Predict one short message the user would type next.' }],
+        signal: new AbortController().signal,
+      },
+    ];
+    for (const callOptions of cases) {
+      const chunks = [];
+      for await (const chunk of manager.adapter.stream(callOptions)) {
+        chunks.push(chunk);
+      }
+      assert.deepEqual(chunks, [{ type: 'finish', reason: { kind: 'stop' } }]);
+    }
+    assert.equal(readyCalls, 0, 'auxiliary calls must not connect to ACP runtime');
+    assert.equal(promptCalls, 0, 'auxiliary calls must not start an ACP conversation turn');
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -119,6 +119,73 @@ describe('ComposerSubmissionPolicy', () => {
     restored.dispose()
   })
 
+  it('defaults nextPromptModel to null, persists dedicated routes, and unsets back to follow session model', async () => {
+    const local = new ComposerSubmissionPolicy()
+    expect(local.nextPromptModel.getSnapshot()).toBeNull()
+    local.setNextPromptModel({ provider: ' openai ', model: ' gpt-4o-mini ' })
+    expect(local.nextPromptModel.getSnapshot()).toEqual({ provider: 'openai', model: 'gpt-4o-mini' })
+    local.setNextPromptModel(null)
+    expect(local.nextPromptModel.getSnapshot()).toBeNull()
+    local.dispose()
+
+    const host = stubConfigForm<ConversationSettings>()
+    host.publish({ status: 'ready', value: chrome(), revision: 1, writable: true })
+    const setWrite = Promise.withResolvers<boolean>()
+    const unsetWrite = Promise.withResolvers<boolean>()
+    host.set.mockReturnValueOnce(setWrite.promise)
+    host.unset.mockReturnValueOnce(unsetWrite.promise)
+
+    const policy = new ComposerSubmissionPolicy(host.scope)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    expect(host.set).not.toHaveBeenCalled()
+
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(host.set).toHaveBeenCalledExactlyOnceWith('nextPromptModel', { provider: 'deepseek', model: 'deepseek-chat' })
+    // Stale snapshot during in-flight write must not revert the optimistic selection.
+    host.publish({ value: chrome({ nextPromptModel: null }), revision: 2 })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    setWrite.resolve(true)
+    await setWrite.promise
+    host.publish({ value: chrome({ nextPromptModel: { provider: 'deepseek', model: 'deepseek-chat' } }), revision: 3 })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+
+    // Duplicate selection does not re-write.
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(host.set).toHaveBeenCalledTimes(1)
+
+    // Clearing calls unset to return to session-model fallback.
+    policy.setNextPromptModel(null)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    expect(host.unset).toHaveBeenCalledExactlyOnceWith('nextPromptModel')
+    unsetWrite.resolve(true)
+    await unsetWrite.promise
+    host.publish({ value: chrome({ nextPromptModel: null }), revision: 4 })
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    policy.dispose()
+  })
+
+  it('restores confirmed nextPromptModel when a Host write is refused or rejected and normalizes invalid snapshots', async () => {
+    const host = stubConfigForm<ConversationSettings>()
+    host.publish({
+      status: 'ready',
+      value: chrome({ nextPromptModel: { provider: ' ', model: '' } }),
+      revision: 1,
+      writable: true,
+    })
+    const policy = new ComposerSubmissionPolicy(host.scope)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+
+    const write = Promise.withResolvers<boolean>()
+    host.set.mockReturnValueOnce(write.promise)
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    write.resolve(false)
+    await write.promise
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    policy.dispose()
+  })
+
   it('keeps the latest next-prompt intent through rapid off/on writes and delayed Host reflection', async () => {
     const host = stubConfigForm<ConversationSettings>()
     host.publish({ status: 'ready', value: chrome(), revision: 1, writable: true })

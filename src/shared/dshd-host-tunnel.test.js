@@ -603,7 +603,25 @@ test('Wave 2 host methods are allowlisted and map wire formats accurately', asyn
     wireMethod: 'conversation.next-prompt',
   });
   assert.deepEqual(hostRpcPayload('conversation.next-prompt', { sessionId: 'sess-1' }), { sessionId: 'sess-1' });
+  assert.deepEqual(hostRpcPayload('conversation.next-prompt', {
+    sessionId: ' sess-1 ',
+    force: true,
+    skipped: ['  run tests  ', 'check lint', 'run tests', '', '   ', 42, 'x'.repeat(161), 'third', 'fourth', 'fifth', 'sixth'],
+    extraUnknown: 'ignored',
+  }), {
+    sessionId: 'sess-1',
+    force: true,
+    skipped: ['run tests', 'check lint', 'third', 'fourth', 'fifth'],
+  });
+  assert.deepEqual(hostRpcPayload('conversation.next-prompt', {
+    args: { sessionId: 'sess-2', force: false, skipped: ['   ', 'x'.repeat(161)] },
+  }), {
+    sessionId: 'sess-2',
+    force: false,
+  });
   assert.throws(() => hostRpcPayload('conversation.next-prompt', {}), /sessionId/);
+  assert.throws(() => hostRpcPayload('conversation.next-prompt', { sessionId: 'sess-1', force: 'yes' }), /force/);
+  assert.throws(() => hostRpcPayload('conversation.next-prompt', { sessionId: 'sess-1', skipped: 'not-array' }), /skipped/);
 
   assert.deepEqual(hostRpcPayload('workspace.pinSession', { sessionId: 'sess-1' }), {
     args: { request: { sessionId: 'sess-1' } },

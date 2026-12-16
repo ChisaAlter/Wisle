@@ -531,15 +531,26 @@
 .nextPrompt {
   display: flex;
   align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.nextPromptAccept {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   border: 0;
   padding: 0;
+  margin: 0;
   height: auto;
   background: transparent;
+  color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
-  pointer-events: auto;
+  transition: color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 .nextPromptText {
@@ -547,6 +558,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nextPromptKey {
@@ -557,6 +569,57 @@
   font: inherit;
   font-size: 12px;
   line-height: 18px;
+}
+
+.nextPromptRegenerate {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-compact);
+  background: transparent;
+  color: var(--dsw-alias-label-placeholder);
+  cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+@media (hover: hover) {
+  .nextPromptAccept:hover {
+    color: var(--dsw-alias-label-secondary);
+  }
+
+  .nextPromptRegenerate:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.nextPromptRegenerate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nextPromptSpin {
+  animation: next-prompt-spin 0.9s linear infinite;
+}
+
+@keyframes next-prompt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nextPromptSpin {
+    animation: none;
+  }
 }
 
 .input[data-composer-composing] ~ .nextPrompt {

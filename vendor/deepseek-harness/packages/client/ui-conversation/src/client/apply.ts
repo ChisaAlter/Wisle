@@ -53,7 +53,7 @@ import type { ResizeRowInjected } from './settings/ResizeRow.tsx'
 import { StatsLineRow } from './settings/StatsLineRow.tsx'
 import type { StatsLineRowInjected } from './settings/StatsLineRow.tsx'
 import { NextPromptRow } from './settings/NextPromptRow.tsx'
-import type { NextPromptRowInjected } from './settings/NextPromptRow.tsx'
+import type { NextPromptModelOption, NextPromptRowInjected } from './settings/NextPromptRow.tsx'
 import { PeakValleySettingsRow } from './settings/PeakValleyRow.tsx'
 import type { PeakValleySettingsRowInjected } from './settings/PeakValleyRow.tsx'
 import { CostSettingsRow } from './settings/CostSettingsRow.tsx'
@@ -77,7 +77,9 @@ import { en, ja, es, fr, de, ru, pt, NS, zh, type ConversationKey } from './loca
 import {
   CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings,
 } from '../submission-settings.ts'
-import { NEXT_PROMPT_ENDPOINT, nextPromptResultSchema } from '../next-prompt-contract.ts'
+import {
+  NEXT_PROMPT_ENDPOINT, nextPromptResultSchema, type NextPromptRequest,
+} from '../next-prompt-contract.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -183,6 +185,35 @@ interface FileCommandRegistry {
     available(session: { sessionId: SessionId }): boolean
     ui: { kind: 'action'; run(session: { sessionId: SessionId }): void }
   }): () => void
+}
+
+/** Model entry shape returned by the Host's session.modelCatalog remote. */
+interface NextPromptCatalogModel {
+  readonly id: string
+  readonly name?: string
+  readonly contextManagement?: string
+}
+
+/** Provider group shape returned by the Host's session.modelCatalog remote. */
+interface NextPromptCatalogGroup {
+  readonly id: string
+  readonly name?: string
+  readonly models: readonly NextPromptCatalogModel[]
+}
+
+/**
+ * Flatten Host catalog groups into selectable next-prompt routes, excluding
+ * provider-managed ACP models that cannot run auxiliary completions.
+ */
+function flattenNextPromptModels(groups: readonly NextPromptCatalogGroup[]): NextPromptModelOption[] {
+  return groups.flatMap(group => group.models
+    .filter(model => model.contextManagement !== 'provider' && !group.id.startsWith('acp:'))
+    .map(model => ({
+      provider: group.id,
+      providerName: group.name !== undefined && group.name.trim() !== '' ? group.name : group.id,
+      model: model.id,
+      modelName: model.name !== undefined && model.name.trim() !== '' ? model.name : model.id,
+    })))
 }
 
 /** Resolve the session-scoped Conversation action face, failing loud. */
@@ -314,14 +345,37 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     }),
   }, StatsLineRow))
 
+  const loadNextPromptModels = async (): Promise<readonly NextPromptModelOption[]> => {
+    const sessionRemote = ctx.get('remote.session') as {
+      modelCatalog?: () => Promise<
+        | { ok: true; value: { groups: readonly NextPromptCatalogGroup[] } }
+        | { ok: false; error: { message: string } }
+      >
+    } | undefined
+    if (sessionRemote?.modelCatalog === undefined) return []
+    try {
+      const response = await sessionRemote.modelCatalog()
+      if (!response.ok) return []
+      return flattenNextPromptModels(response.value.groups)
+    } catch {
+      return []
+    }
+  }
+
   ctx.slots.inject('settings.conversation.item', () => ctx.slots.register({
     name: 'settings.conversation.item',
     id: 'next-prompt',
     order: 40,
     locale: NS,
     inject: (): NextPromptRowInjected => ({
-      hooks: { nextPrompt: submissionPolicy.nextPrompt, writable: submissionPolicy.writable },
+      hooks: {
+        nextPrompt: submissionPolicy.nextPrompt,
+        nextPromptModel: submissionPolicy.nextPromptModel,
+        writable: submissionPolicy.writable,
+      },
       setNextPrompt: (value) => { submissionPolicy.setNextPrompt(value) },
+      setNextPromptModel: (value) => { submissionPolicy.setNextPromptModel(value) },
+      loadNextPromptModels,
     }),
   }, NextPromptRow))
 
@@ -725,9 +779,14 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       return {
         registerFileIntake: fileIntake,
         keyboard: shell,
-        requestNextPrompt: async (signal) => {
+        requestNextPrompt: async (signal, options) => {
           const connection = ctx.get('connection') as ConnectionHandle
-          const response = await connection.rpc.call('/api', NEXT_PROMPT_ENDPOINT, { sessionId }, signal)
+          const payload: NextPromptRequest = {
+            sessionId,
+            ...(options?.force === true ? { force: true } : {}),
+            ...(options?.skipped !== undefined && options.skipped.length > 0 ? { skipped: options.skipped } : {}),
+          }
+          const response = await connection.rpc.call('/api', NEXT_PROMPT_ENDPOINT, payload, signal)
           if (!response.ok) throw new Error(response.error.message)
           return nextPromptResultSchema.parse(response.value)
         },

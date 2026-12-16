@@ -399,6 +399,137 @@ class Wave2TunnelAndUiStateTest {
         assertFalse(vm.chat.sessions.first { it.id == "s2" }.unread)
     }
 
+    @Test fun nextPromptCachesAcrossDraftTypingReShowsOnClearAndSettlesOnAcceptOrDismiss() = wave2Test {
+        val (vm, clients) = model { r ->
+            r.sessions = mutableListOf(sessionRow("s1", updatedAtMs = 3000L))
+            r.histories["s1"] = listOf(
+                obj(
+                    "event" to obj(
+                        "seq" to 7,
+                        "type" to "user/message",
+                        "data" to obj(
+                            "id" to "msg-7",
+                            "source" to obj("kind" to "user"),
+                            "content" to listOf(obj("type" to "text", "text" to "Run tests")),
+                        ),
+                    ),
+                ),
+                obj(
+                    "event" to obj(
+                        "seq" to 8,
+                        "type" to "turn/end",
+                        "data" to obj("turn" to 1, "reason" to obj("kind" to "stop")),
+                    ),
+                ),
+            )
+            r.nextPromptReply = obj("turn" to 1, "seq" to 8, "text" to "Check lint next")
+        }
+
+        vm.start()
+        runCurrent()
+        val relay = clients.single()
+        assertEquals("Check lint next", vm.chat.nextPromptSuggestion)
+        assertEquals(8L, vm.chat.nextPromptSeq)
+        assertEquals(1, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+
+        // Typing hides the pill; clearing draft re-shows immediately from cache with zero extra RPCs.
+        vm.onChatAction(NativeChatAction("draft", "s1", text = "typing..."))
+        runCurrent()
+        assertEquals("", vm.chat.nextPromptSuggestion)
+        assertNull(vm.chat.nextPromptSeq)
+
+        vm.onChatAction(NativeChatAction("draft", "s1", text = ""))
+        runCurrent()
+        assertEquals("Check lint next", vm.chat.nextPromptSuggestion)
+        assertEquals(8L, vm.chat.nextPromptSeq)
+        assertEquals(1, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+
+        // Accepting fills the draft and settles {s1, 8} so clearing draft does NOT re-show.
+        vm.onChatAction(NativeChatAction("acceptNextPrompt", "s1", text = "Check lint next"))
+        runCurrent()
+        assertEquals("Check lint next", vm.chat.draft)
+        assertEquals("", vm.chat.nextPromptSuggestion)
+
+        vm.onChatAction(NativeChatAction("draft", "s1", text = ""))
+        runCurrent()
+        assertEquals("", vm.chat.nextPromptSuggestion)
+        assertEquals(1, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+
+        // A new turn advances history seq -> fetches a fresh suggestion; dismissing settles {s1, 12}.
+        relay.histories["s1"] = relay.histories["s1"].orEmpty() + listOf(
+            obj(
+                "event" to obj(
+                    "seq" to 11,
+                    "type" to "user/message",
+                    "data" to obj(
+                        "id" to "msg-11",
+                        "source" to obj("kind" to "user"),
+                        "content" to listOf(obj("type" to "text", "text" to "Check lint next")),
+                    ),
+                ),
+            ),
+            obj(
+                "event" to obj(
+                    "seq" to 12,
+                    "type" to "turn/end",
+                    "data" to obj("turn" to 2, "reason" to obj("kind" to "stop")),
+                ),
+            ),
+        )
+        relay.nextPromptReply = obj("turn" to 2, "seq" to 12, "text" to "Open a PR")
+        relay.emitMuxEvent(obj("type" to "session/running", "sessionId" to "s1", "running" to false))
+        runCurrent()
+        assertEquals("Open a PR", vm.chat.nextPromptSuggestion)
+        assertEquals(12L, vm.chat.nextPromptSeq)
+        assertEquals(2, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+
+        vm.onChatAction(NativeChatAction("dismissNextPrompt", "s1"))
+        runCurrent()
+        assertEquals("", vm.chat.nextPromptSuggestion)
+        vm.onChatAction(NativeChatAction("draft", "s1", text = "abc"))
+        vm.onChatAction(NativeChatAction("draft", "s1", text = ""))
+        runCurrent()
+        assertEquals("", vm.chat.nextPromptSuggestion)
+        assertEquals(2, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+    }
+
+    @Test fun nextPromptIsSuppressedWhenSessionComposerIsManaged() = wave2Test {
+        val (vm, clients) = model { r ->
+            r.sessions = mutableListOf(sessionRow("s-managed", updatedAtMs = 3000L))
+            r.projections["s-managed"] = obj(
+                "presentation" to obj("owner" to "dsh-whale:task", "composer" to "managed"),
+            )
+            r.histories["s-managed"] = listOf(
+                obj(
+                    "event" to obj(
+                        "seq" to 5,
+                        "type" to "user/message",
+                        "data" to obj(
+                            "id" to "msg-5",
+                            "source" to obj("kind" to "user"),
+                            "content" to listOf(obj("type" to "text", "text" to "Run task")),
+                        ),
+                    ),
+                ),
+                obj(
+                    "event" to obj(
+                        "seq" to 6,
+                        "type" to "turn/end",
+                        "data" to obj("turn" to 1, "reason" to obj("kind" to "stop")),
+                    ),
+                ),
+            )
+            r.nextPromptReply = obj("turn" to 1, "seq" to 6, "text" to "Should never appear")
+        }
+
+        vm.start()
+        runCurrent()
+        val relay = clients.single()
+        assertTrue(vm.chat.managedComposer)
+        assertEquals("", vm.chat.nextPromptSuggestion)
+        assertEquals(0, relay.hostCalls.count { it.first == "conversation.next-prompt" })
+    }
+
     private fun rProjectionSet(relay: FakeRelay, sessionId: String, callId: String) {
         relay.projections[sessionId] = obj(
             "userQuestions" to obj(

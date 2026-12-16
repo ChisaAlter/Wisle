@@ -17,9 +17,10 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import clsx from 'clsx'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
-import { COMMAND_PRIORITY_HIGH, KEY_TAB_COMMAND } from 'lexical'
+import { COMMAND_PRIORITY_HIGH, KEY_ESCAPE_COMMAND, KEY_TAB_COMMAND } from 'lexical'
 import {
-  Button, focusWithoutRing, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16, isMobileDevice, Toast, Tooltip,
+  Button, focusWithoutRing, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16,
+  IconRefreshOutline14, isMobileDevice, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -351,49 +352,174 @@ export const InputBar = memo(function InputBar({
   const canAcceptDrop = !uploadDenied && (subagent === null || continuable) && !locked && !machineBusy && addFiles !== undefined
 
   const [nextPrompt, setNextPrompt] = useState<NextPromptResult | null>(null)
+  const [regeneratingNextPrompt, setRegeneratingNextPrompt] = useState(false)
+  const cachedPrompt = useRef<{ sessionId: string; result: NextPromptResult } | null>(null)
   const acceptedPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
+  const dismissedPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
+  const idleSettledPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
+  const seenPrompts = useRef<{ sessionId: string; seq: number; texts: string[] } | null>(null)
+  const regenerateController = useRef<AbortController | null>(null)
   const canSuggest = nextPromptEnabled && variant === 'composer' && open && !blank
     && !running && !locked && !machineBusy && !managed && subagent === null
     && draftBlank && !restoringImages && attachments.length === 0 && edit === null && inputPhase === 'plain'
 
+  const recordSeenPrompt = useCallback((sid: string, seq: number, text: string): readonly string[] => {
+    const current = seenPrompts.current
+    if (current === null || current.sessionId !== sid || current.seq !== seq) {
+      const next = { sessionId: sid, seq, texts: [text] }
+      seenPrompts.current = next
+      return next.texts
+    }
+    if (!current.texts.includes(text)) {
+      current.texts.push(text)
+      if (current.texts.length > 5) current.texts.splice(0, current.texts.length - 5)
+    }
+    return current.texts
+  }, [])
+
+  useEffect(() => () => {
+    cachedPrompt.current = null
+    idleSettledPrompt.current = null
+    seenPrompts.current = null
+    regenerateController.current?.abort()
+    regenerateController.current = null
+    setRegeneratingNextPrompt(false)
+  }, [sessionId])
+
   useEffect(() => {
+    if (!running && nextPromptEnabled) return
+    cachedPrompt.current = null
+    idleSettledPrompt.current = null
+    seenPrompts.current = null
+    if (!nextPromptEnabled) dismissedPrompt.current = null
+    regenerateController.current?.abort()
+    regenerateController.current = null
+    setRegeneratingNextPrompt(false)
     setNextPrompt(null)
-    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined) return
+  }, [running, nextPromptEnabled])
+
+  useEffect(() => {
+    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined) {
+      regenerateController.current?.abort()
+      regenerateController.current = null
+      setRegeneratingNextPrompt(false)
+      setNextPrompt(null)
+      return
+    }
+    const cached = cachedPrompt.current
+    if (cached !== null && cached.sessionId === sessionId
+      && cached.result.text !== null && cached.result.seq !== null) {
+      const isAccepted = acceptedPrompt.current?.sessionId === sessionId
+        && acceptedPrompt.current.seq === cached.result.seq
+      const isDismissed = dismissedPrompt.current?.sessionId === sessionId
+        && dismissedPrompt.current.seq === cached.result.seq
+      if (!isAccepted && !isDismissed) {
+        setNextPrompt(cached.result)
+        return
+      }
+    }
+    if (idleSettledPrompt.current?.sessionId === sessionId) {
+      setNextPrompt(null)
+      return
+    }
+    setNextPrompt(null)
     // A switch straight into typing (or on to another session) never needs
     // an auxiliary model request. Only dispatch for a settled empty draft.
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       void requestNextPrompt(controller.signal).then((result) => {
         if (controller.signal.aborted || result.text === null || result.seq === null) return
-        if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) return
+        if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) {
+          idleSettledPrompt.current = { sessionId, seq: result.seq }
+          return
+        }
+        if (dismissedPrompt.current?.sessionId === sessionId && dismissedPrompt.current.seq === result.seq) {
+          idleSettledPrompt.current = { sessionId, seq: result.seq }
+          return
+        }
+        cachedPrompt.current = { sessionId, result }
+        recordSeenPrompt(sessionId, result.seq, result.text)
         setNextPrompt(result)
       }).catch((error: unknown) => {
         if (!controller.signal.aborted) console.warn('Next-prompt suggestion failed:', error)
       })
     }, 180)
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [canSuggest, sessionId, running, requestNextPrompt])
+  }, [canSuggest, sessionId, running, requestNextPrompt, recordSeenPrompt])
 
   const acceptNextPrompt = useCallback((): boolean => {
     if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null
       || sessionId === undefined || keyboard.snapshot.draft.trim() !== '' || keyboard.snapshot.attachmentIds.length !== 0) return false
+    regenerateController.current?.abort()
+    regenerateController.current = null
+    setRegeneratingNextPrompt(false)
     acceptedPrompt.current = { sessionId, seq: nextPrompt.seq }
+    idleSettledPrompt.current = { sessionId, seq: nextPrompt.seq }
+    cachedPrompt.current = null
     inputActions.setDraft(nextPrompt.text)
     setNextPrompt(null)
     return true
   }, [canSuggest, nextPrompt, sessionId, inputActions, keyboard])
 
+  const dismissNextPrompt = useCallback((): boolean => {
+    if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null || sessionId === undefined) return false
+    regenerateController.current?.abort()
+    regenerateController.current = null
+    setRegeneratingNextPrompt(false)
+    dismissedPrompt.current = { sessionId, seq: nextPrompt.seq }
+    idleSettledPrompt.current = { sessionId, seq: nextPrompt.seq }
+    cachedPrompt.current = null
+    setNextPrompt(null)
+    return true
+  }, [canSuggest, nextPrompt, sessionId])
+
+  const regenerateNextPrompt = useCallback((): void => {
+    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined
+      || nextPrompt?.text == null || nextPrompt.seq === null || regeneratingNextPrompt) return
+    const skipped = [...recordSeenPrompt(sessionId, nextPrompt.seq, nextPrompt.text)]
+    regenerateController.current?.abort()
+    const controller = new AbortController()
+    regenerateController.current = controller
+    setRegeneratingNextPrompt(true)
+    void requestNextPrompt(controller.signal, { force: true, skipped }).then((result) => {
+      if (controller.signal.aborted) return
+      if (result.text === null || result.seq === null) return
+      cachedPrompt.current = { sessionId, result }
+      recordSeenPrompt(sessionId, result.seq, result.text)
+      setNextPrompt(result)
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) console.warn('Next-prompt regeneration failed:', error)
+    }).finally(() => {
+      if (regenerateController.current === controller) {
+        regenerateController.current = null
+        setRegeneratingNextPrompt(false)
+      }
+    })
+  }, [canSuggest, sessionId, requestNextPrompt, nextPrompt, regeneratingNextPrompt, recordSeenPrompt])
+
   useEffect(() => {
     if (editor === null || nextPrompt === null || !canSuggest) return
-    return editor.registerCommand(KEY_TAB_COMMAND, (event) => {
-      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
-        || event.isComposing || editor.isComposing()
-        || editor.getRootElement()?.hasAttribute('data-composer-composing')) return false
+    const isComposing = (event: globalThis.KeyboardEvent): boolean =>
+      event.isComposing || editor.isComposing()
+      || Boolean(editor.getRootElement()?.hasAttribute('data-composer-composing'))
+    const unregisterTab = editor.registerCommand(KEY_TAB_COMMAND, (event) => {
+      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || isComposing(event)) return false
       if (!acceptNextPrompt()) return false
       event.preventDefault()
       return true
     }, COMMAND_PRIORITY_HIGH)
-  }, [editor, nextPrompt, canSuggest, acceptNextPrompt])
+    const unregisterEscape = editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => {
+      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+        || commandMenuOpen || isComposing(event)) return false
+      if (!dismissNextPrompt()) return false
+      event.preventDefault()
+      return true
+    }, COMMAND_PRIORITY_HIGH)
+    return () => {
+      unregisterTab()
+      unregisterEscape()
+    }
+  }, [editor, nextPrompt, canSuggest, commandMenuOpen, acceptNextPrompt, dismissNextPrompt])
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const onPickFiles = (e: ChangeEvent<HTMLInputElement>): void => {
@@ -763,22 +889,34 @@ export const InputBar = memo(function InputBar({
                   style={typingFxStyle}
                 />
                 {!isCollapsed && canSuggest && nextPrompt?.text != null && (
-                  <Tooltip label={`${nextPrompt.text} · ${t('input.nextPrompt.hint')}`} side="top" delayMs={500}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      className={clsx(css.placeholder, css.nextPrompt)}
-                      data-next-prompt
-                      aria-label={`${t('input.nextPrompt.accept')}: ${nextPrompt.text}`}
-                      aria-keyshortcuts="Tab"
-                      onMouseDown={keepFocus}
-                      onClick={acceptNextPrompt}
-                    >
-                      <span className={css.nextPromptText}>{nextPrompt.text}</span>
-                      <kbd className={css.nextPromptKey} aria-hidden>Tab</kbd>
-                    </Button>
-                  </Tooltip>
+                  <div className={clsx(css.placeholder, css.nextPrompt)} data-next-prompt>
+                    <Tooltip label={`${nextPrompt.text} · ${t('input.nextPrompt.hint')}`} side="top" delayMs={500}>
+                      <button
+                        type="button"
+                        className={css.nextPromptAccept}
+                        aria-label={`${t('input.nextPrompt.accept')}: ${nextPrompt.text}`}
+                        aria-keyshortcuts="Tab"
+                        onMouseDown={keepFocus}
+                        onClick={acceptNextPrompt}
+                      >
+                        <span className={css.nextPromptText}>{nextPrompt.text}</span>
+                        <kbd className={css.nextPromptKey} aria-hidden>Tab</kbd>
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={t('input.nextPrompt.regenerate')} side="top" delayMs={500}>
+                      <button
+                        type="button"
+                        className={css.nextPromptRegenerate}
+                        aria-label={t('input.nextPrompt.regenerate')}
+                        aria-busy={regeneratingNextPrompt || undefined}
+                        disabled={regeneratingNextPrompt}
+                        onMouseDown={keepFocus}
+                        onClick={regenerateNextPrompt}
+                      >
+                        <IconRefreshOutline14 className={clsx(regeneratingNextPrompt && css.nextPromptSpin)} />
+                      </button>
+                    </Tooltip>
+                  </div>
                 )}
               </>
             )}

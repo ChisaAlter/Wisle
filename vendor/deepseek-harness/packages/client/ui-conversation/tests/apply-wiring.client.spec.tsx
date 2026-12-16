@@ -219,4 +219,54 @@ describe('target-neutral Conversation apply wiring', () => {
     expect(renderDesktopTrailing).toHaveBeenCalledWith('git-actions')
     await b.runtime.dispose()
   })
+
+  it('wires next-prompt model loading (excluding ACP) and requestNextPrompt force/skipped payload', async () => {
+    const b = await bench()
+    b.runtime.ctx.provide('remote.session', {
+      modelCatalog: vi.fn(async () => ({
+        ok: true,
+        value: {
+          groups: [
+            { id: 'deepseek', name: 'DeepSeek', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] },
+            { id: 'acp:claude', name: 'Claude ACP', models: [{ id: 'claude', name: 'Claude' }] },
+            { id: 'provider-managed', name: 'Managed', models: [{ id: 'm1', name: 'M1', contextManagement: 'provider' }] },
+          ],
+        },
+      })),
+    } as never)
+
+    const nextPromptEntry = b.runtime.slots.entries('settings.conversation.item')
+      .find(row => row.options.id === 'next-prompt')!
+    const nextPromptInjected = nextPromptEntry.inject!() as {
+      hooks: { nextPromptModel: ObservableSnapshot<unknown> }
+      setNextPromptModel: (value: { provider: string; model: string } | null) => void
+      loadNextPromptModels: () => Promise<readonly { provider: string; model: string }[]>
+    }
+    expect(nextPromptInjected.hooks.nextPromptModel.getSnapshot()).toBeNull()
+    expect(await nextPromptInjected.loadNextPromptModels()).toEqual([
+      { provider: 'deepseek', providerName: 'DeepSeek', model: 'deepseek-chat', modelName: 'DeepSeek Chat' },
+    ])
+
+    await b.runtime.sessions.add({ id: SID })
+    using _ref = b.runtime.sessions.retain(SID)
+    const connection = b.runtime.ctx.get('connection') as { rpc: { call: (...args: unknown[]) => unknown } }
+    const callSpy = vi.spyOn(connection.rpc, 'call').mockResolvedValue({
+      ok: true,
+      value: { turn: 1, seq: 10, text: '补充一个单测' },
+    } as never)
+    const composerEntry = b.runtime.slots.entries('conversation.composer.bar')[0]!
+    const composerInjected = (composerEntry.inject as (id: SessionId) => {
+      requestNextPrompt: (signal: AbortSignal, options?: { force?: boolean; skipped?: readonly string[] }) => Promise<unknown>
+    })(SID)
+    const controller = new AbortController()
+    await expect(composerInjected.requestNextPrompt(controller.signal, { force: true, skipped: ['旧建议'] }))
+      .resolves.toEqual({ turn: 1, seq: 10, text: '补充一个单测' })
+    expect(callSpy).toHaveBeenCalledWith(
+      '/api',
+      'conversation.next-prompt',
+      { sessionId: SID, force: true, skipped: ['旧建议'] },
+      controller.signal,
+    )
+    await b.runtime.dispose()
+  })
 })

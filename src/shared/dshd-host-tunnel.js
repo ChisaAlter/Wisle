@@ -193,16 +193,53 @@ function spaPromptRequest(payload) {
   return request;
 }
 
+const MAX_NEXT_PROMPT_SKIPPED_ITEMS = 5;
+const MAX_NEXT_PROMPT_SKIPPED_CHARS = 160;
+
+/**
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function sanitizeNextPromptSkipped(raw) {
+  if (!Array.isArray(raw)) {
+    throw new Error('conversation.next-prompt 的 skipped 必须是字符串数组');
+  }
+  /** @type {string[]} */
+  const cleaned = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > MAX_NEXT_PROMPT_SKIPPED_CHARS || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    cleaned.push(trimmed);
+    if (cleaned.length >= MAX_NEXT_PROMPT_SKIPPED_ITEMS) break;
+  }
+  return cleaned;
+}
+
 /**
  * @param {Record<string, unknown> | null} record
- * @returns {{ sessionId: string }}
+ * @returns {{ sessionId: string, force?: boolean, skipped?: string[] }}
  */
 function extractNextPromptPayload(record) {
   const args = record?.args && typeof record.args === 'object' && !Array.isArray(record.args)
     ? /** @type {Record<string, unknown>} */ (record.args) : record;
   const sessionId = typeof args?.sessionId === 'string' ? args.sessionId.trim() : '';
   if (!sessionId) throw new Error('conversation.next-prompt 缺少 sessionId');
-  return { sessionId };
+  /** @type {{ sessionId: string, force?: boolean, skipped?: string[] }} */
+  const payload = { sessionId };
+  if (args?.force !== undefined) {
+    if (typeof args.force !== 'boolean') {
+      throw new Error('conversation.next-prompt 的 force 必须是布尔值');
+    }
+    payload.force = args.force;
+  }
+  if (args?.skipped !== undefined) {
+    const cleaned = sanitizeNextPromptSkipped(args.skipped);
+    if (cleaned.length > 0) payload.skipped = cleaned;
+  }
+  return payload;
 }
 
 /**

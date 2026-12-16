@@ -2,7 +2,7 @@ import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
-import { settingsGroups, gitStatusLine, hostSettingsSection } from '../ui/settings-hub.js?v=20261028-mobile';
+import { settingsGroups, gitStatusLine, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -639,8 +639,20 @@ function renderReadingPane() {
     hairRow('默认展开工具详情', '新出现的工具调用直接展开输入与结果。', preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
     hairRow('标题栏 Git 分支', '在对话页头显示分支胶囊；工作区里的 Git 操作始终可用。', preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
   )));
+  const nextPromptClient = state.transport === 'cloud' ? state.cloud?.client : state.chisacode?.client;
+  if (nextPromptClient && !state.nextPromptSetting.loaded && !state.nextPromptSetting.loading && !composerOffline()) {
+    void syncNextPromptSetting({ hostCall, client: nextPromptClient, setting: state.nextPromptSetting, onUpdated: () => { renderSettings(); renderComposer(); } });
+  }
+  const nextPromptSwitch = extToggle(state.nextPromptSetting.enabled !== false, '下一句提示', () => {
+    void toggleNextPromptSetting({
+      hostCall, client: nextPromptClient, setting: state.nextPromptSetting, readOnly: isCloudViewer() || composerOffline(),
+      onUpdated: () => { renderSettings(); renderComposer(); }, onError: (/** @type {string} */ msg) => showBanner(msg),
+    });
+  }, state.nextPromptSetting.busy || !nextPromptClient || isCloudViewer() || composerOffline() || state.nextPromptSetting.writable === false);
+  nextPromptSwitch.dataset.focusKey = 'settings:host:next-prompt';
   options.append(sectionNode('输入', null, groupNode(
     hairRow('Enter 发送', '外接键盘时 Enter 直接发送，Shift+Enter 换行；Ctrl/⌘+Enter 始终发送。', preferenceSwitch('enterSend', 'Enter 发送', applyComposerPreferences)),
+    hairRow('下一句提示', '回答结束后在输入框上方提供追问建议', nextPromptSwitch),
   )));
   options.append(sectionNode('回复进行中发送', '回复还在进行时，新消息排到下一轮，或作为补充转入当前回复。', choiceTiles(
     [['queue', '排到下一轮'], ['steer', '转入当前回复']], store.runningSend, '回复进行中发送', (value) => {

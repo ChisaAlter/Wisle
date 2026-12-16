@@ -22,16 +22,18 @@ import {
   DEFAULT_COMPOSER_RESIZE_HEIGHT, DEFAULT_COMPOSER_RESIZE_WIDTH,
   DEFAULT_CUSTOM_INSTRUCTIONS,
   DEFAULT_NEXT_PROMPT,
+  DEFAULT_NEXT_PROMPT_MODEL,
   DEFAULT_OFFICIAL_PEAK_VALLEY, DEFAULT_SESSION_COST, DEFAULT_SESSION_COST_PRICES,
   DEFAULT_STATS_LINE, DEFAULT_TYPING_FX, DEFAULT_TYPING_FX_PRESETS, DEFAULT_TYPING_FX_STYLE, DEFAULT_VIEW_TABS,
   normalizeComposerBeamPresets, normalizeComposerBeamStyle,
+  normalizeNextPromptModel,
   normalizeTypingFxPresets, normalizeTypingFxStyle,
-  NEXT_PROMPT_FIELD,
+  NEXT_PROMPT_FIELD, NEXT_PROMPT_MODEL_FIELD,
   OFFICIAL_PEAK_VALLEY_FIELD, SESSION_COST_FIELD, SESSION_COST_PRICES_FIELD,
   STATS_LINE_FIELD, TYPING_FX_FIELD, TYPING_FX_PRESETS_FIELD, TYPING_FX_STYLE_FIELD, VIEW_TABS_FIELD,
 } from '../../submission-settings.ts'
 import type {
-  ComposerBeamPresets, ComposerBeamStyle, ConversationSettings, SessionCostPrices,
+  ComposerBeamPresets, ComposerBeamStyle, ConversationSettings, NextPromptModelRoute, SessionCostPrices,
   TypingFxPresets, TypingFxStyle,
 } from '../../submission-settings.ts'
 
@@ -39,13 +41,13 @@ export {
   DEFAULT_BUSY_ENTER_BEHAVIOR, DEFAULT_COMPOSER_BEAM, DEFAULT_COMPOSER_BEAM_PRESETS, DEFAULT_COMPOSER_BEAM_STYLE,
   DEFAULT_COMPOSER_RESIZE,
   DEFAULT_COMPOSER_RESIZE_HEIGHT, DEFAULT_COMPOSER_RESIZE_WIDTH,
-  DEFAULT_NEXT_PROMPT,
+  DEFAULT_NEXT_PROMPT, DEFAULT_NEXT_PROMPT_MODEL,
   DEFAULT_OFFICIAL_PEAK_VALLEY, DEFAULT_SESSION_COST, DEFAULT_SESSION_COST_PRICES,
   DEFAULT_STATS_LINE, DEFAULT_TYPING_FX, DEFAULT_TYPING_FX_PRESETS, DEFAULT_TYPING_FX_STYLE, DEFAULT_VIEW_TABS,
 } from '../../submission-settings.ts'
-export type { SessionCostModelPrice, SessionCostPrices } from '../../submission-settings.ts'
+export type { NextPromptModelRoute, SessionCostModelPrice, SessionCostPrices } from '../../submission-settings.ts'
 export type { TypingFxPresets, TypingFxStyle } from '../../submission-settings.ts'
-export { normalizeComposerBeamPresets, normalizeComposerBeamStyle } from '../../submission-settings.ts'
+export { normalizeComposerBeamPresets, normalizeComposerBeamStyle, normalizeNextPromptModel } from '../../submission-settings.ts'
 export { normalizeTypingFxPresets, normalizeTypingFxStyle } from '../../submission-settings.ts'
 export { CUSTOM_INSTRUCTIONS_MAX_LENGTH } from '../../submission-settings.ts'
 
@@ -63,6 +65,9 @@ const sameTypingFxStyle = (left: TypingFxStyle, right: TypingFxStyle): boolean =
 
 const sameTypingFxPresets = (left: TypingFxPresets, right: TypingFxPresets): boolean =>
   JSON.stringify(left) === JSON.stringify(right)
+
+const sameNextPromptModel = (left: NextPromptModelRoute | null, right: NextPromptModelRoute | null): boolean =>
+  left === right || (left !== null && right !== null && left.provider === right.provider && left.model === right.model)
 
 /** Last drag-committed composer box size (null = that axis is not customized). */
 export interface ComposerResizeSize {
@@ -132,6 +137,8 @@ export class ComposerSubmissionPolicy {
   readonly viewTabs: SnapshotStore<boolean> = createSnapshotStore(DEFAULT_VIEW_TABS)
   /** Reactive next-prompt preference shared by the Settings row and InputBar. */
   readonly nextPrompt: SnapshotStore<boolean> = createSnapshotStore(DEFAULT_NEXT_PROMPT)
+  /** Reactive dedicated model route for next-prompt generation (null = follow session model). */
+  readonly nextPromptModel: SnapshotStore<NextPromptModelRoute | null> = createSnapshotStore(DEFAULT_NEXT_PROMPT_MODEL)
   /** Reactive custom-instructions source for the General Settings row. */
   readonly customInstructions: SnapshotStore<string> = createSnapshotStore(DEFAULT_CUSTOM_INSTRUCTIONS)
   /** Reactive typing-effect source for the Appearance row and every InputBar. */
@@ -148,6 +155,7 @@ export class ComposerSubmissionPolicy {
   private pendingCustomInstructions: string | undefined
   private customInstructionsTimer: ReturnType<typeof setTimeout> | undefined
   private readonly dockPreferenceWrites = new Map<DockPreferenceField, DockPreferenceWrite>()
+  private nextPromptModelWrite: { readonly value: NextPromptModelRoute | null; accepted: boolean } | undefined
   private disposed = false
 
   /**
@@ -168,6 +176,7 @@ export class ComposerSubmissionPolicy {
   dispose(): void {
     this.disposed = true
     this.dockPreferenceWrites.clear()
+    this.nextPromptModelWrite = undefined
     this.unsubscribe?.()
     if (this.customInstructionsTimer !== undefined) clearTimeout(this.customInstructionsTimer)
   }
@@ -427,6 +436,39 @@ export class ComposerSubmissionPolicy {
   }
 
   /**
+   * Change the dedicated model route used for next-prompt generation; null
+   * follows the active session's model. The live value publishes before the
+   * durable write starts.
+   * @param value - explicit provider/model route, or null to follow the session model.
+   */
+  setNextPromptModel(value: NextPromptModelRoute | null): void {
+    const next = normalizeNextPromptModel(value)
+    if (this.disposed || sameNextPromptModel(this.nextPromptModel.getSnapshot(), next)) return
+    const host = this.host
+    const write = { value: next, accepted: false }
+    if (host !== undefined) this.nextPromptModelWrite = write
+    this.nextPromptModel.set(next)
+    if (host === undefined) return
+    const settle = (accepted: boolean): void => {
+      if (this.disposed || this.nextPromptModelWrite !== write) return
+      if (accepted) write.accepted = true
+      else this.nextPromptModelWrite = undefined
+      this.adopt(host)
+    }
+    const op = next === null ? host.unset(NEXT_PROMPT_MODEL_FIELD) : host.set(NEXT_PROMPT_MODEL_FIELD, next)
+    void op.then(settle, () => { settle(false) })
+  }
+
+  private adoptNextPromptModel(value: NextPromptModelRoute | null): void {
+    const pending = this.nextPromptModelWrite
+    if (pending !== undefined) {
+      if (!pending.accepted || !sameNextPromptModel(value, pending.value)) return
+      this.nextPromptModelWrite = undefined
+    }
+    if (!sameNextPromptModel(this.nextPromptModel.getSnapshot(), value)) this.nextPromptModel.set(value)
+  }
+
+  /**
    * Adopt the scope's accepted durable behavior without writing it back.
    * @param host - the constructor-narrowed scope driving this adoption.
    */
@@ -456,6 +498,7 @@ export class ComposerSubmissionPolicy {
     this.adoptDockPreference(OFFICIAL_PEAK_VALLEY_FIELD, section.officialPeakValley === true)
     this.adoptDockPreference(SESSION_COST_FIELD, section.sessionCost === true)
     this.adoptDockPreference(NEXT_PROMPT_FIELD, section.nextPrompt !== false)
+    this.adoptNextPromptModel(normalizeNextPromptModel(section.nextPromptModel))
     // Sanitize the loosely schema'd record at the durable boundary: only a
     // plain string-keyed object adopts; anything else reads as "no custom
     // prices" instead of leaking into price lookups.
