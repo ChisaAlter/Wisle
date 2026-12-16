@@ -1,26 +1,31 @@
 .trigger {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   max-width: 220px;
   height: 28px;
-  padding: 0 4px 0 12px;
+  padding: 0 8px 0 10px;
   border: none;
   /* Rounded chip chrome, matching the sibling model trigger. */
   border-radius: var(--dsw-radius-sm);
   outline: none;
-  background: transparent;
+  background: var(--dsh-composer-chip-bg, transparent);
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-composer-chip-border, transparent);
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 @media (hover: hover) {
   .trigger:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: var(--dsh-composer-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    color: var(--dsw-alias-label-primary);
   }
 }
 
@@ -80,7 +85,7 @@
      the svg and floats the glyph off-center in the 28px trigger. */
   display: inline-flex;
   flex: 0 0 auto;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-tertiary);
   transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 

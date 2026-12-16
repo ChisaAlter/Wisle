@@ -44,6 +44,7 @@
     "qa:appendix": "node scripts/run-in-app-appendix-a.mjs",
     "qa:shell": "node scripts/run-shell-p0-qa.mjs",
     "qa:caption-drag": "node scripts/run-caption-drag-hittest-qa.mjs",
+    "qa:header-alignment": "node scripts/qa-header-alignment.mjs",
     "qa:packaged": "node scripts/run-packaged-p0.mjs",
     "smoke:packaged": "node scripts/run-packaged-smoke.mjs",
     "check:release-version": "node scripts/check-release-version.mjs",
@@ -66,7 +67,9 @@
     "check": "npm run lint && npm run docs:check && npm run check:guards && npm run check:vendor && npm run check:generated && npm run check:unused && npm run test:tools && npm run check:mutation && npm run typecheck",
     "docs:check": "node scripts/verify-md-links.mjs",
     "check:guards": "node scripts/check-regression-guards.mjs && node scripts/check-project-guards.mjs",
-    "check:mutation": "node scripts/mutation-critical.mjs --output work/mutation/report.json"
+    "check:mutation": "node scripts/mutation-critical.mjs --output work/mutation/report.json",
+    "stitch:sync": "node scripts/stitch-sync.mjs",
+    "stitch:sync:dry-run": "node scripts/stitch-sync.mjs --dry-run"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
@@ -130,6 +133,7 @@
       "!node_modules/dsh-shared/**",
       "assets/icon.ico",
       "assets/icon.png",
+      "assets/icon-mac.png",
       "assets/icon.svg",
       "assets/whale-head.png",
       "assets/pet-head.png",
@@ -302,7 +306,7 @@
       "include": "build/installer.nsh"
     },
     "mac": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon-mac.png",
       "category": "public.app-category.developer-tools",
       "hardenedRuntime": true,
       "gatekeeperAssess": true,

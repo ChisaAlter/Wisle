@@ -261,7 +261,7 @@ test('cloud-store persists server origin, Wisle JWT, active spaceId, user summar
 
   assert.equal(normalizeServerUrl('wss://wisle.example.com/'), 'https://wisle.example.com');
   assert.equal(normalizeServerUrl('http://127.0.0.1:8787/'), 'http://127.0.0.1:8787');
-  assert.throws(() => normalizeServerUrl('javascript:alert(1)'), /仅支持 http 或 https/);
+  assert.throws(() => normalizeServerUrl('javascript:alert(1)'), /仅支持 HTTP 或 HTTPS/);
   assert.throws(() => normalizeServerUrl('https://user:pass@example.com'), /不可包含内嵌账号密码/);
 
   const wsUrl = buildMobileWsUrl('https://cloud.wisle.ai/', 'spc_1');
@@ -1521,7 +1521,7 @@ test('subscription redeem handles personal vs owned space, refreshes spaces, and
     assert.ok(nonOwnerRedeem);
     assert.equal(nonOwnerRedeem.body.code, 'PERSONAL-CODE');
     assert.equal('spaceId' in nonOwnerRedeem.body, false);
-    assert.match(uiForm.redeemMessage, /个人账户/);
+    assert.match(uiForm.redeemMessage, /个人账号/);
     assert.equal(uiForm.billing?.subscription?.planId, 'free');
 
     // P2-3: owned-space redeem refreshes /api/v1/auth/me and unlocks sandboxConfigAllowed in storage + runtimeCloud

@@ -293,11 +293,11 @@ function buildMoveConfirmRequest(caller, data) {
     scope: data.targetMachineRef,
     summary: `${caller.bot.name} 请求将工作区 ${data.workspaceRef} 从 ${data.sourceMachineRef} 迁移到 ${data.targetMachineRef}`,
     details: [
-      `请求 ID: ${data.requestId}`,
-      `源节点: ${data.sourceMachineRef}`,
-      `目标节点: ${data.targetMachineRef}`,
-      `工作区: ${data.workspaceRef}`,
-      ...(data.expectedAuthEpoch !== undefined ? [`预期认证 Epoch: ${data.expectedAuthEpoch}`] : []),
+      `请求 ID：${data.requestId}`,
+      `源节点：${data.sourceMachineRef}`,
+      `目标节点：${data.targetMachineRef}`,
+      `工作区：${data.workspaceRef}`,
+      ...(data.expectedAuthEpoch !== undefined ? [`预期认证版本：${data.expectedAuthEpoch}`] : []),
     ].join('\n').slice(0, 600),
   };
 }

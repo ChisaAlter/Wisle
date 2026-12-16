@@ -1655,13 +1655,12 @@ export async function apply(ctx, config, deps) {
         return {
           kind: 'success',
           text:
-            `Remote host: ${s.username}@${s.host || '<none>'} (connected: ${s.connected}, source: ${s.activeSource})\n` +
-            `Remote workspace: ${s.workspace || '(none)'}\n` +
-            `Host key: ${s.hostKeyKnown ? 'trusted ✓' : 'not yet trusted'} (mode=${s.hostKeyMode})\n` +
-            (s.hostKeyKnown ? `  — if the key changed / was mistrusted, run /remote-forget-key\n` : '') +
-            (fwd.length ? `Active forwards:\n${fwd.map((f) => `  ${f.direction} 127.0.0.1:${f.listenPort} → ${f.targetHost}:${f.targetPort}`).join('\n')}\n` : '') +
-            `\nUse tools: rw_list_dir / rw_read_file / rw_edit / rw_exec / rw_search / rw_forward.` +
-            (s.workspace ? `\nCurrently working in ${s.workspace}.` : ''),
+            `远程主机：${s.username}@${s.host || '未配置'}（${s.connected ? '已连接' : '未连接'}）\n` +
+            `远程目录：${s.workspace || '未设置'}\n` +
+            `主机指纹：${s.hostKeyKnown ? '已信任' : '未记录'}\n` +
+            (s.hostKeyKnown ? '  — 若主机密钥已变更，请执行 /remote-forget-key 重新信任\n' : '') +
+            (fwd.length ? `活跃端口转发：\n${fwd.map((f) => `  ${f.direction} 127.0.0.1:${f.listenPort} → ${f.targetHost}:${f.targetPort}`).join('\n')}\n` : '') +
+            (s.workspace ? `\n当前工作目录：${s.workspace}` : ''),
         }
       },
     })
@@ -1670,7 +1669,7 @@ export async function apply(ctx, config, deps) {
       description: '清除当前主机的受信任指纹记录',
       handler: () => {
         createHostKeyGuard(config, knownHostsFile()).forgetHost()
-        return { kind: 'success', text: `forgot host key for ${config.host || '<none>'}:${config.port} — the next connect will re-record it.` }
+        return { kind: 'success', text: `已移除 ${config.host || '未配置'}:${config.port} 的主机指纹，下次连接时将重新确认。` }
       },
     })
     commands.register({
@@ -1680,7 +1679,7 @@ export async function apply(ctx, config, deps) {
         return {
           kind: 'success',
           text:
-            `Ignore file: ${ignoreFile()}\n(defaults merged with the file; gitignore syntax, '#' comments)\n\nDefault patterns:\n${DEFAULT_IGNORE.map((p) => '  ' + p).join('\n')}`,
+            `忽略规则文件：${ignoreFile()}\n（默认规则与该文件合并生效，使用 gitignore 语法，# 开头为注释）\n\n默认忽略规则：\n${DEFAULT_IGNORE.map((p) => '  ' + p).join('\n')}`,
         }
       },
     })

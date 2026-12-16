@@ -49,7 +49,7 @@
           "mobile/web/chisacode/daemon-client.bundle.js",
           "mobile/web/chisacode/daemon-client.bundle.js.map"
         ],
-        "sourceHash": "544192bb7dad3dd0016e0c513e728d0ae4e6f486cd5d97a10c7563d4939f1490",
+        "sourceHash": "7fe2f08aaab4e72b9f7191c91965167d233ff40c9d0977ed4f7404ce533d7ef3",
         "artifactHash": "bb183e5313223fe1039d93cefdecb4154898582c95d0a05a4bdc5460a695663f",
         "recordCommands": [
           [
@@ -148,9 +148,10 @@
         ],
         "paths": [
           "assets/icon.png",
-          "assets/icon.ico"
+          "assets/icon.ico",
+          "assets/icon-mac.png"
         ],
-        "artifactHash": "5d9fc1789d33f6df4fd081a04ba8854299941b8af98399e0391d3cd89fe864b1"
+        "artifactHash": "a59783287da1be82145a0112630544d6196ed5803d08cf5087cd843d1da7ec82"
       }
     },
     "assets/pet-head.png": {

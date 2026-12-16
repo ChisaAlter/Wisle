@@ -170,12 +170,10 @@ function mount(
     entryActions?: boolean
     /** Isolate header capability checks from the composer's required layout observers. */
     headerOnly?: boolean
-    /** Enable desktopTabs single-row header with Option 2A command palette. */
+    /** Enable the tabbed workspace header. */
     desktopTabs?: boolean
     /** Initial layout chrome snapshot for rightbar/terminal toggles. */
     layoutChrome?: { rightbarShown: boolean; terminalDrawerOpen: boolean }
-    toggleRightbar?: () => void
-    toggleTerminalDrawer?: () => void
     renderDesktopTrailing?: () => ReactNode
     /** Optional mount container (e.g. a persistent `[data-dsh-frame-region="center"]`). */
     container?: HTMLElement
@@ -311,8 +309,6 @@ function mount(
           t={t}
           {...(shellModeStore === undefined ? {} : { useShellMode: bindSnapshotSelector(shellModeStore) })}
           {...(layoutChromeStore === undefined ? {} : { useLayoutChrome: bindSnapshotSelector(layoutChromeStore) })}
-          {...(options.toggleRightbar === undefined ? {} : { toggleRightbar: options.toggleRightbar })}
-          {...(options.toggleTerminalDrawer === undefined ? {} : { toggleTerminalDrawer: options.toggleTerminalDrawer })}
           {...(options.renderDesktopTrailing === undefined ? {} : { renderDesktopTrailing: options.renderDesktopTrailing })}
         />
       )
@@ -2069,45 +2065,19 @@ describe('ConversationRoot resident composer', () => {
     }
   })
 
-  it('desktopTabs Option 2A: mounts 252px command palette on demand, unmounts when closed, and renders no orphan buttons in hero', () => {
-    const toggleRightbar = vi.fn()
-    const toggleTerminalDrawer = vi.fn()
-    const renderDesktopTrailing = vi.fn(() => <button type="button">Trailing Action</button>)
-
-    const activeView = mount(sessionSnapshotOf(), undefined, undefined, {
-      desktopTabs: true,
-      layoutChrome: { rightbarShown: false, terminalDrawerOpen: true },
-      toggleRightbar,
-      toggleTerminalDrawer,
-      renderDesktopTrailing,
-    })
-
-    const overflowBtn = activeView.view.container.querySelector<HTMLButtonElement>('[data-desktop-header-overflow-btn="true"]')
-    const rightbarBtn = activeView.view.container.querySelector<HTMLButtonElement>('[data-desktop-header-rightbar-btn="true"]')
-    expect(overflowBtn).not.toBeNull()
-    expect(rightbarBtn).not.toBeNull()
-    // Closed state: 0 command palette DOM and lazy trailing not invoked.
-    expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
-    expect(renderDesktopTrailing).not.toHaveBeenCalled()
-
-    // Clicking the rightbar button directly toggles inspector.
-    fireEvent.click(rightbarBtn!)
-    expect(toggleRightbar).toHaveBeenCalledTimes(1)
-
-    // Opening the overflow palette mounts the MenuSurface command palette with 3 structured groups.
-    fireEvent.click(overflowBtn!)
-    const menu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')
-    expect(menu).not.toBeNull()
-    expect(menu?.getAttribute('role')).toBe('menu')
-    expect(within(menu!).getByText('在外部打开')).toBeTruthy()
-    expect(within(menu!).getByText('Git 版本控制')).toBeTruthy()
-    expect(within(menu!).getByText('工作台面板')).toBeTruthy()
-    expect(renderDesktopTrailing).toHaveBeenCalled()
-
-    // Clicking terminal panel item triggers toggleTerminalDrawer and closes/unmounts menu.
-    fireEvent.click(within(menu!).getByRole('menuitem', { name: /终端/ }))
-    expect(toggleTerminalDrawer).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
+  it('keeps workspace controls before the fixed panel buttons and folds them into a keyboard menu on narrow rows', () => {
+    const renderDesktopTrailing = (id?: string) => id === 'git-actions'
+      ? <><button type="button">Branch</button><button type="button">Commit</button><button type="button">Git actions</button></>
+      : <button type="button">{id}</button>
+    const activeView = mount(sessionSnapshotOf(), undefined, undefined, { desktopTabs: true, renderDesktopTrailing })
+    const toolbar = activeView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')!
+    const row = toolbar.parentElement!
+    const buttons = () => within(toolbar).getAllByRole('button').map(el => el.textContent)
+    expect(buttons()).toEqual(['Branch', 'Commit', 'Git actions', 'session-panel', 'panel-toggles'])
+    act(() => fireResize(row, 480))
+    expect(buttons()).toEqual(['', 'session-panel', 'panel-toggles'])
+    const overflowBtn = within(toolbar).getByRole('button', { name: '工作区操作' })
+    expect(document.querySelector('[data-desktop-header-overflow-menu]')).toBeNull()
 
     // Reopen via keyboard ArrowDown, move focus into menu, cycle items with arrows, and restore focus on Tab / Escape.
     const rafCallbacks: FrameRequestCallback[] = []
@@ -2122,7 +2092,7 @@ describe('ConversationRoot resident composer', () => {
       const kbMenu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')
       expect(kbMenu).not.toBeNull()
       act(() => {
-        while (rafCallbacks.length > 0) rafCallbacks.shift()!(0)
+        for (const callback of rafCallbacks.splice(0)) callback(0)
       })
       const items = Array.from(kbMenu!.querySelectorAll<HTMLElement>('button:not(:disabled), [role="menuitem"]'))
       expect(items.length).toBeGreaterThanOrEqual(3)
@@ -2146,7 +2116,7 @@ describe('ConversationRoot resident composer', () => {
       fireEvent.click(overflowBtn!)
       expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).not.toBeNull()
       act(() => {
-        while (rafCallbacks.length > 0) rafCallbacks.shift()!(0)
+        for (const callback of rafCallbacks.splice(0)) callback(0)
       })
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
@@ -2156,15 +2126,11 @@ describe('ConversationRoot resident composer', () => {
       cancelSpy.mockRestore()
     }
 
+    act(() => fireResize(row, 810))
+    expect(buttons()).toEqual(['Branch', 'Commit', 'Git actions', 'session-panel', 'panel-toggles'])
     activeView.view.unmount()
-
-    // Blank / Hero phase renders zero orphan overflow/rightbar buttons.
-    const heroView = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, {
-      desktopTabs: true,
-      layoutChrome: { rightbarShown: false, terminalDrawerOpen: false },
-      toggleRightbar,
-      toggleTerminalDrawer,
-    })
+    const heroView = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { desktopTabs: true, renderDesktopTrailing })
+    expect(heroView.view.container.querySelector('[data-desktop-trailing-bar]')).toBeNull()
     expect(heroView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')).toBeNull()
     expect(heroView.view.container.querySelector('[data-desktop-header-rightbar-btn="true"]')).toBeNull()
     expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
@@ -2187,37 +2153,15 @@ describe('ConversationRoot resident composer', () => {
     expect(managed.slotCalls).not.toContain('conversation.session.header.actions')
   })
 
-  it('desktopTabs Option 2A: separates git actions from session panel and hides git group without working dir', () => {
-    const renderDesktopTrailing = vi.fn((only?: string) => {
-      if (only === 'git-actions') return <button type="button" data-git-part="branch">main</button>
-      if (only === 'session-panel') return <button type="button" data-session-panel-toggle="">会话面板</button>
-      return null
-    })
-    const activeView = mount(sessionSnapshotOf(), undefined, undefined, {
-      desktopTabs: true,
-      layoutChrome: { rightbarShown: false, terminalDrawerOpen: false },
-      renderDesktopTrailing,
-    })
-    fireEvent.click(activeView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')!)
-    const menu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')!
-    const gitGroup = menu.querySelector<HTMLElement>('[data-desktop-overflow-group="git"]')!
-    const panelsGroup = menu.querySelector<HTMLElement>('[data-desktop-overflow-group="panels"]')!
-    expect(within(gitGroup).getByRole('button', { name: 'main' })).toBeTruthy()
-    expect(within(gitGroup).queryByRole('button', { name: '会话面板' })).toBeNull()
-    expect(within(panelsGroup).getByRole('button', { name: '会话面板' })).toBeTruthy()
-    expect(within(panelsGroup).getByRole('menuitem', { name: /终端/ })).toBeTruthy()
-    expect(within(panelsGroup).getByRole('menuitem', { name: /差异与预览/ })).toBeTruthy()
-    expect(menu.querySelector('[data-panel-layout-controls]')).toBeNull()
-    activeView.view.unmount()
-
+  it('keeps the panel controls without a workspace and omits the workspace menu', () => {
+    const renderDesktopTrailing = (id?: string) => <button type="button">{id}</button>
     const noCwdView = mount(sessionSnapshotOf(), undefined, undefined, {
       desktopTabs: true,
       summaryCwd: '',
       renderDesktopTrailing,
     })
-    fireEvent.click(noCwdView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')!)
-    const noCwdMenu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')!
-    expect(noCwdMenu.querySelector('[data-desktop-overflow-group="git"]')).toBeNull()
-    expect(within(noCwdMenu).getByRole('button', { name: '会话面板' })).toBeTruthy()
+    const tools = noCwdView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')!
+    act(() => fireResize(tools.parentElement!, 380))
+    expect(within(tools).getAllByRole('button').map(el => el.textContent)).toEqual(['session-panel', 'panel-toggles'])
   })
 })

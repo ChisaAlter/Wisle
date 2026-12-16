@@ -112,7 +112,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
         content: notesDraft,
       });
       setDiskNotes(notesDraft);
-      botsStore.pushToast({ message: `NOTES.md · ${tr('settings.bots.saved', 'Saved')}`, tone: 'success' });
+      botsStore.pushToast({ message: `${zh ? '长期笔记' : 'Notes'} · ${tr('settings.bots.saved', 'Saved')}`, tone: 'success' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
@@ -128,7 +128,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
         <input
           type="text"
           className="dsh-bots-pinput"
-          placeholder={zh ? '全文检索记忆（NOTES / 日志 / 报告 / 决策 / 团队）…' : 'Search memory (NOTES / journal / reports / decisions / team)…'}
+          placeholder={zh ? '全文检索记忆…' : 'Search memory & notes…'}
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
@@ -173,7 +173,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
         <div className="dsh-bots-pcard" data-dsh-bots-memory-search-results="">
           <div className="dsh-bots-row">
             <span className="dsh-bots-section-title">
-              {zh ? `检索结果 (${searchHits.length})` : `Search results (${searchHits.length})`}
+              {zh ? `检索结果（${searchHits.length}）` : `Search results (${searchHits.length})`}
             </span>
             <button
               type="button"
@@ -204,9 +204,9 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
 
       <div className="dsh-bots-psection">
         <div className="dsh-bots-row">
-          <span className="dsh-bots-section-title" style={{ fontFamily: 'var(--ds-font-family-code)' }}>NOTES.md</span>
+          <span className="dsh-bots-section-title">{zh ? '长期笔记' : 'Notes'}</span>
           <span className="dsh-bots-muted">
-            {zh ? '按需读写的长期笔记（压缩后首轮自动提示回读）' : 'On-demand durable notes (re-read automatically after compaction)'}
+            {zh ? '长期笔记 · 上下文压缩后自动回读' : 'Durable notes · auto-reloaded after compaction'}
           </span>
         </div>
         <SettingsTextarea
@@ -227,8 +227,8 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           dirty={dirty}
           busy={savingNotes}
           saveDisabled={loadingNotes}
-          message={zh ? 'NOTES.md 有未保存更改' : 'Unsaved changes in NOTES.md'}
-          discardLabel={zh ? '还原' : 'Discard'}
+          message={zh ? '长期笔记有未保存更改' : 'Unsaved changes in notes'}
+          discardLabel={zh ? '放弃' : 'Discard'}
           saveLabel={savingNotes ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
           onDiscard={() => setNotesDraft(diskNotes)}
           onSave={() => void saveNotes()}
@@ -330,7 +330,7 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
       {requests.length > 0 && (
         <div className="dsh-bots-psection">
           <span className="dsh-bots-section-title">
-            {zh ? `待审批请求 (${requests.length})` : `Pending requests (${requests.length})`}
+            {zh ? `待审批请求（${requests.length}）` : `Pending requests (${requests.length})`}
           </span>
           {requests.map((req) => (
             <div key={req.id} className="dsh-bots-pcard dsh-bots-pcard-warn">

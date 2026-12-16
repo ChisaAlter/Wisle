@@ -55,8 +55,8 @@
 
 @keyframes dsh-bots-composer-glow {
   0% {
-    border-color: var(--dsw-alias-state-business-primary);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+    border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l4));
+    box-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
   }
   100% {
     border-color: var(--dsw-alias-border-l2);
@@ -66,10 +66,10 @@
 
 @keyframes dsh-bots-pane-rim-flash {
   0% {
-    box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, transparent);
   }
   100% {
-    box-shadow: inset 0 0 0 2px transparent;
+    box-shadow: inset 0 0 0 1px transparent;
   }
 }
 
@@ -1061,7 +1061,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-tpl-popover-title {

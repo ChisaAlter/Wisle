@@ -119,6 +119,66 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
         issues.push(`workspaceSurface alpha too low (${alpha})`);
       }
     };
+    /**
+     * @param {DOMRect | { top?: number, bottom?: number, height?: number } | null | undefined} r
+     * @returns {r is DOMRect}
+     */
+    const hasRealRect = (r) => Boolean(
+      r && typeof r.height === 'number' && r.height > 0 && Number.isFinite(r.top) && Number.isFinite(r.bottom),
+    );
+    const checkTabVerticalSymmetry = (/** @type {Element[]} */ tabs) => {
+      const visibleTabs = tabs.filter((el) => shown(el));
+      if (visibleTabs.length === 0) return;
+      const root = document.documentElement;
+      const frameRingActive = Boolean(
+        root
+        && !root.hasAttribute('data-window-maximized')
+        && !root.hasAttribute('data-fullscreen')
+        && !root.hasAttribute('data-native-window-frame'),
+      );
+      const surface = document.querySelector('[data-workspace-surface]');
+      const surfaceRect = surface && shown(surface) ? surface.getBoundingClientRect() : null;
+      const topbarEl = document.querySelector('[data-desktop-topbar], .desktopTopbar');
+      const topbarRect = topbarEl && shown(topbarEl) ? topbarEl.getBoundingClientRect() : null;
+      const stripEl = document.querySelector('[data-dsh-session-tabs]');
+      const stripRect = stripEl && shown(stripEl) ? stripEl.getBoundingClientRect() : null;
+      const bottomBoundary = hasRealRect(surfaceRect)
+        ? surfaceRect.top
+        : (hasRealRect(topbarRect)
+          ? topbarRect.bottom
+          : (hasRealRect(stripRect) ? stripRect.bottom : null));
+      const topOrigin = hasRealRect(topbarRect) ? topbarRect.top : 0;
+      const topClearBoundary = topOrigin + (frameRingActive ? 1 : 0);
+
+      visibleTabs.forEach((tab, index) => {
+        const tabRect = tab.getBoundingClientRect();
+        if (!hasRealRect(tabRect)) return;
+        if (bottomBoundary !== null) {
+          const topClearGap = tabRect.top - topClearBoundary;
+          const bottomClearGap = bottomBoundary - tabRect.bottom;
+          const asymmetry = Math.abs(topClearGap - bottomClearGap);
+          if (asymmetry > 1.5) {
+            issues.push(
+              `session tab[${index}] outer vertical asymmetry ${asymmetry.toFixed(1)}px > 1.5px (topClearGap=${topClearGap.toFixed(1)}px, bottomClearGap=${bottomClearGap.toFixed(1)}px)`,
+            );
+          }
+        }
+        const leading = tab.querySelector('[data-dsh-session-tab-leading]');
+        if (leading && shown(leading)) {
+          const leadingRect = leading.getBoundingClientRect();
+          if (hasRealRect(leadingRect)) {
+            const tabMid = (tabRect.top + tabRect.bottom) / 2;
+            const leadingMid = (leadingRect.top + leadingRect.bottom) / 2;
+            const midOffset = Math.abs(leadingMid - tabMid);
+            if (midOffset > 1.5) {
+              issues.push(
+                `session tab[${index}] leading vertical midpoint offset ${midOffset.toFixed(1)}px > 1.5px`,
+              );
+            }
+          }
+        }
+      });
+    };
     const checkCommon = () => {
       if (!frameEl.hasAttribute('data-sidebar-collapsed') && !shown(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))) {
         issues.push('missing sidebar dock shell mode switch');
@@ -127,6 +187,45 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       const tabs = Array.from(document.querySelectorAll('[data-dsh-session-tab]'));
       if (tabs.length === 1 && !tabs[0].querySelector('[data-dsh-session-tab-close]')) {
         issues.push('single tab missing close button');
+      }
+      checkTabVerticalSymmetry(tabs);
+    };
+    const checkSingleHeaderVerticalSymmetry = (/** @type {Element} */ outerHeader, /** @type {DOMRect} */ headerRect) => {
+      if (!hasRealRect(headerRect)) return;
+      const hStyle = getComputedStyle(outerHeader);
+      const bt = Number.parseFloat(hStyle.borderTopWidth) || 0;
+      const bb = Number.parseFloat(hStyle.borderBottomWidth) || 0;
+      if (Math.abs(bt - bb) > 0.01) {
+        issues.push(`single-row header asymmetric layout border (top=${bt}px, bottom=${bb}px)`);
+      }
+      if (typeof outerHeader.querySelectorAll !== 'function') return;
+      const innerTop = headerRect.top + bt;
+      const innerBottom = headerRect.bottom - bb;
+      const innerMid = (innerTop + innerBottom) / 2;
+      const nodes = Array.from(outerHeader.querySelectorAll(
+        'button, [role="tab"], [data-open-target], [data-git-toolbar], .dsh-bots-avatar-wrap, svg',
+      ));
+      /** @type {number[]} */
+      const mids = [];
+      nodes.forEach((el, index) => {
+        if (!shown(el)) return;
+        const r = el.getBoundingClientRect();
+        if (!hasRealRect(r) || r.height < 8 || r.width < 8) return;
+        const mid = (r.top + r.bottom) / 2;
+        mids.push(mid);
+        const offset = Math.abs(mid - innerMid);
+        if (offset > 1.0) {
+          const label = el.getAttribute('aria-label') || el.getAttribute('data-panel-toggle') || `child[${index}]`;
+          issues.push(
+            `single-row header ${label} vertical midpoint offset ${offset.toFixed(1)}px > 1.0px (top=${r.top.toFixed(1)}, bot=${r.bottom.toFixed(1)}, headerMid=${innerMid.toFixed(1)})`,
+          );
+        }
+      });
+      if (mids.length >= 2) {
+        const spread = Math.max(...mids) - Math.min(...mids);
+        if (spread > 1.5) {
+          issues.push(`single-row header child vertical center spread ${spread.toFixed(1)}px > 1.5px`);
+        }
       }
     };
     const checkActive = () => {
@@ -142,6 +241,7 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       if (Math.abs(rect.height - 44) > 2) {
         issues.push(`header height ${Math.round(rect.height)} != 44`);
       }
+      checkSingleHeaderVerticalSymmetry(outerHeader, rect);
       const innerHeader = outerHeader.querySelector('header');
       if (!innerHeader || innerHeader.getAttribute('aria-hidden') === 'true') {
         issues.push('missing visible nested session header');
@@ -151,7 +251,9 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       const overflowBtn = outerHeader.querySelector('[data-desktop-header-overflow-btn="true"]');
       const rightbarBtn = outerHeader.querySelector('[data-desktop-header-rightbar-btn="true"]');
       const hasOverflow = shown(overflowBtn);
-      if (!hasOverflow) issues.push('missing active-session header overflow button');
+      if (!hasOverflow && !shown(outerHeader.querySelector('[data-desktop-trailing-bar]'))) {
+        issues.push('missing active-session toolbar');
+      }
       if (!shown(rightbarBtn)) issues.push('missing active-session header rightbar button');
       return hasOverflow;
     };

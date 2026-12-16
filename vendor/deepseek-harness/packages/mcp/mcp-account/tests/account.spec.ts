@@ -47,7 +47,7 @@ it('offers Connect while no grant exists and shows a grant that needs reconnecti
   })
   const reconnect = (reason: 'expired' | 'binding' | 'rejected' | 'scope') =>
     shown(server({ state: 'waiting-authorization', reason, lastError: 'x' }))
-  expect(reconnect('rejected')).toMatchObject({ phase: 'disconnected', status: { zh: '需要重新连接' }, detail: 'Acme rejected the grant.' })
+  expect(reconnect('rejected')).toMatchObject({ phase: 'disconnected', status: { zh: '需重连' }, detail: 'Acme rejected the grant.' })
   expect(reconnect('scope').detail).toBe('Acme needs a permission.')
   expect(reconnect('expired').detail).toMatchObject({ zh: '授权已过期，请重新连接。' })
   expect(reconnect('binding').detail).toMatchObject({ en: 'The authorization no longer matches the current settings. Connect again.' })
@@ -56,7 +56,7 @@ it('offers Connect while no grant exists and shows a grant that needs reconnecti
 
 it('follows a running authorization with its page and Cancel, and reports a failed one under the section', () => {
   const waiting = shown(server(missing, { id: ATTEMPT, phase: 'waiting-browser', authorizationUrl: 'https://acme.example/authorize' }))
-  expect(waiting).toMatchObject({ phase: 'connecting', status: { zh: '等待你在浏览器中确认' }, detail: 'Confirm in the Acme page.' })
+  expect(waiting).toMatchObject({ phase: 'connecting', status: { zh: '等待浏览器确认' }, detail: 'Confirm in the Acme page.' })
   expect(waiting.buttons.map(button => button.command)).toEqual([{ kind: 'open' }, { kind: 'cancel' }])
   for (const phase of ['starting', 'exchanging', 'committing'] as const) {
     expect(shown(server(missing, { id: ATTEMPT, phase }))).toMatchObject({ phase: 'connecting', detail: 'Saving the Acme grant.', buttons: [{ command: { kind: 'cancel' } }] })
@@ -83,7 +83,7 @@ it('offers Retry only where restarting the server recovers it', () => {
 
 it('fills the section copy with the connector text and the shared line on where authorization completes', () => {
   expect(sectionCopy(COPY)).toEqual({
-    title: 'Acme account', hint: text({ zh: '授权需要在运行 DSH 的这台电脑上的浏览器中完成。' }),
+    title: 'Acme account', hint: text({ zh: '授权需要在运行 Wisle 的电脑上的浏览器中完成。' }),
     activation: { title: 'Connect Acme?', body: 'The connector is on.', connect: 'Connect Acme' },
   })
   expect(Object.keys(sectionCopy(COPY).hint)).toEqual(['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt'])

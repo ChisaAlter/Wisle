@@ -53,7 +53,7 @@ describe('TypingFxRow', () => {
 
   it('keeps the Switch on the shared trailing axis by placing the settings button before it', () => {
     mount()
-    const button = screen.getByRole('button', { name: 'Configure typing effects' })
+    const button = screen.getByRole('button', { name: 'Customize' })
     const toggle = screen.getByRole('switch', { name: 'Typing effects' })
     expect(button.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toggle.parentElement?.parentElement?.lastElementChild).toBe(toggle.parentElement)
@@ -61,7 +61,7 @@ describe('TypingFxRow', () => {
 
   it('opens a draft modal, previews edits, and saves or resets the complete style', () => {
     const mounted = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure typing effects' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     expect(screen.getByRole('dialog', { name: 'Typing effects' })).toBeTruthy()
 
     fireEvent.change(screen.getByRole('slider', { name: 'Echo speed' }), { target: { value: '160' } })
@@ -73,7 +73,7 @@ describe('TypingFxRow', () => {
       cursorBlink: false,
     }, {})
 
-    fireEvent.click(screen.getByRole('button', { name: 'Configure typing effects' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mounted.saveTypingFxConfiguration).toHaveBeenLastCalledWith(DEFAULT_TYPING_FX_STYLE, {})
@@ -81,9 +81,19 @@ describe('TypingFxRow', () => {
 
   it('discards modal edits on cancel', () => {
     const mounted = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure typing effects' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     fireEvent.change(screen.getByRole('slider', { name: 'Echo speed' }), { target: { value: '200' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(mounted.saveTypingFxConfiguration).not.toHaveBeenCalled()
+    expect(mounted.setTypingFx).not.toHaveBeenCalled()
+  })
+
+  it('enables typing effects when saving inside the modal while the switch is off', async () => {
+    const mounted = mount({ enabled: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await Promise.resolve()
+    expect(mounted.saveTypingFxConfiguration).toHaveBeenCalledWith(DEFAULT_TYPING_FX_STYLE, {})
+    expect(mounted.setTypingFx).toHaveBeenCalledWith(true)
   })
 })

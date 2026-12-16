@@ -10,20 +10,7 @@
 }
 
 .desktopPair {
-  gap: 4px;
-}
-
-.collapsedRailPair {
-  gap: 8px;
-}
-
-.railToggleSeat {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 44px;
+  gap: 6px;
 }
 
 .iconButton {
@@ -43,6 +30,11 @@
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.desktopPair .iconButton {
+  width: 28px;
+  height: 28px;
 }
 
 @media (hover: hover) {

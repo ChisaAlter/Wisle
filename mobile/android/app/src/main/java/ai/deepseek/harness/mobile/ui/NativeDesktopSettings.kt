@@ -35,7 +35,7 @@ import java.time.OffsetDateTime
 
 private val HOST_NS_TITLES = mapOf(
     "agent-default-model" to "默认模型",
-    "llm-pi-ai" to "模型供应商",
+    "llm-pi-ai" to "模型提供商",
     "permission" to "执行权限默认预设",
     "subagent" to "子智能体",
     "web" to "网页浏览",
@@ -48,7 +48,7 @@ private val HOST_NS_TITLES = mapOf(
     "agent-preset-registry" to "智能体预设",
     "ui-settings" to "桌面界面设置",
     "dsh-whale" to "远程访问与中继",
-    "dsh-acp-agents" to "外部编码助手 (ACP)",
+    "dsh-acp-agents" to "外部编码智能体（ACP）",
     "dsh-bots" to "Bot 集成",
 )
 
@@ -67,9 +67,9 @@ internal fun NativeComputerSettings(controller: NativeDesktopController, availab
     val descriptor = state.detail
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (descriptor.string("ns").isBlank()) {
-            item { DesktopNote("修改当前电脑的配置，其他客户端会使用相同配置。隐藏值只显示已配置状态；保存时校验读取的版本。") }
-            item { NativeField(query, { query = it }, "搜索设置与供应商") }
-            item { DesktopButton("供应商 API 凭据", available) { controller.clearFeedback(); credentials = true } }
+            item { DesktopNote("修改将同步至当前电脑，隐藏凭据仅显示配置状态。") }
+            item { NativeField(query, { query = it }, "搜索设置与提供商") }
+            item { DesktopButton("提供商 API 凭据", available) { controller.clearFeedback(); credentials = true } }
             val namespaces = state.data.objects("namespaces").filter {
                 query.isBlank() || (it.string("ns") + desktopNamespaceTitle(it) + nativeSettingTitle(nativeSettingSchema(it["schema"].objectValue())) + nativeSettingFields(it).joinToString { f -> f.label }).contains(query, true)
             }
@@ -137,7 +137,7 @@ private fun NativeCredentialEditor(controller: NativeDesktopController, availabl
     val state = controller.state
     val info = state.detail["credential"].objectValue()[ref].objectValue()
     LaunchedEffect(state.notice) { if (state.notice == "凭据已保存") value = "" }
-    NativeDialog("供应商 API 凭据", close, feedback = state.error, feedbackHint = "凭据只写入电脑的正规凭据库，不读回、不保存在手机。凭据名应与供应商配置中的引用一致。") {
+    NativeDialog("提供商 API 凭据", close, feedback = state.error, feedbackHint = "凭据仅保存在电脑的系统凭据存储中，不会读回或留在手机上。凭据名应与提供商配置中的引用一致。") {
         NativeField(ref, { ref = it }, "凭据引用名称（例如 DEEPSEEK_API_KEY）", available)
         DesktopButton("查看配置状态", available && ref.isNotBlank()) { controller.describeCredential(ref.trim()) }
         if (info.isNotEmpty()) DesktopNote((if (info["configured"].flag()) "已配置" else "未配置") + " · " + info.string("source") + if (info["writable"].flag()) " · 可修改" else " · 只读")
@@ -243,9 +243,9 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
     }
     var reportedNotifications by remember { mutableStateOf(emptySet<String>()) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { DesktopNote("当前连接主机或云空间的 DeepSeek 模型账号") }
-        if (!state.loaded && !state.busy) item { DesktopNote("账户尚未读取；请刷新。") }
-        if (state.loaded && !signedIn && !activeAttempt) item { DesktopButton("登录账户", available) { controller.startSignIn(openUrl) } }
+        item { DesktopNote("DeepSeek 模型账号") }
+        if (!state.loaded && !state.busy) item { DesktopNote("账号尚未读取；请刷新。") }
+        if (state.loaded && !signedIn && !activeAttempt) item { DesktopButton("登录账号", available) { controller.startSignIn(openUrl) } }
         if (activeAttempt) {
             item { DesktopNote("登录进行中：" + localizedAccountPhase(attempt.string("phase"))) }
             item { DesktopButton("取消登录", available) { controller.cancelSignIn(attempt.string("id")) } }
@@ -254,7 +254,7 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
             val profile = state.data["profile"].objectValue()
             item { Text(profile["value"].objectValue().string("name").ifBlank { "已登录" }, color = dsh().labelPrimary, fontSize = 16.sp) }
             item { DesktopNote(profile["value"].objectValue().string("contact")) }
-            if (profile.string("status") != "ready") item { DesktopNote("账户资料读取失败，可以刷新重试。") }
+            if (profile.string("status") != "ready") item { DesktopNote("账号资料读取失败，可以刷新重试。") }
             val balance = state.data["balance"].objectValue()
             if (balance.string("status") == "ready") {
                 item { DesktopNote("充值余额") }
@@ -264,7 +264,7 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
             } else item { DesktopNote("余额读取失败，可以刷新重试。") }
             if (notificationEnvelope.string("status") == "failed") {
                 val reason = notificationEnvelope.string("error").ifBlank { "可以刷新重试。" }
-                item { DesktopNote("账户通知读取失败，$reason") }
+                item { DesktopNote("账号通知读取失败，$reason") }
             }
             itemsIndexed(liveNotifications, key = { index, note -> "${note.string("id")}:$index" }) { _, note ->
                 val notificationId = note.string("id")
@@ -312,17 +312,17 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
                     }
                 }
             }
-            item { DesktopButton("退出电脑账户", available) { controller.checkSignOut() } }
+            item { DesktopButton("退出 DeepSeek 账号", available) { controller.checkSignOut() } }
         }
         val links = view["links"].objectValue()
-        if (links.string("usageUrl").isNotBlank()) item { DesktopButton("打开完整账户用量", available) { openUrl(links.string("usageUrl")) } }
+        if (links.string("usageUrl").isNotBlank()) item { DesktopButton("打开完整账号用量", available) { openUrl(links.string("usageUrl")) } }
         if (links.string("topUpUrl").isNotBlank()) item { DesktopButton("充值", available) { openUrl(links.string("topUpUrl")) } }
         item { DesktopBottomSpacer(state) }
     }
     if (state.detail["signOut"].flag()) {
         DesktopConfirm(
-            title = "退出电脑账户？",
-            description = if (state.detail["running"].flag()) "当前有使用此账户的任务正在运行，退出可能使后续请求失败。会话和独立 API 密钥会保留。" else "移除电脑的账户授权，保留会话与独立 API 密钥。",
+            title = "退出 DeepSeek 账号？",
+            description = if (state.detail["running"].flag()) "当前有使用此账号的任务正在运行，退出可能使后续请求失败。会话和独立 API 密钥会保留。" else "移除当前环境的 DeepSeek 账号授权，保留会话与独立 API 密钥。",
             enabled = available,
             close = controller::dismissDetail,
             feedback = state.error,
@@ -337,7 +337,7 @@ private fun localizedAccountPhase(phase: String): String = when (phase) {
     "initializing" -> "正在初始化"
     "waiting-browser" -> "请在浏览器中完成授权"
     "exchanging" -> "正在交换授权凭据"
-    "committing" -> "正在保存登录态"
+    "committing" -> "正在保存登录状态"
     "completed" -> "已完成"
     "failed" -> "授权失败"
     "cancelled" -> "已取消"

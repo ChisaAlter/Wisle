@@ -135,7 +135,7 @@ open class RelayClient(
 
         if (!connectedViaLan) {
             if (relayOffer == null) {
-                val err = IllegalStateException("连不上电脑。请确认电脑已开启远程，且手机与电脑在同一局域网。")
+                val err = IllegalStateException("无法连接电脑。请确认电脑端已开启远程访问，且手机与电脑在同一局域网。")
                 fail(err)
                 close()
                 throw err

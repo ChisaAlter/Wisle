@@ -112,11 +112,11 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 14, lineHeight: '20px', fontWeight: 600 }}>{bot.name}</span>
-                <span className="dsh-bots-badge dsh-bots-badge-success">{zh ? '舰队已就绪' : 'Fleet ready'}</span>
+                <span className="dsh-bots-badge dsh-bots-badge-success">{zh ? '团队已就绪' : 'Team ready'}</span>
               </div>
               <div className="dsh-bots-muted">
                 {zh
-                  ? `${activeCount}/${fleetBots.length} 位队友在线${totalNeedsYou > 0 ? ` · ${totalNeedsYou} 项待拍板` : ''}`
+                  ? `${activeCount}/${fleetBots.length} 位队友在线${totalNeedsYou > 0 ? ` · ${totalNeedsYou} 项待确认` : ''}`
                   : `${activeCount}/${fleetBots.length} bots active${totalNeedsYou > 0 ? ` · ${totalNeedsYou} needs you` : ''}`}
               </div>
             </div>
@@ -128,12 +128,12 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               className="dsh-bots-pbtn dsh-bots-pbtn-xs"
               onClick={() => botsStore.setRightPanelTab('home', bot.id)}
             >
-              {zh ? '打开战报' : 'Overview'}
+              {zh ? '查看概览' : 'Overview'}
             </button>
             <button
               type="button"
               className="dsh-bots-icon-btn"
-              aria-label={collapsed ? (zh ? '展开舰队状态' : 'Expand fleet status') : (zh ? '收起舰队状态' : 'Collapse fleet status')}
+              aria-label={collapsed ? (zh ? '展开团队状态' : 'Expand team status') : (zh ? '收起团队状态' : 'Collapse team status')}
               onClick={() => setCollapsed((prev) => !prev)}
             >
               <BotChevron open={!collapsed} size={14} />
@@ -184,7 +184,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               <input
                 type="text"
                 className="dsh-bots-pinput"
-                placeholder={zh ? '一句话描述需求，一键对话建队友（如：盯 CI 失败并提修复 PR）' : 'Describe a role to spin up a teammate…'}
+                placeholder={zh ? '输入角色描述，快速创建队友…' : 'Describe a role to create a teammate…'}
                 value={offerPrompt}
                 onChange={(e) => setOfferPrompt(e.target.value)}
                 onKeyDown={(e) => {
@@ -207,8 +207,8 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               <button
                 type="button"
                 className="dsh-bots-pbtn dsh-bots-pbtn-icon"
-                title={zh ? '新建群聊编队' : 'New bot group'}
-                aria-label={zh ? '新建群聊编队' : 'New bot group'}
+                title={zh ? '新建协作群组' : 'New bot group'}
+                aria-label={zh ? '新建协作群组' : 'New bot group'}
                 onClick={() => botsStore.openModal({ kind: 'group' })}
               >
                 <IconUsers size={13} />

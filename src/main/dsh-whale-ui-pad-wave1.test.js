@@ -47,6 +47,13 @@ function createFakeEventSourceClass(bucket) {
   };
 }
 
+function openCanvas(slots, streams) {
+  const panel = { id: 'canvas', version: 1, definition: { title: 'Canvas', sources: [] }, data: { sources: {}, agent: null } };
+  streams.at(-1).onmessage({ data: JSON.stringify({ type: 'panels', panels: [panel] }) });
+  const toggle = slots.find(s => s.meta.name === 'conversation.session.panel.environment.row');
+  toggle.comp({ t: key => key, dismissOverlay() {} }).props.children[0].props.onClick();
+}
+
 function mountBotsClientInDom(t, { rpcHandler }) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
@@ -383,7 +390,10 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
     setItem: (k, v) => storage.set(k, String(v)),
     removeItem: (k) => storage.delete(k),
   };
+  const streams = [];
   vm.runInContext(padSrc, vm.createContext({
+    EventSource: createFakeEventSourceClass(streams),
+    queueMicrotask,
     window,
     document,
     localStorage,
@@ -408,7 +418,7 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
     useEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
     useLayoutEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
     useSyncExternalStore: (_sub, snap) => snap(),
-    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.length ? children : props.children } }),
     Component: class { constructor(props) { this.props = props; } },
     Fragment: Symbol('Fragment'),
   };
@@ -426,11 +436,9 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
   const slots = [];
   pad.apply({
     locale: { register: () => () => {} },
-    effect(fn, label) {
-      if (label !== 'dsh-pad: stream') {
-        const cleanup = fn();
-        if (typeof cleanup === 'function') effectCleanups.push(cleanup);
-      }
+    effect(fn) {
+      const cleanup = fn();
+      if (typeof cleanup === 'function') effectCleanups.push(cleanup);
     },
     slots: {
       inject: (_n, fn) => fn(),
@@ -440,7 +448,8 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
     },
   });
   const whalePanelsSlot = slots.find((s) => s.meta.id === 'dsh-pad.whale');
-  const dockSlot = slots.find((s) => s.meta.id === 'dsh-pad');
+  openCanvas(slots, streams);
+  const dockSlot = slots.find((s) => s.meta.name === 'shell.overlay');
   assert.ok(whalePanelsSlot && dockSlot);
 
   // Pre-seed legacy reserve artifacts to ensure Dock actively cleans them up and never pushes the workspace.
@@ -448,7 +457,7 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
   const removedClasses = [];
   document.documentElement.classList.remove = (cls) => removedClasses.push(cls);
 
-  const Dock = dockSlot.comp({ t: (k) => k }).props.children[0].type;
+  const Dock = dockSlot.comp({ t: (k) => k, useSessions: () => false }).props.children[0].type;
   // Expanded dock overlays the workspace without writing --dshpad-reserve or .dshpad-reserve.
   const expandedTree = Dock({ t: (k) => k });
   assert.ok(expandedTree, 'expanded Dock renders when embeddedMode is false');
@@ -555,7 +564,10 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
     setItem: (k, v) => storage.set(k, String(v)),
     removeItem: (k) => storage.delete(k),
   };
+  const streams = [];
   vm.runInContext(padSrc, vm.createContext({
+    EventSource: createFakeEventSourceClass(streams),
+    queueMicrotask,
     window,
     document,
     localStorage,
@@ -581,7 +593,7 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
     useEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
     useLayoutEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
     useSyncExternalStore: (_sub, snap) => snap(),
-    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.length ? children : props.children } }),
     Component: class { constructor(props) { this.props = props; } },
     Fragment: Symbol('Fragment'),
   };
@@ -599,11 +611,9 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
   const slots = [];
   pad.apply({
     locale: { register: () => () => {} },
-    effect(fn, label) {
-      if (label !== 'dsh-pad: stream') {
-        const cleanup = fn();
-        if (typeof cleanup === 'function') effectCleanups.push(cleanup);
-      }
+    effect(fn) {
+      const cleanup = fn();
+      if (typeof cleanup === 'function') effectCleanups.push(cleanup);
     },
     slots: {
       inject: (_n, fn) => fn(),
@@ -612,8 +622,9 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
       register: (meta, comp) => { slots.push({ meta, comp }); return () => {}; },
     },
   });
-  const dockSlot = slots.find((s) => s.meta.id === 'dsh-pad');
-  const Dock = dockSlot.comp({ t: (k) => k }).props.children[0].type;
+  openCanvas(slots, streams);
+  const dockSlot = slots.find((s) => s.meta.name === 'shell.overlay');
+  const Dock = dockSlot.comp({ t: (k) => k, useSessions: () => false }).props.children[0].type;
   Dock({ t: (k) => k });
   assert.equal(portals.length, 1, 'Dock portals into document.body to escape AppFrame overlayLayer stacking context');
   assert.equal(portals[0].target, docBody);

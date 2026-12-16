@@ -19,7 +19,7 @@ const EXT_TO_IMAGE_MEDIA_TYPE = /** @type {Record<string, string>} */ ({ '.png':
 /** @param {any} bot @param {(b: any) => string} homeDirFor @param {Record<string, any>} options @param {number} now @param {{ ownerChat: string, defaultPreset: string }} defaults */
 export function buildSideChatSpec(bot, homeDirFor, options, now, { ownerChat, defaultPreset }) {
   const sessionId = options.sessionId || `bot-chat-${bot.id.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`;
-  const title = String(options.title ?? '').trim() || `${bot.name} · 支线聊天`;
+  const title = String(options.title ?? '').trim() || `${bot.name} · 支线对话`;
   return {
     sessionId,
     title,

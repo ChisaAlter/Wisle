@@ -90,16 +90,16 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
 
   const allowlistEnabled = accessMode === 'private-allowlist';
   const labels = {
-    'self-only': '仅自己模式',
-    'private-allowlist': '指定联系人模式',
-    open: '开放响应模式',
+    'self-only': '仅自己',
+    'private-allowlist': '指定联系人',
+    open: '开放响应',
   };
   return h('form', { className: 'dwa-access', onSubmit: save },
     h('div', { className: 'dwa-accessHeading' },
       h('strong', null, '访问设置'),
       h('span', { className: 'dwa-accessStatus' },
         h('span', { className: 'dwa-accessBadge', 'data-mode': policy.accessMode },
-          ['已生效：', labels[policy.accessMode]]),
+          labels[policy.accessMode]),
         h('span', { className: 'dwa-accessHelp' },
           h('button', {
             type: 'button',
@@ -109,14 +109,14 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
           }, h('span', { 'aria-hidden': 'true' }, '?')),
           h('span', { id: helpId, className: 'dwa-accessTooltip', role: 'tooltip' },
             h('span', { className: 'dwa-accessTooltipItem' },
-              h('strong', null, '仅自己模式'),
-              h('span', null, '只响应已绑定 WhatsApp 账号的自聊消息。')),
+              h('strong', null, '仅自己'),
+              h('span', null, '仅响应当前账号自聊消息')),
             h('span', { className: 'dwa-accessTooltipItem' },
-              h('strong', null, '指定联系人模式'),
-              h('span', null, '响应自聊和白名单联系人的私聊，忽略群聊。')),
+              h('strong', null, '指定联系人'),
+              h('span', null, '响应自聊与白名单私聊，忽略群聊')),
             h('span', { className: 'dwa-accessTooltipItem' },
-              h('strong', null, '开放响应模式'),
-              h('span', null, '响应所有私聊、已绑定账号自己发出的群聊消息，以及其他群成员的提及或回复。')))))),
+              h('strong', null, '开放响应'),
+              h('span', null, '响应全部私聊、本人群消息及群内提及/回复')))))),
     h('div', { className: 'dwa-accessField' },
       h('label', { htmlFor: modeId }, '模式'),
       h(SettingsSelect, {
@@ -127,25 +127,25 @@ export function WhatsappAccessSettings({ account, busy = false, onSave }) {
         disabled: busy,
         'aria-label': 'WhatsApp 访问模式',
         options: [
-          { id: 'self-only', label: '仅自己模式（默认）' },
-          { id: 'private-allowlist', label: '指定联系人模式' },
-          { id: 'open', label: '开放响应模式' },
+          { id: 'self-only', label: '仅自己（默认）' },
+          { id: 'private-allowlist', label: '指定联系人' },
+          { id: 'open', label: '开放响应' },
         ],
         onChange: (nextMode) => { setAccessMode(nextMode); setError(null); },
       })),
     allowlistEnabled
       ? h('div', { className: 'dwa-accessField' },
-          h('label', { htmlFor: numbersId }, '允许私聊的 WhatsApp 电话号码'),
+          h('label', { htmlFor: numbersId }, '私聊白名单（手机号）'),
           h('textarea', {
             id: numbersId,
             value: allowedNumbers,
             disabled: busy,
             rows: 3,
             placeholder: '每行一个含国家或地区代码的号码',
-            'aria-label': '允许私聊的 WhatsApp 电话号码',
+            'aria-label': '私聊白名单（手机号）',
             onChange: (event) => { setAllowedNumbers(event.target.value); setError(null); },
           }),
-          h('small', null, '可以包含开头的 +，保存时会自动移除。'))
+          h('small', null, '支持前缀 +，保存时自动去除'))
       : null,
     allowlistEnabled && allowedNumbers.trim() === ''
       ? h('p', { className: 'dwa-accessWarning', role: 'status' },

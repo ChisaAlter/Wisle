@@ -206,7 +206,7 @@ function checkForbidden(candidate, dshHome) {
     const whaleReal = canonicalIfExists(whaleDir);
     const inside = [resolvedHome, realHome, whaleDir, whaleReal].filter(Boolean);
     if (inside.some((anchor) => within(candidate, anchor) || within(anchor, candidate))) {
-      return '目标目录不能指向 Harness 数据目录或鲸鱼娘家目录（data/whale）。';
+      return '目标目录不能指向应用数据目录或助手私有目录。';
     }
     if (path.basename(resolvedHome).toLowerCase() === 'dsh-home') {
       const userData = path.dirname(resolvedHome);
@@ -326,7 +326,7 @@ export function resolveDelegationCwd(args, parent, { dshHome } = {}) {
   const hasExplicit = args?.cwd !== undefined && args?.cwd !== null && String(args.cwd).trim() !== '';
   if (isWhaleGirlParent(parent, effectiveDshHome)) {
     if (!hasExplicit) {
-      throw new Error('从鲸鱼娘会话调用 acp_delegate 时必须显式传入安全的目标 cwd，禁止隐式落入 data/whale/。');
+      throw new Error('从助手会话委派子任务时必须显式指定安全的目标目录。');
     }
     return validateExplicitDelegateCwd(args.cwd, { dshHome: effectiveDshHome });
   }

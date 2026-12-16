@@ -63,6 +63,8 @@
 
   /* Concentric desktop shell geometry (DeepSeek default):
    * 20px window frame - 6px shell inset = 14px workspace card radius. */
+  --dsh-desktop-topbar-height: 40px;
+  --dsh-window-corner-radius: 20px;
   --dsh-frame-gap: 0px;
   --dsh-workspace-inset: 6px;
   --dsh-workspace-radius: 14px;
@@ -73,12 +75,34 @@
   --dsh-popover-radius: 12px;
   --dsh-popover-item-radius: 8px;
   --dsh-panel-card-radius: 12px;
-  --dsh-tab-radius: 8px;
+  --dsh-tab-radius: 10px;
   --dsh-row-radius: 8px;
   --dsh-sidebar-row-radius: var(--dsw-radius-inset);
   --dsh-ctrl-radius: 8px;
   --dsh-icon-tile-radius: 10px;
   --dsh-badge-radius: 4px;
+}
+
+/* Windows native DWM frame (8px outer corner): 8px - 4px inset = 4px concentric workspace card. */
+html[data-platform='win32'],
+html[data-native-window-frame] {
+  --dsh-window-corner-radius: 8px;
+  --dsh-workspace-inset: 4px;
+  --dsh-workspace-radius: 4px;
+}
+
+/* Maximized / fullscreen windows drop outer corners to 0px; tighten workspace card corners. */
+html[data-window-maximized],
+html[data-fullscreen] {
+  --dsh-window-corner-radius: 0px;
+  --dsh-workspace-radius: 8px;
+}
+
+html[data-platform='win32'][data-window-maximized],
+html[data-platform='win32'][data-fullscreen],
+html[data-native-window-frame][data-window-maximized],
+html[data-native-window-frame][data-fullscreen] {
+  --dsh-workspace-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

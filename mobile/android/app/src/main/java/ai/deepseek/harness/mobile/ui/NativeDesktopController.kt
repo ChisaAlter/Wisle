@@ -342,7 +342,7 @@ internal class NativeDesktopController(
     fun signOut() = run {
         val value = host("account.signOut", args("client" to clientMetadata()))
         onConfigChanged()
-        val notice = if (value is JsonObject) "已退出电脑账户" else "修改已保存"
+        val notice = if (value is JsonObject) "已退出 DeepSeek 账号" else "修改已保存"
         state.copy(data = readSection(), detail = obj(), notice = notice)
     }
     fun cancelSignIn(attemptId: String) {

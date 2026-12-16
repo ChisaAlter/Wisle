@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const Module = require('node:module');
 const test = require('node:test');
 
 const { launcherTrayTemplate } = require('./tray');
@@ -18,4 +20,96 @@ test('slim tray menu is reopen + quit only — components outlive the window', (
   actions[0].click();
   actions[1].click();
   assert.deepEqual(calls, ['show', 'quit']);
+});
+
+function createFakeImage(width, height, { representations = null } = {}) {
+  const reps = representations ? [...representations] : [{ scaleFactor: 1, width, height }];
+  return {
+    representations: reps,
+    isEmpty: () => reps.length === 0,
+    resize: ({ width: nextW, height: nextH }) => createFakeImage(nextW, nextH),
+    toPNG: () => Buffer.from(`png:${width}x${height}`),
+    getSize: () => {
+      const rep1 = reps.find((r) => r.scaleFactor === 1) || reps[0] || { width, height, scaleFactor: 1 };
+      return {
+        width: Math.round(rep1.width / (rep1.scaleFactor || 1)),
+        height: Math.round(rep1.height / (rep1.scaleFactor || 1)),
+      };
+    },
+    addRepresentation: (rep) => { reps.push(rep); },
+  };
+}
+
+test('createLauncherTray resizes macOS menu-bar icon to 18pt (@1x + @2x) and Windows to 24px', (t) => {
+  const originalLoad = Module._load;
+  const platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
+  const launcherTrayPath = require.resolve('./tray');
+  const mainTrayPath = require.resolve('../main/tray');
+
+  t.after(() => {
+    Module._load = originalLoad;
+    delete require.cache[launcherTrayPath];
+    delete require.cache[mainTrayPath];
+    Object.defineProperty(process, 'platform', platformDesc);
+  });
+
+  for (const platform of ['darwin', 'win32']) {
+    Object.defineProperty(process, 'platform', { configurable: true, value: platform });
+    const created = [];
+    const source1024 = createFakeImage(1024, 1024);
+
+    class FakeTray extends EventEmitter {
+      constructor(image) {
+        super();
+        this.image = image;
+        created.push(this);
+      }
+      setToolTip() {}
+      setContextMenu() {}
+      popUpContextMenu() {}
+    }
+
+    const fakeNativeImage = {
+      createEmpty: () => createFakeImage(0, 0, { representations: [] }),
+      createFromPath: () => createFakeImage(0, 0, { representations: [] }),
+    };
+
+    delete require.cache[launcherTrayPath];
+    delete require.cache[mainTrayPath];
+    Module._load = function patchedLoad(request, parent, isMain) {
+      if (request === 'electron') {
+        return {
+          Tray: FakeTray,
+          Menu: { buildFromTemplate: (tpl) => tpl },
+          nativeImage: fakeNativeImage,
+        };
+      }
+      if (request === '../main/window' || request === './window') {
+        return {
+          iconImage: () => source1024,
+          showMain() {},
+          openHarnessSettings() {},
+          openMarketplace() {},
+        };
+      }
+      if (request === '../main/paths' || request === './paths') {
+        return { assetFile: (name) => name };
+      }
+      return originalLoad.call(this, request, parent, isMain);
+    };
+
+    const { createLauncherTray } = require(launcherTrayPath);
+    createLauncherTray({ onShow() {}, onQuit() {} });
+    assert.equal(created.length, 1);
+
+    if (platform === 'darwin') {
+      assert.deepEqual(created[0].image.getSize(), { width: 18, height: 18 });
+      assert.deepEqual(
+        created[0].image.representations.map((r) => [r.scaleFactor, r.width, r.height]),
+        [[1, 18, 18], [2, 36, 36]],
+      );
+    } else {
+      assert.deepEqual(created[0].image.getSize(), { width: 24, height: 24 });
+    }
+  }
 });

@@ -71,6 +71,23 @@ function isActiveChat(chat: BotChatRow, sessionId: string | undefined): boolean 
   return Boolean(sessionId) && (chat.sessionId === sessionId || chat.chatId === sessionId);
 }
 
+export function BotSessionTabLeading({ sessionId }: BotHeaderSlotProps) {
+  const bot = useBotBySessionId(sessionId);
+  if (!bot) {
+    return null;
+  }
+  return (
+    <BotAvatar
+      botId={bot.id}
+      avatar={bot.avatar}
+      avatarColor={bot.avatarColor}
+      name={bot.name}
+      size={18}
+      radius={5}
+    />
+  );
+}
+
 export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   const bot = useBotBySessionId(sessionId);
   const { locale, tr } = useBotsLocale();
@@ -162,7 +179,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
               </span>
             </span>
           </span>
-          <IconChevronDown size={12} className="dsh-bots-conv-pill-arrow" />
+          <IconChevronDown size={14} className="dsh-bots-conv-pill-arrow" />
         </button>
 
         {menuOpen && (
@@ -202,7 +219,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
               }}
             >
               <IconMessageSquare size={13} />
-              <span>{locale === 'zh-CN' ? '新建支线聊天' : 'New side chat'}</span>
+              <span>{locale === 'zh-CN' ? '新建支线对话' : 'New side chat'}</span>
             </button>
             <button
               type="button"
@@ -269,7 +286,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
           onClick={() => botsStore.setRightPanelTab('home', bot.id)}
         >
           <span className="dsh-bots-conv-icon-wrap">
-            <IconHome size={15} />
+            <IconHome size={16} />
             {needsYouCount > 0 && (
               <span className="dsh-bots-conv-icon-badge" aria-hidden="true">
                 {needsYouCount > 99 ? '99+' : needsYouCount}
@@ -295,7 +312,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
                 data-dsh-bots-conv-action="pause"
                 onClick={() => void botsStore.updateBot(bot.id, { paused: !bot.paused })}
               >
-                {bot.paused ? <IconPlay size={15} /> : <IconPause size={15} />}
+                {bot.paused ? <IconPlay size={16} /> : <IconPause size={16} />}
               </button>
               <button
                 type="button"
@@ -305,7 +322,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
                 data-dsh-bots-conv-action="settings"
                 onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel' })}
               >
-                <IconSettings size={15} />
+                <IconSettings size={16} />
               </button>
             </span>
           </span>

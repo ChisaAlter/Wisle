@@ -68,7 +68,7 @@ const DEFAULT_TYPING_KEEPALIVE_MS = 5_000;
 const TYPING_RETRY_DELAY_MS = 60_000;
 
 const HELP_TEXT = () => [
-  t('微信已连接 DeepSeek Harness。'),
+  t('微信已连接 Wisle。'),
   '',
   t('直接发送文字、图片、文件或带文字识别结果的语音即可继续当前会话。'),
   t('/new  开启一个全新会话'),
@@ -577,7 +577,7 @@ export class WeixinHarnessBridge {
       }
       if (!hasImages && !hasFiles && command === '/status') {
         await this.#harness.ensureRunning({ signal: this.#signal });
-        await this.#send(sender, t('微信与 DeepSeek Harness 连接正常。'), contextToken, runId);
+        await this.#send(sender, t('微信与 Wisle 连接正常。'), contextToken, runId);
         await this.#state.markSeen(messageId);
         return;
       }

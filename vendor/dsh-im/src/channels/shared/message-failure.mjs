@@ -25,17 +25,17 @@ const PROVIDER_FAILURES = Object.freeze({
 
 const FAILURE_MESSAGES = Object.freeze({
   HARNESS_CONNECT:
-    '无法连接处理服务，消息尚未提交。请确认 DeepSeek Harness 正在运行后重试。',
+    '无法连接处理服务，消息尚未提交。请确认 Wisle 正在运行后重试。',
   HARNESS_TIMEOUT:
     '处理服务响应超时，消息尚未开始处理。请稍后重试。',
   HARNESS_RESULT_UNCERTAIN:
     '暂时无法确认任务状态，任务可能已经开始。请先等待或发送 /stop，不要立即重复提交。',
   HARNESS_ACCESS:
-    '处理服务拒绝了机器人连接。请管理员检查 Harness 地址、代理或访问配置后重试。',
+    '处理服务拒绝了机器人连接。请检查本地服务地址、代理或访问配置后重试。',
   HARNESS_PROTOCOL:
-    '机器人与 DeepSeek Harness 的接口不兼容。请管理员检查 Harness 地址并更新相关版本。',
+    '机器人与 Wisle 的接口版本不兼容，请更新相关版本后重试。',
   HARNESS_SERVICE:
-    'DeepSeek Harness 暂时无法完成请求，请稍后重试。',
+    'Wisle 暂时无法完成请求，请稍后重试。',
   MODEL_REPLY_TIMEOUT:
     '等待模型回复超时，任务可能仍在运行。请先等待或发送 /stop，不要立即重复提交。',
   MODEL_AUTH:
@@ -65,7 +65,7 @@ const FAILURE_MESSAGES = Object.freeze({
   MODEL_OUTPUT_LIMIT:
     '模型达到输出长度上限，但没有生成可显示的结果。请缩小任务范围后重试。',
   TURN_BLOCKED:
-    '任务正在等待无法在当前渠道完成的操作。请在 DeepSeek Harness 中处理后再试。',
+    '任务正在等待无法在当前渠道完成的操作。请在 Wisle 桌面端中处理后再试。',
   TURN_INTERRUPTED:
     '任务被意外中断，本次未完成。请重试。',
   SESSION_NOT_FOUND:

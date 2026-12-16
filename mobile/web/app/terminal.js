@@ -26,7 +26,7 @@ let rendererModule = null;
 function errorMessage(error, fallback) {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (message.startsWith(UNREGISTERED_TERMINAL)) {
-    return '电脑端的远程终端服务尚未登记当前工作区，无法新建终端。';
+    return '电脑端的远程终端尚未授权当前工作区，无法新建终端。';
   }
   if (message === 'Terminal manager not available') return '电脑端的终端服务不可用。';
   return message || fallback;
@@ -153,7 +153,7 @@ async function subscribeActiveTerminal(pane, terminalId) {
     });
     if (state.terminalPane !== pane || pane.boundClient !== terminalClient) return;
     if (res?.error) throw new Error(res.error);
-    if (!Number.isInteger(res?.slot) || res.slot < 0 || res.slot > 255) throw new Error('终端通道编号无效');
+    if (!Number.isInteger(res?.slot) || res.slot < 0 || res.slot > 255) throw new Error('终端连接通道异常，请重试');
     pane.subscribedIds.add(terminalId);
   } catch (error) {
     if (state.terminalPane !== pane || pane.boundClient !== terminalClient || pane.activeId !== terminalId) return;
@@ -184,7 +184,7 @@ function resetTerminalsForCwd(pane, cwd) {
  */
 function applyLoadedTerminals(pane, res) {
   if (res?.error) throw new Error(errorMessage(res.error, '无法读取工作区终端列表'));
-  if (!Array.isArray(res?.terminals) || !res.terminals.every((/** @type {any} */ t) => t?.id)) throw new Error('电脑端未返回完整终端列表');
+  if (!Array.isArray(res?.terminals) || !res.terminals.every((/** @type {any} */ t) => t?.id)) throw new Error('获取终端列表失败，请刷新重试');
   pane.terminals = res.terminals;
   const ids = new Set(pane.terminals.map((/** @type {any} */ t) => t.id));
   for (const key of pane.commands.keys()) if (!ids.has(key)) pane.commands.delete(key);
@@ -245,7 +245,7 @@ async function registerTerminalDirectory(client, cwd, registration) {
   if (receipt?.error) throw new Error(receipt.error);
   const workspace = receipt?.workspace;
   if (!workspace?.id || (workspace.workspaceDirectory || workspace.projectRootPath) !== cwd) {
-    throw new Error('电脑未确认登记此目录，未新建终端');
+    throw new Error('电脑端未确认授权此目录，未新建终端');
   }
 }
 
@@ -261,7 +261,7 @@ async function applyCreatedTerminal(pane, owner, res, current) {
     pane.registration = { cwd: state.cwd, owns: owner.owns };
     return;
   }
-  if (res?.error || !res?.terminal?.id) throw new Error(errorMessage(res?.error, '电脑端未返回新建的终端编号'));
+  if (res?.error || !res?.terminal?.id) throw new Error(errorMessage(res?.error, '新建终端失败，请重试'));
   const term = res.terminal;
   pane.terminals = [...pane.terminals.filter((/** @type {any} */ t) => t.id !== term.id), term];
   pane.activeId = term.id;
@@ -374,7 +374,7 @@ export function renderTerminalInto(container) {
   const terminalClient = getTerminalClient();
   if (!terminalClient) {
     container.append(noticeNode(state.transport === 'cloud'
-      ? '云端直连不提供电脑终端。请用手机连接已配对的电脑，再打开有工作目录的会话。'
+      ? '云端直连暂不提供远程终端。请连接已配对的电脑，再打开包含工作目录的会话。'
       : '电脑端尚未连接终端服务。'));
     return;
   }

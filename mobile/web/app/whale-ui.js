@@ -266,13 +266,13 @@ function bytesToBase64(bytes) {
 function loadWhaleUiBundleBase64(name) {
   const key = typeof name === 'string' ? name : '';
   if (!ALLOWED_WHALE_BUNDLES.has(key)) {
-    return Promise.reject(new Error(`Invalid Whale UI asset: ${String(name)}`));
+    return Promise.reject(new Error(`不支持的交互组件资源：${String(name)}`));
   }
   let task = whaleUiBundleCache.get(key);
   if (!task) {
     task = fetch(`./whale-ui/assets/${encodeURIComponent(key)}`)
       .then(async (response) => {
-        if (!response.ok) throw new Error(`Failed to load Whale UI asset ${key} (${response.status})`);
+        if (!response.ok) throw new Error(`加载交互组件资源失败（${key}，HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         return bytesToBase64(bytes);
       })
@@ -471,7 +471,7 @@ function isSafeDownloadFilename(filename) {
 function decodeDownloadPayload(content) {
   if (!content.startsWith('data:')) return { ok: true, payload: content };
   const comma = content.indexOf(',');
-  if (comma < 0) return { ok: false, error: 'The download data URL is invalid.' };
+  if (comma < 0) return { ok: false, error: '下载数据格式无效。' };
   const header = content.slice(0, comma);
   const rawPayload = content.slice(comma + 1);
   const payload = /;base64$/u.test(header)
@@ -484,10 +484,10 @@ function decodeDownloadPayload(content) {
 function handleWhaleUiDownloadAction(data) {
   try {
     const filename = typeof data.filename === 'string' ? data.filename : '';
-    if (!isSafeDownloadFilename(filename)) return { ok: false, error: 'The download filename is invalid.' };
+    if (!isSafeDownloadFilename(filename)) return { ok: false, error: '下载文件名无效。' };
     const mime = typeof data.mime === 'string' ? data.mime : '';
     if (!/^[\w.+-]+\/[\w.+-]+(?:;[\w=.+ -]+)*$/u.test(mime)) {
-      return { ok: false, error: 'The download media type is invalid.' };
+      return { ok: false, error: '下载文件类型无效。' };
     }
     const decoded = decodeDownloadPayload(typeof data.content === 'string' ? data.content : '');
     if (!decoded.ok) return decoded;
@@ -550,7 +550,7 @@ async function handleWhaleUiAction(entry, data) {
     try {
       const url = new URL(String(data.url || ''));
       if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        return { ok: false, error: 'Only HTTP(S) links can be opened.' };
+        return { ok: false, error: '仅支持打开 HTTP 或 HTTPS 链接。' };
       }
       window.open(url.href, '_blank', 'noopener,noreferrer');
       return { ok: true };
@@ -560,7 +560,7 @@ async function handleWhaleUiAction(entry, data) {
   }
   if (action === 'download') return handleWhaleUiDownloadAction(data);
   if (action === 'assistant') return handleWhaleUiAssistantAction(entry, data);
-  return { ok: false, error: `Unsupported action: ${String(action)}` };
+  return { ok: false, error: `暂不支持此操作：${String(action)}` };
 }
 
 /** @param {string} instanceId */
@@ -584,7 +584,7 @@ function handleWhaleUiViewerRequest(entry, data) {
           type: 'bundle-response',
           requestId,
           name,
-          error: error?.message || `Unable to load ${name}`,
+          error: error?.message || `无法加载组件资源 ${name}`,
         });
       });
     return;
@@ -715,7 +715,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
   iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('referrerpolicy', 'no-referrer');
   iframe.name = `${WHALE_FRAME_PREFIX}${instanceId}`;
-  iframe.title = explicitTitle || 'Whale UI';
+  iframe.title = explicitTitle || '交互界面';
   iframe.style.height = '180px';
   iframe.src = './whale-ui/viewer.html';
   previewWrap.append(iframe);

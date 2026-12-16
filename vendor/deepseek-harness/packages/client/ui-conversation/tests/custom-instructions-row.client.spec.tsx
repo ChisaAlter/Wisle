@@ -63,7 +63,7 @@ describe('CustomInstructionsRow', () => {
     mount({ text: 'Always answer tersely.' })
     expect(screen.getByText('Custom instructions')).toBeDefined()
     expect(screen.getByText(
-      'Set a few standing rules for the agent; they apply to every later task',
+      'Global rules applied to all tasks',
     )).toBeDefined()
     const textarea = screen.getByRole('textbox', { name: 'Custom instructions' })
     expect((textarea as HTMLTextAreaElement).value).toBe('Always answer tersely.')

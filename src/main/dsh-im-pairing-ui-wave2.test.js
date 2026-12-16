@@ -402,7 +402,7 @@ nodeTest('paired single-owner Feishu user runs natural /task goal/list/status/st
     },
     harness,
   );
-  assert.match(created, /已接纳 task-nat-1/);
+  assert.match(created, /已接收任务 task-nat-1/);
   assert.equal(tasks.get('task-nat-1').goal, '整理这周的研发周报');
 
   // Natural `/task list`, `/task status <id>`, `/task stop <id>` work cleanly via adapter.command().

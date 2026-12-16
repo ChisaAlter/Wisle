@@ -48,7 +48,7 @@ describe('ConversationRoot.module.css titlebar crowding', () => {
     expect(declarations('.header')?.get('padding')).toBe('8px 28px 0 20px')
     expect(declarations('.titleRow')?.get('min-height')).toBe('32px')
     expect(declarations('.titleRow')?.get('align-items')).toBe('center')
-    expect(declarations('.header:where(:not(:has(.tabs)))')?.get('padding-bottom')).toBe('12px')
+    expect(declarations('.header:where(:not(:has(.tabs)))')?.get('padding-bottom')).toBe('8px')
     expect(declarations('.tabs')?.get('display')).toBe('flex')
     expect(declarations('.tabs')?.get('grid-column')).toBe('1 / -1')
     expect(declarations('.tabs')?.get('margin-top')).toBe('4px')

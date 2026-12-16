@@ -82,14 +82,7 @@
 button.leading {
   cursor: pointer;
   border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
-  transition:
-    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
-    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
-}
-
-button.leading:active {
-  transform: scale(0.95);
-  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+  transition: color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 button.leading:focus-visible {

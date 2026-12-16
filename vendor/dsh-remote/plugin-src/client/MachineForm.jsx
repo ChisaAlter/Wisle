@@ -157,11 +157,11 @@ export function MachineForm({ open, t, machine, onSaved, onCancel }) {
 
   const validatePorts = () => {
     if (parseValidPort(form.port) === null) {
-      setNotice({ kind: 'err', text: `${t('form.port')}: 1–65535` })
+      setNotice({ kind: 'err', text: t('form.portRangeError', { field: t('form.port') }) })
       return false
     }
     if (form.proxyHost.trim() && parseValidPort(form.proxyPort) === null) {
-      setNotice({ kind: 'err', text: `${t('form.proxyPort')}: 1–65535` })
+      setNotice({ kind: 'err', text: t('form.portRangeError', { field: t('form.proxyPort') }) })
       return false
     }
     return true

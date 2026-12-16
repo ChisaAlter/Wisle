@@ -16,8 +16,8 @@ const {
 
 test('skip starting copy matches the spec', () => {
   assert.deepEqual(skipStartingCopy(), {
-    status: '正在以官方组合启动',
-    hint: '第三方插件导致上次启动失败，已暂时跳过',
+    status: '安全模式启动中',
+    hint: '已跳过第三方插件启动。',
   });
 });
 
@@ -29,7 +29,7 @@ test('recovery-fail label is 桌面端启动失败 and retry stays 重试', () =
 });
 
 test('launcher bridge shows only on a settled startup failure', () => {
-  assert.equal(openLauncherLabel(), '回启动器排查');
+  assert.equal(openLauncherLabel(), '打开启动器');
   assert.equal(showLauncherBridge('error'), true);
   // Starting / ready / stopping never show the bridge — plugin-level
   // recovery lives on the launcher Recovery Board, reached from failures.
@@ -106,13 +106,13 @@ test('boot.html loads recovery and shared floating feedback before boot.js', () 
 
 test('boot-recovery helpers return English copy when locale is en', () => {
   assert.deepEqual(skipStartingCopy('en'), {
-    status: 'Starting with official bundle',
-    hint: 'Third-party plugins caused the last startup failure and have been temporarily skipped',
+    status: 'Safe mode starting',
+    hint: 'Starting without third-party plugins.',
   });
   assert.equal(startupErrorLabel('en'), 'Desktop failed to start');
   assert.equal(retryActionLabel(false, 'en'), 'Retry');
   assert.equal(retryActionLabel(true, 'en'), 'Restart now');
   assert.equal(downloadLogLabel('en'), 'Download log');
-  assert.equal(openLauncherLabel('en'), 'Troubleshoot in Launcher');
+  assert.equal(openLauncherLabel('en'), 'Open Launcher');
 });
 

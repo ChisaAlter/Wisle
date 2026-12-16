@@ -1,15 +1,19 @@
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { filterSlashCommands, slashQuery, applySlashCommand } from '../chisacode/commands.js';
+import { isSubagentRow } from '../chisacode/directory.js?v=20261115-subagents';
 import { hostCall } from '../host/backend.js';
 import { commandListPayload, mapHostSlashList } from '../host/commands.js';
 import { ALLOWED_IMAGE_TYPES, imageBlock } from '../host/prompt.js';
+import { h } from '../ui/dom.js';
+import { createNextPromptController, isManagedComposer, turnSeqFromEvents } from '../ui/next-prompt.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
+import { syncNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { composerOffline, operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { accessChip, attachRail, composer, composerBehavior, composerNote, composerNotice, composerRetry, draft, fileCamera, fileGallery, modelChip, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
+import { accessChip, attachRail, composer, composerBehavior, composerNote, composerNotice, composerRetry, draft, fileCamera, fileGallery, modelChip, nextPromptBar, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { currentModeState, currentModelState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
+import { currentModeState, currentModelState, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
 
 const draftStore = {
   save: (/** @type {any[]} */ ...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
@@ -20,9 +24,105 @@ const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
 const closeSettings = () => emit(AppEvents.SETTINGS_CLOSE);
 
 let fileSelectionOwner = null;
+let lastNextPromptEnabled = true;
+
+const nextPromptController = createNextPromptController({
+  fetchNextPrompt: (client, sessionId) => hostCall(client, 'conversation.next-prompt', { sessionId }),
+  onUpdate: () => renderNextPromptBar(),
+});
+
+/** @param {any} row */
+function isNextPromptEligible(row) {
+  if (!state.sessionId || composerOffline() || state.timelineLoading || state.sendBusy) return false;
+  if (state.outbox.length > 0 || row?.running === true || row?.blank === true || state.events.length === 0) return false;
+  if (isSubagentRow(row) || state.subagentRow || currentReadOnlyReason()) return false;
+  if (isManagedComposer(row, state.sessionValues) || state.attachments.length > 0 || state.slash.open) return false;
+  const hasPending = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)
+    || state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === state.sessionId);
+  return !hasPending;
+}
+
+/** @param {{ sessionId: string, seq: number, text: string }} suggestion */
+function buildNextPromptPill(suggestion) {
+  const pill = document.createElement('div');
+  pill.className = 'next-prompt-pill';
+  const acceptBtn = document.createElement('button');
+  acceptBtn.type = 'button';
+  acceptBtn.className = 'next-prompt-accept';
+  acceptBtn.setAttribute('aria-label', `建议追问：${suggestion.text}`);
+  acceptBtn.title = suggestion.text;
+  const spark = h('svg', { class: 'next-prompt-icon', width: '13', height: '13', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+    h('path', { d: 'M8 1.75 9.65 6.35 14.25 8 9.65 9.65 8 14.25 6.35 9.65 1.75 8 6.35 6.35 8 1.75Z', fill: 'currentColor' }));
+  const label = document.createElement('span');
+  label.className = 'next-prompt-text';
+  label.textContent = suggestion.text;
+  acceptBtn.append(spark, label);
+  acceptBtn.addEventListener('click', () => {
+    nextPromptController.accept(suggestion.sessionId, suggestion.seq);
+    draft.value = suggestion.text;
+    if (state.sessionId) draftStore?.save(state.sessionId, draft.value);
+    renderComposer();
+    draft.focus();
+  });
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'next-prompt-dismiss';
+  dismissBtn.setAttribute('aria-label', '忽略建议');
+  dismissBtn.textContent = '×';
+  dismissBtn.addEventListener('click', () => {
+    nextPromptController.dismiss(suggestion.sessionId, suggestion.seq);
+    renderNextPromptBar();
+  });
+  pill.append(acceptBtn, dismissBtn);
+  return pill;
+}
+
+function renderNextPromptBar() {
+  if (!nextPromptBar) return;
+  const client = state.transport === 'cloud' ? state.cloud?.client : state.chisacode?.client;
+  if (!state.connected || !client) {
+    nextPromptController.reset();
+    nextPromptBar.classList.add('hidden');
+    delete nextPromptBar.dataset.suggestionKey;
+    nextPromptBar.replaceChildren();
+    return;
+  }
+  const setting = state.nextPromptSetting;
+  if (!setting.loaded && !setting.loading && !composerOffline()) {
+    void syncNextPromptSetting({ hostCall, client, setting, onUpdated: () => renderNextPromptBar() });
+  }
+  const enabled = setting.enabled !== false;
+  if (enabled !== lastNextPromptEnabled) {
+    lastNextPromptEnabled = enabled;
+    nextPromptController.setEnabled(enabled);
+  }
+  const row = currentRow();
+  const suggestion = nextPromptController.sync({
+    sessionId: state.sessionId,
+    epoch: state.sessionEpoch,
+    client,
+    enabled,
+    running: row?.running === true,
+    eligible: isNextPromptEligible(row),
+    draftBlank: draft.value.trim() === '',
+    sourceSeq: turnSeqFromEvents(state.events),
+  });
+  if (!suggestion) {
+    nextPromptBar.classList.add('hidden');
+    delete nextPromptBar.dataset.suggestionKey;
+    nextPromptBar.replaceChildren();
+    return;
+  }
+  const currentKey = `${suggestion.sessionId}:${suggestion.seq}:${suggestion.text}`;
+  if (!nextPromptBar.classList.contains('hidden') && nextPromptBar.dataset.suggestionKey === currentKey) return;
+  nextPromptBar.dataset.suggestionKey = currentKey;
+  nextPromptBar.replaceChildren(buildNextPromptPill(suggestion));
+  nextPromptBar.classList.remove('hidden');
+}
 
 export function renderComposer({ nativeSnapshot = true } = {}) {
   renderComposerNotice();
+  renderNextPromptBar();
   composerBehavior.refresh();
   const canSend = Boolean(draft.value.trim()) || state.attachments.length > 0;
   sendBtn.disabled = !canSend || composerOffline() || state.sendBusy;

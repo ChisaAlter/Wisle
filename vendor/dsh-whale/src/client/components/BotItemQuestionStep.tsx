@@ -325,7 +325,7 @@ export function BotItemQuestionStep({
                   disabled={locked}
                   className="dsh-bots-ptextarea dsh-bots-qstep-other-input"
                   aria-label={zh ? `${decision.question}：其他回答` : `${decision.question}: Other answer`}
-                  placeholder={zh ? '其他…（自由输入补充）' : 'Other… (type a custom answer)'}
+                  placeholder={zh ? '其他补充…' : 'Other…'}
                   value={otherVal}
                   onChange={(e) => {
                     const nextVal = e.target.value;

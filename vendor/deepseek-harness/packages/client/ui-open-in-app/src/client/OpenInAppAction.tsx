@@ -24,7 +24,11 @@ export interface OpenInAppActionInjected extends OpenTargetReporter {
 export type OpenInAppActionProps =
   PropsLocale<typeof NS>
   & InjectFace<OpenInAppActionInjected>
-  & { absolutePath: string }
+  & {
+    absolutePath: string
+    /** Render in the Session title bar. */
+    titlebar?: boolean
+  }
 
 /**
  * Adapt the installed directory catalog to the shared opening control.
@@ -46,7 +50,7 @@ export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element 
   return (
     <OpenTargetButton
       key={absolutePath} kind="directory" applications={apps} defaultId={preferred.id} failed={false} t={t}
-      busy={operation.phase === 'busy'} shortcut={shortcut} report={props.report}
+      busy={operation.phase === 'busy'} shortcut={shortcut} report={props.report} titlebar={props.titlebar === true}
       execute={async (operation) => {
         const id = operation.kind === 'application' ? operation.id : preferred.id
         const outcome = await props.launch(id, absolutePath)

@@ -60,10 +60,16 @@ function buildFindTitlebarButtonExpr(pattern) {
     const isSurfaces = match.test('right panel') || match.test('inspector');
     const isTerminal = match.test('terminal');
     const classic = document.querySelector('#dshd-shell-titlebar-trailing');
+    const tools = document.querySelector('[data-workspace-tools="inline"]');
+    if (tools) {
+      const hit = Array.from(tools.querySelectorAll('button')).find(el => visible(el) && match.test(labelOf(el)));
+      if (hit) return hit;
+    }
     if (classic) {
       const buttons = Array.from(classic.querySelectorAll('button')).filter(visible);
-      return buttons.find((el) => match.test(labelOf(el)))
+      const hit = buttons.find((el) => match.test(labelOf(el)))
         || (isSurfaces ? classic.querySelector('[data-panel-layout-controls] button:nth-of-type(2)') : null);
+      if (hit) return hit;
     }
     const rightbarBtn = document.querySelector('[data-desktop-header-rightbar-btn="true"]');
     if (isSurfaces && visible(rightbarBtn)) return rightbarBtn;
@@ -100,12 +106,14 @@ function buildFindTitlebarButtonExpr(pattern) {
  */
 async function ensureDesktopOverflowMenu(wc, wantOpen = true) {
   const state = await wc.executeJavaScript(`(() => {
-    if (document.querySelector('#dshd-shell-titlebar-trailing')) return { mode: 'classic' };
     const btn = document.querySelector('[data-desktop-header-overflow-btn="true"]');
+    if (!btn && (document.querySelector('#dshd-shell-titlebar-trailing') || document.querySelector('[data-desktop-trailing-bar]'))) {
+      return { mode: 'inline' };
+    }
     const menu = document.querySelector('[data-desktop-header-overflow-menu="true"]');
     return { mode: btn ? 'tabs-active' : 'tabs-blank', open: Boolean(menu) };
   })()`);
-  if (!state || state.mode === 'classic') return true;
+  if (!state || state.mode === 'inline') return true;
   if (state.mode !== 'tabs-active') return false;
   if (state.open === wantOpen) return true;
   await wc.executeJavaScript(`(() => {
@@ -172,14 +180,16 @@ async function readVisibleTitlebarButtons(wc) {
     const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').trim();
     const classic = document.querySelector('#dshd-shell-titlebar-trailing');
     if (classic) {
-      const buttons = Array.from(classic.querySelectorAll('button')).filter(visible).map(labelOf).filter(Boolean);
+      const tools = document.querySelector('[data-workspace-tools="inline"]');
+      const buttons = [tools, classic].filter(Boolean).flatMap(root => Array.from(root.querySelectorAll('button')))
+        .filter(visible).map(labelOf).filter(Boolean);
       return { mode: 'classic', hasTitlebar: true, buttons, orphanInHero: false };
     }
     const overflowBtn = document.querySelector('[data-desktop-header-overflow-btn="true"]');
     const rightbarBtn = document.querySelector('[data-desktop-header-rightbar-btn="true"]');
     const menu = document.querySelector('[data-desktop-header-overflow-menu="true"]');
     const trailingBar = document.querySelector('[data-desktop-trailing-bar]');
-    if (visible(overflowBtn) || visible(rightbarBtn)) {
+    if (visible(trailingBar) || visible(overflowBtn) || visible(rightbarBtn)) {
       const roots = [trailingBar, menu].filter(Boolean);
       const seen = new Set();
       const buttons = [];
@@ -455,7 +465,8 @@ async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
       const st = getComputedStyle(el);
       return st.display !== 'none' && st.visibility !== 'hidden';
     };
-    const alreadyActiveTabs = visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'))
+    const alreadyActiveTabs = (visible(document.querySelector('[data-desktop-trailing-bar]'))
+      || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]')))
       && document.querySelector('[data-phase]')?.getAttribute('data-phase') !== 'hero';
     if (alreadyActiveTabs) {
       return { ok: true, clicked: false, mode: 'desktop-tabs-active' };
@@ -510,6 +521,7 @@ async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
       && composer.getAttribute('aria-disabled') !== 'true',
     );
     const hasTitlebar = Boolean(document.querySelector('#dshd-shell-titlebar-trailing'))
+      || visible(document.querySelector('[data-desktop-trailing-bar]'))
       || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'));
     return composerReady && hasTitlebar;
   })()`), timeoutMs);

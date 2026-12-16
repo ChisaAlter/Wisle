@@ -32,7 +32,7 @@ const EDITORS = [
   { id: 'file-manager', label: 'File Manager', commands: null, launchStyle: 'direct-path' },
 ];
 
-const authorityCache = createCachedWorkspaceAuthority();
+const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
 
 /** Test seam: pin the trust root (node:test runs outside Electron). */
 function setWorkspaceAuthority(authority) {

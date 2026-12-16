@@ -101,7 +101,7 @@ async function recordMarketplaceOperation(kind, target, work) {
       ? 'succeeded'
       : restartUnconfirmed ? 'interrupted' : 'failed';
     row.error = redactMarketLog(result.error || (restartUnconfirmed
-      ? '插件操作已返回，但 Harness 重启结果尚未确认。请检查运行状态后再操作。' : '')).slice(0, 2000);
+      ? '插件操作已完成，但核心服务重启结果尚未确认。请检查运行状态后再操作。' : '')).slice(0, 2000);
     row.log = [row.log, redactMarketLog(result.log), ...(result.results || []).map(item => (
       `${item.id}: ${item.ok ? 'OK' : redactMarketLog(item.error)}\n${redactMarketLog(item.log)}`
     ))].filter(Boolean).join('\n').slice(-MAX_LOG);
@@ -111,9 +111,9 @@ async function recordMarketplaceOperation(kind, target, work) {
     } catch (historyError) {
       // Preserve the actual profile/runtime result while reporting the separate storage failure.
       const outcome = result.ok !== true ? '插件操作未完成'
-        : result.harnessStarted === true ? '插件操作及 Harness 重启已完成'
-          : result.harnessStarted === false ? '插件操作已完成，但 Harness 未重新启动'
-            : '插件操作已返回，Harness 重启结果尚未确认';
+        : result.harnessStarted === true ? '插件操作及核心服务重启已完成'
+          : result.harnessStarted === false ? '插件操作已完成，但核心服务未能自动重启'
+            : '插件操作已完成，核心服务重启结果尚未确认';
       const storageError = redactMarketLog(historyError.message || String(historyError)).slice(0, 2000);
       return { ...result, historyWarning: `${outcome}；操作记录保存失败：${storageError}` };
     }

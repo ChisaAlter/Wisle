@@ -229,10 +229,9 @@ export interface TitlebarTrailingOwnerProps {
    * Omitted means full labels; AppFrame always writes it.
    */
   density?: TitlebarDensity
-  /**
-   * True when rendered inside the desktop-tabs session overflow menu, where the
-   * menu's own panel group already renders terminal and right-panel controls.
-   */
+  /** The session header renders the workspace controls on this desktop. */
+  workspaceInHeader?: boolean
+  /** Omit the layout buttons for a workspace-only rendering. */
   hideLayoutToggles?: boolean
 }
 

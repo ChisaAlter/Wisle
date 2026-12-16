@@ -1,0 +1,64 @@
+name: Stitch Loop Sync
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      stream:
+        description: "Comma-separated streams (all | quality-qa | github-ci | runtime-diagnostics | usage-sessions)"
+        type: string
+        default: "quality-qa,github-ci"
+      mode:
+        description: "Sync mode (rolling | append)"
+        type: choice
+        options:
+          - rolling
+          - append
+        default: "rolling"
+      dry_run:
+        description: "Validate payloads with stitch --dry-run without publishing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stitch-sync-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Wisle streams to Stitch Loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Install Stitch CLI
+        run: npm install -g @google/stitch@0.14.1
+      - name: Run Stitch Loop sync
+        env:
+          STITCH_API_KEY: ${{ secrets.STITCH_API_KEY }}
+          STITCH_WORKSPACE: "f166fe81-dd44-4ecf-90be-44d7a0204b7a"
+          WISLE_STITCH_ENV: "ci"
+          GH_TOKEN: ${{ github.token }}
+          INPUT_STREAM: ${{ inputs.stream || 'quality-qa,github-ci' }}
+          INPUT_MODE: ${{ inputs.mode || 'rolling' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          if [ "${INPUT_DRY_RUN}" != "true" ] && [ -z "${STITCH_API_KEY:-}" ]; then
+            echo "::warning::STITCH_API_KEY secret is not configured; falling back to --dry-run validation."
+            INPUT_DRY_RUN="true"
+          fi
+          ARGS=(--stream="${INPUT_STREAM}" --mode="${INPUT_MODE}" --env="${WISLE_STITCH_ENV}")
+          if [ "${INPUT_DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          node scripts/stitch-sync.mjs "${ARGS[@]}"

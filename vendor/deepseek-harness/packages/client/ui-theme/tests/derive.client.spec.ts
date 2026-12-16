@@ -307,6 +307,8 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialRules).not.toContain('transform: translateZ(0);')
     expect(materialRules).not.toContain('mask-composite:')
     expect(materialCss).toContain('background-clip: padding-box;')
+    expect(materialCss).toContain("[data-dsh-frame-region='sidebar']")
+    expect(materialCss).not.toContain('.sidebarCol')
     expect(materialCss).toContain("[data-dsh-backdrop='acrylic']")
     expect(materialCss).toContain("[data-dsh-backdrop='crystal']")
 
@@ -447,9 +449,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.117)')
       expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
       expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
-      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
-        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
-      )
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgba(0, 0, 0, 0.10)')
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
       expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 45%, transparent)')
@@ -465,9 +465,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.121)')
       expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
       expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
-      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
-        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
-      )
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgba(0, 0, 0, 0.10)')
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
       expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 66%, transparent)')
@@ -502,35 +500,54 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       const tokens = computeOpticalMaterial(input)
       expect(tokens['--dsh-l3-modal-panel-alpha']).toBe('100%')
       expect(tokens['--dsh-modal-panel-bg']).toBeUndefined()
+      expect(tokens['--dsh-modal-mask-bg']).toBeUndefined()
       expect(tokens['--dsh-panel-rail-bg']).toBeUndefined()
       expect(tokens['--dsh-panel-subtle-bg']).toBeUndefined()
       expect(tokens['--dsh-panel-elevated-bg']).toBeUndefined()
     }
 
-    // Translucent backdrops share the panel base hue and paint the rail/subtle slots as translucent tints.
+    // Translucent backdrops calibrate a lifted frosted modal panel + light scrim
+    // while keeping popovers/phone drawers high-contrast and the nav rail subtle.
     for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
       const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
-      const expectedDarkAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 86 : 84
+      const expectedDarkAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 53 : 46
+      const expectedDarkElevatedAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 86 : 84
+      const expectedDarkBase = backdrop === 'acrylic' || backdrop === 'crystal' ? '#27292d' : '#1e2025'
       expect(dark['--dsh-l3-modal-panel-alpha'], `${backdrop} dark alpha`).toBe(`${expectedDarkAlpha}%`)
-      expect(dark['--dsh-modal-panel-bg'], `${backdrop} dark modal`).toBe(`color-mix(in srgb, #16181d ${expectedDarkAlpha}%, transparent)`)
-      expect(dark['--dsh-panel-rail-bg'], `${backdrop} dark rail`).toBe('rgba(0, 0, 0, 0.16)')
+      expect(dark['--dsh-modal-panel-bg'], `${backdrop} dark modal`).toBe(`color-mix(in srgb, ${expectedDarkBase} ${expectedDarkAlpha}%, transparent)`)
+      expect(dark['--dsh-modal-mask-bg'], `${backdrop} dark mask`).toBe('rgba(0, 0, 0, 0.16)')
+      expect(dark['--dsh-panel-rail-bg'], `${backdrop} dark rail`).toBe('rgba(0, 0, 0, 0.05)')
       expect(dark['--dsh-panel-subtle-bg'], `${backdrop} dark subtle`).toBe('rgba(255, 255, 255, 0.045)')
+      expect(dark['--dsh-panel-elevated-surface-bg'], `${backdrop} dark elevated`).toContain(` ${expectedDarkElevatedAlpha}%, transparent)`)
+      expect(dark['--dsw-alias-phone-drawer-canvas'], `${backdrop} dark phone drawer`).toContain(` ${expectedDarkElevatedAlpha}%, transparent)`)
       expect(dark['--dsh-panel-elevated-bg']).toBeUndefined()
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
-      const expectedLightAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 88 : 87
+      const expectedLightAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 58 : 52
+      const expectedLightElevatedAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 88 : 87
       expect(light['--dsh-l3-modal-panel-alpha'], `${backdrop} light alpha`).toBe(`${expectedLightAlpha}%`)
       expect(light['--dsh-modal-panel-bg'], `${backdrop} light modal`).toBe(`color-mix(in srgb, #f8f9fb ${expectedLightAlpha}%, transparent)`)
+      expect(light['--dsh-modal-mask-bg'], `${backdrop} light mask`).toBe('rgba(0, 0, 0, 0.08)')
       expect(light['--dsh-panel-rail-bg'], `${backdrop} light rail`).toBe('rgba(15, 23, 42, 0.035)')
       expect(light['--dsh-panel-subtle-bg'], `${backdrop} light subtle`).toBe('rgba(15, 23, 42, 0.04)')
+      expect(light['--dsh-panel-elevated-surface-bg'], `${backdrop} light elevated`).toContain(` ${expectedLightElevatedAlpha}%, transparent)`)
+      expect(light['--dsw-alias-phone-drawer-canvas'], `${backdrop} light phone drawer`).toContain(` ${expectedLightElevatedAlpha}%, transparent)`)
     }
 
-    // Transparent wallpaper keeps a legible modal surface and cohesive translucent rail tint.
+    // Transparent wallpaper keeps a luminous frosted modal surface, light mask, and subtle rail tint.
     const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
-    expect(transparentDark['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #16181d 76%, transparent)')
-    expect(transparentDark['--dsh-panel-rail-bg']).toBe('rgba(0, 0, 0, 0.20)')
+    expect(transparentDark['--dsh-l3-modal-panel-alpha']).toBe('18%')
+    expect(transparentDark['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #323438 18%, transparent)')
+    expect(transparentDark['--dsh-modal-mask-bg']).toBe('rgba(0, 0, 0, 0.16)')
+    expect(transparentDark['--dsh-panel-rail-bg']).toBe('rgba(0, 0, 0, 0.06)')
+    expect(transparentDark['--dsh-panel-elevated-surface-bg']).toContain(' 76%, transparent)')
 
-    // At 100% solidity, derived families keep their own panel/rail/subtle colors without leaking DeepSeek defaults.
+    const transparentLight = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 40, transparent: true })
+    expect(transparentLight['--dsh-l3-modal-panel-alpha']).toBe('26%')
+    expect(transparentLight['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #f8f9fb 26%, transparent)')
+    expect(transparentLight['--dsh-modal-mask-bg']).toBe('rgba(0, 0, 0, 0.08)')
+
+    // At 100% solidity, derived families keep their own panel/rail/subtle colors and fall back to the opaque mask.
     const claude = BUILTIN_THEME_FAMILIES.find(item => item.id === 'claude')!
     const claudeDarkBase = deriveThemeTokens(claude.dark, 'dark')
     const claudeDarkOpaque = computeOpticalMaterial({
@@ -541,6 +558,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       baseTokens: claudeDarkBase,
     })
     expect(claudeDarkOpaque['--dsh-modal-panel-bg']).toBe('#211f1c')
+    expect(claudeDarkOpaque['--dsh-modal-mask-bg']).toBeUndefined()
     expect(claudeDarkOpaque['--dsh-panel-rail-bg']).toBe('#1a1917')
     expect(claudeDarkOpaque['--dsh-panel-subtle-bg']).toBe('#282622')
   })
@@ -736,8 +754,81 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       'utf8',
     )
     expect(materialCss).toContain('--dsh-panel-elevated-surface-bg: var(--dsh-panel-elevated-bg);')
+    expect(materialCss).toContain('--dsh-modal-panel-bg: var(--dsh-panel-bg);')
+    expect(materialCss).toContain('--dsh-modal-mask-bg: var(--dsw-alias-bg-mask-1);')
     expect(materialCss).not.toMatch(/--dsw-specific-menu\s*:/)
     expect(materialCss).not.toMatch(/--dsw-menu-surface-fill\s*:/)
     expect(materialCss).not.toMatch(/--dsw-menu-backdrop-filter\s*:/)
+  })
+
+  it('uses lifted frosted rgba tab fill in dark translucent modes without inset top border shadow', () => {
+    for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      expect(dark['--dsh-chrome-tab-active-bg'], `${backdrop} dark tab`).toMatch(/^rgba\(255,\s*255,\s*255,\s*0\./)
+    }
+    const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
+    expect(transparentDark['--dsh-chrome-tab-active-bg']).toBe('rgba(255, 255, 255, 0.14)')
+
+    const lightDerive = deriveThemeTokens(LIGHT, 'light')
+    const darkDerive = deriveThemeTokens(DARK, 'dark')
+    expect(lightDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-viewpill-active-shadow']).toBe('0 1px 2px rgb(0 0 0 / 0.12)')
+    expect(darkDerive['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgb(0 0 0 / 0.12)')
+  })
+
+  it('keeps composer focus elevation restrained with layered floating shadows across solid, base, derived, and glass modes', () => {
+    const platformCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)),
+      'utf8',
+    )
+    const minimalCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/minimal.css', import.meta.url)),
+      'utf8',
+    )
+    const focusShadowBlocks = [...platformCss.matchAll(/--dsh-composer-focus-shadow:[\s\S]*?;/g)].map(m => m[0])
+    expect(focusShadowBlocks.length).toBe(4)
+    for (const block of focusShadowBlocks) {
+      expect(block).not.toContain('--dsw-alias-state-business-primary')
+      expect(block).not.toContain('rgba(37, 99, 235')
+      expect(block).not.toContain('rgba(102, 163, 255')
+      expect(block).toMatch(/0\s+\d+px\s+\d+px\s+-\d+px/)
+    }
+
+    expect(minimalCss).not.toMatch(/\[data-composer-card\]:focus-within[\s\S]*?--dsw-alias-state-business-primary/)
+
+    const lightDerive = deriveThemeTokens(LIGHT, 'light')
+    const darkDerive = deriveThemeTokens(DARK, 'dark')
+    expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
+    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
+    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('inset 0 1px 0')
+
+    const lightGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'light', glassOpacity: 40 })
+    const darkGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
+    expect(lightGlass['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
+    expect(darkGlass['--dsh-composer-focus-shadow']).toContain('0 24px 52px -12px')
+
+    // Built-in Codex & Claude skins carry Slot 1 hairline rims in their composer shadow tokens
+    // so skins.css does not need redundant border/box-shadow overrides that break hover elevation.
+    for (const familyId of ['codex', 'claude'] as const) {
+      const family = BUILTIN_THEME_FAMILIES.find(item => item.id === familyId)!
+      for (const mode of ['light', 'dark'] as const) {
+        const derived = deriveThemeTokens(family[mode], mode)
+        expect(derived['--dsh-composer-shadow'], `${familyId}/${mode} rest rim`).toMatch(/^0 0 0 0\.5px /)
+        expect(derived['--dsh-composer-hover-shadow'], `${familyId}/${mode} hover rim`).toMatch(/^0 0 0 0\.5px /)
+        expect(derived['--dsh-composer-focus-shadow'], `${familyId}/${mode} focus rim`).toMatch(/^0 0 0 1px /)
+      }
+    }
+
+    const skinsCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/skins.css', import.meta.url)),
+      'utf8',
+    )
+    for (const skin of ['codex', 'claude'] as const) {
+      const composerRule = skinsCss.match(new RegExp(`html\\[data-dsh-skin='${skin}'\\]\\s+\\[data-dsh-composer\\]\\s*\\{([^}]*)\\}`))
+      expect(composerRule, `${skin} composer rule`).not.toBeNull()
+      expect(composerRule![1]).not.toMatch(/\bborder\s*:/)
+      expect(composerRule![1]).not.toMatch(/\bbox-shadow\s*:/)
+    }
   })
 })

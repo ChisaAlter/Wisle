@@ -13,7 +13,7 @@ import { internalSecret } from './internal-secret.mjs';
 
 const CONFIRM_TIMEOUT_MS = 240_000;
 
-export const DECLINED_TEXT = '用户拒绝了这次操作，不要重试，除非用户再次明确要求。';
+export const DECLINED_TEXT = '用户拒绝了本次操作，除非用户再次明确要求，否则不要重试。';
 
 export function controlConfig() {
   const rawUrl = String(process.env.DSH_DESKTOP_INSTALL_URL ?? '').trim();

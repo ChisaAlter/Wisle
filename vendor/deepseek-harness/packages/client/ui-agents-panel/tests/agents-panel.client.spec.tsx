@@ -125,8 +125,8 @@ describe('AgentsPanel', () => {
 
   it('shows the empty state when the session has no subagents', () => {
     mount(sessionList({}))
-    expect(screen.getByText('No agents yet')).toBeTruthy()
-    expect(screen.getByText('When this session spawns subagents, they show up here.')).toBeTruthy()
+    expect(screen.getByText('No subagents')).toBeTruthy()
+    expect(screen.getByText('Spawned subagents appear here.')).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Agents' })).toBeNull()
     expect(screen.queryByText('writer')).toBeNull()
   })
@@ -137,14 +137,14 @@ describe('AgentsPanel', () => {
       childInList: true,
     }))
     expect(screen.getByText('writer')).toBeTruthy()
-    expect(screen.getByText(/running/)).toBeTruthy()
-    expect(screen.queryByText('No agents yet')).toBeNull()
+    expect(screen.getByText(/Running/)).toBeTruthy()
+    expect(screen.queryByText('No subagents')).toBeNull()
   })
 
   it('lists byId children when the catalog is absent', () => {
     mount(sessionList({ childInList: true }))
     expect(screen.getByText('writer')).toBeTruthy()
-    expect(screen.getByText('running')).toBeTruthy()
+    expect(screen.getByText('Running')).toBeTruthy()
   })
 
   it('opens a catalog child when the row is clicked', () => {
@@ -169,7 +169,7 @@ describe('AgentsPanel', () => {
       }])
     expect(screen.getByText('Background jobs')).toBeTruthy()
     expect(screen.getByText('sleep 2')).toBeTruthy()
-    expect(screen.getAllByText('running').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Running').length).toBeGreaterThan(0)
   })
 
   it('shows inactive one-shot rows and job detail', () => {
@@ -186,8 +186,8 @@ describe('AgentsPanel', () => {
         detail: 'exit 0',
       }])
     expect(screen.getByText('once')).toBeTruthy()
-    expect(screen.getByText(/not running/)).toBeTruthy()
-    expect(screen.getByText(/one-shot/)).toBeTruthy()
+    expect(screen.getByText(/Inactive/)).toBeTruthy()
+    expect(screen.getByText(/One-shot/)).toBeTruthy()
     expect(screen.getByText(/exit 0/)).toBeTruthy()
   })
 
@@ -221,7 +221,7 @@ describe('AgentsPanel', () => {
       }]
     for (const row of Object.values(state.byId)) state.byId[row.id] = { ...row, retainedBy: {} }
     render(<AgentsPanel {...panelProps(state, jobRows)} />)
-    expect(screen.getByText('No agents yet')).toBeTruthy()
+    expect(screen.getByText('No subagents')).toBeTruthy()
     expect(screen.getByText('Background jobs')).toBeTruthy()
     expect(screen.getByText('parent job')).toBeTruthy()
   })

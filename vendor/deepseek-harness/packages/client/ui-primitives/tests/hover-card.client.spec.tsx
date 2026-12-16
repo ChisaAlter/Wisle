@@ -151,9 +151,12 @@ describe('HoverCard', () => {
     expect(wrapper.style.anchorName).toMatch(/^--dsh-hover-card-/)
     expect(card.style.positionAnchor).toBe(wrapper.style.anchorName)
     expect([card.style.left, card.style.top]).toEqual(['', ''])
-    // The name lasts as long as the card.
+    // The name lasts as long as the card (including its retained exit transition).
+    const anchorName = wrapper.style.anchorName
     fireEvent.pointerLeave(wrapper)
     act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS) })
+    expect(wrapper.style.anchorName).toBe(anchorName)
+    act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
     expect(wrapper.style.anchorName).toBe('')
   })
 
@@ -762,4 +765,28 @@ it('flips inline media above a bottom link and constrains it without covering th
   fireEvent.resize(window)
   expect(card.style.top).toBe('42px')
   expect(Number.parseFloat(card.style.maxHeight)).toBe(window.innerHeight - 50)
+})
+
+it('keeps compact anchorName bound through PRESENCE_EXIT_MS so closing does not teleport', () => {
+  const { wrapper } = mount({ variant: 'compact', openDelayMs: 0 })
+  fireEvent.pointerEnter(wrapper)
+  act(() => { vi.advanceTimersByTime(10) })
+  const initialAnchor = wrapper.style.getPropertyValue('anchor-name')
+  expect(initialAnchor).toMatch(/^--dsh-hover-card-/)
+
+  const openCard = document.querySelector<HTMLElement>('[data-dsh-motion="popover"]')
+  expect(openCard).not.toBeNull()
+  expect(openCard?.style.positionAnchor).toBe(initialAnchor)
+
+  // Leaving triggers logical close after pointer grace, keeping card mounted for PRESENCE_EXIT_MS.
+  fireEvent.pointerLeave(wrapper)
+  act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS) })
+  const retiringCard = document.querySelector<HTMLElement>('[data-dsh-motion="popover"]')
+  expect(retiringCard).not.toBeNull()
+  expect(retiringCard?.getAttribute('data-state')).toBe('closed')
+  expect(wrapper.style.getPropertyValue('anchor-name')).toBe(initialAnchor)
+
+  act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+  expect(document.querySelector('[data-dsh-motion="popover"]')).toBeNull()
+  expect(wrapper.style.getPropertyValue('anchor-name')).toBe('')
 })

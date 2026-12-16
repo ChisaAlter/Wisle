@@ -109,7 +109,7 @@ function renderWorkspaceRenameDialog() {
   const rename = state.workspaceRename;
   renderNamedDialog({
     title: '重命名工作区',
-    hint: '名字写回电脑端，两边同步显示。',
+    hint: '',
     field: rename.value,
     placeholder: '工作区名称',
     saveLabel: '保存',
@@ -129,7 +129,7 @@ function renderFolderCreateDialog() {
   const create = state.folderCreate;
   renderNamedDialog({
     title: '新建文件夹',
-    hint: '在当前浏览目录下创建一个子文件夹。',
+    hint: '',
     field: create.value,
     placeholder: '文件夹名称',
     saveLabel: '创建',
@@ -153,7 +153,7 @@ function renderSessionRenameDialog() {
     renderDialog();
   };
   const { layer, dialog } = dialogLayer(true, close);
-  dialogHead(dialog, '重命名会话', '名字写回电脑端，两边同步显示。');
+  dialogHead(dialog, '重命名会话', '');
   const body = document.createElement('div');
   body.className = 'dialog-body';
   body.append(fieldInput(rename.value, '会话名称', (value) => {
@@ -183,7 +183,7 @@ function renderQueueEditDialog() {
     renderDialog();
   };
   const { layer, dialog } = dialogLayer(true, close);
-  dialogHead(dialog, '编辑待发送消息', '保存后电脑端的队列同步更新。');
+  dialogHead(dialog, '编辑待发送消息', '');
   const body = document.createElement('div');
   body.className = 'dialog-body';
   const input = document.createElement('textarea');
@@ -230,10 +230,10 @@ function renderSessionConfirmDialog() {
     dialog,
     isWorkspace ? `移除工作区「${confirm.title}」？` : isDelete ? `删除「${confirm.title}」？` : `归档「${confirm.title}」？`,
     isWorkspace
-      ? '只从侧栏列表移除，不会删除磁盘上的文件夹。'
+      ? '仅从列表移除，保留本地目录。'
       : isDelete
-        ? '会从电脑端永久删除这个已归档会话，不可恢复。'
-        : '会话会移入「已归档会话」，之后可以取消归档。',
+        ? (state.transport === 'cloud' ? '永久删除此云端会话，不可恢复。' : '永久删除此会话，不可恢复。')
+        : '移入「已归档会话」，可随时恢复。',
   );
   const cancelBtn = ghostButton('取消', close);
   cancelBtn.disabled = confirm.busy;
@@ -296,7 +296,7 @@ function appendCommitSelection(body, submit, files) {
 function renderCommitDialog() {
   if (!state.commitFiles) void loadCommitFiles();
   const { layer, dialog } = dialogLayer(false);
-  dialogHead(dialog, '提交更改', '按工作区的完整文件提交，包含未暂存的改动。');
+  dialogHead(dialog, '提交更改', '包含未暂存改动');
   const body = document.createElement('div');
   body.className = 'dialog-body';
   const card = document.createElement('div');
@@ -312,7 +312,7 @@ function renderCommitDialog() {
   if (state.gitStatus.isDefaultRef) {
     const warn = document.createElement('span');
     warn.className = 'warn';
-    warn.textContent = '警告：目标为默认分支';
+    warn.textContent = '默认分支';
     refRow.append(warn);
   }
   card.append(refRow);
@@ -336,7 +336,7 @@ function renderCommitDialog() {
   check.addEventListener('change', () => {
     state.commitOnNewBranch = check.checked;
   });
-  onBranch.append(check, document.createTextNode(' 在新工作分支提交'));
+  onBranch.append(check, document.createTextNode(' 在新分支提交'));
   body.append(onBranch);
   const files = state.commitFiles;
   const submit = primaryButton(state.gitRetry ? '继续未完成操作' : commitLabel(),
@@ -383,7 +383,7 @@ export function renderDialog() {
   if (kind === 'commit') return renderCommitDialog();
   if (kind === 'create-branch') {
     const { layer, dialog } = dialogLayer(true);
-    dialogHead(dialog, '创建并检出新分支', '基于当前 HEAD 创建一个新的本地分支，并在创建成功后立即切换过去。');
+    dialogHead(dialog, '新建并切换分支', '基于当前 HEAD 创建');
     const body = document.createElement('div');
     body.className = 'dialog-body';
     const branchField = labeledFieldNode({
@@ -398,7 +398,7 @@ export function renderDialog() {
     });
     body.append(...branchField.nodes);
     dialog.append(body);
-    const createBtn = buttonBusy(primaryButton('Create branch', () => createBranch()), state.gitBusy, { label: gitBusyLabel() });
+    const createBtn = buttonBusy(primaryButton('新建分支', () => createBranch()), state.gitBusy, { label: gitBusyLabel() });
     createBtn.dataset.gitFeedback = '';
     createBtn.disabled = state.gitBusy || !state.newBranchName.trim();
     dialogFoot(dialog, [ghostButton('取消', closeGitLayer), createBtn]);
@@ -407,7 +407,7 @@ export function renderDialog() {
   }
   if (kind === 'publish') {
     const { layer, dialog } = dialogLayer(false);
-    dialogHead(dialog, 'Publish repository', '在没有 origin 时把仓库发布到 GitHub（gh）或添加已有远程 URL。');
+    dialogHead(dialog, '发布仓库', '发布至 GitHub 或关联远程仓库');
     const body = document.createElement('div');
     body.className = 'dialog-body';
     const publishNameField = labeledFieldNode({
@@ -427,7 +427,7 @@ export function renderDialog() {
     });
     body.append(...publishRemoteField.nodes);
     const visibility = document.createElement('div'); visibility.className = 'effort-segment';
-    for (const [value, label] of [['private', 'Private'], ['public', 'Public']]) {
+    for (const [value, label] of [['private', '私有'], ['public', '公开']]) {
       const choice = ghostButton(label, () => {
         state.publishVisibility = value;
         for (const button of visibility.children) button.setAttribute('aria-pressed', String(button.dataset.value === value));
@@ -437,7 +437,7 @@ export function renderDialog() {
     }
     body.append(visibility);
     dialog.append(body);
-    const publish = primaryButton('Publish repository', () => {
+    const publish = primaryButton('发布仓库', () => {
       gitAction('gitPublishRepository', { input: { name: state.publishName, visibility: state.publishVisibility, remoteUrl: state.publishRemoteUrl } });
     });
     publish.disabled = state.gitBusy;
@@ -454,8 +454,8 @@ export function renderDialog() {
   const isPr = state.gitConfirmAction === 'gitCreateChangeRequest';
   dialogHead(
     dialog,
-    isPr ? '从默认分支推送并创建 pull request？' : '推送到默认分支？',
-    `此操作会作用在“${state.gitStatus.refName ?? ''}”。你可以继续在此引用上操作，或新建功能引用后再执行同一操作。`,
+    isPr ? '从默认分支推送并创建 PR？' : '推送到默认分支？',
+    `将作用于「${state.gitStatus.refName ?? ''}」，也可先新建功能分支。`,
   );
   dialogFoot(dialog, [
     ghostButton('取消', closeGitLayer),
@@ -463,7 +463,7 @@ export function renderDialog() {
       state.gitDialog = 'create-branch';
       renderDialog();
     }),
-    primaryButton(isPr ? '推送并创建 pull request' : `推送到 ${state.gitStatus.refName ?? ''}`, () => {
+    primaryButton(isPr ? '推送并创建 PR' : `推送到 ${state.gitStatus.refName ?? ''}`, () => {
       const name = state.gitConfirmAction;
       const extra = state.gitConfirmExtra;
       state.gitConfirmAction = '';

@@ -173,7 +173,7 @@ function isEnabledStatus(status: AgentMcpServerStatus): boolean {
 function builtinChisaCodeServer(baseUrl: string | null): AgentMcpServerPayload {
   return {
     name: BUILTIN_CHISACODE_MCP_SERVER_NAME,
-    label: "ChisaCode 工具",
+    label: "Wisle 工具",
     description: "系统内置",
     source: "system",
     removable: false,

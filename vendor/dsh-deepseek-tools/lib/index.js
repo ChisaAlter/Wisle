@@ -25,7 +25,7 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.settings.configure({ auto: false }));
   const read = key => config[key].get();
   const request = (operation, body, signal) => {
-    if (!read(operation)) throw new Error(`DeepSeek ${operation} is disabled in Settings → DeepSeek application APIs.`);
+    if (!read(operation)) throw new Error(`DeepSeek ${operation} is disabled in Settings → DeepSeek API.`);
     return requestApi({ baseURL: read('baseURL'), apiKeyEnv: read('apiKeyEnv'), credentials: ctx.credentials, operation, body, signal });
   };
   // Uploading content to the paid API is an external side effect the desktop
@@ -61,8 +61,8 @@ export function apply(ctx, config) {
         if (!text.trim()) throw new Error('TTS text must not be empty.');
         const billed = [...text].reduce((sum, char) => sum + (/\p{Script=Han}/u.test(char) ? 2 : 1), 0);
         const body = { text, voice_id: args.voice ?? read('voice'), format: 'wav', filter_markdown: read('filterMarkdown') };
-        if (billed > 10_000 || Buffer.byteLength(JSON.stringify(body)) > 65_536) throw new Error('TTS text exceeds 10,000 billed characters or the 64 KiB request limit.');
-        await confirmUpload('deepseek_tts', '把文本上传到付费 DeepSeek TTS 接口合成语音', `计费字符数 ${billed}\n\n${text}`);
+        if (billed > 10_000 || Buffer.byteLength(JSON.stringify(body)) > 65_536) throw new Error('TTS text exceeds 10,000 billed characters or the 64 KB request limit.');
+        await confirmUpload('deepseek_tts', '将文本上传至付费 DeepSeek TTS 接口进行语音合成', `计费字符数 ${billed}\n\n${text}`);
         const response = await request('tts', body, exec.signal);
         if (!response.headers.get('content-type')?.split(';')[0].trim().match(/^audio\/(wav|x-wav)$/i)) {
           await response.body?.cancel();
@@ -85,7 +85,7 @@ export function apply(ctx, config) {
         const file = await readUpload(ctx, exec, args.file_path, 8 * 1024 * 1024);
         const body = new FormData();
         body.append('file', new Blob([file.data]), file.name);
-        await confirmUpload('deepseek_asr', '把本地音频文件上传到付费 DeepSeek ASR 接口转写', args.file_path);
+        await confirmUpload('deepseek_asr', '将本地音频文件上传至付费 DeepSeek ASR 接口进行音频转文字', args.file_path);
         const value = await jsonResponse(await request('asr', body, exec.signal), 'asr');
         if (typeof value.text !== 'string' || !Number.isFinite(value.duration_ms)) throw new Error('DeepSeek ASR returned an invalid transcript.');
         return value;
@@ -106,7 +106,7 @@ export function apply(ctx, config) {
         const body = new FormData();
         body.append('purpose', args.purpose ?? 'text_recognition');
         body.append('file', new Blob([file.data]), file.name);
-        await confirmUpload('deepseek_ocr', '把本地文档/图片上传到付费 DeepSeek OCR 接口识别', args.file_path);
+        await confirmUpload('deepseek_ocr', '将本地文档或图片上传至付费 DeepSeek OCR 接口进行文档识别', args.file_path);
         const value = await jsonResponse(await request('ocr', body, exec.signal), 'ocr');
         if (!Array.isArray(value.pages) || value.page_count !== value.pages.length
           || value.pages.some(page => typeof page.text !== 'string' || !['stop', 'length'].includes(page.finish_reason))) {

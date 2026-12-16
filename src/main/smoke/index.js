@@ -84,12 +84,14 @@ const HARNESS_SMOKE_JS = `(async () => {
   await sleep(2500);
   const frame = document.querySelector('[class*="frame"]');
   const api = window.shell;
-  for (let i = 0; i < 40 && !document.querySelector('.dshpad-root'); i += 1) await sleep(250);
+  const padClient = () => document.querySelector('style[data-plugin="dsh-pad"]');
+  for (let i = 0; i < 40 && !padClient(); i += 1) await sleep(250);
   const padResponse = await fetch('/api/dsh-pad.panels');
   const padBody = await padResponse.json();
   const padUpdate = await fetch('/api/dsh-pad.update').then(response => response.json());
   return {
-    padReady: Boolean(document.querySelector('.dshpad-root')) && padResponse.ok && Array.isArray(padBody.panels)
+    padReady: Boolean(padClient()) && padResponse.ok && Array.isArray(padBody.panels)
+      && (padBody.panels.length > 0 || !document.querySelector('#dshpad-ball, .dshpad-dock, .dshpad-toolbar'))
       && padUpdate.reason === 'disabled' && padUpdate.canApply === false,
     hasFrame: Boolean(frame),
     gridColumns: frame ? getComputedStyle(frame).gridTemplateColumns : null,

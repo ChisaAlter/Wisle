@@ -40,8 +40,7 @@
   color: var(--dsw-alias-label-secondary);
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    transform 180ms var(--ds-ease-spring-snappy);
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 /* The action cluster animates its width and the search pill rounds its corners,
@@ -61,9 +60,8 @@
 }
 
 .iconButton:active {
-  transform: scale(0.93);
-  transition-duration: var(--ds-duration-instant, 80ms);
-  transition-timing-function: var(--ds-ease-micro-press);
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 /* View-options dropdown card: labels are short, so a content-sized card reads
@@ -441,6 +439,8 @@
   flex: 1;
   min-height: 0;
   overflow: visible;
+  /* Keeps the first selected row's upward shadow unclipped inside .listArea. */
+  padding-top: 4px;
   /* Clears the shell's bottom fade at the end of the list. */
   padding-bottom: 16px;
 }
@@ -709,7 +709,6 @@
     transition: none;
   }
 
-  .iconButton:active,
   .searchButton:active,
   .clearButton:active {
     transform: none;

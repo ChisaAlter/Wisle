@@ -1298,7 +1298,7 @@ class DshViewModelRemoteTest {
         assertFalse(vm.autoConnecting)
         assertEquals("", vm.error)
         assertEquals("", vm.connectionStatus)
-        assertEquals("连接不上", vm.computerConnectionHints["computer"])
+        assertEquals("无法连接", vm.computerConnectionHints["computer"])
 
         advanceTimeBy(60_000); runCurrent()
         assertEquals(1, clients.size)
@@ -1313,7 +1313,7 @@ class DshViewModelRemoteTest {
         assertFalse(vm.autoConnecting)
         assertTrue(vm.error.contains("超时"))
         assertFalse(vm.error.contains("Timed out"))
-        assertEquals("连接不上", vm.computerConnectionHints["computer"])
+        assertEquals("无法连接", vm.computerConnectionHints["computer"])
         assertTrue(vm.canRetryConnection)
 
         vm.forgetComputer("computer")

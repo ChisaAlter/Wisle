@@ -1,16 +1,20 @@
 /**
  * Multi-session top tab bar hosted in the desktop 40px global titlebar
- * (`shell.titlebar.tabs`). Tracks open sessions across switches, shows
- * workspace monogram badges and status dots, and isolates per-tab state inside
- * `React.memo(SessionTabItem)` with an O(1) workspace lookup Map so streaming
- * updates on one session never re-render sibling tabs.
+ * (`shell.titlebar.tabs`). Renders borderless 30px capsule tabs with a custom
+ * `shell.titlebar.tabs.leading` icon slot (e.g. Bot rounded avatars), a
+ * lightweight stroke icon fallback for ordinary sessions, and hover-reveal
+ * close controls beside the status dot, isolating per-tab state inside
+ * `React.memo(SessionTabItem)` with an O(1) workspace lookup Map.
  */
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import {
+  memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
+} from 'react'
 import clsx from 'clsx'
 import {
-  IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, Menu, minimalModeActive, Tooltip,
+  IconAgentPresetOutlineMedium, IconChevronDownOutlineMedium, IconCloseOutlineMedium, IconPlusOutlineMedium, Menu, minimalModeActive, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -20,14 +24,10 @@ import css from './SessionTabBar.module.css'
 const STORAGE_KEY = 'dsh.desktop.sessionTabs.v1'
 const SESSION_DRAG_TYPE = 'application/x-dsh-session'
 const MAX_TABS = 16
-
-const TONE_CLASSES = [
-  css.tone0,
-  css.tone1,
-  css.tone2,
-  css.tone3,
-  css.tone4,
-] as const
+const TAB_GAP_PX = 4
+const DRAG_THRESHOLD_PX = 5
+const AUTO_SCROLL_EDGE_PX = 28
+const AUTO_SCROLL_MAX_STEP_PX = 10
 
 export interface SessionTabBarInjected {
   openSession: (sessionId: SessionId) => void
@@ -37,6 +37,7 @@ export interface SessionTabBarInjected {
 
 export type SessionTabBarProps =
   & PropsRuntime<'shell.titlebar.tabs'>
+  & Partial<PropsRenderSlots<'shell.titlebar.tabs.leading'>>
   & InjectFace<SessionTabBarInjected>
   & PropsLocale<'workspace'>
 
@@ -68,34 +69,53 @@ function cwdLeaf(cwd: string | undefined): string | undefined {
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed
 }
 
-function badgeGlyphs(label: string): string {
-  const cleaned = label.trim()
-  if (!cleaned) return 'WS'
-  const first = Array.from(cleaned)[0] ?? 'W'
-  if ((first.codePointAt(0) ?? 0) > 0x7f) return first
-  const words = cleaned.split(/[\s_-]+/).filter(Boolean)
-  const firstWord = words[0] ?? ''
-  const secondWord = words[1] ?? ''
-  if (firstWord !== '' && secondWord !== '') {
-    return `${Array.from(firstWord)[0] ?? ''}${Array.from(secondWord)[0] ?? ''}`.toUpperCase()
-  }
-  return cleaned.slice(0, 2).toUpperCase()
-}
-
-function resolveTabBadge(
+function resolveTabWorkspaceName(
   session: SessionSummary,
   workspaceNameFromMap: string | undefined,
   fallbackLabel: string,
-): { glyphs: string; toneClass: string; workspaceName: string } {
+): string {
   const wsName = workspaceNameFromMap
     ?? (session.presentation?.title.trim() || cwdLeaf(session.cwd) || fallbackLabel)
-  const display = wsName.trim() || fallbackLabel
-  let hash = 0
-  for (let i = 0; i < display.length; i += 1) {
-    hash = ((hash << 5) - hash + display.charCodeAt(i)) | 0
-  }
-  const toneClass = TONE_CLASSES[Math.abs(hash) % TONE_CLASSES.length] ?? css.tone0 ?? ''
-  return { glyphs: badgeGlyphs(display), toneClass, workspaceName: display }
+  return wsName.trim() || fallbackLabel
+}
+
+function hasSessionAgentPreset(session: SessionSummary): boolean {
+  if (session.presentation?.owner) return false
+  const value = session.projectionValues?.agentPreset
+  return typeof value === 'string' && value.length > 0
+}
+
+function SessionTabChatIcon() {
+  return (
+    <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.4 2.75h9.2A1.65 1.65 0 0 1 14.25 4.4v5.7a1.65 1.65 0 0 1-1.65 1.65H6.6l-2.85 2.1v-2.1H3.4a1.65 1.65 0 0 1-1.65-1.65V4.4A1.65 1.65 0 0 1 3.4 2.75Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function SessionTabLeadingVisual({
+  id,
+  hasAgentPreset,
+  renderSlot,
+}: {
+  readonly id: SessionId
+  readonly hasAgentPreset: boolean
+  readonly renderSlot: SessionTabBarProps['renderSlot']
+}) {
+  return (
+    <span className={css.leadingIcon} data-dsh-session-tab-leading="" aria-hidden="true">
+      {renderSlot?.('shell.titlebar.tabs.leading', { sessionId: id })}
+      <span className={css.fallbackIcon} data-dsh-session-tab-fallback-icon="">
+        {hasAgentPreset ? <IconAgentPresetOutlineMedium size={16} /> : <SessionTabChatIcon />}
+      </span>
+    </span>
+  )
 }
 
 function sameSessionIds(left: readonly SessionId[], right: readonly SessionId[]): boolean {
@@ -109,21 +129,136 @@ function hasSessionDrag(types: readonly string[] | DOMStringList): boolean {
   return false
 }
 
+function reorderTabIds(
+  tabIds: readonly SessionId[],
+  visibleIds: readonly SessionId[],
+  draggedId: SessionId,
+  targetVisibleIndex: number,
+): SessionId[] | null {
+  const fromVisibleIndex = visibleIds.indexOf(draggedId)
+  if (fromVisibleIndex === -1 || visibleIds.length < 2) return null
+  const clamped = Math.max(0, Math.min(targetVisibleIndex, visibleIds.length - 1))
+  if (clamped === fromVisibleIndex) return null
+  const without = visibleIds.filter(id => id !== draggedId)
+  const nextVisible = [
+    ...without.slice(0, clamped),
+    draggedId,
+    ...without.slice(clamped),
+  ]
+  const visibleSet = new Set(visibleIds)
+  let cursor = 0
+  const next = tabIds.map((id) => {
+    if (!visibleSet.has(id)) return id
+    const replacement = nextVisible[cursor]
+    cursor += 1
+    return replacement ?? id
+  })
+  return sameSessionIds(tabIds, next) ? null : next
+}
+
+function resolvePointerDropTarget(
+  visibleIds: readonly SessionId[],
+  draggedId: SessionId,
+  tabNodes: ReadonlyMap<SessionId, HTMLDivElement>,
+  strip: HTMLDivElement | null,
+  clientX: number,
+): { readonly targetVisibleIndex: number; readonly dropSlotIndex: number | null } {
+  const fromIndex = visibleIds.indexOf(draggedId)
+  if (fromIndex === -1 || visibleIds.length < 2) {
+    return { targetVisibleIndex: Math.max(0, fromIndex), dropSlotIndex: null }
+  }
+  const stripRect = strip?.getBoundingClientRect()
+  const stripOriginX = strip !== null && stripRect !== undefined && stripRect.width > 0
+    ? stripRect.left + strip.clientLeft - strip.scrollLeft
+    : null
+  let targetVisibleIndex = 0
+  for (const id of visibleIds) {
+    if (id === draggedId) continue
+    const node = tabNodes.get(id)
+    if (node === undefined) continue
+    let midpoint: number
+    if (stripOriginX !== null && node.offsetWidth > 0) {
+      midpoint = stripOriginX + node.offsetLeft + node.offsetWidth / 2
+    } else {
+      const rect = node.getBoundingClientRect()
+      if (rect.width <= 0) continue
+      midpoint = rect.left + rect.width / 2
+    }
+    if (clientX >= midpoint) {
+      targetVisibleIndex += 1
+    }
+  }
+  if (targetVisibleIndex === fromIndex) {
+    return { targetVisibleIndex, dropSlotIndex: null }
+  }
+  const dropSlotIndex = targetVisibleIndex < fromIndex
+    ? targetVisibleIndex
+    : targetVisibleIndex + 1
+  return { targetVisibleIndex, dropSlotIndex }
+}
+
+function computeAutoScrollDelta(strip: HTMLDivElement, clientX: number): number {
+  if (strip.scrollWidth <= strip.clientWidth + 1) return 0
+  const rect = strip.getBoundingClientRect()
+  if (rect.width <= 0) return 0
+  if (clientX < rect.left + AUTO_SCROLL_EDGE_PX && strip.scrollLeft > 0) {
+    const ratio = Math.min(1, Math.max(0.2, (rect.left + AUTO_SCROLL_EDGE_PX - clientX) / AUTO_SCROLL_EDGE_PX))
+    return -Math.ceil(AUTO_SCROLL_MAX_STEP_PX * ratio)
+  }
+  const maxScroll = strip.scrollWidth - strip.clientWidth
+  if (clientX > rect.right - AUTO_SCROLL_EDGE_PX && strip.scrollLeft < maxScroll) {
+    const ratio = Math.min(1, Math.max(0.2, (clientX - (rect.right - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX))
+    return Math.ceil(AUTO_SCROLL_MAX_STEP_PX * ratio)
+  }
+  return 0
+}
+
+function resolveSidebarDropSlot(element: HTMLDivElement, index: number, clientX: number): number {
+  const rect = element.getBoundingClientRect()
+  if (rect.width > 0 && clientX >= rect.left + rect.width / 2) {
+    return index + 1
+  }
+  return index
+}
+
+interface PointerTabDrag {
+  readonly id: SessionId
+  readonly pointerId: number
+  readonly element: HTMLDivElement
+  readonly startX: number
+  readonly startY: number
+  readonly startScrollLeft: number
+  readonly startOffsetLeft: number
+  readonly startWidth: number
+  readonly slotStep: number
+  started: boolean
+  lastClientX: number
+  currentDx: number
+  targetVisibleIndex: number | null
+  readonly displacedSiblings: Map<SessionId, number>
+  readonly cleanup: () => void
+}
+
 interface SessionTabItemProps {
   readonly id: SessionId
   readonly index: number
   readonly active: boolean
   readonly focusable: boolean
   readonly entering: boolean
+  readonly dragging: boolean
   readonly dropBefore: boolean
+  readonly dropAfter: boolean
+  readonly showDropBeam: boolean
   readonly workspaceName: string | undefined
+  readonly renderSlot: SessionTabBarProps['renderSlot']
   readonly useSessions: SessionTabBarProps['useSessions']
   readonly useSessionStatus: SessionTabBarProps['useSessionStatus']
   readonly bindNode: (id: SessionId, node: HTMLDivElement | null) => void
   readonly onSelect: (id: SessionId) => void
   readonly onClose: (id: SessionId) => void
-  readonly onDragOverTab: (index: number) => void
-  readonly onDropTab: (rawId: string, index: number) => void
+  readonly onPointerDownTab: (id: SessionId, event: ReactPointerEvent<HTMLDivElement>) => void
+  readonly onDragOverTab: (slotIndex: number) => void
+  readonly onDropTab: (rawId: string, slotIndex: number) => void
   readonly t: SessionTabBarProps['t']
 }
 
@@ -135,8 +270,7 @@ interface ExitingTabGhost {
   readonly width: number
   readonly height: number
   readonly title: string
-  readonly badgeText: string
-  readonly badgeClass: string
+  readonly hasAgentPreset: boolean
   readonly active: boolean
 }
 
@@ -154,13 +288,18 @@ const SessionTabItem = memo(function SessionTabItem({
   active,
   focusable,
   entering,
+  dragging,
   dropBefore,
+  dropAfter,
+  showDropBeam,
   workspaceName,
+  renderSlot,
   useSessions,
   useSessionStatus,
   bindNode,
   onSelect,
   onClose,
+  onPointerDownTab,
   onDragOverTab,
   onDropTab,
   t,
@@ -174,7 +313,9 @@ const SessionTabItem = memo(function SessionTabItem({
   const failed = status?.completionFailed === true
   const hasDot = running || unread || failed
   const title = summary.displayTitle.trim() || (summary.blank ? t('session.new') : t('session.untitled'))
-  const badge = resolveTabBadge(summary, workspaceName, t('defaultWorkspace.title'))
+  const wsName = resolveTabWorkspaceName(summary, workspaceName, t('defaultWorkspace.title'))
+  const tooltip = wsName && wsName !== title ? `${title} · ${wsName}` : title
+  const hasAgentPreset = hasSessionAgentPreset(summary)
 
   return (
     <div
@@ -185,26 +326,37 @@ const SessionTabItem = memo(function SessionTabItem({
       data-dsh-session-tab={id}
       data-active={active ? 'true' : undefined}
       data-entering={entering ? 'true' : undefined}
+      data-dragging={dragging ? 'true' : undefined}
+      data-drop-before={dropBefore ? 'true' : undefined}
+      data-drop-after={dropAfter ? 'true' : undefined}
+      data-agent-preset={hasAgentPreset ? 'true' : undefined}
       className={clsx(
         css.tab,
         active && css.tabActive,
         hasDot && css.hasDot,
-        dropBefore && css.tabDropBefore,
+        dragging && css.tabDragging,
+        dropBefore && showDropBeam && css.tabDropBefore,
+        dropAfter && showDropBeam && css.tabDropAfter,
       )}
-      title={`${title} · ${badge.workspaceName}`}
+      title={tooltip}
+      onPointerDown={(event) => { onPointerDownTab(id, event) }}
+      onDragStart={(event) => { event.preventDefault() }}
       onClick={() => { onSelect(id) }}
       onDragOver={(event) => {
         if (!hasSessionDrag(event.dataTransfer.types)) return
         event.preventDefault()
         event.stopPropagation()
         event.dataTransfer.dropEffect = 'copy'
-        onDragOverTab(index)
+        onDragOverTab(resolveSidebarDropSlot(event.currentTarget, index, event.clientX))
       }}
       onDrop={(event) => {
         if (!hasSessionDrag(event.dataTransfer.types)) return
         event.preventDefault()
         event.stopPropagation()
-        onDropTab(event.dataTransfer.getData(SESSION_DRAG_TYPE), index)
+        onDropTab(
+          event.dataTransfer.getData(SESSION_DRAG_TYPE),
+          resolveSidebarDropSlot(event.currentTarget, index, event.clientX),
+        )
       }}
       onAuxClick={(event) => {
         if (event.button === 1) {
@@ -225,9 +377,7 @@ const SessionTabItem = memo(function SessionTabItem({
         }
       }}
     >
-      <span className={clsx(css.badge, badge.toneClass)} aria-hidden="true">
-        {badge.glyphs}
-      </span>
+      <SessionTabLeadingVisual id={id} hasAgentPreset={hasAgentPreset} renderSlot={renderSlot} />
       <span className={css.title}>{title}</span>
       <span className={css.trailing}>
         {hasDot && <span className={clsx(css.dot, running && !failed && css.dotRunning, failed && css.dotWarn)} aria-hidden="true" />}
@@ -238,12 +388,13 @@ const SessionTabItem = memo(function SessionTabItem({
           data-dsh-session-tab-close={id}
           aria-label={t('tabs.close')}
           title={t('tabs.close')}
+          onPointerDown={(event) => { event.stopPropagation() }}
           onClick={(event) => {
             event.stopPropagation()
             onClose(id)
           }}
         >
-          <IconCloseOutlineRegular size={12} />
+          <IconCloseOutlineMedium size={12} />
         </button>
       </span>
     </div>
@@ -298,7 +449,7 @@ function SessionTabOverflowMenu({
             aria-expanded={open}
             onClick={onToggle}
           >
-            <IconChevronDownOutlineRegular size={14} />
+            <IconChevronDownOutlineMedium size={14} />
           </button>
         </Tooltip>
       )}
@@ -307,7 +458,7 @@ function SessionTabOverflowMenu({
 }
 
 /**
- * Multi-session window tab strip rendered in the desktop 44px top bar.
+ * Multi-session window tab strip rendered in the desktop 40px top bar.
  */
 export function SessionTabBar({
   useSessions,
@@ -315,6 +466,7 @@ export function SessionTabBar({
   useSessionStatus,
   usePanelInfo,
   useRemoteAccess,
+  renderSlot,
   openSession,
   startSession,
   focusConversation,
@@ -365,7 +517,8 @@ export function SessionTabBar({
   })
   const lastActiveTabIdRef = useRef<SessionId | undefined>(undefined)
   const [dragOverStrip, setDragOverStrip] = useState(false)
-  const [dropBeforeIndex, setDropBeforeIndex] = useState<number | null>(null)
+  const [draggingTabId, setDraggingTabId] = useState<SessionId | null>(null)
+  const [dropSlotIndex, setDropSlotIndex] = useState<number | null>(null)
   const [enteringIds, setEnteringIds] = useState<ReadonlySet<SessionId>>(() => new Set())
   const [exitingTabs, setExitingTabs] = useState<readonly ExitingTabGhost[]>([])
   const [overflowing, setOverflowing] = useState(false)
@@ -382,7 +535,24 @@ export function SessionTabBar({
   const prevLeftsRef = useRef<Map<SessionId, number>>(new Map())
   const enterTimersRef = useRef<Map<SessionId, number>>(new Map())
   const exitTimersRef = useRef<Map<string, number>>(new Map())
+  const pointerDragRef = useRef<PointerTabDrag | null>(null)
+  const autoScrollRafRef = useRef<number | null>(null)
+  const transitionRestoreRafRef = useRef<number | null>(null)
+  const transitionRestoreNodesRef = useRef<HTMLDivElement[]>([])
+  const suppressClickRef = useRef(false)
+  const suppressClickTimerRef = useRef<number | null>(null)
+  const escapeSuppressAbortRef = useRef<AbortController | null>(null)
   const ghostSeqRef = useRef(0)
+
+  const clearClickSuppression = useCallback(() => {
+    escapeSuppressAbortRef.current?.abort()
+    escapeSuppressAbortRef.current = null
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current)
+      suppressClickTimerRef.current = null
+    }
+    suppressClickRef.current = false
+  }, [])
 
   const bindTabNode = useCallback((id: SessionId, node: HTMLDivElement | null) => {
     if (node === null) tabNodesRef.current.delete(id)
@@ -390,11 +560,19 @@ export function SessionTabBar({
   }, [])
 
   useEffect(() => () => {
+    pointerDragRef.current?.cleanup()
+    clearClickSuppression()
+    if (transitionRestoreRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(transitionRestoreRafRef.current)
+      transitionRestoreRafRef.current = null
+    }
+    for (const node of transitionRestoreNodesRef.current) node.style.transition = ''
+    transitionRestoreNodesRef.current = []
     for (const timer of enterTimersRef.current.values()) window.clearTimeout(timer)
     for (const timer of exitTimersRef.current.values()) window.clearTimeout(timer)
     enterTimersRef.current.clear()
     exitTimersRef.current.clear()
-  }, [])
+  }, [clearClickSuppression])
 
   useEffect(() => {
     if (closingIdRef.current !== null && currentId !== closingIdRef.current) {
@@ -625,6 +803,11 @@ export function SessionTabBar({
   }, [activePanelId, currentId, focusConversation, openSession])
 
   const handleClose = useCallback((id: SessionId) => {
+    if (pointerDragRef.current !== null) {
+      pointerDragRef.current.cleanup()
+      setDraggingTabId(null)
+      setDropSlotIndex(null)
+    }
     const closingNode = tabNodesRef.current.get(id)
     const shouldRestoreFocus = closingNode !== undefined && closingNode.contains(document.activeElement)
     if (shouldRestoreFocus) {
@@ -638,7 +821,6 @@ export function SessionTabBar({
     if (!motionDisabled()) {
       const node = tabNodesRef.current.get(id)
       if (node !== undefined && node.offsetWidth > 0) {
-        const badgeEl = node.querySelector<HTMLElement>(`.${css.badge}`)
         const titleEl = node.querySelector<HTMLElement>(`.${css.title}`)
         const key = `${id}-${++ghostSeqRef.current}`
         const ghost: ExitingTabGhost = {
@@ -649,8 +831,7 @@ export function SessionTabBar({
           width: node.offsetWidth,
           height: node.offsetHeight,
           title: titleEl?.textContent ?? '',
-          badgeText: badgeEl?.textContent ?? '',
-          badgeClass: badgeEl?.className ?? css.badge ?? '',
+          hasAgentPreset: node.dataset.agentPreset === 'true',
           active: node.dataset.active === 'true',
         }
         setExitingTabs(prev => [...prev, ghost])
@@ -698,14 +879,31 @@ export function SessionTabBar({
   const acceptDraggedSession = useCallback((rawId: string, insertIndex: number | null) => {
     const draggedId = rawId.trim() as SessionId
     setDragOverStrip(false)
-    setDropBeforeIndex(null)
+    setDropSlotIndex(null)
     if (!draggedId || !sessionIdSet.has(draggedId)) return
     emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
     pendingNewTabRef.current = { active: false, fromId: undefined }
     setTabIds((prev) => {
+      const visible = visibleTabIdsRef.current
       const without = prev.filter(id => id !== draggedId)
-      const pos = insertIndex === null ? without.length : Math.max(0, Math.min(insertIndex, without.length))
+      let pos: number
+      if (insertIndex === null || insertIndex >= visible.length) {
+        pos = without.length
+      } else {
+        const clampedSlot = Math.max(0, insertIndex)
+        const anchorId = visible[clampedSlot]
+        if (anchorId === draggedId) {
+          const existingIdx = prev.indexOf(draggedId)
+          pos = existingIdx >= 0 ? Math.min(existingIdx, without.length) : without.length
+        } else if (anchorId !== undefined) {
+          const anchorPos = without.indexOf(anchorId)
+          pos = anchorPos >= 0 ? anchorPos : without.length
+        } else {
+          pos = without.length
+        }
+      }
       const next = [...without.slice(0, pos), draggedId, ...without.slice(pos)].slice(0, MAX_TABS)
+      if (sameSessionIds(prev, next)) return prev
       persistTabs(next)
       return next
     })
@@ -714,10 +912,343 @@ export function SessionTabBar({
     if (draggedId !== currentId) openSession(draggedId)
   }, [activePanelId, currentId, focusConversation, openSession, sessionIdSet])
 
-  const handleDragOverTab = useCallback((index: number) => {
+  const handleDragOverTab = useCallback((slotIndex: number) => {
     setDragOverStrip(true)
-    setDropBeforeIndex(prev => (prev === index ? prev : index))
+    setDropSlotIndex(prev => (prev === slotIndex ? prev : slotIndex))
   }, [])
+
+  const handleTabPointerDown = useCallback((id: SessionId, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || pointerDragRef.current !== null) return
+    clearClickSuppression()
+    if (visibleTabIdsRef.current.length < 2) return
+    const element = event.currentTarget
+    const strip = scrollStripRef.current
+    const rawPointerId = event.pointerId
+    const pointerId = typeof rawPointerId === 'number' ? rawPointerId : 0
+    const controller = new AbortController()
+    const { signal } = controller
+    const measuredWidth = element.offsetWidth > 0 ? element.offsetWidth : element.getBoundingClientRect().width
+    const slotStep = measuredWidth > 0 ? measuredWidth + TAB_GAP_PX : 0
+
+    const stopAutoScroll = (): void => {
+      if (autoScrollRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(autoScrollRafRef.current)
+      }
+      autoScrollRafRef.current = null
+    }
+
+    const releaseCapture = (): void => {
+      if (typeof rawPointerId !== 'number') return
+      try {
+        if (typeof element.hasPointerCapture === 'function' && element.hasPointerCapture(rawPointerId)) {
+          element.releasePointerCapture(rawPointerId)
+        }
+      } catch {
+        // Ignore synthetic/jsdom pointer capture errors.
+      }
+    }
+
+    const clearSiblingTransforms = (suppressTransition: boolean): void => {
+      if (drag.displacedSiblings.size === 0) return
+      const restored: HTMLDivElement[] = []
+      for (const siblingId of drag.displacedSiblings.keys()) {
+        const siblingNode = tabNodesRef.current.get(siblingId)
+        if (siblingNode === undefined) continue
+        if (suppressTransition) {
+          siblingNode.style.transition = 'none'
+          restored.push(siblingNode)
+        }
+        siblingNode.style.transform = ''
+      }
+      drag.displacedSiblings.clear()
+      if (suppressTransition && restored.length > 0) {
+        if (transitionRestoreRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(transitionRestoreRafRef.current)
+          for (const prevNode of transitionRestoreNodesRef.current) prevNode.style.transition = ''
+        }
+        transitionRestoreNodesRef.current = restored
+        if (typeof requestAnimationFrame === 'function') {
+          transitionRestoreRafRef.current = requestAnimationFrame(() => {
+            transitionRestoreRafRef.current = null
+            for (const node of transitionRestoreNodesRef.current) node.style.transition = ''
+            transitionRestoreNodesRef.current = []
+          })
+        } else {
+          for (const node of restored) node.style.transition = ''
+          transitionRestoreNodesRef.current = []
+        }
+      }
+    }
+
+    const detach = (suppressSiblingTransition = false): void => {
+      stopAutoScroll()
+      controller.abort()
+      releaseCapture()
+      clearSiblingTransforms(suppressSiblingTransition)
+      element.style.transform = ''
+      if (pointerDragRef.current === drag) {
+        pointerDragRef.current = null
+      }
+    }
+
+    const armClickSuppression = (): void => {
+      suppressClickRef.current = true
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current)
+      }
+      suppressClickTimerRef.current = window.setTimeout(() => {
+        suppressClickRef.current = false
+        suppressClickTimerRef.current = null
+      }, 0)
+    }
+
+    const armEscapeClickSuppression = (): void => {
+      clearClickSuppression()
+      suppressClickRef.current = true
+      const escapeController = new AbortController()
+      escapeSuppressAbortRef.current = escapeController
+      const onEscapeRelease = (ev: PointerEvent): void => {
+        if ((typeof ev.pointerId === 'number' ? ev.pointerId : 0) !== pointerId) return
+        escapeController.abort()
+        if (escapeSuppressAbortRef.current === escapeController) {
+          escapeSuppressAbortRef.current = null
+        }
+        armClickSuppression()
+      }
+      window.addEventListener('pointerup', onEscapeRelease, { signal: escapeController.signal })
+      window.addEventListener('pointercancel', onEscapeRelease, { signal: escapeController.signal })
+      window.addEventListener('blur', () => { clearClickSuppression() }, { signal: escapeController.signal })
+    }
+
+    const cancelDrag = (mode: 'none' | 'immediate' | 'escape'): void => {
+      const wasStarted = drag.started
+      if (wasStarted) {
+        if (mode === 'escape') armEscapeClickSuppression()
+        else if (mode === 'immediate') armClickSuppression()
+      }
+      detach(false)
+      if (wasStarted) {
+        setDraggingTabId(null)
+        setDropSlotIndex(null)
+      }
+    }
+
+    const applyVisualTransform = (): void => {
+      if (motionDisabled()) {
+        drag.currentDx = 0
+        element.style.transform = ''
+        return
+      }
+      const stripEl = scrollStripRef.current
+      const scrollDelta = (stripEl?.scrollLeft ?? drag.startScrollLeft) - drag.startScrollLeft
+      let dx = (drag.lastClientX - drag.startX) + scrollDelta
+      if (stripEl !== null && stripEl.scrollWidth > 0 && drag.startWidth > 0) {
+        const minDx = Math.min(0, 2 - drag.startOffsetLeft)
+        const maxDx = Math.max(0, stripEl.scrollWidth - 2 - (drag.startOffsetLeft + drag.startWidth))
+        dx = Math.max(minDx, Math.min(maxDx, dx))
+      }
+      drag.currentDx = dx
+      element.style.transform = dx === 0 ? '' : `translateX(${dx}px)`
+    }
+
+    const applySiblingDisplacements = (visible: readonly SessionId[], targetVisibleIndex: number): void => {
+      if (motionDisabled() || drag.slotStep <= 0) {
+        clearSiblingTransforms(false)
+        return
+      }
+      const fromIndex = visible.indexOf(id)
+      if (fromIndex === -1) return
+      const nextDisplaced = new Map<SessionId, number>()
+      visible.forEach((tabId, index) => {
+        if (tabId === id) return
+        let shift = 0
+        if (targetVisibleIndex > fromIndex && index > fromIndex && index <= targetVisibleIndex) {
+          shift = -drag.slotStep
+        } else if (targetVisibleIndex < fromIndex && index >= targetVisibleIndex && index < fromIndex) {
+          shift = drag.slotStep
+        }
+        const node = tabNodesRef.current.get(tabId)
+        if (node === undefined) return
+        if (shift !== 0) {
+          nextDisplaced.set(tabId, shift)
+          if (drag.displacedSiblings.get(tabId) !== shift) {
+            node.style.transform = `translateX(${shift}px)`
+          }
+        } else if (drag.displacedSiblings.has(tabId)) {
+          node.style.transform = ''
+        }
+      })
+      for (const prevId of drag.displacedSiblings.keys()) {
+        if (!nextDisplaced.has(prevId)) {
+          const prevNode = tabNodesRef.current.get(prevId)
+          if (prevNode !== undefined) prevNode.style.transform = ''
+        }
+      }
+      drag.displacedSiblings.clear()
+      for (const [tabId, shift] of nextDisplaced) {
+        drag.displacedSiblings.set(tabId, shift)
+      }
+    }
+
+    const syncDropTarget = (): boolean => {
+      const visible = visibleTabIdsRef.current
+      if (visible.length < 2 || !visible.includes(id)) {
+        cancelDrag('immediate')
+        return false
+      }
+      const { targetVisibleIndex, dropSlotIndex: nextSlot } = resolvePointerDropTarget(
+        visible,
+        id,
+        tabNodesRef.current,
+        scrollStripRef.current,
+        drag.lastClientX,
+      )
+      drag.targetVisibleIndex = targetVisibleIndex
+      applySiblingDisplacements(visible, targetVisibleIndex)
+      setDropSlotIndex(prev => (prev === nextSlot ? prev : nextSlot))
+      return true
+    }
+
+    const stepAutoScroll = (): void => {
+      autoScrollRafRef.current = null
+      if (pointerDragRef.current !== drag || !drag.started) return
+      const stripEl = scrollStripRef.current
+      if (stripEl === null) return
+      const delta = computeAutoScrollDelta(stripEl, drag.lastClientX)
+      if (delta === 0) return
+      const prevScrollLeft = stripEl.scrollLeft
+      stripEl.scrollLeft += delta
+      if (stripEl.scrollLeft === prevScrollLeft) return
+      applyVisualTransform()
+      if (!syncDropTarget()) return
+      if (typeof requestAnimationFrame === 'function') {
+        autoScrollRafRef.current = requestAnimationFrame(stepAutoScroll)
+      }
+    }
+
+    const ensureAutoScroll = (): void => {
+      if (autoScrollRafRef.current !== null || typeof requestAnimationFrame !== 'function') return
+      const stripEl = scrollStripRef.current
+      if (stripEl === null || computeAutoScrollDelta(stripEl, drag.lastClientX) === 0) return
+      autoScrollRafRef.current = requestAnimationFrame(stepAutoScroll)
+    }
+
+    const drag: PointerTabDrag = {
+      id,
+      pointerId,
+      element,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: strip?.scrollLeft ?? 0,
+      startOffsetLeft: element.offsetLeft,
+      startWidth: element.offsetWidth,
+      slotStep,
+      started: false,
+      lastClientX: event.clientX,
+      currentDx: 0,
+      targetVisibleIndex: null,
+      displacedSiblings: new Map(),
+      cleanup: () => { detach(false) },
+    }
+    pointerDragRef.current = drag
+
+    const matchesPointer = (ev: PointerEvent): boolean => (
+      (typeof ev.pointerId === 'number' ? ev.pointerId : 0) === pointerId
+    )
+
+    window.addEventListener('pointermove', (moveEvent) => {
+      if (!matchesPointer(moveEvent) || pointerDragRef.current !== drag) return
+      drag.lastClientX = moveEvent.clientX
+      if (!drag.started) {
+        const distance = Math.hypot(moveEvent.clientX - drag.startX, moveEvent.clientY - drag.startY)
+        if (distance < DRAG_THRESHOLD_PX) return
+        drag.started = true
+        if (typeof rawPointerId === 'number') {
+          try {
+            if (typeof element.setPointerCapture === 'function') {
+              element.setPointerCapture(rawPointerId)
+            }
+          } catch {
+            // Ignore synthetic/jsdom pointer capture errors.
+          }
+        }
+        setDraggingTabId(id)
+      }
+      moveEvent.preventDefault()
+      applyVisualTransform()
+      if (syncDropTarget()) ensureAutoScroll()
+    }, { signal })
+
+    window.addEventListener('pointerup', (upEvent) => {
+      if (!matchesPointer(upEvent) || pointerDragRef.current !== drag) return
+      if (!drag.started) {
+        detach(false)
+        return
+      }
+      drag.lastClientX = upEvent.clientX
+      if (!syncDropTarget()) return
+      const finalTarget = drag.targetVisibleIndex
+      const finalDx = drag.currentDx
+      const currentVisible = visibleTabIdsRef.current
+      const fromIndex = currentVisible.indexOf(id)
+      const willReorder = finalTarget !== null && finalTarget !== fromIndex
+      if (willReorder) {
+        const stripEl = scrollStripRef.current
+        const stripRect = stripEl?.getBoundingClientRect()
+        const hasStripBox = stripEl !== null && stripRect !== undefined && stripRect.width > 0
+        const recordLiveLeft = (tabId: SessionId, node: HTMLDivElement, fallbackDx: number): void => {
+          if (hasStripBox && node.offsetWidth > 0) {
+            const liveLeft = node.getBoundingClientRect().left - stripRect.left - stripEl.clientLeft + stripEl.scrollLeft
+            prevLeftsRef.current.set(tabId, liveLeft)
+            return
+          }
+          const baseLeft = prevLeftsRef.current.get(tabId) ?? (node.offsetLeft > 0 ? node.offsetLeft : undefined)
+          if (baseLeft !== undefined && fallbackDx !== 0) {
+            prevLeftsRef.current.set(tabId, baseLeft + fallbackDx)
+          }
+        }
+        recordLiveLeft(id, element, finalDx)
+        for (const [sibId, sibDx] of drag.displacedSiblings) {
+          const sibNode = tabNodesRef.current.get(sibId)
+          if (sibNode !== undefined) recordLiveLeft(sibId, sibNode, sibDx)
+        }
+      }
+      armClickSuppression()
+      detach(willReorder)
+      setDraggingTabId(null)
+      setDropSlotIndex(null)
+      if (willReorder) {
+        setTabIds((prev) => {
+          const next = reorderTabIds(prev, visibleTabIdsRef.current, id, finalTarget)
+          if (next === null) return prev
+          persistTabs(next)
+          return next
+        })
+      } else if (finalDx !== 0 && !motionDisabled() && typeof element.animate === 'function') {
+        element.animate(
+          [{ transform: `translateX(${finalDx}px)` }, { transform: 'none' }],
+          { duration: 140, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+      }
+    }, { signal })
+
+    window.addEventListener('pointercancel', (cancelEvent) => {
+      if (!matchesPointer(cancelEvent) || pointerDragRef.current !== drag) return
+      cancelDrag('immediate')
+    }, { signal })
+
+    window.addEventListener('keydown', (keyEvent) => {
+      if (keyEvent.key !== 'Escape' || pointerDragRef.current !== drag || !drag.started) return
+      keyEvent.preventDefault()
+      keyEvent.stopPropagation()
+      cancelDrag('escape')
+    }, { signal, capture: true })
+
+    window.addEventListener('blur', () => {
+      if (pointerDragRef.current !== drag) return
+      cancelDrag('immediate')
+    }, { signal })
+  }, [clearClickSuppression])
 
   const handleTabListKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -771,25 +1302,38 @@ export function SessionTabBar({
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
         if (!dragOverStrip) setDragOverStrip(true)
+        const visible = visibleTabIdsRef.current
+        const lastId = visible.at(-1)
+        const lastNode = lastId === undefined ? undefined : tabNodesRef.current.get(lastId)
+        const lastRect = lastNode?.getBoundingClientRect()
+        if (lastRect !== undefined && lastRect.width > 0 && event.clientX >= lastRect.right) {
+          setDropSlotIndex(prev => (prev === visible.length ? prev : visible.length))
+        }
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setDragOverStrip(false)
-          setDropBeforeIndex(null)
+          setDropSlotIndex(null)
         }
       }}
       onDrop={(event) => {
         if (!hasSessionDrag(event.dataTransfer.types)) return
         event.preventDefault()
         const id = event.dataTransfer.getData(SESSION_DRAG_TYPE)
-        acceptDraggedSession(id, dropBeforeIndex)
+        acceptDraggedSession(id, dropSlotIndex)
       }}
     >
       <div
         ref={scrollStripRef}
-        className={clsx(css.strip, overflowing && css.stripOverflow)}
+        className={clsx(css.strip, draggingTabId !== null && css.stripDragging)}
         role="tablist"
         aria-label={t('section.sessions')}
+        onClickCapture={(event) => {
+          if (!suppressClickRef.current) return
+          clearClickSuppression()
+          event.preventDefault()
+          event.stopPropagation()
+        }}
         onKeyDown={handleTabListKeyDown}
         onBlur={handleTabListBlur}
       >
@@ -801,13 +1345,18 @@ export function SessionTabBar({
             active={activePanelId === null && id === currentId}
             focusable={id === focusableTabId}
             entering={enteringIds.has(id)}
-            dropBefore={dropBeforeIndex === index}
+            dragging={draggingTabId === id}
+            dropBefore={dropSlotIndex === index}
+            dropAfter={index === visibleTabIds.length - 1 && dropSlotIndex === visibleTabIds.length}
+            showDropBeam={draggingTabId === null || motionDisabled()}
             workspaceName={workspaceNameBySession.get(id)}
+            renderSlot={renderSlot}
             useSessions={useSessions}
             useSessionStatus={useSessionStatus}
             bindNode={bindTabNode}
             onSelect={handleSelect}
             onClose={handleClose}
+            onPointerDownTab={handleTabPointerDown}
             onDragOverTab={handleDragOverTab}
             onDropTab={acceptDraggedSession}
             t={t}
@@ -821,7 +1370,7 @@ export function SessionTabBar({
             className={clsx(css.tab, css.tabClosing, ghost.active && css.tabActive)}
             style={{ left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height }}
           >
-            <span className={ghost.badgeClass}>{ghost.badgeText}</span>
+            <SessionTabLeadingVisual id={ghost.id} hasAgentPreset={ghost.hasAgentPreset} renderSlot={renderSlot} />
             <span className={css.title}>{ghost.title}</span>
           </div>
         ))}
@@ -838,7 +1387,7 @@ export function SessionTabBar({
                 aria-label={t('session.new.label')}
                 onClick={handleNewTab}
               >
-                <IconPlusOutlineRegular size={15} />
+                <IconPlusOutlineMedium size={16} />
               </button>
             </Tooltip>
           )}

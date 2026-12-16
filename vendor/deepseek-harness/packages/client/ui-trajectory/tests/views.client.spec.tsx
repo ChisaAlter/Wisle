@@ -549,9 +549,9 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.getByRole('toolbar', { name: '轨迹工具栏' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '轨迹时间线' })).toBeTruthy()
     expect(view.container.querySelector('[data-conversation-composer-overlay]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '收起所有轮次' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起轮次' }))
     expect(view.container.querySelector('[data-collapsed-summary="turn"]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '展开所有轮次' }))
+    fireEvent.click(screen.getByRole('button', { name: '展开轮次' }))
     expect(screen.getByRole('row', { name: /用户/ })).toBeTruthy()
     expect(screen.queryByTestId('chat-body')).toBeNull()
     expect(b.loadOlder).not.toHaveBeenCalled()
@@ -792,10 +792,10 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.getByRole('toolbar', { name: '轨迹工具栏' })).toBeTruthy()
     expect(screen.getByText('无计时数据')).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', {
-      name: '收起所有轮次',
+      name: '收起轮次',
     }).disabled).toBe(false)
     expect(screen.getByRole<HTMLButtonElement>('button', {
-      name: '收起所有调用',
+      name: '收起调用',
     }).disabled).toBe(false)
     expect(screen.queryByRole('row')).toBeNull()
     expect(screen.queryByText(/turns ·/)).toBeNull()
@@ -891,7 +891,7 @@ describe('timeline projection', () => {
       />,
     )
 
-    const boundary = screen.getByLabelText('Load earlier history')
+    const boundary = screen.getByLabelText('Load earlier')
     expect(boundary.getAttribute('data-earlier-history')).not.toBeNull()
     const plot = screen.getByLabelText('Timeline overview; drag horizontally to focus events')
     fireEvent.pointerMove(plot, { clientX: 50, pointerId: 1 })
@@ -903,7 +903,7 @@ describe('timeline projection', () => {
     fireEvent.keyDown(boundary, { key: 'Tab' })
     fireEvent.focus(boundary)
     expect(screen.getByRole('tooltip').textContent)
-      .toContain('Click to load earlier history')
+      .toContain('Load earlier')
     fireEvent.click(boundary)
     expect(onLoadEarlier).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('Loading earlier history…')).toBeTruthy()
@@ -916,7 +916,7 @@ describe('timeline projection', () => {
         onRangeChange={vi.fn()}
       />,
     )
-    expect(screen.queryByLabelText('Load earlier history')).toBeNull()
+    expect(screen.queryByLabelText('Load earlier')).toBeNull()
     expect(screen.queryByLabelText('Loading earlier history')).toBeNull()
   })
 
@@ -997,13 +997,13 @@ describe('timeline projection', () => {
       />,
     )
     const plot = screen.getByLabelText('Timeline overview; drag horizontally to focus events')
-    expect(screen.getByLabelText('Load earlier history')).toBeTruthy()
+    expect(screen.getByLabelText('Load earlier')).toBeTruthy()
     vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue({
       x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 72, width: 100, height: 72,
       toJSON: () => ({}),
     })
     fireEvent.wheel(plot, { clientX: 50, deltaY: -1_000 })
-    expect(screen.queryByLabelText('Load earlier history')).toBeNull()
+    expect(screen.queryByLabelText('Load earlier')).toBeNull()
     const domain = view.container.querySelector<HTMLElement>('[data-timeline-domain]')
     const domainWidth = domain?.style.getPropertyValue('--trajectory-domain-width')
     expect(domainWidth).not.toBe('100%')
@@ -1393,26 +1393,26 @@ describe('TrajectoryView state', () => {
       ...standaloneDuration(),
     }
     const view = render(<TrajectoryView {...props} />)
-    const collapse = screen.getByRole('button', { name: '收起所有子调用' })
-    expect(screen.getByRole('button', { name: '收起所有调用' }).nextElementSibling).toBe(collapse)
+    const collapse = screen.getByRole('button', { name: '收起子调用' })
+    expect(screen.getByRole('button', { name: '收起调用' }).nextElementSibling).toBe(collapse)
     expect(screen.getByRole('row', { name: /子工具.*bash/ })).toBeTruthy()
     fireEvent.click(collapse)
     expect(screen.queryByRole('row', { name: /子工具.*bash/ })).toBeNull()
     expect(screen.getByRole('row', { name: /工具.*run_code/ })).toBeTruthy()
     expect(screen.getByRole('row', { name: /工具.*write/ })).toBeTruthy()
     expect(screen.getByRole('row', { name: /收起的子调用/ }).textContent).toBe('…3 个工具调用 · bash, read, grep')
-    fireEvent.click(screen.getByRole('button', { name: '展开所有子调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '展开子调用' }))
     expect(screen.getByRole('row', { name: /子工具.*bash/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '收起所有子调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起子调用' }))
     fireEvent.keyDown(screen.getByRole('row', { name: /收起的子调用/ }), { key: 'Enter' })
     expect(screen.getByRole('row', { name: /子工具.*bash/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '收起所有子调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起子调用' }))
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索轨迹' }), { target: { value: 'bash' } })
     expect(screen.getByRole('row', { name: /子工具.*bash/ })).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索轨迹' }), { target: { value: '' } })
     expect(screen.queryByRole('row', { name: /子工具.*bash/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '收起所有调用' }))
-    fireEvent.click(screen.getByRole('button', { name: '收起所有轮次' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起轮次' }))
     view.rerender(<TrajectoryView {...props} viewRequest={{ view: 'trajectory', focus: 'grandchild' }} />)
     expect(screen.getByRole('row', { name: /子工具.*grep/ }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByRole('row', { name: /收起的/ })).toBeNull()
@@ -1424,7 +1424,7 @@ describe('TrajectoryView state', () => {
       {...standaloneHistory(historySnapshot(nestedCallNodes))}
       {...standaloneDuration()}
     />)
-    fireEvent.click(screen.getByRole('button', { name: '收起所有子调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起子调用' }))
     const summary = screen.getByRole('row', { name: /收起的子调用.*3 个工具调用/ })
     expect(summary.tabIndex).toBe(0)
     if (activation === 'click') fireEvent.click(summary)
@@ -1443,14 +1443,14 @@ describe('TrajectoryView state', () => {
       {...standaloneHistory(historySnapshot(nestedCallNodes))}
       {...standaloneDuration()}
     />)
-    fireEvent.click(screen.getByRole('button', { name: '收起所有子调用' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起子调用' }))
     for (const kind of outer) {
-      fireEvent.click(screen.getByRole('button', { name: `收起所有${kind}` }))
+      fireEvent.click(screen.getByRole('button', { name: `收起${kind}` }))
     }
     expect(screen.getAllByRole('row', { name: /收起的/ })).toHaveLength(1)
     expect(screen.queryByRole('row', { name: /收起的子调用/ })).toBeNull()
     for (const kind of outer.toReversed()) {
-      fireEvent.click(screen.getByRole('button', { name: `展开所有${kind}` }))
+      fireEvent.click(screen.getByRole('button', { name: `展开${kind}` }))
     }
     expect(screen.getByRole('row', { name: /收起的子调用/ })).toBeTruthy()
     expect(screen.getByRole('row', { name: /工具.*write/ })).toBeTruthy()
@@ -1501,7 +1501,7 @@ describe('TrajectoryView state', () => {
 
     act(() => { trajectory.set(historySnapshot(nodes)) })
     expect(screen.getByRole('table').getAttribute('aria-rowcount')).toBe('51')
-    fireEvent.click(screen.getAllByRole('button', { name: '加载更早的历史' }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: '加载更早' }).at(-1)!)
     expect(screen.getByRole('table').getAttribute('aria-rowcount')).toBe('101')
     expect(loadOlder).not.toHaveBeenCalled()
 
@@ -1669,7 +1669,7 @@ describe('TrajectoryView state', () => {
         setActualDuration={(value) => { firstDuration.set(value) }}
       />,
     )
-    const duration = screen.getByRole('button', { name: '使用实际时长' })
+    const duration = screen.getByRole('button', { name: '按实际时长' })
 
     expect(duration.getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(duration)
@@ -1685,7 +1685,7 @@ describe('TrajectoryView state', () => {
         setActualDuration={(value) => { restoredDuration.set(value) }}
       />,
     )
-    expect(screen.getByRole('button', { name: '使用实际时长' }).getAttribute('aria-pressed'))
+    expect(screen.getByRole('button', { name: '按实际时长' }).getAttribute('aria-pressed'))
       .toBe('true')
   })
 

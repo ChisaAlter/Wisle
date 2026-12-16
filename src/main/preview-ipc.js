@@ -8,7 +8,7 @@ const { discoverLocalServers } = require('./preview-common');
 const { createPreviewController } = require('./preview-controller');
 
 function createDynamicWorkspaceAuthority() {
-  const cached = createCachedWorkspaceAuthority({ allowScratchCwd: true });
+  const cached = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
   return {
     authorizedRoot: () => cached.get().authorizedRoot(),
     authorizedRoots: () => cached.get().authorizedRoots(),

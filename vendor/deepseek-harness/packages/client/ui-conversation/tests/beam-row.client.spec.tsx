@@ -44,26 +44,26 @@ function mount(opts: { enabled?: boolean; writable?: boolean } = {}) {
 describe('BeamRow', () => {
   it('writes the Switch immediately and disables it when the Host is not writable', () => {
     const writable = mount()
-    const toggle = screen.getByRole('switch', { name: 'Thinking glow when sending' })
+    const toggle = screen.getByRole('switch', { name: 'Thinking glow' })
     expect(toggle).toHaveProperty('checked', true)
     fireEvent.click(toggle)
     expect(writable.setComposerBeam).toHaveBeenCalledWith(false)
     cleanup()
     mount({ enabled: true, writable: false })
-    expect(screen.getByRole('switch', { name: 'Thinking glow when sending' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'Thinking glow' })).toHaveProperty('disabled', true)
   })
 
   it('keeps the Switch on the shared trailing axis by placing the settings button before it', () => {
     mount()
-    const button = screen.getByRole('button', { name: 'Configure thinking glow' })
-    const toggle = screen.getByRole('switch', { name: 'Thinking glow when sending' })
+    const button = screen.getByRole('button', { name: 'Customize' })
+    const toggle = screen.getByRole('switch', { name: 'Thinking glow' })
     expect(button.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(toggle.parentElement?.parentElement?.lastElementChild).toBe(toggle.parentElement)
   })
 
   it('opens a draft modal, previews edits, and saves or resets the complete style', () => {
     const mounted = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure thinking glow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     expect(screen.getByRole('dialog', { name: 'Thinking glow' })).toBeTruthy()
 
     fireEvent.change(screen.getByRole('slider', { name: 'Rotation period' }), { target: { value: '3.25' } })
@@ -76,7 +76,7 @@ describe('BeamRow', () => {
       mode: 'custom',
     }, {})
 
-    fireEvent.click(screen.getByRole('button', { name: 'Configure thinking glow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mounted.saveComposerBeamConfiguration).toHaveBeenLastCalledWith(DEFAULT_COMPOSER_BEAM_STYLE, {})
@@ -84,7 +84,7 @@ describe('BeamRow', () => {
 
   it('rotates palette swatches with the hue offset so chips preview effective colors', () => {
     mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure thinking glow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     const swatch = screen.getByRole('button', { name: 'Aurora' }).firstElementChild as HTMLElement
     expect(swatch.style.filter).toBe('hue-rotate(0deg)')
     fireEvent.change(screen.getByRole('slider', { name: 'Hue offset' }), { target: { value: '90' } })
@@ -93,9 +93,18 @@ describe('BeamRow', () => {
 
   it('discards modal edits on cancel', () => {
     const mounted = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Configure thinking glow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     fireEvent.change(screen.getByRole('slider', { name: 'Hue offset' }), { target: { value: '90' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(mounted.saveComposerBeamConfiguration).not.toHaveBeenCalled()
+  })
+
+  it('enables the beam when saving inside the modal while the switch is off', async () => {
+    const mounted = mount({ enabled: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await Promise.resolve()
+    expect(mounted.saveComposerBeamConfiguration).toHaveBeenCalledWith(DEFAULT_COMPOSER_BEAM_STYLE, {})
+    expect(mounted.setComposerBeam).toHaveBeenCalledWith(true)
   })
 })

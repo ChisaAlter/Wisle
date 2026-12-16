@@ -44,20 +44,20 @@ internal fun localizeModelProviderError(raw: String): String {
     val lower = clean.lowercase()
     return when {
         "resolves no models" in lower && "catalog does not describe" in lower ->
-            "该供应商尚未声明可用模型，请在供应商设置中添加模型列表"
+            "该提供商尚未声明可用模型，请在提供商设置中添加模型列表"
         "has no models" in lower || "no models configured" in lower ->
-            "该供应商尚未配置模型列表"
+            "该提供商尚未配置模型列表"
         "missing api key" in lower || ("api key" in lower && ("missing" in lower || "required" in lower || "empty" in lower)) ||
             "credential" in lower && ("missing" in lower || "not configured" in lower || "unresolved" in lower) ->
             "缺少或未配置 API Key 凭据"
         "401" in lower || "unauthorized" in lower || "invalid_api_key" in lower || "invalid api key" in lower ->
             "API Key 无效或未授权"
         "403" in lower || "forbidden" in lower ->
-            "供应商拒绝访问（权限不足）"
+            "提供商拒绝访问（权限不足）"
         "econnrefused" in lower || "connection refused" in lower ->
-            "无法连接到供应商接口地址"
+            "无法连接到提供商接口地址"
         "timeout" in lower || "timed out" in lower ->
-            "连接供应商超时"
+            "连接提供商超时"
         else -> clean
     }
 }
@@ -91,7 +91,7 @@ internal fun NativeModelPickerContent(
 ) {
     val colors = dsh()
     if (state.modelOptions.size > 4) {
-        NativeField(modelQuery, onModelQueryChange, "搜索模型名称或供应商…", leadingGlyph = NativeGlyph.Search)
+        NativeField(modelQuery, onModelQueryChange, "搜索模型名称或提供商…", leadingGlyph = NativeGlyph.Search)
     }
     if (state.modelOptions.isEmpty()) {
         if (state.modelCatalogLoading) {
@@ -138,7 +138,7 @@ internal fun NativeModelPickerContent(
                 }
                 else -> {
                     Text(
-                        "电脑端当前未启用可用模型，请先检查供应商接口与 API 凭据配置。",
+                        "电脑端当前未启用可用模型，请先检查提供商接口与 API 凭据配置。",
                         color = colors.labelSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
@@ -173,7 +173,7 @@ internal fun NativeModelPickerContent(
                             .clickable(role = Role.Button, onClick = onOpenModelSettings),
                     ) {
                         Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("配置模型与供应商", color = colors.labelPrimaryForeground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("配置模型与提供商", color = colors.labelPrimaryForeground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -356,7 +356,7 @@ internal fun NativeModelPickerContent(
             }
             if (onOpenModelSettings != null) {
                 Text(
-                    "管理模型与供应商 →",
+                    "管理模型与提供商 →",
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button, onClick = onOpenModelSettings)
@@ -444,7 +444,7 @@ internal fun NativeModelEffortStepTwo(
         }
     }
     NativePill(
-        label = "应用 ${model.label} (${selectedEffort.label})",
+        label = "应用 ${model.label}（${selectedEffort.label}）",
         primary = true,
         enabled = menuInteractive,
         onClick = { onApply(model.provider, model.id, selectedEffort.id) },
@@ -504,7 +504,7 @@ internal fun NativePermissionPickerContent(
     }
     if (state.permissionOptions.isEmpty()) {
         Text(
-            "权限选项尚未载入",
+            "权限选项尚未加载",
             Modifier.padding(12.dp),
             color = colors.labelSecondary,
             fontSize = 14.sp,

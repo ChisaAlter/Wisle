@@ -129,7 +129,7 @@ function workerStateLabel(state: BotWorkerRow['state'], zh: boolean): string {
   const map: Record<string, [string, string]> = {
     'needs-you': ['等待处理', 'Needs you'],
     queued: ['排队中', 'Queued'],
-    preparing: ['等待接单', 'Awaiting acceptance'],
+    preparing: ['等待接收', 'Awaiting acceptance'],
     verifying: ['验证中', 'Verifying'],
     parked: ['等待重连', 'Awaiting reconnection'],
     running: ['运行中', 'Running'],
@@ -146,7 +146,7 @@ function workerStateLabel(state: BotWorkerRow['state'], zh: boolean): string {
 function crewRoleLabel(role: string | null | undefined, zh: boolean): string {
   if (role === 'researcher') return zh ? '调研员' : 'Researcher';
   if (role === 'reviewer') return zh ? '审校员' : 'Reviewer';
-  return !role || role === 'crew' ? (zh ? '执行船员' : 'Crew') : role;
+  return !role || role === 'crew' ? (zh ? '协作会话' : 'Collaborator') : role;
 }
 
 function formatWorkerDuration(ms: number): string {
@@ -487,7 +487,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       setAdoptCwd('');
       setAdoptRole('crew');
       await loadCrew();
-      botsStore.pushToast({ message: zh ? '已将普通会话收编为船员' : 'Session adopted as crew', tone: 'success' });
+      botsStore.pushToast({ message: zh ? '已关联该会话' : 'Session linked', tone: 'success' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
@@ -505,7 +505,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       if (document.activeElement === release || document.activeElement === document.body) {
         crewToggle.current?.focus({ preventScroll: true });
       }
-      botsStore.pushToast({ message: zh ? '已释放该船员会话' : 'Crew session released', tone: 'info' });
+      botsStore.pushToast({ message: zh ? '已解除该会话的关联' : 'Session unlinked', tone: 'info' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
@@ -677,7 +677,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 title={enriched.parkedReason ? (zh ? `原因：${enriched.parkedReason}` : `Reason: ${enriched.parkedReason}`) : undefined}
               >
                 {enriched.state !== 'parked' && enriched.parkedReason
-                  ? (zh ? `[已泊车] ${workerStateLabel(enriched.state, zh)}` : `[Parked] ${workerStateLabel(enriched.state, zh)}`)
+                  ? (zh ? `[已挂起] ${workerStateLabel(enriched.state, zh)}` : `[Paused] ${workerStateLabel(enriched.state, zh)}`)
                   : workerStateLabel(enriched.state, zh)}
               </span>
             </div>
@@ -934,7 +934,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           >
             <BotChevron open={crewOpen} size={12} />
             <IconUsers size={12} />
-            <span>{zh ? '已收编船员' : 'Adopted crew'}</span>
+            <span>{zh ? '已关联会话' : 'Linked sessions'}</span>
             <span className="dsh-bots-badge">{crewList.length}</span>
           </button>
           <button
@@ -948,7 +948,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             }}
           >
             <IconPlus size={11} />
-            <span>{zh ? '收编普通会话为船员…' : 'Adopt session…'}</span>
+            <span>{zh ? '关联会话…' : 'Link session…'}</span>
           </button>
         </div>
         <div id={crewPanelId}>
@@ -956,8 +956,8 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             {crewList.length === 0 ? (
               <div className="dsh-bots-muted" style={{ marginTop: 4 }}>
                 {zh
-                  ? '暂无收编的普通会话。可把已有开发/调研会话纳入当前队友麾下协同调度。'
-                  : 'No adopted crew sessions yet.'}
+                  ? '暂无已关联会话。可将已有会话关联至此队友协作。'
+                  : 'No linked sessions yet.'}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
@@ -977,7 +977,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                           void handleReleaseCrew(crew.sessionId, crew.membershipEpoch);
                         }}
                       >
-                        {zh ? '释放' : 'Release'}
+                        {zh ? '解除关联' : 'Unlink'}
                       </button>
                     )}
                   >
@@ -1085,7 +1085,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="dsh-bots-psection">
               <div className="dsh-bots-search-section-head">
-                <span>{zh ? '对话 (Chats)' : 'Chats'}</span>
+                <span>{zh ? '对话' : 'Chats'}</span>
                 <span className="dsh-bots-badge">{matchedChats.length}</span>
               </div>
               {matchedChats.length === 0 ? (
@@ -1101,7 +1101,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
 
             <div className="dsh-bots-psection">
               <div className="dsh-bots-search-section-head">
-                <span>{zh ? '后台任务 (Workers)' : 'Workers'}</span>
+                <span>{zh ? '后台任务' : 'Workers'}</span>
                 <span className="dsh-bots-badge">{matchedWorkers.length}</span>
               </div>
               {matchedWorkers.length === 0 ? (
@@ -1120,7 +1120,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
         )
       ) : shownChats.length === 0 ? (
         <div className="dsh-bots-empty">
-          {zh ? '暂无聊天记录。点击右上角「新建对话」开始。' : 'No chats yet.'}
+          {zh ? '暂无对话记录' : 'No chats yet'}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -1298,7 +1298,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           <>
             <div className="dsh-bots-modal-header">
               <div id={titleId} className="dsh-bots-modal-title">
-                {zh ? '收编普通会话为船员' : 'Adopt ordinary session as crew'}
+                {zh ? '关联现有会话' : 'Link existing session'}
               </div>
               <button
                 type="button"
@@ -1313,11 +1313,11 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div id={descriptionId} className="dsh-bots-muted">
                 {zh
-                  ? `将已有普通会话纳入「${bot.name}」的船员编队，随时可一键释放，不会修改原会话历史。`
-                  : `Link an existing session under "${bot.name}" as a crew member. Reversible at any time.`}
+                  ? `将已有会话关联至「${bot.name}」，随时可解除，不影响原历史。`
+                  : `Link an existing session to "${bot.name}". Reversible at any time.`}
               </div>
               <label className="dsh-bots-field">
-                <span className="dsh-bots-muted">{zh ? '普通会话' : 'Conversation'}</span>
+                <span className="dsh-bots-muted">{zh ? '选择会话' : 'Conversation'}</span>
                 <input
                   ref={adoptSessionInputRef}
                   type="text"
@@ -1337,7 +1337,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               </label>
               <CrewRulesChoice zh={zh} checked={shareRules} onChange={setShareRules} />
               <label className="dsh-bots-field">
-                <span className="dsh-bots-muted">{zh ? '船员标题（可选）' : 'Title (optional)'}</span>
+                <span className="dsh-bots-muted">{zh ? '协作标题（可选）' : 'Title (optional)'}</span>
                 <input
                   type="text"
                   className="dsh-bots-input"
@@ -1351,15 +1351,15 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 <input
                   type="text"
                   className="dsh-bots-input"
-                  placeholder="C:/repo/path"
+                  placeholder={zh ? '例如：/path/to/repo' : '/path/to/repo'}
                   value={adoptCwd}
                   onChange={(e) => setAdoptCwd(e.target.value)}
                 />
               </label>
               <label className="dsh-bots-field">
-                <span className="dsh-bots-muted">{zh ? '编队角色' : 'Crew role'}</span>
+                <span className="dsh-bots-muted">{zh ? '协作角色' : 'Collaboration role'}</span>
                 <SettingsSelect
-                  aria-label={zh ? '编队角色' : 'Crew role'}
+                  aria-label={zh ? '协作角色' : 'Collaboration role'}
                   variant="block"
                   size="md"
                   align="start"
@@ -1381,7 +1381,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 disabled={!adoptSessionId.trim() || adoptSessionId.trim() === bot.chatSessionId || adoptSessionId.trim() === bot.homeSessionId || adopting}
                 onClick={() => void handleAdoptSubmit()}
               >
-                {adopting ? (zh ? '收编中…' : 'Adopting…') : (zh ? '确认收编' : 'Adopt crew')}
+                {adopting ? (zh ? '关联中…' : 'Linking…') : (zh ? '确认关联' : 'Link session')}
               </button>
             </div>
           </>

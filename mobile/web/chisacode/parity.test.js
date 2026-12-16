@@ -122,7 +122,7 @@ test('listReadyProviders rejects missing cwd and empty snapshots visibly', async
         return { entries: [{ provider: 'codex', status: 'unavailable' }] };
       },
     }, '/repo'),
-    /没有已就绪的智能体提供方/,
+    /没有已就绪的智能体提供商/,
   );
 });
 
@@ -155,11 +155,11 @@ test('createMobileAgent passes the explicit workspace, provider, and optional mo
 test('createMobileAgent rejects missing choices and malformed daemon results visibly', async () => {
   await assert.rejects(
     () => createMobileAgent({}, { cwd: '', provider: 'dsh' }),
-    /请先选择工作区和提供方/,
+    /请先选择工作区和提供商/,
   );
   await assert.rejects(
     () => createMobileAgent({}, { cwd: '/repo', provider: '' }),
-    /请先选择工作区和提供方/,
+    /请先选择工作区和提供商/,
   );
   await assert.rejects(
     () => createMobileAgent({
@@ -227,7 +227,7 @@ test('listAgentModels maps daemon models and surfaces failures visibly', async (
   ]);
   assert.deepEqual(calls, [['dsh', { cwd: '/repo' }]]);
 
-  await assert.rejects(() => listAgentModels(client, '', '/repo'), /没有提供方信息/);
+  await assert.rejects(() => listAgentModels(client, '', '/repo'), /没有提供商信息/);
   await assert.rejects(
     () => listAgentModels({
       async listProviderModels() { return { error: 'provider offline' }; },

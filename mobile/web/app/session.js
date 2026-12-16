@@ -123,7 +123,7 @@ function sessionLabelFor(sessionId) {
 
 // —— 主机 RPC / shell —— //
 
-const LEGACY_HOST_RPC_MSG = '当前为 dshd 配对会话，旧 Host RPC 已退役';
+const LEGACY_HOST_RPC_MSG = '当前连接暂不支持此旧版功能';
 
 export function assertNotLegacyHostRpc() {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
@@ -624,7 +624,7 @@ function blankWorkspaceChipText(row) {
   // A no-directory task never shows the scratch directory path (desktop parity).
   const scratch = state.workspaces?.scratchCwd;
   const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
-  return noDirectory ? '无工作区文件夹' : (row.workspaceTitle || row.cwd);
+  return noDirectory ? '无工作目录' : (row.workspaceTitle || row.cwd);
 }
 
 /** @param {{ empty?: boolean }} [options] */

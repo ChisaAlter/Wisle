@@ -297,14 +297,14 @@ internal class NativeAnchoredMenuRegression(private val instrumentation: Instrum
             frames(3)
             main {
                 val screenH = activity.window.decorView.height.toFloat()
-                val applyBtn = textAnyClickable("应用 DeepSeek-R1 (深度)")!!
+                val applyBtn = textAnyClickable("应用 DeepSeek-R1（深度）")!!
                 val gapDp = (screenH - applyBtn.boundsInWindow.bottom) / density()
                 check(gapDp >= 24f) { "Bottom sheet CTA too close to bottom edge: gapDp=$gapDp (bottom=${applyBtn.boundsInWindow.bottom} screenH=$screenH)" }
                 trace.appendLine("PASS sheetInset: applyBtnGapDp=$gapDp")
             }
             capture(File(shotDir, "08_model_effort_sheet.png"))
 
-            main { click(textAnyClickable("应用 DeepSeek-R1 (深度)")!!) }
+            main { click(textAnyClickable("应用 DeepSeek-R1（深度）")!!) }
             await("effort applied") {
                 actions.any { it.type == "model" && it.model == "deepseek-r1" && it.reasoningEffort == "high" }
             }

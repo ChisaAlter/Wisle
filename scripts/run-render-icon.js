@@ -6,6 +6,7 @@ const repoRoot = path.join(__dirname, '..');
 const electronBin = [
   process.env.ELECTRON_PATH,
   path.join(repoRoot, 'node_modules', 'electron', 'dist', 'electron.exe'),
+  path.join(repoRoot, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron'),
   path.join(repoRoot, 'node_modules', 'electron', 'dist', 'electron'),
 ].find((item) => item && fs.existsSync(item));
 
@@ -14,8 +15,11 @@ if (!electronBin) {
   process.exit(1);
 }
 
-const child = spawn(electronBin, [path.join(__dirname, 'render-icon.js')], {
+const childEnv = { ...process.env };
+delete childEnv.ELECTRON_RUN_AS_NODE;
+const child = spawn(electronBin, [path.join(__dirname, 'render-icon.js'), ...process.argv.slice(2)], {
   cwd: repoRoot,
+  env: childEnv,
   stdio: 'inherit',
   windowsHide: true,
 });

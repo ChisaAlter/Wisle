@@ -23,6 +23,7 @@ files:
   - '!node_modules/dsh-shared/**'
   - assets/icon.ico
   - assets/icon.png
+  - assets/icon-mac.png
   - assets/icon.svg
   - assets/whale-head.png
   - package.json
@@ -49,6 +50,9 @@ win:
     - target: nsis
       arch:
         - x64
+
+mac:
+  icon: assets/icon-mac.png
 
 nsis:
   oneClick: false

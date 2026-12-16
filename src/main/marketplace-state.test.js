@@ -63,14 +63,14 @@ test('a returned plugin operation without a restart result remains explicitly un
   assert.equal(await recordMarketplaceOperation('update', 'acme/demo', async () => result), result);
   const operation = listMarketplaceState().operations[0];
   assert.equal(operation.status, 'interrupted');
-  assert.match(operation.error, /Harness 重启结果尚未确认/);
+  assert.match(operation.error, /核心服务重启结果尚未确认/);
   assert.ok(Number.isFinite(operation.finishedAt));
 });
 
 for (const [name, outcome, expectedWarning] of [
-  ['confirmed restart', { ok: true, harnessStarted: true }, /插件操作及 Harness 重启已完成/],
-  ['restart failure', { ok: true, harnessStarted: false, error: 'restart failed' }, /Harness 未重新启动/],
-  ['unknown restart', { ok: true }, /Harness 重启结果尚未确认/],
+  ['confirmed restart', { ok: true, harnessStarted: true }, /插件操作及核心服务重启已完成/],
+  ['restart failure', { ok: true, harnessStarted: false, error: 'restart failed' }, /核心服务未能自动重启/],
+  ['unknown restart', { ok: true }, /核心服务重启结果尚未确认/],
   ['operation failure', { ok: false, error: 'install failed' }, /插件操作未完成/],
 ]) {
   test(`history storage failure preserves the ${name} outcome and reports the redacted storage error`, async (t) => {

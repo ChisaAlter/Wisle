@@ -190,7 +190,7 @@ internal fun NativeQueuePanel(
             title = "编辑待发送消息",
             onDismiss = { editingId = ""; submitted = false; submitError = "" },
             feedback = submitError.ifBlank { localBlockingReason },
-            feedbackHint = "修改待发送内容后点击保存。",
+            feedbackHint = "",
             actions = {
                 NativePill("保存修改", primary = true, enabled = canEdit && editedText.isNotBlank(), onClick = {
                     if (canEdit && editedText.isNotBlank()) {

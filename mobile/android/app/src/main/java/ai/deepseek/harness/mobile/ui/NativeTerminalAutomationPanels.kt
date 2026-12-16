@@ -189,7 +189,7 @@ internal fun NativeTerminalPanel(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("改名", fontSize = 11.sp)
+                    Text("重命名", fontSize = 11.sp)
                 }
                 OutlinedButton(
                     onClick = {
@@ -498,13 +498,13 @@ internal fun NativeAutomationPanel(
                     selected = segment == "schedules",
                     enabled = !state.busy,
                     onClick = { segment = "schedules"; showCreate = false; confirmKind = "" },
-                    label = { Text("定时任务 (${schedules.size})") },
+                    label = { Text("定时任务（${schedules.size}）") },
                 )
                 FilterChip(
                     selected = segment == "loops",
                     enabled = !state.busy,
                     onClick = { segment = "loops"; showCreate = false; confirmKind = "" },
-                    label = { Text("自主循环 (${loops.size})") },
+                    label = { Text("自主循环（${loops.size}）") },
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { showCreate = !showCreate; confirmKind = "" }, enabled = available) {
@@ -553,7 +553,7 @@ internal fun NativeAutomationPanel(
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (segment == "schedules") "新建定时任务" else "启动自主循环", fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
                         Text(
-                            if (scheduleForm) "在电脑上新建 Claude 任务。Cron 按 UTC 计时。" else "将在电脑上立即启动，使用远程服务的默认执行器。",
+                            if (scheduleForm) "Cron 按 UTC 计算" else "使用默认模型立即启动",
                             color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 19.sp,
                         )
                         OutlinedTextField(

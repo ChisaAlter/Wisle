@@ -9,11 +9,16 @@
   margin-block-end: 3px;
   padding: 0 8px 3px;
   box-sizing: border-box;
-  border-block-end: 0.5px solid var(--dsw-alias-border-l2);
+  border-block-end: 0.5px solid var(--dsh-input-border, var(--dsw-alias-border-l2));
   background: transparent;
   cursor: text;
   color: var(--dsw-alias-label-tertiary);
   overflow: hidden;
+  transition: border-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
+}
+
+.field:focus-within {
+  border-block-end-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 .leading,

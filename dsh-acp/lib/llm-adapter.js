@@ -381,7 +381,7 @@ export function createLlmAdapter({
       if (isAuxiliaryCall(callOptions)) {
         // Title generation, compaction, vision describe and the next-prompt
         // predictor are not conversational turns — never spawn the agent.
-        yield { type: 'finish', reason: 'stop' };
+        yield { type: 'finish', reason: { kind: 'stop' } };
         return;
       }
       const provider = callOptions.provider;

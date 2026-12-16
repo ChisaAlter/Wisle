@@ -124,10 +124,10 @@ describe('Session export Header action', () => {
     const b = bench()
     fireEvent.click(b.view.getByRole('button', { name: 'More actions' }))
     expect(b.view.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      'Copy Session as Markdown',
-      'Download session log',
+      'Copy as Markdown',
+      'Export session log',
     ])
-    fireEvent.click(b.view.getByRole('menuitem', { name: 'Copy Session as Markdown' }))
+    fireEvent.click(b.view.getByRole('menuitem', { name: 'Copy as Markdown' }))
     await waitFor(() => { expect(b.copyMarkdown).toHaveBeenCalledWith(SID) })
     expect(b.request).not.toHaveBeenCalled()
     expect(b.view.queryByRole('menu')).toBeNull()
@@ -142,9 +142,9 @@ describe('Session export Header action', () => {
     expect(copyController.store.getSnapshot().copying).toBe(true)
 
     fireEvent.click(b.view.getByRole('button', { name: 'More actions' }))
-    const copyItem = b.view.getByRole('menuitem', { name: 'Copy Session as Markdown' })
+    const copyItem = b.view.getByRole('menuitem', { name: 'Copy as Markdown' })
     await waitFor(() => { expect((copyItem as HTMLButtonElement).disabled).toBe(true) })
-    expect((b.view.getByRole('menuitem', { name: 'Download session log' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((b.view.getByRole('menuitem', { name: 'Export session log' }) as HTMLButtonElement).disabled).toBe(false)
     expect((b.view.getByRole('menuitem', { name: 'Feedback' }) as HTMLButtonElement).disabled).toBe(false)
 
     gate.resolve(new Response('markdown'))
@@ -155,10 +155,10 @@ describe('Session export Header action', () => {
 
   it('keeps export in More when feedback is unavailable without a duplicate toolbar button', () => {
     const b = bench()
-    expect(b.view.queryByRole('button', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Export session log' })).toBeNull()
     fireEvent.click(b.view.getByRole('button', { name: 'More actions' }))
     expect(b.view.queryByRole('menuitem', { name: 'Feedback' })).toBeNull()
-    expect(b.view.getByRole('menuitem', { name: 'Download session log' })).toBeTruthy()
+    expect(b.view.getByRole('menuitem', { name: 'Export session log' })).toBeTruthy()
   })
 
   it('updates the open menu when feedback becomes available, unloads, and reloads', () => {
@@ -169,7 +169,7 @@ describe('Session export Header action', () => {
     expect(b.view.getByRole('menuitem', { name: 'Feedback' })).toBeTruthy()
     act(() => { b.feedback.set(false) })
     expect(b.view.queryByRole('menuitem', { name: 'Feedback' })).toBeNull()
-    expect(b.view.getByRole('menuitem', { name: 'Download session log' })).toBeTruthy()
+    expect(b.view.getByRole('menuitem', { name: 'Export session log' })).toBeTruthy()
     act(() => { b.feedback.set(true) })
     fireEvent.click(b.view.getByRole('menuitem', { name: 'Feedback' }))
     expect(b.openFeedback).toHaveBeenCalledWith(SID)
@@ -184,13 +184,13 @@ describe('Session export Header action', () => {
       <SessionLogDownloadTitlebarAction {...b.titlebarProps} {...legacyProps} />
     </>)
     expect(legacyProps.useTitlebarAction).not.toHaveBeenCalled()
-    expect(b.view.queryByRole('button', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Export session log' })).toBeNull()
     const button = b.view.getByRole('button', { name: 'More actions' })
     expect(button.querySelector('svg')).not.toBeNull()
     expect(button.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(b.view.getByRole('menuitem', { name: 'Download session log' }))
+    fireEvent.click(b.view.getByRole('menuitem', { name: 'Export session log' }))
     await waitFor(() => {
       expect(b.request).toHaveBeenCalledExactlyOnceWith(SID)
       expect(b.view.getAllByRole('alert')).toHaveLength(1)
@@ -202,9 +202,9 @@ describe('Session export Header action', () => {
   it('closes the menu on Escape without downloading', () => {
     const b = bench()
     fireEvent.click(b.view.getByRole('button', { name: 'More actions' }))
-    expect(b.view.getByRole('menuitem', { name: 'Download session log' })).toBeTruthy()
+    expect(b.view.getByRole('menuitem', { name: 'Export session log' })).toBeTruthy()
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(b.view.queryByRole('menuitem', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('menuitem', { name: 'Export session log' })).toBeNull()
     expect(b.request).not.toHaveBeenCalled()
   })
 
@@ -220,9 +220,9 @@ describe('Session export Header action', () => {
     const button = b.view.getByRole('button', { name: 'More actions' })
     expect(button).toHaveProperty('disabled', false)
     expect(button.getAttribute('aria-busy')).not.toBe('true')
-    expect(b.view.queryByRole('button', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Export session log' })).toBeNull()
     fireEvent.click(button)
-    const item = b.view.getByRole('menuitem', { name: 'Download session log' })
+    const item = b.view.getByRole('menuitem', { name: 'Export session log' })
     expect(item).toHaveProperty('disabled', true)
     expect(item.getAttribute('aria-busy')).toBe('true')
     fireEvent.click(item)
@@ -234,8 +234,8 @@ describe('Session export Header action', () => {
     expect(b.view.queryByRole('menu')).toBeNull()
     fireEvent.click(button)
     await act(async () => { release(new Response('zip')); await download })
-    expect(b.view.getByRole('menuitem', { name: 'Download session log' })).toHaveProperty('disabled', false)
-    expect(b.view.getByRole('menuitem', { name: 'Download session log' }).getAttribute('aria-busy')).toBe('false')
+    expect(b.view.getByRole('menuitem', { name: 'Export session log' })).toHaveProperty('disabled', false)
+    expect(b.view.getByRole('menuitem', { name: 'Export session log' }).getAttribute('aria-busy')).toBe('false')
     expect(save).toHaveBeenCalledOnce()
   })
 
@@ -248,14 +248,14 @@ describe('Session export Header action', () => {
     act(() => { b.sessions.set(sessionList(SID)) })
     expect(await b.view.findAllByRole('alert')).toHaveLength(1)
     expect(b.view.getByRole('alert').textContent).toBe('Session download started')
-    expect(b.view.queryByRole('button', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Export session log' })).toBeNull()
   })
 
   it('keeps both entries and the download feedback absent for managed sessions', () => {
     const b = bench({ managed: true, feedbackAvailable: true })
     act(() => { b.controller.store.set({ bySession: { [SID]: { open: true, status: 'success', error: null } } }) })
     expect(b.view.queryByRole('button', { name: 'More actions' })).toBeNull()
-    expect(b.view.queryByRole('button', { name: 'Download session log' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: 'Export session log' })).toBeNull()
     expect(b.view.queryByRole('alert')).toBeNull()
   })
 })

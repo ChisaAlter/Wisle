@@ -56,7 +56,7 @@ test('resuming a partial commit/push/PR never commits again', async () => {
 });
 
 test('progress is bound to the original operation sequence', async () => {
-  await assert.rejects(runStackedGit(() => assert.fail('no write'), 'commit_push', {}, { completed: ['git-push'] }), /progress/);
+  await assert.rejects(runStackedGit(() => assert.fail('no write'), 'commit_push', {}, { completed: ['git-push'] }), /进度不匹配/);
 });
 
 test('branch continuation is one locked sequence and never creates the branch twice', async () => {

@@ -52,34 +52,35 @@ window.__ModuleLoader__.load({
     var NS = "usage-panel";
     var zhCN = {
       "nav.label": "\u7528\u91CF\u4E0E\u8D39\u7528",
-      "nav.subtitle": "\u53EA\u8BFB\u91CD\u7B97\u4F1A\u8BDD\u65E5\u5FD7 \xB7 \u6C38\u4E0D\u5199\u56DE",
+      "nav.subtitle": "\u672C\u5730\u7528\u91CF\u7EDF\u8BA1",
       "kpi.total": "Token \u603B\u7528\u91CF",
       "kpi.total.detail": "\u8F93\u5165 {input} \xB7 \u8F93\u51FA {output} \xB7 \u7F13\u5B58\u8BFB {cacheRead}",
-      "kpi.sessions": "\u603B\u4F1A\u8BDD\u6570\u91CF",
-      "kpi.sessions.detail": "\u603B\u4F1A\u8BDD {total} \xB7 \u6709\u7528\u91CF\u4F1A\u8BDD\uFF1A\u4E3B {main} \xB7 \u5B50\u4EE3\u7406 {subagent}",
+      "kpi.sessions": "\u4F1A\u8BDD\u6570",
+      "kpi.sessions.detail": "\u5171 {total} \xB7 \u4E3B\u4F1A\u8BDD {main} \xB7 \u5B50\u667A\u80FD\u4F53 {subagent}",
       "kpi.topModel": "\u6700\u5E38\u7528\u6A21\u578B",
       "kpi.topModel.detail": "\u5360\u6BD4 {pct}%",
       "kpi.hitRate": "\u7F13\u5B58\u547D\u4E2D\u7387",
       "kpi.hitRate.detail": "\u8BFB {read} \xB7 \u5199 {write}",
       "kpi.hitRate.none": "\u6682\u65E0\u7F13\u5B58\u6570\u636E",
-      "kpi.cost": "\u8D39\u7528\u5408\u8BA1(\u4F30\u7B97)",
+      "kpi.cost": "\u4F30\u7B97\u8D39\u7528",
       "kpi.cost.detail": "\u5CF0\u6BB5 {peak} \xB7 \u8C37\u6BB5 {idle}",
-      "kpi.cost.none": "\u6682\u65E0\u5DF2\u5B9A\u4EF7\u6A21\u578B",
-      "sessions.cost.none": "\u8BE5\u4F1A\u8BDD\u6A21\u578B\u672A\u5B9A\u4EF7",
+      "kpi.cost.none": "\u672A\u5B9A\u4EF7",
+      "sessions.cost.none": "\u6A21\u578B\u672A\u5B9A\u4EF7",
       "heat.title": "\u6D3B\u8DC3\u70ED\u529B\u56FE",
       "heat.sub.fallback": "\u6700\u8FD1 182 \u5929 \xB7 UTC",
       "heat.window": "{tokens} Tokens \xB7 \u6D3B\u8DC3 {active} \u5929",
       "heat.range": "{range}\uFF1A{tokens} Tokens \xB7 \u6D3B\u8DC3 {active}/{total} \u5929",
       "heat.clear": "\u6E05\u9664\u9009\u62E9",
-      "heat.hint": "\u5355\u51FB\u9009\u4E2D\u65E5\u671F\uFF0CShift+\u5355\u51FB\u6269\u5C55\u8303\u56F4",
+      "heat.hint": "\u5355\u51FB\u9009\u65E5\u671F \xB7 Shift+\u5355\u51FB\u9009\u8303\u56F4",
       "heat.less": "\u5C11",
       "heat.more": "\u591A",
       "heat.day": "{date} \xB7 {tokens} Tokens",
-      "heat.cost": "\u5F53\u65E5\u8D39\u7528\u5408\u8BA1",
+      "heat.cost": "\u5F53\u65E5\u8D39\u7528",
       "heat.costNone": "\u672A\u5B9A\u4EF7",
       "bar.title": "\u6BCF\u65E5 Token \u7528\u91CF",
       "bar.sub": "\u6309\u6A21\u578B\u5806\u53E0",
       "bar.day": "{date} \xB7 \u5171 {tokens} Tokens",
+      "bar.rangeDays": "{days} \u5929",
       "donut.title": "\u6A21\u578B\u7528\u91CF",
       "donut.model": "\u6A21\u578B",
       "donut.tokens": "\u7528\u91CF",
@@ -88,10 +89,10 @@ window.__ModuleLoader__.load({
       "donut.share": "\u5360\u6BD4",
       "donut.hitRate": "\u547D\u4E2D\u7387",
       "sessions.title": "\u4F1A\u8BDD\u7528\u91CF\u6392\u884C",
-      "sessions.sub": "\u6309\u5168\u90E8\u5386\u53F2\u7528\u91CF",
+      "sessions.sub": "\u5168\u90E8\u5386\u53F2",
       "sessions.untitled": "\u672A\u547D\u540D\u4F1A\u8BDD",
       "sessions.main": "\u4E3B\u4F1A\u8BDD",
-      "sessions.subagent": "\u5B50\u4EE3\u7406",
+      "sessions.subagent": "\u5B50\u667A\u80FD\u4F53",
       "sessions.tokens": "{tokens} Tokens",
       "sessions.lastActive": "\u6700\u8FD1\u6D3B\u8DC3 {date}",
       "sessions.hSession": "\u4F1A\u8BDD",
@@ -105,13 +106,13 @@ window.__ModuleLoader__.load({
       "sort.tokens": "Token \u6392\u5E8F",
       "sort.cost": "\u8D39\u7528\u6392\u5E8F",
       "projects.title": "\u9879\u76EE\u7528\u91CF\u6392\u884C",
-      "projects.sub": "\u6309\u4F1A\u8BDD\u5DE5\u4F5C\u76EE\u5F55\u805A\u5408",
+      "projects.sub": "\u6309\u5DE5\u4F5C\u76EE\u5F55",
       "projects.hProject": "\u9879\u76EE",
       "projects.hCost": "\u8D39\u7528\u5408\u8BA1",
       "projects.hTokens": "Token \u7528\u91CF",
       "projects.empty": "\u6682\u65E0\u9879\u76EE\u7528\u91CF\u6570\u636E",
       "projects.loading": "\u6B63\u5728\u52A0\u8F7D\u9879\u76EE\u7528\u91CF\u2026",
-      "providers.title": "\u670D\u52A1\u5546\u7528\u91CF",
+      "providers.title": "\u63D0\u4F9B\u5546\u7528\u91CF",
       "export.button": "\u5BFC\u51FA",
       "export.json": "\u5BFC\u51FA JSON",
       "export.daily": "\u5BFC\u51FA\u6BCF\u65E5 CSV",
@@ -122,11 +123,11 @@ window.__ModuleLoader__.load({
       "export.failed": "\u5BFC\u51FA\u5931\u8D25\uFF1A{msg}",
       "refresh.button": "\u5237\u65B0",
       "refresh.loading": "\u5237\u65B0\u4E2D\u2026",
-      "refresh.title": "\u91CD\u65B0\u62C9\u53D6\u6700\u65B0\u7EDF\u8BA1",
-      "status.loading": "\u6B63\u5728\u7EDF\u8BA1\u4F1A\u8BDD\u65E5\u5FD7\u2026",
-      "status.loading.hint": "\u9996\u6B21\u6253\u5F00\u6216\u5237\u65B0\u65F6\u8BFB\u53D6\u4F1A\u8BDD\u65E5\u5FD7\uFF0C\u5386\u53F2\u8F83\u591A\u65F6\u53EF\u80FD\u9700\u8981\u4E00\u4E9B\u65F6\u95F4",
-      "status.fresh": "\u6570\u636E\u66F4\u65B0\u4E8E {time} \xB7 UTC",
-      "status.stale": "\u6570\u636E\u66F4\u65B0\u4E8E {time} \xB7 \u540E\u53F0\u66F4\u65B0\u4E2D\u2026",
+      "refresh.title": "\u5237\u65B0\u7EDF\u8BA1",
+      "status.loading": "\u7EDF\u8BA1\u4E2D\u2026",
+      "status.loading.hint": "\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u4F1A\u8BDD\u65E5\u5FD7\uFF0C\u5386\u53F2\u8F83\u591A\u65F6\u8BF7\u7A0D\u5019",
+      "status.fresh": "\u66F4\u65B0\u4E8E {time} UTC",
+      "status.stale": "\u66F4\u65B0\u4E8E {time} \xB7 \u540C\u6B65\u4E2D\u2026",
       "status.fallback": "\u663E\u793A\u7F13\u5B58\u6570\u636E\uFF08\u66F4\u65B0\u5931\u8D25\u4E8E {time}\uFF09",
       "status.error": "\u52A0\u8F7D\u5931\u8D25\uFF1A{msg}",
       "status.repair": "\u4FEE\u590D",
@@ -134,18 +135,20 @@ window.__ModuleLoader__.load({
       "status.repairHint": "{count} \u4E2A\u4F1A\u8BDD\u65E5\u5FD7\u8BFB\u53D6\u5931\u8D25",
       "status.repairDone": "\u5DF2\u4FEE\u590D\u5E76\u6062\u590D {count} \u6761\u4E8B\u4EF6\uFF08\u539F\u4EF6\u5DF2\u5907\u4EFD\uFF09",
       "status.repairRefreshFailed": "\u5DF2\u4FEE\u590D\u5E76\u6062\u590D {count} \u6761\u4E8B\u4EF6\uFF08\u539F\u4EF6\u5DF2\u5907\u4EFD\uFF09\uFF1B\u7EDF\u8BA1\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5",
-      "status.repairStill": "\u4FEE\u590D\u5DF2\u751F\u6548(\u6587\u4EF6\u5DF2\u91CD\u5199);\u82E5\u63D0\u793A\u4ECD\u663E\u793A,\u8BF7\u91CD\u542F dsh \u6E05\u9664\u5BBF\u4E3B\u5185\u5B58\u72B6\u6001",
+      "status.repairStill": "\u4FEE\u590D\u5DF2\u751F\u6548\uFF08\u6587\u4EF6\u5DF2\u91CD\u5199\uFF09\u3002\u5982\u63D0\u793A\u4ECD\u663E\u793A\uFF0C\u8BF7\u91CD\u542F Wisle\u3002",
       "status.repairFailed": "\u4FEE\u590D\u5931\u8D25\uFF1A{msg}",
-      "source.magpie": "\u603B\u8BA1\u53E3\u5F84\uFF1AMagpie \u7F51\u5173\u8D26\u672C\uFF08{calls} \u6B21\u8C03\u7528\uFF0C{from} \u2013 {to} UTC\uFF0C\u8F93\u5165+\u8F93\u51FA\uFF09\uFF1B\u4F1A\u8BDD\u4E0E\u9879\u76EE\u660E\u7EC6\u6309\u672C\u5730\u65E5\u5FD7\u7EDF\u8BA1",
-      "source.magpieEmpty": "Magpie \u7F51\u5173\u8D26\u672C\u5DF2\u8BB0\u5F55 {calls} \u6B21\u8C03\u7528\uFF08{from} \u2013 {to} UTC\uFF0C\u8F93\u5165+\u8F93\u51FA\uFF09\uFF1B\u672C\u5730\u4F1A\u8BDD\u660E\u7EC6\u6309\u672C\u673A\u65E5\u5FD7\u7EDF\u8BA1\uFF08\u5F53\u524D 0 \u6761\uFF09",
-      "source.logs": "\u603B\u8BA1\u53E3\u5F84\uFF1A\u4F1A\u8BDD\u65E5\u5FD7\uFF08\u8F93\u5165+\u8F93\u51FA\uFF0Cfork \u7EE7\u627F\u524D\u7F00\u5DF2\u53BB\u91CD\uFF09",
+      "source.magpie": "\u4E91\u7AEF\u7F51\u5173\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u660E\u7EC6\u6765\u81EA\u672C\u5730\u65E5\u5FD7",
+      "source.magpieEmpty": "\u4E91\u7AEF\u7F51\u5173\uFF08{calls} \u6B21\u8C03\u7528 \xB7 {from} \u2013 {to} UTC\uFF09\xB7 \u672C\u5730\u65E5\u5FD7 0 \u6761",
+      "source.logs": "\u6570\u636E\u6765\u6E90\uFF1A\u672C\u5730\u4F1A\u8BDD\u65E5\u5FD7",
       "empty.title": "\u6682\u65E0\u7EDF\u8BA1\u6570\u636E",
-      "empty.hint": "\u5F00\u59CB\u4F7F\u7528 Wisle \u540E\uFF0C\u8FD9\u91CC\u4F1A\u5C55\u793A Token \u6D88\u8017\u60C5\u51B5",
+      "empty.hint": "\u5728 Wisle \u4E2D\u5F00\u59CB\u5BF9\u8BDD\u540E\u5C06\u7EDF\u8BA1 Token \u7528\u91CF",
       "empty.localTitle": "\u6682\u65E0\u672C\u5730\u4F1A\u8BDD\u7EDF\u8BA1\u6570\u636E",
-      "empty.localHint": "\u4E0A\u65B9 Magpie \u7F51\u5173\u8D26\u672C\u5DF2\u8BB0\u5F55 {calls} \u6B21\u8C03\u7528\uFF1B\u5F53\u524D\u6570\u636E\u76EE\u5F55\u5C1A\u672A\u4EA7\u751F Wisle \u4F1A\u8BDD\u65E5\u5FD7\uFF0C\u5F00\u59CB\u4F7F\u7528 Wisle \u540E\u8FD9\u91CC\u4F1A\u5C55\u793A\u672C\u5730\u4F1A\u8BDD\u4E0E\u9879\u76EE\u660E\u7EC6\u3002",
-      "error.title": "\u7EDF\u8BA1\u9762\u677F\u5D29\u6E83\u4E86",
+      "empty.localHint": "\u4E91\u7AEF\u7F51\u5173\u5DF2\u8BB0\u5F55 {calls} \u6B21\u8C03\u7528\uFF1B\u5728 Wisle \u4E2D\u5F00\u59CB\u5BF9\u8BDD\u540E\u5C06\u663E\u793A\u672C\u5730\u660E\u7EC6\u3002",
+      "error.title": "\u7528\u91CF\u7EDF\u8BA1\u52A0\u8F7D\u5F02\u5E38",
       "error.reset": "\u6E05\u7A7A\u7F13\u5B58\u5E76\u91CD\u8BD5",
       "error.detail": "\u9519\u8BEF\u4FE1\u606F\uFF1A{msg}",
+      "error.timeout": "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5",
+      "error.unknown": "\u672A\u77E5\u9519\u8BEF",
       "unit.tokens": "{n} Tokens",
       "date.today": "\u4ECA\u5929",
       "strip.estimate": "\u4F30\u7B97\u8D39\u7528\uFF0C\u975E\u8D26\u5355",
@@ -155,17 +158,18 @@ window.__ModuleLoader__.load({
       "billing.close": "\u5173\u95ED",
       "billing.save": "\u4FDD\u5B58",
       "billing.saving": "\u4FDD\u5B58\u4E2D\u2026",
-      "billing.idleToggleNote": "\u5F00\u542F\uFF1A\u9AD8\u5CF0\u4E0E\u7A7A\u95F2\u4E24\u884C\u5206\u522B\u8BA1\u4EF7;\u5173\u95ED\uFF1A\u53EA\u586B\u4E00\u4E2A\u4EF7\u683C\uFF0C\u4E24\u65F6\u6BB5\u90FD\u6309\u5B83\u8BA1\u8D39",
+      "billing.idleToggleNote": "\u6309\u5CF0\u6BB5\u4E0E\u8C37\u6BB5\u5206\u522B\u8BA1\u4EF7\uFF0C\u5173\u95ED\u5219\u7EDF\u4E00\u8BA1\u4EF7\u3002",
       // Inserted next to the switch note it describes (peak row + single price row).
       "billing.periodSingle": "\u4EF7\u683C",
-      "billing.peakValleyLabel": "\u5CF0\u8C37\u8BA1\u4EF7\uFF08\u6309\u9AD8\u5CF0/\u8C37\u6BB5\u5206\u522B\u8BA1\u8D39\uFF09",
-      "billing.peakHint": "\u5355\u4F4D\uFF1A\xA5 / \u767E\u4E07 tokens\uFF1B\u7A7A\u95F2\u4EF7\u9ED8\u8BA4 = \u9AD8\u5CF0\u4EF7\u7684\u4E00\u534A",
+      "billing.peakValleyLabel": "\u5CF0\u8C37\u5206\u65F6\u8BA1\u4EF7",
+      "billing.peakHint": "\u5355\u4F4D\uFF1A\u5143 / \u767E\u4E07 Tokens\uFF08\u8C37\u6BB5\u9ED8\u8BA4\u534A\u4EF7\uFF09",
       // With 峰谷计价 OFF the entered price is written into BOTH columns, so the
       // note may state plainly that both periods bill it.
-      "billing.flatHint": "\u5CF0\u8C37\u8BA1\u4EF7\u5DF2\u5173\u95ED\uFF1A\u4E24\u65F6\u6BB5\u5747\u6309\u6240\u586B\u4EF7\u683C\u8BA1\u8D39\uFF08\u4FDD\u5B58\u540E\u9AD8\u5CF0\u4E0E\u7A7A\u95F2\u4E24\u5217\u540C\u4EF7\uFF09",
-      "billing.modelsNone": "\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF08provider \u76EE\u5F55\u4E3A\u7A7A\uFF09",
+      "billing.flatHint": "\u7EDF\u4E00\u8BA1\u4EF7\uFF1A\u5CF0\u6BB5\u4E0E\u8C37\u6BB5\u540C\u4EF7",
+      "billing.modelsNone": "\u672A\u914D\u7F6E\u6A21\u578B\u63D0\u4F9B\u5546",
       "billing.modelsTitle": "\u6A21\u578B\u9009\u62E9",
-      "billing.providerLabel": "\u4F9B\u5E94\u5546",
+      "billing.providerLabel": "\u63D0\u4F9B\u5546",
+      "billing.unknownProvider": "\u672A\u77E5\u63D0\u4F9B\u5546",
       "billing.modelLabel": "\u6A21\u578B",
       "billing.commit": "\u5E94\u7528\u5F53\u524D\u6A21\u578B",
       "billing.updated": "\u5DF2\u66F4\u65B0\uFF1A{model}",
@@ -178,36 +182,36 @@ window.__ModuleLoader__.load({
       "billing.filterPlaceholder": "\u641C\u7D22\u6A21\u578B\u2026",
       "billing.filterNone": "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B",
       "billing.editorTitle": "\u4EF7\u683C\u8F93\u5165",
-      "billing.defaultHint": "\u9ED8\u8BA4\u91C7\u7528\u5B98\u65B9\u4EF7\u683C\uFF1B\u5982\u4E0E\u5B9E\u9645\u4E0D\u7B26\u53EF\u4FEE\u6539\u540E\u4FDD\u5B58\uFF08\u5C06\u8986\u76D6\u4E3A\u81EA\u5B9A\u4E49\u4EF7\uFF09",
-      "billing.unknownHint": "\u8BE5\u6A21\u578B\u65E0\u5B98\u65B9\u4EF7\uFF0C\u8BF7\u81EA\u884C\u8BBE\u7F6E\u4EF7\u683C\uFF08\u4FDD\u5B58\u540E\u6309\u6B64\u4EF7\u8BA1\u8D39\uFF09",
-      "billing.editorEmpty": "\u5148\u4ECE\u4E0A\u65B9\u9009\u62E9\u8981\u8BBE\u7F6E\u4EF7\u683C\u7684\u6A21\u578B",
+      "billing.defaultHint": "\u9ED8\u8BA4\u91C7\u7528\u5B98\u65B9\u4EF7\u683C\uFF0C\u4FEE\u6539\u4FDD\u5B58\u5373\u8986\u76D6\u4E3A\u81EA\u5B9A\u4E49\u4EF7",
+      "billing.unknownHint": "\u65E0\u5B98\u65B9\u5B9A\u4EF7\uFF0C\u8BF7\u586B\u5199\u81EA\u5B9A\u4E49\u4EF7\u683C",
+      "billing.editorEmpty": "\u9009\u62E9\u6A21\u578B\u4EE5\u7F16\u8F91\u4EF7\u683C",
       "billing.hit": "\u7F13\u5B58\u547D\u4E2D",
       "billing.miss": "\u672A\u547D\u4E2D",
       "billing.out": "\u8F93\u51FA",
-      "billing.flat": "\u8BE5\u6A21\u578B\u5173\u95ED\u5CF0\u8C37\u8BA1\u4EF7",
+      "billing.flat": "\u5173\u95ED\u5CF0\u8C37\u8BA1\u4EF7",
       "billing.flatShort": "\u5173\u95ED\u5CF0\u8C37",
-      "billing.idle": "\u663E\u5F0F\u7A7A\u95F2\u4EF7",
-      "billing.idleShort": "\u7A7A\u95F2\u4EF7",
+      "billing.idle": "\u81EA\u5B9A\u4E49\u8C37\u6BB5\u4EF7",
+      "billing.idleShort": "\u8C37\u6BB5\u4EF7",
       "billing.idleToggle": "\u5CF0\u8C37\u8BA1\u4EF7",
-      "billing.periodPeak": "\u9AD8\u5CF0\u4EF7\u683C",
-      "billing.periodIdle": "\u7A7A\u95F2\u4EF7\u683C",
-      "billing.priceUnit": "\u5143 / \u767E\u4E07 tokens",
+      "billing.periodPeak": "\u5CF0\u6BB5\u4EF7\u683C",
+      "billing.periodIdle": "\u8C37\u6BB5\u4EF7\u683C",
+      "billing.priceUnit": "\u5143 / \u767E\u4E07 Tokens",
       "billing.addModel": "\u6DFB\u52A0",
-      "billing.addModelPlaceholder": "\u624B\u52A8\u8F93\u5165\u6A21\u578B ID",
+      "billing.addModelPlaceholder": "\u8F93\u5165\u6A21\u578B ID",
       "billing.saveError": "\u4FDD\u5B58\u5931\u8D25\uFF1A{msg}",
       "billing.loadError": "\u8BBE\u7F6E\u52A0\u8F7D\u5931\u8D25\uFF1A{msg}",
       "billing.retry": "\u91CD\u8BD5",
       "billing.err.invalidPrice": "\u300C{key}\u300D\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
-      "billing.err.invalidIdle": "\u300C{key}\u300D\u7A7A\u95F2\u4EF7\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
+      "billing.err.invalidIdle": "\u300C{key}\u300D\u8C37\u6BB5\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57",
       "billing.err.invalidSingle": "\u300C{key}\u300D\u4EF7\u683C\u65E0\u6548\uFF1A\u4E09\u4E2A\u4EF7\u683C\u90FD\u5FC5\u987B\u662F\u975E\u8D1F\u6570\u5B57"
     };
     var enUS = {
       "nav.label": "Usage & costs",
-      "nav.subtitle": "Read-only session log stats \xB7 never writes back",
+      "nav.subtitle": "Local usage analytics",
       "kpi.total": "Total tokens",
       "kpi.total.detail": "In {input} \xB7 Out {output} \xB7 Cache read {cacheRead}",
       "kpi.sessions": "Sessions",
-      "kpi.sessions.detail": "Total {total} \xB7 with usage: main {main} \xB7 subagent {subagent}",
+      "kpi.sessions.detail": "Total {total} \xB7 Main {main} \xB7 Subagent {subagent}",
       "kpi.topModel": "Top model",
       "kpi.topModel.detail": "Share {pct}%",
       "kpi.hitRate": "Cache hit rate",
@@ -215,14 +219,14 @@ window.__ModuleLoader__.load({
       "kpi.hitRate.none": "No cache data yet",
       "kpi.cost": "Estimated cost",
       "kpi.cost.detail": "Peak {peak} \xB7 Off-peak {idle}",
-      "kpi.cost.none": "No priced models yet",
-      "sessions.cost.none": "This session has unpriced models",
+      "kpi.cost.none": "Unpriced",
+      "sessions.cost.none": "Model unpriced",
       "heat.title": "Activity heatmap",
       "heat.sub.fallback": "Last 182 days \xB7 UTC",
       "heat.window": "{tokens} tokens \xB7 {active} active days",
       "heat.range": "{range}: {tokens} tokens \xB7 {active}/{total} active days",
       "heat.clear": "Clear selection",
-      "heat.hint": "Click a day \xB7 Shift+click for a range",
+      "heat.hint": "Click a day \xB7 Shift+click for range",
       "heat.less": "Less",
       "heat.more": "More",
       "heat.day": "{date} \xB7 {tokens} tokens",
@@ -231,6 +235,7 @@ window.__ModuleLoader__.load({
       "bar.title": "Daily token usage",
       "bar.sub": "Stacked by model",
       "bar.day": "{date} \xB7 {tokens} tokens total",
+      "bar.rangeDays": "{days}d",
       "donut.title": "Model usage",
       "donut.model": "Model",
       "donut.tokens": "Tokens",
@@ -239,7 +244,7 @@ window.__ModuleLoader__.load({
       "donut.share": "Share",
       "donut.hitRate": "Hit rate",
       "sessions.title": "Top sessions",
-      "sessions.sub": "By all-time usage",
+      "sessions.sub": "All-time",
       "sessions.untitled": "Untitled session",
       "sessions.main": "Main",
       "sessions.subagent": "Subagent",
@@ -256,7 +261,7 @@ window.__ModuleLoader__.load({
       "sort.tokens": "Tokens",
       "sort.cost": "Cost",
       "projects.title": "Project usage",
-      "projects.sub": "Grouped by session working directory",
+      "projects.sub": "By directory",
       "projects.hProject": "Project",
       "projects.hCost": "Cost",
       "projects.hTokens": "Tokens",
@@ -273,30 +278,32 @@ window.__ModuleLoader__.load({
       "export.failed": "Export failed: {msg}",
       "refresh.button": "Refresh",
       "refresh.loading": "Refreshing\u2026",
-      "refresh.title": "Fetch the latest statistics",
-      "status.loading": "Scanning session logs\u2026",
-      "status.loading.hint": "Opening or refreshing reads session logs; a large history can take some time",
+      "refresh.title": "Refresh stats",
+      "status.loading": "Scanning\u2026",
+      "status.loading.hint": "Reading local session logs; large histories may take a moment",
       "status.fresh": "Updated at {time}",
-      "status.stale": "Updated at {time} \xB7 refreshing in background\u2026",
+      "status.stale": "Updated {time} \xB7 refreshing\u2026",
       "status.fallback": "Showing cached data (last refresh failed at {time})",
       "status.error": "Failed to load: {msg}",
       "status.repair": "Repair",
       "status.repairLoading": "Repairing\u2026",
-      "status.repairHint": "{count} session log(s) failed to read",
+      "status.repairHint": "Could not read {count} session logs",
       "status.repairDone": "Repaired and restored {count} events (original backed up)",
       "status.repairRefreshFailed": "Repaired and restored {count} events (original backed up); statistics failed to refresh. Please refresh again.",
-      "status.repairStill": "Repair is durable; if the hint persists, restart dsh to clear host in-memory state",
+      "status.repairStill": "Repair applied. If this notice persists, restart Wisle.",
       "status.repairFailed": "Repair failed: {msg}",
-      "source.magpie": "Totals: Magpie gateway ledger ({calls} calls, {from} \u2013 {to} UTC, input + output); session & project breakdown from local logs",
-      "source.magpieEmpty": "Magpie gateway ledger: {calls} calls ({from} \u2013 {to} UTC, input + output); local session breakdown uses on-disk logs (0 sessions)",
-      "source.logs": "Totals: session logs (input + output, fork prefix excluded)",
+      "source.magpie": "Cloud gateway ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 details from local logs",
+      "source.magpieEmpty": "Cloud gateway ({calls} calls \xB7 {from} \u2013 {to} UTC) \xB7 0 local logs",
+      "source.logs": "Source: local session logs",
       "empty.title": "No statistics yet",
-      "empty.hint": "Start using Wisle and token usage will show up here",
+      "empty.hint": "Token usage appears here once you start using Wisle",
       "empty.localTitle": "No local session statistics yet",
-      "empty.localHint": "The Magpie gateway ledger above has {calls} recorded calls, while this data directory has no local Wisle session logs yet. Start using Wisle to see local session and project breakdowns here.",
-      "error.title": "The usage panel crashed",
+      "empty.localHint": "Cloud gateway recorded {calls} calls; local details appear once you start using Wisle.",
+      "error.title": "Usage panel encountered an error",
       "error.reset": "Clear cache and retry",
       "error.detail": "Error: {msg}",
+      "error.timeout": "Request timed out",
+      "error.unknown": "Unknown error",
       "unit.tokens": "{n} tokens",
       "date.today": "Today",
       "strip.estimate": "Estimate, not a bill",
@@ -306,17 +313,18 @@ window.__ModuleLoader__.load({
       "billing.close": "Close",
       "billing.save": "Save",
       "billing.saving": "Saving\u2026",
-      "billing.idleToggleNote": "On: peak and off-peak rows bill separately; off: one price bills both periods",
+      "billing.idleToggleNote": "Bill peak and off-peak separately, or use one flat rate.",
       // Inserted next to the switch note it describes (peak row + single price row).
       "billing.periodSingle": "Price",
-      "billing.peakValleyLabel": "Peak/valley pricing (period-based billing)",
-      "billing.peakHint": "Unit: CNY / million tokens; off-peak defaults to half of the peak price",
+      "billing.peakValleyLabel": "Peak/off-peak pricing",
+      "billing.peakHint": "CNY / 1M tokens (off-peak defaults to 50%)",
       // With 峰谷计价 OFF the entered price is written into BOTH columns, so the
       // note may state plainly that both periods bill it.
-      "billing.flatHint": "Peak/valley pricing off: both periods bill the entered price (peak and off-peak columns are saved equal)",
-      "billing.modelsNone": "No models available (empty provider directory)",
+      "billing.flatHint": "Flat rate: same price for peak and off-peak",
+      "billing.modelsNone": "No providers configured",
       "billing.modelsTitle": "Model selection",
       "billing.providerLabel": "Provider",
+      "billing.unknownProvider": "Unknown provider",
       "billing.modelLabel": "Model",
       "billing.commit": "Apply to model",
       "billing.updated": "Updated: {model}",
@@ -325,26 +333,26 @@ window.__ModuleLoader__.load({
       "billing.badgeCustom": "Custom",
       "billing.edit": "Edit",
       "billing.remove": "Remove",
-      "billing.err.pickModel": "Pick a model first",
+      "billing.err.pickModel": "Select a model first",
       "billing.filterPlaceholder": "Filter models\u2026",
       "billing.filterNone": "No matching models",
       "billing.editorTitle": "Price editor",
-      "billing.defaultHint": "Defaults to the official price; edit and save to override",
-      "billing.unknownHint": "No official price for this model \u2014 set your own (saved as custom)",
-      "billing.editorEmpty": "Pick a model above to set its price",
+      "billing.defaultHint": "Defaults to official price; save to override",
+      "billing.unknownHint": "No official price; enter custom pricing",
+      "billing.editorEmpty": "Select a model to edit pricing",
       "billing.hit": "Cache hit",
       "billing.miss": "Cache miss",
       "billing.out": "Output",
-      "billing.flat": "Disable peak/valley for this model",
+      "billing.flat": "Flat pricing",
       "billing.flatShort": "Flat",
       "billing.idleToggle": "Peak/valley",
       "billing.periodPeak": "Peak prices",
       "billing.periodIdle": "Off-peak prices",
       "billing.priceUnit": "CNY / 1M tokens",
-      "billing.idle": "Explicit off-peak price",
+      "billing.idle": "Custom off-peak",
       "billing.idleShort": "Off-peak",
       "billing.addModel": "Add",
-      "billing.addModelPlaceholder": "Type a model id",
+      "billing.addModelPlaceholder": "Model ID",
       "billing.saveError": "Save failed: {msg}",
       "billing.loadError": "Settings failed to load: {msg}",
       "billing.retry": "Retry",
@@ -1472,7 +1480,7 @@ window.__ModuleLoader__.load({
           for (const r of rows) {
             const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model].total : 0;
             if (v > 0) {
-              lines.push({ label: r.model, value: fmtTokens(v, locale) + " Tokens", color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color });
+              lines.push({ label: r.model, value: t("unit.tokens", { n: fmtTokens(v, locale) }), color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color });
               tipAcc += v;
             }
           }
@@ -1507,7 +1515,7 @@ window.__ModuleLoader__.load({
       const xLabels = rangeDays.map(
         (d, i) => i % xStep === 0 || i === n - 1 ? /* @__PURE__ */ React4.createElement("text", { key: d.date, x: PL + band * i + band / 2, y: H - 8, textAnchor: "middle", className: "dsw-ust-axis" }, dateLabel(d.date)) : null
       );
-      return /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React4.createElement(Tooltip, { tip }), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React4.createElement("h3", null, t("bar.title")), /* @__PURE__ */ React4.createElement("span", { className: "dsw-ust-card-sub" }, t("bar.sub"))), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-range" }, [7, 14, 30].map((r) => /* @__PURE__ */ React4.createElement("button", { key: r, type: "button", "aria-pressed": range === r, className: range === r ? "on" : "", onClick: () => setRange(r) }, r + "d")))), /* @__PURE__ */ React4.createElement("svg", { viewBox: "0 0 720 230", className: "dsw-ust-chart", preserveAspectRatio: "xMidYMid meet" }, yLines, bars, xLabels), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-legend" }, rows.map((r) => /* @__PURE__ */ React4.createElement("span", { key: r.model, className: "dsw-ust-legend-item" }, /* @__PURE__ */ React4.createElement("i", { style: { background: r.rest ? "var(--dsw-alias-label-secondary)" : r.color, opacity: r.rest ? 0.45 : 1 } }), r.model))));
+      return /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React4.createElement(Tooltip, { tip }), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React4.createElement("h3", null, t("bar.title")), /* @__PURE__ */ React4.createElement("span", { className: "dsw-ust-card-sub" }, t("bar.sub"))), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-range" }, [7, 14, 30].map((r) => /* @__PURE__ */ React4.createElement("button", { key: r, type: "button", "aria-pressed": range === r, className: range === r ? "on" : "", onClick: () => setRange(r) }, t("bar.rangeDays", { days: r }))))), /* @__PURE__ */ React4.createElement("svg", { viewBox: "0 0 720 230", className: "dsw-ust-chart", preserveAspectRatio: "xMidYMid meet" }, yLines, bars, xLabels), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-legend" }, rows.map((r) => /* @__PURE__ */ React4.createElement("span", { key: r.model, className: "dsw-ust-legend-item" }, /* @__PURE__ */ React4.createElement("i", { style: { background: r.rest ? "var(--dsw-alias-label-secondary)" : r.color, opacity: r.rest ? 0.45 : 1 } }), r.model))));
     });
 
     // src/client/components/SessionsCard.tsx
@@ -2072,6 +2080,12 @@ window.__ModuleLoader__.load({
         );
       });
     }
+    function formatBillingError(err, t) {
+      const raw = String(err?.message ?? err ?? "").trim();
+      if (!raw || raw.toLowerCase() === "unknown error") return t("error.unknown");
+      if (/timed out$/i.test(raw)) return t("error.timeout");
+      return raw;
+    }
     function BillingSettingsModal({ rpc, i18n, open, onClose }) {
       const t = i18n.t;
       const [settings, setSettings] = React11.useState(() => currentBilling());
@@ -2120,7 +2134,7 @@ window.__ModuleLoader__.load({
         }).catch((err) => {
           if (disposed) return;
           if (currentBilling() === null) {
-            setLoadError(String(err?.message ?? err));
+            setLoadError(formatBillingError(err, t));
             setLoading(false);
           }
         });
@@ -2252,7 +2266,7 @@ window.__ModuleLoader__.load({
           if (close) onClose();
           else showFeedback(t("billing.updated", { model: modelName }), true);
         }).catch((err) => {
-          showFeedback(t("billing.saveError", { msg: String(err?.message ?? err) }));
+          showFeedback(t("billing.saveError", { msg: formatBillingError(err, t) }));
         }).finally(() => setSavingAction(null));
       };
       const save = () => commitModel(true);
@@ -2274,7 +2288,10 @@ window.__ModuleLoader__.load({
           "aria-label": t("billing.providerLabel"),
           value: providerId,
           disabled: saving,
-          options: providerOptions.map((option) => ({ id: option.provider, label: option.providerName })),
+          options: providerOptions.map((option) => ({
+            id: option.provider,
+            label: option.provider === "(unknown)" ? t("billing.unknownProvider") : option.providerName
+          })),
           onChange: (id) => switchProvider(id)
         }
       )), /* @__PURE__ */ React11.createElement("div", { className: "dsw-ust-bill-select" }, /* @__PURE__ */ React11.createElement("span", null, t("billing.modelLabel")), /* @__PURE__ */ React11.createElement(
@@ -2379,6 +2396,12 @@ window.__ModuleLoader__.load({
     // src/client/StatsSection.tsx
     var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
     var React12 = __toESM(require("react"), 1);
+    function formatClientError(err, t) {
+      const raw = String(err?.message ?? err ?? "").trim();
+      if (!raw || raw.toLowerCase() === "unknown error") return t("error.unknown");
+      if (/timed out$/i.test(raw)) return t("error.timeout");
+      return raw;
+    }
     function sourceNote(overview, t, emptyLocalSessions) {
       const coverage = overview.coverage;
       const magpie = coverage ? coverage.magpie : void 0;
@@ -2432,7 +2455,7 @@ window.__ModuleLoader__.load({
             setRepairFeedback({ id: ++repairFeedbackId.current, text, success });
           });
         }).catch((err) => {
-          setRepairFeedback({ id: ++repairFeedbackId.current, text: t("status.repairFailed", { msg: String(err?.message ?? err) }), success: false });
+          setRepairFeedback({ id: ++repairFeedbackId.current, text: t("status.repairFailed", { msg: formatClientError(err, t) }), success: false });
         }).finally(() => setRepairing(false));
       };
       const load = (0, import_react10.useCallback)(
@@ -2449,7 +2472,7 @@ window.__ModuleLoader__.load({
             saveCached(res);
           }).then((res) => isCurrent() ? res : void 0).catch((err) => {
             if (!isCurrent()) return void 0;
-            const msg = String(err?.message ?? err);
+            const msg = formatClientError(err, t);
             setError(msg);
             setFreshness(dataRef.current ? "fallback" : "error");
             return void 0;

@@ -130,7 +130,7 @@ describe('GuideBody', () => {
     const files = box('files', 10), terminal = box('terminal', 20), notes = box('notes', 30)
     const b = mountGuide([files, terminal, notes], undefined, [], ['terminal:terminal-20'], true)
     const more = b.view.getByRole('button', { name: 'More tools' })
-    expect(more.textContent).toContain('Other available panels')
+    expect(more.textContent).toContain('Other panels')
     const guide = b.view.container.querySelector('[data-sidebar-right-guide]')
     expect(guide?.lastElementChild?.contains(more)).toBe(true)
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
@@ -175,7 +175,7 @@ describe('GuideBody', () => {
       hookContext: useTabInfo, fallback: expect.anything() as ReactNode,
     })
     const guide = view.container.querySelector('[data-sidebar-right-guide]')
-    expect(guide?.textContent).toBe('Open a panelPick what shows in the right sidebar.files titleterminal title')
+    expect(guide?.textContent).toBe('Open panelChoose a right-panel viewfiles titleterminal title')
     // One capsule per entry, in the registry's order, each with its own title; only the first brought a glyph.
     expect(boxes()).toEqual(['files', 'terminal'])
     const [files, terminal] = [...view.container.querySelectorAll('[data-sidebar-right-guide-entry]')]

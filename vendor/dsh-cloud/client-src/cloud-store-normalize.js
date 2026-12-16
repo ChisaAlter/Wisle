@@ -3,6 +3,7 @@
  */
 
 import { enrichDeviceWithPresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 
 const EXECUTION_TARGETS = Object.freeze([
   'local',
@@ -476,37 +477,41 @@ export function createEmptyCloudState() {
 }
 
 const CLOUD_ERROR_PATTERNS = [
-  [/SPACE_NOT_FOUND|selected space is no longer available/i, '所选空间已不可用，请刷新工作空间。'],
-  [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, '请先填写合法的服务器地址（例如 http://IP:8790）'],
+  [/SPACE_NOT_FOUND|selected space is no longer available/i, 'error.spaceNotFound'],
+  [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, 'error.serverOriginRequired'],
   [/OAUTH_CANCELLED|OAuth PKCE (manager disposed|flow cancelled)|OAuth sign-in cancelled|Sign-in superseded/i, ''],
-  [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, '浏览器授权超时，请重新发起登录'],
-  [/OAUTH_UNAVAILABLE/i, '当前服务器未开启浏览器授权，请使用邮箱与密码登录'],
-  [/OFFICIAL_CLOUD_UNAVAILABLE/i, '当前未配置官方云服务，请使用自建服务器'],
-  [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, '无法连接服务器，请检查服务器地址或网络连通性'],
-  [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, '账号或密码错误'],
-  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, '登录会话已过期，请重新登录'],
-  [/USER_ALREADY_EXISTS|already exists|already registered/i, '该邮箱或用户名已注册，请直接登录'],
-  [/VALIDATION_ERROR.*(http|origin|url)/i, '服务器地址格式无效，请以 http:// 或 https:// 开头'],
-  [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, '当前订阅方案不支持云端沙箱，请先兑换或升级至 Pro / Max 方案'],
-  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, '已超出当前订阅方案限额，请调整配置或升级方案'],
-  [/KEYCHAIN_UNAVAILABLE/i, '系统密钥链当前不可用，无法加密保存本机连接凭据，请检查系统凭据服务后重试'],
-  [/CONFIRMATION_REQUIRED/i, '该设备操作需要明确确认后才能执行'],
-  [/DEVICE_FOREIGN/i, '当前设备已绑定其他账号，请使用账号替换确认流程'],
+  [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, 'error.oauthTimeout'],
+  [/OAUTH_UNAVAILABLE/i, 'error.oauthUnavailable'],
+  [/OFFICIAL_CLOUD_UNAVAILABLE/i, 'error.officialCloudUnavailable'],
+  [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, 'error.serverUnreachable'],
+  [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, 'error.invalidCredentials'],
+  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, 'error.sessionExpired'],
+  [/USER_ALREADY_EXISTS|already exists|already registered/i, 'error.userAlreadyExists'],
+  [/VALIDATION_ERROR.*(http|origin|url)/i, 'error.invalidServerUrl'],
+  [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, 'error.subscriptionRequired'],
+  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, 'error.planLimitExceeded'],
+  [/KEYCHAIN_UNAVAILABLE/i, 'error.keychainUnavailable'],
+  [/CONFIRMATION_REQUIRED/i, 'error.confirmationRequired'],
+  [/DEVICE_FOREIGN/i, 'error.deviceForeign'],
 ];
 
 /**
  * Translate raw backend/IPC error codes into concise user-facing text.
  * @param {unknown} raw
+ * @param {string} [locale]
  * @returns {string}
  */
-export function formatCloudErrorMessage(raw) {
+export function formatCloudErrorMessage(raw, locale) {
   if (raw && typeof raw === 'object' && 'code' in raw && /** @type {any} */ (raw).code === 'OAUTH_CANCELLED') {
     return '';
   }
   const msg = raw instanceof Error ? raw.message : String(raw || '').trim();
   if (!msg) return '';
-  for (const [pattern, text] of CLOUD_ERROR_PATTERNS) {
-    if (/** @type {RegExp} */ (pattern).test(msg)) return /** @type {string} */ (text);
+  const activeLocale = locale || getActiveCloudLocale();
+  for (const [pattern, key] of CLOUD_ERROR_PATTERNS) {
+    if (/** @type {RegExp} */ (pattern).test(msg)) {
+      return key ? translateCloud(activeLocale, /** @type {string} */ (key)) : '';
+    }
   }
   return msg.replace(/^[A-Z][A-Z0-9_]+:\s*/, '');
 }

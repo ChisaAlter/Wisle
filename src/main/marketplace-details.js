@@ -24,7 +24,7 @@ async function publicText(url, accept, fetchImpl) {
 
 /** Fetch public documentation only for a curated id; no renderer-supplied URL or credentials. */
 async function getMarketplaceDetails(id, options = {}) {
-  if (typeof id !== 'string' || id.length > 300) throw new Error('无效的插件 id');
+  if (typeof id !== 'string' || id.length > 300) throw new Error('无效的插件 ID');
   const plugin = getMarketplacePlugin(id);
   if (!plugin) throw new Error('未收录该插件');
   const key = `${id}:${plugin.installSpec}`;

@@ -407,9 +407,9 @@ test('dsh-acp delegate-cwd enforces explicit validated cwd for whale-girl parent
   const normalParent = { session: { header: { agentPreset: 'standard', cwd: safeRepo } } };
 
   // whale-girl without explicit cwd MUST throw.
-  assert.throws(() => resolveDelegationCwd({}, whaleParent, { dshHome }), /显式传入/);
+  assert.throws(() => resolveDelegationCwd({}, whaleParent, { dshHome }), /显式指定/);
   // whale-girl pointing at data/whale MUST throw.
-  assert.throws(() => resolveDelegationCwd({ cwd: whaleDir }, whaleParent, { dshHome }), /data\/whale/);
+  assert.throws(() => resolveDelegationCwd({ cwd: whaleDir }, whaleParent, { dshHome }), /应用数据目录或助手私有目录/);
   // whale-girl pointing at safe explicit repo succeeds.
   assert.equal(resolveDelegationCwd({ cwd: safeRepo }, whaleParent, { dshHome }), fs.realpathSync.native(safeRepo));
   // Non-whale parent falls back to its workspace cwd cleanly.

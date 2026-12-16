@@ -255,7 +255,7 @@ export class WhaleTodos {
 
   assertAdmissionOpen() {
     const lease = beginDesktopAdmission(this.ctx, 'whale-todos-check', {
-      lockedMessage: '桌面任务准入已锁定，暂不启动新任务。',
+      lockedMessage: '应用正在退出或维护，暂不启动新任务。',
     });
     lease.release();
   }

@@ -499,6 +499,10 @@ class DshViewModel(
     private val resolvedQuestions = mutableSetOf<Pair<String, String>>()
     private val unreadSessions = mutableSetOf<String>()
     private val completedTurns = mutableMapOf<String, Long>()
+    private data class CachedNextPrompt(val sessionId: String, val seq: Long, val text: String, val sourceSeq: Long)
+    private val nextPromptCache = LinkedHashMap<String, CachedNextPrompt>(16, 0.75f, true)
+    private val settledNextPrompts = LinkedHashMap<Pair<String, Long>, Boolean>(32, 0.75f, true)
+    private var nextPromptJob: Job? = null
     private var draftData = if (deferInitialStoreLoad) obj() else readDraftData()
     internal val desktop = NativeDesktopController(viewModelScope,
         owner = { "$uiOwnerEpoch/$sessionRevision/${chat.sessionId}" }, sessionId = { chat.sessionId }, cwd = { currentSession()?.cwd.orEmpty() },
@@ -735,7 +739,7 @@ class DshViewModel(
         is RelayAuthenticationException -> "授权已失效"
         is CloudGatewayAuthException -> "登录已失效"
         is CloudGatewayForbiddenException -> "无权访问"
-        else -> "连接不上"
+        else -> "无法连接"
     }
 
     private fun formatRpcError(
@@ -796,7 +800,7 @@ class DshViewModel(
     }
     fun openPairingLink(action: String?, dataString: String?) {
         if (PairingIntent.fromViewIntent(action, dataString) != null) pair(dataString.orEmpty())
-        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "打开的链接里没有配对密钥——请扫桌面远程弹窗里的二维码"
+        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "该链接缺少配对密钥，请扫描电脑端远程连接窗口中的二维码"
     }
     fun reopenComputer(serverId: String = selectedServer, automatic: Boolean = false) {
         if (connecting) return
@@ -844,6 +848,7 @@ class DshViewModel(
         liveQuestions.clear(); resolvedQuestions.clear()
         attentionNotifier.cancelAll()
         unreadSessions.clear(); completedTurns.clear()
+        clearNextPromptState()
         dynamicPermissionsServer = ""; dynamicPermissions = emptyList()
         mentionFiles = emptyList(); mentionFilesSessionId = ""
         mentionSessions = emptyList(); mentionSessionsSessionId = ""
@@ -1201,14 +1206,14 @@ class DshViewModel(
                         when (it.planId.lowercase()) {
                             "pro" -> "Pro"
                             "max" -> "Max"
-                            "free" -> "Free"
+                            "free" -> "免费版"
                             else -> it.planName.ifBlank { it.planId }
                         }
                     } ?: "订阅"
                     cloudRedeemMessage = if (updateDisplayedBilling) {
                         "兑换成功，已激活 $planLabel"
                     } else {
-                        "兑换成功，已激活个人账户 $planLabel（当前共享空间配额不变）"
+                        "兑换成功，已激活个人账号 $planLabel（当前共享空间配额不变）"
                     }
                     if (updateDisplayedBilling && sub != null) {
                         cloudBillingSeq++
@@ -1427,7 +1432,7 @@ class DshViewModel(
     ) {
         val current = cloudSession ?: return
         if (current.serverMode != "official") {
-            cloudLinkedServersError = "请先切回官方云再新增联邦自建节点"
+            cloudLinkedServersError = "请先切回官方云再新增自建服务器"
             return
         }
         if (cloudLinkedServersBusy) return
@@ -1459,13 +1464,13 @@ class DshViewModel(
                 cloudLinkedServers = nextServers
                 cloudLinkedServersIssuer = issuer
                 cloudLinkedServerSecret = receipt
-                cloudLinkedServerMessage = "已添加节点「${receipt.server.name}」，请立即复制下方 .env 配置"
+                cloudLinkedServerMessage = "已添加自建服务器「${receipt.server.name}」，请立即复制下方 .env 配置"
                 saveCachedLinkedServers(issuer, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "添加自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "添加自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1513,7 +1518,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "更新自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "更新自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1547,13 +1552,13 @@ class DshViewModel(
                 cloudLinkedServers = nextServers
                 cloudLinkedServersIssuer = issuer
                 cloudLinkedServerSecret = receipt
-                cloudLinkedServerMessage = "已轮换「${receipt.server.name}」密钥，请更新自建服务器 .env"
+                cloudLinkedServerMessage = "已重置「${receipt.server.name}」密钥，请更新自建服务器 .env"
                 saveCachedLinkedServers(issuer, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "轮换节点密钥失败")
+                    cloudLinkedServersError = formatRpcError(failure, "重置服务器密钥失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1585,13 +1590,13 @@ class DshViewModel(
                 val nextServers = cloudLinkedServers.filterNot { it.id == cleanId }
                 cloudLinkedServers = nextServers
                 if (cloudLinkedServerSecret?.server?.id == cleanId) cloudLinkedServerSecret = null
-                cloudLinkedServerMessage = "已移除该自建节点"
+                cloudLinkedServerMessage = "已移除该自建服务器"
                 saveCachedLinkedServers(cloudLinkedServersIssuer.ifBlank { current.serverOrigin }, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "删除自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "删除自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1651,6 +1656,7 @@ class DshViewModel(
                         sessionGitCache.clear()
                         unreadSessions.clear()
                         completedTurns.clear()
+                        clearNextPromptState()
                         dynamicPermissionsServer = ""
                         dynamicPermissions = emptyList()
                         mentionFiles = emptyList(); mentionFilesSessionId = ""
@@ -1862,6 +1868,7 @@ class DshViewModel(
             sessionGitCache.clear()
             unreadSessions.clear()
             completedTurns.clear()
+            clearNextPromptState()
             dynamicPermissionsServer = ""
             dynamicPermissions = emptyList()
             fileDrafts.clear()
@@ -2012,9 +2019,9 @@ class DshViewModel(
                         restoringTasks = restoringTasks || route == Route.Chat
                         catalogReady = false
                         generation++
-                        if (connecting) connectionStatus = "正在刷新凭证并重连…"
+                        if (connecting) connectionStatus = "正在刷新凭据并重连…"
                         if (route == Route.Chat) {
-                            update { copy(epoch = generation.toString(), connected = false, offline = true, loading = true, error = "", connLabel = "正在刷新凭证并重连…", transportLabel = "") }
+                            update { copy(epoch = generation.toString(), connected = false, offline = true, loading = true, error = "", connLabel = "正在刷新凭据并重连…", transportLabel = "") }
                         } else {
                             spaceSwitchCounter = 0L
                             uiOwnerEpoch = "$generation:$spaceSwitchCounter"
@@ -2095,7 +2102,7 @@ class DshViewModel(
             }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
-                if (connecting) connectionStatus = "正在载入会话与控制项…"
+                if (connecting) connectionStatus = "正在加载会话与控制项…"
                 val opened = prepareSession(session, preserveTasks) ?: return
                 loadSession(connection, epoch, session, opened.first, opened.second)
             }
@@ -2184,6 +2191,7 @@ class DshViewModel(
                 blank = effectiveBlank,
                 pinned = sessionId !in archived && sessionId in pinnedSet,
                 unread = sessionId !in archived && sessionId != preservedId && sessionId in unreadSessions,
+                managedComposer = sessionPresentationComposer(row) == "managed",
             )
             if (effectiveBlank && sessionId !in archived && origin != "subagent") {
                 reusableBlanks += sessionItem
@@ -2239,7 +2247,16 @@ class DshViewModel(
     private fun saveDraft(sessionId: String, value: String, immediate: Boolean = false) {
         val key = draftKey(sessionId)
         draftData = JsonObject(if (value.isEmpty()) draftData - key else draftData + (key to JsonPrimitive(value)))
-        if (chat.sessionId == sessionId) update { copy(draft = value, nextPromptSuggestion = if (value.isNotBlank()) "" else nextPromptSuggestion) }
+        if (chat.sessionId == sessionId) {
+            val restored = if (value.isBlank()) visibleCachedNextPrompt(sessionId) else null
+            update {
+                copy(
+                    draft = value,
+                    nextPromptSuggestion = restored?.text.orEmpty(),
+                    nextPromptSeq = restored?.seq,
+                )
+            }
+        }
         if (immediate) {
             flushDrafts()
         } else {
@@ -2356,7 +2373,7 @@ class DshViewModel(
             try { loadSession(connection, epoch, id, opened.first, opened.second) }
             catch (failure: Throwable) {
                 if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation && chat.sessionId == id && sessionRevision == opened.second)
-                    update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法载入会话")) }
+                    update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话")) }
             }
         }
     }
@@ -2382,7 +2399,8 @@ class DshViewModel(
             hasOlder = false, loading = true, readOnly = readOnlyReason(session), cloudViewer = this@DshViewModel.cloudViewer,
             running = session?.running == true, draft = draftData.string(draftKey(id)),
             attachments = imageDrafts[draftKey(id)].orEmpty(), fileAttachments = fileDrafts[draftKey(id)].orEmpty(), error = "",
-            editingMessageSeq = null, editingOriginalText = "", nextPromptSuggestion = "",
+            editingMessageSeq = null, editingOriginalText = "", nextPromptSuggestion = "", nextPromptSeq = null,
+            managedComposer = session?.managedComposer == true,
             model = "", modelOptions = seededModels, slashCommands = seededCommands, modelCurrentId = "", modelCurrentProvider = "", modelCurrentEffort = "",
             modelCatalogLoading = !isSubagent, modelCatalogLoaded = isSubagent, modelCatalogError = "", modelCatalogFailures = emptyList(),
             permission = "", permissionCurrent = "", permissionOptions = emptyList(), planOn = false, banner = "",
@@ -2572,10 +2590,42 @@ class DshViewModel(
         val permCatalog = effectivePermissions()
         val lastTurn = history.lastOrNull { historyEvent(it).string("type") in setOf("turn/start", "turn/end") }
         val isRunningNow = lastTurn?.let { historyEvent(it).string("type") == "turn/start" } ?: chat.running
+        val hasPresentationValue = "presentation" in values || "presentation" in values["sessionListMetadata"].objectValue()
+        val isManagedNow = if (hasPresentationValue) {
+            isManagedComposerValues(values)
+        } else {
+            currentSession()?.managedComposer == true || chat.managedComposer
+        }
+        val turnSeq = historyTurnSeq()
         val nextRows = nativeHistoryRows()
+        if (isRunningNow || isManagedNow) {
+            nextPromptJob?.cancel()
+            nextPromptJob = null
+            nextPromptCache.remove(id)
+        } else {
+            val existing = nextPromptCache[id]
+            if (existing != null && existing.sourceSeq != turnSeq) {
+                nextPromptCache.remove(id)
+            }
+        }
+        val cachedForTurn = if (!isRunningNow && !isManagedNow) {
+            nextPromptCache[id]?.takeIf { it.sourceSeq == turnSeq }
+        } else {
+            null
+        }
+        val immediateSuggestion = cachedForTurn?.takeIf {
+            it.text.isNotEmpty() &&
+                hostNextPromptEnabled() &&
+                chat.draft.isBlank() &&
+                chat.editingMessageSeq == null &&
+                chat.readOnly.isBlank() &&
+                currentSession()?.origin != "subagent" &&
+                (id to it.seq) !in settledNextPrompts
+        }
         update { copy(rows = nextRows, queue = nativeQueuedMessages(values), usage = nativeSessionUsage(values), olderLoading = false, error = if (catalogReady) "" else error,
             title = values.string("title").ifBlank { title },
             running = isRunningNow,
+            managedComposer = isManagedNow,
             hasOlder = if (older || beforeSeq == minSeq) result["hasMore"].flag() && minSeq != null else hasOlder,
             approval = pendingApproval(id), question = pendingQuestion(id, projectedQuestion),
             pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
@@ -2586,9 +2636,10 @@ class DshViewModel(
             modelCurrentId = currentModel.string("model").ifBlank { modelCurrentId },
             modelCurrentEffort = if (currentModel.isNotEmpty()) currentModel.string("reasoningEffort") else modelCurrentEffort,
             model = currentModel.string("model").ifBlank { model },
-            nextPromptSuggestion = if (isRunningNow) "" else nextPromptSuggestion) }
-        if (!older && !isRunningNow && nextRows.isNotEmpty() && chat.readOnly.isBlank() && currentSession()?.origin != "subagent") {
-            fetchNextPromptSuggestionAsync(connection, epoch, id, revision)
+            nextPromptSuggestion = immediateSuggestion?.text.orEmpty(),
+            nextPromptSeq = immediateSuggestion?.seq) }
+        if (!older && !isRunningNow && !isManagedNow && cachedForTurn == null && hostNextPromptEnabled() && nextRows.isNotEmpty() && chat.readOnly.isBlank() && currentSession()?.origin != "subagent") {
+            fetchNextPromptSuggestionAsync(connection, epoch, id, revision, turnSeq)
         }
         val sourceRows = chat.rows
         fun ownsImages() = epoch == generation && chat.sessionId == id && sessionRevision == revision
@@ -2700,20 +2751,73 @@ class DshViewModel(
             }
         }
     }
+    private fun clearNextPromptState() {
+        nextPromptJob?.cancel()
+        nextPromptJob = null
+        nextPromptCache.clear()
+        settledNextPrompts.clear()
+    }
+    private fun hostNextPromptEnabled(): Boolean {
+        val convNs = hostSettingsNamespaces.find { it.ns == "ui-conversation" } ?: return true
+        return (convNs.value["nextPrompt"] as? JsonPrimitive)?.booleanOrNull ?: true
+    }
+    private fun historyTurnSeq(): Long {
+        val turnTypes = setOf("turn/start", "turn/end", "user/message", "assistant/message")
+        var fallback = 0L
+        for (i in history.lastIndex downTo 0) {
+            val ev = historyEvent(history[i])
+            val type = ev.string("type")
+            if (type == "conversation/next-prompt-request") continue
+            val seq = historySeq(history[i])
+            if (seq != null && type in turnTypes) return seq
+            if (seq != null && fallback == 0L) fallback = seq
+        }
+        return fallback.takeIf { it > 0L } ?: history.size.toLong()
+    }
+    private fun visibleCachedNextPrompt(sessionId: String): CachedNextPrompt? {
+        val cached = nextPromptCache[sessionId] ?: return null
+        if (cached.text.isBlank()) return null
+        if (chat.running || chat.managedComposer || chat.editingMessageSeq != null || chat.readOnly.isNotBlank()) return null
+        if (!hostNextPromptEnabled() || currentSession()?.origin == "subagent") return null
+        if ((sessionId to cached.seq) in settledNextPrompts) return null
+        return cached
+    }
+    internal fun acceptNextPromptSuggestion(sessionId: String, text: String) {
+        if (sessionId.isBlank() || sessionId != chat.sessionId || chat.readOnly.isNotBlank()) return
+        val seq = chat.nextPromptSeq ?: nextPromptCache[sessionId]?.seq ?: historyTurnSeq()
+        putBounded(settledNextPrompts, sessionId to seq, true, 128)
+        saveDraft(sessionId, text)
+    }
+    internal fun dismissNextPromptSuggestion(sessionId: String) {
+        if (sessionId.isBlank() || sessionId != chat.sessionId) return
+        val seq = chat.nextPromptSeq ?: nextPromptCache[sessionId]?.seq ?: historyTurnSeq()
+        putBounded(settledNextPrompts, sessionId to seq, true, 128)
+        update { copy(nextPromptSuggestion = "", nextPromptSeq = null) }
+    }
     private fun fetchNextPromptSuggestionAsync(
         connection: MobileSessionTransport,
         epoch: Long,
         id: String,
         revision: Long,
+        sourceSeq: Long,
     ) {
-        viewModelScope.launch {
+        nextPromptJob?.cancel()
+        nextPromptJob = viewModelScope.launch {
             val result = runCatching {
                 connection.host("conversation.next-prompt", obj("sessionId" to id)).objectValue()
             }.getOrNull() ?: return@launch
-            if (epoch == generation && chat.sessionId == id && sessionRevision == revision && !chat.running) {
+            if (epoch == generation && chat.sessionId == id && sessionRevision == revision && !chat.running && !chat.managedComposer) {
                 val text = result.string("text").trim()
-                if (text.isNotEmpty() && chat.draft.isBlank()) {
-                    update { copy(nextPromptSuggestion = text) }
+                val seq = result["seq"].number() ?: sourceSeq
+                putBounded(nextPromptCache, id, CachedNextPrompt(id, seq, text, sourceSeq), 64)
+                if (
+                    text.isNotEmpty() &&
+                    hostNextPromptEnabled() &&
+                    chat.draft.isBlank() &&
+                    chat.editingMessageSeq == null &&
+                    (id to seq) !in settledNextPrompts
+                ) {
+                    update { copy(nextPromptSuggestion = text, nextPromptSeq = seq) }
                 }
             }
         }
@@ -2812,6 +2916,7 @@ class DshViewModel(
         if (type == "host/session-status-baseline") {
             unreadSessions.clear()
             completedTurns.clear()
+            clearNextPromptState()
             event.objects("items").forEach(::updateUnreadRecord)
             syncUnreadFlagsToState()
             return
@@ -2904,7 +3009,40 @@ class DshViewModel(
         }
         if (owner != chat.sessionId) return
         when (type) {
-            "host/session-status", "session/running" -> { update { copy(running = event["running"].flag()) }; refreshHistory() }
+            "host/session-status", "session/running" -> {
+                val runningNow = event["running"].flag()
+                if (runningNow) {
+                    nextPromptJob?.cancel()
+                    nextPromptJob = null
+                    nextPromptCache.remove(owner)
+                }
+                update {
+                    copy(
+                        running = runningNow,
+                        nextPromptSuggestion = if (runningNow) "" else nextPromptSuggestion,
+                        nextPromptSeq = if (runningNow) null else nextPromptSeq,
+                    )
+                }
+                refreshHistory()
+            }
+            "session/projection" -> {
+                if (event.string("key") == "presentation") {
+                    val managedNow = event["value"].objectValue().string("composer").trim() == "managed"
+                    if (managedNow) {
+                        nextPromptJob?.cancel()
+                        nextPromptJob = null
+                        nextPromptCache.remove(owner)
+                    }
+                    update {
+                        copy(
+                            managedComposer = managedNow,
+                            nextPromptSuggestion = if (managedNow) "" else nextPromptSuggestion,
+                            nextPromptSeq = if (managedNow) null else nextPromptSeq,
+                        )
+                    }
+                }
+                refreshHistory()
+            }
             "session/event" -> {
                 val rawMessage = event["event"] as? JsonObject
                 if (rawMessage == null || rawMessage.isEmpty()) {
@@ -2924,6 +3062,11 @@ class DshViewModel(
                         "turn/end", "turn/completed", "turn/error", "turn/interrupt" -> false
                         else -> chat.running
                     }
+                    if (nextRunning) {
+                        nextPromptJob?.cancel()
+                        nextPromptJob = null
+                        nextPromptCache.remove(owner)
+                    }
                     val incrementalRows = if (msgType == "assistant/chunk") {
                         applyIncrementalStreamChunk(chat.rows, message["data"].objectValue(), seq)
                     } else null
@@ -2932,6 +3075,8 @@ class DshViewModel(
                             rows = incrementalRows ?: nativeHistoryRows(),
                             approval = pendingApproval(owner),
                             running = nextRunning,
+                            nextPromptSuggestion = if (nextRunning) "" else nextPromptSuggestion,
+                            nextPromptSeq = if (nextRunning) null else nextPromptSeq,
                         )
                     }
                 }
@@ -3185,6 +3330,8 @@ class DshViewModel(
 
     internal fun onChatAction(request: NativeChatAction) {
         if (request.type == "draft") { if (request.sessionId == chat.sessionId && chat.readOnly.isBlank()) saveDraft(request.sessionId, request.text); return }
+        if (request.type == "acceptNextPrompt") { acceptNextPromptSuggestion(request.sessionId, request.text); return }
+        if (request.type == "dismissNextPrompt") { dismissNextPromptSuggestion(request.sessionId); return }
         if (request.type == "refresh") { modelCatalogDirty = true; onForeground(); return }
         if (request.type == "refreshModels") { refreshModelCatalogAsync(request.sessionId.ifBlank { chat.sessionId }); return }
         if (cloudViewer && request.type !in setOf("open", "older")) {
@@ -3244,6 +3391,7 @@ class DshViewModel(
                                     editingMessageSeq = null,
                                     editingOriginalText = "",
                                     nextPromptSuggestion = "",
+                                    nextPromptSeq = null,
                                     running = dispatched || running,
                                 )
                             }
@@ -3401,13 +3549,13 @@ class DshViewModel(
         if (chat.running || chat.offline || chat.readOnly.isNotBlank() || chat.sessionId.isBlank()) return
         val prev = chat.draft
         saveDraft(chat.sessionId, text, immediate = true)
-        update { copy(editingMessageSeq = seq, editingOriginalText = prev, nextPromptSuggestion = "") }
+        update { copy(editingMessageSeq = seq, editingOriginalText = prev, nextPromptSuggestion = "", nextPromptSeq = null) }
     }
     internal fun cancelEditUserMessage() {
         val original = chat.editingOriginalText
         val sid = chat.sessionId
-        if (sid.isNotBlank()) saveDraft(sid, original, immediate = true)
         update { copy(editingMessageSeq = null, editingOriginalText = "") }
+        if (sid.isNotBlank()) saveDraft(sid, original, immediate = true)
     }
     private fun resetHostSettingsState() {
         hostSettingsNamespaces = emptyList()
@@ -3593,6 +3741,11 @@ class DshViewModel(
         )
     }
     internal fun saveHostNextPrompt(enabled: Boolean) {
+        if (!enabled) {
+            nextPromptJob?.cancel()
+            nextPromptJob = null
+            update { copy(nextPromptSuggestion = "", nextPromptSeq = null) }
+        }
         mutateHostSetting(
             ns = "ui-conversation",
             ops = listOf(obj("op" to "set", "path" to listOf("nextPrompt"), "value" to enabled)),
@@ -3658,7 +3811,7 @@ class DshViewModel(
         val cleanRoute = routeId.trim()
         val nsObj = hostSettingsNamespaces.find { it.ns == "llm-pi-ai" }
         if (nsObj == null) {
-            hostSettingsError = "尚未加载模型供应商设置，请先刷新"
+            hostSettingsError = "尚未加载模型提供商设置，请先刷新"
             return
         }
         val dictKey = hostLlmProvidersKey(nsObj)
@@ -3666,7 +3819,7 @@ class DshViewModel(
         val existingUser = nsObj.user[dictKey].objectValue()[cleanRoute].objectValue()
         val isNewRoute = existingValue.isEmpty() && existingUser.isEmpty()
         if (cleanRoute.isBlank()) {
-            hostSettingsError = "请输入供应商路由名称"
+            hostSettingsError = "请输入提供商路由名称"
             return
         }
         if (isNewRoute && !PROVIDER_ROUTE_REGEX.matches(cleanRoute)) {
@@ -3732,13 +3885,13 @@ class DshViewModel(
                 }
                 fetchHostSettings(connection, epoch)
                 if (epoch != generation) return@action
-                hostSettingsNotice = "已保存模型供应商 $cleanRoute"
+                hostSettingsNotice = "已保存模型提供商 $cleanRoute"
                 val sid = chat.sessionId
                 if (sid.isNotBlank() && currentSession()?.origin != "subagent") fetchModelCatalog(connection, epoch, sid)
                 onSaved()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存模型供应商失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存模型提供商失败")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }
@@ -3766,13 +3919,13 @@ class DshViewModel(
                 )
                 fetchHostSettings(connection, epoch)
                 if (epoch != generation) return@action
-                hostSettingsNotice = "已移除自定义供应商配置 $cleanRoute"
+                hostSettingsNotice = "已移除自定义提供商配置 $cleanRoute"
                 val sid = chat.sessionId
                 if (sid.isNotBlank() && currentSession()?.origin != "subagent") fetchModelCatalog(connection, epoch, sid)
                 onDeleted()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "删除供应商配置失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "删除提供商配置失败")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }

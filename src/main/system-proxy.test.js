@@ -135,7 +135,7 @@ test('an update proxy replaces the system decision and an invalid one changes no
   assert.ok(agent instanceof TunnelAgent);
   assert.deepEqual({ host: agent.proxy.host, port: agent.proxy.port }, { host: '127.0.0.1', port: 7890 });
   assert.equal(await agentFor('http://plain.example.test/x'), null, 'only https goes through the tunnel');
-  await assert.rejects(setUpdateProxy('socks5://127.0.0.1:1080'), /只支持普通 HTTP/);
+  await assert.rejects(setUpdateProxy('socks5://127.0.0.1:1080'), /仅支持普通 HTTP/);
   assert.equal(hasUpdateProxy(), true, 'the previous proxy stays in force');
   assert.equal((await agentFor('https://github.com/x')).proxy.port, 7890);
   await setUpdateProxy('');

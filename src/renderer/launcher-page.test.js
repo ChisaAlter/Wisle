@@ -198,8 +198,8 @@ test('import result shows the blocking cause once before counts, not a private p
   });
   assert.match(summary, /^共 2 项失败/);
   assert.equal(summary.split('密钥文件被占用').length, 2);
-  assert.ok(summary.indexOf('密钥文件') < summary.indexOf('会话 已拷'));
-  assert.match(summary, /附件 已合并/);
+  assert.ok(summary.indexOf('密钥文件') < summary.indexOf('会话 已复制'));
+  assert.match(summary, /附件：已合并/);
   assert.doesNotMatch(summary, /EPERM|.credentials|copied/);
 });
 
@@ -213,7 +213,7 @@ test('import categories switch panes through click and the summary line follows'
   doc.querySelector('[data-import-cat="skills"]').click();
   assert.equal(doc.querySelector('[data-import-pane="skills"]').hidden, false);
   assert.equal(doc.querySelector('[data-import-pane="sessions"]').hidden, true);
-  assert.equal(doc.getElementById('import-board-hint').textContent, '官方 skills、用户技能根与额外目录');
+  assert.equal(doc.getElementById('import-board-hint').textContent, '官方、用户与额外目录');
 });
 
 test('btn-import posts the checked ids and lands the terminal summary', async () => {
@@ -241,7 +241,7 @@ test('btn-import posts the checked ids and lands the terminal summary', async ()
   assert.deepEqual(plain(payload.selectedSkillIds), ['s1']);
   assert.equal(payload.overwrite, true);
   assert.match(payload.opId, /^ui-import-/);
-  assert.match(doc.getElementById('import-result').textContent, /会话 已拷 1/);
+  assert.match(doc.getElementById('import-result').textContent, /会话 已复制 1/);
   assert.equal(doc.getElementById('btn-import').disabled, false);
   assert.equal(doc.getElementById('btn-import-cancel').hidden, true);
 });
@@ -351,7 +351,7 @@ test('summarizeImport and importProgressText keep their user-facing shapes', () 
     skills: [], plugins: [{ status: 'failed', name: 'p', error: 'denied' }],
     mcp: [], settings: [], credentials: [], presets: [],
   });
-  assert.match(summary, /会话 已拷 1 · 跳过 1/);
+  assert.match(summary, /会话 已复制 1 · 跳过 1/);
   assert.match(summary, /共 1 项失败/);
   assert.match(summary, /p：denied/);
   assert.equal(context.importProgressText({ phase: 'sessions', done: 2, total: 5, rel: 'a/b' }), '正在导入会话 2/5：a/b');
@@ -741,7 +741,7 @@ test('Slim mode hides #opt-quit, updates #opt-auto copy, and omits quitAfterStar
   const quitRow = doc.getElementById('opt-quit').closest('.switch-row');
   const autoDesc = doc.getElementById('opt-auto').closest('.switch-row').querySelector('.switch-desc');
   assert.equal(quitRow.hidden, true);
-  assert.match(autoDesc.textContent, /独立保存于启动器配置/);
+  assert.match(autoDesc.textContent, /仅保存于启动器/);
   assert.equal(doc.getElementById('row-opt-tray').hidden, false);
 
   doc.getElementById('opt-auto').checked = false;

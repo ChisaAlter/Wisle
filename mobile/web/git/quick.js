@@ -1,5 +1,5 @@
-// 逐行镜像 mobile/android :protocol git/GitQuick.kt GitQuickResolver。
-// action 标签保持英文（Feature 卡不变式）。测试用例与 GitQuickShellTest.kt 同表。
+// 逐行镜像 mobile/android :protocol git/GitQuick.kt GitQuickResolver 决策逻辑。
+// action 标签采用简洁中文，与桌面端 ui-git 保持一致。
 
 /** @param {string} label @param {boolean} disabled @param {string} kind @param {string | null} action */
 function quick(label, disabled, kind, action = null, hint = '') {
@@ -7,40 +7,40 @@ function quick(label, disabled, kind, action = null, hint = '') {
 }
 
 function resolveGitQuick(status, busy) {
-  if (busy) return quick('Commit', true, 'show_hint', null, 'Git 操作进行中。');
+  if (busy) return quick('提交', true, 'show_hint', null, 'Git 操作进行中。');
   const hasBranch = status.refName != null;
   const hasChanges = status.hasWorkingTreeChanges;
   const hasOpenPr = status.pr?.state === 'open';
   const isAhead = status.aheadCount > 0;
   const isBehind = status.behindCount > 0;
   const isDiverged = isAhead && isBehind;
-  if (!hasBranch) return quick('Commit', true, 'show_hint', null, '请先创建并检出分支。');
+  if (!hasBranch) return quick('提交', true, 'show_hint', null, '请先创建并切换分支。');
   if (status.supportsRemoteActions === false) {
     return hasChanges
-      ? quick('Commit', false, 'run_action', 'commit')
-      : quick('Commit', true, 'show_hint', null, '当前仓库没有未提交的更改。');
+      ? quick('提交', false, 'run_action', 'commit')
+      : quick('提交', true, 'show_hint', null, '当前仓库没有未提交的更改。');
   }
   if (hasChanges) {
     if (!status.hasUpstream && !status.hasPrimaryRemote) {
-      return quick('Commit', false, 'run_action', 'commit');
+      return quick('提交', false, 'run_action', 'commit');
     }
     if (hasOpenPr || status.isDefaultRef) {
-      return quick('Commit & push', false, 'run_action', 'commit_push');
+      return quick('提交并推送', false, 'run_action', 'commit_push');
     }
-    return quick('Commit, push & PR', false, 'run_action', 'commit_push_pr');
+    return quick('提交、推送并创建 PR', false, 'run_action', 'commit_push_pr');
   }
   if (!status.hasUpstream) {
-    if (!status.hasPrimaryRemote) return quick('Publish repository', false, 'open_publish');
-    return quick('Push', false, 'run_action', 'push');
+    if (!status.hasPrimaryRemote) return quick('发布仓库', false, 'open_publish');
+    return quick('推送', false, 'run_action', 'push');
   }
-  if (isDiverged) return quick('Sync branch', true, 'show_hint', null, '分支已分叉，请先变基或合并。');
-  if (isBehind) return quick('Pull', false, 'run_pull');
+  if (isDiverged) return quick('同步分支', true, 'show_hint', null, '分支已分叉，请先变基或合并。');
+  if (isBehind) return quick('拉取', false, 'run_pull');
   if (isAhead) {
-    if (hasOpenPr || status.isDefaultRef) return quick('Push', false, 'run_action', 'push');
-    return quick('Push & create PR', false, 'run_action', 'create_pr');
+    if (hasOpenPr || status.isDefaultRef) return quick('推送', false, 'run_action', 'push');
+    return quick('推送并创建 PR', false, 'run_action', 'create_pr');
   }
-  if (hasOpenPr) return quick('View PR', false, 'open_pr');
-  return quick('Commit', true, 'show_hint', null, '分支已是最新，无需操作。');
+  if (hasOpenPr) return quick('查看 PR', false, 'open_pr');
+  return quick('提交', true, 'show_hint', null, '分支已是最新，无需操作。');
 }
 
 /** @param {{refName?: string | null}} status
@@ -49,7 +49,7 @@ function resolveGitQuick(status, busy) {
 function gitPillLabel(status, authError) {
   if (authError) return 'Git';
   if (typeof status.refName === 'string') return status.refName;
-  return 'Initialize Git';
+  return '初始化 Git';
 }
 
 export { resolveGitQuick, gitPillLabel };

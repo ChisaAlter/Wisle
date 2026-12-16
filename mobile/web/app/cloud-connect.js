@@ -373,8 +373,13 @@ async function probeConfiguredServer({ onConnect }) {
     const origin = normalizeServerUrl(effectiveServerUrl());
     const info = await fetchServerInfo(origin);
     if (form.providers?.origin !== origin) return;
-    const methods = Array.isArray(info?.authMethods) ? info.authMethods.join(', ') : '';
-    form.probeNote = `${info?.displayName || origin} (${info?.serverMode || 'self-hosted'})${methods ? ` · 支持 ${methods}` : ''}`;
+    const modeLabel = info?.serverMode === 'official' ? '官方云' : '自建服务器';
+    /** @type {Record<string, string>} */
+    const methodLabels = { password: '账号密码', token: '访问令牌', oauth: '第三方登录' };
+    const methods = Array.isArray(info?.authMethods)
+      ? info.authMethods.map((/** @type {string} */ m) => methodLabels[m] || m).join('、')
+      : '';
+    form.probeNote = `${info?.displayName || origin}（${modeLabel}）${methods ? ` · 支持 ${methods}` : ''}`;
     if (Array.isArray(info?.authMethods) && !info.authMethods.includes('password')) {
       form.authKind = 'token';
     }
@@ -401,7 +406,7 @@ async function handleExternalAuthClick(provider, handlers) {
     const launch = openSafeExternalBrowserUrl(started.authorizeUrl);
     form.externalAuthUrl = launch.url;
     form.authKind = 'token';
-    setToast(launch.opened ? `已在浏览器打开 ${provider.name} 登录` : `请点开 ${provider.name} 授权链接完成登录`, {
+    setToast(launch.opened ? `已在浏览器打开 ${provider.name} 登录` : `请点击打开 ${provider.name} 授权链接完成登录`, {
       tone: 'info',
     });
   } catch (error) {
@@ -448,7 +453,7 @@ async function authenticateWithServer(origin, info) {
   const authMethods = Array.isArray(info?.authMethods) ? info.authMethods : [];
   if (form.authKind === 'password' && authMethods.length > 0 && !authMethods.includes('password')) {
     form.authKind = 'token';
-    throw new Error('该服务器未开启账密登录（官方云请改用 Wisle Token 登录）');
+    throw new Error('该服务器未开启账号密码登录（官方云请改用访问令牌登录）');
   }
   const initial = await resolveInitialCredentials(origin);
   const me = await loginWithToken(origin, initial.accessToken, { spaceId: initial.activeSpaceId });
@@ -501,10 +506,10 @@ async function handleCloudLoginSubmit(onConnect) {
 function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false }) {
   const lead = document.createElement('div');
   lead.className = 'cloud-meta';
-  lead.textContent = '直连官方云或自建服务器。对话需要云端执行器，访问电脑文件时电脑需在线。';
+  lead.textContent = '官方云 · 自建服务器';
   card.append(lead);
   if (hasSession && form.switchLoginOpen) {
-    card.append(ghostButton('返回当前节点', () => { form.switchLoginOpen = false; renderCloudDock({ busy, onConnect }); }));
+    card.append(ghostButton('返回当前服务器', () => { form.switchLoginOpen = false; renderCloudDock({ busy, onConnect }); }));
   }
 
   const toggle = document.createElement('button');
@@ -656,7 +661,7 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
     spaces: labels.spaces, activeSpaceId: cloud.spaceId, switchingTo: cloud.switchingTo, onSwitchSpace,
   });
   if (switcherGroup) {
-    options.append(sectionNode('切换云端空间', '切换后立即同步目标空间的会话与审批队列。', switcherGroup));
+    options.append(sectionNode('切换云端空间', null, switcherGroup));
   }
   if (!session) return;
   const sub = extractSubscription(form.billing);
@@ -664,7 +669,7 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
     const activeSpace = resolveActiveCloudSpace(labels.spaces, cloud);
     options.append(sectionNode(
       '算力规格',
-      '调整当前云端空间的沙箱算力配置。',
+      null,
       renderSandboxSpecBlock({
         ui: settingsUi, sub, activeSpace, busy: form.bundleBusy,
         machineSizeBusy: form.machineSizeBusy, machineSizeMessage: form.machineSizeMessage, machineSizeError: form.machineSizeError,

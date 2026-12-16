@@ -252,7 +252,7 @@ describe('ModelSelect reasoning effort', () => {
 
     const first = mount()
     if (delayed) {
-      expect(screen.getByRole('button', { name: '正在加载模型…' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: '加载模型…' })).toBeTruthy()
       act(() => { projected.set({ lastUsed: null, next: saved }) })
     }
     await assertSavedModel()
@@ -402,7 +402,7 @@ describe('ModelSelect reasoning effort', () => {
     />)
 
     if (current === null) {
-      expect(screen.getByRole('button', { name: '正在加载模型…' }).textContent).toContain('正在加载模型…')
+      expect(screen.getByRole('button', { name: '加载模型…' }).textContent).toContain('加载模型…')
     } else {
       expect(screen.getByRole('button', { name: '选择模型，当前 deepseek-official/deepseek-v4-flash' }).textContent).toContain('deepseek-official/deepseek-v4-flash')
     }
@@ -944,7 +944,7 @@ describe('ModelSelect catalog size', () => {
     render(<ModelSelect renderSlot={renderLabel} locked={false} available
       directory={createSnapshotStore(state({ groups: modelGroups(count), current: null }))}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
-    const trigger = screen.getByRole('button', { name: '请选择模型' })
+    const trigger = screen.getByRole('button', { name: '选择模型' })
     fireEvent.click(trigger)
     const rows = screen.queryAllByRole('menuitemradio')
     expect(rows).toHaveLength(count)
@@ -1050,7 +1050,7 @@ describe('ModelSelect search', () => {
     render(<ModelSelect renderSlot={renderLabel} locked={false} available
       directory={createSnapshotStore(state({ groups: modelGroups(5), current: null }))}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
-    const trigger = screen.getByRole('button', { name: '请选择模型' })
+    const trigger = screen.getByRole('button', { name: '选择模型' })
     fireEvent.click(trigger)
     const search = screen.getByRole('searchbox')
     expect(document.activeElement).toBe(search)
@@ -1179,7 +1179,7 @@ describe('ModelSelect search', () => {
     expect(trigger.textContent).toContain('DeepSeek-V4-Flash')
     fireEvent.change(search, { target: { value: 'zzzz' } })
     const status = screen.getByRole('status')
-    expect(status.textContent).toBe('没有匹配的模型。')
+    expect(status.textContent).toBe('无匹配模型')
     expect(status.closest('[role="menu"]')).toBeNull()
     expect(screen.queryByRole('menu')).toBeNull()
     expect(fireEvent.keyDown(search, { key: 'ArrowDown' })).toBe(false)
@@ -1210,7 +1210,7 @@ it('retains the inherited effort while awaiting a model selection', async () => 
   const directory = createSnapshotStore<ModelDirectoryState>(state({ current: null, routable: false, retainedEffort: 'High' }))
   render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory} load={vi.fn()}
     resolveText={resolveText} select={vi.fn()} t={t} />)
-  const trigger = screen.getByRole('button', { name: '请选择模型' })
+  const trigger = screen.getByRole('button', { name: '选择模型' })
   expect(trigger.hasAttribute('disabled')).toBe(false)
   const currentCaption = [...trigger.querySelectorAll('[data-dsh-motion-part="current"]')]
     .map(part => part.textContent).join('')
@@ -1237,7 +1237,7 @@ it('places account and official models before third-party models', async () => {
   const directory = createSnapshotStore<ModelDirectoryState>(state({ current: null, groups }))
   render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory} load={vi.fn()}
     resolveText={resolveText} select={vi.fn()} t={t} />)
-  fireEvent.click(screen.getByRole('button', { name: '请选择模型' }))
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
   const names = screen.getAllByRole('menuitemradio').map(row => row.textContent)
   expect(names).toEqual([
     'deepseek-account-1', 'deepseek-account-2', 'deepseek-official-1', 'deepseek-official-2',

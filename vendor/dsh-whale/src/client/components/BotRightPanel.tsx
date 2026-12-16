@@ -256,7 +256,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
         <div className="dsh-bots-panel-scroll" style={{ justifyContent: 'center', alignItems: 'center' }}>
           <IconBot size={28} style={{ opacity: 0.45 }} />
           <div className="dsh-bots-muted">
-            {zh ? '选择左侧任意大肥鱼队友查看概览、聊天、文件与设置。' : 'Select a bot from the sidebar to inspect it.'}
+            {zh ? '选择左侧任意大肥鱼队友查看概览、对话、文件与设置。' : 'Select a bot from the sidebar to inspect it.'}
           </div>
           <button
             type="button"
@@ -293,7 +293,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
       badge: needsYouCount > 0 ? <span className="dsh-bots-badge dsh-bots-badge-warn">{needsYouCount}</span> : undefined,
     },
     { id: 'connectors', label: tr('bots.connectors.tab', '连接器'), icon: <IconPlug size={13} /> },
-    { id: 'chats', label: tr('bots.chats.title', '聊天'), icon: <IconMessageSquare size={13} /> },
+    { id: 'chats', label: tr('bots.chats.title', '对话'), icon: <IconMessageSquare size={13} /> },
     { id: 'files', label: tr('bots.files.tab', '文件'), icon: <IconFileText size={13} /> },
   ];
 

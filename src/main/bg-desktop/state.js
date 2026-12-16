@@ -28,14 +28,21 @@ const AUTH_MODES = Object.freeze({
 
 const MAX_EVENTS = 40;
 
+const WINDOW_MODE_LABELS = Object.freeze({
+  pip: '画中画',
+  normal: '普通窗口',
+  minimized: '最小化',
+  hidden: '隐藏',
+});
+
 const REASON_TRANSLATIONS = [
-  ['Home/Core', '当前 Windows 版本为家庭版（SKU 不支持原生 Child Session）'],
+  ['Home/Core', '当前 Windows 版本为家庭版（不支持原生子会话）'],
   ['Child sessions currently disabled', '子会话尚未启用，首次启用通常需输入一次电脑密码或重启'],
-  ['Credential Guard', '已启用 VBS / Credential Guard（阻断默认凭据免密委派，需输入账户密码）'],
-  ['DevicePasswordLessBuildVersion=2', '系统处于 Windows Hello 无密码模式（PIN 通常无法直接用于本地子会话，需输入真实账户密码）'],
-  ['CloudAP', '当前使用微软账号 / Windows Hello（CloudAP）登录，可能需要输入完整账户密码'],
-  ['LimitBlankPasswordUse=1', '系统禁止空密码账户通过 RDP 本地回环登录（需账户已设置密码）'],
-  ['CredentialsDelegation GPO', '组策略覆盖了默认凭据委派规则（需要密码或补全策略拼接）'],
+  ['Credential Guard', '已启用 VBS / Credential Guard（会阻止默认凭据免密登录，需输入账号密码）'],
+  ['DevicePasswordLessBuildVersion=2', '系统处于 Windows Hello 无密码模式（PIN 通常无法直接用于本地子会话，需输入真实账号密码）'],
+  ['CloudAP', '当前使用微软账号 / Windows Hello 登录，可能需要输入完整账号密码'],
+  ['LimitBlankPasswordUse=1', '系统禁止空密码账号通过本地远程桌面登录（需先为账号设置密码）'],
+  ['CredentialsDelegation GPO', '组策略覆盖了默认凭据委派规则（需要输入密码或调整组策略）'],
 ];
 
 /**
@@ -188,16 +195,16 @@ function normalizePrecheck(raw) {
 function describeDisconnect(discReason, extendedReason, description) {
   if (discReason >= 1 && discReason <= 3) return '后台桌面会话已正常关闭。';
   if (discReason === 2055) {
-    return '登录凭据验证失败（2055）：若使用 Windows Hello PIN，请改用真实的微软账户密码或本地账户密码；若为无密码微软账号，请先在系统登录选项中允许密码并在本机锁屏用密码解锁一次以建立缓存。';
+    return '登录凭据验证失败（错误码 2055）：若使用 Windows Hello PIN，请改用真实的微软账号密码或本地账号密码；若为无密码微软账号，请先在系统登录选项中允许密码，并在本机锁屏使用密码解锁一次以建立缓存。';
   }
   if (discReason === 5639 || discReason === 5895) {
-    return `CredSSP 凭据委派受限（${discReason}）：本机策略或 Credential Guard 阻止了免密委派，请切换“系统凭据框（CredUI）”并输入账户密码。`;
+    return `凭据委派受限（错误码 ${discReason}）：本机策略或 Credential Guard 阻止了免密登录，请切换「系统凭据框」并输入账号密码。`;
   }
   if (discReason === 516 || discReason === 3335) {
-    return `无法建立本地 RDP 回环连接（${discReason}）：请确认远程桌面服务（TermService）已启动，或尝试在启用环境时勾选允许 TS 连接选项。`;
+    return `无法建立本地远程桌面连接（错误码 ${discReason}）：请确认远程桌面服务（TermService）已启动，或尝试在启用环境时勾选允许远程桌面连接选项。`;
   }
   const detail = description ? `（${description}）` : '';
-  return `后台桌面连接已断开（reason=${discReason}, ext=${extendedReason}）${detail}`;
+  return `后台桌面连接已断开（原因 ${discReason}，扩展码 ${extendedReason}）${detail}`;
 }
 
 /**
@@ -207,12 +214,12 @@ function describeDisconnect(discReason, extendedReason, description) {
  */
 function describeLogonError(errorCode) {
   if (errorCode === -2 || errorCode === 1326) {
-    return `Windows 登录验证失败（${errorCode}）：账户名或密码不正确（请确认输入的是真实登录密码而非 PIN）。`;
+    return `Windows 登录验证失败（错误码 ${errorCode}）：账号或密码不正确（请确认输入的是真实登录密码而非 PIN）。`;
   }
   if (errorCode === 1327) {
-    return 'Windows 安全策略禁止空密码账户通过子会话登录（1327），请先为当前账户设置登录密码。';
+    return 'Windows 安全策略禁止空密码账号通过子会话登录（错误码 1327），请先为当前账号设置登录密码。';
   }
-  return `子会话登录阶段返回错误（code=${errorCode}）。`;
+  return `子会话登录失败（错误码 ${errorCode}）。`;
 }
 
 /**
@@ -238,19 +245,19 @@ function computeSupport(platform, binaryAvailable, precheck) {
   if (platform !== 'win32') {
     return {
       supported: false,
-      unsupportedReason: '当前系统不是 Windows，不支持 Windows RDP Child Session 后台桌面。',
+      unsupportedReason: '当前系统不是 Windows，不支持 Windows 后台桌面功能。',
     };
   }
   if (!binaryAvailable) {
     return {
       supported: false,
-      unsupportedReason: '未找到原生后台桌面宿主程序（whale-bg-desktop-host.exe）。',
+      unsupportedReason: '未找到后台桌面组件程序，请尝试重新安装 Wisle。',
     };
   }
   if (precheck && !precheck.skuSupported) {
     return {
       supported: false,
-      unsupportedReason: `当前 Windows 版本（${precheck.productTypeName || 'Home/Core'}）不支持原生 Child Session（需要专业版、企业版或教育版）。`,
+      unsupportedReason: `当前 Windows 版本（${precheck.productTypeName || '家庭版'}）不支持原生后台桌面（需要专业版、企业版或教育版）。`,
     };
   }
   return { supported: true, unsupportedReason: '' };
@@ -315,6 +322,11 @@ function reduceSidecarErrorEvent(state, ev, at) {
   };
 }
 
+/** @param {string} mode @returns {string} */
+function windowModeLabel(mode) {
+  return WINDOW_MODE_LABELS[/** @type {keyof typeof WINDOW_MODE_LABELS} */ (mode)] || mode;
+}
+
 /** @param {BgDesktopState} state @param {Record<string, any>} ev @param {string | undefined} at */
 function reduceSidecarEvent(state, ev, at) {
   switch (ev.event) {
@@ -322,18 +334,18 @@ function reduceSidecarEvent(state, ev, at) {
       return {
         ...state,
         windowMode: typeof ev.mode === 'string' ? ev.mode : state.windowMode,
-        events: appendEvent(state.events, 'info', 'ready', '原生宿主窗口已就绪，正在建立子会话连接。', at),
+        events: appendEvent(state.events, 'info', 'ready', '后台桌面窗口已就绪，正在建立子会话连接。', at),
       };
     case 'connecting':
       return {
         ...state,
         phase: PHASE.STARTING,
-        events: appendEvent(state.events, 'info', 'connecting', '正在连接本地 RDP 子会话…', at),
+        events: appendEvent(state.events, 'info', 'connecting', '正在连接本地子会话…', at),
       };
     case 'connected':
       return {
         ...state,
-        events: appendEvent(state.events, 'info', 'connected', 'RDP 通道已连接，等待桌面登录完成。', at),
+        events: appendEvent(state.events, 'info', 'connected', '远程桌面通道已连接，等待桌面登录完成。', at),
       };
     case 'login_complete': {
       const childSessionId = intOrNull(ev.child_session_id) ?? state.childSessionId;
@@ -342,7 +354,7 @@ function reduceSidecarEvent(state, ev, at) {
         phase: PHASE.READY,
         childSessionId,
         lastError: '',
-        events: appendEvent(state.events, 'info', 'login_complete', `后台桌面已就绪（Child Session ${childSessionId ?? '未知'}）。`, at),
+        events: appendEvent(state.events, 'info', 'login_complete', `后台桌面已就绪（子会话 ${childSessionId ?? '未知'}）。`, at),
       };
     }
     case 'visibility_changed': {
@@ -350,7 +362,7 @@ function reduceSidecarEvent(state, ev, at) {
       return {
         ...state,
         windowMode: mode,
-        events: appendEvent(state.events, 'info', 'visibility_changed', `预览窗口已切换为 ${mode} 模式。`, at),
+        events: appendEvent(state.events, 'info', 'visibility_changed', `预览窗口已切换为${windowModeLabel(mode)}模式。`, at),
       };
     }
     case 'host_lock_changed': {
@@ -362,7 +374,7 @@ function reduceSidecarEvent(state, ev, at) {
           state.events,
           locked ? 'warn' : 'info',
           'host_lock_changed',
-          locked ? '检测到宿主电脑已锁屏，建议暂停向后台桌面派发敏感输入。' : '宿主电脑已解锁。',
+          locked ? '检测到本机已锁屏，建议暂停向后台桌面发送敏感输入。' : '本机已解锁。',
           at,
         ),
       };
@@ -374,7 +386,7 @@ function reduceSidecarEvent(state, ev, at) {
     case 'disconnected':
       return reduceDisconnectedEvent(state, ev, at);
     case 'warning':
-      return { ...state, events: appendEvent(state.events, 'warn', 'warning', `RDP 警告（code=${Number(ev.code || 0)}）。`, at) };
+      return { ...state, events: appendEvent(state.events, 'warn', 'warning', `远程桌面警告（错误码 ${Number(ev.code || 0)}）。`, at) };
     case 'fatal_error':
     case 'error':
       return reduceSidecarErrorEvent(state, ev, at);

@@ -6,10 +6,10 @@ export const NS = 'skill'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'row.title': '加载技能',
-  'row.running': '正在加载 skill',
-  'row.preparing': '准备加载技能',
-  'row.failed': 'skill 加载失败',
-  'row.stopped': 'skill 加载已中止',
+  'row.running': '加载中',
+  'row.preparing': '准备中',
+  'row.failed': '加载失败',
+  'row.stopped': '已中止',
   'row.instructions': '说明',
   'row.inspect': '查看',
   'menu.userOnly': '仅用户',
@@ -21,13 +21,13 @@ export type SkillKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'row.title': 'Skill',
-  'row.running': 'Loading skill',
-  'row.preparing': 'Preparing to load a skill',
-  'row.failed': 'Skill load failed',
-  'row.stopped': 'Skill load stopped',
+  'row.running': 'Loading',
+  'row.preparing': 'Preparing',
+  'row.failed': 'Load failed',
+  'row.stopped': 'Stopped',
   'row.instructions': 'Instructions',
   'row.inspect': 'Inspect',
-  'menu.userOnly': 'user-only',
+  'menu.userOnly': 'User only',
 } satisfies Record<SkillKey, string>
 
 /** Japanese copy, checked against the English keys. */

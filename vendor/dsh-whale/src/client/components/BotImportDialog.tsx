@@ -296,7 +296,7 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
               >
                 <IconRefresh size={15} className={loading ? 'dsh-bots-spin' : undefined} />
               </button>
-              <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+              <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={zh ? '关闭' : 'Close'}>
                 <IconX size={16} />
               </button>
             </div>
@@ -306,7 +306,7 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
           {loading ? (
             <div style={{ padding: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 13, lineHeight: '20px' }}>
               <IconSpinner size={15} />
-              <span>{zh ? '正在扫描 Orca、OpenClaw、Hermes 与旧大肥鱼目录…' : 'Scanning Orca, OpenClaw, Hermes, and WhaleIsle folders…'}</span>
+              <span>{zh ? '正在扫描 Orca、OpenClaw、Hermes 与旧版大肥鱼目录…' : 'Scanning Orca, OpenClaw, Hermes, and legacy Wisle folders…'}</span>
             </div>
           ) : sources.length === 0 ? (
             <div style={{ padding: 28, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
@@ -315,8 +315,8 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
               </div>
               <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', maxWidth: 420 }}>
                 {zh
-                  ? '已扫描 ~/.orca/bots、~/.openclaw、~/.hermes 与 WhaleIsle 历史大肥鱼配置。你也可以导入 JSON 分享包。'
-                  : 'Checked ~/.orca/bots, ~/.openclaw, ~/.hermes, and legacy WhaleIsle data. You can also import a BotPackage JSON.'}
+                  ? '已扫描 ~/.orca/bots、~/.openclaw、~/.hermes 与旧版大肥鱼配置。你也可以导入队友分享包 JSON。'
+                  : 'Checked ~/.orca/bots, ~/.openclaw, ~/.hermes, and legacy data. You can also import a bot package JSON.'}
               </div>
             </div>
           ) : (
@@ -434,7 +434,7 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
                   {inspectableFiles.length > 0 && (
                     <div className="dsh-bots-file-review-list">
                       <div className="dsh-bots-field-label" style={{ marginBottom: 4 }}>
-                        {zh ? '展开审阅 SOUL / Skill 正文' : 'Inspect SOUL / Skill content'}
+                        {zh ? '展开审阅人设与技能正文' : 'Inspect instructions & skill content'}
                       </div>
                       {inspectableFiles.map((file) => {
                         const openFile = Boolean(expandedFiles[file.path]);

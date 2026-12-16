@@ -146,12 +146,14 @@ test('启动顺序：commandLine 开关 → preserveUserDataPath → 单实例�
     cursor = at;
   }
   assert.match(index.source, /if \(gotLock\) \{[\s\S]*?app\.setName\(PRODUCT_NAME\)[\s\S]*?app\.setAppUserModelId\('ai\.deepseek\.harness\.gui'\)/, 'setName 与 AppUserModelId 必须在获锁分支内');
+  assert.match(index.source, /app\.whenReady\(\)\.then\(async \(\) => \{\s*applyDevDockIcon\(app\);/, 'unpackaged macOS 启动必须在 whenReady 内设置开发态 Dock 图标');
   assert.ok(index.source.includes('registerAppEvents'), 'second-instance 只能在拿到锁之后经 registerAppEvents 注册');
 
   const launcherIndex = fs.readFileSync(path.join(__dirname, '..', 'main-launcher', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(launcherIndex.includes("require('../shared/single-instance-bootstrap')"), 'slim launcher 必须复用共享单实例引导模块');
   assert.match(launcherIndex, /bootstrapSingleInstance\(\{[\s\S]*?isLauncherPackage:\s*\(\)\s*=>\s*true[\s\S]*?showForeground:\s*requestOpenLauncher/, 'slim launcher 必须禁用 deep links 并委托 requestOpenLauncher');
   assert.match(launcherIndex, /if \(gotLock\) \{[\s\S]*?app\.whenReady\(\)/, 'slim launcher 必须在获锁分支内调用 whenReady');
+  assert.match(launcherIndex, /app\.whenReady\(\)\.then\(async \(\) => \{\s*trace\('whenReady'\);\s*applyDevDockIcon\?\.\(app\);/, 'slim launcher 必须在 whenReady 内调用 applyDevDockIcon');
 });
 
 test('app-windows: showForeground 在 app.isReady() 前延迟呈现并在 openLauncher 拒绝时记录日志', async () => {
@@ -714,7 +716,7 @@ test('更新：openDesktopUpdate 走 检查→确认→安装，updateCenter 存
     };
     installStateAliases(context, state);
     await vm.runInNewContext(fn, context)();
-    assert.deepEqual(dialogs, ['当前已是最新版本 1.0.0']);
+    assert.deepEqual(dialogs, ['当前已是最新版本 v1.0.0']);
   }
   // 可用 → 确认 → 安装（downloadMode 传递），已 launched 不再弹总结
   {

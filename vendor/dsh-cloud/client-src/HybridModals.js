@@ -7,6 +7,7 @@ import * as React from 'react';
 import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { CheckIcon } from './HybridIcons.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 
 const { decodeCloudId } = muxPkg;
@@ -30,7 +31,7 @@ export async function invokeBundleBridge(cloudStore, method, payload) {
       const raw = await bridgeFn(payload);
       return raw && typeof raw === 'object' ? raw : { ok: false };
     }
-    return { ok: false, error: `${method} unavailable` };
+    return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

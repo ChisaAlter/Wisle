@@ -190,7 +190,7 @@ describe('MarketSection', () => {
       [
         "Discover",
         "Installed",
-        "Workspace Bundle",
+        "Workspace bundle",
         "Favorites",
         "Operations",
       ]

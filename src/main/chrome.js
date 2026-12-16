@@ -33,7 +33,9 @@ const {
   isValidRect,
 } = require('./window-geometry-guard');
 
-const TITLEBAR_HEIGHT = 44;
+const TITLEBAR_HEIGHT = 40;
+const MAC_TABS_TRAFFIC_LIGHT_Y = 13;
+const MAC_CLASSIC_TRAFFIC_LIGHT_Y = 18;
 // The inject script builds its window controls through window.whaleDom; the
 // shared builder's source is concatenated ahead of it because an
 // executeJavaScript payload cannot require files itself.
@@ -128,7 +130,8 @@ function windowChrome(overrides = {}) {
 // Windows uses opaque native DWM framing (roundedCorners: true + titleBarStyle: 'hidden'
 // with titleBarOverlay: false) so DirectFlip, native 8px anti-aliased corners, native shadows,
 // and lightweight Win11 setBackgroundMaterial('acrylic' | 'mica') all work natively without
-// transparent-window hacks. macOS keeps its transparent vibrancy silhouette and traffic lights.
+// transparent-window hacks. macOS keeps transparent: true + #00000000 for its CSS 20px rounded
+// silhouette (no native AppKit vibrancy) and native traffic lights.
 /**
  * @param {Electron.BrowserWindowConstructorOptions & { trafficLightPosition?: Electron.Point }} [overrides]
  * @returns {Electron.BrowserWindowConstructorOptions}
@@ -161,6 +164,24 @@ function shellWindowChrome(overrides = {}) {
       trafficLightPosition: overrides.trafficLightPosition || { x: 16, y: 18 },
     } : {}),
   });
+}
+
+/**
+ * @param {Electron.BrowserWindow | null | undefined} win
+ * @param {boolean} desktopTabs
+ */
+function syncMacTrafficLights(win, desktopTabs) {
+  if (
+    process.platform === 'darwin'
+    && win
+    && !win.isDestroyed()
+    && typeof win.setWindowButtonPosition === 'function'
+  ) {
+    win.setWindowButtonPosition({
+      x: 16,
+      y: desktopTabs ? MAC_TABS_TRAFFIC_LIGHT_Y : MAC_CLASSIC_TRAFFIC_LIGHT_Y,
+    });
+  }
 }
 
 function hideNativeMenu(win) {
@@ -381,6 +402,9 @@ function bindChromeIpc() {
     if (win && metrics?.bg) {
       paintBackground(win, metrics.bg);
     }
+    if (win && typeof metrics?.desktopTabs === 'boolean') {
+      syncMacTrafficLights(win, metrics.desktopTabs);
+    }
     },
   });
 
@@ -440,6 +464,9 @@ async function syncHarnessChrome(win, webContents = win.webContents) {
         const sample = await webContents.executeJavaScript(buildHarnessInjectScript());
         if (sample?.bg) {
           paintBackground(win, sample.bg);
+        }
+        if (typeof sample?.desktopTabs === 'boolean') {
+          syncMacTrafficLights(win, sample.desktopTabs);
         }
         return;
       } catch {
@@ -583,6 +610,9 @@ function attachIntegratedChrome(win, options = {}) {
       prepareHarnessChrome(win);
       syncHarnessChrome(win);
       return;
+    }
+    if (/** @type {{ role?: string }} */ (options).role !== 'launcher') {
+      syncMacTrafficLights(win, false);
     }
     paintBackground(win, chromeBackgroundFor(win));
   };

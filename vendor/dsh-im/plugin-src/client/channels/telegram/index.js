@@ -73,7 +73,7 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
       h('strong', null, '访问设置'),
       h('span', { className: 'dtg-accessStatus' },
         h('span', { className: 'dtg-accessBadge', 'data-mode': policy.accessMode },
-          savedPrivateAllowlist ? '已生效：安全模式' : '已生效：兼容模式'),
+          savedPrivateAllowlist ? '安全模式' : '兼容模式'),
         h('span', { className: 'dtg-accessHelp' },
           h('button', {
             type: 'button',
@@ -88,10 +88,10 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
           },
           h('span', { className: 'dtg-accessTooltipItem' },
             h('strong', null, '兼容模式'),
-            h('span', null, '保持原有行为：私聊直接响应，群聊在被提及或回复时响应。')),
+            h('span', null, '私聊直接响应，群聊仅响应提及或回复')),
           h('span', { className: 'dtg-accessTooltipItem' },
             h('strong', null, '安全模式'),
-            h('span', null, '群聊全部忽略，私聊仅允许白名单用户。')))))),
+            h('span', null, '忽略群聊，私聊仅限白名单用户')))))),
     h('div', { className: 'dtg-accessField' },
       h('label', { htmlFor: modeId }, '模式'),
       h(SettingsSelect, {
@@ -103,24 +103,24 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
         'aria-label': 'Telegram 访问模式',
         options: [
           { id: 'compatible', label: '兼容模式（默认）' },
-          { id: 'private-allowlist', label: '安全模式（私聊白名单）' },
+          { id: 'private-allowlist', label: '安全模式（白名单）' },
         ],
         onChange: (nextMode) => { setAccessMode(nextMode); setError(null); },
       })),
     h('div', { className: 'dtg-accessField' },
-      h('label', { htmlFor: usersId }, '允许私聊的 Telegram User ID'),
+      h('label', { htmlFor: usersId }, '私聊白名单（User ID）'),
       h('textarea', {
         id: usersId,
         value: allowedUsers,
         disabled: busy || !privateAllowlist,
         rows: 3,
         placeholder: '每行一个数字 User ID',
-        'aria-label': '允许私聊的 Telegram User ID',
+        'aria-label': '私聊白名单（User ID）',
         onChange: (event) => { setAllowedUsers(event.target.value); setError(null); },
       }),
       h('small', null, privateAllowlist
-        ? '白名单仅属于当前机器人。'
-        : '兼容模式下暂不使用白名单，切换模式时会保留。')),
+        ? '仅作用于当前机器人'
+        : '兼容模式下不生效，切换时保留')),
     emptyAllowlist
       ? h('p', { className: 'dtg-accessWarning', role: 'status' },
           '白名单为空；保存后该机器人会拒绝所有入站消息。')
@@ -160,7 +160,7 @@ const channel = createTokenChannelSettings({
   connectionLabel: 'Bot API 长轮询',
   tokenPlaceholder: '填写 @BotFather 生成的 Bot Token',
   emptyTitle: '接入 Telegram 机器人',
-  emptyDescription: '先通过 @BotFather 获取 Bot Token，再在这里完成接入。',
+  emptyDescription: '填写 @BotFather 生成的 Bot Token 即可接入。',
   platformLabel: 'Telegram',
   AccountSettings: TelegramAccessSettings,
   accountSettingsEndpoint: TELEGRAM_ENDPOINTS.setAccessPolicy,

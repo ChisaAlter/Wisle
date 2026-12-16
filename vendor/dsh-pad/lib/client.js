@@ -580,7 +580,7 @@ function readLayout() {
   }
 }
 var PadClient = class {
-  snapshot = { panels: [], connected: false, loaded: false, layout: readLayout(), fresh: void 0, embeddedMode: false };
+  snapshot = { panels: [], connected: false, loaded: false, layout: { ...readLayout(), expanded: false }, fresh: void 0, embeddedMode: false, toolbar: false };
   listeners = /* @__PURE__ */ new Set();
   history = /* @__PURE__ */ new Map();
   sourceKeys = /* @__PURE__ */ new Map();
@@ -629,8 +629,23 @@ var PadClient = class {
   historiesOf(panelId) {
     return Object.fromEntries(this.history.get(panelId) ?? []);
   }
+  toolbarButton = null;
+  bindToolbar = (indicator) => {
+    this.toolbarButton = indicator?.closest("button") ?? null;
+    this.update({ toolbar: this.toolbarButton !== null });
+    if (indicator === null && this.snapshot.layout.expanded) this.setLayout({ expanded: false });
+  };
+  closeFromToolbar() {
+    this.setLayout({ expanded: false });
+    this.toolbarButton?.focus({ preventScroll: true });
+  }
   setLayout(patch) {
     this.persistLayout(patch);
+    if (patch.expanded && this.snapshot.fresh !== void 0) this.announce(this.snapshot.fresh);
+    if (patch.expanded === false && this.snapshot.fresh !== void 0) {
+      clearTimeout(this.freshTimer);
+      this.update({ fresh: void 0 });
+    }
     this.reconnect();
   }
   /** Commit against the current panel set, even when a gesture began before an SSE edit. */
@@ -847,7 +862,15 @@ var PadClient = class {
       const created = this.known === void 0 ? void 0 : event.panels.find((p) => !this.known.has(p.id));
       this.known = ids;
       this.reconnectAttempts = 0;
-      this.update({ panels: event.panels, loaded: true, connected: true, connectionError: void 0 });
+      if (ids.size === 0 && this.snapshot.layout.expanded) this.persistLayout({ expanded: false });
+      const fresh = this.snapshot.fresh;
+      this.update({
+        panels: event.panels,
+        loaded: true,
+        connected: true,
+        connectionError: void 0,
+        fresh: fresh !== void 0 && ids.has(fresh) ? fresh : void 0
+      });
       if (created !== void 0) this.announce(created.id);
       this.reconnect();
       return;
@@ -858,11 +881,11 @@ var PadClient = class {
       panels: this.snapshot.panels.map((p) => p.id === event.panelId ? { ...p, data: event.data } : p)
     });
   }
-  /** A panel appeared while the page was open: open the dock and highlight it. */
+  /** Keep a new panel marked until viewed, then briefly highlight its card. */
   announce(panelId) {
     clearTimeout(this.freshTimer);
-    if (!this.snapshot.embeddedMode && !this.snapshot.layout.expanded) this.setLayout({ expanded: true });
     this.update({ fresh: panelId });
+    if (!this.snapshot.embeddedMode && !this.snapshot.layout.expanded) return;
     this.freshTimer = setTimeout(() => this.update({ fresh: void 0 }), 2400);
   }
   record(panelId, data) {
@@ -2799,7 +2822,7 @@ function createDock(client) {
       if (result === "filled" && submit) setNotice(t("new.filled"));
       return true;
     };
-    const attention = snap.panels.some(needsAttention);
+    const attention = snap.fresh !== void 0 || snap.panels.some(needsAttention);
     const viewportReady = viewport.width > 0 && viewport.height > 0;
     const rawBall = snap.layout.ball ?? (viewportReady ? defaultBall(viewport.width, viewport.height) : { x: BALL_MARGIN, y: BALL_MARGIN });
     const resolvedBallEdge = snap.layout.ballEdge !== void 0 ? snap.layout.ballEdge : !viewportReady ? null : nearestBallEdge(rawBall, viewport.width, viewport.height, viewport.controls);
@@ -2960,6 +2983,10 @@ function createDock(client) {
     const collapse = () => {
       if (closing) return;
       gestures.cancel();
+      if (snap.toolbar) {
+        client.closeFromToolbar();
+        return;
+      }
       let nextEdge;
       let nextBall;
       if (snap.layout.dock === null) {
@@ -3261,6 +3288,7 @@ function createDock(client) {
     };
     if (snap.embeddedMode) return null;
     if (!snap.layout.expanded) {
+      if (snap.toolbar) return null;
       return portalToBody(/* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-root", "data-mode": theme.mode, ref: rootRef, children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
           "div",
@@ -3519,10 +3547,13 @@ function createDock(client) {
 
 // src/client/locales.ts
 var zh = {
-  "dock.title": "\u9762\u677F",
+  "dock.title": "\u753B\u5E03",
   "dock.open": "\u5C55\u5F00\u9762\u677F",
   "dock.ballHint": "\u62D6\u5230\u5C4F\u5E55\u4EFB\u610F\u4F4D\u7F6E\uFF0C\u9760\u8FD1\u56DB\u8FB9\u4F1A\u81EA\u52A8\u5438\u9644",
-  "dock.collapse": "\u6536\u8D77\u6210\u60AC\u6D6E\u7403",
+  "dock.collapse": "\u6536\u8D77\u753B\u5E03",
+  "canvas.show": "\u6253\u5F00\u753B\u5E03",
+  "canvas.hide": "\u6536\u8D77\u753B\u5E03",
+  "canvas.unread": "\u67E5\u770B\u65B0\u753B\u5E03",
   "dock.holdDrag": "\u957F\u6309\u62D6\u52A8\u9762\u677F",
   "dock.new": "\u7528 AI \u65B0\u5EFA\u9762\u677F",
   "dock.refreshAll": "\u5168\u90E8\u5237\u65B0",
@@ -3630,10 +3661,13 @@ var zh = {
   "every.days": "{n} \u5929"
 };
 var en = {
-  "dock.title": "Panels",
+  "dock.title": "Canvas",
   "dock.open": "Open panels",
   "dock.ballHint": "Drag anywhere; it snaps to the nearest screen edge",
-  "dock.collapse": "Collapse to floating ball",
+  "dock.collapse": "Close canvas",
+  "canvas.show": "Open canvas",
+  "canvas.hide": "Close canvas",
+  "canvas.unread": "View new canvas",
   "dock.holdDrag": "Hold to drag the window",
   "dock.new": "New panel with AI",
   "dock.refreshAll": "Refresh all",
@@ -3743,6 +3777,8 @@ var en = {
 
 // src/client/styles.ts
 var DOCK_CSS = `
+.dshpad-indicator{display:block;width:6px;height:6px;overflow:hidden;border-radius:50%;background:var(--dsw-alias-state-business-primary);font-size:0}
+.dshpad-indicator[hidden]{display:none}
 .dshpad-root,.dshpad-theme-scope{
   --dshpad-fg:var(--dsw-alias-label-primary,#14161a);
   --dshpad-fg-2:var(--dsw-alias-label-secondary,#424957);
@@ -3990,7 +4026,7 @@ html[data-dsh-minimal] .dshpad-menu::before{background:var(--dshpad-surface-soli
 .dshpad-mi svg{width:15px;height:15px}
 .dshpad-menu button.is-danger .dshpad-mi{color:inherit}
 
-.dshpad-focus{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42));animation:dshpad-fade .18s ease-out;-webkit-app-region:no-drag}
+.dshpad-focus{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;background:var(--dsh-modal-mask-bg,var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42)));animation:dshpad-fade .18s ease-out;-webkit-app-region:no-drag}
 .dshpad-focus-panel{position:relative;isolation:isolate;display:flex;flex-direction:column;width:min(640px,92vw);max-height:100%;overflow:hidden;padding:8px 14px 12px;border-radius:var(--dsh-modal-radius,16px);background:transparent;border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-modal-shadow);color:var(--dshpad-fg)}
 .dshpad-focus-panel::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-modal-backdrop);backdrop-filter:var(--dshpad-modal-backdrop)}
 html[data-dsh-minimal] .dshpad-focus-panel::before{background:var(--dshpad-surface-solid)}
@@ -4251,6 +4287,7 @@ function createWhalePanels(client) {
 }
 
 // src/client/index.ts
+var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
 var NS = "dsh-pad";
 var inject = ["slots", "locale"];
 function ComposerBridge({ inputActions }) {
@@ -4278,6 +4315,8 @@ function start(ctx) {
   const Dock = createDock(client);
   function DockEntrance(props) {
     const snapshot = (0, import_react6.useSyncExternalStore)(client.subscribe, client.getSnapshot);
+    const blank = props.useSessions((state) => Object.values(state.byId).some((session) => (session.retainedBy.mainView ?? 0) > 0 && !session.presentation && session.blank && !session.running));
+    if (blank || snapshot.panels.length === 0) return null;
     const resetKey = JSON.stringify([snapshot.layout, snapshot.panels.map((panel) => [panel.id, panel.version])]);
     return (0, import_react6.createElement)(RenderBoundary, { t: props.t, resetKey, dock: true }, (0, import_react6.createElement)(Dock, { t: props.t }));
   }
@@ -4287,6 +4326,50 @@ function start(ctx) {
     order: 50,
     locale: NS
   }, DockEntrance));
+  function CanvasIndicator({ t, panelShown }) {
+    const snapshot = (0, import_react6.useSyncExternalStore)(client.subscribe, client.getSnapshot);
+    if (snapshot.embeddedMode || !snapshot.panels.length) return null;
+    const label = snapshot.fresh !== void 0 ? t("canvas.unread") : snapshot.panels.some(needsAttention) ? t("capsule.attention") : void 0;
+    return (0, import_react6.createElement)("span", {
+      ref: client.bindToolbar,
+      hidden: panelShown || snapshot.layout.expanded || !label,
+      className: "dshpad-indicator"
+    }, label);
+  }
+  ctx.slots.inject("conversation.session.panel.indicator", () => ctx.slots.register({
+    name: "conversation.session.panel.indicator",
+    id: "dsh-pad",
+    order: 35,
+    locale: NS
+  }, CanvasIndicator));
+  function CanvasToggle({ t, dismissOverlay }) {
+    const snapshot = (0, import_react6.useSyncExternalStore)(client.subscribe, client.getSnapshot);
+    if (snapshot.embeddedMode || !snapshot.panels.length) return null;
+    const open = snapshot.layout.expanded;
+    const attention = snapshot.panels.some(needsAttention);
+    const unread = snapshot.fresh !== void 0;
+    const label = open ? t("canvas.hide") : unread ? t("canvas.unread") : attention ? t("capsule.attention") : t("canvas.show");
+    return (0, import_react6.createElement)("div", { "data-session-panel-row": "" },
+      (0, import_react6.createElement)("button", {
+        type: "button",
+        "data-row-part": "body",
+        "aria-label": label,
+        "aria-expanded": open,
+        onClick: () => {
+          client.setLayout({ expanded: !open });
+          if (!open) dismissOverlay();
+        }
+      },
+      (0, import_react6.createElement)("span", { "data-row-part": "icon", "aria-hidden": true }, (0, import_react6.createElement)(import_dsh_client_ui_primitives2.IconFlatListOutlineMedium, { size: 16 })),
+      (0, import_react6.createElement)("span", { "data-row-part": "content" }, t("dock.title")),
+      !open && (unread || attention) ? (0, import_react6.createElement)("span", { className: "dshpad-indicator", "aria-hidden": true }) : null));
+  }
+  ctx.slots.inject("conversation.session.panel.environment.row", () => ctx.slots.register({
+    name: "conversation.session.panel.environment.row",
+    id: "dsh-pad",
+    order: 10,
+    locale: NS
+  }, CanvasToggle));
   const WhalePanels = createWhalePanels(client);
   function WhalePanelsEntrance(props) {
     const snapshot = (0, import_react6.useSyncExternalStore)(client.subscribe, client.getSnapshot);

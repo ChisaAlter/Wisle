@@ -119,6 +119,73 @@ describe('ComposerSubmissionPolicy', () => {
     restored.dispose()
   })
 
+  it('defaults nextPromptModel to null, persists dedicated routes, and unsets back to follow session model', async () => {
+    const local = new ComposerSubmissionPolicy()
+    expect(local.nextPromptModel.getSnapshot()).toBeNull()
+    local.setNextPromptModel({ provider: ' openai ', model: ' gpt-4o-mini ' })
+    expect(local.nextPromptModel.getSnapshot()).toEqual({ provider: 'openai', model: 'gpt-4o-mini' })
+    local.setNextPromptModel(null)
+    expect(local.nextPromptModel.getSnapshot()).toBeNull()
+    local.dispose()
+
+    const host = stubConfigForm<ConversationSettings>()
+    host.publish({ status: 'ready', value: chrome(), revision: 1, writable: true })
+    const setWrite = Promise.withResolvers<boolean>()
+    const unsetWrite = Promise.withResolvers<boolean>()
+    host.set.mockReturnValueOnce(setWrite.promise)
+    host.unset.mockReturnValueOnce(unsetWrite.promise)
+
+    const policy = new ComposerSubmissionPolicy(host.scope)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    expect(host.set).not.toHaveBeenCalled()
+
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(host.set).toHaveBeenCalledExactlyOnceWith('nextPromptModel', { provider: 'deepseek', model: 'deepseek-chat' })
+    // Stale snapshot during in-flight write must not revert the optimistic selection.
+    host.publish({ value: chrome({ nextPromptModel: null }), revision: 2 })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    setWrite.resolve(true)
+    await setWrite.promise
+    host.publish({ value: chrome({ nextPromptModel: { provider: 'deepseek', model: 'deepseek-chat' } }), revision: 3 })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+
+    // Duplicate selection does not re-write.
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(host.set).toHaveBeenCalledTimes(1)
+
+    // Clearing calls unset to return to session-model fallback.
+    policy.setNextPromptModel(null)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    expect(host.unset).toHaveBeenCalledExactlyOnceWith('nextPromptModel')
+    unsetWrite.resolve(true)
+    await unsetWrite.promise
+    host.publish({ value: chrome({ nextPromptModel: null }), revision: 4 })
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    policy.dispose()
+  })
+
+  it('restores confirmed nextPromptModel when a Host write is refused or rejected and normalizes invalid snapshots', async () => {
+    const host = stubConfigForm<ConversationSettings>()
+    host.publish({
+      status: 'ready',
+      value: chrome({ nextPromptModel: { provider: ' ', model: '' } }),
+      revision: 1,
+      writable: true,
+    })
+    const policy = new ComposerSubmissionPolicy(host.scope)
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+
+    const write = Promise.withResolvers<boolean>()
+    host.set.mockReturnValueOnce(write.promise)
+    policy.setNextPromptModel({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(policy.nextPromptModel.getSnapshot()).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    write.resolve(false)
+    await write.promise
+    expect(policy.nextPromptModel.getSnapshot()).toBeNull()
+    policy.dispose()
+  })
+
   it('keeps the latest next-prompt intent through rapid off/on writes and delayed Host reflection', async () => {
     const host = stubConfigForm<ConversationSettings>()
     host.publish({ status: 'ready', value: chrome(), revision: 1, writable: true })
@@ -360,6 +427,39 @@ describe('ComposerSubmissionPolicy', () => {
     expect(host.set).not.toHaveBeenCalled()
   })
 
+  it('enables composerBeam atomically when saving configuration while the switch is off', async () => {
+    const host = stubConfigForm<ConversationSettings>()
+    const policy = new ComposerSubmissionPolicy(host.scope)
+    host.publish({
+      status: 'ready',
+      value: chrome({ composerBeam: false }),
+      revision: 4,
+      writable: true,
+    })
+    host.mutate.mockImplementation(async (ops: readonly SettingsPathOpView[]) => {
+      const byPath = new Map(ops.filter(op => op.op === 'set').map(op => [op.path[0], op.value]))
+      host.publish({
+        status: 'ready',
+        value: chrome({
+          composerBeam: byPath.get('composerBeam') as boolean,
+          composerBeamStyle: byPath.get('composerBeamStyle') as never,
+          composerBeamPresets: byPath.get('composerBeamPresets') as never,
+        }),
+        revision: 5,
+        writable: true,
+      })
+      return true
+    })
+    // Saving even unchanged defaults must still enable the switch.
+    await policy.setComposerBeamConfiguration(DEFAULT_COMPOSER_BEAM_STYLE, {})
+    expect(policy.composerBeam.getSnapshot()).toBe(true)
+    expect(host.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['composerBeam'], value: true },
+      { op: 'set', path: ['composerBeamStyle'], value: DEFAULT_COMPOSER_BEAM_STYLE },
+      { op: 'set', path: ['composerBeamPresets'], value: {} },
+    ], 4)
+  })
+
   it('caps and sanitizes the preset library without mutating the caller', () => {
     const source: Record<string, unknown> = {
       '  one  ': DEFAULT_COMPOSER_BEAM_STYLE,
@@ -582,12 +682,13 @@ describe('ComposerSubmissionPolicy', () => {
     }
     const presets = { Calm: style }
     host.mutate.mockImplementation(async (ops: readonly SettingsPathOpView[]) => {
-      const values = ops.filter(op => op.op === 'set')
+      const byPath = new Map(ops.filter(op => op.op === 'set').map(op => [op.path[0], op.value]))
       host.publish({
         status: 'ready',
         value: chrome({
-          typingFxStyle: values[0]?.value as never,
-          typingFxPresets: values[1]?.value as never,
+          typingFx: (byPath.get('typingFx') as boolean | undefined) ?? true,
+          typingFxStyle: byPath.get('typingFxStyle') as never,
+          typingFxPresets: byPath.get('typingFxPresets') as never,
         }),
         revision: 8,
         writable: true,
@@ -595,9 +696,11 @@ describe('ComposerSubmissionPolicy', () => {
       return true
     })
     await policy.setTypingFxConfiguration(style, presets)
+    expect(policy.typingFx.getSnapshot()).toBe(true)
     expect(policy.typingFxStyle.getSnapshot()).toEqual(style)
     expect(policy.typingFxPresets.getSnapshot()).toEqual({ Calm: style })
     expect(host.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['typingFx'], value: true },
       { op: 'set', path: ['typingFxStyle'], value: style },
       { op: 'set', path: ['typingFxPresets'], value: { Calm: style } },
     ], 7)

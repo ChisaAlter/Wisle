@@ -60,6 +60,7 @@ function formatBootLogDump({ version, savedAt, snapshot = {}, logs = [] } = {}) 
   return `${[...lines, ...logLines].join('\n')}\n`;
 }
 
+/** @param {Record<string, any>} [options] */
 async function saveBootLog({
   dialog,
   browserWindow,
@@ -67,10 +68,12 @@ async function saveBootLog({
   writeFile,
   defaultDirectory,
   now,
+  locale,
 } = {}) {
+  const isEn = typeof locale === 'string' && /^en(?:[-_]|$)/i.test(locale.trim());
   const defaultPath = path.join(String(defaultDirectory || ''), bootLogFilename(now));
   const result = await dialog.showSaveDialog(browserWindow || undefined, {
-    title: '保存错误日志',
+    title: isEn ? 'Save error log' : '保存错误日志',
     defaultPath,
     filters: [
       { name: 'Log', extensions: ['log', 'txt'] },

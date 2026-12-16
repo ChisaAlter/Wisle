@@ -76,6 +76,13 @@ function withClientTimeout<T>(source: Promise<T>, ms: number, label: string): Pr
   })
 }
 
+function formatBillingError(err: unknown, t: I18n['t']): string {
+  const raw = String((err as Error)?.message ?? err ?? '').trim()
+  if (!raw || raw.toLowerCase() === 'unknown error') return t('error.unknown')
+  if (/timed out$/i.test(raw)) return t('error.timeout')
+  return raw
+}
+
 export function BillingSettingsModal({ rpc, i18n, open, onClose }: BillingSettingsModalProps): JSX.Element | null {
   const t = i18n.t
   // Seed from the in-bundle bus: the plugin prefetches billing settings at
@@ -134,7 +141,7 @@ export function BillingSettingsModal({ rpc, i18n, open, onClose }: BillingSettin
       .catch((err) => {
         if (disposed) return
         if (currentBilling() === null) {
-          setLoadError(String((err as Error)?.message ?? err))
+          setLoadError(formatBillingError(err, t))
           setLoading(false)
         }
       })
@@ -314,7 +321,7 @@ export function BillingSettingsModal({ rpc, i18n, open, onClose }: BillingSettin
         else showFeedback(t('billing.updated', { model: modelName }), true)
       })
       .catch((err) => {
-        showFeedback(t('billing.saveError', { msg: String((err as Error)?.message ?? err) }))
+        showFeedback(t('billing.saveError', { msg: formatBillingError(err, t) }))
       })
       .finally(() => setSavingAction(null))
   }
@@ -357,7 +364,10 @@ export function BillingSettingsModal({ rpc, i18n, open, onClose }: BillingSettin
               aria-label={t('billing.providerLabel')}
               value={providerId}
               disabled={saving}
-              options={providerOptions.map((option) => ({ id: option.provider, label: option.providerName }))}
+              options={providerOptions.map((option) => ({
+                id: option.provider,
+                label: option.provider === '(unknown)' ? t('billing.unknownProvider') : option.providerName,
+              }))}
               onChange={(id) => switchProvider(id)}
             />
           </div>

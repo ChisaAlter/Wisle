@@ -1,1 +1,1 @@
-Welcome to WisleWisle works in a local folder and uses tools to read and write files on your computer. It can help you research and organize information, create documents and spreadsheets, write code, troubleshoot issues, and more.Get started
+Welcome to WisleWorks in a local folder with tools to read and write files, research, create docs, and write or debug code.Get started

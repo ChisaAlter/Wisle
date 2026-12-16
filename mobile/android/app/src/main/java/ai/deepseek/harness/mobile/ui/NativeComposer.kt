@@ -275,7 +275,7 @@ internal fun NativeComposer(
                 onAction = { kind, id, text -> onAction(NativeChatAction("queue", sessionId, text = text, id = id, line = kind)) },
             )
         }
-        if (state.nextPromptSuggestion.isNotBlank() && draft.isBlank() && state.editingMessageSeq == null && editable && !compactHeight) {
+        if (state.nextPromptSuggestion.isNotBlank() && draft.isBlank() && state.editingMessageSeq == null && editable && !state.managedComposer && !compactHeight) {
             Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 4.dp)) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -283,29 +283,46 @@ internal fun NativeComposer(
                     border = BorderStroke(0.75.dp, colors.borderL2),
                     modifier = Modifier
                         .widthIn(max = 460.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .semantics { contentDescription = "建议追问：${state.nextPromptSuggestion}" }
-                        .clickable(enabled = editable, role = Role.Button) {
-                            val next = state.nextPromptSuggestion
-                            lastLocalText = next
-                            fieldValue = TextFieldValue(next, TextRange(next.length))
-                            onAction(NativeChatAction("draft", sessionId, text = next))
-                        },
+                        .clip(RoundedCornerShape(14.dp)),
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        NativeIcon(NativeGlyph.Spark, tint = colors.accent, size = 13.dp)
-                        Text(
-                            state.nextPromptSuggestion,
-                            color = colors.labelSecondary,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .semantics { contentDescription = "建议追问：${state.nextPromptSuggestion}" }
+                                .clickable(enabled = editable, role = Role.Button) {
+                                    val next = state.nextPromptSuggestion
+                                    lastLocalText = next
+                                    fieldValue = TextFieldValue(next, TextRange(next.length))
+                                    onAction(NativeChatAction("acceptNextPrompt", sessionId, text = next))
+                                }
+                                .padding(start = 12.dp, top = 7.dp, end = 6.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            NativeIcon(NativeGlyph.Spark, tint = colors.accent, size = 13.dp)
+                            Text(
+                                state.nextPromptSuggestion,
+                                color = colors.labelSecondary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .padding(end = 4.dp)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = "忽略建议追问" }
+                                .clickable(enabled = editable, role = Role.Button) {
+                                    onAction(NativeChatAction("dismissNextPrompt", sessionId))
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            NativeIcon(NativeGlyph.Close, tint = colors.labelTertiary, size = 11.dp)
+                        }
                     }
                 }
             }
@@ -410,7 +427,7 @@ internal fun NativeComposer(
                                         if (filteredFiles.isEmpty()) {
                                             item {
                                                 Text(
-                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "当前目录没有匹配“$activeQuery”的条目",
+                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "当前目录没有匹配「$activeQuery」的条目",
                                                     Modifier.padding(10.dp),
                                                     color = colors.labelTertiary,
                                                     fontSize = 12.5.sp,

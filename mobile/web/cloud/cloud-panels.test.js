@@ -329,8 +329,8 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
   const proLine = formatBillingSummaryLine(proBilling);
   assert.match(proLine, /Pro/);
   assert.match(proLine, /18000 分钟/);
-  assert.match(proLine, /1C\/2G 300h/);
-  assert.match(proLine, /2C\/4G 150h/);
+  assert.match(proLine, /1C\/2G 300 小时/);
+  assert.match(proLine, /2C\/4G 150 小时/);
   assert.match(proLine, /并发 1\/1/);
 
   const freeBilling = {
@@ -351,7 +351,7 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
     },
   };
   const freeLine = formatBillingSummaryLine(freeBilling);
-  assert.match(freeLine, /Free/);
+  assert.match(freeLine, /免费版/);
   assert.match(freeLine, /0 分钟/);
 
   const prevDoc = globalThis.document;
@@ -479,7 +479,7 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
       currentUserId: 'u1',
       onRefresh: () => {},
     });
-    const sharedDescs = findNodes(sharedAdminOpts, (n) => (n.textContent || '').includes('兑换码将激活到个人账户'));
+    const sharedDescs = findNodes(sharedAdminOpts, (n) => (n.textContent || '').includes('兑换码将激活到个人账号'));
     assert.equal(sharedDescs.length, 1);
 
     const ownedOpts = globalThis.document.createElement('div');
@@ -499,7 +499,7 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
       currentUserId: 'u1',
       onRefresh: () => {},
     });
-    assert.equal(findNodes(ownedOpts, (n) => (n.textContent || '').includes('兑换码将激活到个人账户')).length, 0);
+    assert.equal(findNodes(ownedOpts, (n) => (n.textContent || '').includes('兑换码将激活到个人账号')).length, 0);
 
     // Plain-language copy guard: no raw protocol jargon in rendered billing or bundle sections
     const plainOpts = globalThis.document.createElement('div');
@@ -579,7 +579,7 @@ test('cloud login server URL and credential inputs expose accessible aria-label 
     });
     const tokenInputs = findNodes(tokenForm, (n) => n.tagName === 'INPUT');
     assert.equal(tokenInputs.length, 1);
-    assert.equal(tokenInputs[0].attributes.get('aria-label'), 'Wisle 登录凭证');
+    assert.equal(tokenInputs[0].attributes.get('aria-label'), 'Wisle 登录凭据');
   } finally {
     globalThis.document = prevDoc;
   }

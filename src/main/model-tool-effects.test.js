@@ -723,7 +723,7 @@ describe('refusal path', () => {
     await decliningControl();
     await assert.rejects(
       tools.get('acp_delegate').execute({ agent: 'a1', prompt: 'run ls' }, { agent: { id: 'p1' }, signal: new AbortController().signal }),
-      /拒绝了这次操作/,
+      /拒绝了本次操作/,
     );
     assert.equal(delegated.length, 0);
   });
@@ -787,7 +787,7 @@ describe('refusal path', () => {
       const { url } = await decliningControl();
       await assert.rejects(
         tools.get('deepseek_tts').execute({ text: '你好' }, { signal: new AbortController().signal }),
-        /拒绝了这次操作/,
+        /拒绝了本次操作/,
       );
       assert.ok(fetched.every((hit) => hit.startsWith(url)), `unexpected fetch: ${fetched.join(', ')}`);
     } finally {

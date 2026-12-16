@@ -163,7 +163,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const sections = await dialog.getByRole('navigation').getByRole('button').allTextContents()
     // The entry holds the position between Models and Agent presets.
     expect(sections.indexOf('插件管理')).toBe(sections.indexOf('模型') + 1)
-    expect(sections.indexOf('Agent 预设')).toBe(sections.indexOf('插件管理') + 1)
+    expect(sections.indexOf('智能体预设')).toBe(sections.indexOf('插件管理') + 1)
     await dialog.getByRole('button', { name: '插件管理', exact: true }).click()
     await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
     const pluginsEntry = linkPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
@@ -1019,14 +1019,14 @@ describe('web e2e: Host-backed collapse timing preference', () => {
     {
       locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, theme: 'dark',
       settings: '设置', close: '关闭', details: '工作步骤展示', compact: '简洁', detailed: '详细',
-      title: '工作步骤收起时机', completion: '回答结束后', nextInput: '下次有新消息时',
-      description: '选择何时自动收起工作步骤',
+      title: '工作步骤收起时机', completion: '回答结束后', nextInput: '下次发送时',
+      description: '自动收起工作步骤的时机',
     },
     {
       locale: 'en', browserLocale: 'en-US', theme: 'light',
       settings: 'Settings', close: 'Close', details: 'Work details', compact: 'Compact', detailed: 'Detailed',
-      title: 'When to Collapse Work Details', completion: 'On completion', nextInput: 'On next message',
-      description: 'Choose when to automatically collapse work details',
+      title: 'Collapse work details', completion: 'On completion', nextInput: 'On next message',
+      description: 'When to auto-collapse work details',
     },
   ] as const)('persists $locale collapse timing on $theme across Clients', async (copy) => {
     const contextOptions = {

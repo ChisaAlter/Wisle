@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   IconChevronDownOutlineRegular,
   Button, Input, SegmentedTabs,
-  IconUserOutlineRegular, IconUsersOutlineRegular, StateDot, Tag, Toast, Tooltip,
+  IconUserOutlineRegular, IconUsersOutlineMedium, StateDot, Tag, Toast, Tooltip,
   useAnchoredPosition, useDismissOnOutsidePointer, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -615,7 +615,7 @@ export function TeamAction(props: TeamActionProps) {
           else panelRef.current?.focus()
         }}
       >
-        <IconUsersOutlineRegular size={14} />
+        <IconUsersOutlineMedium size={16} />
         <span ref={triggerLabelRef} className={css.triggerLabel}>{t(project ? 'project.triggerLabel' : 'trigger')}</span>
         {project && <span className={css.triggerCount} aria-hidden="true" data-team-running-count>{countText}</span>}
       </button>

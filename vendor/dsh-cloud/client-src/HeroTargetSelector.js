@@ -90,7 +90,7 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, /** @ty
   const mTitle = String(machine.name || machine.host || mId);
   const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : '';
   const userHost = `${machine.username ? `${machine.username}@` : ''}${machine.host || ''}${portPart}`;
-  const mSub = [userHost, machine.workspace].filter(Boolean).join(' · ') || t('machine.sshLabel');
+  const mSub = [userHost, machine.workspace].filter(Boolean).join(' · ') || t('machine.sshFiles');
   const isConnected = Boolean(remoteStatus?.connected && String(remoteStatus.machineId || '') === mId);
   const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
   return {
@@ -103,7 +103,6 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, /** @ty
         { className: 'dshc-menuSubText' },
         h('span', { className: 'dshc-menuRowTitle' }, mTitle),
         h('span', { className: 'dshc-menuMeta' }, mSub),
-        h('span', { className: 'dshc-menuMeta' }, t('machine.sshFiles')),
       ),
       h(
         'span',
@@ -662,7 +661,7 @@ export function createHeroTargetSelector({
         'aria-haspopup': 'menu',
         'aria-expanded': open,
         'aria-label': t('target.label'),
-        title: `${env.triggerLabel} · ${env.locationHint}`,
+        title: [env.triggerLabel, env.locationHint || envSubtitle].filter(Boolean).join(' · '),
         onPointerDown: (e) => { e?.stopPropagation?.(); },
         onClick: () => setOpen((prev) => !prev),
       },

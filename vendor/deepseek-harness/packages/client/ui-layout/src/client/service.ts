@@ -59,7 +59,7 @@ export interface ILayout {
   /** Lightweight shell chrome visibility flags (`rightbarShown`, `terminalDrawerOpen`). */
   readonly chrome?: HostObservable<LayoutChromeSnapshot> | undefined
   /**
-   * Lazily render `shell.titlebar.trailing` inside an active session command menu in desktop tabs mode.
+   * Lazily render `shell.titlebar.trailing` for an active desktop conversation.
    * @param only - optional list-slot entry id to render exclusively.
    * @returns the rendered slot fragment, or null while unbound.
    */
@@ -84,8 +84,6 @@ export interface ILayout {
   beginNavigation(): AbortSignal
   /** Toggle the sidebar panel (closed ⟷ contract default width). */
   toggleSidebar(): void
-  /** Enable or disable the persistent 52px far-left navigation rail inside column 1. */
-  setPersistentRail?(enabled: boolean): void
   /**
    * Report the right panel's presentation without changing its expanded state.
    * @param track - whether the normal panel width reserves a grid track,
@@ -186,11 +184,6 @@ export class LayoutController implements ILayout {
     this.panels.toggleSidebar()
   }
 
-  /** Enable or disable the persistent 52px far-left navigation rail inside column 1. */
-  setPersistentRail(enabled: boolean): void {
-    this.panels.setPersistentRail(enabled)
-  }
-
   /** Report the right panel's track and fullscreen presentation. */
   openRightbar(track: boolean, fullscreen: boolean): void {
     this.panels.openRightbar(track, fullscreen)
@@ -219,7 +212,7 @@ export class LayoutController implements ILayout {
   }
 
   /**
-   * Register the desktop-tabs lazy `shell.titlebar.trailing` renderer owned by AppFrame.
+   * Register the desktop `shell.titlebar.trailing` renderer owned by AppFrame.
    * @param renderer - lazy render callback accepting an optional trailing item id, or null on unmount.
    */
   bindDesktopTrailingRenderer(renderer: ((only?: string) => ReactNode) | null): void {
@@ -227,7 +220,7 @@ export class LayoutController implements ILayout {
   }
 
   /**
-   * Render `shell.titlebar.trailing` lazily for desktop-tabs session command menus.
+   * Render `shell.titlebar.trailing` lazily for desktop conversation headers.
    * @param only - optional list-slot entry id to render exclusively.
    * @returns the rendered slot fragment, or null while unbound.
    */

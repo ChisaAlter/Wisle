@@ -28,6 +28,18 @@ internal fun sessionPresentationWorkingDirectory(row: JsonObject): String {
         .trim()
 }
 
+internal fun sessionPresentationComposer(row: JsonObject): String {
+    val projectionValues = row["projections"].objectValue()["values"].objectValue()
+    return projectionValues["presentation"].objectValue().string("composer")
+        .ifBlank { projectionValues["sessionListMetadata"].objectValue()["presentation"].objectValue().string("composer") }
+        .ifBlank { row["presentation"].objectValue().string("composer") }
+        .trim()
+}
+
+internal fun isManagedComposerValues(values: JsonObject): Boolean =
+    values["presentation"].objectValue().string("composer").trim() == "managed" ||
+        values["sessionListMetadata"].objectValue()["presentation"].objectValue().string("composer").trim() == "managed"
+
 internal fun hasPluginPresentation(row: JsonObject): Boolean {
     if (sessionPresentationOwner(row).isNotBlank()) return true
     val projectionValues = row["projections"].objectValue()["values"].objectValue()
@@ -62,6 +74,7 @@ internal data class NativeSession(
     val blank: Boolean = false,
     val pinned: Boolean = false,
     val unread: Boolean = false,
+    val managedComposer: Boolean = false,
 )
 
 internal fun parseSessionTimestampMs(row: JsonObject): Long {
@@ -91,11 +104,11 @@ internal fun formatRelativeSessionTime(updatedAtMs: Long, nowMs: Long = System.c
     val diffMs = (nowMs - updatedAtMs).coerceAtLeast(0L)
     val minutes = diffMs / 60_000L
     if (minutes < 1L) return "刚刚"
-    if (minutes < 60L) return "${minutes}分钟"
+    if (minutes < 60L) return "${minutes} 分钟"
     val hours = minutes / 60L
-    if (hours < 24L) return "${hours}小时"
+    if (hours < 24L) return "${hours} 小时"
     val days = hours / 24L
-    return "${days}天"
+    return "${days} 天"
 }
 
 @Immutable
@@ -381,6 +394,8 @@ internal data class NativeChatState(
     val editingMessageSeq: Long? = null,
     val editingOriginalText: String = "",
     val nextPromptSuggestion: String = "",
+    val nextPromptSeq: Long? = null,
+    val managedComposer: Boolean = false,
 )
 
 @Immutable

@@ -640,7 +640,9 @@ async function stopExternalDesktop(deps = {}) {
       ok: false,
       stopped: false,
       error: 'desktop-still-running',
-      message: '桌面端进程无法结束，请在任务管理器中结束后重试',
+      message: process.platform === 'darwin'
+        ? '桌面端进程无法结束，请在「活动监视器」中结束后重试'
+        : '桌面端进程无法结束，请在任务管理器中结束后重试',
     };
   }
   return { ok: true, stopped: true };

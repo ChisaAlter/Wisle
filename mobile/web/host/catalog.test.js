@@ -181,7 +181,7 @@ test('workspaceChoices maps host workspace.list plus the no-directory sentinel i
   assert.equal(choices[0].id, 'ws-1');
   assert.equal(choices[0].cwd, 'C:\\proj');
   assert.equal(noFolder.id, '');
-  assert.equal(noFolder.name, '无工作区文件夹');
+  assert.equal(noFolder.name, '无工作目录');
   // Describe fallback when the baseline carries no scratch cwd.
   assert.equal(noFolder.cwd, 'C:\\dsh\\none');
   // The Workspace baseline value wins: it is what the desktop lists against.

@@ -312,7 +312,7 @@ export function attachCloudSessionSyncBridge({
     onLogout: () => {
       resetCloudSessionUiCache(form);
       const rt = getActiveRuntime();
-      rt?.client?.handleExternalLogout?.('已在官网退出 Wisle 账号，请重新登录');
+      rt?.client?.handleExternalLogout?.('已在其他页面退出 Wisle 账号，请重新登录');
       rt?.onRefresh?.();
       onDockRefresh?.();
     },

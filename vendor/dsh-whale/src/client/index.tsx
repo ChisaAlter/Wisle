@@ -14,6 +14,7 @@ import {
   BotConversationActions,
   BotConversationFrame,
   BotConversationLeading,
+  BotSessionTabLeading,
   type BotHeaderSlotProps,
 } from './components/BotConversationChrome';
 import { BotFirstScreen } from './components/BotFirstScreen';
@@ -732,7 +733,7 @@ function registerNativeRightSidebarTab(
           id: 'dsh-bots',
           order: 15,
           title: () => labelOf('大肥鱼工作台', 'Whale Bot panel'),
-          description: () => labelOf('概览、待处理、连接器、聊天与文件', 'Overview, connectors, chats and files'),
+          description: () => labelOf('概览、待处理、连接器、对话与文件', 'Overview, connectors, chats, and files'),
           icon: IconBot,
         }],
       }),
@@ -1117,6 +1118,16 @@ export function apply(ctx: HarnessClientContext): void {
       SidebarBotsSection,
     ),
     'dsh-whale: sidebar bots section',
+  );
+
+  registerSlotWhenDeclared(
+    ctx,
+    'shell.titlebar.tabs.leading',
+    () => ctx.slots.register(
+      { name: 'shell.titlebar.tabs.leading', id: 'dsh-bots-tab-leading', order: 10, locale: NS },
+      (props: BotHeaderSlotProps) => <BotSessionTabLeading sessionId={props.sessionId} />,
+    ),
+    'dsh-whale: session tab leading avatar',
   );
 
   registerSlotWhenDeclared(

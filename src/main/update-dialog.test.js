@@ -18,10 +18,11 @@ test('dialog scrim follows the shell silhouette radius instead of painting squar
 
 test('maximized parents lose the scrim radius entirely', () => {
   assert.match(css, /html\[data-window-maximized\]\s*body::before\s*\{[^}]*border-radius:\s*0/);
+  assert.doesNotMatch(css, /html\[data-platform="win32"\]/);
 });
 
 test('view payload carries the effective maximized state and the renderer applies it', () => {
-  assert.match(main, /function isScrimSquare[\s\S]*isEffectivelyMaximized\(parent\)/);
+  assert.match(main, /function isScrimSquare[\s\S]*isFullScreen[\s\S]*isEffectivelyMaximized\(parent\)/);
   assert.match(main, /maximized:\s*isScrimSquare\(parent\)/);
   assert.match(renderer, /toggleAttribute\('data-window-maximized', Boolean\(state\.maximized\)\)/);
 });
@@ -29,6 +30,8 @@ test('view payload carries the effective maximized state and the renderer applie
 test('the maximized flag re-syncs while the dialog stays open on parent geometry changes', () => {
   assert.match(main, /parent\.on\('resize',\s*syncMaximized\)/);
   assert.match(main, /parent\.on\('moved',\s*syncMaximized\)/);
+  assert.match(main, /parent\.on\('enter-full-screen',\s*syncMaximized\)/);
+  assert.match(main, /parent\.on\('leave-full-screen',\s*syncMaximized\)/);
 });
 
 test('stale-revision pushes still update the scrim radius', () => {
@@ -45,7 +48,8 @@ function dialogFixture() {
   window.loadURL = async () => {};
   window.webContents = new EventEmitter();
   window.webContents.mainFrame = { url: 'file:///update-dialog.html' };
-  window.webContents.send = () => {};
+  const sent = [];
+  window.webContents.send = (channel, payload) => { sent.push({ channel, payload }); };
   const context = vm.createContext({
     module: { exports: {} }, setTimeout, clearTimeout,
     require: (name) => {
@@ -60,8 +64,35 @@ function dialogFixture() {
   const { ShellConfirmDialog, UPDATE_DIALOG_IPC } = context.module.exports;
   const dialog = new ShellConfirmDialog('preload', 'file:///update-dialog.html', { create: () => window });
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
-  return { dialog, parent, respond: (...args) => handlers.get(UPDATE_DIALOG_IPC.respond)(event, ...args) };
+  return { dialog, parent, sent, UPDATE_DIALOG_IPC, respond: (...args) => handlers.get(UPDATE_DIALOG_IPC.respond)(event, ...args) };
 }
+
+test('fullscreen parents get a square scrim initially and across live fullscreen transitions', async () => {
+  const f = dialogFixture();
+  let fullscreen = true;
+  f.parent.isFullScreen = () => fullscreen;
+
+  const first = f.dialog.show(f.parent, { buttons: ['确定', '取消'], cancelId: 1 });
+  assert.equal(f.dialog.active.view.maximized, true, 'fullscreen parent must start with a square scrim');
+
+  fullscreen = false;
+  f.parent.emit('leave-full-screen');
+  assert.equal(f.dialog.active.view.maximized, false);
+  assert.equal(f.sent.at(-1)?.channel, f.UPDATE_DIALOG_IPC.changed);
+  assert.equal(f.sent.at(-1)?.payload?.maximized, false);
+
+  fullscreen = true;
+  f.parent.emit('enter-full-screen');
+  assert.equal(f.dialog.active.view.maximized, true);
+  assert.equal(f.sent.at(-1)?.channel, f.UPDATE_DIALOG_IPC.changed);
+  assert.equal(f.sent.at(-1)?.payload?.maximized, true);
+
+  f.respond(1, 1);
+  await first;
+  assert.equal(f.parent.listenerCount('enter-full-screen'), 0);
+  assert.equal(f.parent.listenerCount('leave-full-screen'), 0);
+  f.dialog.dispose();
+});
 
 test('accepted download mode is validated against the main-owned available choices', async () => {
   const f = dialogFixture();

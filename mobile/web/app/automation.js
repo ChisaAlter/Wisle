@@ -306,7 +306,7 @@ function renderCreateForm(pane, api) {
     class: 'auto-form',
   },
   h('div', { class: 'auto-form-title' }, isSchedule ? '新建定时任务' : '启动自主循环'),
-  descNode(isSchedule ? '在电脑上新建 Claude 任务。Cron 按 UTC 计时。' : '将在电脑上立即启动，使用远程服务的默认执行器。'),
+  descNode(isSchedule ? 'Cron 按 UTC 计算' : '使用默认模型立即启动'),
   nameInput,
   ...(cadenceInput ? [cadenceInput, h('label', { class: 'auto-run-now' }, runNow, '创建后立即运行一次')] : []),
   promptInput,
@@ -367,7 +367,7 @@ function renderCreateForm(pane, api) {
  */
 function renderSchedulesList(pane, api) {
   if (!pane.schedules.length) {
-    return descNode('暂无定时任务。点击上方「+ 新建」可在当前工作区创建。', 'row-desc');
+    return descNode('暂无定时任务', 'row-desc');
   }
   const list = h('div', { class: 'auto-list' });
   for (const item of pane.schedules) {
@@ -432,7 +432,7 @@ function renderSchedulesList(pane, api) {
  */
 function renderLoopsList(pane, api) {
   if (!pane.loops.length) {
-    return descNode('暂无自主循环。点击上方「+ 新建」可在当前工作区启动。', 'row-desc');
+    return descNode('暂无自主循环', 'row-desc');
   }
   const list = h('div', { class: 'auto-list' });
   for (const item of pane.loops) {
@@ -447,7 +447,7 @@ function renderLoopsList(pane, api) {
       ),
       h('div', { class: 'auto-card-meta' }, `${iterText} · 更新：${formatAutomationTime(item.updatedAt)}`),
       h('div', { class: 'auto-actions' },
-        ghostButton(selected ? '收起日志' : '详情与日志', () => void inspectLoop(item.id), { disabled: Boolean(pane.busyId) }),
+        ghostButton(selected ? '收起日志' : '日志', () => void inspectLoop(item.id), { disabled: Boolean(pane.busyId) }),
         ...(isRunning ? [listen(h('button', {
           type: 'button',
           class: 'auto-danger-btn',
@@ -490,7 +490,7 @@ export function renderAutomationInto(container) {
   const api = getAutomationClient();
   if (!api) {
     container.append(noticeNode(state.transport === 'cloud'
-      ? '定时任务和自主循环在电脑上运行。连接已配对的电脑后，可以在这里管理任务。'
+      ? '需连接已配对电脑以管理自动化任务'
       : '电脑端尚未连接自动化服务。'));
     return;
   }
@@ -517,7 +517,7 @@ function automationToolbar(pane) {
   const toolbar = h('div', { class: 'auto-toolbar' });
   const segs = h('div', { class: 'auto-segments', role: 'tablist' });
   const segments = pane.loaded
-    ? [['schedules', '定时任务 (' + pane.schedules.length + ')'], ['loops', '自主循环 (' + pane.loops.length + ')']]
+    ? [['schedules', '定时任务（' + pane.schedules.length + '）'], ['loops', '自主循环（' + pane.loops.length + '）']]
     : [['schedules', '定时任务'], ['loops', '自主循环']];
   for (const [id, label] of segments) {
     segs.append(listen(h('button', {

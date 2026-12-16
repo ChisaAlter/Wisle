@@ -119,7 +119,7 @@ describe('surfaces.whale-ui', () => {
       instanceId: '2',
       title: '   ',
       code: 'x',
-    }, t)).toBe('Interactive View')
+    }, t)).toBe('Interactive view')
   })
 
   it('renders surfaces.whale-ui and surfaces.file from dshd-open-surface events', () => {

@@ -2,7 +2,7 @@ import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
-import { settingsGroups, gitStatusLine, hostSettingsSection } from '../ui/settings-hub.js?v=20261028-mobile';
+import { settingsGroups, gitStatusLine, hostSettingsSection, syncNextPromptSetting, toggleNextPromptSetting } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -42,17 +42,17 @@ const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommand
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    showBanner(state.transport === 'cloud' ? '云端空间不能控制电脑窗口；请直接在手机设置中操作' : '远程配对暂不支持控制电脑窗口；请在电脑端操作');
+    showBanner(state.transport === 'cloud' ? '云端工作空间不支持控制电脑窗口，请直接在当前设备设置中操作。' : '远程配对暂不支持控制电脑窗口，请在电脑端操作。');
     return;
   }
   try {
     await shell(name, payload);
     setToast(name === 'openGallery'
-      ? '已请求电脑打开外观。请在电脑上点浏览图库。'
-      : name === 'openSettings' ? '已请求在电脑打开设置' : '已发送到电脑', { tone: 'info' });
+      ? '已请求电脑端打开外观设置，请在电脑端点击「浏览图库」。'
+      : name === 'openSettings' ? '已请求在电脑端打开设置' : '已发送到电脑端', { tone: 'info' });
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) {
-      showBanner(error.message || '电脑没有响应');
+      showBanner(error.message || '电脑端无响应');
     }
   }
 }
@@ -202,7 +202,7 @@ function renderSettingsHub() {
     usage: usageSummary(),
     transport: state.transport,
     spaceName: cloudSummary?.spaceLabel || '',
-    billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText} · 配额与兑换码` : '',
+    billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText}` : '',
   });
   for (const group of groups) {
     const rows = group.rows.filter((item) => (
@@ -249,7 +249,7 @@ function renderSettingsHub() {
   dangerMain.className = 'link-main';
   const dangerTitle = document.createElement('span');
   dangerTitle.className = 'link-title';
-  dangerTitle.textContent = state.transport === 'cloud' ? '断开云端连接' : '断开这台设备';
+  dangerTitle.textContent = state.transport === 'cloud' ? '断开云端连接' : '断开此电脑';
   dangerMain.append(dangerTitle);
   dangerRow.append(dangerMain);
   dangerRow.addEventListener('click', () => logoutDevice());
@@ -257,12 +257,12 @@ function renderSettingsHub() {
   options.append(danger);
 
   options.append(descNode(state.transport === 'cloud'
-    ? '外观与阅读偏好只保存在这台手机。此处管理的是当前云端空间，不会改动已配对的电脑。'
-    : '外观与阅读偏好只保存在这台手机；MCP、技能和插件的修改直接写入电脑。', 'row-desc settings-note'));
+    ? '界面偏好仅存本地；云端设置不影响已配对电脑。'
+    : '界面偏好仅存本地；扩展修改将同步至电脑端。', 'row-desc settings-note'));
 }
 
 function renderPhoneAppearance() {
-  options.append(noticeNode('这里的外观设置只影响这台手机。'));
+  options.append(noticeNode('仅作用于当前设备'));
 
   const tiles = document.createElement('div');
   tiles.className = 'tiles';
@@ -281,7 +281,7 @@ function renderPhoneAppearance() {
     });
     tiles.append(tile);
   }
-  options.append(sectionNode('色制', '这台手机用浅色、深色，还是跟随系统。', tiles));
+  options.append(sectionNode('外观主题', null, tiles));
 
   const sliderRow = document.createElement('div');
   sliderRow.className = 'slider-row';
@@ -305,7 +305,7 @@ function renderPhoneAppearance() {
     applyAppearance();
   });
   sliderRow.append(slider, sliderValue);
-  options.append(sectionNode('玻璃透明度', '这台手机的毛玻璃。数值越低越通透。不改电脑窗口。', groupNode(sliderRow)));
+  options.append(sectionNode('玻璃透明度', '数值越低越通透', groupNode(sliderRow)));
 
   const fontInput = fieldInput(store.uiFont, '系统默认', (value) => {
     store.uiFont = value;
@@ -315,7 +315,7 @@ function renderPhoneAppearance() {
   fontInput.dataset.focusKey = 'settings:ui-font';
   options.append(sectionNode(
     '字体',
-    '留空则用系统默认。只作用于这台手机。',
+    '留空使用系统默认',
     groupNode(hairRow('界面字体', '', fontInput)),
   ));
 }
@@ -339,8 +339,9 @@ export async function changeAgentMode(modeId) {
     if (!owner.owns()) return;
     state.permission = { ...state.permission, current: before, planOn: before === 'plan' };
     state.pickerError = error?.message || '切换权限失败';
-    showBanner(`切换权限模式失败：${error?.message || '电脑没有响应'}`);
-    operationError(`切换权限模式失败：${error?.message || '电脑没有响应'}`, () => changeAgentMode(modeId));
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
+    showBanner(`切换权限模式失败：${error?.message || noResp}`);
+    operationError(`切换权限模式失败：${error?.message || noResp}`, () => changeAgentMode(modeId));
   } finally {
     if (owner.owns()) {
       state.modeBusy = false;
@@ -353,7 +354,7 @@ export async function changeAgentMode(modeId) {
 
 function renderModePane() {
   if (!state.sessionId) {
-    options.append(descNode('先打开一个会话。权限预设来自正在跑的 dsh web。'));
+    options.append(descNode('打开会话后可调整权限预设。'));
     return;
   }
   const group = document.createElement('div');
@@ -381,7 +382,7 @@ function renderModePane() {
     button.addEventListener('click', () => changeAgentMode(mode.id));
     group.append(button);
   }
-  options.append(sectionNode('权限预设', '切换会发送 /permission <id>，失败会回滚。', group));
+  options.append(sectionNode('权限预设', '仅当前会话生效', group));
 }
 
 export async function changeAgentModel(provider, model, reasoningEffort) {
@@ -414,8 +415,9 @@ export async function changeAgentModel(provider, model, reasoningEffort) {
     if (!owner.owns()) return;
     state.modelCatalog = { ...state.modelCatalog, current: before };
     state.pickerError = error?.message || '切换模型失败';
-    showBanner(`切换模型失败：${error?.message || '电脑没有响应'}`);
-    operationError(`切换模型失败：${error?.message || '电脑没有响应'}`, () => changeAgentModel(provider, model, reasoningEffort));
+    const noResp = state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应';
+    showBanner(`切换模型失败：${error?.message || noResp}`);
+    operationError(`切换模型失败：${error?.message || noResp}`, () => changeAgentModel(provider, model, reasoningEffort));
   } finally {
     if (owner.owns()) {
       state.modelBusy = false;
@@ -432,7 +434,7 @@ export function loadModelPane() {
 
 function renderModelPane() {
   if (!state.sessionId) {
-    options.append(descNode('打开会话后，即可查看和切换模型。'));
+    options.append(descNode('打开会话后可切换模型。'));
     return;
   }
   if (!state.modelPane) loadModelPane();
@@ -472,7 +474,7 @@ function renderModelPane() {
     hint.className = 'sheet-hint';
     hint.textContent = [
       row.providerName,
-      !routable ? '未配置 API Key' : (row.reasoning ? '含思考档' : ''),
+      !routable ? '未配置密钥' : (row.reasoning ? '支持思考' : ''),
     ].filter(Boolean).join(' · ');
     main.append(hint);
     button.append(main);
@@ -480,7 +482,7 @@ function renderModelPane() {
     if (routable) button.addEventListener('click', () => changeAgentModel(row.provider, row.id));
     group.append(button);
   }
-  options.append(sectionNode('可选模型', '切换模型只影响当前会话。', group));
+  options.append(sectionNode('可选模型', null, group));
   const efforts = effortsFor(current, rows);
   if (efforts.length) {
     const effortGroup = document.createElement('div');
@@ -509,7 +511,7 @@ function renderModelPane() {
       });
       effortGroup.append(button);
     }
-    options.append(sectionNode('思考强度', '只对当前模型生效。', effortGroup));
+    options.append(sectionNode('思考强度', null, effortGroup));
   }
 }
 
@@ -562,30 +564,30 @@ function renderWorkspacePane() {
     renderDiffInto(panel);
   } else {
     panel.append(descNode(state.gitStatus.hasWorkingTreeChanges
-      ? '有未提交更改。用顶部胶囊提交，或到文件 Tab 插入路径。'
-      : '工作区是干净的。'));
+      ? '有未提交更改'
+      : '暂无未提交更改'));
   }
   options.append(panel);
 }
 
 function renderHostRequestPane(pane) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    options.append(noticeNode(`「${pane}」目前没有手机端入口。`));
+    options.append(noticeNode(`「${pane}」暂不支持在当前设备配置。`));
     return;
   }
   const section = hostSettingsSection(pane);
   if (section) {
     options.append(sectionNode(
       null,
-      '这些项在电脑 Host 上。手机只发送打开请求，不画假清单。',
-      primaryButton(`在电脑上打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
+      '在电脑端打开对应设置页',
+      primaryButton(`在电脑端打开${pane}`, () => requestHost('openSettings', { sectionId: section })),
     ));
     return;
   }
   options.append(sectionNode(
     null,
-    '会话内选项只留在这次连接。电脑窗口关闭行为请在电脑设置里改。',
-    ghostButton('在电脑上打开设置', () => requestHost('openSettings')),
+    '窗口行为请在电脑端修改',
+    ghostButton('在电脑端打开设置', () => requestHost('openSettings')),
   ));
 }
 
@@ -625,7 +627,7 @@ function repaintLogForPreferences() {
 }
 
 function renderReadingPane() {
-  options.append(sectionNode('消息字号', '只改这台手机上对话正文的字号。', choiceTiles(
+  options.append(sectionNode('消息字号', null, choiceTiles(
     [[0.875, '小'], [1, '标准'], [1.125, '大'], [1.25, '特大']], store.messageScale, '消息字号', (value) => {
       store.messageScale = value;
       persistPhoneStore('messageScale', value);
@@ -633,15 +635,27 @@ function renderReadingPane() {
       renderSettings();
     }, 'settings:scale',
   )));
-  options.append(sectionNode('对话显示', null, groupNode(
-    hairRow('显示思考过程', '关闭后隐藏智能体的思考行。', preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
-    hairRow('默认展开工具详情', '新出现的工具调用直接展开输入与结果。', preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
-    hairRow('标题栏 Git 分支', '在对话页头显示分支胶囊；工作区里的 Git 操作始终可用。', preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
+  options.append(sectionNode('会话显示', null, groupNode(
+    hairRow('显示思考过程', '展示智能体推理过程', preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
+    hairRow('默认展开工具详情', '展开工具输入与结果', preferenceSwitch('expandTools', '默认展开工具详情', repaintLogForPreferences)),
+    hairRow('标题栏 Git 分支', '顶部显示分支快捷入口', preferenceSwitch('gitTitle', '标题栏 Git 分支', renderHeader)),
   )));
+  const nextPromptClient = state.transport === 'cloud' ? state.cloud?.client : state.chisacode?.client;
+  if (nextPromptClient && !state.nextPromptSetting.loaded && !state.nextPromptSetting.loading && !composerOffline()) {
+    void syncNextPromptSetting({ hostCall, client: nextPromptClient, setting: state.nextPromptSetting, onUpdated: () => { renderSettings(); renderComposer(); } });
+  }
+  const nextPromptSwitch = extToggle(state.nextPromptSetting.enabled !== false, '下一句提示', () => {
+    void toggleNextPromptSetting({
+      hostCall, client: nextPromptClient, setting: state.nextPromptSetting, readOnly: isCloudViewer() || composerOffline(),
+      onUpdated: () => { renderSettings(); renderComposer(); }, onError: (msg) => showBanner(msg),
+    });
+  }, state.nextPromptSetting.busy || !nextPromptClient || isCloudViewer() || composerOffline() || state.nextPromptSetting.writable === false);
+  nextPromptSwitch.dataset.focusKey = 'settings:host:next-prompt';
   options.append(sectionNode('输入', null, groupNode(
-    hairRow('Enter 发送', '外接键盘时 Enter 直接发送，Shift+Enter 换行；Ctrl/⌘+Enter 始终发送。', preferenceSwitch('enterSend', 'Enter 发送', applyComposerPreferences)),
+    hairRow('回车键发送', '外接键盘回车发送，Shift+Enter 换行', preferenceSwitch('enterSend', '回车键发送', applyComposerPreferences)),
+    hairRow('下一句提示', '回答结束后在输入框上方提供追问建议', nextPromptSwitch),
   )));
-  options.append(sectionNode('回复进行中发送', '回复还在进行时，新消息排到下一轮，或作为补充转入当前回复。', choiceTiles(
+  options.append(sectionNode('回复进行中发送', '生成中发送新消息的方式', choiceTiles(
     [['queue', '排到下一轮'], ['steer', '转入当前回复']], store.runningSend, '回复进行中发送', (value) => {
       store.runningSend = value;
       persistPhoneStore('runningSend', value);
@@ -649,7 +663,7 @@ function renderReadingPane() {
       renderSettings();
     }, 'settings:running-send',
   )));
-  options.append(descNode('这些偏好只保存在这台手机，不写回电脑。', 'row-desc settings-note'));
+  options.append(descNode('偏好仅保存在当前设备。', 'row-desc settings-note'));
 }
 
 function usageSummary() {
@@ -659,7 +673,7 @@ function usageSummary() {
 
 function renderUsagePane() {
   if (!state.sessionId) {
-    options.append(noticeNode('先打开一个会话，再查看它的用量。'));
+    options.append(noticeNode('打开会话后可查看用量。'));
     return;
   }
   const usage = sessionUsage(state.sessionValues);
@@ -670,7 +684,7 @@ function renderUsagePane() {
   });
   refresh.dataset.focusKey = 'settings:usage:refresh';
   if (!usage) {
-    options.append(sectionNode(null, '这个会话还没有可用的用量数据。', refresh));
+    options.append(sectionNode(null, '暂无用量数据', refresh));
     return;
   }
   const headline = document.createElement('div');
@@ -678,7 +692,7 @@ function renderUsagePane() {
   const total = document.createElement('b');
   total.textContent = formatTokens(usage.input + usage.output);
   const caption = document.createElement('span');
-  caption.textContent = '输入 + 输出 tokens';
+  caption.textContent = '输入 + 输出 Token';
   headline.append(total, caption);
   options.append(headline);
   const exact = (count) => valueNode(count.toLocaleString('zh-CN'));
@@ -688,21 +702,21 @@ function renderUsagePane() {
     hairRow('缓存读取', '', exact(usage.cacheRead)),
     hairRow('缓存写入', '', exact(usage.cacheWrite)),
   ), refresh));
-  options.append(descNode('只统计这个会话的 token，不代表账户账单。', 'row-desc settings-note'));
+  options.append(descNode('仅统计当前会话 Token，不含账单费用。', 'row-desc settings-note'));
 }
 
 function renderAboutPane() {
   const isCloud = state.transport === 'cloud';
   options.append(sectionNode(null, null, groupNode(
-    hairRow('应用', '', valueNode('Wisle（鲸屿） · 手机远程')),
-    hairRow('客户端', '', valueNode(nativeAndroidApp ? 'Android 应用内页面' : '浏览器')),
+    hairRow('应用', '', valueNode('Wisle（鲸屿） · 移动端')),
+    hairRow('客户端', '', valueNode(nativeAndroidApp ? 'Android 客户端' : '浏览器')),
     hairRow('连接', '', valueNode(connectionLabel())),
-    hairRow(isCloud ? '云端空间' : '电脑', '', valueNode(state.hostName)),
+    hairRow(isCloud ? '云端工作空间' : '电脑端', '', valueNode(state.hostName)),
   )));
   options.append(descNode(
     isCloud
-      ? '手机直接连接所选的云端服务器。外观与阅读偏好只保存在这台设备。'
-      : '会话内容经端到端加密传输，中继服务器无法查看对话内容。手机外观与阅读偏好只保存在这台设备。',
+      ? '直连云端服务器 · 界面偏好仅存本地'
+      : '端到端加密传输 · 界面偏好仅存本地',
     'row-desc settings-note',
   ));
 }

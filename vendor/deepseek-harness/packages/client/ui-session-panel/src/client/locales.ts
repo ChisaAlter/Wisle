@@ -6,9 +6,11 @@ export const NS = 'sessionPanel'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'panel.name': '会话面板',
+  'panel.tasks': '任务',
+  'panel.empty': '暂无动态',
   'toggle.show': '显示会话面板',
   'toggle.hide': '隐藏会话面板',
-  'toggle.unavailable': '切换到「对话」视图后可显示会话面板',
+  'toggle.unavailable': '切至“对话”视图后可用',
   'section.environment': '环境',
   'project.label': '工作目录',
   'project.actions': '工作目录操作',
@@ -20,9 +22,11 @@ export type SessionPanelKey = keyof typeof zh
 /** English dictionary, key-identical to the Chinese source of truth. */
 export const en: Record<SessionPanelKey, string> = {
   'panel.name': 'Session panel',
+  'panel.tasks': 'Tasks',
+  'panel.empty': 'No activity',
   'toggle.show': 'Show session panel',
   'toggle.hide': 'Hide session panel',
-  'toggle.unavailable': 'Switch to the Chat view to show the session panel',
+  'toggle.unavailable': 'Available in Chat view',
   'section.environment': 'Environment',
   'project.label': 'Working folder',
   'project.actions': 'Working folder actions',
@@ -31,6 +35,8 @@ export const en: Record<SessionPanelKey, string> = {
 /** Japanese dictionary. */
 export const ja = {
   'panel.name': 'セッションパネル',
+  'panel.tasks': 'タスク',
+  'panel.empty': 'このセッションにはまだアクティビティがありません',
   'toggle.show': 'セッションパネルを表示',
   'toggle.hide': 'セッションパネルを非表示',
   'toggle.unavailable': '「チャット」ビューに切り替えるとセッションパネルを表示できます',
@@ -42,6 +48,8 @@ export const ja = {
 /** Spanish dictionary. */
 export const es = {
   'panel.name': 'Panel de la sesión',
+  'panel.tasks': 'Tareas',
+  'panel.empty': 'Esta sesión aún no tiene actividad',
   'toggle.show': 'Mostrar el panel de la sesión',
   'toggle.hide': 'Ocultar el panel de la sesión',
   'toggle.unavailable': 'Cambia a la vista Chat para mostrar el panel de la sesión',
@@ -53,6 +61,8 @@ export const es = {
 /** French dictionary. */
 export const fr = {
   'panel.name': 'Panneau de session',
+  'panel.tasks': 'Tâches',
+  'panel.empty': 'Aucune activité dans cette session',
   'toggle.show': 'Afficher le panneau de session',
   'toggle.hide': 'Masquer le panneau de session',
   'toggle.unavailable': 'Passez à la vue Discussion pour afficher le panneau de session',
@@ -64,6 +74,8 @@ export const fr = {
 /** German dictionary. */
 export const de = {
   'panel.name': 'Sitzungsbereich',
+  'panel.tasks': 'Aufgaben',
+  'panel.empty': 'Keine Aktivität in dieser Sitzung',
   'toggle.show': 'Sitzungsbereich anzeigen',
   'toggle.hide': 'Sitzungsbereich ausblenden',
   'toggle.unavailable': 'Wechseln Sie zur Ansicht „Chat“, um den Sitzungsbereich anzuzeigen',
@@ -75,6 +87,8 @@ export const de = {
 /** Russian dictionary. */
 export const ru = {
   'panel.name': 'Панель сеанса',
+  'panel.tasks': 'Задачи',
+  'panel.empty': 'В этом сеансе пока нет активности',
   'toggle.show': 'Показать панель сеанса',
   'toggle.hide': 'Скрыть панель сеанса',
   'toggle.unavailable': 'Переключитесь на вид «Чат», чтобы показать панель сеанса',
@@ -86,6 +100,8 @@ export const ru = {
 /** Brazilian Portuguese dictionary. */
 export const pt = {
   'panel.name': 'Painel da sessão',
+  'panel.tasks': 'Tarefas',
+  'panel.empty': 'Nenhuma atividade nesta sessão',
   'toggle.show': 'Mostrar painel da sessão',
   'toggle.hide': 'Ocultar painel da sessão',
   'toggle.unavailable': 'Mude para a visualização Chat para mostrar o painel da sessão',

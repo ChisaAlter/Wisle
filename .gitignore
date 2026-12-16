@@ -126,3 +126,7 @@ tools/mobile-web-qa/results/
 # Build-time esbuild is installed for the host by the root lockfile.
 vendor/dsh-remote/node_modules/esbuild/
 vendor/dsh-remote/node_modules/@esbuild/
+
+# Local Stitch CLI workspace binding & sync state
+.stitch/
+.stitch.json

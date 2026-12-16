@@ -60,7 +60,7 @@ describe('CommitDialog', () => {
   it('shows the default-ref warning and detached copy', () => {
     mount({ branchName: null, isDefaultRef: true })
     expect(screen.getByText('(detached HEAD)')).toBeTruthy()
-    expect(screen.getByText('Warning: default branch')).toBeTruthy()
+    expect(screen.getByText('Default branch')).toBeTruthy()
   })
 
   it('shows a selected-of count when some files are excluded', () => {

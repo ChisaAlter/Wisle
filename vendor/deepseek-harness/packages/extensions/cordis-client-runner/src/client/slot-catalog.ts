@@ -2966,14 +2966,14 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.session.panel.environment.row\', () => ctx.slots.register(\n      { name: \'conversation.session.panel.environment.row\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-session-panel/src/client/slots.ts:52',
+    source: 'packages/client/ui-session-panel/src/client/slots.ts:53',
   },
   {
     key: 'conversation.session.panel.indicator',
     kind: 'list',
     scope: 'session',
     summary: 'Marks over the panel toggle, such as an attention dot.',
-    doc: 'Marks over the panel toggle, such as an attention dot. Each occupant is\none element: the toggle sizes it to a 6px dot at the glyph\'s corner, and\nthe occupant sets its `background` and includes text that names it for\nassistive technology, which becomes part of the toggle\'s name. Occupants\noverlap, and a higher `order` paints above a lower one. An occupant that\nonly repeats what the panel shows renders nothing while `panelShown`.',
+    doc: 'Marks over the panel toggle, such as an attention dot. Each occupant is\none element: the toggle sizes it to a 6px dot at the glyph\'s corner, and\nthe occupant sets its `background` and includes text that names it for\nassistive technology, which becomes part of the toggle\'s name. Occupants\noverlap, and a higher `order` paints above a lower one. An occupant that\nonly repeats what the panel shows renders nothing while `panelShown`.\nA progress mark supplies its count as accessible text.',
     registerOptions: [
       {
         name: 'id',
@@ -3024,13 +3024,15 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'shell.titlebar.trailing\' (client-ui-session-panel), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-agent-team TeamIndicator id \'shared-tasks.progress\'',
       'client-ui-jobs JobsRunningIndicator id \'background-jobs.running\'',
+      'client-ui-session-panel SessionActivity id \'session-activity\'',
       'client-ui-subagent SubagentsRunningIndicator id \'subagents.running\'',
       'experimental-client-ui-forge AttentionIndicator id \'forge.attention\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.session.panel.indicator\', () => ctx.slots.register(\n      { name: \'conversation.session.panel.indicator\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-session-panel/src/client/slots.ts:45',
+    source: 'packages/client/ui-session-panel/src/client/slots.ts:46',
   },
   {
     key: 'conversation.session.panel.section',
@@ -3093,6 +3095,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-agent-team TeamBoard id \'shared-tasks\'',
       'client-ui-jobs JobsSection id \'background-jobs\'',
       'client-ui-session-panel EnvironmentSection',
+      'client-ui-session-panel SessionTasks id \'todos\'',
       'client-ui-subagent SubagentsSection id \'subagents\'',
       'experimental-client-ui-forge ChangeRequestsSection id \'change-requests\'',
     ],
@@ -5959,6 +5962,59 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     source: 'packages/client/ui-layout/src/client/index.ts:151',
   },
   {
+    key: 'shell.titlebar.tabs.leading',
+    kind: 'list',
+    scope: 'root',
+    summary: 'Custom leading visual (18x18) for a top-bar Session tab, such as an owning Bot\'s rounded avatar.',
+    doc: 'Custom leading visual (18x18) for a top-bar Session tab, such as an\nowning Bot\'s rounded avatar. Occupants address their own store by\n`sessionId` without retaining the Session and return `null` for ordinary\nSessions so the tab renders its lightweight stroke icon fallback.',
+    registerOptions: [
+      {
+        name: 'id',
+        requirement: 'required',
+        type: 'string',
+        doc: 'Your cell key. Use an id of your own: a fresh id is added beside the shipped entries, while reusing a shipped id puts you in THAT cell and replaces it. Owners that filter by id address you by it.',
+      },
+      {
+        name: 'order',
+        requirement: 'optional',
+        type: 'number',
+        doc: 'Position among the entries, ascending (default 0).',
+      },
+      {
+        name: 'label',
+        requirement: 'optional',
+        type: 'string | (() => string)',
+        doc: 'Display text where the owner projects one (nav rows, tabs). A thunk is re-read on every projection, so localized text follows the active locale without re-registering.',
+      },
+    ],
+    ownerProps: [
+      '/**\n * Owner share of the Session-row decoration seats. Each receives only the\n * row\'s Session identity: the occupant reads that Session\'s own data (such\n * as its scheduled tasks), and reading it activates nothing.\n */\nexport interface SessionRowScheduleOwnerProps {\n  /** Session this row shows; the occupant addresses its own data by this id. */\n  readonly sessionId: SessionId\n}',
+    ],
+    ownerPropsReferences: [
+      'SessionId',
+    ],
+    standardProps: [
+      'useRemoteAccess: (action: RemoteEndpoint) => boolean',
+      'useResource: UseResource',
+      'useContextMenu: UseContextMenu',
+      'useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>',
+      'usePanelInfo: UsePanelInfo',
+      'useSessionStatus: UseSessionStatus',
+      'useSessions: UseSessions',
+      'useSessionRetainInfo: UseSessionRetainInfo',
+      'useSessionAccess: (sessionId: SessionId, action: RemoteEndpoint) => boolean',
+      'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
+    ],
+    keyDomain: '',
+    hookContext: '',
+    slotInject: '',
+    declaredBy: 'an entry in \'shell.titlebar.tabs\' (client-ui-workspace), so it exists while that entry is mounted',
+    occupants: [],
+    replaceRisk: 'none',
+    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'shell.titlebar.tabs.leading\', () => ctx.slots.register(\n      { name: \'shell.titlebar.tabs.leading\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:198',
+  },
+  {
     key: 'shell.titlebar.trailing',
     kind: 'list',
     scope: 'root',
@@ -5985,7 +6041,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/**\n * Titlebar trailing owner share: live layout widths (0 = closed) and the\n * label-density AppFrame derived from the conversation column. This is the\n * SlotMap home; session-log-export type-imports this package for the merge.\n */\nexport interface TitlebarTrailingOwnerProps {\n  /** Surfaces column width in px (0 when closed). */\n  surfaces: number\n  /** True while the upstream rightbar track is shown (desktop right Sidebar). */\n  rightbarShown: boolean\n  /** Terminal drawer height in px (0 when closed). */\n  terminalDrawer: number\n  /** True when the current Session uses plugin-managed presentation. */\n  managedSession: boolean\n  /**\n   * Label collapse while the cluster shares the conversation column.\n   * Omitted means full labels; AppFrame always writes it.\n   */\n  density?: TitlebarDensity\n  /**\n   * True when rendered inside the desktop-tabs session overflow menu, where the\n   * menu\'s own panel group already renders terminal and right-panel controls.\n   */\n  hideLayoutToggles?: boolean\n}',
+      '/**\n * Titlebar trailing owner share: live layout widths (0 = closed) and the\n * label-density AppFrame derived from the conversation column. This is the\n * SlotMap home; session-log-export type-imports this package for the merge.\n */\nexport interface TitlebarTrailingOwnerProps {\n  /** Surfaces column width in px (0 when closed). */\n  surfaces: number\n  /** True while the upstream rightbar track is shown (desktop right Sidebar). */\n  rightbarShown: boolean\n  /** Terminal drawer height in px (0 when closed). */\n  terminalDrawer: number\n  /** True when the current Session uses plugin-managed presentation. */\n  managedSession: boolean\n  /**\n   * Label collapse while the cluster shares the conversation column.\n   * Omitted means full labels; AppFrame always writes it.\n   */\n  density?: TitlebarDensity\n  /** The session header renders the workspace controls on this desktop. */\n  workspaceInHeader?: boolean\n  /** Omit the layout buttons for a workspace-only rendering. */\n  hideLayoutToggles?: boolean\n}',
     ],
     ownerPropsReferences: [
       'Omitted',
@@ -7417,7 +7473,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.hover\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.hover\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:196',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:203',
   },
   {
     key: 'sidebar.session.row.leading',
@@ -7797,7 +7853,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    const copyLabel = \'Copy session title\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.session.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.menu.item\', id: \'copy-session-title\', order: 500 },\n      ({ displayTitle, useMenuOpenState }) => {\n        const [, setMenuOpen] = useMenuOpenState()\n        return React.createElement(\n          \'button\',\n          {\n            type: \'button\', role: \'menuitem\',\n            onClick: () => { setMenuOpen(false); void navigator.clipboard.writeText(displayTitle) },\n          },\n          copyLabel,\n        )\n      },\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:226',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:233',
   },
   {
     key: 'sidebar.workspaces.session.row.action',
@@ -7853,7 +7909,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.session.row.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.row.action\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:245',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:252',
   },
   {
     key: 'surfaces',

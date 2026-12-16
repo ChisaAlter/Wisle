@@ -586,7 +586,7 @@ export class TextHarnessBridge {
       const command = text.toLowerCase();
       if (!hasImages && !hasFiles && command === '/help') {
         await this.#bot.sendText(target, [
-          t('{label}机器人已连接 DeepSeek Harness。', { label: this.#descriptor.label }),
+          t('{label}机器人已连接 Wisle。', { label: this.#descriptor.label }),
           '',
           t('直接发送文字、图片或文件即可继续当前会话。'),
           t('/new  开启一个全新会话'),
@@ -617,7 +617,7 @@ export class TextHarnessBridge {
       }
       if (!hasImages && !hasFiles && command === '/status') {
         await this.#harness.ensureRunning({ signal: this.#signal });
-        await this.#bot.sendText(target, t('{label}机器人与 DeepSeek Harness 连接正常。', { label: this.#descriptor.label }));
+        await this.#bot.sendText(target, t('{label}机器人与 Wisle 连接正常。', { label: this.#descriptor.label }));
         return;
       }
       const workspaceCommand = !hasImages && !hasFiles
@@ -661,7 +661,7 @@ export class TextHarnessBridge {
         const isOwner = message.speaker?.role === 'owner'
           || (typeof this.#accessGate?.isOwner === 'function' && this.#accessGate.isOwner(senderId));
         if (!isOwner) {
-          await this.#bot.sendText(target, t('仅配对的唯一主人可以执行审批操作。'));
+          await this.#bot.sendText(target, t('仅已配对的授权用户可以执行审批操作。'));
           return;
         }
         const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();

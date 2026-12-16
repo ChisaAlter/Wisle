@@ -14,7 +14,7 @@ test('desktop-only rows stay out of the phone settings', () => {
   assert.equal(settingsHasDesktopRows(['主题', '语言']), false);
   assert.equal(settingsHasDesktopRows(['关闭窗口时']), true);
   assert.ok(DESKTOP_ONLY_ROWS.includes('打开配置文件'));
-  assert.ok(DESKTOP_ONLY_ROWS.includes('Harness 自动恢复'));
+  assert.ok(DESKTOP_ONLY_ROWS.includes('Wisle 自动恢复'));
 });
 
 test('connBannerAction resolves reconnect for normal disconnects and re-pair for auth errors', () => {

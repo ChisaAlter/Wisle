@@ -55,6 +55,21 @@
     transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
+.dsh-bots-pbtn[aria-haspopup],
+.dsh-bots-pmenu-wrap > .dsh-bots-pbtn {
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+.dsh-bots-pbtn[aria-haspopup]:active:not(:disabled),
+.dsh-bots-pmenu-wrap > .dsh-bots-pbtn:active:not(:disabled) {
+  transform: none;
+  background: var(--dsw-alias-interactive-bg-active);
+  transition: background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
 .dsh-bots-pbtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -268,7 +283,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-pmenu-left {
@@ -419,10 +434,12 @@
   padding: 0 8px 0 5px;
   box-sizing: border-box;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
-  border: 0.5px solid transparent;
+  border: 0;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition:
@@ -460,9 +477,17 @@
 }
 
 .dsh-bots-conv-pill-dot {
-  margin: 0 4px;
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
+  display: inline-block;
+  flex: none;
+  width: 2px;
+  height: 2px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  overflow: hidden;
 }
 
 .dsh-bots-conv-pill-chatname {
@@ -502,11 +527,13 @@
   min-width: 30px;
   padding: 0 9px;
   box-sizing: border-box;
-  border: 0.5px solid transparent;
+  border: 0;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition:
@@ -567,6 +594,9 @@
   position: absolute;
   top: -5px;
   right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
@@ -576,7 +606,7 @@
   color: var(--dsw-alias-label-on-color);
   font-size: 10px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   box-sizing: border-box;
@@ -611,18 +641,18 @@
   box-sizing: border-box;
   width: max-content;
   max-width: var(--bot-label-room, 220px);
-  padding-left: 7px;
+  padding: 0 0 0 7px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   font-weight: 500;
 }
 
 .dsh-bots-conv-toolbar-primary .dsh-bots-reveal-text {
   padding-left: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .dsh-bots-reveal-slot-inner {
@@ -845,6 +875,7 @@
   justify-content: center;
   gap: 4px;
   height: 32px;
+  box-sizing: border-box;
   padding: 0 6px;
   min-width: 0;
   border: none;
@@ -1311,12 +1342,25 @@
   border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));
   corner-shape: round;
   background: var(--dsh-composer-bg, var(--dsw-specific-input-major));
-  border: 0.5px solid var(--dsh-composer-border, var(--dsh-panel-card-border, var(--dsw-alias-border-l2)));
-  box-shadow: var(--dsh-composer-shadow, var(--dsh-panel-card-shadow, var(--dsw-shadow-lv1)));
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
+  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);
+  box-shadow: var(--dsh-composer-shadow, var(--dsw-elevation-stroke));
   padding: 12px 14px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: box-shadow var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+@media (hover: hover) {
+  .dsh-bots-group-composer:hover {
+    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, var(--dsw-elevation-stroke)));
+  }
+}
+
+.dsh-bots-group-composer:focus-within {
+  box-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
 }
 
 .dsh-bots-group-composer-input {
@@ -2398,6 +2442,8 @@ button.dsh-bots-settings-row {
   }
 
   .dsh-bots-pbtn,
+  .dsh-bots-pbtn[aria-haspopup],
+  .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,
   .dsh-bots-pinput,
   .dsh-bots-pselect,
   .dsh-bots-ptextarea,
@@ -2413,6 +2459,7 @@ button.dsh-bots-settings-row {
   .dsh-bots-item-row,
   .dsh-bots-ask-option,
   .dsh-bots-tree-row,
+  .dsh-bots-group-composer,
   .dsh-bots-group-send-btn,
   .dsh-bots-settings-crumb-link,
   .dsh-bots-settings-nav-row,
@@ -2428,6 +2475,8 @@ button.dsh-bots-settings-row {
 }
 
 :root[data-dsh-minimal] .dsh-bots-pbtn,
+:root[data-dsh-minimal] .dsh-bots-pbtn[aria-haspopup],
+:root[data-dsh-minimal] .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,
 :root[data-dsh-minimal] .dsh-bots-conv-pill,
 :root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn,
 :root[data-dsh-minimal] .dsh-bots-reveal-label,
@@ -2435,9 +2484,20 @@ button.dsh-bots-settings-row {
 :root[data-dsh-minimal] .dsh-bots-switch,
 :root[data-dsh-minimal] .dsh-bots-switch-thumb,
 :root[data-dsh-minimal] .dsh-bots-digest-item,
+:root[data-dsh-minimal] .dsh-bots-group-composer,
 :root[data-dsh-minimal] .dsh-bots-evidence-link,
 :root[data-dsh-minimal] .dsh-bots-budget-strip {
   transition: none;
+}
+
+:root[data-dsh-minimal] .dsh-bots-group-composer {
+  outline: 1px solid var(--dsh-composer-border, var(--dsw-alias-border-l3));
+  outline-offset: -1px;
+}
+
+:root[data-dsh-minimal] .dsh-bots-group-composer:focus-within {
+  outline: 1.5px solid var(--dsh-composer-border-hover, var(--dsw-alias-border-l4));
+  outline-offset: -1.5px;
 }
 
 /* ---- P0-7 Narrow Container Wrap + P1-1 Project Chip + P1-2 Waiting Badge ---- */

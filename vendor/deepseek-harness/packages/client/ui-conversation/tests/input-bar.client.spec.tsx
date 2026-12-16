@@ -341,7 +341,7 @@ it('offers retry and explicit removal for the failed image without sending the d
   act(() => { b.shell.pauseImageRestore({ name: 'demo.png', unavailable: false }, retry) })
   expect(b.button.disabled).toBe(true)
   expect(b.button.getAttribute('aria-busy')).toBe('false')
-  expect(b.view.getByRole('status').textContent).toBe('暂时无法读取「demo.png」')
+  expect(b.view.getByRole('status').textContent).toBe('暂时无法读取“demo.png”')
   fireEvent.click(b.view.getByRole('button', { name: '重试' }))
   expect(retry).toHaveBeenCalledExactlyOnceWith('retry')
   expect(b.button.getAttribute('aria-busy')).toBe('true')
@@ -498,6 +498,108 @@ describe('built-in next-prompt suggestions', () => {
       readySession(session)
       expect(requestNextPrompt).not.toHaveBeenCalled()
       cleanup()
+    }
+  })
+
+  it('re-displays the cached suggestion after typing and clearing the draft without an extra RPC call', async () => {
+    const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))
+    const { view, session, shell } = bench({ requestNextPrompt })
+    readySession(session)
+    await view.findByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })
+    expect(requestNextPrompt).toHaveBeenCalledTimes(1)
+
+    writeDraft(shell, '临时输入')
+    expect(view.queryByRole('button', { name: /采纳下一句提示/ })).toBeNull()
+
+    writeDraft(shell, '')
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })).toBeTruthy()
+    })
+    expect(requestNextPrompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('dismisses the visible suggestion on Escape without bringing it back when the draft is cleared', async () => {
+    const nextTurnSuggestion = { turn: 2, seq: 24, text: '把改动提交并运行检查' }
+    const requestNextPrompt = vi.fn()
+      .mockResolvedValueOnce(suggestion)
+      .mockResolvedValueOnce(nextTurnSuggestion)
+    const { view, session, shell, textarea } = bench({ requestNextPrompt })
+    readySession(session)
+    await view.findByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })
+
+    fireEvent.keyDown(textarea, { key: 'Escape', keyCode: 27 })
+    expect(view.queryByRole('button', { name: /采纳下一句提示/ })).toBeNull()
+
+    // Typing and clearing the draft in the same turn never resurrects the dismissed suggestion.
+    writeDraft(shell, '草稿')
+    writeDraft(shell, '')
+    await new Promise(resolve => { window.setTimeout(resolve, 240) })
+    expect(view.queryByRole('button', { name: /采纳下一句提示/ })).toBeNull()
+    expect(requestNextPrompt).toHaveBeenCalledTimes(1)
+
+    // After a new turn finishes, suggestions resume cleanly for the new seq.
+    act(() => { session.set({ ...session.getSnapshot(), running: true }) })
+    act(() => { session.set({ ...session.getSnapshot(), running: false }) })
+    await view.findByRole('button', { name: `采纳下一句提示: ${nextTurnSuggestion.text}` })
+    expect(requestNextPrompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('never accepts the ghost suggestion on Enter', async () => {
+    const { view, session, shell, textarea, sink } = bench({
+      requestNextPrompt: () => Promise.resolve(suggestion),
+    })
+    readySession(session)
+    await view.findByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })
+
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+    expect(shell.snapshot.draft).toBe('')
+    expect(sink).not.toHaveBeenCalled()
+    expect(view.getByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })).toBeTruthy()
+  })
+
+  it('regenerates with force + skipped, preserves focus, and keeps previous suggestion on null or failure', async () => {
+    const second = { turn: 1, seq: 12, text: '顺便补一个边界测试' }
+    const requestNextPrompt = vi.fn()
+      .mockResolvedValueOnce(suggestion)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce({ turn: 1, seq: 12, text: null })
+      .mockRejectedValueOnce(new Error('network timeout'))
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { view, session, textarea } = bench({ requestNextPrompt })
+      readySession(session)
+      await view.findByRole('button', { name: `采纳下一句提示: ${suggestion.text}` })
+
+      const regenButton = view.getByRole('button', { name: '换一条提示' })
+      fireEvent.mouseDown(regenButton)
+      fireEvent.click(regenButton)
+      await view.findByRole('button', { name: `采纳下一句提示: ${second.text}` })
+      expect(document.activeElement).toBe(textarea)
+      expect(requestNextPrompt).toHaveBeenNthCalledWith(
+        2,
+        expect.any(AbortSignal),
+        { force: true, skipped: [suggestion.text] },
+      )
+
+      // Null result keeps the previous suggestion intact and includes both seen candidates in skipped.
+      fireEvent.click(view.getByRole('button', { name: '换一条提示' }))
+      await waitFor(() => { expect(requestNextPrompt).toHaveBeenCalledTimes(3) })
+      expect(requestNextPrompt).toHaveBeenNthCalledWith(
+        3,
+        expect.any(AbortSignal),
+        { force: true, skipped: [suggestion.text, second.text] },
+      )
+      expect(view.getByRole('button', { name: `采纳下一句提示: ${second.text}` })).toBeTruthy()
+
+      // Rejection also keeps the previous suggestion intact.
+      fireEvent.click(view.getByRole('button', { name: '换一条提示' }))
+      await waitFor(() => { expect(requestNextPrompt).toHaveBeenCalledTimes(4) })
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: '换一条提示' })).toHaveProperty('disabled', false)
+      })
+      expect(view.getByRole('button', { name: `采纳下一句提示: ${second.text}` })).toBeTruthy()
+    } finally {
+      warnSpy.mockRestore()
     }
   })
 })
@@ -937,7 +1039,7 @@ describe('image draft rail', () => {
     const note = new File([Uint8Array.of(1)], 'notes.md', { type: 'text/markdown' })
     act(() => { attachmentOwner(result.slotCalls).onAddFiles([folder, note], new Set([folder])) })
     expect(addFiles).toHaveBeenCalledWith([note])
-    expect(result.view.getByRole('alert').textContent).toContain('「project」是文件夹，无法作为附件')
+    expect(result.view.getByRole('alert').textContent).toContain('“project”是文件夹，无法作为附件')
   })
 
   it('announces server attachment rejections as product copy, other codes as developer text', () => {
@@ -1083,7 +1185,7 @@ describe('image draft rail', () => {
     const file = new File([Uint8Array.of(1)], 'note.txt', { type: 'text/plain' })
     const folder = new File([], 'autoshop-mcp-server-main')
     act(() => { attachmentOwner(result.slotCalls).onAddFiles([file], new Set([folder])) })
-    expect(result.view.getByRole('alert').textContent).toContain('「autoshop-mcp-server-main」是文件夹，无法作为附件')
+    expect(result.view.getByRole('alert').textContent).toContain('“autoshop-mcp-server-main”是文件夹，无法作为附件')
     expect(addFiles).toHaveBeenCalledWith([file])
   })
 
@@ -1099,7 +1201,7 @@ describe('image draft rail', () => {
     act(() => {
       attachmentOwner(result.slotCalls).onAddFiles([], new Set([new File([], '')]))
     })
-    expect(result.view.getByRole('alert').textContent).toContain('「文件」是文件夹，无法作为附件')
+    expect(result.view.getByRole('alert').textContent).toContain('“文件”是文件夹，无法作为附件')
   })
 
   it('keeps the folder rejection visible when the same batch is also refused', () => {
@@ -1111,7 +1213,7 @@ describe('image draft rail', () => {
     const folder = new File([], 'payload')
     act(() => { attachmentOwner(result.slotCalls).onAddFiles([file], new Set([folder])) })
     const alert = result.view.getByRole('alert')
-    expect(alert.textContent).toContain('「payload」是文件夹，无法作为附件')
+    expect(alert.textContent).toContain('“payload”是文件夹，无法作为附件')
     expect(alert.textContent).toContain('图片读取服务不可用')
     expect(addFiles).toHaveBeenCalledWith([file])
   })
@@ -1133,7 +1235,7 @@ describe('image draft rail', () => {
         getData: () => '',
       },
     })
-    expect(view.getByRole('alert').textContent).toContain('「payload」是文件夹，无法作为附件')
+    expect(view.getByRole('alert').textContent).toContain('“payload”是文件夹，无法作为附件')
     expect(addFiles).not.toHaveBeenCalled()
   })
 
@@ -1175,9 +1277,9 @@ describe('Enter semantics', () => {
   })
 
   it('keeps the owning placeholder or ordinary guidance when whole-queue steering is unavailable', () => {
-    expect(bench({ running: true }).placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
-    expect(bench({ queue: [row('q-1')] }).placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
-    expect(bench({ running: true, queue: [row('q-1')], draft: '消息' }).placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
+    expect(bench({ running: true }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    expect(bench({ queue: [row('q-1')] }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
+    expect(bench({ running: true, queue: [row('q-1')], draft: '消息' }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
     expect(bench({
       running: true,
       queue: [row('q-1')],
@@ -1189,7 +1291,7 @@ describe('Enter semantics', () => {
       running: true,
       queue: [row('q-1')],
       commandMenuOpen: true,
-    }).placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
+    }).placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
     // The steer hint intentionally outranks the plan placeholder: while it
     // shows, the whole-queue gesture is genuinely available in plan mode.
     expect(bench({
@@ -2143,7 +2245,7 @@ describe('running and lock semantics', () => {
   it('disabled state shows the unavailable placeholder; custom placeholder wins', () => {
     expect(bench({ disabled: true }).placeholder).toBe('会话不可用')
     const live = bench()
-    expect(live.placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
+    expect(live.placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
     const custom = bench({ placeholder: 'Custom placeholder' })
     expect(custom.placeholder).toBe('Custom placeholder')
   })
@@ -2190,7 +2292,7 @@ describe('running and lock semantics', () => {
     expect(entering.placeholder).toBe('描述你的任务以生成计划')
     // Pending exit: target is default again.
     const leaving = bench({ plan: { active: true, pending: true } })
-    expect(leaving.placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
+    expect(leaving.placeholder).toBe('发消息或创建任务，/ 调用指令，@ 引用文件或对话')
     // Owner placeholder outranks the plan swap.
     const custom = bench({ plan: { active: true, pending: false }, placeholder: 'Custom placeholder' })
     expect(custom.placeholder).toBe('Custom placeholder')

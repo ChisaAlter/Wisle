@@ -118,7 +118,7 @@ export function createGroupsService(deps) {
   /** @param {string} label */
   function beginAdmission(label) {
     return beginDesktopAdmission(ctx, label, {
-      lockedMessage: '桌面正在维护或停止，暂不派发新的群协作任务。',
+      lockedMessage: '应用正在维护或退出，暂不派发新的群协作任务。',
     });
   }
 

@@ -5,7 +5,7 @@ function channelLabel(origin) {
   try {
     const { protocol, port } = new URL(origin);
     if (protocol === 'https:') return 'HTTPS';
-    if (protocol === 'http:') return port ? '局域网 :' + port : '局域网';
+    if (protocol === 'http:') return port ? `局域网（端口 ${port}）` : '局域网';
   } catch { /* No origin until a connection is available. */ }
   return '连接方式未知';
 }
@@ -47,6 +47,120 @@ function hostSettingsSection(pane) {
   }
 }
 
+const NEXT_PROMPT_SETTING_NS = 'ui-conversation';
+const NEXT_PROMPT_SETTING_KEY = 'nextPrompt';
+
+/**
+ * Extract `ui-conversation.nextPrompt` state from a `settings.describe` reply.
+ * Defaults to `{ enabled: true, revision: null, writable: true }` when absent.
+ * @param {any} described
+ * @returns {{ enabled: boolean, revision: number | null, writable: boolean }}
+ */
+function extractNextPromptSetting(described) {
+  const writable = typeof described?.writable === 'boolean' ? described.writable : true;
+  const namespaces = Array.isArray(described?.namespaces) ? described.namespaces : [];
+  const conv = namespaces.find((entry) => entry?.ns === NEXT_PROMPT_SETTING_NS);
+  const raw = conv?.value?.[NEXT_PROMPT_SETTING_KEY];
+  const enabled = typeof raw === 'boolean' ? raw : true;
+  const revision = Number.isInteger(conv?.revision) ? conv.revision : null;
+  return { enabled, revision, writable };
+}
+
+/**
+ * Build the Typert `settings.mutate` payload for toggling `ui-conversation.nextPrompt`.
+ * @param {number} revision
+ * @param {boolean} enabled
+ */
+function nextPromptMutatePayload(revision, enabled) {
+  return {
+    args: {
+      ns: NEXT_PROMPT_SETTING_NS,
+      expectedRevision: revision,
+      ops: [{ op: 'set', path: [NEXT_PROMPT_SETTING_KEY], value: Boolean(enabled) }],
+    },
+  };
+}
+
+/**
+ * Read `ui-conversation.nextPrompt` from the connected host via `settings.describe`.
+ * @param {{
+ *   hostCall: (client: any, method: string, payload?: any) => Promise<any>,
+ *   client: any,
+ *   setting: { enabled: boolean, revision: number | null, writable: boolean, loaded: boolean, loading: boolean, busy: boolean },
+ *   onUpdated?: () => void,
+ * }} opts
+ */
+async function syncNextPromptSetting({ hostCall, client, setting, onUpdated }) {
+  if (!client || setting.loading) return setting;
+  setting.loading = true;
+  try {
+    const described = await hostCall(client, 'settings.describe', { args: {} });
+    const parsed = extractNextPromptSetting(described);
+    setting.enabled = parsed.enabled;
+    setting.revision = parsed.revision;
+    setting.writable = parsed.writable;
+    setting.loaded = true;
+    onUpdated?.();
+  } catch {
+    /* older hosts without settings.describe keep default enabled: true */
+  } finally {
+    setting.loading = false;
+  }
+  return setting;
+}
+
+/**
+ * Toggle `ui-conversation.nextPrompt` on the host (`settings.mutate`), with
+ * optimistic UI update and rollback on failure.
+ * @param {{
+ *   hostCall: (client: any, method: string, payload?: any) => Promise<any>,
+ *   client: any,
+ *   setting: { enabled: boolean, revision: number | null, writable: boolean, loaded: boolean, loading: boolean, busy: boolean },
+ *   readOnly?: boolean,
+ *   onUpdated?: () => void,
+ *   onError?: (message: string) => void,
+ * }} opts
+ */
+async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = false, onUpdated, onError }) {
+  if (setting.busy || readOnly || !client || setting.writable === false) return false;
+  const previous = setting.enabled;
+  const next = !previous;
+  setting.busy = true;
+  setting.enabled = next;
+  onUpdated?.();
+  try {
+    let revision = setting.revision;
+    if (revision === null) {
+      const described = await hostCall(client, 'settings.describe', { args: {} });
+      const parsed = extractNextPromptSetting(described);
+      setting.writable = parsed.writable;
+      setting.loaded = true;
+      revision = parsed.revision;
+      if (parsed.writable === false || revision === null) {
+        throw new Error('当前连接不支持修改智能后续提示设置');
+      }
+    }
+    const updated = await hostCall(client, 'settings.mutate', nextPromptMutatePayload(revision, next));
+    if (Number.isInteger(updated?.revision)) {
+      setting.revision = updated.revision;
+    } else {
+      setting.revision = revision + 1;
+    }
+    if (typeof updated?.value?.[NEXT_PROMPT_SETTING_KEY] === 'boolean') {
+      setting.enabled = updated.value[NEXT_PROMPT_SETTING_KEY];
+    }
+    setting.loaded = true;
+    return true;
+  } catch (error) {
+    setting.enabled = previous;
+    onError?.(error instanceof Error && error.message ? error.message : '更新下一句提示设置失败');
+    return false;
+  } finally {
+    setting.busy = false;
+    onUpdated?.();
+  }
+}
+
 // 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
 // 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
 /**
@@ -59,24 +173,24 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
   ];
   if (transport === 'cloud') {
     connectionRows.push(
-      { pane: '云端空间', desc: spaceName ? `当前：${spaceName} · 切换空间与算力规格` : '切换空间与算力规格' },
-      { pane: '账号与账单', desc: billingHint || '余额、配额与兑换码' },
+      { pane: '云端空间', desc: spaceName || '空间与算力' },
+      { pane: '账号与账单', desc: billingHint || '余额 · 配额 · 兑换码' },
     );
   }
   connectionRows.push(
     transport === 'cloud'
       ? { pane: '断开云端连接', desc: '保留登录状态', danger: true, action: 'logout' }
-      : { pane: '断开这台设备', desc: '移除本机配对和草稿', danger: true, action: 'logout' },
+      : { pane: '断开此电脑', desc: '清除当前设备配对凭据', danger: true, action: 'logout' },
   );
   return [
     {
-      label: '这次连接',
+      label: '当前连接',
       rows: connectionRows,
     },
     {
       label: '当前会话',
       rows: [
-        { pane: '权限', desc: accessMode || '由提供方决定' },
+        { pane: '权限', desc: accessMode || '由提供商决定' },
         { pane: '模型', desc: '当前会话' },
         { pane: '会话用量', desc: usage || '当前会话' },
       ],
@@ -85,23 +199,23 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
       label: '工作区',
       rows: [
         { pane: '工作区', desc: gitLine || '' },
-        { pane: '文件', desc: '浏览 · 预览 · 插入路径' },
+        { pane: '文件', desc: '目录浏览 · 预览' },
       ],
     },
     {
-      label: '这台手机',
+      label: '当前设备',
       rows: [
         { pane: '外观', desc: schemeLabel(scheme) },
-        { pane: '阅读与输入', desc: '字号 · 思考过程 · Enter 发送' },
+        { pane: '阅读与输入', desc: '字号 · 思考 · 发送键' },
       ],
     },
     {
-      label: transport === 'cloud' ? '云端空间' : '电脑',
+      label: transport === 'cloud' ? '云端空间' : '电脑端',
       rows: [
-        { pane: '自动化', desc: transport === 'cloud' ? '连接电脑后管理定时任务和自主循环' : '定时任务 · 自主循环 · 运行日志' },
-        { pane: 'MCP', desc: '服务器状态 · 启用 · 测试' },
-        { pane: '技能', desc: '查看 · 调用开关' },
-        { pane: '插件', desc: '插件包与插件启停' },
+        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑' : '定时任务 · 自主循环' },
+        { pane: 'MCP', desc: 'MCP 服务器' },
+        { pane: '技能', desc: '技能开关' },
+        { pane: '插件', desc: '插件管理' },
       ],
     },
     {
@@ -111,4 +225,17 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
   ];
 }
 
-export { channelLabel, gitStatusLine, schemeLabel, schemeIsDark, hostSettingsSection, settingsGroups };
+export {
+  NEXT_PROMPT_SETTING_KEY,
+  NEXT_PROMPT_SETTING_NS,
+  channelLabel,
+  extractNextPromptSetting,
+  gitStatusLine,
+  hostSettingsSection,
+  nextPromptMutatePayload,
+  schemeIsDark,
+  schemeLabel,
+  settingsGroups,
+  syncNextPromptSetting,
+  toggleNextPromptSetting,
+};

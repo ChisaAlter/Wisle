@@ -58,17 +58,19 @@ var React = __toESM(require("react"), 1);
 var IM_LOCALE_NAMESPACE = "dsh-im";
 var EN = Object.freeze({
   "$locale": "en",
-  "IM\u673A\u5668\u4EBA": "IM bots",
-  "IM\u673A\u5668\u4EBA\u8BBE\u7F6E": "IM bot settings",
+  "IM \u673A\u5668\u4EBA": "IM bots",
+  "IM \u673A\u5668\u4EBA\u8BBE\u7F6E": "IM bot settings",
+  "\u6D88\u606F\u6E20\u9053": "Channels",
   "IM \u6E20\u9053": "IM channels",
   "\u8BA9 Wisle \u89E6\u624B\u53EF\u53CA": "Connecting Wisle",
   "\u5F53\u524D\u7248\u672C": "Current version",
   "AI Office": "AI Office",
+  "AI Office \u8FDE\u63A5\u5668": "AI Office Connector",
   "\uFF08\u5B9E\u9A8C\u529F\u80FD\uFF09": "(Experimental)",
   "AI Office \u8BBE\u7F6E": "AI Office settings",
-  "AI Office \u8BBE\u7F6E\u9875\u7F3A\u5C11 RPC \u8FDE\u63A5": "AI Office settings are missing an RPC connection",
-  "\u6B63\u5728\u8BFB\u53D6 AI Office Connector\u2026": "Loading AI Office Connector\u2026",
-  "\u672C\u673A\u4E3B\u52A8\u8FDE\u63A5\u516C\u7F51 Office\uFF1BWisle \u4E0D\u5F00\u653E\u7AEF\u53E3\u3002\u534F\u8BAE Hook \u56FA\u5B9A\u4E3A ": "This machine connects outward to the public Office; Wisle exposes no port. Protocol hooks: ",
+  "AI Office \u8BBE\u7F6E\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u540E\u53F0\u8FDE\u63A5": "AI Office settings are currently unavailable; check the background connection",
+  "\u6B63\u5728\u52A0\u8F7D AI Office \u8FDE\u63A5\u5668\u2026": "Loading AI Office Connector\u2026",
+  "\u672C\u673A\u51FA\u7AD9\u8FDE\u63A5\uFF0C\u4E0D\u5F00\u653E\u672C\u5730\u7AEF\u53E3\uFF08\u534F\u8BAE ": "Outbound connection \xB7 No local ports (protocol ",
   "\u5C1A\u672A\u914D\u7F6E": "Not configured",
   "\u5DF2\u8FDE\u63A5 Office": "Connected to Office",
   "\u5DF2\u914D\u7F6E": "Configured",
@@ -77,19 +79,23 @@ var EN = Object.freeze({
   "\u6700\u8FD1\u5FC3\u8DF3": "Last heartbeat",
   "\u6700\u8FD1\u4E8B\u4EF6": "Last event",
   "\u91CD\u8FDE\u6B21\u6570": "Reconnects",
-  "\u8FD0\u884C Job": "Running Jobs",
-  "\u5B8C\u6210 Job": "Completed Jobs",
+  "\u5F85\u5904\u7406\u4EFB\u52A1": "Pending jobs",
+  "\u8FD0\u884C\u4E2D\u4EFB\u52A1": "Running jobs",
+  "\u5DF2\u5B8C\u6210\u4EFB\u52A1": "Completed jobs",
   "\u5C1A\u65E0": "None yet",
   "\u8BBE\u5907\u8FDE\u63A5": "Device connection",
-  "Token \u53EA\u5199\u5165\u672C\u673A\u51ED\u636E\u5B58\u50A8": "Token is written only to the local credential store",
-  "\u7C98\u8D34 Office \u4E00\u6B21\u6027\u51ED\u636E": "Paste the one-time Office credential",
-  "\u5DF2\u5B89\u5168\u4FDD\u5B58\uFF1B\u7559\u7A7A\u4FDD\u6301\u4E0D\u53D8": "Stored securely; leave blank to keep it",
+  "\u4EE4\u724C\u4EC5\u5B58\u672C\u673A": "Token stored locally",
+  "\u670D\u52A1\u5730\u5740": "Server URL",
+  "\u8BBE\u5907\u6807\u8BC6": "Device ID",
+  "\u8BBE\u5907\u4EE4\u724C": "Device token",
+  "\u4E00\u6B21\u6027\u8BBE\u5907\u4EE4\u724C": "One-time device token",
+  "\u5DF2\u4FDD\u5B58\uFF08\u7559\u7A7A\u4E0D\u53D8\uFF09": "Saved (leave blank to keep)",
   "\u6700\u5927\u5E76\u53D1": "Max concurrency",
-  "Heartbeat \u79D2\u6570": "Heartbeat seconds",
-  "Workspace \u6620\u5C04": "Workspace mappings",
-  "\u6BCF\u884C alias=/\u672C\u673A/\u7EDD\u5BF9\u8DEF\u5F84\uFF1BOffice \u53EA\u80FD\u770B\u5230 alias\u3002": "One alias=/local/absolute/path per line; Office sees only aliases.",
-  "Instruction Preset \u6620\u5C04": "Instruction preset mappings",
-  "\u6BCF\u884C alias=\u6307\u4EE4\uFF1B\u65B0\u589E preset \u4E0D\u9700\u8981\u6539 Office \u4EE3\u7801\u3002": "One alias=instruction per line; new presets require no Office code change.",
+  "\u5FC3\u8DF3\u95F4\u9694\uFF08\u79D2\uFF09": "Heartbeat interval (seconds)",
+  "\u5DE5\u4F5C\u533A\u6620\u5C04": "Workspace mappings",
+  "\u6BCF\u884C\uFF1A\u522B\u540D=/\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u4EC5\u66B4\u9732\u522B\u540D\uFF09": "One alias=/abs/path per line (aliases only)",
+  "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04": "Instruction preset mappings",
+  "\u6BCF\u884C\uFF1A\u522B\u540D=\u6307\u4EE4": "One alias=instruction per line",
   "\u4FDD\u5B58\u5E76\u8FDE\u63A5": "Save and connect",
   "\u6D4B\u8BD5\u8FDE\u63A5": "Test connection",
   "\u6D4B\u8BD5\u4E2D\u2026": "Testing\u2026",
@@ -101,12 +107,12 @@ var EN = Object.freeze({
   "\u8FDE\u63A5\u914D\u7F6E\u5C1A\u672A\u79FB\u9664\u3002": "The connection configuration has not been removed.",
   "\u8FDE\u63A5\u5DF2\u79FB\u9664\u3002": "Connection removed.",
   "\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F": "Could not write to the clipboard",
-  "\u534F\u8BAE Hook \u9884\u89C8": "Protocol hook preview",
-  "\u7531 Base URL \u81EA\u52A8\u6D3E\u751F\uFF0C\u4E0D\u5355\u72EC\u586B\u5199": "Derived from Base URL; no separate input",
+  "\u63A5\u53E3\u5730\u5740\u9884\u89C8": "Endpoint preview",
+  "\u6309\u670D\u52A1\u5730\u5740\u81EA\u52A8\u751F\u6210": "Auto-derived from URL",
   "\u8BF7\u8F93\u5165\u6709\u6548\u7684 HTTPS \u670D\u52A1\u5730\u5740\u3002": "Enter a valid HTTPS server address.",
-  "\u672A\u627E\u5230 Office Hook \u63A5\u53E3\uFF08HTTP 404\uFF09\uFF0C\u8BF7\u6838\u5BF9\u670D\u52A1\u5730\u5740\u548C\u90E8\u7F72\u72B6\u6001\u3002": "Office Hook endpoint not found (HTTP 404). Check the server address and deployment.",
-  "Workspace \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value": "Each workspace mapping must use alias=value",
-  "Instruction Preset \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value": "Each instruction preset mapping must use alias=value",
+  "\u672A\u627E\u5230 Office Hook \u63A5\u53E3\uFF08HTTP 404\uFF09\uFF0C\u8BF7\u6838\u5BF9\u670D\u52A1\u5730\u5740\u548C\u90E8\u7F72\u72B6\u6001\u3002": "Office endpoint not found (HTTP 404). Check the server address and deployment.",
+  "\u5DE5\u4F5C\u533A\u6620\u5C04\u6BCF\u884C\u9700\u4F7F\u7528\u300C\u522B\u540D=\u8DEF\u5F84\u300D\u683C\u5F0F": "Each workspace mapping must use alias=path format",
+  "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04\u6BCF\u884C\u9700\u4F7F\u7528\u300C\u522B\u540D=\u6307\u4EE4\u300D\u683C\u5F0F": "Each instruction preset mapping must use alias=instruction format",
   "action-items=\u8F6C\u6362\u4E3A\u8D1F\u8D23\u4EBA\u3001\u622A\u6B62\u548C\u9A8C\u6536\u660E\u786E\u7684\u5DE5\u5355": "action-items=Turn this into accountable tasks with deadlines and acceptance criteria",
   "AI Office \u62D2\u7EDD\u4E86 Device Token\u3002": "AI Office rejected the Device Token.",
   "AI Office Connector \u534F\u8BAE\u7248\u672C\u4E0D\u517C\u5BB9\u3002": "The AI Office Connector protocol is incompatible.",
@@ -125,13 +131,14 @@ var EN = Object.freeze({
   "\u98DE\u4E66\u673A\u5668\u4EBA": "Feishu bot",
   "\u9489\u9489\u673A\u5668\u4EBA": "DingTalk bot",
   "\u4F01\u4E1A\u5FAE\u4FE1\u673A\u5668\u4EBA": "WeCom bot",
-  "QQ\u673A\u5668\u4EBA": "QQ bot",
-  "WhatsApp\u673A\u5668\u4EBA": "WhatsApp bot",
-  "WhatsApp\u8D26\u53F7": "WhatsApp account",
+  "QQ \u673A\u5668\u4EBA": "QQ bot",
+  "WhatsApp \u673A\u5668\u4EBA": "WhatsApp bot",
+  "WhatsApp \u8D26\u53F7": "WhatsApp account",
   "\u5FAE\u4FE1\u8BBE\u7F6E": "WeChat settings",
   "\u98DE\u4E66\u673A\u5668\u4EBA\u8BBE\u7F6E": "Feishu bot settings",
   "\u7FA4\u804A\u54CD\u5E94\u65B9\u5F0F": "Group response mode",
-  "\u4EC5\u5728 @\u673A\u5668\u4EBA\u65F6\u54CD\u5E94\uFF08\u63A8\u8350\uFF09": "Only respond when @mentioned (recommended)",
+  "\u4EC5 @\u673A\u5668\u4EBA\u65F6\u54CD\u5E94\uFF08\u63A8\u8350\uFF09": "@Mention only (recommended)",
+  "\u5168\u90E8\u7FA4\u6D88\u606F": "All group messages",
   "\u54CD\u5E94\u6240\u6709\u7FA4\u6D88\u606F": "Respond to all group messages",
   "\u54CD\u5E94\u6240\u6709\u7FA4\u6D88\u606F\uFF08\u9700\u98DE\u4E66\u654F\u611F\u6743\u9650\uFF09": "Respond to all group messages (requires a sensitive Feishu scope)",
   "\u91CD\u65B0\u6388\u6743": "Reauthorize",
@@ -140,10 +147,10 @@ var EN = Object.freeze({
   "\u6388\u6743\u7FA4\u6D88\u606F\u6743\u9650": "Authorize group-message permission",
   "\u6B63\u5728\u51C6\u5907\u6388\u6743\u2026": "Preparing authorization\u2026",
   "\u6B63\u5728\u51C6\u5907\u2026": "Preparing\u2026",
-  "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF1B\u7FA4\u804A\u4EC5\u5904\u7406\u660E\u786E @\u5F53\u524D\u673A\u5668\u4EBA\u7684\u6D88\u606F\u3002\u7FA4\u6D88\u606F\u6743\u9650\u5DF2\u5F00\u901A\uFF0C\u518D\u6B21\u5207\u6362\u65E0\u9700\u6388\u6743\u3002": "Direct messages always work; group chats require an explicit @mention of this bot. The group-message permission is already granted, so switching again needs no authorization.",
-  "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF1B\u7FA4\u804A\u4EC5\u5904\u7406\u660E\u786E @\u5F53\u524D\u673A\u5668\u4EBA\u7684\u6D88\u606F\u3002\u9009\u62E9\u5168\u90E8\u6D88\u606F\u540E\u4F1A\u6253\u5F00\u98DE\u4E66\u5B98\u65B9\u6388\u6743\u6D41\u7A0B\u3002": "Direct messages always work; group chats require an explicit @mention of this bot. Selecting all messages opens the official Feishu authorization flow.",
-  "\u5DF2\u5F00\u901A\u201C\u83B7\u53D6\u7FA4\u7EC4\u4E2D\u6240\u6709\u6D88\u606F\u201D\u6743\u9650\uFF08im:message.group_msg\uFF09\uFF1B\u673A\u5668\u4EBA\u4F1A\u5904\u7406\u7FA4\u804A\u4E2D\u7684\u6240\u6709\u53EF\u89C1\u6D88\u606F\u3002": "The \u201CRead all messages in associated group chat\u201D scope (im:message.group_msg) is granted; the bot processes every visible group message.",
-  "\u5C1A\u672A\u786E\u8BA4\u201C\u83B7\u53D6\u7FA4\u7EC4\u4E2D\u6240\u6709\u6D88\u606F\u201D\u6743\u9650\uFF0C\u8BF7\u5B8C\u6210\u98DE\u4E66\u6388\u6743\u3002": "The \u201CRead all messages in associated group chat\u201D scope has not been confirmed. Complete Feishu authorization.",
+  "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94 @\u6D88\u606F\uFF08\u7FA4\u6D88\u606F\u6743\u9650\u5DF2\u5F00\u901A\uFF09\u3002": "DMs always respond; groups require @mention (group scope granted).",
+  "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94 @\u6D88\u606F\uFF1B\u5207\u6362\u5168\u90E8\u6D88\u606F\u9700\u98DE\u4E66\u6388\u6743\u3002": "DMs always respond; groups require @mention. All messages requires Feishu authorization.",
+  "\u5DF2\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u5C06\u54CD\u5E94\u7FA4\u5185\u6240\u6709\u53EF\u89C1\u6D88\u606F\u3002": "Group scope granted; responds to all visible group messages.",
+  "\u5C1A\u672A\u786E\u8BA4\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u8BF7\u5B8C\u6210\u98DE\u4E66\u6388\u6743\u3002": "Group message scope unconfirmed; complete Feishu authorization.",
   "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF1B\u7FA4\u804A\u4EC5\u5904\u7406\u660E\u786E @\u5F53\u524D\u673A\u5668\u4EBA\u7684\u6D88\u606F\u3002": "Direct messages always work; group chats require an explicit @mention of this bot.",
   "\u9700\u5728\u98DE\u4E66\u4E3A\u8BE5\u673A\u5668\u4EBA\u5F00\u901A\u201C\u83B7\u53D6\u7FA4\u7EC4\u4E2D\u6240\u6709\u6D88\u606F\u201D\u6743\u9650\uFF08im:message.group_msg\uFF09\uFF1B\u5F00\u901A\u540E\uFF0C\u673A\u5668\u4EBA\u4F1A\u5904\u7406\u7FA4\u804A\u4E2D\u7684\u6240\u6709\u53EF\u89C1\u6D88\u606F\u3002": "Grant this bot the \u201CRead all messages in associated group chat\u201D Feishu scope (im:message.group_msg); once granted, it will process every visible group message.",
   "\u7FA4\u804A\u54CD\u5E94\u65B9\u5F0F\u4FEE\u6539\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002": "Could not update the group response mode. Try again.",
@@ -157,7 +164,7 @@ var EN = Object.freeze({
   "\u6536\u8D77\u63A5\u5165": "Hide setup",
   "\u63A5\u5165\u673A\u5668\u4EBA": "Connect bot",
   "\u5F00\u59CB\u63A5\u5165": "Start setup",
-  "\u5728\u7EBF": "online",
+  "\u5728\u7EBF": "Online",
   "\u8FD0\u884C\u6B63\u5E38": "Connected",
   "\u6B63\u5728\u8FDE\u63A5": "Connecting",
   "\u6B63\u5728\u8FDE\u63A5\u2026": "Connecting\u2026",
@@ -176,7 +183,7 @@ var EN = Object.freeze({
   "\u53C2\u8003\u53F7": "Reference",
   "\u5F53\u524D\u5DE5\u4F5C\u533A": "Current workspace",
   "\u9009\u62E9\u76EE\u5F55": "Choose folder",
-  "\u9009\u62E9\u673A\u5668\u4EBA\u5DE5\u4F5C\u533A\u76EE\u5F55": "Select bot workspace folder",
+  "\u9009\u62E9\u5DE5\u4F5C\u533A\u76EE\u5F55": "Select workspace folder",
   "\u5F53\u524D\u76EE\u5F55": "Current folder",
   "\u4E3B\u76EE\u5F55": "Home",
   "\u6B63\u5728\u51C6\u5907\u76EE\u5F55\u9009\u62E9\u5668\u2026": "Preparing folder picker\u2026",
@@ -186,7 +193,7 @@ var EN = Object.freeze({
   "\u65E0\u6CD5\u8BFB\u53D6\u76EE\u5F55\uFF0C\u8BF7\u91CD\u8BD5\u3002": "Could not load the folder. Try again.",
   "\u91CD\u8BD5": "Retry",
   "\u663E\u793A\u9690\u85CF\u6587\u4EF6\u5939": "Show hidden folders",
-  "\u5207\u6362\u540E\u4F1A\u6E05\u9664\u8FD9\u4E2A\u673A\u5668\u4EBA\u7684\u65E7\u4F1A\u8BDD\u6620\u5C04\u3002": "Switching clears this bot\u2019s previous session mappings.",
+  "\u5207\u6362\u5DE5\u4F5C\u533A\u4F1A\u6E05\u9664\u5F53\u524D\u673A\u5668\u4EBA\u7684\u65E7\u4F1A\u8BDD\u6620\u5C04\u3002": "Switching clears this bot\u2019s previous session mappings.",
   "\u5207\u6362\u4E2D\u2026": "Switching\u2026",
   "\u9009\u62E9\u6B64\u76EE\u5F55": "Select this folder",
   "\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84": "Absolute workspace path",
@@ -201,16 +208,16 @@ var EN = Object.freeze({
   "\u5DE5\u4F5C\u533A\u8DEF\u5F84\u4E0D\u5B58\u5728\u3002": "The workspace path does not exist.",
   "\u5DE5\u4F5C\u533A\u8DEF\u5F84\u5FC5\u987B\u6307\u5411\u4E00\u4E2A\u76EE\u5F55\u3002": "The workspace path must point to a directory.",
   "\u627E\u4E0D\u5230\u8981\u4FEE\u6539\u7684\u673A\u5668\u4EBA\u3002": "The bot could not be found.",
-  "Agent Preset": "Agent Preset",
-  "\u67E5\u770B Agent Preset \u8BF4\u660E": "View Agent Preset help",
-  "\u8DDF\u968F Host \u9ED8\u8BA4": "Follow the Host default",
+  "\u667A\u80FD\u4F53\u9884\u8BBE": "Agent preset",
+  "\u67E5\u770B\u667A\u80FD\u4F53\u9884\u8BBE\u8BF4\u660E": "View agent preset help",
+  "\u8DDF\u968F\u9ED8\u8BA4": "Default",
   "\uFF08\u5DF2\u4E0D\u53EF\u7528\uFF09": " (unavailable)",
-  "\u53EA\u5F71\u54CD\u65B0\u5EFA\u4F1A\u8BDD\uFF1B\u82E5\u5F53\u524D\u804A\u5929\u5DF2\u6709\u4F1A\u8BDD\uFF0C\u5148\u53D1\u9001 /new\uFF0C\u518D\u53D1\u9001\u666E\u901A\u6D88\u606F\u751F\u6548\u3002": "This affects only new sessions. If the current chat already has a session, send /new, then send a regular message to apply it.",
-  "\u5F53\u524D Agent Preset \u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u9009\u62E9\u5176\u4ED6 Preset \u6216\u8DDF\u968F Host \u9ED8\u8BA4\u3002": "The current Agent Preset is unavailable. Choose another preset or follow the Host default.",
-  "Agent Preset \u4FEE\u6539\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002": "Could not update the Agent Preset. Try again.",
-  "\u8BF7\u9009\u62E9 Agent Preset\u3002": "Choose an Agent Preset.",
-  "Agent Preset \u65E0\u6548\u3002": "The Agent Preset is invalid.",
-  "Agent Preset \u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u7528\u3002": "The Agent Preset does not exist or is unavailable.",
+  "\u4EC5\u5BF9\u65B0\u5EFA\u4F1A\u8BDD\u751F\u6548\uFF1B\u5DF2\u6709\u5BF9\u8BDD\u8BF7\u5148\u53D1\u9001 /new\u3002": "Applies to new sessions only; send /new in existing chats.",
+  "\u5F53\u524D\u667A\u80FD\u4F53\u9884\u8BBE\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u8DDF\u968F\u9ED8\u8BA4\u3002": "The current agent preset is unavailable. Choose another preset or use Default.",
+  "\u667A\u80FD\u4F53\u9884\u8BBE\u4FEE\u6539\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002": "Could not update the agent preset. Try again.",
+  "\u8BF7\u9009\u62E9\u667A\u80FD\u4F53\u9884\u8BBE\u3002": "Choose an agent preset.",
+  "\u667A\u80FD\u4F53\u9884\u8BBE\u65E0\u6548\u3002": "The agent preset is invalid.",
+  "\u667A\u80FD\u4F53\u9884\u8BBE\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u7528\u3002": "The agent preset does not exist or is unavailable.",
   "\u5C1A\u672A\u68C0\u67E5": "Not checked yet",
   "\u521A\u521A": "Just now",
   "\u68C0\u67E5\u8FDE\u63A5": "Check connection",
@@ -237,6 +244,7 @@ var EN = Object.freeze({
   "\u4FDD\u7559\u673A\u5668\u4EBA": "Keep bot",
   "\u4FDD\u7559\u8D26\u53F7": "Keep account",
   "\u53D6\u6D88": "Cancel",
+  "\u653E\u5F03": "Discard",
   "\u5173\u95ED": "Close",
   "\u7ACB\u5373\u91CD\u8BD5": "Retry now",
   "\u91CD\u65B0\u8BFB\u53D6": "Reload",
@@ -284,7 +292,7 @@ var EN = Object.freeze({
   "\u6B63\u5728\u751F\u6210 WhatsApp \u4E8C\u7EF4\u7801": "Generating WhatsApp QR code",
   "\u626B\u7801\uFF0C\u521B\u5EFA\u7B2C\u4E00\u4E2A\u98DE\u4E66\u5165\u53E3": "Scan to create your first Feishu bot",
   "\u626B\u7801\u53EA\u4F1A\u65B0\u589E\u4E00\u4E2A\u673A\u5668\u4EBA\uFF0C\u5DF2\u63A5\u5165\u7684\u673A\u5668\u4EBA\u4F1A\u7EE7\u7EED\u6B63\u5E38\u6536\u53D1\u6D88\u606F\u3002": "Scanning adds one bot. Existing bots will continue to send and receive messages.",
-  "\u65E0\u9700\u624B\u52A8\u586B\u5199 App ID\u3002\u4EE5\u540E\u8FD8\u53EF\u4EE5\u7EE7\u7EED\u6DFB\u52A0\u673A\u5668\u4EBA\uFF0C\u5206\u522B\u670D\u52A1\u4E0D\u540C\u56E2\u961F\u6216\u98DE\u4E66\u79DF\u6237\u3002": "No App ID is required. You can add more bots later for different teams or Feishu tenants.",
+  "\u65E0\u9700\u624B\u52A8\u586B\u5199 App ID\uFF0C\u652F\u6301\u6DFB\u52A0\u591A\u4E2A\u673A\u5668\u4EBA\u5206\u522B\u670D\u52A1\u4E0D\u540C\u56E2\u961F\u3002": "No App ID required. You can add multiple bots for different teams.",
   "\u4F7F\u7528\u98DE\u4E66\u626B\u7801\u521B\u5EFA\u673A\u5668\u4EBA": "Scan with Feishu to create a bot",
   "\u5237\u65B0\u4E8C\u7EF4\u7801\u540E\u7EE7\u7EED": "Refresh the QR code to continue",
   "\u6253\u5F00\u98DE\u4E66\u79FB\u52A8\u7AEF\uFF0C\u4F7F\u7528\u626B\u4E00\u626B\u8BFB\u53D6\u4E8C\u7EF4\u7801": "Open Feishu on your phone and scan the QR code",
@@ -314,21 +322,15 @@ var EN = Object.freeze({
   "\u6743\u9650\u4E0E\u56DE\u8C03\u6CA1\u6709\u8865\u5168\u5B8C\u6210": "Permissions and callback setup did not finish",
   "\u8865\u5168\u6743\u9650": "Complete permissions",
   "\u8865\u5168\u8303\u56F4": "Completion scope",
-  "\u6700\u591A\u589E\u91CF\u6DFB\u52A0\u5361\u7247\u56DE\u8C03 card.action.trigger\u3001\u8BFB\u53D6\u6D88\u606F\u5185\u56FE\u7247\u6216\u6587\u4EF6\u6240\u9700\u7684 im:message:readonly\uFF08\u98DE\u4E66\u663E\u793A\u4E3A\u201C\u83B7\u53D6\u5355\u804A\u3001\u7FA4\u7EC4\u6D88\u606F\u201D\uFF09\uFF0C\u4EE5\u53CA\u4E0A\u4F20\u673A\u5668\u4EBA\u56FE\u7247\u6216\u6587\u4EF6\u6240\u9700\u7684 im:resource\uFF1B\u786E\u8BA4\u9875\u53EA\u663E\u793A\u5F53\u524D\u7F3A\u5C11\u9879\uFF0C\u4E0D\u4F1A\u521B\u5EFA\u65B0\u5E94\u7528\u3002": "Adds up to the missing card callback card.action.trigger, im:message:readonly for reading images or files in messages (shown by Feishu as \u201CRead direct and group messages\u201D), and im:resource for uploading images or files sent by the bot. The confirmation page shows only missing items; no new app is created.",
+  "\u589E\u91CF\u8865\u5168\u7F3A\u5931\u7684\u5361\u7247\u56DE\u8C03\u4E0E\u6D88\u606F\u56FE\u7247/\u6587\u4EF6\u8BFB\u5199\u6743\u9650\uFF0C\u4E0D\u4F1A\u521B\u5EFA\u65B0\u5E94\u7528\u3002": "Adds only missing card callback and message media permissions; does not create a new app.",
   "\u7B49\u5F85\u626B\u7801\u2026": "Waiting for scan\u2026",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u4E0D\u5339\u914D\u7684\u6743\u9650\u8865\u5168\u4E8C\u7EF4\u7801": "Feishu returned a permission-completion QR code for a different bot",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u4E0D\u5339\u914D\u7684\u7FA4\u6D88\u606F\u6743\u9650\u4E8C\u7EF4\u7801": "Feishu returned a group-message permission QR code for a different bot",
-  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u4FEE\u590D\u4FE1\u606F\u7F3A\u5C11 botId": "Feishu repair status is missing the bot ID",
-  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u5E94\u7528\u66F4\u65B0\u4FE1\u606F\u7F3A\u5C11 botId": "Feishu app-update status is missing the bot ID",
+  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u4FEE\u590D\u4FE1\u606F\u7F3A\u5C11\u673A\u5668\u4EBA\u6807\u8BC6": "Feishu repair status is missing the bot ID",
+  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u5E94\u7528\u66F4\u65B0\u4FE1\u606F\u7F3A\u5C11\u673A\u5668\u4EBA\u6807\u8BC6": "Feishu app-update status is missing the bot ID",
+  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u673A\u5668\u4EBA\u4FE1\u606F\u7F3A\u5C11\u6807\u8BC6": "The Feishu bot status is missing an ID",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u4E0D\u5339\u914D\u7684\u6CE8\u518C\u8FDB\u5EA6": "Feishu returned registration progress for a different operation",
   "\u6B64\u673A\u5668\u4EBA": "this bot",
-  "\u7528\u4E8E\u4E3A${botName}\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650\u7684\u4E00\u6B21\u6027\u6388\u6743\u4E8C\u7EF4\u7801": "One-time QR code for granting group-message permission to ${botName}",
-  "\u6B63\u5728\u4E3A\u300C${botName}\u300D\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650": "Granting group-message permission to \u201C${botName}\u201D",
-  '${botName ?? "\u673A\u5668\u4EBA"}\u7684\u6743\u9650\u8865\u5168\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\uFF0C\u8BF7\u4F7F\u7528\u98DE\u4E66\u626B\u7801\u3002': 'Permission-completion QR code generated for ${botName ?? "bot"}. Scan it with Feishu.',
-  '${botName ?? "\u673A\u5668\u4EBA"}\u7684\u7FA4\u6D88\u606F\u6743\u9650\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\uFF0C\u8BF7\u4F7F\u7528\u98DE\u4E66\u786E\u8BA4\u3002': 'Group-message permission QR code generated for ${botName ?? "bot"}. Confirm it with Feishu.',
-  "${targetBotName}\u5DF2\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u5E76\u542F\u7528\u201C\u54CD\u5E94\u6240\u6709\u7FA4\u6D88\u606F\u201D\u3002": "${targetBotName} now has group-message permission and \u201CRespond to all group messages\u201D is enabled.",
-  "${targetBot.bot.name}\u5DF2\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u5E76\u542F\u7528\u201C\u54CD\u5E94\u6240\u6709\u7FA4\u6D88\u606F\u201D\u3002": "${targetBot.bot.name} now has group-message permission and \u201CRespond to all group messages\u201D is enabled.",
-  "${targetBot.bot.name}\u5DF2\u8FDE\u63A5\uFF0C\u53EF\u4EE5\u5728\u98DE\u4E66\u4E2D\u5F00\u59CB\u804A\u5929\u3002": "${targetBot.bot.name} is connected and ready to chat in Feishu.",
   "\u5DF2\u53D6\u6D88\u8865\u5168\u6743\u9650\u4E0E\u56DE\u8C03\u3002": "Completing permissions and the callback was cancelled.",
   "\u5DF2\u53D6\u6D88\u7FA4\u6D88\u606F\u6743\u9650\u6388\u6743\u3002": "Group-message permission authorization was cancelled.",
   "\u6743\u9650\u4E0E\u56DE\u8C03\u5DF2\u66F4\u65B0\uFF0C\u4F46\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u673A\u5668\u4EBA\u8FDE\u63A5\u72B6\u6001": "Permissions and the callback were updated, but the bot connection could not be confirmed yet",
@@ -357,7 +359,7 @@ var EN = Object.freeze({
   "\u5DF2\u7ED1\u5B9A\u7684 QQ \u673A\u5668\u4EBA": "Connected QQ bots",
   "\u5DF2\u63A5\u5165\u7684 WhatsApp \u673A\u5668\u4EBA": "Connected WhatsApp accounts",
   "\u4F7F\u7528\u624B\u673A\u5FAE\u4FE1\u626B\u63CF\u4E8C\u7EF4\u7801": "Scan with WeChat on your phone",
-  "\u626B\u4E00\u6B21\u7801\uFF0C\u5C31\u80FD\u5728\u5FAE\u4FE1\u91CC\u4F7F\u7528 Wisle": "Scan once to use Wisle in WeChat",
+  "\u626B\u7801\u63A5\u5165\u5FAE\u4FE1": "Connect WeChat via QR code",
   "\u6253\u5F00\u624B\u673A\u5FAE\u4FE1\u5E76\u626B\u63CF\u5DE6\u4FA7\u4E8C\u7EF4\u7801": "Open WeChat on your phone and scan the QR code",
   "\u5728\u5FAE\u4FE1\u4E2D\u786E\u8BA4\u8FDE\u63A5\u8BE5\u673A\u5668\u4EBA": "Confirm the bot connection in WeChat",
   "\u4FDD\u6301\u672C\u9875\u6253\u5F00\uFF0C\u7B49\u5F85\u673A\u5668\u4EBA\u81EA\u52A8\u8FDE\u63A5": "Keep this page open while the bot connects",
@@ -370,27 +372,27 @@ var EN = Object.freeze({
   "\u8FD9\u662F\u5FAE\u4FE1\u9644\u52A0\u7684\u5B89\u5168\u786E\u8BA4\u6B65\u9AA4\u3002\u914D\u5BF9\u7801\u53EA\u7528\u4E8E\u672C\u6B21\u626B\u7801\u8F6E\u8BE2\uFF0C\u4E0D\u4F1A\u5199\u5165\u914D\u7F6E\u6216\u65E5\u5FD7\u3002": "This is an additional WeChat confirmation step. The pairing code is used only for this connection and is never stored.",
   "\u6B63\u5728\u4FDD\u5B58\u51ED\u636E\u5E76\u9A8C\u8BC1 Wisle \u4E0E\u5FAE\u4FE1\u957F\u8F6E\u8BE2\u3002": "Saving credentials and verifying the Wisle and WeChat connection.",
   "\u5FAE\u4FE1\u5DF2\u786E\u8BA4\uFF0C\u6B63\u5728\u542F\u52A8\u6D88\u606F\u8FDE\u63A5": "Confirmed in WeChat. Starting the message connection",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u65E0\u6CD5\u8BFB\u53D6\u73B0\u6709\u767B\u5F55\u51ED\u636E\u3002\u8BF7\u68C0\u67E5 DSH \u51ED\u636E\u5B58\u50A8\u3002": "WeChat was authorized, but the existing login credential could not be read. Check the Wisle credential store.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u767B\u5F55\u51ED\u636E\u65E0\u6CD5\u5199\u5165 DSH \u51ED\u636E\u5B58\u50A8\u3002\u8BF7\u68C0\u67E5\u51ED\u636E\u5B58\u50A8\u662F\u5426\u53EF\u5199\u3002": "WeChat was authorized, but the login credential could not be written to the Wisle credential store. Check that the store is writable.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u8D26\u53F7\u914D\u7F6E\u65E0\u6CD5\u5199\u5165\u672C\u673A\u3002\u8BF7\u68C0\u67E5 DSH_HOME \u76EE\u5F55\u6743\u9650\u3002": "WeChat was authorized, but the account configuration could not be saved locally. Check Wisle data directory permissions.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u65E0\u6CD5\u521D\u59CB\u5316\u8D26\u53F7\u72B6\u6001\u6216\u5DE5\u4F5C\u533A\u3002\u8BF7\u68C0\u67E5 DSH_HOME \u548C\u5DE5\u4F5C\u533A\u76EE\u5F55\u3002": "WeChat was authorized, but the account state or workspace could not be initialized. Check the Wisle data directory and workspace directory.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u63D2\u4EF6\u65E0\u6CD5\u8FDE\u63A5\u672C\u673A Harness\u3002\u8BF7\u68C0\u67E5 dsh web \u5730\u5740\u548C\u7AEF\u53E3\u3002": "WeChat was authorized, but the plugin could not connect to the local Wisle service. Check the local server address and port.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u5065\u5EB7\u68C0\u67E5\u8D85\u65F6\u3002\u8BF7\u786E\u8BA4 dsh web \u672A\u963B\u585E\u3002": "WeChat was authorized, but the local Wisle health check timed out. Confirm that Wisle is not blocked.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u62D2\u7EDD\u4E86\u672C\u673A\u5065\u5EB7\u68C0\u67E5\u3002\u8BF7\u68C0\u67E5 Host \u4FE1\u4EFB\u914D\u7F6E\u3002": "WeChat was authorized, but Wisle denied the local health check. Check host trust settings.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u627E\u4E0D\u5230 Harness \u5065\u5EB7\u68C0\u67E5\u63A5\u53E3\u3002\u8BF7\u786E\u8BA4 Harness \u4E0E\u63D2\u4EF6\u7248\u672C\u517C\u5BB9\u3002": "WeChat was authorized, but the Wisle health endpoint was not found. Confirm that Wisle and the plugin versions match.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u5065\u5EB7\u68C0\u67E5\u8FD4\u56DE\u670D\u52A1\u9519\u8BEF\u3002\u8BF7\u67E5\u770B dsh web \u65E5\u5FD7\u3002": "WeChat was authorized, but the Wisle health check returned a service error. Check the Wisle logs.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u8FD4\u56DE\u4E86\u65E0\u6CD5\u8BC6\u522B\u7684\u54CD\u5E94\u3002\u8BF7\u786E\u8BA4 Harness \u4E0E\u63D2\u4EF6\u7248\u672C\u517C\u5BB9\u3002": "WeChat was authorized, but Wisle returned an unrecognized response. Confirm that Wisle and the plugin versions match.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u62D2\u7EDD\u4E86\u5065\u5EB7\u68C0\u67E5\u8BF7\u6C42\u3002\u8BF7\u67E5\u770B dsh web \u65E5\u5FD7\u3002": "WeChat was authorized, but Wisle rejected the health-check request. Check the Wisle logs.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46 Harness \u5065\u5EB7\u68C0\u67E5\u53D1\u751F\u672A\u77E5\u9519\u8BEF\u3002\u8BF7\u67E5\u770B dsh web \u65E5\u5FD7\u3002": "WeChat was authorized, but the Wisle health check failed unexpectedly. Check the Wisle logs.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u6D88\u606F\u8FDE\u63A5\u521D\u59CB\u5316\u5931\u8D25\u3002\u8BF7\u67E5\u770B dsh web \u65E5\u5FD7\u540E\u91CD\u8BD5\u3002": "WeChat was authorized, but the message connection could not be initialized. Check the Wisle logs and try again.",
-  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u6FC0\u6D3B\u8FC7\u7A0B\u4E2D\u53D1\u751F\u672A\u77E5\u9519\u8BEF\u3002\u8BF7\u67E5\u770B dsh web \u65E5\u5FD7\u3002": "WeChat was authorized, but an unknown error occurred during activation. Check the Wisle logs.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u65E0\u6CD5\u8BFB\u53D6\u73B0\u6709\u767B\u5F55\u51ED\u636E\u3002\u8BF7\u68C0\u67E5 Wisle \u51ED\u636E\u5B58\u50A8\u3002": "WeChat was authorized, but the existing login credential could not be read. Check the Wisle credential store.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u767B\u5F55\u51ED\u636E\u65E0\u6CD5\u5199\u5165 Wisle \u51ED\u636E\u5B58\u50A8\u3002\u8BF7\u68C0\u67E5\u51ED\u636E\u5B58\u50A8\u662F\u5426\u53EF\u5199\u3002": "WeChat was authorized, but the login credential could not be written to the Wisle credential store. Check that the store is writable.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u8D26\u53F7\u914D\u7F6E\u65E0\u6CD5\u5199\u5165\u672C\u673A\u3002\u8BF7\u68C0\u67E5 Wisle \u6570\u636E\u76EE\u5F55\u6743\u9650\u3002": "WeChat was authorized, but the account configuration could not be saved locally. Check Wisle data directory permissions.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u65E0\u6CD5\u521D\u59CB\u5316\u8D26\u53F7\u72B6\u6001\u6216\u5DE5\u4F5C\u533A\u3002\u8BF7\u68C0\u67E5 Wisle \u6570\u636E\u76EE\u5F55\u548C\u5DE5\u4F5C\u533A\u76EE\u5F55\u3002": "WeChat was authorized, but the account state or workspace could not be initialized. Check the Wisle data directory and workspace directory.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u63D2\u4EF6\u65E0\u6CD5\u8FDE\u63A5\u672C\u5730 Wisle \u670D\u52A1\u3002\u8BF7\u68C0\u67E5\u672C\u5730\u670D\u52A1\u72B6\u6001\u548C\u7AEF\u53E3\u3002": "WeChat was authorized, but the plugin could not connect to the local Wisle service. Check the local server address and port.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u670D\u52A1\u5065\u5EB7\u68C0\u67E5\u8D85\u65F6\u3002\u8BF7\u786E\u8BA4 Wisle \u672A\u88AB\u963B\u585E\u3002": "WeChat was authorized, but the local Wisle health check timed out. Confirm that Wisle is not blocked.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u670D\u52A1\u62D2\u7EDD\u4E86\u5065\u5EB7\u68C0\u67E5\u3002\u8BF7\u68C0\u67E5\u672C\u5730\u4FE1\u4EFB\u914D\u7F6E\u3002": "WeChat was authorized, but Wisle denied the local health check. Check local trust settings.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u627E\u4E0D\u5230\u672C\u5730 Wisle \u5065\u5EB7\u68C0\u67E5\u63A5\u53E3\u3002\u8BF7\u786E\u8BA4 Wisle \u4E0E\u63D2\u4EF6\u7248\u672C\u517C\u5BB9\u3002": "WeChat was authorized, but the Wisle health endpoint was not found. Confirm that Wisle and the plugin versions match.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u5065\u5EB7\u68C0\u67E5\u8FD4\u56DE\u670D\u52A1\u9519\u8BEF\u3002\u8BF7\u67E5\u770B Wisle \u65E5\u5FD7\u3002": "WeChat was authorized, but the Wisle health check returned a service error. Check the Wisle logs.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u8FD4\u56DE\u4E86\u65E0\u6CD5\u8BC6\u522B\u7684\u54CD\u5E94\u3002\u8BF7\u786E\u8BA4 Wisle \u4E0E\u63D2\u4EF6\u7248\u672C\u517C\u5BB9\u3002": "WeChat was authorized, but Wisle returned an unrecognized response. Confirm that Wisle and the plugin versions match.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u62D2\u7EDD\u4E86\u5065\u5EB7\u68C0\u67E5\u8BF7\u6C42\u3002\u8BF7\u67E5\u770B Wisle \u65E5\u5FD7\u3002": "WeChat was authorized, but Wisle rejected the health-check request. Check the Wisle logs.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u672C\u5730 Wisle \u5065\u5EB7\u68C0\u67E5\u53D1\u751F\u672A\u77E5\u9519\u8BEF\u3002\u8BF7\u67E5\u770B Wisle \u65E5\u5FD7\u3002": "WeChat was authorized, but the Wisle health check failed unexpectedly. Check the Wisle logs.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u6D88\u606F\u8FDE\u63A5\u521D\u59CB\u5316\u5931\u8D25\u3002\u8BF7\u67E5\u770B Wisle \u65E5\u5FD7\u540E\u91CD\u8BD5\u3002": "WeChat was authorized, but the message connection could not be initialized. Check the Wisle logs and try again.",
+  "\u5FAE\u4FE1\u5DF2\u6388\u6743\uFF0C\u4F46\u6FC0\u6D3B\u8FC7\u7A0B\u4E2D\u53D1\u751F\u672A\u77E5\u9519\u8BEF\u3002\u8BF7\u67E5\u770B Wisle \u65E5\u5FD7\u3002": "WeChat was authorized, but an unknown error occurred during activation. Check the Wisle logs.",
   "\u5FAE\u4FE1\u5DF2\u7ED1\u5B9A\uFF0C\u53EF\u4EE5\u5F00\u59CB\u5411\u5DF2\u7ED1\u5B9A\u7684\u673A\u5668\u4EBA\u53D1\u6D88\u606F\u3002": "WeChat is connected and ready for messages.",
   "\u8FD9\u4E2A\u5FAE\u4FE1\u8D26\u53F7\u5DF2\u7ECF\u7ED1\u5B9A\u5E76\u4FDD\u6301\u5728\u7EBF\u3002": "This WeChat account is connected and online.",
   "\u5FAE\u4FE1\u8D26\u53F7\u53CA\u672C\u673A\u51ED\u636E\u5DF2\u79FB\u9664\u3002": "The WeChat account and local credentials were removed.",
   "\u5DF2\u53D6\u6D88\u5FAE\u4FE1\u7ED1\u5B9A\u3002": "WeChat setup was cancelled.",
   "\u6B63\u5728\u8054\u7CFB\u817E\u8BAF\u5FAE\u4FE1 iLink \u670D\u52A1\u3002": "Contacting the WeChat iLink service.",
   "iLink \u957F\u8F6E\u8BE2": "iLink long polling",
-  "\u626B\u4E00\u6B21\u7801\uFF0C\u81EA\u52A8\u521B\u5EFA\u5E76\u8FDE\u63A5\u673A\u5668\u4EBA": "Scan once to create and connect a bot",
+  "\u626B\u7801\u521B\u5EFA\u5E76\u63A5\u5165\u673A\u5668\u4EBA": "Scan to create and connect a bot",
   "\u4F7F\u7528\u9489\u9489 App \u5B8C\u6210\u673A\u5668\u4EBA\u6388\u6743": "Authorize the bot with the DingTalk app",
   "\u4F7F\u7528\u5DF2\u52A0\u5165\u4F01\u4E1A/\u7EC4\u7EC7\u7684\u9489\u9489\u8D26\u53F7\u626B\u63CF\u5DE6\u4FA7\u4E8C\u7EF4\u7801": "Scan the QR code with a DingTalk account that belongs to an organization",
   "\u5728\u6388\u6743\u9875\u70B9\u51FB\u201C\u4E00\u952E\u521B\u5EFA\u65B0\u673A\u5668\u4EBA\u201D": "Select \u201CCreate new bot\u201D on the authorization page",
@@ -429,17 +431,17 @@ var EN = Object.freeze({
   "WhatsApp Web \u5173\u8054\u8BBE\u5907\u8FD0\u884C\u6B63\u5E38": "WhatsApp linked device is healthy",
   "\u67E5\u770B WhatsApp \u8BBF\u95EE\u6A21\u5F0F\u8BF4\u660E": "View WhatsApp access mode details",
   "WhatsApp \u8BBF\u95EE\u6A21\u5F0F": "WhatsApp access mode",
-  "\u4EC5\u81EA\u5DF1\u6A21\u5F0F": "Only me",
-  "\u6307\u5B9A\u8054\u7CFB\u4EBA\u6A21\u5F0F": "Selected contacts",
-  "\u5F00\u653E\u54CD\u5E94\u6A21\u5F0F": "Open responses",
-  "\u4EC5\u81EA\u5DF1\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09": "Only me (default)",
+  "\u4EC5\u81EA\u5DF1": "Only me",
+  "\u6307\u5B9A\u8054\u7CFB\u4EBA": "Selected contacts",
+  "\u5F00\u653E\u54CD\u5E94": "Open responses",
+  "\u4EC5\u81EA\u5DF1\uFF08\u9ED8\u8BA4\uFF09": "Only me (default)",
   "\u5DF2\u751F\u6548\uFF1A": "Active: ",
-  "\u53EA\u54CD\u5E94\u5DF2\u7ED1\u5B9A WhatsApp \u8D26\u53F7\u7684\u81EA\u804A\u6D88\u606F\u3002": "Only respond to self-chat messages from the linked WhatsApp account.",
-  "\u54CD\u5E94\u81EA\u804A\u548C\u767D\u540D\u5355\u8054\u7CFB\u4EBA\u7684\u79C1\u804A\uFF0C\u5FFD\u7565\u7FA4\u804A\u3002": "Respond to self-chat and allowlisted direct messages; ignore group messages.",
-  "\u54CD\u5E94\u6240\u6709\u79C1\u804A\u3001\u5DF2\u7ED1\u5B9A\u8D26\u53F7\u81EA\u5DF1\u53D1\u51FA\u7684\u7FA4\u804A\u6D88\u606F\uFF0C\u4EE5\u53CA\u5176\u4ED6\u7FA4\u6210\u5458\u7684\u63D0\u53CA\u6216\u56DE\u590D\u3002": "Respond to all direct messages, group messages sent by the linked account, and mentions or replies from other group members.",
-  "\u5141\u8BB8\u79C1\u804A\u7684 WhatsApp \u7535\u8BDD\u53F7\u7801": "WhatsApp phone numbers allowed to send direct messages",
+  "\u4EC5\u54CD\u5E94\u5F53\u524D\u8D26\u53F7\u81EA\u804A\u6D88\u606F": "Self-chat messages only",
+  "\u54CD\u5E94\u81EA\u804A\u4E0E\u767D\u540D\u5355\u79C1\u804A\uFF0C\u5FFD\u7565\u7FA4\u804A": "Self-chat and allowlisted DMs; ignores groups",
+  "\u54CD\u5E94\u5168\u90E8\u79C1\u804A\u3001\u672C\u4EBA\u7FA4\u6D88\u606F\u53CA\u7FA4\u5185\u63D0\u53CA/\u56DE\u590D": "All DMs, own group messages, and group mentions/replies",
+  "\u79C1\u804A\u767D\u540D\u5355\uFF08\u624B\u673A\u53F7\uFF09": "DM allowlist (phone numbers)",
   "\u6BCF\u884C\u4E00\u4E2A\u542B\u56FD\u5BB6\u6216\u5730\u533A\u4EE3\u7801\u7684\u53F7\u7801": "One number with country or region code per line",
-  "\u53EF\u4EE5\u5305\u542B\u5F00\u5934\u7684 +\uFF0C\u4FDD\u5B58\u65F6\u4F1A\u81EA\u52A8\u79FB\u9664\u3002": "A leading + is allowed and removed when saved.",
+  "\u652F\u6301\u524D\u7F00 +\uFF0C\u4FDD\u5B58\u65F6\u81EA\u52A8\u53BB\u9664": "Leading + is removed on save",
   "\u4EC5\u6307\u5B9A\u8054\u7CFB\u4EBA\u6A21\u5F0F\u4F7F\u7528\u767D\u540D\u5355\uFF0C\u5207\u6362\u6A21\u5F0F\u65F6\u4F1A\u4FDD\u7559\u3002": "Only Selected contacts uses the allowlist; it is retained when modes change.",
   "\u767D\u540D\u5355\u4E3A\u7A7A\uFF1B\u4FDD\u5B58\u540E\u5C06\u53EA\u63A5\u53D7\u81EA\u804A\u6D88\u606F\u3002": "The allowlist is empty; only self-chat messages will be accepted after saving.",
   "\u7535\u8BDD\u53F7\u7801\u5FC5\u987B\u5305\u542B\u56FD\u5BB6\u6216\u5730\u533A\u4EE3\u7801\uFF0C\u6BCF\u884C\u4E00\u4E2A\u3002": "Each phone number must include a country or region code on its own line.",
@@ -451,25 +453,25 @@ var EN = Object.freeze({
   " Socket Mode \u957F\u8FDE\u63A5": " Socket Mode persistent connection",
   "Socket Mode \u957F\u8FDE\u63A5": "Socket Mode persistent connection",
   "\u63A5\u5165 Telegram \u673A\u5668\u4EBA": "Connect a Telegram bot",
-  "\u5148\u901A\u8FC7 @BotFather \u83B7\u53D6 Bot Token\uFF0C\u518D\u5728\u8FD9\u91CC\u5B8C\u6210\u63A5\u5165\u3002": "Get a Bot Token from @BotFather, then connect it here.",
+  "\u586B\u5199 @BotFather \u751F\u6210\u7684 Bot Token \u5373\u53EF\u63A5\u5165\u3002": "Connect using a Bot Token from @BotFather.",
   "\u586B\u5199 @BotFather \u751F\u6210\u7684 Bot Token": "Enter the Bot Token from @BotFather",
   "\u8BBF\u95EE\u6A21\u5F0F": "Access mode",
   "\u8BBF\u95EE\u8BBE\u7F6E": "Access settings",
   "Telegram \u8BBF\u95EE\u6A21\u5F0F": "Telegram access mode",
   "\u67E5\u770B Telegram \u8BBF\u95EE\u6A21\u5F0F\u8BF4\u660E": "View Telegram access mode details",
-  "\u7FA4\u804A\u5168\u90E8\u5FFD\u7565\uFF0C\u79C1\u804A\u4EC5\u5141\u8BB8\u767D\u540D\u5355\u7528\u6237\u3002": "All group messages are ignored; only allowlisted users may send DMs.",
-  "\u4FDD\u6301\u539F\u6709\u884C\u4E3A\uFF1A\u79C1\u804A\u76F4\u63A5\u54CD\u5E94\uFF0C\u7FA4\u804A\u5728\u88AB\u63D0\u53CA\u6216\u56DE\u590D\u65F6\u54CD\u5E94\u3002": "Keep the original behavior: respond to DMs and to group mentions or replies.",
+  "\u5FFD\u7565\u7FA4\u804A\uFF0C\u79C1\u804A\u4EC5\u9650\u767D\u540D\u5355\u7528\u6237": "Ignores groups; allowlisted DMs only",
+  "\u79C1\u804A\u76F4\u63A5\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94\u63D0\u53CA\u6216\u56DE\u590D": "Responds to DMs and group mentions/replies",
   "\u5B89\u5168\u6A21\u5F0F": "Safe mode",
   "\u517C\u5BB9\u6A21\u5F0F": "Compatible mode",
   "\u5DF2\u751F\u6548\uFF1A\u5B89\u5168\u6A21\u5F0F": "Active: Safe mode",
   "\u5DF2\u751F\u6548\uFF1A\u517C\u5BB9\u6A21\u5F0F": "Active: Compatible mode",
   "\u6A21\u5F0F": "Mode",
-  "\u517C\u5BB9\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09": "Compatible mode (default)",
-  "\u5B89\u5168\u6A21\u5F0F\uFF08\u79C1\u804A\u767D\u540D\u5355\uFF09": "Safe mode (private-chat allowlist)",
-  "\u5141\u8BB8\u79C1\u804A\u7684 Telegram User ID": "Telegram User IDs allowed to send DMs",
+  "\u517C\u5BB9\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09": "Compatible (default)",
+  "\u5B89\u5168\u6A21\u5F0F\uFF08\u767D\u540D\u5355\uFF09": "Safe (allowlist)",
+  "\u79C1\u804A\u767D\u540D\u5355\uFF08User ID\uFF09": "DM allowlist (User ID)",
   "\u6BCF\u884C\u4E00\u4E2A\u6570\u5B57 User ID": "One numeric User ID per line",
-  "\u767D\u540D\u5355\u4EC5\u5C5E\u4E8E\u5F53\u524D\u673A\u5668\u4EBA\u3002": "This allowlist belongs only to the current bot.",
-  "\u517C\u5BB9\u6A21\u5F0F\u4E0B\u6682\u4E0D\u4F7F\u7528\u767D\u540D\u5355\uFF0C\u5207\u6362\u6A21\u5F0F\u65F6\u4F1A\u4FDD\u7559\u3002": "Compatible mode does not enforce the allowlist; it is retained when modes change.",
+  "\u4EC5\u4F5C\u7528\u4E8E\u5F53\u524D\u673A\u5668\u4EBA": "Applies to this bot only",
+  "\u517C\u5BB9\u6A21\u5F0F\u4E0B\u4E0D\u751F\u6548\uFF0C\u5207\u6362\u65F6\u4FDD\u7559": "Inactive in Compatible mode; retained on switch",
   "\u767D\u540D\u5355\u4E3A\u7A7A\uFF1B\u4FDD\u5B58\u540E\u8BE5\u673A\u5668\u4EBA\u4F1A\u62D2\u7EDD\u6240\u6709\u5165\u7AD9\u6D88\u606F\u3002": "The allowlist is empty; this bot will reject all inbound messages after saving.",
   "\u6B63\u5728\u4FDD\u5B58\u2026": "Saving\u2026",
   "\u4FDD\u5B58\u8BBF\u95EE\u8BBE\u7F6E": "Save access settings",
@@ -477,7 +479,7 @@ var EN = Object.freeze({
   "Telegram \u8BBF\u95EE\u8BBE\u7F6E\u6682\u4E0D\u53EF\u7528\u3002": "Telegram access settings are currently unavailable.",
   "Telegram \u8BBF\u95EE\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25\u3002": "Could not save Telegram access settings.",
   "\u63A5\u5165 Discord \u673A\u5668\u4EBA": "Connect a Discord bot",
-  "\u5148\u5728 Developer Portal \u521B\u5EFA Bot \u5E76\u9080\u8BF7\u5230\u670D\u52A1\u5668\uFF0C\u518D\u5728\u8FD9\u91CC\u5B8C\u6210\u63A5\u5165\u3002": "Create a bot in the Developer Portal and invite it to your server, then connect it here.",
+  "\u5728 Developer Portal \u521B\u5EFA\u5E76\u9080\u8BF7 Bot \u540E\uFF0C\u586B\u5199 Bot Token \u63A5\u5165\u3002": "Create and invite a bot in the Developer Portal, then enter its Bot Token.",
   "\u586B\u5199 Discord Developer Portal \u7684 Bot Token": "Enter the Bot Token from the Discord Developer Portal",
   "\u63A5\u5165 Slack \u673A\u5668\u4EBA": "Connect a Slack bot",
   "\u5148\u7528 Manifest \u521B\u5EFA\u5E76\u914D\u7F6E Slack App": "Create and configure a Slack app with the manifest",
@@ -485,15 +487,15 @@ var EN = Object.freeze({
   "\u590D\u5236 Manifest": "Copy manifest",
   "\u5DF2\u590D\u5236 Manifest": "Manifest copied",
   "\u6253\u5F00 Slack \u521B\u5EFA\u9875": "Open Slack app creation",
-  "Bot Token \u6765\u81EA OAuth & Permissions\uFF1BApp Token \u6765\u81EA Basic Information\uFF0C\u5E76\u4E14\u5FC5\u987B\u5305\u542B connections:write\u3002": "Get the Bot Token from OAuth & Permissions and the App Token from Basic Information. The App Token must include connections:write.",
-  "\u4F7F\u7528\u5B98\u65B9 App Manifest \u5FEB\u901F\u914D\u7F6E\u673A\u5668\u4EBA\uFF0C\u518D\u586B\u5199 Bot Token \u4E0E App Token \u5EFA\u7ACB\u672C\u5730 Socket Mode \u8FDE\u63A5\u3002": "Configure the bot with the official app manifest, then enter the Bot Token and App Token to start a local Socket Mode connection.",
+  "Bot Token \u53D6\u81EA OAuth & Permissions\uFF1BApp Token \u53D6\u81EA Basic Information\uFF08\u9700 connections:write\uFF09\u3002": "Bot Token: OAuth & Permissions \xB7 App Token: Basic Information (requires connections:write).",
+  "\u901A\u8FC7 App Manifest \u521B\u5EFA\u5E94\u7528\uFF0C\u586B\u5199 Bot Token \u4E0E App Token \u63A5\u5165\u3002": "Create an app with the manifest, then enter Bot Token and App Token.",
   "Slack \u5DE5\u4F5C\u533A": "Slack workspace",
   "Bot Token \u4E0E App Token": "Bot Token and App Token",
   "\u586B\u5199 Bot Token": "Enter Bot Token",
   "\u624B\u52A8\u63A5\u5165\u98DE\u4E66\u673A\u5668\u4EBA": "Connect Feishu bot manually",
   "\u624B\u52A8\u63A5\u5165\u9489\u9489\u673A\u5668\u4EBA": "Connect DingTalk bot manually",
   "\u624B\u52A8\u63A5\u5165\u4F01\u4E1A\u5FAE\u4FE1\u673A\u5668\u4EBA": "Connect WeCom bot manually",
-  "\u624B\u52A8\u63A5\u5165QQ\u673A\u5668\u4EBA": "Connect QQ bot manually",
+  "\u624B\u52A8\u63A5\u5165 QQ \u673A\u5668\u4EBA": "Connect QQ bot manually",
   "\u586B\u5199\u98DE\u4E66\u5F00\u653E\u5E73\u53F0 App ID": "Enter the Feishu Open Platform App ID",
   "\u586B\u5199\u98DE\u4E66\u5F00\u653E\u5E73\u53F0 App Secret": "Enter the Feishu Open Platform App Secret",
   "\u586B\u5199\u9489\u9489\u5E94\u7528 Client ID": "Enter the DingTalk Client ID",
@@ -518,12 +520,12 @@ var EN = Object.freeze({
   "\u4F7F\u7528 Bot Token \u63A5\u5165 Discord \u673A\u5668\u4EBA": "Connect a Discord bot with a Bot Token",
   "\u53D6\u6D88\u7ED1\u5B9A": "Cancel setup",
   "\u53D6\u6D88\u63A5\u5165": "Cancel setup",
-  "\u4E8C\u7EF4\u7801\u7531\u817E\u8BAF\u5FAE\u4FE1 iLink \u670D\u52A1\u7B7E\u53D1\u3002\u7528\u624B\u673A\u5FAE\u4FE1\u626B\u63CF\u5E76\u786E\u8BA4\u540E\uFF0C\u8D26\u53F7\u51ED\u636E\u4F1A\u76F4\u63A5\u5199\u5165\u672C\u673A Wisle\uFF0C\u9875\u9762\u4E0D\u4F1A\u63A5\u89E6\u767B\u5F55\u51ED\u636E\u3002": "The QR code is issued by Tencent WeChat iLink. After you scan and confirm, account credentials are saved directly to local Wisle storage and are never exposed to the page.",
+  "\u626B\u7801\u786E\u8BA4\u540E\uFF0C\u51ED\u636E\u5C06\u52A0\u5BC6\u4FDD\u5B58\u81F3\u672C\u673A\u3002": "Credentials are saved locally after confirmation.",
   "\u626B\u7801\u8D26\u53F7\u5FC5\u987B\u5DF2\u52A0\u5165\u4F01\u4E1A/\u7EC4\u7EC7\u3002\u5982\u679C\u9489\u9489\u63D0\u793A\u5C1A\u672A\u52A0\u5165\u7EC4\u7EC7\uFF0C\u8BF7\u5728\u63D0\u793A\u9875\u521B\u5EFA\u7EC4\u7EC7\uFF0C\u6216\u6362\u7528\u5DF2\u52A0\u5165\u7EC4\u7EC7\u7684\u8D26\u53F7\u3002": "The DingTalk account must belong to an organization. If prompted, create an organization or use an account that already belongs to one.",
   "\u8BF7\u5728\u624B\u673A\u4E0A\u6838\u5BF9\u5E76\u786E\u8BA4\u6388\u6743\u3002\u90E8\u5206\u8D26\u53F7\u4F1A\u989D\u5916\u663E\u793A\u4E00\u4E2A\u914D\u5BF9\u6570\u5B57\uFF0C\u9875\u9762\u4F1A\u5728\u9700\u8981\u65F6\u63D0\u793A\u8F93\u5165\u3002": "Review and confirm authorization on your phone. Some accounts may also require a pairing number.",
-  "\u6388\u6743\u7531\u9489\u9489\u5B98\u65B9\u9875\u9762\u5B8C\u6210\u3002\u626B\u7801\u8D26\u53F7\u5FC5\u987B\u5DF2\u52A0\u5165\u4E00\u4E2A\u4F01\u4E1A/\u7EC4\u7EC7\u5E76\u6709\u6743\u521B\u5EFA\u673A\u5668\u4EBA\uFF1B\u521B\u5EFA\u6210\u529F\u540E\uFF0C\u5E94\u7528\u51ED\u636E\u4F1A\u76F4\u63A5\u5199\u5165\u672C\u673A Wisle\u3002": "Authorization is completed on DingTalk\u2019s official page. The account must belong to an organization and be allowed to create bots. Credentials are saved directly to local Wisle storage.",
-  "\u626B\u7801\u7531\u817E\u8BAF\u5B98\u65B9\u9875\u9762\u5B8C\u6210\uFF0C\u4E0D\u9700\u8981\u624B\u52A8\u586B\u5199 AppID \u6216 AppSecret\u3002\u626B\u7801\u6210\u529F\u540E\uFF0C\u673A\u5668\u4EBA\u4F1A\u81EA\u52A8\u8FDE\u63A5 Wisle\u3002": "Scanning is completed on Tencent\u2019s official page. No AppID or AppSecret is required, and the bot connects to Wisle automatically.",
-  "\u626B\u7801\u7531\u817E\u8BAF\u5B98\u65B9\u9875\u9762\u5B8C\u6210\uFF0C\u4E0D\u9700\u8981\u624B\u52A8\u586B\u5199 Bot ID \u6216 Secret\u3002\u521B\u5EFA\u6210\u529F\u540E\uFF0C\u673A\u5668\u4EBA\u4F1A\u81EA\u52A8\u8FDE\u63A5 Wisle\u3002": "Scanning is completed on Tencent\u2019s official page. No Bot ID or Secret is required, and the bot connects to Wisle automatically.",
+  "\u9700\u4F7F\u7528\u5DF2\u52A0\u5165\u4F01\u4E1A/\u7EC4\u7EC7\u7684\u8D26\u53F7\u626B\u7801\uFF0C\u51ED\u636E\u5C06\u76F4\u63A5\u4FDD\u5B58\u81F3\u672C\u673A\u3002": "Scan with an account that belongs to an organization; credentials are saved locally.",
+  "\u901A\u8FC7\u817E\u8BAF\u5B98\u65B9\u626B\u7801\u5B8C\u6210\u6388\u6743\uFF0C\u65E0\u9700\u624B\u52A8\u586B\u5199\u51ED\u636E\u3002": "Authorize via Tencent QR code; no manual credentials required.",
+  "\u901A\u8FC7\u4F01\u4E1A\u5FAE\u4FE1\u5B98\u65B9\u626B\u7801\u521B\u5EFA\u5E76\u81EA\u52A8\u8FDE\u63A5\uFF0C\u65E0\u9700\u624B\u52A8\u586B\u5199\u51ED\u636E\u3002": "Create and connect via WeCom QR code; no manual credentials required.",
   "\u817E\u8BAF\u9875\u9762\u4F1A\u521B\u5EFA\u6216\u7ED1\u5B9A\u4E00\u4E2A QQ \u673A\u5668\u4EBA\uFF0C\u5E76\u628A\u8FDE\u63A5\u51ED\u636E\u5B89\u5168\u4EA4\u7ED9\u672C\u673A Wisle\u3002": "Tencent will create or connect a QQ bot and securely deliver its credentials to local Wisle.",
   "\u4F01\u4E1A\u5FAE\u4FE1\u5B98\u65B9\u9875\u9762\u4F1A\u521B\u5EFA\u4E00\u4E2A\u667A\u80FD\u673A\u5668\u4EBA\uFF0C\u5E76\u628A\u8FDE\u63A5\u51ED\u636E\u5B89\u5168\u4EA4\u7ED9\u672C\u673A Wisle\u3002": "WeCom will create an AI bot and securely deliver its credentials to local Wisle.",
   "\u4ECE Wisle \u79FB\u9664\u8FD9\u4E2A\u5FAE\u4FE1\u8D26\u53F7\uFF1F": "Remove this WeChat account from Wisle?",
@@ -542,9 +544,7 @@ var EN = Object.freeze({
   "\u9489\u9489\u626B\u7801\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u7ED1\u5B9A\u4EFB\u52A1": "DingTalk did not return a valid setup attempt",
   "\u9489\u9489 Stream \u957F\u8FDE\u63A5\u8FD0\u884C\u6B63\u5E38": "DingTalk Stream connection is healthy",
   "\u9489\u9489\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u673A\u5668\u4EBA\u5217\u8868": "DingTalk did not return a valid bot list",
-  "${totals.connected} / ${totals.configured} \u5728\u7EBF": "${totals.connected} / ${totals.configured} online",
   "\u7528\u4E8E\u628A\u9489\u9489\u673A\u5668\u4EBA\u63A5\u5165 Wisle \u7684\u4E00\u6B21\u6027\u4E8C\u7EF4\u7801": "One-time QR code for connecting a DingTalk bot to Wisle",
-  "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\\n\u8BF7\u91CD\u65B0\u751F\u6210": "QR code expired\\nGenerate a new one",
   "\u673A\u5668\u4EBA\u5DF2\u521B\u5EFA\uFF0C\u6B63\u5728\u5EFA\u7ACB\u6D88\u606F\u8FDE\u63A5": "Bot created. Starting the message connection",
   "\u9489\u9489\u626B\u7801\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u5B89\u5168\u7684\u4E8C\u7EF4\u7801": "DingTalk did not return a secure QR code",
   "\u9489\u9489\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\uFF0C\u8BF7\u4F7F\u7528\u9489\u9489 App \u626B\u63CF\u3002": "DingTalk QR code generated. Scan it with the DingTalk app.",
@@ -554,22 +554,16 @@ var EN = Object.freeze({
   "\u98DE\u4E66\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u4E8C\u7EF4\u7801\u4FE1\u606F": "Feishu did not return QR code information",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u4E8C\u7EF4\u7801\u4FE1\u606F\u4E0D\u5B8C\u6574": "Feishu returned incomplete QR code information",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6548\u7684\u673A\u5668\u4EBA\u72B6\u6001": "Feishu returned an invalid bot status",
-  "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u673A\u5668\u4EBA\u7F3A\u5C11 botId": "The Feishu bot is missing botId",
   "\u98DE\u4E66\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u8FDE\u63A5\u72B6\u6001": "Feishu did not return connection status",
   "\u98DE\u4E66\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u521B\u5EFA\u8FDB\u5EA6": "Feishu did not return creation progress",
   "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u672A\u77E5\u7684\u521B\u5EFA\u72B6\u6001": "Feishu returned an unknown creation status",
-  "\u5DF2\u63A5\u5165 ${totals.configured} \u4E2A\u673A\u5668\u4EBA\uFF0C\u5176\u4E2D ${totals.connected} \u4E2A\u5728\u7EBF": "${totals.connected} of ${totals.configured} bots online",
   "\u5C1A\u672A\u63A5\u5165\u673A\u5668\u4EBA": "No bot connected yet",
   "\u7528\u4E8E\u65B0\u589E Wisle \u98DE\u4E66\u673A\u5668\u4EBA\u7684\u4E00\u6B21\u6027\u6388\u6743\u4E8C\u7EF4\u7801": "One-time authorization QR code for adding a Feishu bot to Wisle",
   "\u8BF7\u5237\u65B0\u540E\u91CD\u65B0\u626B\u7801": "Refresh and scan again",
-  '${connected ? "\u68C0\u67E5\u8FDE\u63A5" : "\u91CD\u8BD5\u8FDE\u63A5"}${bot.name}': '${connected ? "Check connection" : "Reconnect"} ${bot.name}',
   "\u65E0\u6CD5\u8BFB\u53D6\u98DE\u4E66\u673A\u5668\u4EBA": "Could not load Feishu bots",
   "\u6388\u6743\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\uFF0C\u8BF7\u4F7F\u7528\u98DE\u4E66\u626B\u7801\u3002": "Authorization QR code generated. Scan it with Feishu.",
   "\u98DE\u4E66\u673A\u5668\u4EBA\u51ED\u636E\u5DF2\u7ED1\u5B9A\u3002": "Feishu bot credentials connected.",
   "\u5DF2\u53D6\u6D88\u6DFB\u52A0\u673A\u5668\u4EBA\u3002": "Adding the bot was cancelled.",
-  "${newBot.bot.name}\u5DF2\u8FDE\u63A5\uFF0C\u53EF\u4EE5\u5728\u98DE\u4E66\u4E2D\u5F00\u59CB\u804A\u5929\u3002": "${newBot.bot.name} is connected and ready to chat in Feishu.",
-  "${bot.name}\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u673A\u5668\u4EBA\u72B6\u6001\u3002": "${bot.name} operation failed. Check the bot status.",
-  "${bot.name}\u5DF2\u4ECE Wisle \u79FB\u9664\uFF1B\u98DE\u4E66\u5F00\u653E\u5E73\u53F0\u4E2D\u7684\u5E94\u7528\u672A\u88AB\u5220\u9664\u3002": "${bot.name} was removed from Wisle. The app in Feishu Open Platform was not deleted.",
   "\u65E0\u6CD5\u8BFB\u53D6\u8FDE\u63A5\u72B6\u6001": "Could not load connection status",
   "QQ \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u626B\u7801\u7ED1\u5B9A\u8FDB\u5EA6": "QQ did not return QR setup progress",
   "QQ \u626B\u7801\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u7ED1\u5B9A\u4EFB\u52A1": "QQ did not return a valid setup attempt",
@@ -580,10 +574,6 @@ var EN = Object.freeze({
   "QQ \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u673A\u5668\u4EBA\u5217\u8868": "QQ did not return a valid bot list",
   "\u5C1A\u672A\u7ED1\u5B9A QQ \u673A\u5668\u4EBA": "No QQ bot connected yet",
   "\u7528\u4E8E\u7ED1\u5B9A QQ \u673A\u5668\u4EBA\u7684\u4E00\u6B21\u6027\u4E8C\u7EF4\u7801": "One-time QR code for connecting a QQ bot",
-  "${channel}${connectionSummary}\u8FD0\u884C\u6B63\u5E38": "${channel}${connectionSummary} is healthy",
-  "${channel} \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u673A\u5668\u4EBA\u5217\u8868": "${channel} did not return a valid bot list",
-  "\u4F7F\u7528 Bot Token \u63A5\u5165 ${channel} \u673A\u5668\u4EBA": "Connect a ${channel} bot with a Bot Token",
-  "${model.totals.connected} / ${model.totals.configured} \u5728\u7EBF": "${model.totals.connected}/${model.totals.configured} online",
   " Bot API \u957F\u8F6E\u8BE2": " Bot API long polling",
   "\u4F01\u4E1A\u5FAE\u4FE1\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u626B\u7801\u7ED1\u5B9A\u8FDB\u5EA6": "WeCom did not return QR setup progress",
   "\u4F01\u4E1A\u5FAE\u4FE1\u626B\u7801\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u7ED1\u5B9A\u4EFB\u52A1": "WeCom did not return a valid setup attempt",
@@ -596,13 +586,13 @@ var EN = Object.freeze({
   "\u5FAE\u4FE1\u8FDE\u63A5\u6B63\u5E38": "WeChat connection is healthy",
   "\u5FAE\u4FE1\u8FDE\u63A5\u672A\u5C31\u7EEA": "WeChat connection is not ready",
   "\u5F53\u524D\u6A21\u578B\u4E0D\u652F\u6301\u56FE\u7247\uFF0C\u8BF7\u7528 /models \u67E5\u770B\u53EF\u7528\u6A21\u578B\uFF0C\u518D\u7528 /model <\u5E8F\u53F7> \u5207\u6362\u540E\u91CD\u53D1\u3002": "The current model does not support images. Use /models to list models, then /model <number> to switch and resend.",
-  "\u56FE\u7247\u8D85\u8FC7\u5BBF\u4E3B\u5141\u8BB8\u7684\u5927\u5C0F\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The image exceeds the Host size limit. Compress it and try again.",
+  "\u56FE\u7247\u8D85\u8FC7\u5141\u8BB8\u7684\u5927\u5C0F\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The image exceeds the size limit. Compress it and try again.",
   "\u56FE\u7247\u5206\u8FA8\u7387\u8FC7\u9AD8\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The image resolution is too high. Compress it and try again.",
   "\u56FE\u7247\u5185\u5BB9\u65E0\u6548\u6216\u683C\u5F0F\u4E0D\u53D7\u652F\u6301\uFF0C\u8BF7\u91CD\u65B0\u53D1\u9001\u3002": "The image is invalid or unsupported. Send it again.",
   "\u672A\u80FD\u8BFB\u53D6\u56FE\u7247\u5185\u5BB9\uFF0C\u8BF7\u91CD\u65B0\u53D1\u9001\u3002": "The image could not be read. Send it again.",
   "\u56FE\u7247\u683C\u5F0F\u4E0E\u5B9E\u9645\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u53D1\u9001\u3002": "The declared image format does not match its content. Send it again.",
-  "\u4E00\u6B21\u53D1\u9001\u7684\u56FE\u7247\u6570\u91CF\u8D85\u8FC7\u5BBF\u4E3B\u9650\u5236\uFF0C\u8BF7\u51CF\u5C11\u540E\u91CD\u8BD5\u3002": "The message exceeds the Host image-count limit. Remove some images and try again.",
-  "\u56FE\u7247\u603B\u5927\u5C0F\u8D85\u8FC7\u5BBF\u4E3B\u9650\u5236\uFF0C\u8BF7\u51CF\u5C11\u56FE\u7247\u6216\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The images exceed the Host total-size limit. Remove or compress some images and try again.",
+  "\u4E00\u6B21\u53D1\u9001\u7684\u56FE\u7247\u6570\u91CF\u8D85\u8FC7\u9650\u5236\uFF0C\u8BF7\u51CF\u5C11\u540E\u91CD\u8BD5\u3002": "The message exceeds the image-count limit. Remove some images and try again.",
+  "\u56FE\u7247\u603B\u5927\u5C0F\u8D85\u8FC7\u9650\u5236\uFF0C\u8BF7\u51CF\u5C11\u56FE\u7247\u6216\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The images exceed the total-size limit. Remove or compress some images and try again.",
   "\u56FE\u7247\u4E0B\u8F7D\u5730\u5740\u53D1\u751F\u4E86\u91CD\u5B9A\u5411\uFF0C\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u3002": "The image download redirected and cannot be read.",
   "\u56FE\u7247\u8D85\u8FC7 5 MB\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The image exceeds 5 MB. Compress it and try again.",
   "\u4E00\u6B21\u53D1\u9001\u7684\u56FE\u7247\u603B\u5927\u5C0F\u8FC7\u5927\uFF0C\u8BF7\u51CF\u5C11\u56FE\u7247\u6570\u91CF\u6216\u538B\u7F29\u540E\u91CD\u8BD5\u3002": "The images are too large in total. Remove or compress some images and try again.",
@@ -614,37 +604,38 @@ var EN = Object.freeze({
   "\u7528\u4E8E\u628A\u5FAE\u4FE1\u673A\u5668\u4EBA\u7ED1\u5B9A\u5230 Wisle \u7684\u4E00\u6B21\u6027\u4E8C\u7EF4\u7801": "One-time QR code for connecting a WeChat bot to Wisle",
   "\u4FDD\u6301\u672C\u9875\u6253\u5F00\uFF0C\u7B49\u5F85\u6D88\u606F\u957F\u8F6E\u8BE2\u53D8\u4E3A\u5728\u7EBF": "Keep this page open until long polling is online",
   "\u5FAE\u4FE1\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\uFF0C\u8BF7\u4F7F\u7528\u624B\u673A\u5FAE\u4FE1\u626B\u63CF\u3002": "WeChat QR code generated. Scan it with WeChat on your phone.",
-  "\u79FB\u9664\u5931\u8D25\uFF1A${presentError(error).message}": "Removal failed: ${presentError(error).message}",
   "\u65E0\u6CD5\u8BFB\u53D6\u5FAE\u4FE1\u72B6\u6001": "Could not load WeChat status",
   "WhatsApp \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u626B\u7801\u8FDB\u5EA6": "WhatsApp did not return QR setup progress",
   "WhatsApp \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u626B\u7801\u4EFB\u52A1": "WhatsApp did not return a valid setup attempt",
   "WhatsApp \u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u673A\u5668\u4EBA\u5217\u8868": "WhatsApp did not return a valid account list",
   "\u7528\u4E8E\u5173\u8054 WhatsApp \u8BBE\u5907\u7684\u4E00\u6B21\u6027\u4E8C\u7EF4\u7801": "One-time QR code for linking a WhatsApp device",
-  "\u5355\u4EBA\u79C1\u4EBA\u52A9\u7406\u914D\u5BF9": "Single-owner private assistant pairing",
-  "\u4EC5\u5141\u8BB8\u552F\u4E00\u5DF2\u914D\u5BF9\u4E3B\u4EBA\u5728\u79C1\u804A\u4E2D\u4F7F\u7528\u9CB8\u9C7C\u5A18\uFF1B\u754C\u9762\u4EC5\u5C55\u793A\u8131\u654F\u79F0\u547C\u4E0E\u914D\u5BF9\u77ED\u7801\uFF0C\u4E0D\u66B4\u9732\u539F\u59CB\u5E73\u53F0 ID\u3002": "Only the single paired owner can message Whale Girl in private chat; masked display names and short codes are shown without exposing raw platform IDs.",
+  "\u5355\u4EBA\u52A9\u7406\u914D\u5BF9": "Single-user assistant pairing",
+  "\u5355\u4EBA\u52A9\u7406\u914D\u5BF9\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6CD5\u8BC6\u522B\u7684\u54CD\u5E94": "The pairing service returned an unrecognized response",
+  "\u5355\u4EBA\u52A9\u7406\u914D\u5BF9\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002": "Pairing operation failed. Try again later.",
+  "\u4EC5\u9650\u5DF2\u6388\u6743\u7528\u6237\u79C1\u804A\u4F7F\u7528\uFF0C\u754C\u9762\u81EA\u52A8\u8131\u654F": "Authorized DM user only; identities are masked",
   "\u5237\u65B0": "Refresh",
-  "\u6B63\u5728\u8BFB\u53D6\u5355\u4EBA\u914D\u5BF9\u72B6\u6001\u2026": "Loading single-owner pairing status\u2026",
-  "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u914D\u5BF9\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u70B9\u51FB\u5237\u65B0\u3002": "Unable to load pairing status right now. Click Refresh to try again.",
-  "\u5DF2\u914D\u5BF9\u552F\u4E00\u4E3B\u4EBA": "Owner paired",
+  "\u6B63\u5728\u52A0\u8F7D\u5355\u4EBA\u914D\u5BF9\u72B6\u6001\u2026": "Loading pairing status\u2026",
+  "\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\u914D\u5BF9\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u70B9\u51FB\u5237\u65B0\u3002": "Unable to load pairing status right now. Click Refresh to try again.",
+  "\u5DF2\u914D\u5BF9": "Paired",
   "\u5F85\u914D\u5BF9": "Unpaired",
-  "\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA": "Revoke owner",
-  "\u5C1A\u672A\u914D\u5BF9\u552F\u4E00\u4E3B\u4EBA\u3002\u8BF7\u4F7F\u7528\u672C\u4EBA\u8D26\u53F7\u79C1\u804A\u8BE5\u673A\u5668\u4EBA\u83B7\u53D6\u914D\u5BF9\u77ED\u7801\uFF0C\u6216\u5728\u4E0B\u65B9\u76F4\u63A5\u8F93\u5165\u77ED\u7801\u6279\u51C6\u3002": "No owner paired yet. Message this bot privately from your own account to receive a pairing code, or enter a code below.",
+  "\u64A4\u9500\u6388\u6743": "Revoke access",
+  "\u79C1\u804A\u673A\u5668\u4EBA\u83B7\u53D6\u914D\u5BF9\u77ED\u7801\uFF0C\u6216\u5728\u4E0B\u65B9\u8F93\u5165\u6279\u51C6\u3002": "Message this bot privately for a pairing code, or enter one below.",
   "\u6279\u51C6\u914D\u5BF9": "Approve",
   "\u62D2\u7EDD": "Reject",
   "\u914D\u5BF9\u77ED\u7801": "Pairing code",
-  "\u8F93\u5165\u79C1\u804A\u6536\u5230\u7684\u914D\u5BF9\u77ED\u7801": "Enter the pairing code from DM",
-  "\u901A\u8FC7\u77ED\u7801\u6279\u51C6": "Approve code",
-  "\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA\u7ED1\u5B9A\uFF1F": "Revoke single owner?",
+  "\u8F93\u5165\u914D\u5BF9\u77ED\u7801": "Enter pairing code",
+  "\u77ED\u7801\u6279\u51C6": "Approve code",
+  "\u64A4\u9500\u6388\u6743\u7528\u6237\u7ED1\u5B9A\uFF1F": "Revoke authorized user?",
   "\u786E\u8BA4\u64A4\u9500": "Confirm revoke",
   "\u914D\u5BF9\u72B6\u6001\u5DF2\u5237\u65B0\u3002": "Pairing status refreshed.",
   "\u5DF2\u62D2\u7EDD\u8BE5\u914D\u5BF9\u8BF7\u6C42\u3002": "Pairing request rejected.",
-  "\u5DF2\u901A\u8FC7\u77ED\u7801\u5B8C\u6210\u552F\u4E00\u4E3B\u4EBA\u914D\u5BF9\u3002": "Owner paired via short code.",
-  "\u5DF2\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA\u7ED1\u5B9A\u3002": "Single-owner binding revoked.",
-  "\u8BF7\u8F93\u5165 4-12 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u914D\u5BF9\u77ED\u7801\u3002": "Enter a 4-12 character alphanumeric pairing code.",
+  "\u5DF2\u901A\u8FC7\u77ED\u7801\u5B8C\u6210\u6388\u6743\u7528\u6237\u914D\u5BF9\u3002": "Authorized user paired via short code.",
+  "\u5DF2\u64A4\u9500\u6388\u6743\u7528\u6237\u7ED1\u5B9A\u3002": "Authorized user access revoked.",
+  "\u8BF7\u8F93\u5165 4\u201312 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u914D\u5BF9\u77ED\u7801\u3002": "Enter a 4\u201312 character alphanumeric pairing code.",
   "\u5386\u53F2\u8FC1\u79FB": "Migrated",
   "\u624B\u52A8\u7ED1\u5B9A": "Manual",
   "\u77ED\u7801\u914D\u5BF9": "Paired",
-  "\u5DF2\u914D\u5BF9\u4E3B\u4EBA": "Paired owner",
+  "\u5DF2\u914D\u5BF9\u7528\u6237": "Authorized user",
   "\u5F85\u914D\u5BF9\u7528\u6237": "Pending user",
   "\u5DF2\u8FC7\u671F": "Expired"
 });
@@ -675,7 +666,7 @@ function translateDynamic(text6) {
   if (match) return `No ${channelName(match[1])} bot connected yet`;
   match = /^已接入的\s*(.+?)\s*机器人$/.exec(text6);
   if (match) return `Connected ${channelName(match[1])} bots`;
-  match = /^手动接入(.+)机器人$/.exec(text6);
+  match = /^手动接入\s*(.+?)\s*机器人$/.exec(text6);
   if (match) return `Connect ${channelName(match[1])} bot manually`;
   match = /^(.+) 设置$/.exec(text6);
   if (match) return `${channelName(match[1])} settings`;
@@ -731,6 +722,26 @@ function translateDynamic(text6) {
   if (match) return `Connection check failed: ${match[1]}`;
   match = /^移除失败：(.+)$/.exec(text6);
   if (match) return `Removal failed: ${match[1]}`;
+  match = /^剩余 (\d+) 分钟$/.exec(text6);
+  if (match) return `${match[1]} min left`;
+  match = /^已批准「(.+)」成为授权用户。$/.exec(text6);
+  if (match) return `Approved \u201C${match[1]}\u201D as the authorized user.`;
+  match = /^(.+?) 暂无配对记录，接入后私聊机器人即可在此批准。$/.exec(text6);
+  if (match) return `No pairing records for ${channelName(match[1])} yet. Connect a bot and DM it to approve access here.`;
+  match = /^撤销「(.+)」后，该账号将立即失去此机器人的 Wisle 助手访问权限，后续需重新私聊并在此批准配对短码。$/.exec(text6);
+  if (match) return `Revoking \u201C${match[1]}\u201D immediately removes its Wisle Assistant access for this bot. It will need to request and approve a new pairing code in DM.`;
+  match = /^(.+?)已连接，可以在飞书中开始聊天。$/.exec(text6);
+  if (match) return `${match[1]} is connected and ready to chat in Feishu.`;
+  match = /^(.+?)操作失败，请查看机器人状态。$/.exec(text6);
+  if (match) return `${match[1]} operation failed. Check the bot status.`;
+  match = /^(.+?)仍未连接，插件会继续自动重试。?$/.exec(text6);
+  if (match) return `${channelName(match[1]).trim()} is still offline; the plugin will keep retrying.`;
+  match = /^(.+?)服务没有返回有效的机器人列表$/.exec(text6);
+  if (match) return `${channelName(match[1]).trim()} did not return a valid bot list`;
+  match = /^使用 Bot Token 接入 (.+?) 机器人$/.exec(text6);
+  if (match) return `Connect a ${channelName(match[1]).trim()} bot with a Bot Token`;
+  match = /^(.+?)(?:Gateway 长连接|Socket Mode 长连接|Bot API 长轮询)运行正常$/.exec(text6);
+  if (match) return `${channelName(match[1]).trim()} connection is healthy`;
   const phrases = [
     ["\u4F01\u4E1A\u5FAE\u4FE1", "WeCom"],
     ["Wisle", "Wisle"],
@@ -1165,7 +1176,7 @@ function AgentPresetEditor({ agentPreset = "", disabled = false, onSave }) {
   }
   const currentUnavailable = Boolean(current && !seen.has(current));
   if (currentUnavailable) items.push({ id: current, label: current, unavailable: true });
-  const inheritLabel = "\u8DDF\u968F Host \u9ED8\u8BA4";
+  const inheritLabel = "\u8DDF\u968F\u9ED8\u8BA4";
   const change = async (next) => {
     if (next === current || saving || disabled) return;
     setSaving(true);
@@ -1173,7 +1184,7 @@ function AgentPresetEditor({ agentPreset = "", disabled = false, onSave }) {
     try {
       await onSave?.(next || null);
     } catch (cause) {
-      setError(cause?.message ?? "Agent Preset \u4FEE\u6539\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+      setError(cause?.message ?? "\u667A\u80FD\u4F53\u9884\u8BBE\u4FEE\u6539\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002");
     } finally {
       setSaving(false);
     }
@@ -1187,21 +1198,21 @@ function AgentPresetEditor({ agentPreset = "", disabled = false, onSave }) {
       h(
         "span",
         { className: "dim-presetTitle" },
-        h("span", null, "Agent Preset"),
+        h("span", null, "\u667A\u80FD\u4F53\u9884\u8BBE"),
         h(
           "span",
           { className: "dim-presetHelp" },
           h("button", {
             type: "button",
             className: "dim-presetHelpButton",
-            "aria-label": "\u67E5\u770B Agent Preset \u8BF4\u660E",
+            "aria-label": "\u67E5\u770B\u667A\u80FD\u4F53\u9884\u8BBE\u8BF4\u660E",
             "aria-describedby": helpId
           }, h("span", { "aria-hidden": "true" }, "?")),
           h("span", {
             id: helpId,
             className: "dim-presetTooltip",
             role: "tooltip"
-          }, "\u53EA\u5F71\u54CD\u65B0\u5EFA\u4F1A\u8BDD\uFF1B\u82E5\u5F53\u524D\u804A\u5929\u5DF2\u6709\u4F1A\u8BDD\uFF0C\u5148\u53D1\u9001 /new\uFF0C\u518D\u53D1\u9001\u666E\u901A\u6D88\u606F\u751F\u6548\u3002")
+          }, "\u4EC5\u5BF9\u65B0\u5EFA\u4F1A\u8BDD\u751F\u6548\uFF1B\u5DF2\u6709\u5BF9\u8BDD\u8BF7\u5148\u53D1\u9001 /new\u3002")
         )
       ),
       null
@@ -1213,7 +1224,7 @@ function AgentPresetEditor({ agentPreset = "", disabled = false, onSave }) {
       value: current,
       disabled: disabled || saving,
       loading: saving,
-      "aria-label": "Agent Preset",
+      "aria-label": "\u667A\u80FD\u4F53\u9884\u8BBE",
       options: [
         { id: "", label: inheritLabel },
         ...items.map((item) => ({
@@ -1229,7 +1240,7 @@ function AgentPresetEditor({ agentPreset = "", disabled = false, onSave }) {
     currentUnavailable ? h(
       "p",
       { className: "dim-presetError", role: "status" },
-      "\u5F53\u524D Agent Preset \u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u9009\u62E9\u5176\u4ED6 Preset \u6216\u8DDF\u968F Host \u9ED8\u8BA4\u3002"
+      "\u5F53\u524D\u667A\u80FD\u4F53\u9884\u8BBE\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u8DDF\u968F\u9ED8\u8BA4\u3002"
     ) : null
   );
 }
@@ -1532,7 +1543,7 @@ function CredentialBindingPanel({
       className: "ddt-card dim-surfaceCard dim-credentialPanel",
       "aria-labelledby": headingId
     },
-    h("h3", { id: headingId, className: "dim-credentialTitle" }, `\u624B\u52A8\u63A5\u5165${channel4}\u673A\u5668\u4EBA`),
+    h("h3", { id: headingId, className: "dim-credentialTitle" }, /^[A-Za-z0-9]/.test(channel4) ? `\u624B\u52A8\u63A5\u5165 ${channel4} \u673A\u5668\u4EBA` : `\u624B\u52A8\u63A5\u5165${channel4}\u673A\u5668\u4EBA`),
     h(
       "form",
       {
@@ -1768,7 +1779,7 @@ function WorkspaceDirectoryPicker({
       h(
         "header",
         { className: "dim-directoryPickerHeader" },
-        h("h3", { id: titleId }, "\u9009\u62E9\u673A\u5668\u4EBA\u5DE5\u4F5C\u533A\u76EE\u5F55"),
+        h("h3", { id: titleId }, "\u9009\u62E9\u5DE5\u4F5C\u533A\u76EE\u5F55"),
         listing ? h(
           "nav",
           { className: "dim-directoryCrumbs", "aria-label": "\u5F53\u524D\u76EE\u5F55" },
@@ -1836,7 +1847,7 @@ function WorkspaceDirectoryPicker({
           h("span", { className: "dim-directoryHiddenBox", "aria-hidden": "true" }),
           h("span", null, "\u663E\u793A\u9690\u85CF\u6587\u4EF6\u5939")
         ),
-        h("p", { id: noticeId, className: "dim-directoryPickerNotice" }, "\u5207\u6362\u540E\u4F1A\u6E05\u9664\u8FD9\u4E2A\u673A\u5668\u4EBA\u7684\u65E7\u4F1A\u8BDD\u6620\u5C04\u3002"),
+        h("p", { id: noticeId, className: "dim-directoryPickerNotice" }, "\u5207\u6362\u5DE5\u4F5C\u533A\u4F1A\u6E05\u9664\u5F53\u524D\u673A\u5668\u4EBA\u7684\u65E7\u4F1A\u8BDD\u6620\u5C04\u3002"),
         h(
           "div",
           { className: "dim-directoryPickerActions" },
@@ -2039,6 +2050,7 @@ function BotStatusMeta({
 function LastMessageErrorSummary({ className = "", error }) {
   if (!error) return null;
   const occurredAt = messageErrorTime(error.at);
+  const en2 = isEnglish();
   return h(
     "div",
     {
@@ -2046,9 +2058,9 @@ function LastMessageErrorSummary({ className = "", error }) {
       role: "status"
     },
     h("strong", null, "\u6700\u8FD1\u4E00\u6761\u6D88\u606F\u5904\u7406\u5931\u8D25"),
-    "\uFF1A",
+    en2 ? ": " : "\uFF1A",
     h("span", null, error.message),
-    "\uFF08",
+    en2 ? " (" : "\uFF08",
     h("span", null, "\u9519\u8BEF\u7801"),
     ` ${error.code} \xB7 `,
     h("span", null, "\u53C2\u8003\u53F7"),
@@ -2059,7 +2071,7 @@ function LastMessageErrorSummary({ className = "", error }) {
       " \xB7 ",
       h("time", { dateTime: new Date(error.at).toISOString() }, occurredAt)
     ) : null,
-    "\uFF09"
+    en2 ? ")" : "\uFF09"
   );
 }
 
@@ -2234,7 +2246,7 @@ function Heading({ totals, adding, busy, primaryAction, onAdd, onCredential, cre
       { className: "ddt-headingCopy" },
       h("div", { className: "ddt-eyebrow" }, "Channel"),
       h("h2", null, "\u9489\u9489\u673A\u5668\u4EBA"),
-      h("p", null, "\u901A\u8FC7\u626B\u7801\u628A\u9489\u9489\u673A\u5668\u4EBA\u63A5\u5165 Wisle")
+      h("p", null, "\u626B\u7801\u63A5\u5165\u9489\u9489\u673A\u5668\u4EBA")
     ),
     h(
       "div",
@@ -2292,8 +2304,8 @@ function EmptyView({ busy, onStart }) {
           h("span", { className: "ddt-dot dim-stateDot" }),
           h("span", null, "\u5C1A\u672A\u63A5\u5165\u9489\u9489\u673A\u5668\u4EBA")
         ),
-        h("h3", null, "\u626B\u4E00\u6B21\u7801\uFF0C\u81EA\u52A8\u521B\u5EFA\u5E76\u8FDE\u63A5\u673A\u5668\u4EBA"),
-        h("p", null, "\u6388\u6743\u7531\u9489\u9489\u5B98\u65B9\u9875\u9762\u5B8C\u6210\u3002\u626B\u7801\u8D26\u53F7\u5FC5\u987B\u5DF2\u52A0\u5165\u4E00\u4E2A\u4F01\u4E1A/\u7EC4\u7EC7\u5E76\u6709\u6743\u521B\u5EFA\u673A\u5668\u4EBA\uFF1B\u521B\u5EFA\u6210\u529F\u540E\uFF0C\u5E94\u7528\u51ED\u636E\u4F1A\u76F4\u63A5\u5199\u5165\u672C\u673A Wisle\u3002"),
+        h("h3", null, "\u626B\u7801\u521B\u5EFA\u5E76\u63A5\u5165\u673A\u5668\u4EBA"),
+        h("p", null, "\u9700\u4F7F\u7528\u5DF2\u52A0\u5165\u4F01\u4E1A/\u7EC4\u7EC7\u7684\u8D26\u53F7\u626B\u7801\uFF0C\u51ED\u636E\u5C06\u76F4\u63A5\u4FDD\u5B58\u81F3\u672C\u673A\u3002"),
         h(
           "div",
           { className: "ddt-actions dim-viewActions" },
@@ -3751,7 +3763,7 @@ var channel = createTokenChannelSettings({
   connectionLabel: "Gateway \u957F\u8FDE\u63A5",
   tokenPlaceholder: "\u586B\u5199 Discord Developer Portal \u7684 Bot Token",
   emptyTitle: "\u63A5\u5165 Discord \u673A\u5668\u4EBA",
-  emptyDescription: "\u5148\u5728 Developer Portal \u521B\u5EFA Bot \u5E76\u9080\u8BF7\u5230\u670D\u52A1\u5668\uFF0C\u518D\u5728\u8FD9\u91CC\u5B8C\u6210\u63A5\u5165\u3002",
+  emptyDescription: "\u5728 Developer Portal \u521B\u5EFA\u5E76\u9080\u8BF7 Bot \u540E\uFF0C\u586B\u5199 Bot Token \u63A5\u5165\u3002",
   platformLabel: "Discord Developer Portal"
 });
 var DiscordSettingsTab = channel.SettingsTab;
@@ -3864,7 +3876,7 @@ function normalizeProvisioning2(value, now = Date.now()) {
   const operation = normalizeRegistrationOperation(source.operation);
   const botId = optionalString2(source.botId);
   if (isTargetedAppUpdate(operation) && !botId) {
-    throw new Error("\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u5E94\u7528\u66F4\u65B0\u4FE1\u606F\u7F3A\u5C11 botId");
+    throw new Error("\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u5E94\u7528\u66F4\u65B0\u4FE1\u606F\u7F3A\u5C11\u673A\u5668\u4EBA\u6807\u8BC6");
   }
   return {
     attemptId,
@@ -3917,7 +3929,7 @@ function authoritativeState(value, connected) {
 function normalizeBotConnection(value, fallbackBotId) {
   if (!isRecord3(value)) throw new Error("\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6548\u7684\u673A\u5668\u4EBA\u72B6\u6001");
   const botId = optionalString2(value.botId) ?? optionalString2(fallbackBotId);
-  if (!botId) throw new Error("\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u673A\u5668\u4EBA\u7F3A\u5C11 botId");
+  if (!botId) throw new Error("\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u7684\u673A\u5668\u4EBA\u4FE1\u606F\u7F3A\u5C11\u6807\u8BC6");
   const connected = value.connected === true;
   return {
     botId,
@@ -4235,8 +4247,8 @@ function EmptyView2({ onStart, busy }) {
           h("span", { className: "bxf-dot dim-stateDot" }),
           h("span", null, "\u5C1A\u672A\u63A5\u5165\u673A\u5668\u4EBA")
         ),
-        h("h3", null, "\u626B\u7801\uFF0C\u521B\u5EFA\u7B2C\u4E00\u4E2A\u98DE\u4E66\u5165\u53E3"),
-        h("p", null, "\u65E0\u9700\u624B\u52A8\u586B\u5199 App ID\u3002\u4EE5\u540E\u8FD8\u53EF\u4EE5\u7EE7\u7EED\u6DFB\u52A0\u673A\u5668\u4EBA\uFF0C\u5206\u522B\u670D\u52A1\u4E0D\u540C\u56E2\u961F\u6216\u98DE\u4E66\u79DF\u6237\u3002"),
+        h("h3", null, "\u626B\u7801\u63A5\u5165\u98DE\u4E66\u673A\u5668\u4EBA"),
+        h("p", null, "\u65E0\u9700\u624B\u52A8\u586B\u5199 App ID\uFF0C\u652F\u6301\u6DFB\u52A0\u591A\u4E2A\u673A\u5668\u4EBA\u5206\u522B\u670D\u52A1\u4E0D\u540C\u56E2\u961F\u3002"),
         h(
           "div",
           { className: "bxf-actions dim-viewActions" },
@@ -4538,8 +4550,8 @@ function GroupResponseModeEditor({
       loading: saving,
       "aria-label": "\u7FA4\u804A\u54CD\u5E94\u65B9\u5F0F",
       options: [
-        { id: "mention", label: "\u4EC5\u5728 @\u673A\u5668\u4EBA\u65F6\u54CD\u5E94\uFF08\u63A8\u8350\uFF09" },
-        { id: "all", label: "\u54CD\u5E94\u6240\u6709\u7FA4\u6D88\u606F" }
+        { id: "mention", label: "\u4EC5 @\u673A\u5668\u4EBA\u65F6\u54CD\u5E94\uFF08\u63A8\u8350\uFF09" },
+        { id: "all", label: "\u5168\u90E8\u7FA4\u6D88\u606F" }
       ],
       onChange: (nextValue) => {
         void change(nextValue);
@@ -4548,7 +4560,7 @@ function GroupResponseModeEditor({
     h(
       "small",
       { className: "bxf-responseModeHelp dim-responseModeHelp" },
-      current === "mention" ? permissionGranted ? "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF1B\u7FA4\u804A\u4EC5\u5904\u7406\u660E\u786E @\u5F53\u524D\u673A\u5668\u4EBA\u7684\u6D88\u606F\u3002\u7FA4\u6D88\u606F\u6743\u9650\u5DF2\u5F00\u901A\uFF0C\u518D\u6B21\u5207\u6362\u65E0\u9700\u6388\u6743\u3002" : "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF1B\u7FA4\u804A\u4EC5\u5904\u7406\u660E\u786E @\u5F53\u524D\u673A\u5668\u4EBA\u7684\u6D88\u606F\u3002\u9009\u62E9\u5168\u90E8\u6D88\u606F\u540E\u4F1A\u6253\u5F00\u98DE\u4E66\u5B98\u65B9\u6388\u6743\u6D41\u7A0B\u3002" : permissionGranted ? "\u5DF2\u5F00\u901A\u201C\u83B7\u53D6\u7FA4\u7EC4\u4E2D\u6240\u6709\u6D88\u606F\u201D\u6743\u9650\uFF08im:message.group_msg\uFF09\uFF1B\u673A\u5668\u4EBA\u4F1A\u5904\u7406\u7FA4\u804A\u4E2D\u7684\u6240\u6709\u53EF\u89C1\u6D88\u606F\u3002" : "\u5C1A\u672A\u786E\u8BA4\u201C\u83B7\u53D6\u7FA4\u7EC4\u4E2D\u6240\u6709\u6D88\u606F\u201D\u6743\u9650\uFF0C\u8BF7\u5B8C\u6210\u98DE\u4E66\u6388\u6743\u3002"
+      current === "mention" ? permissionGranted ? "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94 @\u6D88\u606F\uFF08\u7FA4\u6D88\u606F\u6743\u9650\u5DF2\u5F00\u901A\uFF09\u3002" : "\u79C1\u804A\u59CB\u7EC8\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94 @\u6D88\u606F\uFF1B\u5207\u6362\u5168\u90E8\u6D88\u606F\u9700\u98DE\u4E66\u6388\u6743\u3002" : permissionGranted ? "\u5DF2\u5F00\u901A\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u5C06\u54CD\u5E94\u7FA4\u5185\u6240\u6709\u53EF\u89C1\u6D88\u606F\u3002" : "\u5C1A\u672A\u786E\u8BA4\u7FA4\u6D88\u606F\u6743\u9650\uFF0C\u8BF7\u5B8C\u6210\u98DE\u4E66\u6388\u6743\u3002"
     ),
     current === "all" ? h(
       "div",
@@ -4697,7 +4709,7 @@ function BotCard({
                   role: "tooltip"
                 },
                 h("strong", null, "\u8865\u5168\u8303\u56F4"),
-                h("span", null, "\u6700\u591A\u589E\u91CF\u6DFB\u52A0\u5361\u7247\u56DE\u8C03 card.action.trigger\u3001\u8BFB\u53D6\u6D88\u606F\u5185\u56FE\u7247\u6216\u6587\u4EF6\u6240\u9700\u7684 im:message:readonly\uFF08\u98DE\u4E66\u663E\u793A\u4E3A\u201C\u83B7\u53D6\u5355\u804A\u3001\u7FA4\u7EC4\u6D88\u606F\u201D\uFF09\uFF0C\u4EE5\u53CA\u4E0A\u4F20\u673A\u5668\u4EBA\u56FE\u7247\u6216\u6587\u4EF6\u6240\u9700\u7684 im:resource\uFF1B\u786E\u8BA4\u9875\u53EA\u663E\u793A\u5F53\u524D\u7F3A\u5C11\u9879\uFF0C\u4E0D\u4F1A\u521B\u5EFA\u65B0\u5E94\u7528\u3002")
+                h("span", null, "\u589E\u91CF\u8865\u5168\u7F3A\u5931\u7684\u5361\u7247\u56DE\u8C03\u4E0E\u6D88\u606F\u56FE\u7247/\u6587\u4EF6\u8BFB\u5199\u6743\u9650\uFF0C\u4E0D\u4F1A\u521B\u5EFA\u65B0\u5E94\u7528\u3002")
               )
             ),
             h(Button6, {
@@ -4972,7 +4984,7 @@ function FeishuSettingsTab({ rpcCall }) {
       const endpoint = repairing ? FEISHU_ENDPOINTS.beginCallbackRepair : grantingGroupMessages ? FEISHU_ENDPOINTS.beginGroupMessagePermission : FEISHU_ENDPOINTS.beginProvisioning;
       const provision2 = normalizeProvisioning2(await invoke(
         endpoint,
-        targetedUpdate ? { botId } : { locale: "zh-CN" }
+        targetedUpdate ? { botId } : { locale: isEnglish() ? "en-US" : "zh-CN" }
       ));
       if (targetedUpdate && (provision2.operation !== operation || provision2.botId !== botId)) {
         throw new Error(grantingGroupMessages ? "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u4E0D\u5339\u914D\u7684\u7FA4\u6D88\u606F\u6743\u9650\u4E8C\u7EF4\u7801" : "\u98DE\u4E66\u670D\u52A1\u8FD4\u56DE\u4E86\u4E0D\u5339\u914D\u7684\u6743\u9650\u8865\u5168\u4E8C\u7EF4\u7801");
@@ -6141,7 +6153,7 @@ function normalizeBot3(value) {
     workspace: text3(value.workspace, "", 4096),
     agentPreset: normalizeAgentPresetId(value.agentPreset),
     bot: {
-      name: text3(value.bot?.name, "QQ\u673A\u5668\u4EBA", 100),
+      name: text3(value.bot?.name, "QQ \u673A\u5668\u4EBA", 100),
       appIdMasked: text3(value.bot?.appIdMasked, "\u5E94\u7528\u6807\u8BC6\u5DF2\u5B89\u5168\u4FDD\u5B58", 140)
     },
     health: {
@@ -6306,8 +6318,8 @@ function EmptyView3({ busy, onStart }) {
           h("span", { className: "ddt-dot dim-stateDot" }),
           h("span", null, "\u5C1A\u672A\u7ED1\u5B9A QQ \u673A\u5668\u4EBA")
         ),
-        h("h3", null, "\u4F7F\u7528\u624B\u673A QQ \u626B\u7801\u521B\u5EFA\u5E76\u7ED1\u5B9A\u673A\u5668\u4EBA"),
-        h("p", null, "\u626B\u7801\u7531\u817E\u8BAF\u5B98\u65B9\u9875\u9762\u5B8C\u6210\uFF0C\u4E0D\u9700\u8981\u624B\u52A8\u586B\u5199 AppID \u6216 AppSecret\u3002\u626B\u7801\u6210\u529F\u540E\uFF0C\u673A\u5668\u4EBA\u4F1A\u81EA\u52A8\u8FDE\u63A5 Wisle\u3002"),
+        h("h3", null, "\u626B\u7801\u63A5\u5165 QQ \u673A\u5668\u4EBA"),
+        h("p", null, "\u901A\u8FC7\u817E\u8BAF\u5B98\u65B9\u626B\u7801\u5B8C\u6210\u6388\u6743\uFF0C\u65E0\u9700\u624B\u52A8\u586B\u5199\u51ED\u636E\u3002"),
         h(
           "div",
           { className: "ddt-actions dim-viewActions" },
@@ -6964,7 +6976,7 @@ function parseMap(value, label) {
     if (!line) continue;
     const index = line.indexOf("=");
     if (index < 1 || !line.slice(index + 1).trim()) {
-      throw new Error(label === "Workspace \u6620\u5C04" ? "Workspace \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value" : "Instruction Preset \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value");
+      throw new Error(label === "\u5DE5\u4F5C\u533A\u6620\u5C04" ? "\u5DE5\u4F5C\u533A\u6620\u5C04\u6BCF\u884C\u9700\u4F7F\u7528\u300C\u522B\u540D=\u8DEF\u5F84\u300D\u683C\u5F0F" : "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04\u6BCF\u884C\u9700\u4F7F\u7528\u300C\u522B\u540D=\u6307\u4EE4\u300D\u683C\u5F0F");
     }
     output[line.slice(0, index).trim()] = line.slice(index + 1).trim();
   }
@@ -7001,7 +7013,7 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
   const [completed, setCompleted] = React15.useState("");
   const [form, setForm] = React15.useState(emptyOfficeForm);
   const invoke = React15.useCallback(async (endpoint, payload = {}) => {
-    if (typeof rpcCall !== "function") throw new Error("AI Office \u8BBE\u7F6E\u9875\u7F3A\u5C11 RPC \u8FDE\u63A5");
+    if (typeof rpcCall !== "function") throw new Error("AI Office \u8BBE\u7F6E\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u540E\u53F0\u8FDE\u63A5");
     return unwrapOfficeRpc(await rpcCall(endpoint, payload));
   }, [rpcCall]);
   const adopt = React15.useCallback((value, updateForm = true) => {
@@ -7090,7 +7102,7 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
   const health = model.health ?? {};
   const feedbackError = error || !busy && completed !== "test" && connectionError(health.error);
   const notice = completed === "test" ? "\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7\u3002" : completed === "remove" ? "\u8FDE\u63A5\u5DF2\u79FB\u9664\u3002" : completed ? stateLabel(model) : "";
-  if (phase === "loading") return h("div", { className: "ddt-card ddt-loading", "aria-busy": "true" }, "\u6B63\u5728\u8BFB\u53D6 AI Office Connector\u2026");
+  if (phase === "loading") return h("div", { className: "ddt-card ddt-loading", "aria-busy": "true" }, "\u6B63\u5728\u52A0\u8F7D AI Office \u8FDE\u63A5\u5668\u2026");
   return h(
     "section",
     { className: "dof-page", "aria-label": "AI Office \u8BBE\u7F6E" },
@@ -7100,8 +7112,8 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
       h(
         "div",
         { className: "dof-heroCopy" },
-        h("h3", null, "AI Office Connector"),
-        h("p", null, "\u672C\u673A\u4E3B\u52A8\u8FDE\u63A5\u516C\u7F51 Office\uFF1BWisle \u4E0D\u5F00\u653E\u7AEF\u53E3\u3002\u534F\u8BAE Hook \u56FA\u5B9A\u4E3A ", OFFICE_PROTOCOL_VERSION, "\u3002")
+        h("h3", null, "AI Office \u8FDE\u63A5\u5668"),
+        h("p", null, "\u672C\u673A\u51FA\u7AD9\u8FDE\u63A5\uFF0C\u4E0D\u5F00\u653E\u672C\u5730\u7AEF\u53E3\uFF08\u534F\u8BAE ", OFFICE_PROTOCOL_VERSION, isEnglish() ? ")" : "\uFF09")
       ),
       h(
         "span",
@@ -7116,21 +7128,21 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
       h("div", { className: "dof-metric" }, h("span", null, "\u6700\u8FD1\u5FC3\u8DF3"), h("strong", null, health.lastHeartbeatAt ?? "\u5C1A\u65E0")),
       h("div", { className: "dof-metric" }, h("span", null, "\u6700\u8FD1\u4E8B\u4EF6"), h("strong", null, health.lastEventType ?? "\u5C1A\u65E0")),
       h("div", { className: "dof-metric" }, h("span", null, "\u91CD\u8FDE\u6B21\u6570"), h("strong", null, String(health.reconnects ?? 0))),
-      h("div", { className: "dof-metric" }, h("span", null, "Job Offer"), h("strong", null, String(health.jobsOffered ?? 0))),
-      h("div", { className: "dof-metric" }, h("span", null, "\u8FD0\u884C Job"), h("strong", null, String(health.jobs?.running ?? 0))),
-      h("div", { className: "dof-metric" }, h("span", null, "\u5B8C\u6210 Job"), h("strong", null, String(health.jobs?.completed ?? 0)))
+      h("div", { className: "dof-metric" }, h("span", null, "\u5F85\u5904\u7406\u4EFB\u52A1"), h("strong", null, String(health.jobsOffered ?? 0))),
+      h("div", { className: "dof-metric" }, h("span", null, "\u8FD0\u884C\u4E2D\u4EFB\u52A1"), h("strong", null, String(health.jobs?.running ?? 0))),
+      h("div", { className: "dof-metric" }, h("span", null, "\u5DF2\u5B8C\u6210\u4EFB\u52A1"), h("strong", null, String(health.jobs?.completed ?? 0)))
     ) : null,
     h(
       "div",
       { className: "dof-card" },
-      h("div", { className: "dof-cardTitle" }, h("h4", null, "\u8BBE\u5907\u8FDE\u63A5"), h("span", null, "Token \u53EA\u5199\u5165\u672C\u673A\u51ED\u636E\u5B58\u50A8")),
+      h("div", { className: "dof-cardTitle" }, h("h4", null, "\u8BBE\u5907\u8FDE\u63A5"), h("span", null, "\u4EE4\u724C\u4EC5\u5B58\u672C\u673A")),
       h(
         "div",
         { className: "dof-grid" },
         h(
           "label",
           { className: "dof-field", "data-wide": "true" },
-          "Office Base URL",
+          "\u670D\u52A1\u5730\u5740",
           h("input", {
             value: form.baseUrl,
             placeholder: "https://office.example.com",
@@ -7142,14 +7154,14 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
         h(
           "label",
           { className: "dof-field" },
-          "Device ID",
+          "\u8BBE\u5907\u6807\u8BC6",
           h("input", { value: form.deviceId, placeholder: "local-wisle", onChange: (event) => setForm({ ...form, deviceId: event.target.value }) })
         ),
         h(
           "label",
           { className: "dof-field" },
-          "Device Token",
-          h("input", { type: "password", value: form.deviceToken, placeholder: model.tokenConfigured ? "\u5DF2\u5B89\u5168\u4FDD\u5B58\uFF1B\u7559\u7A7A\u4FDD\u6301\u4E0D\u53D8" : "\u7C98\u8D34 Office \u4E00\u6B21\u6027\u51ED\u636E", autoComplete: "new-password", onChange: (event) => setForm({ ...form, deviceToken: event.target.value }) })
+          "\u8BBE\u5907\u4EE4\u724C",
+          h("input", { type: "password", value: form.deviceToken, placeholder: model.tokenConfigured ? "\u5DF2\u4FDD\u5B58\uFF08\u7559\u7A7A\u4E0D\u53D8\uFF09" : "\u4E00\u6B21\u6027\u8BBE\u5907\u4EE4\u724C", autoComplete: "new-password", onChange: (event) => setForm({ ...form, deviceToken: event.target.value }) })
         ),
         h(
           "label",
@@ -7160,22 +7172,22 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
         h(
           "label",
           { className: "dof-field" },
-          "Heartbeat \u79D2\u6570",
+          "\u5FC3\u8DF3\u95F4\u9694\uFF08\u79D2\uFF09",
           h("input", { type: "number", min: 10, max: 300, value: form.heartbeatSeconds, onChange: (event) => setForm({ ...form, heartbeatSeconds: event.target.value }) })
         ),
         h(
           "label",
           { className: "dof-field", "data-wide": "true" },
-          "Workspace \u6620\u5C04",
-          h("textarea", { value: form.workspaces, placeholder: "office-project=/Users/you/projects/ai-office", onChange: (event) => setForm({ ...form, workspaces: event.target.value }) }),
-          h("small", null, "\u6BCF\u884C alias=/\u672C\u673A/\u7EDD\u5BF9\u8DEF\u5F84\uFF1BOffice \u53EA\u80FD\u770B\u5230 alias\u3002")
+          "\u5DE5\u4F5C\u533A\u6620\u5C04",
+          h("textarea", { value: form.workspaces, placeholder: "office-project=/path/to/ai-office", onChange: (event) => setForm({ ...form, workspaces: event.target.value }) }),
+          h("small", null, "\u6BCF\u884C\uFF1A\u522B\u540D=/\u7EDD\u5BF9\u8DEF\u5F84\uFF08\u4EC5\u66B4\u9732\u522B\u540D\uFF09")
         ),
         h(
           "label",
           { className: "dof-field", "data-wide": "true" },
-          "Instruction Preset \u6620\u5C04",
+          "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04",
           h("textarea", { value: form.instructionPresets, placeholder: "action-items=\u8F6C\u6362\u4E3A\u8D1F\u8D23\u4EBA\u3001\u622A\u6B62\u548C\u9A8C\u6536\u660E\u786E\u7684\u5DE5\u5355", onChange: (event) => setForm({ ...form, instructionPresets: event.target.value }) }),
-          h("small", null, "\u6BCF\u884C alias=\u6307\u4EE4\uFF1B\u65B0\u589E preset \u4E0D\u9700\u8981\u6539 Office \u4EE3\u7801\u3002")
+          h("small", null, "\u6BCF\u884C\uFF1A\u522B\u540D=\u6307\u4EE4")
         )
       ),
       feedbackError ? h(FeedbackToast, { text: feedbackError, tone: "error", sequence: feedbackSequence }) : notice ? h(FeedbackToast, { text: notice, tone: "success", holdMs: 6e3, sequence: feedbackSequence }) : null,
@@ -7188,8 +7200,8 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
           ...form.deviceToken ? { deviceToken: form.deviceToken } : {},
           maxConcurrency: Number(form.maxConcurrency),
           heartbeatSeconds: Number(form.heartbeatSeconds),
-          workspaces: parseMap(form.workspaces, "Workspace \u6620\u5C04"),
-          instructionPresets: parseMap(form.instructionPresets, "Instruction Preset \u6620\u5C04")
+          workspaces: parseMap(form.workspaces, "\u5DE5\u4F5C\u533A\u6620\u5C04"),
+          instructionPresets: parseMap(form.instructionPresets, "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04")
         })), loading: busy === "save" }, "\u4FDD\u5B58\u5E76\u8FDE\u63A5"),
         h(Button10, { disabled: !model.configured || Boolean(busy), onClick: () => void run("test", () => invoke(OFFICE_RPC_ENDPOINTS.test)), loading: busy === "test" }, "\u6D4B\u8BD5\u8FDE\u63A5"),
         h(Button10, { disabled: !model.configured || Boolean(busy), loading: busy === "reconnect", onClick: () => void run("reconnect", () => invoke(OFFICE_RPC_ENDPOINTS.reconnect)) }, "\u91CD\u65B0\u8FDE\u63A5"),
@@ -7199,7 +7211,7 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
     hooks && h(
       "div",
       { className: "dof-card" },
-      h("div", { className: "dof-cardTitle" }, h("h4", null, "\u534F\u8BAE Hook \u9884\u89C8"), h("span", null, "\u7531 Base URL \u81EA\u52A8\u6D3E\u751F\uFF0C\u4E0D\u5355\u72EC\u586B\u5199")),
+      h("div", { className: "dof-cardTitle" }, h("h4", null, "\u63A5\u53E3\u5730\u5740\u9884\u89C8"), h("span", null, "\u6309\u670D\u52A1\u5730\u5740\u81EA\u52A8\u751F\u6210")),
       h(
         "div",
         { className: "dof-hooks" },
@@ -7276,8 +7288,8 @@ var React16 = __toESM(require("react"), 1);
 var SLACK_APP_MANIFEST_YAML = `_metadata:
   major_version: 1
 display_information:
-  name: DeepSeek Harness
-  description: Connect Slack conversations to a local DeepSeek Harness agent.
+  name: Wisle
+  description: Connect Slack conversations to a local Wisle assistant.
   background_color: "#4A154B"
 features:
   app_home:
@@ -7285,7 +7297,7 @@ features:
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
   bot_user:
-    display_name: DeepSeek Harness
+    display_name: Wisle
     always_online: false
 oauth_config:
   scopes:
@@ -7451,7 +7463,7 @@ function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
             required: true
           })
         ),
-        h("p", { className: "dsl-tokenHint" }, "Bot Token \u6765\u81EA OAuth & Permissions\uFF1BApp Token \u6765\u81EA Basic Information\uFF0C\u5E76\u4E14\u5FC5\u987B\u5305\u542B connections:write\u3002")
+        h("p", { className: "dsl-tokenHint" }, "Bot Token \u53D6\u81EA OAuth & Permissions\uFF1BApp Token \u53D6\u81EA Basic Information\uFF08\u9700 connections:write\uFF09\u3002")
       ),
       error ? h(FeedbackToast, { text: error.message ?? String(error), tone: "error" }) : null,
       h(
@@ -7490,7 +7502,7 @@ var channel2 = createTokenChannelSettings({
   avatarClass: "dsl-avatar",
   connectionLabel: "Socket Mode \u957F\u8FDE\u63A5",
   emptyTitle: "\u63A5\u5165 Slack \u673A\u5668\u4EBA",
-  emptyDescription: "\u4F7F\u7528\u5B98\u65B9 App Manifest \u5FEB\u901F\u914D\u7F6E\u673A\u5668\u4EBA\uFF0C\u518D\u586B\u5199 Bot Token \u4E0E App Token \u5EFA\u7ACB\u672C\u5730 Socket Mode \u8FDE\u63A5\u3002",
+  emptyDescription: "\u901A\u8FC7 App Manifest \u521B\u5EFA\u5E94\u7528\uFF0C\u586B\u5199 Bot Token \u4E0E App Token \u63A5\u5165\u3002",
   platformLabel: "Slack \u5DE5\u4F5C\u533A",
   CredentialPanel: SlackCredentialPanel,
   credentialPayload: ({ botToken, appToken }) => ({ botToken, appToken }),
@@ -7635,7 +7647,7 @@ function TelegramAccessSettings({ account, busy = false, onSave }) {
         h(
           "span",
           { className: "dtg-accessBadge", "data-mode": policy.accessMode },
-          savedPrivateAllowlist ? "\u5DF2\u751F\u6548\uFF1A\u5B89\u5168\u6A21\u5F0F" : "\u5DF2\u751F\u6548\uFF1A\u517C\u5BB9\u6A21\u5F0F"
+          savedPrivateAllowlist ? "\u5B89\u5168\u6A21\u5F0F" : "\u517C\u5BB9\u6A21\u5F0F"
         ),
         h(
           "span",
@@ -7657,13 +7669,13 @@ function TelegramAccessSettings({ account, busy = false, onSave }) {
               "span",
               { className: "dtg-accessTooltipItem" },
               h("strong", null, "\u517C\u5BB9\u6A21\u5F0F"),
-              h("span", null, "\u4FDD\u6301\u539F\u6709\u884C\u4E3A\uFF1A\u79C1\u804A\u76F4\u63A5\u54CD\u5E94\uFF0C\u7FA4\u804A\u5728\u88AB\u63D0\u53CA\u6216\u56DE\u590D\u65F6\u54CD\u5E94\u3002")
+              h("span", null, "\u79C1\u804A\u76F4\u63A5\u54CD\u5E94\uFF0C\u7FA4\u804A\u4EC5\u54CD\u5E94\u63D0\u53CA\u6216\u56DE\u590D")
             ),
             h(
               "span",
               { className: "dtg-accessTooltipItem" },
               h("strong", null, "\u5B89\u5168\u6A21\u5F0F"),
-              h("span", null, "\u7FA4\u804A\u5168\u90E8\u5FFD\u7565\uFF0C\u79C1\u804A\u4EC5\u5141\u8BB8\u767D\u540D\u5355\u7528\u6237\u3002")
+              h("span", null, "\u5FFD\u7565\u7FA4\u804A\uFF0C\u79C1\u804A\u4EC5\u9650\u767D\u540D\u5355\u7528\u6237")
             )
           )
         )
@@ -7682,7 +7694,7 @@ function TelegramAccessSettings({ account, busy = false, onSave }) {
         "aria-label": "Telegram \u8BBF\u95EE\u6A21\u5F0F",
         options: [
           { id: "compatible", label: "\u517C\u5BB9\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09" },
-          { id: "private-allowlist", label: "\u5B89\u5168\u6A21\u5F0F\uFF08\u79C1\u804A\u767D\u540D\u5355\uFF09" }
+          { id: "private-allowlist", label: "\u5B89\u5168\u6A21\u5F0F\uFF08\u767D\u540D\u5355\uFF09" }
         ],
         onChange: (nextMode) => {
           setAccessMode(nextMode);
@@ -7693,20 +7705,20 @@ function TelegramAccessSettings({ account, busy = false, onSave }) {
     h(
       "div",
       { className: "dtg-accessField" },
-      h("label", { htmlFor: usersId }, "\u5141\u8BB8\u79C1\u804A\u7684 Telegram User ID"),
+      h("label", { htmlFor: usersId }, "\u79C1\u804A\u767D\u540D\u5355\uFF08User ID\uFF09"),
       h("textarea", {
         id: usersId,
         value: allowedUsers,
         disabled: busy || !privateAllowlist,
         rows: 3,
         placeholder: "\u6BCF\u884C\u4E00\u4E2A\u6570\u5B57 User ID",
-        "aria-label": "\u5141\u8BB8\u79C1\u804A\u7684 Telegram User ID",
+        "aria-label": "\u79C1\u804A\u767D\u540D\u5355\uFF08User ID\uFF09",
         onChange: (event) => {
           setAllowedUsers(event.target.value);
           setError(null);
         }
       }),
-      h("small", null, privateAllowlist ? "\u767D\u540D\u5355\u4EC5\u5C5E\u4E8E\u5F53\u524D\u673A\u5668\u4EBA\u3002" : "\u517C\u5BB9\u6A21\u5F0F\u4E0B\u6682\u4E0D\u4F7F\u7528\u767D\u540D\u5355\uFF0C\u5207\u6362\u6A21\u5F0F\u65F6\u4F1A\u4FDD\u7559\u3002")
+      h("small", null, privateAllowlist ? "\u4EC5\u4F5C\u7528\u4E8E\u5F53\u524D\u673A\u5668\u4EBA" : "\u517C\u5BB9\u6A21\u5F0F\u4E0B\u4E0D\u751F\u6548\uFF0C\u5207\u6362\u65F6\u4FDD\u7559")
     ),
     emptyAllowlist ? h(
       "p",
@@ -7749,7 +7761,7 @@ var channel3 = createTokenChannelSettings({
   connectionLabel: "Bot API \u957F\u8F6E\u8BE2",
   tokenPlaceholder: "\u586B\u5199 @BotFather \u751F\u6210\u7684 Bot Token",
   emptyTitle: "\u63A5\u5165 Telegram \u673A\u5668\u4EBA",
-  emptyDescription: "\u5148\u901A\u8FC7 @BotFather \u83B7\u53D6 Bot Token\uFF0C\u518D\u5728\u8FD9\u91CC\u5B8C\u6210\u63A5\u5165\u3002",
+  emptyDescription: "\u586B\u5199 @BotFather \u751F\u6210\u7684 Bot Token \u5373\u53EF\u63A5\u5165\u3002",
   platformLabel: "Telegram",
   AccountSettings: TelegramAccessSettings,
   accountSettingsEndpoint: TELEGRAM_ENDPOINTS.setAccessPolicy
@@ -7988,8 +8000,8 @@ function EmptyView4({ busy, onStart }) {
           h("span", { className: "ddt-dot dim-stateDot" }),
           h("span", null, "\u5C1A\u672A\u7ED1\u5B9A\u4F01\u4E1A\u5FAE\u4FE1\u673A\u5668\u4EBA")
         ),
-        h("h3", null, "\u4F7F\u7528\u4F01\u4E1A\u5FAE\u4FE1 App \u626B\u7801\u521B\u5EFA\u667A\u80FD\u673A\u5668\u4EBA"),
-        h("p", null, "\u626B\u7801\u7531\u817E\u8BAF\u5B98\u65B9\u9875\u9762\u5B8C\u6210\uFF0C\u4E0D\u9700\u8981\u624B\u52A8\u586B\u5199 Bot ID \u6216 Secret\u3002\u521B\u5EFA\u6210\u529F\u540E\uFF0C\u673A\u5668\u4EBA\u4F1A\u81EA\u52A8\u8FDE\u63A5 Wisle\u3002"),
+        h("h3", null, "\u626B\u7801\u63A5\u5165\u4F01\u4E1A\u5FAE\u4FE1\u673A\u5668\u4EBA"),
+        h("p", null, "\u901A\u8FC7\u4F01\u4E1A\u5FAE\u4FE1\u5B98\u65B9\u626B\u7801\u521B\u5EFA\u5E76\u81EA\u52A8\u8FDE\u63A5\uFF0C\u65E0\u9700\u624B\u52A8\u586B\u5199\u51ED\u636E\u3002"),
         h(
           "div",
           { className: "ddt-actions dim-viewActions" },
@@ -8791,8 +8803,8 @@ function EmptyView5({ onStart, busy }) {
           h("span", { className: "dxw-dot dim-stateDot" }),
           h("span", null, "\u5C1A\u672A\u7ED1\u5B9A\u5FAE\u4FE1")
         ),
-        h("h3", null, "\u626B\u4E00\u6B21\u7801\uFF0C\u5C31\u80FD\u5728\u5FAE\u4FE1\u91CC\u4F7F\u7528 Wisle"),
-        h("p", null, "\u4E8C\u7EF4\u7801\u7531\u817E\u8BAF\u5FAE\u4FE1 iLink \u670D\u52A1\u7B7E\u53D1\u3002\u7528\u624B\u673A\u5FAE\u4FE1\u626B\u63CF\u5E76\u786E\u8BA4\u540E\uFF0C\u8D26\u53F7\u51ED\u636E\u4F1A\u76F4\u63A5\u5199\u5165\u672C\u673A Wisle\uFF0C\u9875\u9762\u4E0D\u4F1A\u63A5\u89E6\u767B\u5F55\u51ED\u636E\u3002"),
+        h("h3", null, "\u626B\u7801\u63A5\u5165\u5FAE\u4FE1"),
+        h("p", null, "\u626B\u7801\u786E\u8BA4\u540E\uFF0C\u51ED\u636E\u5C06\u52A0\u5BC6\u4FDD\u5B58\u81F3\u672C\u673A\u3002"),
         h(
           "div",
           { className: "dxw-actions dim-viewActions" },
@@ -9739,8 +9751,8 @@ function normalizeBot6(value) {
       allowedNumbers: Array.isArray(value.accessPolicy?.allowedNumbers) ? [...new Set(value.accessPolicy.allowedNumbers.filter((entry) => typeof entry === "string" && /^[1-9]\d{4,14}$/.test(entry)))] : []
     },
     bot: {
-      name: text5(value.bot?.name, "WhatsApp\u673A\u5668\u4EBA", 100),
-      idMasked: text5(value.bot?.idMasked, "WhatsApp\u8D26\u53F7", 140)
+      name: text5(value.bot?.name, "WhatsApp \u673A\u5668\u4EBA", 100),
+      idMasked: text5(value.bot?.idMasked, "WhatsApp \u8D26\u53F7", 140)
     },
     health: {
       summary: text5(value.health?.summary, connected ? "WhatsApp Web \u5173\u8054\u8BBE\u5907\u8FD0\u884C\u6B63\u5E38" : "WhatsApp \u8FDE\u63A5\u5C1A\u672A\u5C31\u7EEA"),
@@ -9883,9 +9895,9 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
   };
   const allowlistEnabled = accessMode === "private-allowlist";
   const labels = {
-    "self-only": "\u4EC5\u81EA\u5DF1\u6A21\u5F0F",
-    "private-allowlist": "\u6307\u5B9A\u8054\u7CFB\u4EBA\u6A21\u5F0F",
-    open: "\u5F00\u653E\u54CD\u5E94\u6A21\u5F0F"
+    "self-only": "\u4EC5\u81EA\u5DF1",
+    "private-allowlist": "\u6307\u5B9A\u8054\u7CFB\u4EBA",
+    open: "\u5F00\u653E\u54CD\u5E94"
   };
   return h(
     "form",
@@ -9900,7 +9912,7 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
         h(
           "span",
           { className: "dwa-accessBadge", "data-mode": policy.accessMode },
-          ["\u5DF2\u751F\u6548\uFF1A", labels[policy.accessMode]]
+          labels[policy.accessMode]
         ),
         h(
           "span",
@@ -9917,20 +9929,20 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
             h(
               "span",
               { className: "dwa-accessTooltipItem" },
-              h("strong", null, "\u4EC5\u81EA\u5DF1\u6A21\u5F0F"),
-              h("span", null, "\u53EA\u54CD\u5E94\u5DF2\u7ED1\u5B9A WhatsApp \u8D26\u53F7\u7684\u81EA\u804A\u6D88\u606F\u3002")
+              h("strong", null, "\u4EC5\u81EA\u5DF1"),
+              h("span", null, "\u4EC5\u54CD\u5E94\u5F53\u524D\u8D26\u53F7\u81EA\u804A\u6D88\u606F")
             ),
             h(
               "span",
               { className: "dwa-accessTooltipItem" },
-              h("strong", null, "\u6307\u5B9A\u8054\u7CFB\u4EBA\u6A21\u5F0F"),
-              h("span", null, "\u54CD\u5E94\u81EA\u804A\u548C\u767D\u540D\u5355\u8054\u7CFB\u4EBA\u7684\u79C1\u804A\uFF0C\u5FFD\u7565\u7FA4\u804A\u3002")
+              h("strong", null, "\u6307\u5B9A\u8054\u7CFB\u4EBA"),
+              h("span", null, "\u54CD\u5E94\u81EA\u804A\u4E0E\u767D\u540D\u5355\u79C1\u804A\uFF0C\u5FFD\u7565\u7FA4\u804A")
             ),
             h(
               "span",
               { className: "dwa-accessTooltipItem" },
-              h("strong", null, "\u5F00\u653E\u54CD\u5E94\u6A21\u5F0F"),
-              h("span", null, "\u54CD\u5E94\u6240\u6709\u79C1\u804A\u3001\u5DF2\u7ED1\u5B9A\u8D26\u53F7\u81EA\u5DF1\u53D1\u51FA\u7684\u7FA4\u804A\u6D88\u606F\uFF0C\u4EE5\u53CA\u5176\u4ED6\u7FA4\u6210\u5458\u7684\u63D0\u53CA\u6216\u56DE\u590D\u3002")
+              h("strong", null, "\u5F00\u653E\u54CD\u5E94"),
+              h("span", null, "\u54CD\u5E94\u5168\u90E8\u79C1\u804A\u3001\u672C\u4EBA\u7FA4\u6D88\u606F\u53CA\u7FA4\u5185\u63D0\u53CA/\u56DE\u590D")
             )
           )
         )
@@ -9948,9 +9960,9 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
         disabled: busy,
         "aria-label": "WhatsApp \u8BBF\u95EE\u6A21\u5F0F",
         options: [
-          { id: "self-only", label: "\u4EC5\u81EA\u5DF1\u6A21\u5F0F\uFF08\u9ED8\u8BA4\uFF09" },
-          { id: "private-allowlist", label: "\u6307\u5B9A\u8054\u7CFB\u4EBA\u6A21\u5F0F" },
-          { id: "open", label: "\u5F00\u653E\u54CD\u5E94\u6A21\u5F0F" }
+          { id: "self-only", label: "\u4EC5\u81EA\u5DF1\uFF08\u9ED8\u8BA4\uFF09" },
+          { id: "private-allowlist", label: "\u6307\u5B9A\u8054\u7CFB\u4EBA" },
+          { id: "open", label: "\u5F00\u653E\u54CD\u5E94" }
         ],
         onChange: (nextMode) => {
           setAccessMode(nextMode);
@@ -9961,20 +9973,20 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
     allowlistEnabled ? h(
       "div",
       { className: "dwa-accessField" },
-      h("label", { htmlFor: numbersId }, "\u5141\u8BB8\u79C1\u804A\u7684 WhatsApp \u7535\u8BDD\u53F7\u7801"),
+      h("label", { htmlFor: numbersId }, "\u79C1\u804A\u767D\u540D\u5355\uFF08\u624B\u673A\u53F7\uFF09"),
       h("textarea", {
         id: numbersId,
         value: allowedNumbers,
         disabled: busy,
         rows: 3,
         placeholder: "\u6BCF\u884C\u4E00\u4E2A\u542B\u56FD\u5BB6\u6216\u5730\u533A\u4EE3\u7801\u7684\u53F7\u7801",
-        "aria-label": "\u5141\u8BB8\u79C1\u804A\u7684 WhatsApp \u7535\u8BDD\u53F7\u7801",
+        "aria-label": "\u79C1\u804A\u767D\u540D\u5355\uFF08\u624B\u673A\u53F7\uFF09",
         onChange: (event) => {
           setAllowedNumbers(event.target.value);
           setError(null);
         }
       }),
-      h("small", null, "\u53EF\u4EE5\u5305\u542B\u5F00\u5934\u7684 +\uFF0C\u4FDD\u5B58\u65F6\u4F1A\u81EA\u52A8\u79FB\u9664\u3002")
+      h("small", null, "\u652F\u6301\u524D\u7F00 +\uFF0C\u4FDD\u5B58\u65F6\u81EA\u52A8\u53BB\u9664")
     ) : null,
     allowlistEnabled && allowedNumbers.trim() === "" ? h(
       "p",
@@ -11325,7 +11337,7 @@ var CSS11 = String.raw`
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
   backdrop-filter: blur(2px);
 }
 .dim-directoryPickerBackdrop, .dim-directoryPickerBackdrop *, .dim-directoryPickerBackdrop *::before, .dim-directoryPickerBackdrop *::after { box-sizing: border-box; }
@@ -11340,8 +11352,8 @@ var CSS11 = String.raw`
   border-radius: var(--dsw-radius-dialog);
   outline: none;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  background: var(--dsh-modal-panel-bg, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)));
+  backdrop-filter: var(--dsh-modal-backdrop-filter, var(--dsw-menu-backdrop-filter));
   box-shadow: var(--dsw-shadow-lv3);
 }
 .dim-directoryPickerHeader { min-width: 0; padding: 20px 24px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
@@ -11655,8 +11667,8 @@ var CSS11 = String.raw`
 .dim-controlBusy { position: relative; display: block; min-width: 0; }
 .dim-preset > .dim-controlBusy, .dim-responseMode > .dim-controlBusy { grid-column: 1 / -1; grid-row: 2; }
 .dim-controlBusy > select { display: block; width: 100%; }
-.dim-confirmBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--dsw-alias-bg-mask-1); backdrop-filter: var(--dsw-mask-blur); }
-.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)); backdrop-filter: var(--dsw-menu-backdrop-filter); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
+.dim-confirmBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1)); backdrop-filter: var(--dsw-mask-blur); }
+.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsh-modal-panel-bg, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2))); backdrop-filter: var(--dsh-modal-backdrop-filter, var(--dsw-menu-backdrop-filter)); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
 .dim-confirmDialog strong, .dim-confirmDialog h4 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
 .dim-confirmDialog p { margin: 8px 0 18px; color: var(--dsw-alias-label-secondary); }
 .dim-confirmDialog .dim-viewActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
@@ -11878,7 +11890,7 @@ function normalizeSingleOwnerBot(raw) {
   if (!channel4 || !botId) return null;
   const owner = isRecord8(raw.owner) && cleanText(raw.owner.senderKey) ? Object.freeze({
     senderKey: cleanText(raw.owner.senderKey),
-    displayName: cleanText(raw.owner.displayName) || "\u5DF2\u914D\u5BF9\u4E3B\u4EBA",
+    displayName: cleanText(raw.owner.displayName) || "\u5DF2\u914D\u5BF9\u7528\u6237",
     pairedAt: cleanText(raw.owner.pairedAt) || null,
     source: cleanText(raw.owner.source) || "paired"
   }) : null;
@@ -12049,7 +12061,7 @@ function SingleOwnerPairingPanel({
         requestId: item.requestId,
         confirm: true
       },
-      `\u5DF2\u6279\u51C6\u300C${item.displayName}\u300D\u6210\u4E3A\u552F\u4E00\u4E3B\u4EBA\u3002`
+      `\u5DF2\u6279\u51C6\u300C${item.displayName}\u300D\u6210\u4E3A\u6388\u6743\u7528\u6237\u3002`
     );
   };
   const handleRejectRequest = (bot, item) => {
@@ -12069,7 +12081,7 @@ function SingleOwnerPairingPanel({
     event.preventDefault();
     const rawCode = cleanText(codeInputs[bot.botId] ?? "").toUpperCase();
     if (!/^[A-Z0-9]{4,12}$/.test(rawCode)) {
-      pushFeedback({ tone: "error", text: "\u8BF7\u8F93\u5165 4-12 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u914D\u5BF9\u77ED\u7801\u3002" });
+      pushFeedback({ tone: "error", text: "\u8BF7\u8F93\u5165 4\u201312 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u914D\u5BF9\u77ED\u7801\u3002" });
       return;
     }
     const ok = await runMutation(
@@ -12081,7 +12093,7 @@ function SingleOwnerPairingPanel({
         code: rawCode,
         confirm: true
       },
-      "\u5DF2\u901A\u8FC7\u77ED\u7801\u5B8C\u6210\u552F\u4E00\u4E3B\u4EBA\u914D\u5BF9\u3002"
+      "\u5DF2\u901A\u8FC7\u77ED\u7801\u5B8C\u6210\u6388\u6743\u7528\u6237\u914D\u5BF9\u3002"
     );
     if (ok && mountedRef.current) {
       setCodeInputs((current) => ({ ...current, [bot.botId]: "" }));
@@ -12099,7 +12111,7 @@ function SingleOwnerPairingPanel({
         senderKey: target.owner.senderKey,
         confirm: true
       },
-      "\u5DF2\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA\u7ED1\u5B9A\u3002"
+      "\u5DF2\u64A4\u9500\u6388\u6743\u7528\u6237\u7ED1\u5B9A\u3002"
     );
     if (ok && mountedRef.current) {
       setRevokeTarget(null);
@@ -12114,7 +12126,7 @@ function SingleOwnerPairingPanel({
     {
       className: "dim-surfaceCard dim-pairingCard",
       "data-single-owner-panel": channel4,
-      "aria-label": "\u5355\u4EBA\u79C1\u4EBA\u52A9\u7406\u914D\u5BF9"
+      "aria-label": "\u5355\u4EBA\u52A9\u7406\u914D\u5BF9"
     },
     h(
       "div",
@@ -12122,11 +12134,11 @@ function SingleOwnerPairingPanel({
       h(
         "div",
         { className: "dim-pairingHeaderCopy" },
-        h("h3", { className: "dim-pairingTitle" }, "\u5355\u4EBA\u79C1\u4EBA\u52A9\u7406\u914D\u5BF9"),
+        h("h3", { className: "dim-pairingTitle" }, "\u5355\u4EBA\u52A9\u7406\u914D\u5BF9"),
         h(
           "p",
           { className: "dim-pairingSubtitle" },
-          "\u4EC5\u5141\u8BB8\u552F\u4E00\u5DF2\u914D\u5BF9\u4E3B\u4EBA\u5728\u79C1\u804A\u4E2D\u4F7F\u7528\u9CB8\u9C7C\u5A18\uFF1B\u754C\u9762\u4EC5\u5C55\u793A\u8131\u654F\u79F0\u547C\u4E0E\u914D\u5BF9\u77ED\u7801\uFF0C\u4E0D\u66B4\u9732\u539F\u59CB\u5E73\u53F0 ID\u3002"
+          "\u4EC5\u9650\u5DF2\u6388\u6743\u7528\u6237\u79C1\u804A\u4F7F\u7528\uFF0C\u754C\u9762\u81EA\u52A8\u8131\u654F"
         )
       ),
       h(ActionButton, {
@@ -12150,10 +12162,10 @@ function SingleOwnerPairingPanel({
       holdMs: feedback.tone === "success" ? 4e3 : null,
       sequence: feedbackSequence
     }) : null,
-    loading ? h("p", { className: "dim-pairingHint" }, "\u6B63\u5728\u8BFB\u53D6\u5355\u4EBA\u914D\u5BF9\u72B6\u6001\u2026") : bots.length === 0 ? h(
+    loading ? h("p", { className: "dim-pairingHint" }, "\u6B63\u5728\u52A0\u8F7D\u5355\u4EBA\u914D\u5BF9\u72B6\u6001\u2026") : bots.length === 0 ? h(
       "p",
       { className: "dim-pairingHint", "data-pairing-empty": "true" },
-      passiveLoadError ? localizeText("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u914D\u5BF9\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u70B9\u51FB\u5237\u65B0\u3002") : `${localizeText(label)} \u5C1A\u672A\u4EA7\u751F\u914D\u5BF9\u8BB0\u5F55\u3002\u63A5\u5165\u673A\u5668\u4EBA\u540E\uFF0C\u7528\u672C\u4EBA\u8D26\u53F7\u79C1\u804A\u673A\u5668\u4EBA\u5373\u53EF\u5728\u6B64\u6279\u51C6\u552F\u4E00\u4E3B\u4EBA\u3002`
+      passiveLoadError ? localizeText("\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\u914D\u5BF9\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u70B9\u51FB\u5237\u65B0\u3002") : `${localizeText(label)} \u6682\u65E0\u914D\u5BF9\u8BB0\u5F55\uFF0C\u63A5\u5165\u540E\u79C1\u804A\u673A\u5668\u4EBA\u5373\u53EF\u5728\u6B64\u6279\u51C6\u3002`
     ) : h(
       "div",
       { className: "dim-pairingBotList" },
@@ -12177,7 +12189,7 @@ function SingleOwnerPairingPanel({
               h("strong", { className: "dim-pairingBotId" }, bot.botId),
               h("span", {
                 className: `dim-pairingState ${bot.owner ? "is-paired" : "is-unpaired"}`
-              }, bot.owner ? "\u5DF2\u914D\u5BF9\u552F\u4E00\u4E3B\u4EBA" : "\u5F85\u914D\u5BF9")
+              }, bot.owner ? "\u5DF2\u914D\u5BF9" : "\u5F85\u914D\u5BF9")
             ),
             bot.owner ? h(ActionButton, {
               className: "dim-pairingDangerBtn",
@@ -12186,7 +12198,7 @@ function SingleOwnerPairingPanel({
               loading: revokingThis,
               disabled: busyKey !== "",
               onClick: () => setRevokeTarget(bot)
-            }, "\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA") : null
+            }, "\u64A4\u9500\u6388\u6743") : null
           ),
           bot.owner ? h(
             "div",
@@ -12200,7 +12212,7 @@ function SingleOwnerPairingPanel({
             bot.pending.length === 0 ? h(
               "p",
               { className: "dim-pairingHint" },
-              "\u5C1A\u672A\u914D\u5BF9\u552F\u4E00\u4E3B\u4EBA\u3002\u8BF7\u4F7F\u7528\u672C\u4EBA\u8D26\u53F7\u79C1\u804A\u8BE5\u673A\u5668\u4EBA\u83B7\u53D6\u914D\u5BF9\u77ED\u7801\uFF0C\u6216\u5728\u4E0B\u65B9\u76F4\u63A5\u8F93\u5165\u77ED\u7801\u6279\u51C6\u3002"
+              "\u79C1\u804A\u673A\u5668\u4EBA\u83B7\u53D6\u914D\u5BF9\u77ED\u7801\uFF0C\u6216\u5728\u4E0B\u65B9\u8F93\u5165\u6279\u51C6\u3002"
             ) : h(
               "ul",
               { className: "dim-pairingPendingList" },
@@ -12256,7 +12268,7 @@ function SingleOwnerPairingPanel({
                 variant: "form",
                 className: "dim-pairingCodeInput",
                 "aria-label": "\u914D\u5BF9\u77ED\u7801",
-                placeholder: "\u8F93\u5165\u79C1\u804A\u6536\u5230\u7684\u914D\u5BF9\u77ED\u7801",
+                placeholder: "\u8F93\u5165\u914D\u5BF9\u77ED\u7801",
                 maxLength: 12,
                 value: codeValue,
                 disabled: busyKey !== "",
@@ -12271,7 +12283,7 @@ function SingleOwnerPairingPanel({
                 "data-pairing-action": "approve-code",
                 loading: approvingCodeThis,
                 disabled: busyKey !== "" || cleanText(codeValue).length === 0
-              }, "\u901A\u8FC7\u77ED\u7801\u6279\u51C6")
+              }, "\u77ED\u7801\u6279\u51C6")
             )
           )
         );
@@ -12283,11 +12295,11 @@ function SingleOwnerPairingPanel({
         busy: busyKey === `revoke:${revokeTarget.botId}`,
         onClose: () => setRevokeTarget(null)
       },
-      h("strong", null, "\u64A4\u9500\u552F\u4E00\u4E3B\u4EBA\u7ED1\u5B9A\uFF1F"),
+      h("strong", null, "\u64A4\u9500\u6388\u6743\u7528\u6237\u7ED1\u5B9A\uFF1F"),
       h(
         "p",
         null,
-        `\u64A4\u9500\u300C${revokeTarget.owner.displayName}\u300D\u540E\uFF0C\u8BE5\u8D26\u53F7\u5C06\u7ACB\u5373\u5931\u53BB\u6B64\u673A\u5668\u4EBA\u7684\u9CB8\u9C7C\u5A18\u8BBF\u95EE\u6743\u9650\uFF0C\u540E\u7EED\u9700\u91CD\u65B0\u79C1\u804A\u5E76\u5728\u6B64\u6279\u51C6\u914D\u5BF9\u77ED\u7801\u3002`
+        `\u64A4\u9500\u300C${revokeTarget.owner.displayName}\u300D\u540E\uFF0C\u8BE5\u8D26\u53F7\u5C06\u7ACB\u5373\u5931\u53BB\u6B64\u673A\u5668\u4EBA\u7684 Wisle \u52A9\u624B\u8BBF\u95EE\u6743\u9650\uFF0C\u540E\u7EED\u9700\u91CD\u65B0\u79C1\u804A\u5E76\u5728\u6B64\u6279\u51C6\u914D\u5BF9\u77ED\u7801\u3002`
       ),
       h(
         "div",

@@ -5,6 +5,15 @@ import { RemoteFeedback } from './Feedback.jsx'
 
 const MAX_BYTES = 256 * 1024
 
+function formatByteSize(bytes) {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n < 0) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
 /**
  * The remote file tab claimed for `dsh-resource://dsh-remote/**` addresses:
  * preview (bounded), in-place edit with an mtime optimistic lock (a 409 means
@@ -52,7 +61,7 @@ export function RemoteFileBody({ useTabInfo, t }) {
     remoteApi.write(path, draft, data && data.mtime, sessionId)
       .then((r) => {
         if (r.status === 409) {
-          setErr((r.data && r.data.error) || t('file.conflict'))
+          setErr(t('file.conflict'))
           return
         }
         if (r.status >= 400) throw new Error((r.data && (r.data.error || r.data.message)) || 'HTTP ' + r.status)
@@ -99,7 +108,7 @@ export function RemoteFileBody({ useTabInfo, t }) {
         {loading ? <div className="dshr-muted" style={{ padding: 12, fontSize: 13 }}>{t('file.loading')}</div> : (
           data && data.binary ? (
             <div className="dshr-muted" style={{ padding: 12, fontSize: 13 }}>
-              {t('file.binary', { size: data.size != null ? `${data.size} bytes` : t('file.unknownSize') })}
+              {t('file.binary', { size: data.size != null ? formatByteSize(data.size) : t('file.unknownSize') })}
             </div>
           ) : edit ? (
             <textarea

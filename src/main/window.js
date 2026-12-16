@@ -130,6 +130,22 @@ function iconImage() {
   return svg.isEmpty() ? undefined : svg;
 }
 
+function dockIconImage() {
+  const macPng = nativeImage.createFromPath(assetFile('icon-mac.png'));
+  return macPng && !macPng.isEmpty() ? macPng : iconImage();
+}
+
+/** @param {Electron.App | null | undefined} [targetApp] */
+function applyDevDockIcon(targetApp = app) {
+  if (process.platform !== 'darwin' || targetApp?.isPackaged || typeof targetApp?.dock?.setIcon !== 'function') {
+    return false;
+  }
+  const image = dockIconImage();
+  if (!image || image.isEmpty()) return false;
+  targetApp.dock.setIcon(image);
+  return true;
+}
+
 function attachWindowsAppDetails(win) {
   if (process.platform !== 'win32') return;
   applyWindowsAppDetails(win, {
@@ -534,7 +550,7 @@ function createHarnessView(_win) {
   });
   // Opaque hex on Windows unlocks DirectFlip hardware composition in solid/gradient/wallpaper
   // modes; window-material.js switches both window and view to #00000000 only while native
-  // acrylic/mica is active. macOS keeps transparent so AppKit sidebar vibrancy shows through.
+  // acrylic/mica is active. macOS/Linux keep #00000000 for the CSS 20px rounded silhouette (no native vibrancy).
   view.setBackgroundColor?.(process.platform === 'win32' ? currentTheme().bg : '#00000000');
   return view;
 }
@@ -941,5 +957,5 @@ module.exports = {
   getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessNavigationUrl, hideHarnessView,
   dismissMainWindow, showBoot, showHarness, showMain, openHarnessSettings, openMarketplace, openHarnessSession,
   sendToBoot, createLauncherWindow, getLauncherWindow, showLauncher, prepareLauncher, sendToLauncher,
-  closeLauncherWindow, setBootHarnessCovered, isBootLoaded, isHarnessLoaded, iconImage, attachPrivilegedNavigationGuards,
+  closeLauncherWindow, setBootHarnessCovered, isBootLoaded, isHarnessLoaded, iconImage, dockIconImage, applyDevDockIcon, attachPrivilegedNavigationGuards,
 };

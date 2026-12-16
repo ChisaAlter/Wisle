@@ -129,7 +129,7 @@ export function createFsRoutes({
           let st = null
           try { st = await sftp.stat(p) } catch { /* new file */ }
           if (body.expectedMtime != null && st && st.mtime !== Number(body.expectedMtime)) {
-            return sendJson(res, 409, { ok: false, error: `远端文件已变化（mtime ${st.mtime} ≠ ${body.expectedMtime}），已放弃保存——请重新读取后再编辑` })
+            return sendJson(res, 409, { ok: false, code: 'MTIME_CONFLICT', error: '远端文件已被修改，已取消保存，请重新加载后再编辑。' })
           }
           const buf = await encodeText(String(body.content ?? ''), body.encoding || config.encoding)
           if (!st) await mkdirRemoteDirs(sftp, remoteDirname(p))

@@ -19,7 +19,8 @@ it('centers the nav glyph in a fixed 16px seat so it shares the label center', (
   )
 })
 
-it('uses the calibrated modal panel base, translucent rail, subtle search slot, and defined hover/active tokens', () => {
+it('uses the calibrated modal panel base, translucent mask and rail, subtle search slot, and defined hover/active tokens', () => {
+  expect(css).toMatch(/\.mask\s*\{[^}]*background:\s*var\(--dsh-modal-mask-bg,\s*var\(--dsw-alias-bg-mask-1\)\);[^}]*backdrop-filter:\s*var\(--dsh-modal-backdrop-filter,\s*none\);/)
   expect(css).toMatch(/\.panel\s*\{[^}]*--dsw-elevation-stroke-color:\s*var\(--dsw-alias-border-l2\);/)
   expect(css).toMatch(/\.panel::before\s*\{[^}]*background:\s*var\(--dsh-modal-panel-bg,\s*var\(--dsh-panel-bg,\s*var\(--dsw-alias-bg-base\)\)\);/)
   expect(css).not.toContain('--dsh-panel-elevated-bg')
@@ -47,4 +48,21 @@ it('publishes --dsh-status-seat-size so compact status indicators align with the
     /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.triggerRow:not\(\.railRow\)\s+\.statusSeat\s*\{[^}]*--dsh-status-seat-size:\s*28px;[^}]*width:\s*28px;[^}]*height:\s*28px;/,
   )
   expect(updateCss).toMatch(/\.indicator\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*border:\s*0\.5px solid/)
+})
+
+it('uses restrained single-border focus feedback on .searchInput without stacked focus-visible rings or glow halos', () => {
+  expect(css).not.toMatch(/\.searchInput:focus-visible\s*\{/)
+  const focusRule = css.match(/\.searchInput:focus[^{]*\{([^}]*)\}/)?.[1] ?? ''
+  expect(focusRule).toContain('border-color:')
+  expect(focusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
+  expect(focusRule).not.toMatch(/\boutline\s*:/)
+})
+
+it('renders the docked settings fallback trigger as a centered 28px icon-only button without clipping its label', () => {
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.trigger:not\(\.rail\)\s*\{[^}]*flex:\s*none;[^}]*width:\s*28px;[^}]*height:\s*28px;[^}]*gap:\s*0;[^}]*padding:\s*0;[^}]*justify-content:\s*center;/,
+  )
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.trigger:not\(\.rail\)\s+span\s*\{[^}]*display:\s*none;/,
+  )
 })

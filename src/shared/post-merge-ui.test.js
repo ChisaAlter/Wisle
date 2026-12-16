@@ -270,3 +270,49 @@ test('fixed overlays punch a no-drag hole over the caption band', () => {
   );
   assert.deepEqual(missing, []);
 });
+
+test('macOS desktopTabs chrome avoids classic vibrancy seam, transparent frame override, and duplicate page clearance', () => {
+  const appFrameCss = readRel(VENDOR, 'packages/client/ui-layout/src/client/AppFrame.module.css');
+  assert.doesNotMatch(
+    appFrameCss,
+    /:global\(\[data-platform='darwin'\]\)\s*\.frame\[data-desktop-tabs\]\s*\{/,
+  );
+  assert.match(
+    appFrameCss,
+    /:global\(html\[data-platform='darwin'\]:where\(:not\(\[data-dsh-minimal\]\)\)\)\s*\.frame:where\(:not\(\[data-sidebar-drawer\]\):not\(\[data-phone\]\):not\(\[data-desktop-tabs\]\)\)\s*\.sidebarCol\s*\{/,
+  );
+  assert.match(
+    appFrameCss,
+    /:global\(\[data-platform='darwin'\]\)\s*\.frame:not\(\[data-desktop-tabs\]\)\[data-sidebar-collapsed\]\s*\{[^}]*--dsh-frame-leading-clearance:/,
+  );
+
+  const pluginCss = readRel(VENDOR, 'packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css');
+  assert.match(
+    pluginCss,
+    /:global\(\[data-platform='darwin'\]\)\s*:global\(\[data-dsh-frame\]:not\(\[data-desktop-tabs\]\)\)\s*\.pageHead\s*\{/,
+  );
+  assert.match(
+    pluginCss,
+    /:global\(\[data-platform='darwin'\]\)\s*:global\(\[data-dsh-frame\]\[data-sidebar-collapsed\]:not\(\[data-desktop-tabs\]\)\)\s*\.pageBar\[data-compact\]\s*\.pageHead\s*\{/,
+  );
+
+  const scheduleCss = readRel(VENDOR, 'packages/client/ui-schedule/src/client/TaskManagerPage.module.css');
+  assert.match(
+    scheduleCss,
+    /:global\(\[data-platform='darwin'\]\)\s*:global\(\[data-dsh-frame\]:not\(\[data-desktop-tabs\]\)\)\s*\.pageHeading\s*\{/,
+  );
+
+  const materialCss = readRel(VENDOR, 'packages/client/ui-theme/src/styles/material.css');
+  assert.match(materialCss, /\[data-dsh-frame-region='sidebar'\]/);
+  assert.doesNotMatch(materialCss, /\.sidebarCol\b/);
+
+  const onboardingCss = readRel(VENDOR, 'packages/client/ui-settings-account/src/client/OnboardingSurface.module.css');
+  assert.doesNotMatch(
+    onboardingCss,
+    /:global\(html\[data-platform='darwin'\]\)\s*\.onboardingOverlay\s*\{/,
+  );
+  assert.match(
+    onboardingCss,
+    /\.onboardingOverlay\s*\{[^}]*border-radius:\s*inherit;[^}]*corner-shape:\s*inherit;[^}]*overflow:\s*hidden;/s,
+  );
+});

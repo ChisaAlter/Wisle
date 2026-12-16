@@ -64,8 +64,8 @@
 .previewBadge {
   align-self: flex-start;
   margin-top: 2px;
-  padding: 1px 7px 0;
-  border: 0.5px solid var(--dsw-alias-interactive-bg-hover);
+  padding: 0 7px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 26%, transparent);
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-state-business-tertiary);
@@ -154,13 +154,14 @@
 .workspace {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   max-width: min(100%, 360px);
   min-height: 28px;
-  padding: 0 8px;
+  padding: 0 10px;
   border: none;
   border-radius: var(--dsw-radius-sm);
-  background: transparent;
+  background: var(--dsh-hero-chip-bg, transparent);
+  box-shadow: var(--dsh-hero-chip-shadow, none);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
@@ -168,17 +169,15 @@
   cursor: pointer;
   transition:
     background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+    box-shadow var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 .workspace:active:not(:disabled) {
-  transform: scale(0.97);
-  transition-duration: var(--ds-duration-instant);
-  transition-timing-function: var(--ds-ease-micro-press);
+  background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-active));
 }
 
 .workspace[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
 }
 
 .workspace[aria-expanded='true'] .chevron {
@@ -187,7 +186,7 @@
 
 @media (hover: hover) {
   .workspace:not(:disabled):hover {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -212,25 +211,36 @@
 .chevron {
   flex: none;
   color: var(--dsw-alias-label-caption);
-  transition: transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+  transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 /* Dialog field: 44 tall on the modal's 332 content column, hairline
    border, pad 14/7, 14/22 wt400 primary text, caption placeholder. Focus
-   keeps the resting border (design shows no focus ring). */
+   uses restrained hairline tightening and soft neutral contact elevation. */
 .modalInput {
   box-sizing: border-box;
   width: 100%;
   height: 44px;
   padding: 7px 14px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--dsh-input-border, var(--dsw-alias-border-l4));
   border-radius: var(--dsw-radius-lg);
   outline: none;
-  background: transparent;
+  background: var(--dsh-input-bg, transparent);
+  box-shadow: var(--dsh-input-shadow, none);
   font-size: 14px;
   font-weight: 400;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
+  transition:
+    border-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+.modalInput:focus {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l3));
+  --dsh-input-shadow:
+    0 2px 6px -1px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.10),
+    0 1px 2px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.06);
 }
 
 .modalInput::placeholder {
@@ -254,11 +264,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .workspace,
-  .chevron {
+  .chevron,
+  .modalInput {
     transition: none;
-  }
-
-  .workspace:active:not(:disabled) {
-    transform: none;
   }
 }

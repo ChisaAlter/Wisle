@@ -690,7 +690,7 @@ test('dsh-acp acp_delegate validates whale-girl cwd BEFORE desktop confirmation 
 
       await assert.rejects(
         () => delegateTool.execute({ agent: 'codex', prompt: 'fix bug' }, { agent: whaleAgent }),
-        /cwd/i,
+        /目标目录/,
       );
       assert.equal(confirmHits, 0);
 

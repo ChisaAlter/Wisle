@@ -11,7 +11,7 @@ const {
 } = require('./preview-guest-protocol');
 const { resolveAnnotationSubmission } = require('./preview-annotation-keyboard');
 const { computeLabelPosition } = require('./preview-pick-label');
-const { applyAnnotationTheme, captureElement } = require('./preview-pick-helpers');
+const { applyAnnotationTheme, captureElement, annotationCopy } = require('./preview-pick-helpers');
 const { h, mount } = require('../shared/dom');
 
 const OVERLAY_ATTRIBUTE = 'data-dshd-annotation-ui';
@@ -109,7 +109,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 
 let activeSession = null;
 let idSequence = 0;
-let annotationTheme = null;
+/** @type {any} */ let annotationTheme = null;
 
 function reportHumanPointerInput(event) {
   if (!event.isTrusted) return;
@@ -374,9 +374,9 @@ function startAnnotation() {
 
   const composerRow = document.createElement('div');
   composerRow.className = 'ann-row';
-
-  const adjust = createButton('', 'Expand annotation editor');
-  adjust.setAttribute('aria-label', 'Expand annotation editor');
+  const copy = annotationCopy(annotationTheme?.locale);
+  const adjust = createButton('', copy.expandEditor);
+  adjust.setAttribute('aria-label', copy.expandEditor);
   adjust.setAttribute('aria-expanded', 'false');
   adjust.className = 'ann-btn ann-icon';
   mount(adjust, h('svg', { viewBox: '0 0 20 20', width: '15', height: '15', 'aria-hidden': 'true' },
@@ -384,7 +384,7 @@ function startAnnotation() {
   composerRow.appendChild(adjust);
 
   const comment = document.createElement('textarea');
-  comment.placeholder = 'Describe the change…';
+  comment.placeholder = copy.commentPlaceholder;
   comment.rows = 1;
   comment.className = 'ann-comment';
   composerRow.appendChild(comment);
@@ -392,11 +392,11 @@ function startAnnotation() {
   const dragHandle = document.createElement('button');
   dragHandle.type = 'button';
   dragHandle.textContent = '⠿';
-  dragHandle.title = 'Drag annotation editor';
+  dragHandle.title = copy.dragEditor;
   dragHandle.className = 'ann-drag';
   composerRow.appendChild(dragHandle);
 
-  const submit = createButton('Attach', 'Attach annotation and screenshot (Enter)');
+  const submit = createButton(copy.attach, copy.attachTitle);
   submit.className = 'ann-btn ann-btn-primary';
   composerRow.appendChild(submit);
   editor.appendChild(composerRow);
@@ -723,10 +723,10 @@ function startAnnotation() {
   };
 
   const tools = [
-    ['select', 'Select', 'Select elements (V)'],
-    ['marquee', 'Region', 'Draw a region or marquee-select elements (R)'],
-    ['draw', 'Draw', 'Draw freehand (D)'],
-    ['erase', 'Erase', 'Remove an annotation target (E)'],
+    ['select', copy.select, copy.selectTitle],
+    ['marquee', copy.region, copy.regionTitle],
+    ['draw', copy.draw, copy.drawTitle],
+    ['erase', copy.erase, copy.eraseTitle],
   ];
   for (const [candidate, label, title] of tools) {
     const button = createButton(label, title);
@@ -804,8 +804,8 @@ function startAnnotation() {
       stylePanel.style.display = selected.size > 0 ? 'grid' : 'none';
       dragHandle.style.display = 'block';
       adjust.setAttribute('aria-expanded', 'true');
-      adjust.title = 'Collapse annotation editor';
-      adjust.setAttribute('aria-label', 'Collapse annotation editor');
+      adjust.title = copy.collapseEditor;
+      adjust.setAttribute('aria-label', copy.collapseEditor);
       if (selected.size > 0) syncStyleControls();
     } else {
       editorExpanded = false;
@@ -813,8 +813,8 @@ function startAnnotation() {
       stylePanel.style.display = 'none';
       dragHandle.style.display = 'none';
       adjust.setAttribute('aria-expanded', 'false');
-      adjust.title = 'Expand annotation editor';
-      adjust.setAttribute('aria-label', 'Expand annotation editor');
+      adjust.title = copy.expandEditor;
+      adjust.setAttribute('aria-label', copy.expandEditor);
     }
     queueEditorLayout();
   });
@@ -1083,7 +1083,7 @@ function startAnnotation() {
     if (pendingCapture || (selected.size === 0 && regions.length === 0 && strokes.length === 0)) return;
     pendingCapture = true;
     submit.disabled = true;
-    submit.textContent = 'Capturing…';
+    submit.textContent = copy.capturing;
     void Promise.all(Array.from(selected.values()).map(async (target) => {
       const element = captureElement(target.element);
       if (!element) return null;

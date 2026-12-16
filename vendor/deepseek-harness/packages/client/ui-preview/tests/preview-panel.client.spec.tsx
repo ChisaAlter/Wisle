@@ -505,7 +505,7 @@ describe('PreviewPanel', () => {
     act(() => { closeMiniPlayer() })
     await waitFor(() => {
       expect(b.previewShow.mock.calls.length).toBeGreaterThan(shows)
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Float preview over chat' }))
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Float preview' }))
       expect(b.previewShow).toHaveBeenLastCalledWith('pv-1', expect.objectContaining({
         x: 800, y: 40, width: 400, height: 600,
       }))
@@ -657,12 +657,12 @@ describe('PreviewPanel', () => {
 
   it('opens the typed URL in the system browser before a guest exists', () => {
     const b = mount()
-    expect((screen.getByRole('button', { name: 'Open in system browser' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Open in browser' }) as HTMLButtonElement).disabled).toBe(true)
     typeUrl('http://127.0.0.1:3000')
-    fireEvent.click(screen.getByRole('button', { name: 'Open in system browser' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }))
     expect(b.openExternal).toHaveBeenCalledWith('http://127.0.0.1:3000/')
     typeUrl('   ')
-    expect((screen.getByRole('button', { name: 'Open in system browser' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Open in browser' }) as HTMLButtonElement).disabled).toBe(true)
     submitBar()
     expect(b.previewOpen).not.toHaveBeenCalled()
   })
@@ -825,7 +825,7 @@ describe('PreviewPanel', () => {
     expect(screen.getByRole('menuitem', { name: 'Hard reload' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Clear cache' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Screenshot' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Open separate preview window' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Separate window' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Show device toolbar' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Pick element' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Start recording' })).toBeTruthy()
@@ -838,7 +838,7 @@ describe('PreviewPanel', () => {
     mount({ t: zhT })
     openMore('更多')
     expect(screen.getByRole('menuitem', { name: '强制刷新' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: '打开独立预览窗口' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '独立窗口' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '显示设备工具栏' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '选取元素' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '开始录制' })).toBeTruthy()
@@ -952,7 +952,7 @@ describe('PreviewPanel', () => {
     const showAfterGuest = b.previewShow.mock.calls.length
     const hideAfterGuest = b.previewHide.mock.calls.length
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Separate window' }))
     await waitFor(() => {
       expect(b.previewOpenPictureInPicture).toHaveBeenCalledWith('pv-1')
     })
@@ -961,7 +961,7 @@ describe('PreviewPanel', () => {
     expect(b.previewShow.mock.calls.length).toBe(showAfterGuest)
     await act(async () => { finishOpen({ ok: true }) })
     await act(async () => { await Promise.resolve() })
-    expect(screen.queryByRole('menuitem', { name: 'Close separate preview window' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Close separate window' })).toBeNull()
     await waitFor(() => {
       expect(b.previewHide.mock.calls.length).toBeGreaterThan(hideAfterGuest)
     })
@@ -971,7 +971,7 @@ describe('PreviewPanel', () => {
     await act(async () => { await Promise.resolve() })
     expect(b.previewShow.mock.calls.length).toBe(showWhilePip)
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Close separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close separate window' }))
     await waitFor(() => {
       expect(b.previewClosePictureInPicture).toHaveBeenCalled()
     })
@@ -992,7 +992,7 @@ describe('PreviewPanel', () => {
     await openGuest(b)
     const showAfterGuest = b.previewShow.mock.calls.length
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Separate window' }))
     await waitFor(() => {
       expect(b.previewOpenPictureInPicture).toHaveBeenCalledWith('pv-1')
     })
@@ -1010,20 +1010,20 @@ describe('PreviewPanel', () => {
       expect(b.previewShow.mock.calls.length).toBeGreaterThan(showAfterGuest)
     })
     openMore()
-    expect(screen.getByRole('menuitem', { name: 'Open separate preview window' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Separate window' })).toBeTruthy()
   })
 
   it('flips pip and record labels after successful stubs', async () => {
     const b = mount()
     await openGuest(b)
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Separate window' }))
     await waitFor(() => {
       expect(b.previewOpenPictureInPicture).toHaveBeenCalledWith('pv-1')
     })
     await act(async () => { await Promise.resolve() })
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Close separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close separate window' }))
     await waitFor(() => {
       expect(b.previewClosePictureInPicture).toHaveBeenCalled()
     })
@@ -1414,12 +1414,12 @@ describe('PreviewPanel', () => {
     b.previewSetColorScheme.mockResolvedValue({ ok: false, id: 'pv-1' })
     await openGuest(b)
     openMore()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open separate preview window' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Separate window' }))
     await waitFor(() => {
       expect(b.previewOpenPictureInPicture).toHaveBeenCalled()
     })
     openMore()
-    expect(screen.getByRole('menuitem', { name: 'Open separate preview window' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Separate window' })).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Start recording' }))
     await waitFor(() => {
       expect(b.previewStartRecording).toHaveBeenCalled()

@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collect, collectWithSummary } from './check-regression-guards.mjs';
+import {
+  collect,
+  collectWithSummary,
+  findAsymmetricSingleLinePadding,
+} from './check-regression-guards.mjs';
 import { makeFixture } from './lib/fixture.mjs';
 
 const VALID_PIN_JSON = JSON.stringify({
@@ -375,6 +379,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   const root = makeFixture(t, {
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/lib/css-outline-guard.mjs': readFileSync(join(scriptsDir, 'lib/css-outline-guard.mjs'), 'utf8'),
+    'scripts/lib/css-vertical-symmetry-guard.mjs': readFileSync(join(scriptsDir, 'lib/css-vertical-symmetry-guard.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
     'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
@@ -387,7 +392,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',
   });
-  const out = execFileSync(process.execPath, [join(root, 'scripts/check-regression-guards.mjs')], {
+  const out = execFileSync(process.execPath, [realpathSync(join(root, 'scripts/check-regression-guards.mjs'))], {
     cwd: root,
     encoding: 'utf8',
   });
@@ -645,4 +650,104 @@ test('malformed harness-desktop-forks.js does not abort subsequent guards, rejec
   });
   const nullPkgsOut = collect(nullPkgsRoot).join('\n');
   assert.match(nullPkgsOut, /DESKTOP_PACKAGES must not be empty/);
+});
+
+test('vertical-symmetry guard rejects bidirectional asymmetric padding across all Harness client packages and whale styles while allowing symmetric controls and underlined tabs', (t) => {
+  const clean = makeFixture(t, {
+    'src/renderer/pill.css': [
+      '.sym-pill { white-space: nowrap; padding: 4px 8px; }',
+      '.subpx { white-space: nowrap; padding: 1.5px 8px 1px; }',
+      '.flex-sym { display: inline-flex; align-items: center; box-sizing: border-box; height: 30px; padding: 0 8px; }',
+      'textarea.nowrap, .multiline, pre.line, code.chip, .codeBlock { white-space: nowrap; padding: 2px 6px 0; }',
+    ].join('\n'),
+    'vendor/dsh-whale/src/client/styles/bots.css': '.dsh-bots-pill { white-space: nowrap; padding: 2px 10px; }\n',
+    'vendor/deepseek-harness/packages/client/ui-open-in-app/src/client/OpenTargetButton.module.css': '.split { display: inline-flex; align-items: center; box-sizing: border-box; height: 30px; padding: 0 10px; }\n',
+    'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css': [
+      '.tab { white-space: nowrap; padding: 0 0 11px; }',
+      ".header[data-desktop-single-header='true'] { display: flex; align-items: center; height: 44px; box-sizing: border-box; border-bottom: none; }",
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const bad = makeFixture(t, {
+    'src/renderer/pill.css': [
+      '.bad-downward { white-space: nowrap; padding: 1px 7px 0; }',
+      '.bad-override { white-space: nowrap; padding: 0 8px; padding-top: 2px; }',
+      '.bad-upward { white-space: nowrap; padding: 0 8px 2px; }',
+    ].join('\n'),
+    'vendor/dsh-whale/src/client/styles/bots-panels.css': [
+      '.dsh-bots-chip { white-space: nowrap; padding-block: 2px 0; }',
+      '.dsh-bots-reveal-text { white-space: nowrap; padding: 0 0 1px 7px; }',
+    ].join('\n'),
+    'vendor/dsh-whale/src/client/styles/bots.css': '.dsh-bots-header-toggle { display: inline-flex; align-items: center; box-sizing: border-box; height: 26px; padding: 0 6px 1px 4px; }\n',
+    'vendor/deepseek-harness/packages/client/ui-open-in-app/src/client/OpenTargetButton.module.css': '.badOpener { white-space: nowrap; padding: 0 8px 2px; }\n',
+    'vendor/deepseek-harness/packages/client/ui-titlebar/src/client/PanelToggles.module.css': '.badToggle { display: inline-flex; align-items: center; box-sizing: border-box; height: 30px; padding: 2px 0 0; }\n',
+  });
+  const out = collect(bad).join('\n');
+  assert.match(out, /pill\.css: downward asymmetric vertical padding .* "\.bad-downward"/);
+  assert.match(out, /pill\.css: downward asymmetric vertical padding .* "\.bad-override"/);
+  assert.match(out, /pill\.css: upward asymmetric vertical padding .* "\.bad-upward"/);
+  assert.match(out, /bots-panels\.css: downward asymmetric vertical padding .* "\.dsh-bots-chip"/);
+  assert.match(out, /bots-panels\.css: upward asymmetric vertical padding .* "\.dsh-bots-reveal-text"/);
+  assert.match(out, /bots\.css: upward asymmetric vertical padding .* "\.dsh-bots-header-toggle"/);
+  assert.match(out, /OpenTargetButton\.module\.css: upward asymmetric vertical padding .* "\.badOpener"/);
+  assert.match(out, /PanelToggles\.module\.css: downward asymmetric vertical padding .* "\.badToggle"/);
+  assert.equal(findAsymmetricSingleLinePadding('.a { white-space: nowrap; padding: 0 8px 1px; }').length, 1);
+});
+
+test('desktop chrome symmetry guard enforces SessionTabBar, AppFrame, and 44px single-row header border invariants', (t) => {
+  const validTabBar = [
+    '.bar { display: flex; height: 100%; }',
+    '.strip { display: flex; height: 100%; }',
+    '.title { white-space: nowrap; line-height: 18px; }',
+  ].join('\n');
+  const validAppFrame = [
+    ':global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .desktopTopbar { padding-top: 1px; }',
+    '.topbarLeading { display: flex; height: 100%; }',
+    '.topbarTabs { display: flex; height: 100%; }',
+  ].join('\n');
+  const validConv = [
+    ".header[data-desktop-single-header='true'] { display: flex; align-items: center; height: 44px; box-sizing: border-box; border-bottom: none; }",
+    ".header[data-desktop-single-header='true']::after { content: ''; position: absolute; bottom: -0.5px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }",
+  ].join('\n');
+  const validRight = [
+    ':global([data-desktop-tabs]) .panel :global([data-dockkit-strip]) { height: 44px; min-height: 44px; border-bottom: none; }',
+    ':global([data-desktop-tabs]) .panel :global([data-dockkit-strip])::after { content: ""; position: absolute; bottom: -0.5px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+  ].join('\n');
+
+  const ok = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-workspace/src/client/SessionTabBar.module.css': validTabBar,
+    'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css': validAppFrame,
+    'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css': validConv,
+    'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css': validRight,
+  });
+  assert.deepEqual(collect(ok), []);
+
+  const broken = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-workspace/src/client/SessionTabBar.module.css': [
+      '.bar { display: flex; }',
+      '.strip { display: flex; height: 30px; }',
+      '.title { white-space: nowrap; padding-bottom: 2px; }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css': [
+      ':global(html:not([data-window-maximized]):not([data-fullscreen])) .desktopTopbar { padding-top: 1px; }',
+      '.topbarLeading { display: flex; }',
+      '.topbarTabs { display: flex; height: auto; }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css': [
+      ".header[data-desktop-single-header='true'] { display: flex; align-items: center; height: 44px; box-sizing: border-box; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }",
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css': [
+      ':global([data-desktop-tabs]) .panel :global([data-dockkit-strip]) { height: 44px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+    ].join('\n'),
+  });
+  const out = collect(broken).join('\n');
+  assert.match(out, /SessionTabBar\.module\.css: .* `\.title` must not declare upward padding-bottom/);
+  assert.match(out, /SessionTabBar\.module\.css: .* `\.bar` must retain `height: 100%`/);
+  assert.match(out, /SessionTabBar\.module\.css: .* `\.strip` must retain `height: 100%`/);
+  assert.match(out, /AppFrame\.module\.css: .* `\.desktopTopbar` `padding-top: 1px`/);
+  assert.match(out, /AppFrame\.module\.css: .* `\.topbarLeading` must retain `height: 100%`/);
+  assert.match(out, /AppFrame\.module\.css: .* `\.topbarTabs` must retain `height: 100%`/);
+  assert.match(out, /ConversationRoot\.module\.css: .* must not declare height-eating one-sided `border-bottom: 0\.5px solid/);
+  assert.match(out, /SidebarRight\.module\.css: .* must not declare height-eating one-sided `border-bottom: 0\.5px solid/);
 });

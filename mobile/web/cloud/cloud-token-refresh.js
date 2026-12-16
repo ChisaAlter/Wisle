@@ -297,7 +297,7 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
       outcome: {
         ok: false,
         status: 'transient_error',
-        error: new CloudGatewayError('刷新令牌未返回有效 accessToken', { code: 'INVALID_RESPONSE', status: 500 }),
+        error: new CloudGatewayError('刷新登录凭据失败，服务器未返回有效访问令牌', { code: 'INVALID_RESPONSE', status: 500 }),
       },
     };
   }

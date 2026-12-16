@@ -12,10 +12,10 @@ export default {
   '工作区路径必须指向一个目录。\n{usage}': 'The Workspace path must point to a directory.\n{usage}',
   '用法：/workspacelist': 'Usage: /workspacelist',
   '当前机器人暂不支持列出工作区。': 'This bot does not support listing Workspaces yet.',
-  '当前 Harness Host 上没有仍然存在的已登记工作区。':
-    'No registered Workspaces still exist on the current Harness Host.',
-  '当前 Harness Host 上存在的工作区（{count}）：':
-    'Workspaces on the current Harness Host ({count}):',
+  '当前 Wisle 中没有已登记的可用工作区。':
+    'No registered workspaces are currently available in Wisle.',
+  '当前 Wisle 中的可用工作区（{count}）：':
+    'Available workspaces in Wisle ({count}):',
   '（当前）': '(current)',
   '切换用法：/workspace 工作区绝对路径': 'To switch: /workspace Workspace absolute path',
   '查看会话：/sessionlist 工作区序号或绝对路径':
@@ -230,15 +230,15 @@ export default {
     'The Session bound to this chat no longer exists; please send a new message to start a Session.',
   '当前会话正在生成回复，请稍后重试。':
     'The current Session is generating a reply; please try again later.',
-  '当前 Harness 暂不支持从机器人执行上下文压缩。':
-    'The current Harness does not support running context compaction from a bot yet.',
+  '当前版本暂不支持从机器人执行上下文压缩。':
+    'This version does not support running context compaction from a bot yet.',
   '上下文压缩失败，请稍后重试。': 'Context compaction failed; please try again later.',
   '当前机器人没有可用的会话状态。': 'This bot has no available Session state.',
   '当前聊天还没有可压缩的会话，请先发送一条消息。':
     'This chat has no Session to compact yet; please send a message first.',
   '当前机器人暂不支持上下文压缩。': 'This bot does not support context compaction yet.',
-  '当前 Harness 未注册 /compact 命令，请确认上下文压缩组件已启用。':
-    'The current Harness has not registered the /compact command; please make sure the context compaction component is enabled.',
+  '当前未启用 /compact 命令，请确认上下文压缩功能已开启。':
+    'The /compact command is not enabled; please make sure context compaction is turned on.',
 
   // control-command.mjs
   '用法：/stop（不带参数）': 'Usage: /stop (no arguments)',

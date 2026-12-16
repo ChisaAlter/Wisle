@@ -300,8 +300,6 @@ export type SidebarRootInjected = {
   toggleSidebar: () => void
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
-  /** Return the main column to the active Conversation (clears any global panel). */
-  selectHome?: (() => void) | undefined
   /** Toggle workspace/session grouping (`flat` <-> `workspace`) when provided by uiWorkspace. */
   toggleGroupBy?: (() => void) | undefined
   /** Open the settings modal, optionally focusing a section id. */

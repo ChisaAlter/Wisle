@@ -93,7 +93,7 @@ function strictNsisUpdaterClass(NsisUpdater) {
           // Preserve the request's actionable error without enabling fallback.
           const failure = requestFailures.get(this.httpExecutor);
           if (failure) throw failure;
-          throw Object.assign(new Error('增量更新失败，已停止下载。请重新选择完全下载。'), {
+          throw Object.assign(new Error('增量更新失败，已停止下载。请重新选择完整下载。'), {
             code: 'ERR_UPDATER_DIFFERENTIAL_FAILED',
           });
         }
@@ -348,13 +348,13 @@ async function verifyExistingCachedBase({ stat, installer, sizeMatches, helpers,
 async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled }) {
   const resolveRelease = deps.resolveCurrentRelease || helpers.resolveCurrentRelease;
   if (typeof resolveRelease !== 'function') {
-    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基底，请选择完全下载。` };
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基础版本，请选择完整下载。` };
   }
   const release = await resolveRelease(info.route || 'github', `v${version}`, { installedVersion: version, signal });
   checkCancelled();
   if (!release?.assetName || !release.checksumUrl || !release.blockmapUrl
     || String(release.tag || '').replace(/^v/i, '') !== version) {
-    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基底，请选择完全下载。` };
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基础版本，请选择完整下载。` };
   }
   const expected = await helpers.readAssetChecksum(release.assetName, release.checksumUrl, { signal });
   checkCancelled();
@@ -387,8 +387,8 @@ async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, instal
   const failure = {
     ok: false,
     reason: mismatch ? 'base-installer-mismatch' : 'missing-cached-installer',
-    message: mismatch ? `本地安装包缓存与当前版本 v${version} 的正式安装包不一致，请选择完全下载。`
-      : '未找到当前版本的安装包缓存，请选择完全下载。',
+    message: mismatch ? `本地安装包缓存与当前版本 v${version} 的正式安装包不一致，请选择完整下载。`
+      : '未找到当前版本的安装包缓存，请选择完整下载。',
   };
   checkedBases.set(key, { stat, sources, pendingInfo, result: failure });
   return failure;
@@ -420,14 +420,14 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
 
 async function differentialAvailability(info, deps = {}) {
   if (!readPackagedFlag(deps)) {
-    return { ok: false, reason: 'not-packaged', message: '源码运行暂不支持增量更新，请选择完全下载。' };
+    return { ok: false, reason: 'not-packaged', message: '源码运行暂不支持增量更新，请选择完整下载。' };
   }
   if ((deps.platform || process.platform) !== 'win32') {
-    return { ok: false, reason: 'not-windows', message: '当前平台仅支持完全下载。' };
+    return { ok: false, reason: 'not-windows', message: '当前平台仅支持完整下载。' };
   }
   if (!info?.assetUrl || !/\.exe$/i.test(info.assetName || '')
     || !info.checksumUrl || !info.blockmapUrl || !info.updaterMetadataUrl) {
-    return { ok: false, reason: 'missing-delta-metadata', message: '此版本未提供增量更新所需文件，请选择完全下载。' };
+    return { ok: false, reason: 'missing-delta-metadata', message: '此版本未提供增量更新所需文件，请选择完整下载。' };
   }
   try {
     const autoUpdater = getStrictUpdater(deps);
@@ -437,7 +437,7 @@ async function differentialAvailability(info, deps = {}) {
   } catch (error) {
     if (deps.signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
     return { ok: false, reason: error.code || 'updater-config-unavailable',
-      message: `无法准备增量更新缓存：${error.message || String(error)}。请选择完全下载。` };
+      message: `无法准备增量更新缓存：${error.message || String(error)}。请选择完整下载。` };
   }
 }
 
@@ -614,7 +614,7 @@ async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {
       return timeoutOutcome();
     }
     if (signal?.aborted) return { ok: false, reason: 'cancelled', message: '下载已取消' };
-    return { ok: false, reason: error?.code || 'updater-error', message: `${error?.message || String(error)} 增量下载已停止，可重新选择完全下载。` };
+    return { ok: false, reason: error?.code || 'updater-error', message: `${error?.message || String(error)} 增量下载已停止，可重新选择完整下载。` };
   } finally {
     // Destroyed Range requests must finish library cleanup before an explicit
     // retry can reuse its pending directory. Late metadata stays on this

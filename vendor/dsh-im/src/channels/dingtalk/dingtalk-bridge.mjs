@@ -64,11 +64,11 @@ import {
 } from '../shared/message-failure.mjs';
 import { t } from '../shared/i18n.mjs';
 
-const CARD_INITIAL_TEXT = '已连接 DeepSeek Harness，正在思考…';
+const CARD_INITIAL_TEXT = '已连接 Wisle，正在思考…';
 const INTERACTION_RESOLVED_TEXT = '这个问题已在其他客户端处理，无需再次回答。';
 
 const HELP_TEXT_LINES = [
-  '钉钉机器人已连接 DeepSeek Harness。',
+  '钉钉机器人已连接 Wisle。',
   '',
   '直接发送文字、图片或文件即可继续当前会话。',
   '/new  开启一个全新会话',
@@ -942,7 +942,7 @@ export class DingtalkHarnessBridge {
       }
       if (isPlainText && !hasImages && !hasFiles && command === '/status') {
         await this.#harness.ensureRunning({ signal: this.#signal });
-        await this.#send(sessionWebhook, t('钉钉机器人与 DeepSeek Harness 连接正常。'));
+        await this.#send(sessionWebhook, t('钉钉机器人与 Wisle 连接正常。'));
         return;
       }
       if (isPlainText && !hasImages && !hasFiles && command === '/new') {

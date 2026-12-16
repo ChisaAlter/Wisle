@@ -4,17 +4,26 @@
   gap: 6px;
   height: 32px;
   padding: 0 10px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsh-input-border, var(--dsw-alias-border-l3));
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
-  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-input-bg, var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1)));
+  box-shadow: var(--dsh-input-shadow, none);
   transition:
     border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
     box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
+@media (hover: hover) {
+  .wrap:hover:not(:focus-within) {
+    border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l4));
+  }
+}
+
 .wrap:focus-within {
-  border-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  box-shadow: 0 0 0 1px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l3));
+  --dsh-input-shadow:
+    0 2px 6px -1px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.10),
+    0 1px 2px rgb(var(--dsh-shadow-rgb, 15 23 42) / 0.06);
 }
 
 .form {

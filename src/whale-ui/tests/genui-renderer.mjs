@@ -270,7 +270,7 @@ test('Plot partial sampling failures signal, localize chrome and clear after val
   await render(h(local.GenuiBlock,{spec:{items:[{type:'plot',series:[{expr:'a*x',params:[{name:'a',value:1,animateTo:2}]}]}]},diagnosticSourceId:'plot',onRenderDiagnostics:callback}))
   assert.deepEqual(snapshots.at(-1).diagnostics,[])
   assert(env.container.textContent.includes('Parameters'))
-  assert(env.container.textContent.includes('Play animation'))
+  assert(env.container.textContent.includes('▶ Play'))
   assert(!/[\p{Script=Han}]/u.test(env.container.textContent))
 })
 test('debounced slider dispatch is cancelled when the source revision changes', async () => {
@@ -323,7 +323,7 @@ test('DiagramNode translates legend labels and desc via i18n locale', async () =
 
     api.setLocale('en')
     await render(h(api.GenuiBlock, { spec }))
-    assert(env.container.textContent.includes('LEGEND'))
+    assert(env.container.textContent.includes('Legend'))
     assert(env.container.textContent.includes('Focal'))
     assert(env.container.textContent.includes('Backend'))
     assert(env.container.querySelector('svg desc')?.textContent.includes('2 nodes and 1 connectors'))
@@ -1032,7 +1032,7 @@ test('ExportableGenuiBlock handles invalid spec lazily, reports export failure, 
   assert.equal(env.container.querySelector('[aria-live="polite"]'), null)
 
   await click(trigger)
-  const jsonBtn = [...env.container.querySelectorAll('[role="menuitem"]')].find(btn => btn.textContent.includes('GenUI JSON'))
+  const jsonBtn = [...env.container.querySelectorAll('[role="menuitem"]')].find(btn => btn.textContent.includes('JSON data'))
   assert(jsonBtn)
   await click(jsonBtn)
   assert.equal(env.container.querySelector('[aria-live="polite"]')?.textContent, 'Export failed. Try again.')

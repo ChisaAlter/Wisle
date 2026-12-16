@@ -234,7 +234,7 @@ export function SessionPanel({
   const [probeRef] = useState(() => createProbeRef(sessionId, probe))
   const fits = useProbes(probes => probes.get(probe) === true)
   const presentation = useVisibility(visibility => presentationOf(fits, visibility, sessionId))
-  const docks = useVisibility(visibility => visibility.pinned)
+  const docks = useVisibility(visibility => visibility.pinned.includes(sessionId))
   const sections = useSections(entries => entries)
   const panel = useRef<HTMLElement>(null)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
@@ -273,6 +273,7 @@ export function SessionPanel({
           data-session-panel={owner.presentation}
           data-session-panel-motion={motion.phase}
         >
+          <p className={css.empty}>{t('panel.empty')}</p>
           {sections.map((section) => {
             const titleId = `${panelElementId(sessionId)}-${section.id}`
             return (

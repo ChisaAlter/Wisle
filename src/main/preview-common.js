@@ -339,7 +339,9 @@ function guardView(/** @type {any} */ view, /** @type {{ blockedOrigins?: string
     const wc = session.view.webContents;
     const raw = typeof wc.getTitle === 'function' ? wc.getTitle() : session.title;
     const title = typeof raw === 'string' ? raw.trim() : '';
-    return title.length > 0 ? `预览 · ${title}` : 'Browser preview';
+    const isEn = String(session?.locale || '').trim().toLowerCase().startsWith('en');
+    if (isEn) return title.length > 0 ? `Preview · ${title}` : 'Browser preview';
+    return title.length > 0 ? `预览 · ${title}` : '浏览器预览';
   }
 
 module.exports = { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, DISCOVER_PORTS, isAllowedPreviewUrl, resolvePreviewLoadUrl, previewScope, rejectRemote, resolvePreviewArtifactPath, artifactSiteSlug, defaultAttach, previewRequestFilter, discoverLocalServers, readZoomFactor, sessionState, applyZoom, isPreviewRefreshShortcut, guardView, MAX_RECORDING_BYTES };

@@ -3,9 +3,8 @@
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
+  margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
-  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  background-clip: padding-box;
   box-sizing: border-box;
   padding: 0 8px;
   padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));
@@ -54,15 +53,14 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  width: 100%;
+  width: calc(100% - 2 * var(--dsh-sidebar-paint-inset));
   min-height: 48px;
+  margin-inline: var(--dsh-sidebar-paint-inset);
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
-  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background: transparent;
-  background-clip: padding-box;
   cursor: pointer;
   text-align: left;
   color: var(--dsw-alias-label-primary);
@@ -215,7 +213,7 @@
 
 /* Expand arrow (filled triangle): points right closed, rotates to point down open. */
 .arrow {
-  transition: transform 180ms var(--ds-ease-spring-snappy);
+  transition: transform 180ms var(--ds-ease-spring-smooth);
 }
 
 /* Grouped session run: 1-commit grid track + GPU clip-path & translateY(-8px)
@@ -241,8 +239,8 @@
 
 .sessionRunInner {
   min-height: 0;
-  overflow: hidden;
-  clip-path: inset(0 0 0% 0);
+  overflow: visible;
+  clip-path: inset(-8px -6px -10px -6px);
   transform: none;
   transition:
     clip-path var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
@@ -251,6 +249,7 @@
 
 .sessionRun[data-state='closed'] .sessionRunInner,
 .sessionRunFade[data-closing] .sessionRunInner {
+  overflow: hidden;
   clip-path: inset(0 0 100% 0);
   transform: translateY(-8px);
   transition-duration: var(--ds-duration-panel-out, 160ms);
@@ -565,15 +564,11 @@
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-tertiary);
-  transition:
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    transform 180ms var(--ds-ease-spring-snappy);
+  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .iconButton:active {
-  transform: scale(0.93);
-  transition-duration: var(--ds-duration-instant, 80ms);
-  transition-timing-function: var(--ds-ease-micro-press);
+  color: var(--dsw-alias-label-primary);
 }
 
 .iconButton > svg {
@@ -608,10 +603,6 @@
     animation: none;
     transition: none;
   }
-
-  .iconButton:active {
-    transform: none;
-  }
 }
 
 .sessionRow.sessionCard {
@@ -622,7 +613,7 @@
   min-height: 58px;
   gap: 4px;
   padding: 8px 10px;
-  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   content-visibility: auto;
   contain-intrinsic-size: auto 58px;

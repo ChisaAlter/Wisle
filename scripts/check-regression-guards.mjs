@@ -12,8 +12,14 @@ import {
   findBareOutlineSuppressions,
   extractHtmlStyleBlocks,
 } from './lib/css-outline-guard.mjs';
+import {
+  findAsymmetricSingleLinePadding,
+  findSessionTabBarSymmetryViolations,
+  findAppFrameTopbarSymmetryViolations,
+  findDesktopSingleRowHeaderBorderViolations,
+} from './lib/css-vertical-symmetry-guard.mjs';
 
-export { findBareOutlineSuppressions };
+export { findBareOutlineSuppressions, findAsymmetricSingleLinePadding };
 
 const MAX_AGENTS_MD_BYTES = 512;
 const FORBIDDEN_GLOBAL_AGENT_FILES = [
@@ -34,6 +40,18 @@ const GENERIC_USER_NAMES = new Set([
   'default', 'public',
 ]);
 const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
+const VERTICAL_SYMMETRY_EXTRA_DIRS = [
+  'vendor/dsh-whale/src/client/styles',
+];
+const HARNESS_CLIENT_PACKAGES_DIR = 'vendor/deepseek-harness/packages/client';
+const SESSION_TAB_BAR_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-workspace/src/client/SessionTabBar.module.css';
+const APP_FRAME_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css';
+const CONVERSATION_ROOT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css';
+const SIDEBAR_RIGHT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css';
+const ASYMMETRIC_PADDING_ALLOWLIST = new Map([
+  // Classic bottom-underlined view tab strip (`padding: 0 0 11px` reserves room for the 2px ::after bar).
+  [CONVERSATION_ROOT_CSS_PATH, new Set(['.tab'])],
+]);
 const FOCUS_OUTLINE_EXTRA_PATHS = [
   'vendor/dsh-whale/src/client/styles/bots.css',
   'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
@@ -143,6 +161,22 @@ function reportBareOutlineSuppressions(relPath, cssText, violations) {
 }
 
 /**
+ * Report compact single-line rules with asymmetric vertical padding in either direction.
+ * @param {string} relPath
+ * @param {string} cssText
+ * @param {string[]} violations
+ */
+function reportSingleLineVerticalAsymmetry(relPath, cssText, violations) {
+  const allowlist = ASYMMETRIC_PADDING_ALLOWLIST.get(relPath);
+  for (const { selector, top, bottom, direction } of findAsymmetricSingleLinePadding(cssText, { allowlist })) {
+    const reason = direction === 'downward'
+      ? `downward asymmetric vertical padding (padding-top: ${top} > padding-bottom: ${bottom}) on single-line "${selector}" pushes glyphs below optical center`
+      : `upward asymmetric vertical padding (padding-bottom: ${bottom} > padding-top: ${top}) on single-line "${selector}" shifts CJK glyphs above adjacent icons`;
+    fail(violations, relPath, reason);
+  }
+}
+
+/**
  * Check CSS-only design invariants on a comment-stripped stylesheet.
  * @param {string} relPath
  * @param {string} text
@@ -160,6 +194,56 @@ function checkCssDesignInvariants(relPath, text, violations) {
   }
   if (!SCROLLBAR_ALLOWED.has(relPath) && /::-webkit-scrollbar/.test(text)) {
     fail(violations, relPath, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
+  }
+  reportSingleLineVerticalAsymmetry(relPath, text, violations);
+}
+
+/**
+ * Collect every `vendor/deepseek-harness/packages/client/<pkg>/src` directory present under `root`.
+ * @param {string} root
+ * @returns {string[]}
+ */
+function collectHarnessClientSrcDirs(root) {
+  const clientRoot = join(root, HARNESS_CLIENT_PACKAGES_DIR);
+  if (!existsSync(clientRoot)) return [];
+  /** @type {string[]} */
+  const dirs = [];
+  for (const entry of readdirSync(clientRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory() || entry.name === 'node_modules') continue;
+    const srcDir = join(clientRoot, entry.name, 'src');
+    if (existsSync(srcDir)) dirs.push(srcDir);
+  }
+  return dirs;
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkDesktopChromeSymmetry(root, violations) {
+  const tabBarAbs = join(root, SESSION_TAB_BAR_CSS_PATH);
+  if (existsSync(tabBarAbs)) {
+    for (const msg of findSessionTabBarSymmetryViolations(read(tabBarAbs))) {
+      fail(violations, SESSION_TAB_BAR_CSS_PATH, msg);
+    }
+  }
+  const appFrameAbs = join(root, APP_FRAME_CSS_PATH);
+  if (existsSync(appFrameAbs)) {
+    for (const msg of findAppFrameTopbarSymmetryViolations(read(appFrameAbs))) {
+      fail(violations, APP_FRAME_CSS_PATH, msg);
+    }
+  }
+  const convAbs = join(root, CONVERSATION_ROOT_CSS_PATH);
+  if (existsSync(convAbs)) {
+    for (const msg of findDesktopSingleRowHeaderBorderViolations(read(convAbs), 'conversation')) {
+      fail(violations, CONVERSATION_ROOT_CSS_PATH, msg);
+    }
+  }
+  const rightAbs = join(root, SIDEBAR_RIGHT_CSS_PATH);
+  if (existsSync(rightAbs)) {
+    for (const msg of findDesktopSingleRowHeaderBorderViolations(read(rightAbs), 'sidebar-right')) {
+      fail(violations, SIDEBAR_RIGHT_CSS_PATH, msg);
+    }
   }
 }
 
@@ -183,6 +267,18 @@ function checkDesignInvariants(root, violations) {
       if (isCss) checkCssDesignInvariants(r, text, violations);
     }
   }
+  const extraScanDirs = [
+    ...VERTICAL_SYMMETRY_EXTRA_DIRS.map((dir) => join(root, dir)),
+    ...collectHarnessClientSrcDirs(root),
+  ];
+  for (const dirAbs of extraScanDirs) {
+    for (const p of walk(dirAbs)) {
+      const r = rel(root, p);
+      if (isIgnoredDesignAsset(r) || !r.endsWith('.css')) continue;
+      reportSingleLineVerticalAsymmetry(r, read(p), violations);
+    }
+  }
+  checkDesktopChromeSymmetry(root, violations);
   for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
     const abs = join(root, relPath);
     if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);

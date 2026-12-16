@@ -200,8 +200,8 @@ test('work confirmation shows the resolved command, rejects ambiguous input, and
   const conflict = await request({ verifyCmd: 'npm test', verifyArgv: ['node', '--version'] });
   assert.equal(conflict.ok, false);
   assert.equal(prompts.length, 3);
-  assert.match(prompts[0], /验证命令: node --version/);
-  assert.match(prompts[1], /验证命令: node --version/);
-  assert.match(prompts[2], /验证命令: 未请求/);
+  assert.match(prompts[0], /验证命令：node --version/);
+  assert.match(prompts[1], /验证命令：node --version/);
+  assert.match(prompts[2], /验证命令：未请求/);
   assert.equal(runtime.workStore.listExecutions({ botId }).length, 0);
 });

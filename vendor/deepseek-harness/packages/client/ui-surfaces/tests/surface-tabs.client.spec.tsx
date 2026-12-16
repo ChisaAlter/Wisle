@@ -54,7 +54,7 @@ afterEach(cleanup)
 describe('SurfaceTabs', () => {
   it('opens a kind from the add menu and disables kinds that are already open', () => {
     const b = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     expect(b.onMenuOpenChange).toHaveBeenLastCalledWith(true)
     const filesItem = screen.getByRole('menuitem', { name: 'Files' })
     expect(filesItem).toHaveProperty('disabled', true)
@@ -130,7 +130,7 @@ describe('SurfaceTabs', () => {
     expect(b.onActivate).toHaveBeenCalledWith('file:README.md')
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Files' }).parentElement!, { button: 0 })
     expect(b.onClose).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(b.onMenuOpenChange).toHaveBeenLastCalledWith(false)
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Files' }).parentElement!)
@@ -142,7 +142,7 @@ describe('SurfaceTabs', () => {
   it('keeps the bar mounted with no add button when there are zero surfaces', () => {
     mount({ surfaces: [] })
     expect(document.querySelector('[data-surfaces-tabs]')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Open a surface' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open panel' })).toBeNull()
     expect(document.querySelector('[data-surfaces-tab]')).toBeNull()
   })
 

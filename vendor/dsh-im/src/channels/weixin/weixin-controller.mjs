@@ -24,23 +24,23 @@ const ACTIVE_ATTEMPT_STATES = new Set([
 const TERMINAL_ATTEMPT_STATES = new Set(['connected', 'expired', 'failed', 'cancelled']);
 const QR_TTL_MS = 5 * 60_000;
 const ACTIVATION_ERROR_MESSAGES = Object.freeze({
-  'credential-read-failed': '微信已授权，但无法读取现有登录凭据。请检查 DSH 凭据存储。',
-  'credential-save-failed': '微信已授权，但登录凭据无法写入 DSH 凭据存储。请检查凭据存储是否可写。',
-  'account-config-save-failed': '微信已授权，但账号配置无法写入本机。请检查 DSH_HOME 目录权限。',
-  'runtime-prepare-failed': '微信已授权，但无法初始化账号状态或工作区。请检查 DSH_HOME 和工作区目录。',
-  'harness-connect-failed': '微信已授权，但插件无法连接本机 Harness。请检查 dsh web 地址和端口。',
-  'harness-timeout': '微信已授权，但 Harness 健康检查超时。请确认 dsh web 未阻塞。',
-  'harness-auth-required': '微信已授权，但 Harness 健康检查需要身份认证。请检查代理、网关或自定义鉴权配置。',
-  'harness-proxy-auth-required': '微信已授权，但本机 Harness 请求被代理要求认证。请让回环地址绕过代理，并检查 NO_PROXY 配置。',
-  'harness-loopback-forbidden': '微信已授权，但 Harness 异常拒绝了回环地址的健康检查。请检查 HTTP 代理、Harness 源码版本和构建产物。',
-  'harness-host-untrusted': '微信已授权，但 Harness 的 Host 信任检查拒绝了非回环地址请求。请检查 harnessBaseUrl 与 trustedHosts 配置。',
-  'harness-request-forbidden': '微信已授权，但健康检查收到了非 Harness 标准的 403 拒绝响应。请检查代理或网关配置。',
-  'harness-api-not-found': '微信已授权，但找不到 Harness 健康检查接口。请确认 Harness 与插件版本兼容。',
-  'harness-http-failed': '微信已授权，但 Harness 健康检查返回服务错误。请查看 dsh web 日志。',
-  'harness-response-invalid': '微信已授权，但 Harness 返回了无法识别的响应。请确认 Harness 与插件版本兼容。',
-  'harness-rpc-rejected': '微信已授权，但 Harness 拒绝了健康检查请求。请查看 dsh web 日志。',
-  'harness-check-unknown-failed': '微信已授权，但 Harness 健康检查发生未知错误。请查看 dsh web 日志。',
-  'connection-start-failed': '微信已授权，但消息连接初始化失败。请查看 dsh web 日志后重试。',
+  'credential-read-failed': '微信已授权，但无法读取现有登录凭据。请检查 Wisle 凭据存储。',
+  'credential-save-failed': '微信已授权，但登录凭据无法写入 Wisle 凭据存储。请检查凭据存储是否可写。',
+  'account-config-save-failed': '微信已授权，但账号配置无法写入本机。请检查 Wisle 数据目录权限。',
+  'runtime-prepare-failed': '微信已授权，但无法初始化账号状态或工作区。请检查 Wisle 数据目录和工作区目录。',
+  'harness-connect-failed': '微信已授权，但插件无法连接本地 Wisle 服务。请检查本地服务状态和端口。',
+  'harness-timeout': '微信已授权，但本地 Wisle 服务健康检查超时。请确认 Wisle 未被阻塞。',
+  'harness-auth-required': '微信已授权，但本地 Wisle 服务健康检查需要身份认证。请检查代理、网关或自定义鉴权配置。',
+  'harness-proxy-auth-required': '微信已授权，但本地 Wisle 请求被代理要求认证。请让本地地址绕过代理后重试。',
+  'harness-loopback-forbidden': '微信已授权，但本地 Wisle 异常拒绝了本机健康检查。请检查本地网络代理或重启 Wisle。',
+  'harness-host-untrusted': '微信已授权，但本地 Wisle 服务拒绝了非本机来源请求。请检查本地服务地址与信任配置。',
+  'harness-request-forbidden': '微信已授权，但健康检查被代理或网关拒绝（HTTP 403）。请检查代理或网关配置。',
+  'harness-api-not-found': '微信已授权，但找不到本地 Wisle 健康检查接口。请确认 Wisle 与插件版本兼容。',
+  'harness-http-failed': '微信已授权，但本地 Wisle 健康检查返回服务错误。请查看 Wisle 日志。',
+  'harness-response-invalid': '微信已授权，但本地 Wisle 返回了无法识别的响应。请确认 Wisle 与插件版本兼容。',
+  'harness-rpc-rejected': '微信已授权，但本地 Wisle 拒绝了健康检查请求。请查看 Wisle 日志。',
+  'harness-check-unknown-failed': '微信已授权，但本地 Wisle 健康检查发生未知错误。请查看 Wisle 日志。',
+  'connection-start-failed': '微信已授权，但消息连接初始化失败。请查看 Wisle 日志后重试。',
 });
 
 function cleanString(value) {
@@ -88,7 +88,7 @@ function publicProvisioningError(error) {
   const message = ACTIVATION_ERROR_MESSAGES[error?.code];
   return message
     ? safeAccountError(error.code, t(message))
-    : safeAccountError('activation-unknown-failed', t('微信已授权，但激活过程中发生未知错误。请查看 dsh web 日志。'));
+    : safeAccountError('activation-unknown-failed', t('微信已授权，但激活过程中发生未知错误。请查看 Wisle 日志。'));
 }
 
 function preserveActivationError(error, fallbackCode) {

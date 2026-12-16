@@ -21,7 +21,7 @@ test('skipped built-ins come only from a successful start and are named in the v
   assert.deepEqual(skippedBuiltins({ ok: true }), []);
   assert.deepEqual(skippedBuiltins(null), []);
   assert.match(skippedBuiltinsVerdict(lastStart), /用量统计（missing-zod）、插件市场。/);
-  assert.match(skippedBuiltinsVerdict(lastStart), /其余功能照常/);
+  assert.match(skippedBuiltinsVerdict(lastStart), /其余功能不受影响/);
   assert.equal(recoveryVerdict(lastStart, null, null), skippedBuiltinsVerdict(lastStart));
   assert.match(recoveryVerdict({ ok: false, error: 'boom', skipped: lastStart.skipped }, null, null), /上次启动失败：boom/);
 });
@@ -72,7 +72,7 @@ test('in-box runtime damage outranks sticky skip and blames no plugin', () => {
   assert.match(verdict, /@deepseek-ai\/dsh-client-ui-settings-market/);
   assert.doesNotMatch(verdict, /ghost-pack/);
   assert.doesNotMatch(verdict, /恢复完整插件/);
-  assert.match(verdict, /setup:harness/);
+  assert.match(verdict, /重新安装 Wisle 桌面端/);
   assert.equal(desktopRuntimeDamageVerdict(forensics), verdict);
 
   const rows = sortPluginRows([
@@ -97,7 +97,7 @@ test('session cache diagnosis outranks sticky skip without recommending plugin r
 test('port-excluded diagnosis outranks sticky skip: a reserved port is not a plugin problem', () => {
   const verdict = recoveryVerdict(null, { skipUserPlugins: true }, { genericCause: 'port-excluded' });
   assert.match(verdict, /系统保留/);
-  assert.match(verdict, /listen EACCES/);
+  assert.match(verdict, /无权监听/);
   assert.doesNotMatch(verdict, /恢复完整插件/);
 });
 

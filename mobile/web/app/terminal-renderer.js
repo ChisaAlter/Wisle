@@ -64,7 +64,7 @@ function buildSessionStrip(model) {
       title: '重命名终端',
       'aria-label': '重命名当前终端',
       disabled: busy,
-    }, '改名'), 'click', () => {
+    }, '重命名'), 'click', () => {
       pane.renaming = !pane.renaming;
       pane.confirmKillId = '';
       onRefresh();
@@ -145,7 +145,7 @@ function resolveTerminalPlaceholderText(pane, cwd) {
   if (!cwd) return '先打开一个包含工作目录的会话，即可启动远程终端。';
   if (pane.loading && !pane.terminals.length) return '正在连接工作区终端…';
   if (!pane.activeId && (pane.error || pane.registration)) return '';
-  if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。`;
+  if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」打开交互式终端。`;
   const activeBuffer = pane.buffers.get(pane.activeId);
   return activeBuffer ? activeBuffer.getText() : '';
 }
@@ -274,13 +274,13 @@ export function renderTerminalView(container, model) {
   if (confirmBar) root.append(confirmBar);
   const registration = pane.registration;
   if (registration) {
-    root.append(h('div', { class: 'term-inline-bar term-register', role: 'group', 'aria-label': '登记工作区' },
-      h('strong', {}, '登记工作区并新建终端？'),
-      h('span', {}, '远程终端服务尚未登记此目录。登记后，配对设备可以在此目录启动终端并执行命令。'),
+    root.append(h('div', { class: 'term-inline-bar term-register', role: 'group', 'aria-label': '授权工作区' },
+      h('strong', {}, '授权工作区并新建终端？'),
+      h('span', {}, '远程终端尚未授权此目录。授权后，已配对设备可在此目录启动终端并执行命令。'),
       h('code', {}, registration.cwd),
       h('div', { class: 'term-confirm-actions' },
         listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', model.onCancelRegistration),
-        listen(h('button', { type: 'button', class: 'term-inline-confirm' }, '登记并新建'), 'click', () => model.onRegister(registration)),
+        listen(h('button', { type: 'button', class: 'term-inline-confirm' }, '授权并新建'), 'click', () => model.onRegister(registration)),
       ),
     ));
   }

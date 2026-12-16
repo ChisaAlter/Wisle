@@ -12,6 +12,7 @@ const { loadConfig, saveConfig, REMOTE_FEATURE_ENABLED, parkRemoteSnapshot, norm
 const { DshManager } = require('./dsh');
 const { DshdRemote, resolveDesktopChisaCodeHome } = require('./dshd-remote');
 const {
+  applyDevDockIcon,
   onHarnessOriginChange,
   onMainWindowChange,
   getHarnessOrigin,
@@ -255,6 +256,7 @@ if (gotLock) {
   app.setAppUserModelId('ai.deepseek.harness.gui');
 
   app.whenReady().then(async () => {
+    applyDevDockIcon(app);
     const { runAppReady } = require('./app-ready');
     let smoke;
     if (qaEnv('DSH_SMOKE')) {

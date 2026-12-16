@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/rows/WorkspaceBrowser.module.css', import.meta.url)), 'utf8')
 const rowsCss = readFileSync(fileURLToPath(new URL('../src/client/rows/Rows.module.css', import.meta.url)), 'utf8')
+const tabBarCss = readFileSync(fileURLToPath(new URL('../src/client/SessionTabBar.module.css', import.meta.url)), 'utf8')
 
 /**
  * Declarations of one selector rule, keyed by property with whitespace collapsed.
@@ -53,6 +54,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(list?.get('overflow')).toBe('visible')
     expect(list?.get('overflow-y')).toBeUndefined()
     expect(list?.get('scrollbar-gutter')).toBeUndefined()
+    expect(list?.get('padding-top')).toBe('4px')
     expect(list?.get('padding-bottom')).toBe('16px')
     expect(listArea?.get('overflow')).toBe('visible')
     expect(expandedListArea?.get('display')).toBe('block')
@@ -95,6 +97,10 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations(".searchTree > [role='treeitem'] + [role='treeitem']")?.get('margin-top')).toBe('2px')
     expect(declarations('.groupSection > * + *')?.get('margin-top')).toBe('2px')
     expect(rowDeclarations('.sessionRunInner > * + *')?.get('margin-top')).toBe('2px')
+    expect(rowDeclarations('.sessionRunInner')?.get('overflow')).toBe('visible')
+    expect(rowDeclarations('.sessionRunInner')?.get('clip-path')).toBe('inset(-8px -6px -10px -6px)')
+    expect(rowDeclarations(".sessionRun[data-state='closed'] .sessionRunInner")?.get('overflow')).toBe('hidden')
+    expect(rowDeclarations(".sessionRun[data-state='closed'] .sessionRunInner")?.get('clip-path')).toBe('inset(0 0 100% 0)')
     expect(rowDeclarations('.sessionRun')?.get('display')).toBe('grid')
     expect(rowDeclarations('.sessionRun')?.get('grid-template-rows')).toBe('1fr')
     expect(rowDeclarations(".sessionRun[data-state='closed']")?.get('grid-template-rows')).toBe('0fr')
@@ -140,12 +146,19 @@ describe('WorkspaceBrowser.module.css list', () => {
       .toBe('var(--dsw-alias-interactive-bg-hover)')
   })
 
-  it('shares action spacing and inset backgrounds without moving the title column', () => {
+  it('shares action spacing and inset margins without moving the title column or detaching outer shadows', () => {
     for (const selector of ['.projectRow', '.sessionRow']) {
       expect(rowDeclarations(selector)?.get('padding')).toBe('0 8px')
-      expect(rowDeclarations(selector)?.get('background-clip')).toBe('padding-box')
-      expect(rowDeclarations(selector)?.get('border-inline')).toBe('var(--dsh-sidebar-paint-inset) solid transparent')
+      expect(rowDeclarations(selector)?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
+      expect(rowDeclarations(selector)?.get('border-inline')).toBeUndefined()
+      expect(rowDeclarations(selector)?.get('background-clip')).toBeUndefined()
     }
+    expect(rowDeclarations('.searchResultRow')?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
+    expect(rowDeclarations('.searchResultRow')?.get('width')).toBe('calc(100% - 2 * var(--dsh-sidebar-paint-inset))')
+    expect(rowDeclarations('.searchResultRow')?.get('border-inline')).toBeUndefined()
+    expect(rowDeclarations('.searchResultRow')?.get('background-clip')).toBeUndefined()
+    expect(rowDeclarations('.sessionRow.sessionCard')?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
+    expect(rowDeclarations('.sessionRow.sessionCard')?.get('border-inline')).toBeUndefined()
     expect(rowDeclarations('.rowActions')?.get('gap')).toBe('12px')
     expect(rowDeclarations('.iconButton')?.get('width')).toBe('24px')
     expect(rowDeclarations('.time')?.get('margin-inline-end')).toBe('-1px')
@@ -197,5 +210,21 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.rail .sectionHeader')?.get('justify-content')).toBe('flex-start')
     expect(declarations('.rail .iconButton')?.get('width')).toBe('36px')
     expect(declarations('.rail .search')?.get('width')).toBe('36px')
+  })
+
+  it('keeps anchored menu triggers stationary and disclosure arrows free of overshoot', () => {
+    const [browserOrdinary = ''] = css.split('@media (prefers-reduced-motion: reduce)')
+    const [rowsOrdinary = ''] = rowsCss.split('@media (prefers-reduced-motion: reduce)')
+    const [tabOrdinary = ''] = tabBarCss.split('@media (prefers-reduced-motion: reduce)')
+
+    expect(declarationsFrom(browserOrdinary, '.iconButton')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(browserOrdinary, '.iconButton:active')?.get('transform')).toBeUndefined()
+
+    expect(declarationsFrom(rowsOrdinary, '.iconButton')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(rowsOrdinary, '.iconButton:active')?.get('transform')).toBeUndefined()
+    expect(declarationsFrom(rowsOrdinary, '.arrow')?.get('transition')).toBe('transform 180ms var(--ds-ease-spring-smooth)')
+
+    expect(declarationsFrom(tabOrdinary, '.overflowBtn')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(tabOrdinary, '.overflowBtn:active')?.get('transform')).toBeUndefined()
   })
 })

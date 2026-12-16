@@ -33,14 +33,14 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(band?.get('z-index')).toBeUndefined()
   })
 
-  it('packs cluster controls with an 8px gap and leaves its gaps to the caption band', () => {
+  it('packs cluster controls with a 6px gap and leaves its gaps to the caption band', () => {
     const trailing = declarations('.titlebarTrailing')
-    expect(trailing?.get('gap')).toBe('8px')
+    expect(trailing?.get('gap')).toBe('6px')
     expect(trailing?.get('width')).toBe('max-content')
     expect(trailing?.get('max-width')).toBe('100%')
     expect(trailing?.get('-webkit-app-region')).toBeUndefined()
     expect(trailing?.get('display')).toBe('flex')
-    expect(trailing?.get('margin-right')).toBe('var(--dshd-wco-controls, 8px)')
+    expect(trailing?.get('margin-right')).toBe('max(15px, var(--dshd-wco-controls, 8px))')
     expect(css).not.toContain('--dshd-wco-pad')
   })
 
@@ -52,6 +52,7 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(declarations('.handle')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.overlayLayer > *')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.phoneBackdrop')?.get('-webkit-app-region')).toBe('no-drag')
+    expect(declarations('.phoneBackdrop')?.get('background')).toBe('var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1))')
     expect(declarations('.frame[data-phone-sidebar] .sidebarCol')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.frame[data-phone-details] .detailsCol')?.get('-webkit-app-region')).toBe('no-drag')
     // Closed drawers translate offscreen; the hole must not apply while closed

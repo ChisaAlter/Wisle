@@ -4,7 +4,7 @@ import {
 import { createPortal } from 'react-dom'
 import {
   Button,
-  IconClockOutlineRegular,
+  IconClockOutlineMedium,
   IconTrashOutlineRegular,
   StateDot,
   Toast,
@@ -132,7 +132,7 @@ function SessionScheduleCatalog({
         openTask(soleTask.id)
       }}
     >
-      {status === 'loading' ? <StateDot state="ongoing" size={16} /> : <IconClockOutlineRegular size={16} />}
+      {status === 'loading' ? <StateDot state="ongoing" size={16} /> : <IconClockOutlineMedium size={16} />}
     </button>
   )
   const catalog = open

@@ -18,12 +18,21 @@ const UPDATE_DIALOG_IPC = {
   respond: 'dsh-update-dialog:respond',
 };
 
-const DEFAULT_TEXT = {
-  acknowledge: '知道了',
+const DEFAULT_TEXT_ZH = {
+  acknowledge: '确定',
   title: 'Wisle',
   close: '关闭',
-  technicalDetails: '技术细节',
+  technicalDetails: '查看技术详情',
 };
+
+const DEFAULT_TEXT_EN = {
+  acknowledge: 'OK',
+  title: 'Wisle',
+  close: 'Close',
+  technicalDetails: 'View technical details',
+};
+
+const DEFAULT_TEXT = DEFAULT_TEXT_ZH;
 
 const VALID_TONES = new Set(['danger', 'warning', 'info', 'neutral']);
 
@@ -68,6 +77,7 @@ function normalizeRequestSection(raw) {
 /** @param {any} parent */
 function isScrimSquare(parent) {
   return (typeof process !== 'undefined' && process.platform === 'win32')
+    || Boolean(parent?.isFullScreen?.())
     || require('./chrome').isEffectivelyMaximized(parent);
 }
 
@@ -86,7 +96,8 @@ class ShellConfirmDialog {
     this.preload = preload;
     this.page = page;
     this.overlays = overlays;
-    this.text = { ...DEFAULT_TEXT, ...text };
+    this.customText = text && typeof text === 'object' ? { ...text } : {};
+    this.text = { ...DEFAULT_TEXT, ...this.customText };
     this.disposed = false;
     this.revision = 0;
     this.window = undefined;
@@ -127,30 +138,24 @@ class ShellConfirmDialog {
   focus() { this.active?.window.focus(); }
   get isOpen() { return this.active !== undefined; }
 
+  /** @param {unknown} locale */
+  localizedText(locale) {
+    const base = locale === 'en' ? DEFAULT_TEXT_EN : DEFAULT_TEXT_ZH;
+    return { ...base, ...this.customText };
+  }
+
   /**
-   * @param {any} parent - window blocked by this confirmation.
-   * @param {Record<string, any>} options - main-owned localized content + response choices
-   *   (+ optional `signal` AbortSignal, `technicalDetails` string).
-   * @returns Promise<{response:number}> cancellation on replace/abort/close/load failure.
+   * @param {Record<string, any>} options
+   * @param {any} parent
+   * @param {string} resolvedLocale
+   * @param {Record<string, string>} text
+   * @param {string[]} buttons
+   * @param {number} cancelId
    */
-  show(parent, options) {
-    const buttons = options.buttons ?? [this.text.acknowledge];
-    const cancelId = options.cancelId ?? buttons.length - 1;
-    if (this.disposed || options.signal?.aborted === true || parent.isDestroyed()) {
-      return Promise.resolve({ response: cancelId });
-    }
-    if (this.parent !== parent) { this.cancel(); this.close(); }
-    this.active?.finish(this.active.view.cancelId, true);
-    clearTimeout(this.closing);
-    this.closing = undefined;
-    const existing = this.window;
-    const window = existing ?? this.overlays.create(parent, this.preload, options.title ?? this.text.title, false);
-    this.window = window;
-    this.parent = parent;
-    const { isEffectivelyMaximized } = require('./chrome');
-    const view = {
+  buildView(options, parent, resolvedLocale, text, buttons, cancelId) {
+    return {
       revision: ++this.revision,
-      locale: /** @type {{ locale?: unknown }} */ (options).locale === 'en' ? 'en' : 'zh-CN',
+      locale: resolvedLocale,
       title: options.title ?? '',
       message: options.message ?? '', detail: options.detail ?? '',
       kind: options.kind === 'update' ? 'update' : 'confirmation',
@@ -160,9 +165,9 @@ class ShellConfirmDialog {
       requestSection: normalizeRequestSection(options.requestSection),
       detailTabs: options.kind === 'update' && Array.isArray(options.detailTabs) ? options.detailTabs : [],
       downloadMethods: Array.isArray(options.downloadMethods) ? options.downloadMethods : [],
-      buttons, cancelId, closeLabel: this.text.close,
+      buttons, cancelId, closeLabel: options.closeLabel ?? text.close,
       technicalDetails: options.technicalDetails ?? '',
-      technicalDetailsLabel: this.text.technicalDetails,
+      technicalDetailsLabel: options.technicalDetailsLabel ?? text.technicalDetails,
       maximized: isScrimSquare(parent),
       // Each prompt decides which (if any) buttons are destructive — the
       // renderer paints them with the danger outline so the risky verb reads
@@ -175,6 +180,31 @@ class ShellConfirmDialog {
       // `shell:theme` broadcast then keeps the card in step on later flips.
       scheme: currentTheme().scheme,
     };
+  }
+
+  /**
+   * @param {any} parent - window blocked by this confirmation.
+   * @param {Record<string, any>} options - main-owned localized content + response choices
+   *   (+ optional `signal` AbortSignal, `technicalDetails` string).
+   * @returns Promise<{response:number}> cancellation on replace/abort/close/load failure.
+   */
+  show(parent, options) {
+    const resolvedLocale = /** @type {{ locale?: unknown }} */ (options).locale === 'en' ? 'en' : 'zh-CN';
+    const text = this.localizedText(resolvedLocale);
+    const buttons = options.buttons ?? [text.acknowledge];
+    const cancelId = options.cancelId ?? buttons.length - 1;
+    if (this.disposed || options.signal?.aborted === true || parent.isDestroyed()) {
+      return Promise.resolve({ response: cancelId });
+    }
+    if (this.parent !== parent) { this.cancel(); this.close(); }
+    this.active?.finish(this.active.view.cancelId, true);
+    clearTimeout(this.closing);
+    this.closing = undefined;
+    const existing = this.window;
+    const window = existing ?? this.overlays.create(parent, this.preload, options.title ?? text.title, false);
+    this.window = window;
+    this.parent = parent;
+    const view = this.buildView(options, parent, resolvedLocale, text, buttons, cancelId);
     return new Promise((resolve) => {
       // The scrim corners track the parent silhouette; fake-maximized parents
       // flip on geometry, so keep pushing the effective state while open.
@@ -191,6 +221,8 @@ class ShellConfirmDialog {
         this.active = undefined;
         parent.off('resize', syncMaximized);
         parent.off('moved', syncMaximized);
+        parent.off('enter-full-screen', syncMaximized);
+        parent.off('leave-full-screen', syncMaximized);
         options.signal?.removeEventListener('abort', abort);
         if (!retain && !window.isDestroyed()) {
           window.webContents.send(UPDATE_DIALOG_IPC.changed, null);
@@ -201,7 +233,14 @@ class ShellConfirmDialog {
       this.active = { window, view, finish };
       parent.on('resize', syncMaximized);
       parent.on('moved', syncMaximized);
-      window.once('closed', () => { parent.off('resize', syncMaximized); parent.off('moved', syncMaximized); });
+      parent.on('enter-full-screen', syncMaximized);
+      parent.on('leave-full-screen', syncMaximized);
+      window.once('closed', () => {
+        parent.off('resize', syncMaximized);
+        parent.off('moved', syncMaximized);
+        parent.off('enter-full-screen', syncMaximized);
+        parent.off('leave-full-screen', syncMaximized);
+      });
       options.signal?.addEventListener('abort', abort, { once: true });
       if (existing !== undefined) {
         window.webContents.send(UPDATE_DIALOG_IPC.changed, view);

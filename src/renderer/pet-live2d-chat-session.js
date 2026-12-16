@@ -133,9 +133,9 @@ function chatSubmitModelChoice() {
   void Promise.resolve(petShell.chatSelectModel?.({
     provider: m.provider, model: m.model, reasoningEffort: effort,
   })).then((result) => {
-    if (result?.ok === false) { chatAppend('err', '模型切换没有成功'); }
+    if (result?.ok === false) { chatAppend('err', '切换模型失败'); }
   }).catch(() => {
-    chatAppend('err', '模型切换没有成功');
+    chatAppend('err', '切换模型失败');
   }).finally(() => {
     chatPickPending = false;
     trigger.disabled = false;
@@ -221,16 +221,16 @@ async function submitChat(text) {
         && row.text.slice(0, 60) === res.reply.slice(0, 60));
       if (res.reply && !replyShown) chatAppend('her', res.reply);
       if (chatLog[chatLog.length - 1]?.role !== 'err') {
-        const status = res.reason === 'turn-aborted' ? '这轮已中止'
-          : res.reason === 'timeout' ? '等待回复超时' : '这轮没有完成';
-        chatAppend('err', `${status}——点 ↗ 去会话里看详情`);
+        const status = res.reason === 'turn-aborted' ? '本轮对话已中止'
+          : res.reason === 'timeout' ? '等待回复超时' : '本轮对话未能完成';
+        chatAppend('err', `${status}，请点击 ↗ 在主会话查看详情`);
       }
       return;
     }
-    chatAppend('err', '没连上——稍后再试试');
+    chatAppend('err', '无法连接，请稍后重试');
   } catch (_) {
     chatSetBusy(false);
-    chatAppend('err', '没连上——稍后再试试');
+    chatAppend('err', '无法连接，请稍后重试');
   }
   say('chatFallback');
 }

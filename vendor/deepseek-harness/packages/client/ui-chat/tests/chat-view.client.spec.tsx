@@ -737,8 +737,8 @@ function expectRunningStatusLabels(status: HTMLElement): void {
 }
 
 const runningStatusCases = [
-  { mascot: 'default', minutes: /^深度求索中，用时 \d+分\d+秒 ···$/, hours: /^深度求索中，用时 \d+小时\d+分\d+秒 ···$/ },
-  { mascot: 'claude', minutes: /^正在思考，用时 \d+分\d+秒 ···$/, hours: /^正在思考，用时 \d+小时\d+分\d+秒 ···$/ },
+  { mascot: 'default', minutes: /^深度求索中，用时 \d+分\d+秒…$/, hours: /^深度求索中，用时 \d+小时\d+分\d+秒…$/ },
+  { mascot: 'claude', minutes: /^正在思考，用时 \d+分\d+秒…$/, hours: /^正在思考，用时 \d+小时\d+分\d+秒…$/ },
 ] as const
 
 function withClock(time: number, run: () => void): () => void {
@@ -2430,9 +2430,9 @@ describe('ChatView', () => {
     expect(pendingBubble).not.toBeNull()
     fireEvent.click(within(pendingBubble as HTMLElement).getByRole('button', { name: '复制' }))
     expect(writeText).toHaveBeenCalledWith('interrupt now')
-    expect(within(pendingBubble as HTMLElement).queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+    expect(within(pendingBubble as HTMLElement).queryByRole('button', { name: '从此处分支' })).toBeNull()
     expect(turnProcessControl(view.container)).toBeNull()
-    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒 ···$/)
+    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒…$/)
     // The status stays on the running Turn's tail; the steering waiting for the next Step follows it.
     expect(view.getByRole('status').compareDocumentPosition(view.getByText('interrupt now'))
       & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
@@ -2457,7 +2457,7 @@ describe('ChatView', () => {
     // carries a branch action.
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(1)
     const durableBubble = view.getByText('interrupt now').closest('[class*="userRow"]') as HTMLElement
-    expect(within(durableBubble).queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+    expect(within(durableBubble).queryByRole('button', { name: '从此处分支' })).toBeNull()
 
     act(() => {
       h.setSession({ running: false })
@@ -2465,7 +2465,7 @@ describe('ChatView', () => {
     })
     // The Turn Tail belongs to the closed Turn, independently of a later
     // steering bubble's placement in the Chat list.
-    const branchButtons = view.getAllByRole('button', { name: '在新对话中分支' })
+    const branchButtons = view.getAllByRole('button', { name: '从此处分支' })
     expect(branchButtons).toHaveLength(1)
     expect(branchButtons[0]!.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(branchButtons[0]!)
@@ -3081,7 +3081,7 @@ describe('ChatView', () => {
       '本轮运行失败plugin exploded',
       '本轮运行失败当前请求的额度已用尽QUOTA',
       '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
-      '任务已停止DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
+      '任务已停止Wisle 后台服务在本轮完成前意外退出（例如被强制结束、崩溃或关闭超时），重启后本轮已中止。未完成的工具调用结果未知。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps
     // neither a recharge affordance nor a toast of its own.
@@ -3132,7 +3132,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     // Branch renders only under assistant answers; user bubbles keep copy alone.
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(4)
-    const branchButtons = view.getAllByRole('button', { name: '在新对话中分支' })
+    const branchButtons = view.getAllByRole('button', { name: '从此处分支' })
     expect(branchButtons).toHaveLength(2)
     expect(branchButtons.map(button => button.getAttribute('aria-disabled'))).toEqual([null, null])
   })
@@ -3380,7 +3380,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     expect(renderedFlowKinds(view.container)).toEqual(['user', 'turn-process', 'context'])
     expect(turnProcessControl(view.container)).toBeNull()
-    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒 ···$/)
+    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒…$/)
     expect(view.container.querySelector('[data-chat-flow-kind="system-prompt"]')).toBeNull()
 
     act(() => {
@@ -3527,7 +3527,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     expect(turnProcessControl(view.container)).toBeNull()
-    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒 ···$/)
+    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒…$/)
     const processRow = view.getByText('inspect').closest('[data-chat-flow-kind="assistant-step"]') as HTMLElement
     expect(processRow.getAttribute('hidden')).toBeNull()
 
@@ -4200,7 +4200,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     // The user bubble offers no branch; the settled answer's is live.
-    const buttons = view.getAllByRole('button', { name: '在新对话中分支' })
+    const buttons = view.getAllByRole('button', { name: '从此处分支' })
     expect(buttons).toHaveLength(1)
     expect(buttons[0]!.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(buttons[0]!)
@@ -4212,14 +4212,14 @@ describe('ChatView', () => {
     const row = { id: SID, displayTitle: 'Project', blank: false, running: false, updatedAt: 0, retainedBy: { mainView: 1 } }
     const sessions = createSnapshotStore<SessionListState>({ ids: [SID], byId: { [SID]: row }, phase: 'ready', projectionsBySession: {} })
     const view = render(<h.ChatView {...h.props} useSessions={bindSnapshotSelector(sessions)} />)
-    expect(view.getAllByRole('button', { name: '在新对话中分支' })).toHaveLength(1)
+    expect(view.getAllByRole('button', { name: '从此处分支' })).toHaveLength(1)
     act(() => { sessions.set({ ...sessions.getSnapshot(), byId: { [SID]: { ...row, presentation: { owner: 'project', title: 'Project' } } } }) })
-    expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+    expect(view.queryByRole('button', { name: '从此处分支' })).toBeNull()
     expect(view.getByText('answer')).toBeTruthy()
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(2)
     expect(h.forkAt).not.toHaveBeenCalled()
     act(() => { sessions.set({ ...sessions.getSnapshot(), byId: { [SID]: row } }) })
-    fireEvent.click(view.getByRole('button', { name: '在新对话中分支' }))
+    fireEvent.click(view.getByRole('button', { name: '从此处分支' }))
     expect(h.forkAt).toHaveBeenCalledWith(3)
   })
 
@@ -4257,7 +4257,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     expect(view.getByText('change direction')).toBeTruthy()
     expect(chat.locations.getTurn(1)).toContain(later.key)
-    const branch = view.getByRole('button', { name: '在新对话中分支' })
+    const branch = view.getByRole('button', { name: '从此处分支' })
     expect(branch.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerDown(branch, { pointerType: 'touch' })
     fireEvent.click(branch)
@@ -4280,7 +4280,7 @@ describe('ChatView', () => {
     })
     const view = render(<h.ChatView {...h.props} />)
     expect(view.getAllByRole('button', { name: '复制' })).toHaveLength(2)
-    const buttons = view.getAllByRole('button', { name: '在新对话中分支' })
+    const buttons = view.getAllByRole('button', { name: '从此处分支' })
     expect(buttons).toHaveLength(1)
     expect(buttons[0]!.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(buttons[0]!)
@@ -4294,7 +4294,7 @@ describe('ChatView', () => {
     Object.assign(h.props, { useAccess })
     const view = render(<h.ChatView {...h.props} />)
     expect(view.getAllByRole('button', { name: '复制' }).length).toBeGreaterThan(0)
-    expect(view.queryByRole('button', { name: '在新对话中分支' })).toBeNull()
+    expect(view.queryByRole('button', { name: '从此处分支' })).toBeNull()
     expect(useAccess).toHaveBeenCalledWith('session/fork')
   })
 
@@ -4397,7 +4397,7 @@ describe('ChatView', () => {
     expect(h.toolOwners[0]?.block).toMatchObject({ callId: 'r1', argsRaw: '{"command":"cmd-r1"}' })
     expectRunningStatusLabels(view.getByRole('status'))
     expect(turnProcessControl(view.container)).toBeNull()
-    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒 ···$/)
+    expect(runningContent(view.container)?.textContent).toMatch(/^深度求索中，用时 \d+秒…$/)
   }))
 
   it('keeps the render_ui iframe visible and interactive when completed work folds and the next Turn starts', async () => {
@@ -4623,15 +4623,15 @@ describe('ChatView', () => {
     )
     const view = render(<h.ChatView {...h.props} />)
     const content = runningContent(view.container)!
-    expect(content.textContent).toBe('深度求索中，用时 9秒 ···')
+    expect(content.textContent).toBe('深度求索中，用时 9秒…')
     act(() => { h.setConnection('connecting') })
     act(() => { vi.advanceTimersByTime(5_000) })
-    expect(content.textContent).toBe('深度求索中，用时 9秒 ···')
+    expect(content.textContent).toBe('深度求索中，用时 9秒…')
     act(() => { h.setConnection('disconnected') })
     act(() => { vi.advanceTimersByTime(5_000) })
-    expect(content.textContent).toBe('深度求索中，用时 9秒 ···')
+    expect(content.textContent).toBe('深度求索中，用时 9秒…')
     act(() => { h.setConnection('connected') })
-    expect(content.textContent).toBe('深度求索中，用时 19秒 ···')
+    expect(content.textContent).toBe('深度求索中，用时 19秒…')
   }))
 
   it.each(runningStatusCases)('the $mascot running clock reads hours once the turn passes an hour', ({ mascot, minutes, hours }) => withClock(3_600_000, () => {
@@ -5525,8 +5525,8 @@ describe('ChatView', () => {
     view.unmount()
     const loading = makeHarness({}, { openState: 'loading' })
     const lv = render(<loading.ChatView {...loading.props} />)
-    expect(lv.getByRole('status', { name: '载入历史…' }).querySelector('[data-state="ongoing"]')).not.toBeNull()
-    expect(lv.queryByText('载入历史…')).toBeNull()
+    expect(lv.getByRole('status', { name: '正在加载历史…' }).querySelector('[data-state="ongoing"]')).not.toBeNull()
+    expect(lv.queryByText('正在加载历史…')).toBeNull()
   })
 
   it('renders command nodes as durable rows: settled text, error state, executing spinner, run-less soft-fall', () => {
@@ -5595,7 +5595,7 @@ describe('ChatView', () => {
     expect(view.queryByText('正在压缩…')).toBeNull()
     expect(view.queryByText('上下文已压缩')).toBeNull()
     expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()
-    const row = view.getByRole('button', { name: /compact.*在侧栏查看压缩摘要/ })
+    const row = view.getByRole('button', { name: /压缩上下文.*查看压缩摘要/ })
     expect(row.getAttribute('aria-expanded')).toBeNull()
     expect(row.getAttribute('data-compaction-seq')).toBe('8')
     expect(row.querySelector('[data-compaction-icon="context"]')).not.toBeNull()

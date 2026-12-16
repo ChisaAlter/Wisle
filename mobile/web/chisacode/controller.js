@@ -28,7 +28,7 @@ function transportModeLabel(mode, serverOrigin = '') {
     case 'relay':
       return '服务器中继 · 端到端加密';
     default:
-      return 'dshd · 端到端加密';
+      return '端到端加密连接';
   }
 }
 
@@ -61,7 +61,7 @@ function connectionPhase(state) {
     return { phase: 'online', label: '' };
   }
   if (status === 'connecting') {
-    return { phase: 'connecting', label: '正在重新连接电脑…' };
+    return { phase: 'connecting', label: '正在重新连接…' };
   }
   const reason = typeof state?.reason === 'string' && state.reason ? `：${state.reason}` : '';
   return { phase: 'offline', label: `连接已断开${reason}；正在等待重连` };
@@ -78,7 +78,7 @@ function connectionPhase(state) {
  */
 function watchConnection(client, handlers = {}) {
   if (typeof client?.subscribeConnectionStatus !== 'function') {
-    throw new Error('DaemonClient 不支持连接状态订阅');
+    throw new Error('当前客户端不支持连接状态订阅');
   }
   let sawDrop = false;
   return client.subscribeConnectionStatus((state) => {

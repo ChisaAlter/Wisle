@@ -79,7 +79,7 @@ const QQ_IMAGE_FILENAME = /\.(?:gif|jpe?g|png|webp)$/i;
 
 function helpText() {
   return [
-    t('QQ 机器人已连接 DeepSeek Harness。'),
+    t('QQ 机器人已连接 Wisle。'),
     '',
     t('直接发送文字、图片或文件即可继续当前会话。'),
     t('/new  开启一个全新会话'),
@@ -785,7 +785,7 @@ export class QqHarnessBridge {
       }
       if (!hasImages && !hasFiles && command === '/status') {
         await this.#harness.ensureRunning({ signal: this.#signal });
-        await this.#bot.sendText(target, t('QQ 机器人与 DeepSeek Harness 连接正常。'));
+        await this.#bot.sendText(target, t('QQ 机器人与 Wisle 连接正常。'));
         await markMessageSeen();
         return;
       }

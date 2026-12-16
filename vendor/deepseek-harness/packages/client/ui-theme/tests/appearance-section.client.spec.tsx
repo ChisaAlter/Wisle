@@ -904,6 +904,23 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('radio', { name: COPY['effect.preset.aurora'] }))
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'aurora',
+      backgroundEffectColors: ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
+      backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
+      backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
+    })
+  })
+
+  it('enables the dynamic background effect when saving a scheme while the switch is off', () => {
+    const b = mount('system', { backgroundEffect: 'none' })
+    const effectSection = screen.getByRole('heading', { name: COPY['effect.title'] }).closest('section')!
+    fireEvent.click(within(effectSection).getByRole('button', { name: COPY['effect.configure'] }))
+    fireEvent.click(screen.getByRole('radio', { name: COPY['effect.preset.aurora'] }))
+    fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
+    expect(b.setWallpaper).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
       backgroundEffectPreset: 'aurora',
       backgroundEffectColors: ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa'],
       backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
@@ -924,6 +941,7 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
     // The draft starts from the shipped aurora scheme; the color edit lands on it.
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
       backgroundEffectPreset: 'custom',
       backgroundEffectColors: ['', '', '#2dd4bf', '#112233', '#818cf8', '#34d399', '#a78bfa'],
       backgroundEffectSpeed: 160,
@@ -1126,6 +1144,12 @@ describe('AppearanceSection', () => {
     const tile = css.match(/\.themeCube(?:\s*,\s*\.materialTile)?\s*\{([^}]*)\}/)
     expect(tile).not.toBeNull()
     expect(tile![1]).toContain('height: 48px;')
+
+    for (const pattern of [/\.selected\s*\{([^}]*)\}/, /\.cardActive\s*\{([^}]*)\}/, /\.schemeCard\[data-active\]\s*\{([^}]*)\}/]) {
+      const match = css.match(pattern)
+      expect(match, String(pattern)).not.toBeNull()
+      expect(match![1]).not.toMatch(/box-shadow:[^;]*0 0 0 (?:1|1\.5|2)px/)
+    }
   })
 
   it('skips ThemeLibrary re-renders and OKLCH preview recomputation when dragging appearance sliders', () => {
@@ -1181,5 +1205,16 @@ describe('AppearanceSection', () => {
     const groveCard = screen.getByText('Grove').closest('article') as HTMLElement
     fireEvent.click(within(groveCard).getByRole('button', { name: COPY['library.export'] }))
     expect(writeClipboard).toHaveBeenCalledWith(serializeThemeFamily(updatedCustom))
+  })
+
+  it('does not claim terminal opacity needs a backdrop while native acrylic or crystal material is active', () => {
+    document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
+    try {
+      mount('dark', { backgroundEffect: 'none', wallpaperImage: '', windowAcrylic: true, terminalOpacity: 75 })
+      expect(screen.queryByText(COPY['glass.terminalNeedsBackdrop'])).toBeNull()
+      expect(screen.getByText(COPY['glass.terminalHint'])).toBeDefined()
+    } finally {
+      document.documentElement.removeAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
+    }
   })
 })

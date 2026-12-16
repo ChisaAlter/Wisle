@@ -30,7 +30,7 @@ function buildMapNode(markers: MarkerInfo[], route: [number, number][] | null): 
       label: marker.label,
       coordinates: [marker.lng, marker.lat],
     })),
-    ...(route && route.length >= 2 ? { routes: [{ id: "whale-street-route", label: "Route", coordinates: route }] } : {}),
+    ...(route && route.length >= 2 ? { routes: [{ id: "whale-street-route", label: t("route"), coordinates: route }] } : {}),
     ...(markers.length === 1 ? { center: [markers[0].lng, markers[0].lat], zoom: 13 } : {}),
   };
 }

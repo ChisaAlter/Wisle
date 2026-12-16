@@ -13,7 +13,7 @@ const ROUTES = {
   github: {
     id: 'github',
     label: 'GitHub',
-    detail: '国外线路 · GitHub Releases 直连',
+    detail: '国际线路 · GitHub',
     verified: true,
     apiBase: `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`,
     page: RELEASES_PAGE,

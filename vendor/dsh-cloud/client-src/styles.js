@@ -16,8 +16,7 @@ const CSS = `
   -webkit-app-region: no-drag;
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
-    transform 180ms var(--ds-ease-spring-snappy, ease);
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease);
 }
 .dshc-launcherTrigger[data-signed-out='true'] { width: 28px; height: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
 @media (hover: hover) {
@@ -33,7 +32,6 @@ const CSS = `
 .dshc-launcherTrigger:active {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
-  transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press, ease);
 }
@@ -43,7 +41,6 @@ const CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
   .dshc-launcherTrigger { transition: none; }
-  .dshc-launcherTrigger:active { transform: none; }
 }
 .dshc-launcherRail { width: 36px; }
 .dshc-launcherRail .dshc-launcherTrigger,
@@ -114,7 +111,9 @@ const CSS = `
   margin-bottom: 4px;
   box-sizing: border-box;
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-md));
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
@@ -194,6 +193,10 @@ const CSS = `
   min-height: 24px;
 }
 [data-dsh-sidebar-dock='true'] .dshc-noticeCard { margin-bottom: 0; }
+:root[data-dsh-minimal] .dshc-noticeCard {
+  outline: 1px solid var(--dsw-alias-border-l2);
+  outline-offset: -1px;
+}
 
 .dshc-page {
   display: flex; flex-direction: column; gap: 16px; max-width: 640px; padding: 4px 0 16px;
@@ -611,7 +614,6 @@ const CSS = `
 }
 .dshc-transferModeCard[aria-checked='true'] {
   border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
 }
 .dshc-transferModeCard:focus-visible {
