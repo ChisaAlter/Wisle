@@ -1,8 +1,9 @@
 'use strict';
 
-// Dual-layout CJS loader for canonical `vendor/dsh-shared/lib/secret-redactor.cjs`:
+// Three-layout CJS loader for canonical `vendor/dsh-shared/lib/secret-redactor.cjs`:
 // - Dev / tests: `<repo>/vendor/dsh-shared/lib/secret-redactor.cjs`
 // - Packaged Electron (`app.asar` + `extraResources`): `<resourcesPath>/vendor/dsh-shared/lib/secret-redactor.cjs`
+// - Packaged `app.asar.unpacked` worker threads (no `process.resourcesPath`): `<resources>/app.asar.unpacked/src/shared -> ../../../vendor/dsh-shared/lib/secret-redactor.cjs`
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -11,6 +12,7 @@ const candidates = [
   ...(typeof process.resourcesPath === 'string' && process.resourcesPath
     ? [path.join(process.resourcesPath, 'vendor', 'dsh-shared', 'lib', 'secret-redactor.cjs')]
     : []),
+  path.join(__dirname, '..', '..', '..', 'vendor', 'dsh-shared', 'lib', 'secret-redactor.cjs'),
 ];
 
 const target = candidates.find((candidate) => fs.existsSync(candidate));

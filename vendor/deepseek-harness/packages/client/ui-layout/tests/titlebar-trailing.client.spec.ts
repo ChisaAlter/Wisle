@@ -52,6 +52,7 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(declarations('.handle')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.overlayLayer > *')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.phoneBackdrop')?.get('-webkit-app-region')).toBe('no-drag')
+    expect(declarations('.phoneBackdrop')?.get('background')).toBe('var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1))')
     expect(declarations('.frame[data-phone-sidebar] .sidebarCol')?.get('-webkit-app-region')).toBe('no-drag')
     expect(declarations('.frame[data-phone-details] .detailsCol')?.get('-webkit-app-region')).toBe('no-drag')
     // Closed drawers translate offscreen; the hole must not apply while closed

@@ -5,7 +5,7 @@
  * no tab stop, no keyboard activation — while the documented entrance (whose
  * first frame already reads `data-state="closed"`) stays reachable.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Menu } from '../src/Menu.tsx'
@@ -101,5 +101,126 @@ describe('Menu retained exit frame', () => {
     expect(onSelect).toHaveBeenCalledWith('a')
     await act(async () => { await Promise.resolve() })
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('keeps an external anchor bound through exit presence without churning anchor-name on rerenders', () => {
+    vi.useFakeTimers()
+    function ExternalAnchorHarness({ tick }: { tick: number }) {
+      const [open, setOpen] = useState(true)
+      const anchorRef = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <button ref={anchorRef} type="button" data-tick={tick} onClick={() => { setOpen(v => !v) }}>
+            Workspace
+          </button>
+          <Menu
+            open={open}
+            portal
+            anchor={null}
+            anchorRef={anchorRef}
+            items={items}
+            onClose={() => { setOpen(false) }}
+          />
+        </>
+      )
+    }
+
+    const view = render(<ExternalAnchorHarness tick={0} />)
+    const trigger = screen.getByRole('button', { name: 'Workspace' })
+    const initialAnchor = trigger.style.getPropertyValue('anchor-name')
+    expect(initialAnchor).toMatch(/^--dsh-menu-trigger-/)
+
+    const menu = document.querySelector<HTMLElement>('[data-menu-material]')
+    expect(menu).not.toBeNull()
+    expect(menu?.style.positionAnchor).toBe(initialAnchor)
+
+    // Unrelated rerenders while open must not strip and re-apply anchor-name.
+    const setPropertySpy = vi.spyOn(trigger.style, 'setProperty')
+    view.rerender(<ExternalAnchorHarness tick={1} />)
+    view.rerender(<ExternalAnchorHarness tick={2} />)
+    expect(setPropertySpy).not.toHaveBeenCalledWith('anchor-name', expect.anything(), expect.anything())
+    expect(setPropertySpy).not.toHaveBeenCalledWith('anchor-name', expect.anything())
+    setPropertySpy.mockRestore()
+
+    // Logical close keeps both the retained menu and its CSS anchor alive until PRESENCE_EXIT_MS.
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menu')).toBeNull()
+    const retiring = document.querySelector<HTMLElement>('[data-menu-material]')
+    expect(retiring).not.toBeNull()
+    expect(retiring?.getAttribute('data-state')).toBe('closed')
+    expect(trigger.style.getPropertyValue('anchor-name')).toBe(initialAnchor)
+
+    act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+    expect(document.querySelector('[data-menu-material]')).toBeNull()
+    expect(trigger.style.getPropertyValue('anchor-name')).toBe('')
+  })
+
+  it('retains the measured getAnchorRect position during exit presence instead of snapping hidden', () => {
+    vi.useFakeTimers()
+    const anchorRect = new DOMRect(120, 80, 140, 28)
+    function RectAnchorHarness() {
+      const [open, setOpen] = useState(true)
+      return (
+        <Menu
+          open={open}
+          portal
+          getAnchorRect={() => anchorRect}
+          anchor={<button type="button" onClick={() => { setOpen(v => !v) }}>RectTrigger</button>}
+          items={items}
+          onClose={() => { setOpen(false) }}
+        />
+      )
+    }
+
+    render(<RectAnchorHarness />)
+    const menu = document.querySelector<HTMLElement>('[data-menu-material]')
+    expect(menu).not.toBeNull()
+    expect(menu?.style.visibility).not.toBe('hidden')
+    const openTop = menu?.style.top
+    const openLeft = menu?.style.left
+    expect(openTop).toBeTruthy()
+    expect(openLeft).toBeTruthy()
+
+    // Logical close keeps the last measured position until PRESENCE_EXIT_MS unmounts it.
+    fireEvent.click(screen.getByRole('button', { name: 'RectTrigger' }))
+    const retiring = document.querySelector<HTMLElement>('[data-menu-material]')
+    expect(retiring).not.toBeNull()
+    expect(retiring?.getAttribute('data-state')).toBe('closed')
+    expect(retiring?.style.visibility).not.toBe('hidden')
+    expect(retiring?.style.top).toBe(openTop)
+    expect(retiring?.style.left).toBe(openLeft)
+
+    act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+    expect(document.querySelector('[data-menu-material]')).toBeNull()
+  })
+
+  it('blurs a focused control inside the retiring menu when controlled open becomes false', () => {
+    vi.useFakeTimers()
+    function SearchMenuHarness() {
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => { setOpen(v => !v) }}>Toggle</button>
+          <Menu
+            open={open}
+            anchor={null}
+            anchorRef={{ current: document.body }}
+            items={items}
+            search={{ value: '', onChange: () => {}, label: 'Filter' }}
+            onClose={() => { setOpen(false) }}
+          />
+        </>
+      )
+    }
+
+    render(<SearchMenuHarness />)
+    const search = screen.getByRole('searchbox', { name: 'Filter' })
+    expect(document.activeElement).toBe(search)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle' }))
+    expect(document.activeElement).not.toBe(search)
+
+    act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
+    expect(document.querySelector('[data-menu-material]')).toBeNull()
   })
 })

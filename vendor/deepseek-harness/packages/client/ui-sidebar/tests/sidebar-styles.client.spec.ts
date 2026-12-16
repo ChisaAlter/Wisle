@@ -369,4 +369,11 @@ describe('SidebarRoot.module.css', () => {
     expect(searchFocus?.get('--search-box-shadow')).not.toContain('0 0 0 3px')
     expect(searchFocus?.get('--search-box-shadow')).not.toContain('--dsw-focus-ring-color')
   })
+
+  it('keeps sidebar dock and rail popup triggers stationary on active press', () => {
+    expect(declarations('.dockBtn[aria-haspopup]')?.get('transition')).not.toContain('transform')
+    expect(declarations('.dockBtn[aria-haspopup]:active')?.get('transform')).toBe('none')
+    expect(declarations('.railBtn[aria-haspopup]')?.get('transition')).not.toContain('transform')
+    expect(declarations('.railBtn[aria-haspopup]:active')?.get('transform')).toBe('none')
+  })
 })

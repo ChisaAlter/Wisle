@@ -17,6 +17,7 @@ const {
   listRoutes,
   routeSnapshot,
   normalizeAssets,
+  isPublishedCnbDesktopRelease,
   isCnbDesktopRelease,
 } = require('../shared/release-routes');
 
@@ -196,7 +197,7 @@ async function releaseRaw(route, tag, { timeoutMs, signal, channel = 'stable' } 
       timeoutMs,
       { signal },
     );
-    return route === 'cnb' && !isCnbDesktopRelease(release, { channel: activeChannel }) ? null : release;
+    return route === 'cnb' && !isPublishedCnbDesktopRelease(release) ? null : release;
   }
   if (route === 'cnb') {
     const list = await fetchCnbDesktopReleases(desc.apiBase, { timeoutMs, signal, channel: activeChannel });

@@ -82,3 +82,50 @@ test('latestFor never triggers a downgrade when a nightly build returns to stabl
   assert.equal(upgrade.status, 'available');
   assert.equal(upgrade.latest, '1.2.3');
 });
+
+test('CNB exact tag lookups allow published prerelease tags regardless of channel while still rejecting drafts and staging uploads', async (t) => {
+  const { fetchRouteReleaseRaw } = require('../main/update-route-fetch');
+  const previousFetch = global.fetch;
+  const byTag = {
+    'v1.2.3-nightly.10': makeRelease('v1.2.3-nightly.10', { prerelease: true }),
+    'v1.2.3-rc.1': makeRelease('v1.2.3-rc.1', { prerelease: true }),
+    'v2.0.0': makeRelease('v2.0.0', { prerelease: true }), // mirror staging upload
+    'v2.0.1-nightly.1': makeRelease('v2.0.1-nightly.1', { draft: true, prerelease: true }),
+    'magpie-v1.0.0': makeRelease('magpie-v1.0.0', { prerelease: false }),
+  };
+  global.fetch = async (url) => {
+    const tag = decodeURIComponent(String(url).split('/releases/tags/')[1] || '');
+    const body = byTag[tag];
+    if (!body) return { ok: false, status: 404, json: async () => null };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  t.after(() => { global.fetch = previousFetch; });
+
+  for (const tag of ['v1.2.3-nightly.10', 'v1.2.3-rc.1']) {
+    const launcherRawDefault = await releaseSource.releaseRaw('cnb', tag);
+    assert.equal(launcherRawDefault?.tag_name, tag);
+    const launcherRawStable = await releaseSource.releaseRaw('cnb', tag, { channel: 'stable' });
+    assert.equal(launcherRawStable?.tag_name, tag);
+    const mainRaw = await fetchRouteReleaseRaw({
+      route: 'cnb',
+      tag,
+      userAgentVersion: '1.2.3-nightly.2',
+      githubJson: async () => null,
+      compareVersions: () => 0,
+      channel: 'stable',
+    });
+    assert.equal(mainRaw?.tag_name, tag);
+  }
+
+  for (const rejectedTag of ['v2.0.0', 'v2.0.1-nightly.1', 'magpie-v1.0.0']) {
+    assert.equal(await releaseSource.releaseRaw('cnb', rejectedTag), null);
+    assert.equal(await fetchRouteReleaseRaw({
+      route: 'cnb',
+      tag: rejectedTag,
+      userAgentVersion: '1.2.3',
+      githubJson: async () => null,
+      compareVersions: () => 0,
+      channel: 'nightly',
+    }), null);
+  }
+});

@@ -3990,7 +3990,7 @@ html[data-dsh-minimal] .dshpad-menu::before{background:var(--dshpad-surface-soli
 .dshpad-mi svg{width:15px;height:15px}
 .dshpad-menu button.is-danger .dshpad-mi{color:inherit}
 
-.dshpad-focus{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42));animation:dshpad-fade .18s ease-out;-webkit-app-region:no-drag}
+.dshpad-focus{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;background:var(--dsh-modal-mask-bg,var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42)));animation:dshpad-fade .18s ease-out;-webkit-app-region:no-drag}
 .dshpad-focus-panel{position:relative;isolation:isolate;display:flex;flex-direction:column;width:min(640px,92vw);max-height:100%;overflow:hidden;padding:8px 14px 12px;border-radius:var(--dsh-modal-radius,16px);background:transparent;border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-modal-shadow);color:var(--dshpad-fg)}
 .dshpad-focus-panel::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-modal-backdrop);backdrop-filter:var(--dshpad-modal-backdrop)}
 html[data-dsh-minimal] .dshpad-focus-panel::before{background:var(--dshpad-surface-solid)}

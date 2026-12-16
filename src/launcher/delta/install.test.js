@@ -729,3 +729,65 @@ test('contributeStatus surfaces lastError after a failed install', async () => {
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('installDelta on CNB resolves exact prerelease tags and forwards nightly channel for latest lookups', async (t) => {
+  const previousFetch = global.fetch;
+  const seenUrls = [];
+  const nightlyRel = {
+    tag_name: 'v1.2.3-nightly.10',
+    draft: false,
+    prerelease: true,
+    assets: [
+      {
+        name: 'Wisle-delta-1.2.3-nightly.2-1.2.3-nightly.10.zip',
+        browser_download_url: 'https://cnb.cool/example/delta.zip',
+        size: 128,
+      },
+      {
+        name: 'SHA512SUMS.txt',
+        browser_download_url: 'https://cnb.cool/example/SHA512SUMS.txt',
+        size: 64,
+      },
+    ],
+  };
+  global.fetch = async (url) => {
+    const href = String(url);
+    seenUrls.push(href);
+    if (href.includes('/releases/tags/')) {
+      return { ok: true, status: 200, json: async () => nightlyRel };
+    }
+    return { ok: true, status: 200, json: async () => [nightlyRel] };
+  };
+  t.after(() => { global.fetch = previousFetch; });
+
+  const makeDeps = (loadConfig) => ({
+    isLauncherPackage: () => true,
+    installedInfo: () => ({
+      registeredInstall: true,
+      version: '1.2.3-nightly.2',
+      installPath: tmpdir(),
+    }),
+    loadConfig,
+    route: 'cnb',
+    deltaDir: tmpdir(),
+    update: {
+      downloadReleaseAsset: async (_info, dest) => {
+        fs.writeFileSync(dest, 'fake-delta');
+      },
+    },
+    applyFile: async () => ({ ok: true, applied: { added: 0, patched: 1, deleted: 0, skipped: 0 } }),
+    invalidateInstalledCache: () => {},
+  });
+
+  // Exact prerelease tag on CNB works even when config channel is stable.
+  const exactRes = await installDelta('v1.2.3-nightly.10', null, makeDeps(() => ({ downloadRoute: 'cnb', updateChannel: 'stable' })));
+  assert.equal(exactRes.ok, true);
+  assert.equal(exactRes.tag, 'v1.2.3-nightly.10');
+
+  // Empty tag (latest) uses packaged nightly channel derived from installed version.
+  const latestRes = await installDelta('', null, makeDeps(() => ({ downloadRoute: 'cnb' })));
+  assert.equal(latestRes.ok, true);
+  assert.equal(latestRes.tag, 'v1.2.3-nightly.10');
+  assert.ok(seenUrls.some((u) => u.includes('/releases/tags/v1.2.3-nightly.10')));
+  assert.ok(seenUrls.some((u) => u.includes('/releases?page_size=100')));
+});

@@ -668,44 +668,44 @@ function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   }
 }
 
+/** @param {Record<string, any>} credentials @param {Record<string, any>} creds @param {{ overwriteMismatch: boolean, credentialsUnreadable: boolean, credentialsNeedWrite: boolean }} state */
+function persistCredentialsForSave(credentials, creds, { overwriteMismatch, credentialsUnreadable, credentialsNeedWrite }) {
+  if (overwriteMismatch) {
+    backupUnreadableCredentials(credentialsPath());
+    writeCredentials(credentials);
+  } else if (!credentialsUnreadable && (credentialsNeedWrite || !isDeepStrictEqual(creds, credentials))) {
+    writeCredentials(credentials);
+  }
+}
+
 /** @param {Record<string, any>} [next] @param {Record<string, any>} [options] */
 function saveConfig(next, options = {}) {
   const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable, credentialsUnreadableReason, ledgerState } = readConfigLayers(true);
   if (configUnreadable) throw new Error(`设置文件暂时无法读取，未保存：${/** @type {any} */ (configUnreadable).code || /** @type {any} */ (configUnreadable).message}`);
   const overwriteMismatch = resolveCredentialOverwrite(credentialsUnreadable, credentialsUnreadableReason, next, options);
-  const merged = normalizeLauncherSettings(
-    normalizeStarPromptInConfig(
-      normalizePetStateInConfig(normalizeLive2dPetStateInConfig(normalizeRemoteConfig(normalizePluginRecovery(normalizeHarnessRecovery({ ...current, ...next }))))),
-    ),
-  );
+  const merged = normalizeLauncherSettings(normalizeStarPromptInConfig(
+    normalizePetStateInConfig(normalizeLive2dPetStateInConfig(normalizeRemoteConfig(normalizePluginRecovery(normalizeHarnessRecovery({ ...current, ...next }))))),
+  ));
   if (merged.githubToken === '********') merged.githubToken = current.githubToken;
   if (merged.apiKey === '********') merged.apiKey = current.apiKey;
   merged.locale = merged.locale === 'en' ? 'en' : 'zh';
   delete merged.pluginSubagent;
   delete merged.dshbotEnabled;
   delete merged.dshbotPreset;
-  // Commit pet-ledger.json BEFORE stripping/updating config.json so crash recovery never loses data.
+  // Commit pet-ledger.json and credentials.json BEFORE stripping/updating config.json so failures never erase legacy data.
   persistPetLedgerForSave(merged, stored, ledgerState, next);
   const { apiKey, baseUrl, githubToken, remoteToken, remoteRelayToken, remoteDevices, ...rawSettingsLayer } = merged;
+  const credentials = {
+    apiKey: apiKey || '', baseUrl: baseUrl || '', githubToken: githubToken || '',
+    remoteToken: remoteToken || '', remoteRelayToken: remoteRelayToken || '',
+    remoteDevices: Array.isArray(remoteDevices) ? remoteDevices : [],
+  };
+  persistCredentialsForSave(credentials, creds, { overwriteMismatch, credentialsUnreadable, credentialsNeedWrite });
   const settingsLayer = { ...rawSettingsLayer, live2dPet: stripPetLedgerFields(merged.live2dPet) };
   const publicLayer = (credentialsUnreadable && !overwriteMismatch) ? retainUnmigratedCredentials(settingsLayer, stored) : settingsLayer;
   if (!isDeepStrictEqual(stored, publicLayer)) {
     writeJson(configPath(), publicLayer);
     settingsCache = null;
-  }
-  const credentials = {
-    apiKey: apiKey || '',
-    baseUrl: baseUrl || '',
-    githubToken: githubToken || '',
-    remoteToken: remoteToken || '',
-    remoteRelayToken: remoteRelayToken || '',
-    remoteDevices: Array.isArray(remoteDevices) ? remoteDevices : [],
-  };
-  if (overwriteMismatch) {
-    backupUnreadableCredentials(credentialsPath());
-    writeCredentials(credentials);
-  } else if (!credentialsUnreadable && (credentialsNeedWrite || !isDeepStrictEqual(creds, credentials))) {
-    writeCredentials(credentials);
   }
   configRevisionValue += 1;
   return merged;

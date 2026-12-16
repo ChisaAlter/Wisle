@@ -9,6 +9,7 @@ const {
   DESKTOP_TAG_RE,
   CNB_PAGE_SIZE,
   CNB_MAX_PAGES,
+  isPublishedCnbDesktopRelease,
   isCnbDesktopRelease,
 } = require('../shared/release-routes');
 
@@ -86,7 +87,7 @@ async function fetchRouteReleaseRaw({ route, tag, userAgentVersion, githubJson, 
   );
   if (tag) {
     const release = await fetchJson(`${desc.apiBase}/releases/tags/${encodeURIComponent(String(tag).trim())}`);
-    return route === 'cnb' && !isCnbDesktopRelease(release, { channel: activeChannel }) ? null : release;
+    return route === 'cnb' && !isPublishedCnbDesktopRelease(release) ? null : release;
   }
   if (route === 'cnb') {
     const list = await fetchCnbDesktopReleases(desc.apiBase, userAgentVersion, { timeoutMs, signal, channel: activeChannel });

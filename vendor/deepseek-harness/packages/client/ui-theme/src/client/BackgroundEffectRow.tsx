@@ -405,6 +405,9 @@ export function BackgroundEffectRow({
         onClose={() => { setOpen(false) }}
         onSave={(draft) => {
           setWallpaper({
+            // Saving the scheme is an explicit "apply": turn the layer on so
+            // the configured dynamic background actually shows on the page.
+            backgroundEffect: 'gradient',
             backgroundEffectPreset: draft.preset,
             backgroundEffectColors: [...draft.colors],
             backgroundEffectSpeed: draft.speed,

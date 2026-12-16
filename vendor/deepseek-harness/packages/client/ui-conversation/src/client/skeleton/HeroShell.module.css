@@ -166,15 +166,11 @@
   line-height: 20px;
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 .workspace:active:not(:disabled) {
-  transform: scale(0.97);
-  transition-duration: var(--ds-duration-instant);
-  transition-timing-function: var(--ds-ease-micro-press);
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .workspace[aria-expanded='true'] {
@@ -212,7 +208,7 @@
 .chevron {
   flex: none;
   color: var(--dsw-alias-label-caption);
-  transition: transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+  transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 /* Dialog field: 44 tall on the modal's 332 content column, hairline
@@ -266,9 +262,5 @@
   .chevron,
   .modalInput {
     transition: none;
-  }
-
-  .workspace:active:not(:disabled) {
-    transform: none;
   }
 }

@@ -106,4 +106,14 @@ describe('plugin page touch rules', () => {
     }
     expect(rule?.[2]).toContain('font-size: 16px')
   })
+
+  it('uses frosted menu surface on the registry popover and smooth non-overshooting chevron transitions', () => {
+    const registry = ruleBody('.registry')
+    expect(registry).toContain('background: var(--dsw-specific-menu, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)))')
+    expect(registry).toContain('backdrop-filter: var(--dsw-menu-backdrop-filter, none)')
+    expect(ruleBody('.guideChevron')).toContain('var(--ds-ease-spring-smooth')
+    expect(ruleBody('.guideChevron')).not.toContain('spring-snappy')
+    expect(ruleBody('.detailsChevron')).toContain('var(--ds-ease-spring-smooth')
+    expect(ruleBody('.detailsChevron')).not.toContain('spring-snappy')
+  })
 })

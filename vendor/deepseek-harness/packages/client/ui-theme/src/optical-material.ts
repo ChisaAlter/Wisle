@@ -378,7 +378,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     const l3PanelCardAlpha = isDark ? Math.round(38 + 62 * s) : Math.round(52 + 48 * s)
     const l3ModalPanelAlpha = s >= 1
       ? 100
-      : (isDark ? Math.round(78 + 20 * s) : Math.round(82 + 16 * s))
+      : (isDark ? Math.round(24 + 72 * s) : Math.round(32 + 64 * s))
     return {
       flatChrome: false,
       effectiveSolidity,
@@ -413,7 +413,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       l3MenuAlpha: 58,
       l3PanelAlpha: 0,
       l3PanelCardAlpha: 16,
-      l3ModalPanelAlpha: input.mode === 'dark' ? 76 : 82,
+      l3ModalPanelAlpha: input.mode === 'dark' ? 18 : 26,
       terminalAlpha,
       composerBackdropFilter: lowPower ? 'none' : 'blur(12px) saturate(125%)',
       modalBackdropFilter: lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)',
@@ -430,7 +430,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
   const l3ModalPanelAlpha = s >= 1
     ? 100
-    : (input.mode === 'dark' ? Math.round(74 + 24 * s) : Math.round(80 + 18 * s))
+    : (input.mode === 'dark' ? Math.round(16 + 76 * s) : Math.round(24 + 70 * s))
   return {
     flatChrome: false,
     effectiveSolidity,
@@ -646,6 +646,13 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ? (isDark ? 34 : 52)
     : Math.round((isDark ? 34 : 52) + (nativeWindowMaterial ? 66 : 44) * s)
   const elevatedOverlayAlpha = s >= 1 ? 100 : Math.round(88 + 10 * s)
+  const elevatedSurfaceAlpha = transparentLive
+    ? (isDark ? 76 : 82)
+    : s >= 1
+      ? 100
+      : nativeWindowMaterial
+        ? (isDark ? Math.round(78 + 20 * s) : Math.round(82 + 16 * s))
+        : (isDark ? Math.round(74 + 24 * s) : Math.round(80 + 18 * s))
 
   const surfaceSolid = solidColor(base, mode, '--dsh-workspace-surface-bg')
   const tabSolid = solidColor(base, mode, '--dsh-chrome-tab-active-bg')
@@ -686,17 +693,20 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-workspace-surface-bg'] = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
   tokens['--dsh-composer-bg'] = mixAlpha(composerSolid, m.l3ComposerAlpha)
   tokens['--dsh-panel-bg'] = mixAlpha(panelSolid, m.l3PanelAlpha)
-  tokens['--dsh-modal-panel-bg'] = mixAlpha(panelSolid, m.l3ModalPanelAlpha)
+  tokens['--dsh-modal-panel-bg'] = translucentSurface(panelSolid, m.l3ModalPanelAlpha, mode, darkOverlayLift)
+  if (s < 1) {
+    tokens['--dsh-modal-mask-bg'] = mode === 'dark' ? 'rgba(0, 0, 0, 0.16)' : 'rgba(0, 0, 0, 0.08)'
+  }
   tokens['--dsh-panel-rail-bg'] = s >= 1
     ? panelRailSolid
     : mode === 'dark'
-      ? (transparentLive ? 'rgba(0, 0, 0, 0.20)' : 'rgba(0, 0, 0, 0.16)')
+      ? (transparentLive ? 'rgba(0, 0, 0, 0.06)' : 'rgba(0, 0, 0, 0.05)')
       : (transparentLive ? 'rgba(15, 23, 42, 0.045)' : 'rgba(15, 23, 42, 0.035)')
   tokens['--dsh-panel-subtle-bg'] = s >= 1
     ? panelSubtleSolid
     : (mode === 'dark' ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.04)')
   tokens['--dsh-panel-card-bg'] = translucentSurface(panelCardSolid, m.l3PanelCardAlpha, mode, darkCardLift)
-  tokens['--dsh-panel-elevated-surface-bg'] = translucentSurface(elevatedSurfaceSolid, m.l3ModalPanelAlpha, mode, darkOverlayLift)
+  tokens['--dsh-panel-elevated-surface-bg'] = translucentSurface(elevatedSurfaceSolid, elevatedSurfaceAlpha, mode, darkOverlayLift)
 
   // Compatibility alias tokens aligned with the same optical ladder
   tokens['--dsw-alias-bg-base'] = mixAlpha(bgBaseSolid, m.l0TintPercent)
@@ -709,7 +719,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ['--dsw-alias-bg-layer-3', '--dsh-panel-elevated-bg', transparentLive ? 26 : m.l3ComposerAlpha, darkCardLift * 0.85],
     ['--dsw-alias-bg-module-platform', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
     ['--dsw-alias-bg-multi-select', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
-    ['--dsw-alias-phone-drawer-canvas', '--dsh-panel-bg', m.l3ModalPanelAlpha, darkOverlayLift],
+    ['--dsw-alias-phone-drawer-canvas', '--dsh-panel-bg', elevatedSurfaceAlpha, darkOverlayLift],
     ['--dsw-alias-card-fill', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
     ['--dsw-alias-card-fill-hover', '--dsh-panel-card-bg', cardHoverAlpha, Math.min(0.45, darkCardLift * 1.18)],
     ['--dsw-alias-settings-card-fill', '--dsh-panel-card-bg', cardAlpha, darkCardLift],

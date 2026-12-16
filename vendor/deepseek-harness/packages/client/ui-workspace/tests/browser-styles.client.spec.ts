@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/rows/WorkspaceBrowser.module.css', import.meta.url)), 'utf8')
 const rowsCss = readFileSync(fileURLToPath(new URL('../src/client/rows/Rows.module.css', import.meta.url)), 'utf8')
+const tabBarCss = readFileSync(fileURLToPath(new URL('../src/client/SessionTabBar.module.css', import.meta.url)), 'utf8')
 
 /**
  * Declarations of one selector rule, keyed by property with whitespace collapsed.
@@ -209,5 +210,21 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.rail .sectionHeader')?.get('justify-content')).toBe('flex-start')
     expect(declarations('.rail .iconButton')?.get('width')).toBe('36px')
     expect(declarations('.rail .search')?.get('width')).toBe('36px')
+  })
+
+  it('keeps anchored menu triggers stationary and disclosure arrows free of overshoot', () => {
+    const [browserOrdinary = ''] = css.split('@media (prefers-reduced-motion: reduce)')
+    const [rowsOrdinary = ''] = rowsCss.split('@media (prefers-reduced-motion: reduce)')
+    const [tabOrdinary = ''] = tabBarCss.split('@media (prefers-reduced-motion: reduce)')
+
+    expect(declarationsFrom(browserOrdinary, '.iconButton')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(browserOrdinary, '.iconButton:active')?.get('transform')).toBeUndefined()
+
+    expect(declarationsFrom(rowsOrdinary, '.iconButton')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(rowsOrdinary, '.iconButton:active')?.get('transform')).toBeUndefined()
+    expect(declarationsFrom(rowsOrdinary, '.arrow')?.get('transition')).toBe('transform 180ms var(--ds-ease-spring-smooth)')
+
+    expect(declarationsFrom(tabOrdinary, '.overflowBtn')?.get('transition')).not.toContain('transform')
+    expect(declarationsFrom(tabOrdinary, '.overflowBtn:active')?.get('transform')).toBeUndefined()
   })
 })

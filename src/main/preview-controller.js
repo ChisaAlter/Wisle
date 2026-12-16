@@ -42,7 +42,7 @@ const {
 } = require('./preview-pick-helpers');
 const fs = require('node:fs/promises');
 const { atomicWriteFile } = require('../shared/fs-safe');
-const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, defaultAttach, sessionState, isPreviewRefreshShortcut, resolvePreviewLoadUrl, rejectRemote, previewScope, guardView, applyZoom, readZoomFactor, artifactSiteSlug, MAX_RECORDING_BYTES, resolvePreviewArtifactPath } = require('./preview-common');
+const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, defaultAttach, liveWebContents, sessionState, isPreviewRefreshShortcut, resolvePreviewLoadUrl, rejectRemote, previewScope, guardView, applyZoom, readZoomFactor, safeLoadPreviewUrl, artifactSiteSlug, MAX_RECORDING_BYTES, resolvePreviewArtifactPath } = require('./preview-common');
 
 /**
  * In-process preview table. Tests inject `attach`; production uses BrowserView
@@ -170,11 +170,8 @@ function createPreviewController(options = {}) {
   }
 
   async function publishCapturedPreviewFrame(previewId, capture) {
-    const session = sessions.get(previewId);
-    if (!session) return;
-    const wc = session.view.webContents;
-    if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
-    if (typeof wc.capturePage !== 'function') return;
+    const wc = liveWebContents(sessions.get(previewId));
+    if (!wc || typeof wc.capturePage !== 'function') return;
     let image;
     try {
       image = await Promise.resolve(wc.capturePage());
@@ -243,38 +240,46 @@ function createPreviewController(options = {}) {
     return session;
   }
 
-  function bindGuest(session) {
-    const contents = session.view.webContents;
+  function bindGuest(session, view = session.view) {
+    session._unbindGuest?.();
+    session._unbindGuest = null;
+    const contents = view?.webContents;
+    if (!contents) return () => {};
+    let unbound = false;
+    const isCurrent = () => !unbound && sessions.get(session.id) === session && session.view === view && !contents.isDestroyed?.();
     const emit = () => {
+      if (!isCurrent()) return;
       const state = liveState(session);
       session.url = state.url;
       if (onState) onState(state);
     };
-    contents.on('did-navigate', emit);
-    contents.on('did-navigate-in-page', emit);
-    contents.on('did-start-loading', () => {
-      session.loading = true;
-      session.unreachable = false;
-      emit();
-    });
-    contents.on('did-stop-loading', () => {
-      session.loading = false;
-      emit();
-    });
-    contents.on('did-fail-load', (_event, code, _description, _failedUrl, isMainFrame) => {
-      if (code === -3 || isMainFrame === false) return;
-      session.unreachable = true;
-      emit();
-    });
-    contents.on('page-title-updated', (_event, title) => {
-      session.title = typeof title === 'string' ? title : '';
-      emit();
-    });
-    contents.on('before-input-event', (event, input) => {
-      if (!isPreviewRefreshShortcut(input)) return;
-      event.preventDefault();
-      if (typeof contents.reload === 'function') contents.reload();
-    });
+    /** @type {Array<[string, (...args: any[]) => void]>} */
+    const listeners = [
+      ['did-navigate', emit],
+      ['did-navigate-in-page', emit],
+      ['did-start-loading', () => { if (!isCurrent()) return; session.loading = true; session.unreachable = false; emit(); }],
+      ['did-stop-loading', () => { if (!isCurrent()) return; session.loading = false; emit(); }],
+      ['did-fail-load', (_event, code, _description, _failedUrl, isMainFrame) => {
+        if (!isCurrent() || code === -3 || isMainFrame === false) return;
+        session.unreachable = true;
+        emit();
+      }],
+      ['page-title-updated', (_event, title) => { if (!isCurrent()) return; session.title = typeof title === 'string' ? title : ''; emit(); }],
+      ['before-input-event', (event, input) => {
+        if (!isCurrent() || !isPreviewRefreshShortcut(input)) return;
+        event.preventDefault();
+        if (typeof contents.reload === 'function') contents.reload();
+      }],
+    ];
+    for (const [ev, fn] of listeners) contents.on(ev, fn);
+    const unbind = () => {
+      if (unbound) return;
+      unbound = true;
+      const detach = typeof contents.off === 'function' ? contents.off.bind(contents) : contents.removeListener?.bind(contents);
+      if (detach) for (const [ev, fn] of listeners) detach(ev, fn);
+    };
+    session._unbindGuest = unbind;
+    return unbind;
   }
 
   const lifecycle = createPreviewLifecycleManager({
@@ -282,6 +287,35 @@ function createPreviewController(options = {}) {
     isProtected: (id) => frameCaptureSessions.has(id) || pickSessions.has(id) || (pipSession !== null && pipSession.previewId === id),
     maxActive: options.maxActive, lowPowerGpu: options.lowPowerGpu, hibernateAfterMs: options.hibernateAfterMs, now: options.now,
   });
+
+  /** @param {any} s */
+  const needsWake = (s) => s.hibernated || !s.view || lifecycle.isWaking(s.id);
+  /** @param {any} s */
+  const isLiveSession = (s) => Boolean(s && sessions.get(s.id) === s && s.view);
+
+  /**
+   * Run `fn(session)` synchronously when already live (avoiding an extra
+   * microtask hop before a concurrent close/closeAll), or wake first and
+   * re-check liveness in the same continuation right before invoking `fn`.
+   * @param {any} id
+   * @param {{ wakeOpts?: any, throwOnMissing?: boolean }} opts
+   * @param {(session: any) => any} fn
+   */
+  function runWithLiveSession(id, { wakeOpts, throwOnMissing = false }, fn) {
+    const session = sessions.get(id);
+    if (!session) return throwOnMissing ? Promise.reject(new Error(`unknown preview id: ${id}`)) : Promise.resolve(unknownPreviewId());
+    if (!needsWake(session)) {
+      lifecycle.touch(session);
+      try { return Promise.resolve(fn(session)); } catch (error) { return Promise.reject(error); }
+    }
+    return lifecycle.ensureAwake(session, wakeOpts).then((awake) => {
+      if (!awake || !isLiveSession(session)) {
+        if (throwOnMissing) throw new Error(`unknown preview id: ${id}`);
+        return unknownPreviewId();
+      }
+      return fn(awake);
+    });
+  }
 
   return {
     /** @param {{ url?: string, scope?: string, bounds?: any }} [input] */
@@ -299,7 +333,7 @@ function createPreviewController(options = {}) {
       sessions.set(id, session);
       bindGuest(session);
       lifecycle.syncThrottling(session);
-      view.webContents.loadURL(loadUrl);
+      void safeLoadPreviewUrl(view.webContents, loadUrl);
       void lifecycle.sweep();
       return { ok: true, id, url: loadUrl };
     },
@@ -308,11 +342,14 @@ function createPreviewController(options = {}) {
       const loadUrl = resolvePreviewLoadUrl(url, urlPolicyOptions);
       if (!loadUrl) return rejectRemote();
       const session = requireSession(id);
-      if (session.hibernated) {
-        await lifecycle.ensureAwake(session, { reloadUrl: loadUrl });
+      if (needsWake(session)) {
+        const live = await lifecycle.ensureAwake(session, { reloadUrl: loadUrl });
+        if (!live || !isLiveSession(session)) {
+          throw new Error(`unknown preview id: ${id}`);
+        }
       } else {
         lifecycle.touch(session);
-        session.view.webContents.loadURL(loadUrl);
+        void safeLoadPreviewUrl(session.view.webContents, loadUrl);
         session.url = loadUrl;
       }
       return { ok: true, id, url: loadUrl };
@@ -339,94 +376,74 @@ function createPreviewController(options = {}) {
 
     async show(id, bounds) {
       const session = requireSession(id);
-      if (session.hibernated || !session.view) {
-        await lifecycle.ensureAwake(session, { show: true, bounds });
+      if (needsWake(session)) {
+        const live = await lifecycle.ensureAwake(session, { show: true, bounds });
+        if (!live || sessions.get(id) !== session) return;
       } else {
         lifecycle.activateLiveView(session, { show: true, bounds });
       }
       lifecycle.scheduleSweep();
     },
 
-    async back(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      if (typeof contents.canGoBack === 'function' && contents.canGoBack() && typeof contents.goBack === 'function') {
-        contents.goBack();
-      }
-      return lifecycle.safeState(session);
+    back(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => {
+        const contents = session.view.webContents;
+        if (typeof contents.canGoBack === 'function' && contents.canGoBack() && typeof contents.goBack === 'function') contents.goBack();
+        return lifecycle.safeState(session);
+      });
     },
 
-    async forward(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      if (typeof contents.canGoForward === 'function' && contents.canGoForward() && typeof contents.goForward === 'function') {
-        contents.goForward();
-      }
-      return lifecycle.safeState(session);
+    forward(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => {
+        const contents = session.view.webContents;
+        if (typeof contents.canGoForward === 'function' && contents.canGoForward() && typeof contents.goForward === 'function') contents.goForward();
+        return lifecycle.safeState(session);
+      });
     },
 
-    async reload(id) {
-      const session = requireSession(id);
-      const wasHibernated = session.hibernated;
-      if (wasHibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      if (!wasHibernated && typeof contents.reload === 'function') contents.reload();
-      return lifecycle.safeState(session);
+    reload(id) {
+      const wasHibernated = Boolean(sessions.get(id)?.hibernated);
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => {
+        if (!wasHibernated && typeof session.view.webContents.reload === 'function') session.view.webContents.reload();
+        return lifecycle.safeState(session);
+      });
     },
 
-    async hardReload(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      if (typeof contents.reloadIgnoringCache === 'function') contents.reloadIgnoringCache();
-      return lifecycle.safeState(session);
+    hardReload(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => {
+        if (typeof session.view.webContents.reloadIgnoringCache === 'function') session.view.webContents.reloadIgnoringCache();
+        return lifecycle.safeState(session);
+      });
     },
 
     async stop(id) {
       const session = requireSession(id);
       if (session.hibernated || !session.view) return lifecycle.safeState(session);
-      const contents = session.view.webContents;
-      if (typeof contents.stop === 'function') contents.stop();
+      if (typeof session.view.webContents.stop === 'function') session.view.webContents.stop();
       return lifecycle.safeState(session);
     },
 
-    async zoomIn(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'in'));
+    zoomIn(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => applyZoom(session, nextZoomLevel(readZoomFactor(session), 'in')));
     },
 
-    async zoomOut(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'out'));
+    zoomOut(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => applyZoom(session, nextZoomLevel(readZoomFactor(session), 'out')));
     },
 
-    async resetZoom(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      return applyZoom(session, DEFAULT_ZOOM_FACTOR);
+    resetZoom(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => applyZoom(session, DEFAULT_ZOOM_FACTOR));
     },
 
-    async setColorScheme(id, scheme) {
+    setColorScheme(id, scheme) {
       if (scheme !== 'light' && scheme !== 'dark' && scheme !== 'system') {
-        return { ok: false, message: 'invalid color scheme' };
+        return Promise.resolve({ ok: false, message: 'invalid color scheme' });
       }
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      session.colorScheme = scheme;
-      await applyPreviewColorScheme(session.view.webContents, ensureDebugger, scheme);
-      return lifecycle.safeState(session);
+      return runWithLiveSession(id, { throwOnMissing: true }, async (session) => {
+        session.colorScheme = scheme;
+        await applyPreviewColorScheme(session.view.webContents, ensureDebugger, scheme);
+        return lifecycle.safeState(session);
+      });
     },
 
     async clearCookies() {
@@ -455,40 +472,38 @@ function createPreviewController(options = {}) {
       return { ok: true };
     },
 
-    async captureScreenshot(id) {
-      const session = sessions.get(id);
-      if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      try {
-        if (typeof contents.capturePage !== 'function') {
-          return { ok: false, message: 'capturePage is unavailable' };
+    captureScreenshot(id) {
+      return runWithLiveSession(id, { wakeOpts: { waitForLoad: true } }, async (session) => {
+        const contents = session.view.webContents;
+        try {
+          if (typeof contents.capturePage !== 'function') {
+            return { ok: false, message: 'capturePage is unavailable' };
+          }
+          const image = await Promise.resolve(contents.capturePage());
+          const png = image && typeof image.toPNG === 'function' ? image.toPNG() : null;
+          if (!png) return { ok: false, message: 'screenshot capture failed' };
+          const bytes = toBuffer(png);
+          if (bytes.length === 0) return { ok: false, message: 'screenshot capture returned an empty image' };
+          const userData = resolveUserDataPath();
+          if (!userData) return { ok: false, message: 'userData path is unavailable' };
+          const rawUrl = typeof contents.getURL === 'function' ? contents.getURL() : session.url;
+          const slug = artifactSiteSlug(typeof rawUrl === 'string' ? rawUrl : '');
+          const fileId = `browser-screenshot-${slug}-${Date.now().toString(36)}`;
+          const directory = path.join(userData, 'preview-recordings');
+          const artifactPath = path.join(directory, `${fileId}.png`);
+          await fs.mkdir(directory, { recursive: true });
+          await atomicWriteFile(artifactPath, bytes);
+          return {
+            ok: true,
+            path: artifactPath,
+            mimeType: 'image/png',
+            sizeBytes: bytes.length,
+            pngBase64: bytes.toString('base64'),
+          };
+        } catch (error) {
+          return failClosed(error);
         }
-        const image = await Promise.resolve(contents.capturePage());
-        const png = image && typeof image.toPNG === 'function' ? image.toPNG() : null;
-        if (!png) return { ok: false, message: 'screenshot capture failed' };
-        const bytes = toBuffer(png);
-        if (bytes.length === 0) return { ok: false, message: 'screenshot capture returned an empty image' };
-        const userData = resolveUserDataPath();
-        if (!userData) return { ok: false, message: 'userData path is unavailable' };
-        const rawUrl = typeof contents.getURL === 'function' ? contents.getURL() : session.url;
-        const slug = artifactSiteSlug(typeof rawUrl === 'string' ? rawUrl : '');
-        const fileId = `browser-screenshot-${slug}-${Date.now().toString(36)}`;
-        const directory = path.join(userData, 'preview-recordings');
-        const artifactPath = path.join(directory, `${fileId}.png`);
-        await fs.mkdir(directory, { recursive: true });
-        await atomicWriteFile(artifactPath, bytes);
-        return {
-          ok: true,
-          path: artifactPath,
-          mimeType: 'image/png',
-          sizeBytes: bytes.length,
-          pngBase64: bytes.toString('base64'),
-        };
-      } catch (error) {
-        return failClosed(error);
-      }
+      });
     },
 
     async setAnnotationTheme(id, theme) {
@@ -517,73 +532,71 @@ function createPreviewController(options = {}) {
       return { ok: true };
     },
 
-    async pickElement(id) {
-      const session = sessions.get(id);
-      if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
-      const previous = pickSessions.get(id);
-      if (previous) previous.cancel();
-      const wc = session.view.webContents;
-      return new Promise((resolve) => {
-        let settled = false;
-        const finish = (result) => {
-          if (settled) return;
-          settled = true;
-          pickSessions.delete(id);
-          cleanup();
-          lifecycle.syncThrottling(session);
-          lifecycle.scheduleSweep();
-          resolve(result);
-        };
-        const onMessage = (_event, payload, crop) => {
-          if (!isPreviewAnnotationPayload(payload)) {
-            finish({ ok: false, message: 'cancelled' });
-            return;
-          }
-          const cropRect = normalizeCaptureRect(crop);
-          Promise.resolve(captureAnnotationScreenshot(wc, cropRect)).then((screenshot) => {
-            sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
-            const annotation = screenshot ? { ...payload, screenshot } : payload;
-            finish({
-              ok: true,
-              annotation,
-              screenshot: screenshot || undefined,
+    pickElement(id) {
+      return runWithLiveSession(id, { wakeOpts: { waitForLoad: true } }, (session) => {
+        const previous = pickSessions.get(id);
+        if (previous) previous.cancel();
+        const wc = session.view.webContents;
+        return new Promise((resolve) => {
+          let settled = false;
+          const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            pickSessions.delete(id);
+            cleanup();
+            lifecycle.syncThrottling(session);
+            lifecycle.scheduleSweep();
+            resolve(result);
+          };
+          const onMessage = (_event, payload, crop) => {
+            if (!isPreviewAnnotationPayload(payload)) {
+              finish({ ok: false, message: 'cancelled' });
+              return;
+            }
+            const cropRect = normalizeCaptureRect(crop);
+            Promise.resolve(captureAnnotationScreenshot(wc, cropRect)).then((screenshot) => {
+              sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
+              const annotation = screenshot ? { ...payload, screenshot } : payload;
+              finish({
+                ok: true,
+                annotation,
+                screenshot: screenshot || undefined,
+              });
+            }, () => {
+              sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
+              finish({ ok: true, annotation: payload });
             });
-          }, () => {
-            sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
-            finish({ ok: true, annotation: payload });
+          };
+          const onDestroyed = () => finish({ ok: false, message: 'cancelled' });
+          const onNavigated = (_event, _url, _isInPlace, isMainFrame) => {
+            if (isMainFrame) finish({ ok: false, message: 'cancelled' });
+          };
+          const cleanup = () => {
+            if (wc.ipc && typeof wc.ipc.removeListener === 'function') {
+              wc.ipc.removeListener(ELEMENT_PICKED_CHANNEL, onMessage);
+            }
+            if (typeof wc.off === 'function') {
+              wc.off('destroyed', onDestroyed);
+              wc.off('did-start-navigation', onNavigated);
+            }
+          };
+          pickSessions.set(id, {
+            cancel() {
+              finish({ ok: false, message: 'cancelled' });
+            },
           });
-        };
-        const onDestroyed = () => finish({ ok: false, message: 'cancelled' });
-        const onNavigated = (_event, _url, _isInPlace, isMainFrame) => {
-          if (isMainFrame) finish({ ok: false, message: 'cancelled' });
-        };
-        const cleanup = () => {
-          if (wc.ipc && typeof wc.ipc.removeListener === 'function') {
-            wc.ipc.removeListener(ELEMENT_PICKED_CHANNEL, onMessage);
+          lifecycle.syncThrottling(session);
+          if (wc.ipc && typeof wc.ipc.on === 'function') wc.ipc.on(ELEMENT_PICKED_CHANNEL, onMessage);
+          if (typeof wc.once === 'function') wc.once('destroyed', onDestroyed);
+          if (typeof wc.on === 'function') wc.on('did-start-navigation', onNavigated);
+          else if (typeof wc.once === 'function') wc.once('did-start-navigation', onNavigated);
+          if (typeof wc.isFocused === 'function' && !wc.isFocused() && typeof wc.focus === 'function') {
+            wc.focus();
           }
-          if (typeof wc.off === 'function') {
-            wc.off('destroyed', onDestroyed);
-            wc.off('did-start-navigation', onNavigated);
+          if (typeof wc.send === 'function') {
+            wc.send(START_PICK_CHANNEL, session.annotationTheme ?? { ...DEFAULT_ANNOTATION_THEME });
           }
-        };
-        pickSessions.set(id, {
-          cancel() {
-            finish({ ok: false, message: 'cancelled' });
-          },
         });
-        lifecycle.syncThrottling(session);
-        if (wc.ipc && typeof wc.ipc.on === 'function') wc.ipc.on(ELEMENT_PICKED_CHANNEL, onMessage);
-        if (typeof wc.once === 'function') wc.once('destroyed', onDestroyed);
-        if (typeof wc.on === 'function') wc.on('did-start-navigation', onNavigated);
-        else if (typeof wc.once === 'function') wc.once('did-start-navigation', onNavigated);
-        if (typeof wc.isFocused === 'function' && !wc.isFocused() && typeof wc.focus === 'function') {
-          wc.focus();
-        }
-        if (typeof wc.send === 'function') {
-          wc.send(START_PICK_CHANNEL, session.annotationTheme ?? { ...DEFAULT_ANNOTATION_THEME });
-        }
       });
     },
 
@@ -591,13 +604,12 @@ function createPreviewController(options = {}) {
       return lifecycle.safeState(requireSession(id));
     },
 
-    async openDevTools(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
-      const contents = session.view.webContents;
-      if (typeof contents.openDevTools === 'function') contents.openDevTools({ mode: 'detach' });
-      return { ok: true, id };
+    openDevTools(id) {
+      return runWithLiveSession(id, { throwOnMissing: true }, (session) => {
+        const contents = session.view.webContents;
+        if (typeof contents.openDevTools === 'function') contents.openDevTools({ mode: 'detach' });
+        return { ok: true, id };
+      });
     },
 
     async close(id) {
@@ -609,9 +621,12 @@ function createPreviewController(options = {}) {
       stopAllFrameCapture(id);
       const pending = pickSessions.get(id);
       if (pending) pending.cancel();
-      session.view?.destroy?.();
+      session._unbindGuest?.();
+      session._unbindGuest = null;
+      const view = session.view;
       session.view = null;
       sessions.delete(id);
+      view?.destroy?.();
       lifecycle.scheduleSweep();
     },
 
@@ -622,52 +637,55 @@ function createPreviewController(options = {}) {
       for (const previewId of [...frameCaptureSessions.keys()]) stopAllFrameCapture(previewId);
       for (const pending of [...pickSessions.values()]) pending.cancel();
       pickSessions.clear();
-      for (const session of sessions.values()) {
+      const all = [...sessions.values()];
+      sessions.clear();
+      for (const session of all) {
+        session._unbindGuest?.();
+        session._unbindGuest = null;
+        const view = session.view;
+        session.view = null;
         try {
-          session.view?.destroy?.();
+          view?.destroy?.();
         } catch {
           // A view that already closed must not block the sweep.
         }
       }
-      sessions.clear();
     },
 
-    async openPictureInPicture(id) {
-      const session = sessions.get(id);
-      if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
-      if (pipSession && !pipSession.window.isDestroyed?.()) {
-        if (pipSession.previewId === id) { pipSession.window.showInactive(); return { ok: true }; }
-        releasePictureInPicture(true);
-      } else if (pipSession) releasePictureInPicture(false);
-      session.hidden = true;
-      if (typeof session.hiddenAt !== 'number') session.hiddenAt = (options.now || Date.now)();
-      session.view.setVisible(false);
-      const win = createPipWindow({
-        width: PICTURE_IN_PICTURE_INITIAL_WIDTH, height: PICTURE_IN_PICTURE_INITIAL_HEIGHT,
-        minWidth: PICTURE_IN_PICTURE_MIN_WIDTH, minHeight: PICTURE_IN_PICTURE_MIN_HEIGHT,
-        title: pipWindowTitle(session), show: false, alwaysOnTop: true, autoHideMenuBar: true,
-        fullscreenable: false, maximizable: false, minimizable: false, resizable: true,
-        skipTaskbar: true, backgroundColor: '#111111', ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
-        webPreferences: { preload: pipPreloadPath(), backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
+    openPictureInPicture(id) {
+      return runWithLiveSession(id, { wakeOpts: { waitForLoad: true } }, async (session) => {
+        if (pipSession && !pipSession.window.isDestroyed?.()) {
+          if (pipSession.previewId === id) { pipSession.window.showInactive(); return { ok: true }; }
+          releasePictureInPicture(true);
+        } else if (pipSession) releasePictureInPicture(false);
+        session.hidden = true;
+        if (typeof session.hiddenAt !== 'number') session.hiddenAt = (options.now || Date.now)();
+        session.view.setVisible(false);
+        const win = createPipWindow({
+          width: PICTURE_IN_PICTURE_INITIAL_WIDTH, height: PICTURE_IN_PICTURE_INITIAL_HEIGHT,
+          minWidth: PICTURE_IN_PICTURE_MIN_WIDTH, minHeight: PICTURE_IN_PICTURE_MIN_HEIGHT,
+          title: pipWindowTitle(session), show: false, alwaysOnTop: true, autoHideMenuBar: true,
+          fullscreenable: false, maximizable: false, minimizable: false, resizable: true,
+          skipTaskbar: true, backgroundColor: '#111111', ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
+          webPreferences: { preload: pipPreloadPath(), backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
+        });
+        configurePipWindowGuards(win, () => { if (pipSession?.window === win) releasePictureInPicture(false); });
+        pipSession = { window: win, previewId: id, lastAspectRatio: undefined };
+        const isActivePip = () => Boolean(pipSession?.window === win && !win.isDestroyed?.());
+        try {
+          await Promise.resolve(win.loadURL(buildPreviewPictureInPictureDataUrl()));
+          if (isActivePip()) await startFrameCapture(id, 'picture-in-picture');
+        } catch (error) {
+          if (pipSession?.window === win) releasePictureInPicture(true);
+          else if (!win.isDestroyed?.()) win.destroy?.();
+          throw error;
+        }
+        if (isActivePip()) {
+          win.showInactive();
+          publishState(session);
+        }
+        return { ok: true };
       });
-      configurePipWindowGuards(win, () => { if (pipSession?.window === win) releasePictureInPicture(false); });
-      pipSession = { window: win, previewId: id, lastAspectRatio: undefined };
-      const isActivePip = () => Boolean(pipSession?.window === win && !win.isDestroyed?.());
-      try {
-        await Promise.resolve(win.loadURL(buildPreviewPictureInPictureDataUrl()));
-        if (isActivePip()) await startFrameCapture(id, 'picture-in-picture');
-      } catch (error) {
-        if (pipSession?.window === win) releasePictureInPicture(true);
-        else if (!win.isDestroyed?.()) win.destroy?.();
-        throw error;
-      }
-      if (isActivePip()) {
-        win.showInactive();
-        publishState(session);
-      }
-      return { ok: true };
     },
 
     async closePictureInPicture() {
@@ -675,13 +693,11 @@ function createPreviewController(options = {}) {
       return { ok: true };
     },
 
-    async startRecording(id) {
-      const session = sessions.get(id);
-      if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
-      await startFrameCapture(id, 'recording');
-      return { ok: true };
+    startRecording(id) {
+      return runWithLiveSession(id, { wakeOpts: { waitForLoad: true } }, async () => {
+        await startFrameCapture(id, 'recording');
+        return { ok: true };
+      });
     },
 
     async stopRecording(id) {

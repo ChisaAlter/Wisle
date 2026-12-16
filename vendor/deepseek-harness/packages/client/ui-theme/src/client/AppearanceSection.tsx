@@ -369,7 +369,7 @@ export function AppearanceSection({
           />
         </label>
         <p className={css.hint}>
-          {effectiveWallpaperImage === '' && backgroundEffect !== 'gradient'
+          {effectiveWallpaperImage === '' && backgroundEffect !== 'gradient' && !nativeMaterialActive
             ? t('glass.terminalNeedsBackdrop')
             : terminalOpacity < TERMINAL_PANE_MIN_SOLIDITY
               ? t('glass.terminalDeepHint')

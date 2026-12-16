@@ -29,6 +29,11 @@
     transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
+/* Menu and dialog triggers stay stationary so click press does not shift CSS anchors or measured rects. */
+.button[aria-haspopup]:active:not(:disabled) {
+  transform: none;
+}
+
 .button:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
