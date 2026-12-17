@@ -203,6 +203,7 @@ const CLIENT_FILES = [
   'packages/client/ui-goal/src/client/GoalBar.tsx',
   'packages/client/ui-input-trigger/src/client/MenuView.module.css',
   'packages/client/ui-input-trigger/src/client/MenuView.tsx',
+  'packages/client/ui-input-trigger/src/client/controller.ts',
   'packages/client/ui-layout/src/client/AppFrame.module.css',
   'packages/client/ui-layout/src/client/AppFrame.tsx',
   'packages/client/ui-layout/src/client/DocumentTitle.tsx',

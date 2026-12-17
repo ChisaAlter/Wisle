@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Mechanical geometry & material guard for the desktop top-tabs shell (Scheme 2A).
+ * Mechanical geometry & surface guard for both Desktop Tabs and Classic shell modes.
  * Callers must explicitly pass `expectedMode` (`active` | `blank` | `secondary`)
  * so a missing header or button in an active conversation can never be misclassified
  * as a blank/secondary surface and falsely pass.
@@ -31,12 +31,12 @@ async function waitUntil(probe, timeoutMs) {
 }
 
 /**
- * Run static DOM geometry assertions for the declared desktop-tabs mode.
+ * Run static DOM geometry & surface assertions for both Tabs and Classic shell modes.
  * @param {(wc: any, fn: (mode: string, requireTabs: boolean) => any, ...args: any[]) => Promise<any>} pageEval
  * @param {any} wc
  * @param {'active' | 'blank' | 'secondary'} expectedMode
  * @param {boolean} requireDesktopTabs
- * @returns {Promise<{ skipped: boolean, ok: boolean, detail?: string, issues?: string[], hasOverflowBtn?: boolean }>}
+ * @returns {Promise<{ skipped: boolean, ok: boolean, detail?: string, issues?: string[], hasOverflowBtn?: boolean, layoutMode?: 'tabs' | 'classic' }>}
  */
 async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktopTabs) {
   return pageEval(wc, (mode, mustBeTabs) => {
@@ -44,17 +44,9 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
     if (!frameEl) {
       return { skipped: false, ok: false, issues: ['missing [data-dsh-frame]'], hasOverflowBtn: false };
     }
-    if (!frameEl.hasAttribute('data-desktop-tabs')) {
-      const root = document.documentElement;
-      const classicConfirmed = !mustBeTabs
-        && root?.dataset?.desktopTabs !== 'true'
-        && Boolean(
-          document.querySelector('#dshd-shell-titlebar-trailing')
-          || root?.hasAttribute('data-windows-titlebar'),
-        );
-      if (classicConfirmed) {
-        return { skipped: true, ok: true, detail: 'classic mode', hasOverflowBtn: false };
-      }
+    const root = document.documentElement;
+    const isDesktopTabs = frameEl.hasAttribute('data-desktop-tabs');
+    if (!isDesktopTabs && (mustBeTabs || root?.dataset?.desktopTabs === 'true')) {
       return { skipped: false, ok: false, issues: ['frame missing data-desktop-tabs attribute'], hasOverflowBtn: false };
     }
     /** @type {string[]} */
@@ -87,35 +79,99 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       }
       return NaN;
     };
-    const checkSurface = () => {
-      const surface = document.querySelector('[data-workspace-surface]');
-      if (!surface) {
-        issues.push('missing workspaceSurface');
-        return;
-      }
-      const rect = surface.getBoundingClientRect();
-      if (!shown(surface) || rect.width <= 0 || rect.height <= 0) {
-        issues.push('workspaceSurface is hidden or zero-sized');
-        return;
-      }
-      const root = document.documentElement;
+    const DEEPSEEK_GRADIENT_LEAK_RE = /(?:226,\s*238,\s*255|235,\s*243,\s*255|47,\s*107,\s*255|59,\s*130,\s*246|99,\s*102,\s*241|241,\s*244,\s*249|230,\s*236,\s*246|18,\s*23,\s*34|10,\s*13,\s*20)/i;
+    const isFrameRingActive = () => Boolean(
+      root
+      && !root.hasAttribute('data-window-maximized')
+      && !root.hasAttribute('data-fullscreen')
+      && !root.hasAttribute('data-native-window-frame'),
+    );
+    const readSurfacePolicy = () => {
       const backdrop = (root.getAttribute('data-dsh-backdrop') || 'solid').trim();
       const minimal = root.hasAttribute('data-dsh-minimal');
       const skin = (root.getAttribute('data-dsh-skin') || '').trim();
+      const themeFamily = (root.getAttribute('data-dsh-theme') || '').trim().toLowerCase();
       const transparent = root.hasAttribute('data-dsh-transparent');
-      const bg = getComputedStyle(surface).backgroundColor;
-      const alpha = parseSurfaceAlpha(bg);
-      if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
-        issues.push(`workspaceSurface invalid backgroundColor (${bg})`);
-        return;
-      }
+      const isDarwin = root.getAttribute('data-platform') === 'darwin';
       const translucentBackdrop = backdrop === 'gradient'
         || backdrop === 'wallpaper'
         || backdrop === 'acrylic'
         || backdrop === 'crystal';
       const requireOpaque = !transparent
         && (backdrop === 'solid' || minimal || skin === 'codex' || !translucentBackdrop);
-      if (requireOpaque && alpha < 0.7) {
+      return { backdrop, skin, themeFamily, isDarwin, requireOpaque };
+    };
+    const checkChromeNodeColor = (
+      /** @type {string | undefined} */ bgColor,
+      /** @type {string} */ label,
+      /** @type {boolean} */ requireMinAlpha,
+      /** @type {{ isDarwin: boolean, requireOpaque: boolean }} */ policy,
+    ) => {
+      if (bgColor === undefined || bgColor === '') return;
+      const alpha = parseSurfaceAlpha(bgColor);
+      if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+        issues.push(`${label} invalid backgroundColor (${bgColor})`);
+      } else if (requireMinAlpha && policy.requireOpaque && !policy.isDarwin && alpha < 0.7) {
+        issues.push(`${label} alpha too low (${alpha})`);
+      }
+    };
+    const checkChromeNodeImage = (
+      /** @type {string} */ bgImage,
+      /** @type {string} */ label,
+      /** @type {{ backdrop: string, skin: string, themeFamily: string }} */ policy,
+    ) => {
+      if (!bgImage || bgImage === 'none') return;
+      const nonDeepSeek = Boolean(policy.themeFamily && policy.themeFamily !== 'deepseek');
+      if (!nonDeepSeek) return;
+      if (DEEPSEEK_GRADIENT_LEAK_RE.test(bgImage)) {
+        issues.push(`${label} leaked DeepSeek backgroundImage under theme "${policy.themeFamily}" (${bgImage})`);
+      } else if (policy.backdrop === 'solid' && !policy.skin) {
+        issues.push(`${label} unexpected backgroundImage in solid non-deepseek theme "${policy.themeFamily}" (${bgImage})`);
+      }
+    };
+    const checkChromeSurfaceNode = (
+      /** @type {Element | null} */ el,
+      /** @type {string} */ label,
+      /** @type {boolean} */ requireMinAlpha,
+      /** @type {ReturnType<typeof readSurfacePolicy>} */ policy,
+    ) => {
+      if (!el) return;
+      const style = getComputedStyle(el);
+      checkChromeNodeColor(style?.backgroundColor, label, requireMinAlpha, policy);
+      checkChromeNodeImage(String(style?.backgroundImage || 'none').trim(), label, policy);
+    };
+    const resolveWorkspaceSurface = () => {
+      const rawSurface = document.querySelector('[data-workspace-surface]');
+      if (isDesktopTabs) return rawSurface;
+      const flattened = Boolean(rawSurface && getComputedStyle(rawSurface).display === 'contents');
+      return (!flattened && rawSurface)
+        ? rawSurface
+        : (document.querySelector('[data-dsh-frame-region="center"]') || rawSurface);
+    };
+    const checkSurface = () => {
+      const policy = readSurfacePolicy();
+      checkChromeSurfaceNode(frameEl, '[data-dsh-frame]', true, policy);
+      checkChromeSurfaceNode(document.querySelector('[data-dsh-sidebar]'), '[data-dsh-sidebar]', false, policy);
+      checkChromeSurfaceNode(document.querySelector('[data-dsh-frame-region="sidebar"]'), '[data-dsh-frame-region="sidebar"]', false, policy);
+
+      const surface = resolveWorkspaceSurface();
+      if (!surface) {
+        issues.push('missing workspaceSurface');
+        return;
+      }
+      if (!isDesktopTabs && getComputedStyle(surface).display === 'contents') return;
+      const rect = surface.getBoundingClientRect();
+      if (!shown(surface) || rect.width <= 0 || rect.height <= 0) {
+        issues.push('workspaceSurface is hidden or zero-sized');
+        return;
+      }
+      const bg = getComputedStyle(surface).backgroundColor;
+      const alpha = parseSurfaceAlpha(bg);
+      if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+        issues.push(`workspaceSurface invalid backgroundColor (${bg})`);
+        return;
+      }
+      if (policy.requireOpaque && alpha < 0.7) {
         issues.push(`workspaceSurface alpha too low (${alpha})`);
       }
     };
@@ -129,13 +185,7 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
     const checkTabVerticalSymmetry = (/** @type {Element[]} */ tabs) => {
       const visibleTabs = tabs.filter((el) => shown(el));
       if (visibleTabs.length === 0) return;
-      const root = document.documentElement;
-      const frameRingActive = Boolean(
-        root
-        && !root.hasAttribute('data-window-maximized')
-        && !root.hasAttribute('data-fullscreen')
-        && !root.hasAttribute('data-native-window-frame'),
-      );
+      const frameRingActive = isFrameRingActive();
       const surface = document.querySelector('[data-workspace-surface]');
       const surfaceRect = surface && shown(surface) ? surface.getBoundingClientRect() : null;
       const topbarEl = document.querySelector('[data-desktop-topbar], .desktopTopbar');
@@ -178,6 +228,141 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
           }
         }
       });
+    };
+    const visibleRect = (/** @type {Element | null} */ el) => (el && shown(el) ? el.getBoundingClientRect() : null);
+    const checkClassicTopHeights = (
+      /** @type {boolean} */ collapsed,
+      /** @type {Element | null} */ topStrip,
+      /** @type {DOMRect | null} */ topStripRect,
+      /** @type {DOMRect | null} */ captionRect,
+    ) => {
+      if (!collapsed) {
+        if (!topStrip || !shown(topStrip)) {
+          issues.push('missing classic sidebar top strip ([data-dsh-sidebar-top-strip="true"])');
+        } else if (hasRealRect(topStripRect) && Math.abs(topStripRect.height - 40) > 1.5) {
+          issues.push(`classic top strip height ${topStripRect.height.toFixed(1)}px != 40px`);
+        }
+      }
+      if (!hasRealRect(captionRect)) return;
+      if (Math.abs(captionRect.height - 40) > 1.5) {
+        issues.push(`classic caption drag band height ${captionRect.height.toFixed(1)}px != 40px`);
+      }
+      if (hasRealRect(topStripRect) && captionRect.bottom > topStripRect.bottom + 1.5) {
+        issues.push(
+          `classic caption drag band bottom (${captionRect.bottom.toFixed(1)}px) exceeds top strip bottom (${topStripRect.bottom.toFixed(1)}px)`,
+        );
+      }
+    };
+    const collectClassicLeadingButtons = () => {
+      /** @type {Element[]} */
+      const buttons = [];
+      const seen = new Set();
+      for (const sel of ['[data-dsh-sidebar-search="true"]', '[data-dsh-sidebar-toggle]', '[data-sidebar-toggle]']) {
+        for (const el of Array.from(document.querySelectorAll(sel))) {
+          if (!seen.has(el) && shown(el)) {
+            seen.add(el);
+            buttons.push(el);
+          }
+        }
+      }
+      return buttons;
+    };
+    const checkClassicLeadingAlignment = (
+      /** @type {Element[]} */ leadingButtons,
+      /** @type {DOMRect | null} */ anchorRect,
+    ) => {
+      if (!hasRealRect(anchorRect)) return;
+      const innerMid = (anchorRect.top + (isFrameRingActive() ? 1 : 0) + anchorRect.bottom) / 2;
+      /** @type {number[]} */
+      const mids = [];
+      leadingButtons.forEach((btn, index) => {
+        const r = btn.getBoundingClientRect();
+        if (!hasRealRect(r)) return;
+        if (Math.abs(r.height - 28) > 1.5) {
+          issues.push(`classic leading control[${index}] height ${r.height.toFixed(1)}px != 28px`);
+        }
+        const mid = (r.top + r.bottom) / 2;
+        mids.push(mid);
+        const offset = Math.abs(mid - innerMid);
+        if (offset > 1.5) {
+          issues.push(
+            `classic leading control[${index}] vertical midpoint offset ${offset.toFixed(1)}px > 1.5px (mid=${mid.toFixed(1)}, stripMid=${innerMid.toFixed(1)})`,
+          );
+        }
+      });
+      if (mids.length >= 2) {
+        const spread = Math.max(...mids) - Math.min(...mids);
+        if (spread > 1.5) {
+          issues.push(`classic leading controls vertical center spread ${spread.toFixed(1)}px > 1.5px`);
+        }
+      }
+    };
+    const checkControlOcclusion = (/** @type {Element} */ ctrl, /** @type {Element} */ captionBand) => {
+      const ctrlStyle = /** @type {any} */ (getComputedStyle(ctrl));
+      const appRegion = String(ctrlStyle?.webkitAppRegion || ctrlStyle?.appRegion || '').trim().toLowerCase();
+      if (appRegion === 'drag') {
+        issues.push('classic interactive control must not inherit app-region: drag');
+      }
+      if (typeof document.elementFromPoint !== 'function') return;
+      const r = ctrl.getBoundingClientRect();
+      if (!hasRealRect(r) || !Number.isFinite(r.left) || !Number.isFinite(r.right) || r.width <= 0) return;
+      const cx = (r.left + r.right) / 2;
+      const cy = (r.top + r.bottom) / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      if (hit === captionBand || (hit && typeof captionBand.contains === 'function' && captionBand.contains(hit))) {
+        issues.push(`classic caption drag band occludes interactive control at (${cx.toFixed(0)}, ${cy.toFixed(0)})`);
+      }
+    };
+    const checkClassicDragBandOcclusion = (
+      /** @type {Element | null} */ captionBand,
+      /** @type {DOMRect | null} */ captionRect,
+      /** @type {Element[]} */ leadingButtons,
+    ) => {
+      if (!captionBand || !hasRealRect(captionRect)) return;
+      const newSessionBtn = document.querySelector('[data-dsh-sidebar-new]');
+      const newRect = visibleRect(newSessionBtn);
+      if (hasRealRect(newRect)) {
+        const bandLeft = Number.isFinite(captionRect.left) ? captionRect.left : 0;
+        const bandRight = Number.isFinite(captionRect.right) ? captionRect.right : Infinity;
+        const newLeft = Number.isFinite(newRect.left) ? newRect.left : 0;
+        const newRight = Number.isFinite(newRect.right) ? newRect.right : Infinity;
+        const horizontalOverlap = Math.min(bandRight, newRight) - Math.max(bandLeft, newLeft) > 0;
+        if (horizontalOverlap && captionRect.bottom > newRect.top + 0.5) {
+          issues.push(
+            `classic caption drag band (bottom=${captionRect.bottom.toFixed(1)}px) overlaps new-session control (top=${newRect.top.toFixed(1)}px)`,
+          );
+        }
+      }
+      const interactiveControls = [...leadingButtons, ...(newRect && newSessionBtn ? [newSessionBtn] : [])];
+      for (const ctrl of interactiveControls) {
+        checkControlOcclusion(ctrl, captionBand);
+      }
+    };
+    const checkClassicModePanels = () => {
+      const secondaryVisible = hasVisibleSecondary();
+      const dialogVisible = Array.from(document.querySelectorAll('[role="dialog"]')).some((el) => shown(el));
+      if (mode === 'active' && secondaryVisible) issues.push('unexpected secondary panel during active check');
+      if (mode === 'blank' && secondaryVisible) issues.push('unexpected secondary panel during blank check');
+      if (mode === 'secondary' && !secondaryVisible && !dialogVisible) issues.push('expected secondary panel missing');
+    };
+    const checkClassicGeometry = () => {
+      const collapsed = frameEl.hasAttribute('data-sidebar-collapsed');
+      if (!collapsed && !shown(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))) {
+        issues.push('missing sidebar dock shell mode switch');
+      }
+      checkSurface();
+      const topStrip = document.querySelector('[data-dsh-sidebar-top-strip="true"]');
+      const captionBand = document.querySelector('[data-dshd-caption="band"]');
+      const topStripRect = visibleRect(topStrip);
+      const captionRect = visibleRect(captionBand);
+      checkClassicTopHeights(collapsed, topStrip, topStripRect, captionRect);
+      const leadingButtons = collectClassicLeadingButtons();
+      const anchorRect = (hasRealRect(topStripRect) && topStripRect)
+        || visibleRect(document.querySelector('[data-shell-leading-band]'))
+        || captionRect;
+      checkClassicLeadingAlignment(leadingButtons, anchorRect);
+      checkClassicDragBandOcclusion(captionBand, captionRect, leadingButtons);
+      checkClassicModePanels();
     };
     const checkCommon = () => {
       if (!frameEl.hasAttribute('data-sidebar-collapsed') && !shown(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))) {
@@ -278,9 +463,13 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       return false;
     };
 
+    if (!isDesktopTabs) {
+      checkClassicGeometry();
+      return { skipped: false, ok: issues.length === 0, issues, hasOverflowBtn: false, layoutMode: 'classic' };
+    }
     checkCommon();
     const hasOverflowBtn = mode === 'active' ? checkActive() : checkInactive();
-    return { skipped: false, ok: issues.length === 0, issues, hasOverflowBtn };
+    return { skipped: false, ok: issues.length === 0, issues, hasOverflowBtn, layoutMode: 'tabs' };
   }, expectedMode, requireDesktopTabs);
 }
 
@@ -360,25 +549,20 @@ async function checkDesktopTabsGeometry(pageEval, wc, options = {}) {
   if (!staticResult) {
     return { skipped: false, ok: false, detail: 'geometry probe returned empty result' };
   }
-  if (staticResult.skipped) {
-    return {
-      skipped: true,
-      ok: true,
-      detail: staticResult.detail || 'classic mode',
-    };
-  }
   const issues = Array.isArray(staticResult.issues) ? [...staticResult.issues] : [];
-  const shouldProbeMenu = expectedMode === 'active'
+  const shouldProbeMenu = staticResult.layoutMode !== 'classic'
+    && expectedMode === 'active'
     && options?.probeOverflowMenu !== false
     && staticResult.hasOverflowBtn === true;
   if (shouldProbeMenu) {
     const menuIssues = await probeOverflowCommandMenu(pageEval, wc);
     issues.push(...menuIssues);
   }
+  const okLabel = staticResult.layoutMode === 'classic' ? `classic ${expectedMode} ok` : `${expectedMode} ok`;
   return {
     skipped: false,
     ok: issues.length === 0,
-    detail: issues.join('; ') || `${expectedMode} ok`,
+    detail: issues.join('; ') || okLabel,
   };
 }
 

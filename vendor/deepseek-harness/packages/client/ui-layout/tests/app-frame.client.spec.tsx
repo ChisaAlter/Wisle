@@ -1632,7 +1632,7 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     const { frame, instance } = controls
 
     expect(frame.hasAttribute('data-desktop-tabs')).toBe(true)
-    expect(frame.style.gridTemplateRows).toBe('40px minmax(0, 1fr) auto')
+    expect(frame.style.gridTemplateRows).toBe('var(--dsh-desktop-topbar-height, 40px) minmax(0, 1fr) auto')
     expect(frame.querySelector('[data-desktop-topbar-drag-spacer]')).not.toBeNull()
     expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
     expect(workspaceRightbarTrack(frame)).toBe(0)

@@ -46,10 +46,10 @@ describe('SidebarRoot.module.css quiet column', () => {
     expect(declarationText).not.toMatch(/scrollbar-gutter/)
   })
 
-  it('matches desktopTopbar 44px height in the classic top strip so layout switches do not shift sidebar content', () => {
+  it('matches desktopTopbar SSOT height in the classic top strip so layout switches do not shift sidebar content', () => {
     const strip = ruleDeclarations(/\.logoRow\[data-dsh-sidebar-top-strip='true'\],\s*\.topStrip\[data-dsh-sidebar-top-strip='true'\]\s*\{([^{}]*)\}/)
-    expect(strip).toContain('height: 44px')
-    expect(strip).toContain('min-height: 44px')
+    expect(strip).toContain('height: var(--dsh-desktop-topbar-height, 40px)')
+    expect(strip).toContain('min-height: var(--dsh-desktop-topbar-height, 40px)')
     expect(strip).toContain('padding: 0 0 0 2px')
     expect(strip).toContain('justify-content: flex-end')
   })

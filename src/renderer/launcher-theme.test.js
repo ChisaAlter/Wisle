@@ -78,13 +78,21 @@ test('theme.js clears wallpaper seeds on official shells and still sets dark att
   });
   assert.ok(Object.prototype.hasOwnProperty.call(attrs, 'data-ds-dark-theme'));
   assert.equal(rootVars.get('--dsw-alias-bg-base'), undefined);
+  assert.equal(rootVars.get('--dsw-specific-sidebar-fill'), undefined);
+  assert.equal(rootVars.get('--dsh-chrome-topbar-bg'), undefined);
   assert.equal(bodyVars.get('background'), undefined);
 });
 
-test('theme.js still paints wallpaper seeds on ordinary shells', () => {
+test('theme.js still paints wallpaper seeds and derives sidebar/topbar chrome tokens on ordinary shells', () => {
   const { applyTheme, rootVars } = loadApplyTheme({});
   applyTheme({ scheme: 'light', bg: '#f3efe6', fg: '#1a1714' });
   assert.equal(rootVars.get('--dsw-alias-bg-base'), '#f3efe6');
+  assert.match(rootVars.get('--dsw-specific-sidebar-fill'), /^color-mix\(in srgb, #f3efe6/);
+  assert.equal(rootVars.get('--dsh-chrome-topbar-bg'), rootVars.get('--dsw-specific-sidebar-fill'));
+
+  applyTheme({ scheme: 'dark', bg: '#181a1f', fg: '#e7f6f1' });
+  assert.match(rootVars.get('--dsw-specific-sidebar-fill'), /^color-mix\(in srgb, #181a1f .* #000000\)$/);
+  assert.equal(rootVars.get('--dsh-chrome-topbar-bg'), rootVars.get('--dsw-specific-sidebar-fill'));
 });
 
 test('launcher page scripts do not redeclare the preload shell binding', () => {

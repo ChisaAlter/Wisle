@@ -722,3 +722,52 @@ describe('scenario I: unknown /xyz + enter', () => {
     expect(b.sink).not.toHaveBeenCalled()
   })
 })
+
+describe('scenario: command menu launcher button (+) toggle', () => {
+  it('opens on first click, survives Lexical focus re-track, and closes on second click for empty and plain drafts', async () => {
+    const b = await bench()
+    const button = b.view.getByLabelText('添加文件或调用指令')
+
+    const clickLauncher = async (): Promise<void> => {
+      fireEvent.pointerDown(button)
+      fireEvent.mouseDown(button)
+      fireEvent.click(button)
+      // Flush Lexical's deferred editor.focus() update and async candidate fetch.
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+    }
+
+    // Empty draft: click opens, second click closes, third click opens again.
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await clickLauncher()
+    expect(b.controller.menu.getSnapshot().open).toBe(true)
+    expect(b.controller.launcher.getSnapshot()).toBe('command')
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+
+    await clickLauncher()
+    expect(b.controller.menu.getSnapshot().open).toBe(false)
+    expect(b.controller.launcher.getSnapshot()).toBeNull()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    // Non-empty plain draft: open -> Escape closes -> reopen -> second click closes.
+    b.type('如果完全不能按形状挑，为什么是 29 个？')
+    await clickLauncher()
+    expect(b.controller.menu.getSnapshot().open).toBe(true)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.keyDown(b.textarea, { key: 'Escape' })
+    await act(async () => {})
+    expect(b.controller.menu.getSnapshot().open).toBe(false)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    await clickLauncher()
+    expect(b.controller.menu.getSnapshot().open).toBe(true)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+
+    await clickLauncher()
+    expect(b.controller.menu.getSnapshot().open).toBe(false)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+  })
+})

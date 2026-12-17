@@ -962,24 +962,104 @@ describe('arbitrate', () => {
     expect(drillable.picks).toHaveLength(0)
   })
 
-  it('a launcher-opened menu survives the track its own focus produces', async () => {
+  it('a launcher-opened menu survives the track its own focus produces and still toggles closed', async () => {
     const { controller } = await menuBench()
-    controller.toggleSource('command', {
-      trigger: '/', query: '', quoted: false, position: 'leading',
+    const hit = {
+      trigger: '/' as const, query: '', quoted: false, position: 'leading' as const,
       span: { start: 0, end: 0, draftRev: 0 },
-    })
+    }
+    controller.toggleSource('command', hit)
     expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBe('command')
 
     // Driving the menu with the keyboard focuses the editor, and Lexical's
-    // deferred selection restore re-tracks an empty draft: the menu stays.
+    // deferred selection restore re-tracks an empty draft: both the menu and
+    // its launcher identity stay intact.
     controller.track('', 0, { tier: 'plain' }, 0)
     await tick()
     expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBe('command')
 
-    // Typing takes the ordinary path.
+    // Clicking the launcher again closes the menu cleanly.
+    controller.toggleSource('command', hit)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+
+    // Reopening and then typing takes the ordinary trigger path.
+    controller.toggleSource('command', hit)
+    controller.track('', 0, { tier: 'plain' }, 0)
     controller.track('/g', 2, { tier: 'plain' }, 1)
     await tick()
     expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+  })
+
+  it('launcher-opened menu over non-empty or slash draft toggles closed cleanly and closes on edits, caret moves, or freeze', async () => {
+    const command = readySource('/', 'command', [{ name: 'goal' }])
+    const skill = readySource('/', 'skill', [{ name: 'review' }])
+    const { controller } = controllerBench([command.source, skill.source])
+
+    // Non-empty plain draft: focus re-track keeps launcher state; second toggle closes.
+    const plainHit = {
+      trigger: '/' as const, query: '', quoted: false, position: 'inline' as const,
+      span: { start: 12, end: 12, draftRev: 3 },
+    }
+    controller.toggleSource('command', plainHit)
+    await tick()
+    controller.track('hello world!', 12, { tier: 'plain' }, 3)
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBe('command')
+    controller.toggleSource('command', plainHit)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+
+    // Caret sitting on an existing '/g' token: focus re-track keeps the single-source
+    // launcher menu open, toggling closes it, and a follow-up focus re-track does not
+    // reopen the '/g' menu until the user edits or moves the caret.
+    const slashHit = {
+      trigger: '/' as const, query: '', quoted: false, position: 'inline' as const,
+      span: { start: 2, end: 2, draftRev: 4 },
+    }
+    controller.toggleSource('command', slashHit)
+    await tick()
+    controller.track('/g', 2, { tier: 'plain' }, 4)
+    await tick()
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBe('command')
+    expect(controller.menu.getSnapshot().groups.map(group => group.source)).toEqual(['command'])
+
+    controller.toggleSource('command', slashHit)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    controller.track('/g', 2, { tier: 'plain' }, 4)
+    await tick()
+    expect(controller.menu.getSnapshot().open).toBe(false)
+
+    // Continuing to type re-arms the ordinary slash trigger menu.
+    controller.track('/go', 3, { tier: 'plain' }, 5)
+    await tick()
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+    expect(controller.menu.getSnapshot().groups.map(group => group.source)).toEqual(['command', 'skill'])
+
+    // Editing plain text closes a launcher-opened menu.
+    controller.toggleSource('command', plainHit)
+    controller.track('hello world!x', 13, { tier: 'plain' }, 4)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+
+    // Moving the caret away from the launcher span closes the menu.
+    controller.toggleSource('command', plainHit)
+    controller.track('hello world!', 3, { tier: 'plain' }, 3)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    expect(controller.launcher.getSnapshot()).toBeNull()
+
+    // Freezing the input (submitting) closes a launcher-opened menu even on the same span.
+    controller.toggleSource('command', {
+      trigger: '/' as const, query: '', quoted: false, position: 'leading' as const,
+      span: { start: 0, end: 0, draftRev: 0 },
+    })
+    controller.track('', 0, { tier: 'frozen' }, 0)
+    expect(controller.menu.getSnapshot().open).toBe(false)
     expect(controller.launcher.getSnapshot()).toBeNull()
   })
 

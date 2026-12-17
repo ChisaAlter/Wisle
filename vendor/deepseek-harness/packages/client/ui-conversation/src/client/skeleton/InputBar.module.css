@@ -722,21 +722,29 @@
   border: none;
   border-radius: 999px;
   corner-shape: round;
-  background: var(--dsh-composer-chip-bg, var(--dsw-specific-selector));
-  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-composer-chip-border, transparent);
-  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
-  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+.add[aria-expanded='true']:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
   .add:hover:not(:disabled) {
-    background: var(--dsh-composer-chip-hover-bg, var(--dsw-alias-interactive-bg-hover-solid));
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
 }
 
 .add:active:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .add:disabled {
@@ -744,20 +752,19 @@
   cursor: default;
 }
 
-/* Plan / Read-only / model — native <select>, chip-like closed chrome
+/* Plan / Read-only / model — native <select>, frameless at rest
    (figma ToggleButton: 13/20 medium secondary, 12px chevron). */
 .select {
   max-width: 220px;
   height: 28px;
-  padding: 0 22px 0 10px;
+  padding: 0 20px 0 8px;
   border: none;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   outline: none;
-  background-color: var(--dsh-composer-chip-bg, transparent);
-  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-composer-chip-border, transparent);
+  background-color: transparent;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 6px center;
+  background-position: right 4px center;
   background-size: 12px 12px;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -773,9 +780,18 @@
 
 @media (hover: hover) {
   .select:hover:not(:disabled) {
-    background-color: var(--dsh-composer-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    background-color: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
+}
+
+.select:active:not(:disabled) {
+  background-color: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+
+.select:focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
 .select:disabled {

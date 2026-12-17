@@ -24,6 +24,7 @@ afterEach(() => {
   document.documentElement.style.fontSize = ''
   delete document.documentElement.dataset.dsThemeSource
   document.documentElement.removeAttribute('data-dsh-skin')
+  document.documentElement.removeAttribute('data-dsh-theme')
   document.documentElement.removeAttribute('data-dsh-backdrop')
   document.documentElement.removeAttribute('data-dsh-minimal')
   document.documentElement.removeAttribute('data-dsh-window-material')
@@ -85,6 +86,8 @@ describe('theme bootstrap row', () => {
     })
     expect(payload.lightSkin).toBe('codex')
     expect(payload.darkSkin).toBe('codex')
+    expect(payload.lightThemeId).toBe('codex')
+    expect(payload.darkThemeId).toBe('codex')
     expect(payload.lightBackground).toBe('#ffffff')
     expect(payload.darkBackground).toBe('#131316')
     const [head, body] = bootThemeInjections(payload)
@@ -93,6 +96,7 @@ describe('theme bootstrap row', () => {
     if (body?.kind !== 'script') throw new Error('theme body bootstrap row is not a script')
     runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
     expect(document.documentElement.getAttribute('data-dsh-skin')).toBe('codex')
+    expect(document.documentElement.getAttribute('data-dsh-theme')).toBe('codex')
   })
 
   it('defaults to system and falls back to light when matchMedia is unavailable', () => {
@@ -178,6 +182,8 @@ describe('theme bootstrap row', () => {
     if (source === undefined) throw new Error('theme bootstrap script missing')
     runInNewContext(source, { document, matchMedia: globalThis.matchMedia })
     expect(document.documentElement.style.fontSize).toBe('18px')
+    expect(document.documentElement.getAttribute('data-dsh-theme')).toBe('celadon')
+    expect(document.documentElement.hasAttribute('data-dsh-skin')).toBe(false)
     expect(document.body.style.getPropertyValue('--dsw-alias-bg-base')).toBe('#f3faf7')
     expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('70%')
   })

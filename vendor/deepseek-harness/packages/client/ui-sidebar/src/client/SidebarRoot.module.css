@@ -17,22 +17,15 @@
   height: 100%;
   padding: 6px var(--dsh-sidebar-inline-padding);
   box-sizing: border-box;
-  background: var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill));
+  /* AppFrame (.frame + .sidebarCol) owns the L0 sidebar surface in both Classic
+     and desktopTabs modes so switching layouts never double-paints or drifts. */
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   /* The sidebar is elevated above the conversation surface, so a revealed
      scrollbar uses the l2 pair. .quietBars hides it without changing layout. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-}
-
-/* Native blur: AppFrame owns the sidebar fill; the nested sidebar must not
-   paint the same tint on top. Phone drawers still paint their own surface. */
-:global([data-platform='darwin']) .root,
-:global([data-dsh-frame]:not([data-phone])) .root[data-desktop-tabs-active],
-:global(html[data-dsh-backdrop='acrylic'] [data-dsh-frame]:not([data-phone])) .root,
-:global(html[data-dsh-backdrop='crystal'] [data-dsh-frame]:not([data-phone])) .root {
-  background: transparent;
 }
 
 /* Rail geometry (figma rail spec): 36x36 control boxes centered in the 56px
@@ -525,6 +518,7 @@
   line-height: 22px;
   cursor: pointer;
   overflow: hidden;
+  -webkit-app-region: no-drag;
   transition: transform 180ms var(--ds-ease-spring-snappy);
 }
 
@@ -862,7 +856,7 @@
 :global(html[data-dsh-backdrop='acrylic']) .scrollFade,
 :global(html[data-dsh-backdrop='crystal']) .scrollFade,
 :global(html[data-dsh-transparent]) .scrollFade,
-.root[data-desktop-tabs-active] .scrollFade,
+:global([data-dsh-frame]:not([data-phone])) .scrollFade,
 .collapsed .scrollFade,
 .collapsed .scrollArea::before,
 .collapsed .scrollArea::after {
@@ -1268,11 +1262,12 @@
   border-radius: var(--dsw-radius-sm);
 }
 
-/* Classic top strip matches desktopTopbar's 44px height so switching tabs <-> classic never shifts sidebar content. */
+/* Classic top strip consumes the same SSOT height/control tokens as desktopTopbar
+   so switching tabs <-> classic keeps 0px vertical and horizontal shift. */
 .logoRow[data-dsh-sidebar-top-strip='true'],
 .topStrip[data-dsh-sidebar-top-strip='true'] {
-  height: 44px;
-  min-height: 44px;
+  height: var(--dsh-desktop-topbar-height, 40px);
+  min-height: var(--dsh-desktop-topbar-height, 40px);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1282,7 +1277,14 @@
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topStrip[data-dsh-sidebar-top-strip='true'] {
-  padding: 0 0 0 70px;
+  padding-left: 70px;
+}
+
+/* Match AppFrame .desktopTopbar's 1px inset window silhouette ring compensation
+   on non-native, non-maximized/fullscreen frames so icon vertical centers align 1:1. */
+:global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .logoRow[data-dsh-sidebar-top-strip='true'],
+:global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .topStrip[data-dsh-sidebar-top-strip='true'] {
+  padding-top: 1px;
 }
 
 :global([data-fullscreen]) .topStrip[data-dsh-sidebar-top-strip='true'] {
@@ -1292,14 +1294,15 @@
 .topActions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--dsh-sidebar-top-control-gap, 6px);
   flex: none;
 }
 
 .topActions .iconButton {
-  width: 30px;
-  height: 30px;
-  border: 0;
+  width: var(--dsh-sidebar-top-control-size, 28px);
+  height: var(--dsh-sidebar-top-control-size, 28px);
+  box-sizing: border-box;
+  border: 0.5px solid transparent;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
 }
 
@@ -1323,16 +1326,12 @@
   box-sizing: border-box;
   border: 0.5px solid var(--dsh-input-border, var(--dsw-alias-border-l4));
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsh-input-bg, var(--dsw-alias-bg-base));
+  background: var(--dsh-input-bg, var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base)));
   box-shadow: var(--search-box-shadow);
   color: var(--dsw-alias-label-tertiary);
   transition:
     border-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
-}
-
-.root[data-desktop-tabs-active] .unifiedSearchBox {
-  background: var(--dsh-input-bg, var(--dsh-workspace-surface-bg));
 }
 
 @media (hover: hover) {

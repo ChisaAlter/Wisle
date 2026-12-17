@@ -356,13 +356,26 @@ export function BotSidebarCard({
     }, 120);
   };
 
+  const kickoffFailedTitle = bot.kickoff?.status === 'failed'
+    ? (bot.kickoff.failure === 'quota'
+      ? tr('bots.firstScreen.titleQuota', 'Model quota reached')
+      : bot.kickoff.failure === 'model'
+        ? tr('bots.firstScreen.titleModel', 'Connect a model to continue')
+        : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
+    : undefined;
+
   const { lineText, lineTone } = useMemo(() => {
+    if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
+      return { lineText: kickoffFailedTitle, lineTone: 'error' as const };
+    }
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
       const tone = needsYouCount > 0 || bot.dotState === 'permission'
         ? 'attention'
         : bot.dotState === 'working'
           ? 'working'
-          : 'default';
+          : bot.dotState === 'failed'
+            ? 'error'
+            : 'default';
       return { lineText: bot.activityLine, lineTone: tone };
     }
     const resolved = bot.activityLine && typeof bot.activityLine === 'object'
@@ -393,7 +406,7 @@ export function BotSidebarCard({
         ? 'working'
         : 'default';
     return { lineText: text, lineTone: tone };
-  }, [bot, locale, needsYouCount, now, startingSessionIds, tr]);
+  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, startingSessionIds, tr]);
 
   const foldSignal = useMemo(() => {
     if (!collapsed) {
@@ -643,6 +656,7 @@ export function BotSidebarCard({
           size={28}
           radius={8}
           status={avatarStatus}
+          statusLabel={!bot.usageLimit && !bot.paused && avatarStatus === 'failed' ? kickoffFailedTitle : undefined}
           unread={bot.unread}
           paused={bot.paused}
           usageLimit={Boolean(bot.usageLimit)}

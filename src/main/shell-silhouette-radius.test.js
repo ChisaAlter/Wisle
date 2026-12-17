@@ -16,6 +16,7 @@ const frameRadius = themeTokens.match(/--dsw-radius-xl:\s*([^;]+);/)?.[1];
 assert.equal(frameRadius, '20px');
 const resolveFrameRadius = (css) => css.replaceAll('var(--dsw-radius-xl)', frameRadius);
 const frameModule = resolveFrameRadius(read('../vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css'));
+const tabBarModule = read('../vendor/deepseek-harness/packages/client/ui-workspace/src/client/SessionTabBar.module.css');
 const chrome = read('main/chrome.js');
 const updateOverlay = read('main/update-overlay.js');
 const live2d = read('main/desktop-live2d.js');
@@ -86,17 +87,23 @@ test('native Windows frames bypass CSS 20px clipping while transparent windows r
   assert.match(chrome, /if\s*\(transparentWindows\.has\(win\)\)\s*\{\s*enableNativeWindowMotion\(win\);/);
 });
 
-test('desktopTabs topbar uses 40px height and platform-concentric round workspace corners', () => {
+test('desktopTabs topbar uses 40px height and platform-separated round workspace and tab corners', () => {
   assert.match(themeTokens, /--dsh-desktop-topbar-height:\s*40px;/);
   assert.match(themeTokens, /--dsh-window-corner-radius:\s*20px;/);
   assert.match(themeTokens, /--dsh-workspace-inset:\s*6px;/);
   assert.match(themeTokens, /--dsh-workspace-radius:\s*14px;/);
-  assert.match(themeTokens, /html\[data-platform='win32'\],\s*html\[data-native-window-frame\]\s*\{[^}]*--dsh-window-corner-radius:\s*8px;[^}]*--dsh-workspace-inset:\s*4px;[^}]*--dsh-workspace-radius:\s*4px;/s);
+  assert.match(themeTokens, /--dsh-tab-radius:\s*var\(--dsh-workspace-radius\);/);
+  assert.match(themeTokens, /html\[data-platform='win32'\],\s*html\[data-native-window-frame\]\s*\{[^}]*--dsh-window-corner-radius:\s*8px;[^}]*--dsh-workspace-inset:\s*4px;[^}]*--dsh-workspace-radius:\s*8px;/s);
   assert.match(themeTokens, /html\[data-window-maximized\],\s*html\[data-fullscreen\]\s*\{[^}]*--dsh-window-corner-radius:\s*0px;[^}]*--dsh-workspace-radius:\s*8px;/s);
-  assert.match(themeTokens, /html\[data-platform='win32'\]\[data-window-maximized\][\s\S]*?html\[data-native-window-frame\]\[data-fullscreen\]\s*\{[^}]*--dsh-workspace-radius:\s*4px;/s);
-  assert.doesNotMatch(skinTokens, /--dsh-workspace-(?:radius|inset)\s*:/);
+  assert.match(themeTokens, /html\[data-platform='win32'\]\[data-window-maximized\][\s\S]*?html\[data-native-window-frame\]\[data-fullscreen\]\s*\{[^}]*--dsh-workspace-radius:\s*8px;/s);
+  assert.doesNotMatch(skinTokens, /--dsh-(?:workspace-(?:radius|inset)|tab-radius)\s*:/);
 
-  assert.match(frameModule, /\.desktopTopbar\s*\{[^}]*height:\s*40px;/s);
-  assert.match(frameModule, /\.frame\[data-desktop-tabs\]\s+\.captionDrag\s*\{[^}]*height:\s*40px;/s);
+  assert.match(frameModule, /\.desktopTopbar\s*\{[^}]*height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/s);
+  assert.match(frameModule, /\.captionDrag\s*\{[^}]*height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/s);
   assert.match(frameModule, /\.workspaceSurface\s*\{[^}]*border-radius:\s*var\(--dsh-workspace-radius,[^;]+\);\s*corner-shape:\s*round;/s);
+
+  const tabRule = tabBarModule.match(/^\.tab\s*\{([^}]*)\}/m)?.[1];
+  assert.ok(tabRule, '.tab rule');
+  assert.match(tabRule, /border-radius:\s*var\(--dsh-tab-radius(?:\s*,[^;]+)?\);/);
+  assert.match(tabRule, /corner-shape:\s*round;/);
 });

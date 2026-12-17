@@ -6,6 +6,7 @@ import { transform } from 'lightningcss'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/SidebarRoot.module.css', import.meta.url)), 'utf8')
+const leadingCss = readFileSync(fileURLToPath(new URL('../src/client/HeaderLeadingControls.module.css', import.meta.url)), 'utf8')
 
 /**
  * Split a selector list at its top-level commas, keeping commas inside `:is()`, `:where()` and `:not()`.
@@ -30,12 +31,13 @@ function selectorsOf(list: string): string[] {
 }
 
 /**
- * Declarations of one exact selector, keyed by property.
+ * Declarations of one exact selector in a CSS source string, keyed by property.
  * @param selector - exact selector text.
+ * @param source - stylesheet source (defaults to SidebarRoot.module.css).
  * @returns the normalized declarations, or undefined when absent.
  */
-function declarations(selector: string): Map<string, string> | undefined {
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+function declarations(selector: string, source: string = css): Map<string, string> | undefined {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, ' ')
   for (const [, selectorList = '', body = ''] of withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectorsOf(selectorList).includes(selector)) continue
     const found = new Map<string, string>()
@@ -47,6 +49,13 @@ function declarations(selector: string): Map<string, string> | undefined {
     return found
   }
   return undefined
+}
+
+/** Every selector declared across SidebarRoot.module.css. */
+function declaredSelectors(): string[] {
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+  return [...withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .flatMap(([, selectorList = '']) => selectorsOf(selectorList))
 }
 
 /** Declarations of the reduced-motion block, which disables every sidebar transition. */
@@ -109,8 +118,11 @@ describe('SidebarRoot.module.css', () => {
     for (const attr of ['data-dsh-gradient', 'data-dsh-wallpaper', "data-dsh-backdrop='acrylic'", "data-dsh-backdrop='crystal'", 'data-dsh-transparent']) {
       expect(declarations(`:global(html[${attr}]) .scrollFade`)?.get('display')).toBe('none')
     }
-    expect(declarations(":global(html[data-dsh-backdrop='crystal'] [data-dsh-frame]:not([data-phone])) .root")?.get('background'))
-      .toBe('transparent')
+    expect(declarations(':global([data-dsh-frame]:not([data-phone])) .scrollFade')?.get('display')).toBe('none')
+    expect(declarations('.root')?.get('background')).toBe('transparent')
+    expect(declaredSelectors().some(sel => sel.includes('[data-desktop-tabs-active]') && sel.includes('.scrollFade'))).toBe(false)
+    expect(declaredSelectors().some(sel => sel.includes('[data-desktop-tabs-active]') && sel.includes('.unifiedSearchBox'))).toBe(false)
+    expect(declaredSelectors().some(sel => sel.endsWith('.root[data-desktop-tabs-active]'))).toBe(false)
     expect(css).not.toContain('--dsh-shell-')
     expect(declarations('.collapsed .scrollArea')?.get('overflow')).toBe('visible')
     expect(declarations('.collapsed .scrollArea')?.get('margin')).toBe('0')
@@ -286,6 +298,7 @@ describe('SidebarRoot.module.css', () => {
     expect(button?.get('corner-shape')).toBe('round')
     expect(button?.get('background')).toBe('var(--dsw-specific-input-major)')
     expect(button?.get('box-shadow')).toBe('var(--dsw-elevation-stroke)')
+    expect(button?.get('-webkit-app-region')).toBe('no-drag')
     expect(button?.has('backdrop-filter')).toBe(false)
     expect(button?.has('opacity')).toBe(false)
 
@@ -315,12 +328,12 @@ describe('SidebarRoot.module.css', () => {
       'var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))',
     )
 
-    const collapsed = declarations('.collapsed .newSession')
+    const collapsed = declarations('.collapsed :where(:scope, *) .newSession')
     expect(collapsed?.get('border')).toBe('0')
     expect(collapsed?.get('background')).toBe('transparent')
     expect(collapsed?.get('box-shadow')).toBe('none')
     expect(declarations('.collapsed .newSession::before')?.get('display')).toBe('none')
-    expect(declarations('.collapsed .newSession:hover')?.get('background-color')).toBe('var(--dsw-alias-interactive-bg-hover)')
+    expect(declarations('.collapsed :where(:scope, *) .newSession:hover')?.get('background-color')).toBe('var(--dsw-alias-interactive-bg-hover)')
     expect(declarations('.collapsed .newSession:active')?.get('background-color')).toBe('var(--dsw-alias-interactive-bg-active)')
 
     expect(declarations(":global(html[data-dsh-skin='codex']) .newSession")?.get('box-shadow')).toBe('none')
@@ -342,17 +355,29 @@ describe('SidebarRoot.module.css', () => {
     expect(css.indexOf(claudeHover)).toBeLessThan(css.indexOf(claudeActive))
   })
 
-  it('aligns classic top strip to 44px desktopTopbar height and insets the expanded footer dock', () => {
+  it('aligns classic top strip and topActions to SSOT desktopTopbar height and HeaderLeadingControls geometry', () => {
     const strip = declarations(".logoRow[data-dsh-sidebar-top-strip='true']")
-    expect(strip?.get('height')).toBe('44px')
-    expect(strip?.get('min-height')).toBe('44px')
+    expect(strip?.get('height')).toBe('var(--dsh-desktop-topbar-height, 40px)')
+    expect(strip?.get('min-height')).toBe('var(--dsh-desktop-topbar-height, 40px)')
     expect(strip?.get('padding')).toBe('0 0 0 2px')
     expect(strip?.get('justify-content')).toBe('flex-end')
 
-    expect(declarations('.topActions')?.get('gap')).toBe('6px')
+    const frameRingComp = declarations(":global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .logoRow[data-dsh-sidebar-top-strip='true']")
+    expect(frameRingComp?.get('padding-top')).toBe('1px')
+
+    const topGap = declarations('.topActions')?.get('gap')
+    const leadingGap = declarations('.desktopPair', leadingCss)?.get('gap')
+    expect(topGap).toBe('var(--dsh-sidebar-top-control-gap, 6px)')
+    expect(leadingGap).toBe(topGap)
+
     const topBtn = declarations('.topActions .iconButton')
-    expect(topBtn?.get('width')).toBe('30px')
-    expect(topBtn?.get('height')).toBe('30px')
+    const leadingBtn = declarations('.desktopPair .iconButton', leadingCss)
+    expect(topBtn?.get('width')).toBe('var(--dsh-sidebar-top-control-size, 28px)')
+    expect(topBtn?.get('height')).toBe('var(--dsh-sidebar-top-control-size, 28px)')
+    expect(topBtn?.get('border')).toBe('0.5px solid transparent')
+    expect(leadingBtn?.get('width')).toBe(topBtn?.get('width'))
+    expect(leadingBtn?.get('height')).toBe(topBtn?.get('height'))
+    expect(leadingBtn?.get('border')).toBe(topBtn?.get('border'))
 
     const dock = declarations(".root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true']")
     expect(dock?.get('padding')).toBe('0 0 0 4px')

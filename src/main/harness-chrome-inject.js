@@ -12,21 +12,15 @@
   const EDGE = 8;
   const EDGE_Y = 6;
   const CLUSTER = 8;
-  /** Full top tabbar height (40px) so the no-drag plate covers drag padding around the window controls and clears Win32 HTTOP. */
+  /** Unified top chrome height (40px) across Tabs and Classic modes so the no-drag plate covers drag padding around the window controls and clears Win32 HTTOP. */
   const CAPTION_HEIGHT = 40;
-  const CLASSIC_CAPTION_HEIGHT = 44;
-  const CLASSIC_CONTROL_HEIGHT = 30;
-  const CLASSIC_EDGE_Y = 7;
   const isDesktopTabsMode = () => document.documentElement.dataset.desktopTabs !== 'false';
-  const activeCaptionHeight = () => (isDesktopTabsMode() ? CAPTION_HEIGHT : CLASSIC_CAPTION_HEIGHT);
-  const activeControlHeight = () => (isDesktopTabsMode() ? CONTROL_HEIGHT : CLASSIC_CONTROL_HEIGHT);
-  const activeEdgeY = () => (isDesktopTabsMode() ? EDGE_Y : CLASSIC_EDGE_Y);
   /** Transparent-window silhouette radius; every injected layer that draws the
       rounded edge shares this value outside the native Windows frame. */
   const FRAME_RADIUS = 20;
   const NATIVE_MAC_CONTROLS = document.documentElement.dataset.platform === 'darwin';
   const isNativeWindowFrame = () => document.documentElement.hasAttribute('data-native-window-frame');
-  const ROOT_THEME_ATTRS = ['data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'];
+  const ROOT_THEME_ATTRS = ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'];
   const BODY_THEME_ATTRS = ['data-ds-dark-theme'];
 
   const iconMin = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
@@ -272,8 +266,8 @@
     const css = `
       :root {
         --dshd-wco-controls: ${windowControlsRight()}px;
-        --dshd-wco-caption: ${activeCaptionHeight()}px;
-        --dsh-frame-top-clearance: ${activeCaptionHeight()}px;
+        --dshd-wco-caption: ${CAPTION_HEIGHT}px;
+        --dsh-frame-top-clearance: ${CAPTION_HEIGHT}px;
         --dsh-frame-overlay-top: calc(var(--dsh-frame-top-clearance) + 20px);
       }
       html[data-fullscreen] {
@@ -290,8 +284,8 @@
         justify-content: flex-end;
         gap: ${CONTROL_GAP}px;
         width: ${windowControlsRight()}px;
-        height: ${activeCaptionHeight()}px;
-        padding: ${activeEdgeY()}px ${EDGE}px;
+        height: ${CAPTION_HEIGHT}px;
+        padding: ${EDGE_Y}px ${EDGE}px;
         background: transparent;
         pointer-events: auto;
         user-select: none;
@@ -299,7 +293,7 @@
       }
       #${CONTROLS_ID} button {
         width: ${CONTROL_WIDTH}px;
-        height: ${activeControlHeight()}px;
+        height: ${CONTROL_HEIGHT}px;
         margin: 0;
         padding: 0;
         display: inline-flex;
@@ -573,9 +567,9 @@
     setStyleProp(host.style, 'top', '0px');
     setStyleProp(host.style, 'right', '0px');
     setStyleProp(host.style, 'width', `${windowControlsRight()}px`);
-    setStyleProp(host.style, 'height', `${activeCaptionHeight()}px`);
+    setStyleProp(host.style, 'height', `${CAPTION_HEIGHT}px`);
     setStyleProp(host.style, 'gap', `${CONTROL_GAP}px`);
-    setStyleProp(host.style, 'padding', `${activeEdgeY()}px ${EDGE}px`);
+    setStyleProp(host.style, 'padding', `${EDGE_Y}px ${EDGE}px`);
   }
 
   /** @param {HTMLElement} host @param {boolean} maximized */
@@ -622,7 +616,7 @@
     const host = ensureControls();
     placeControls(host);
     setCssVar('--dshd-wco-controls', `${windowControlsRight()}px`);
-    setCssVar('--dshd-wco-caption', `${activeCaptionHeight()}px`);
+    setCssVar('--dshd-wco-caption', `${CAPTION_HEIGHT}px`);
     const winAny = /** @type {any} */ (window);
     winAny.__dshShellLastMeasuredTabs = document.documentElement.dataset.desktopTabs;
     setToggleAttr(document.documentElement, 'data-window-maximized', Boolean(window.__dshShellMaximized));

@@ -559,6 +559,23 @@ test('packaging, motion QA, and desktop bridge triggers cover upstream syncs, th
       bridgePath,
     )
   }
+
+  // Shell chrome / theme / layout / sidebar edits must always trigger the web E2E job
+  // running titlebar-fit.e2e.ts and theme-surface-cascade.e2e.ts.
+  for (const webSurfacePath of [
+    'src/main/chrome.js',
+    'src/main/chrome-theme.test.js',
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css',
+    'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css',
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css',
+  ]) {
+    assert.equal(selectChecks([webSurfacePath]).whale_web, true, `${webSurfacePath} must trigger whale_web E2E lane`)
+  }
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  const webE2eStep = ci.jobs.web.steps.find(s => String(s.run || '').includes('vitest.web.config.ts'))
+  assertActiveStep(webE2eStep)
+  assert.match(webE2eStep.run, /apps\/web\/tests\/titlebar-fit\.e2e\.ts/)
+  assert.match(webE2eStep.run, /apps\/web\/tests\/theme-surface-cascade\.e2e\.ts/)
 })
 
 test('all workflows enforce persist-credentials: false, concurrency, timeouts, safe env bindings, and SHA-pinned workflow-lint', () => {
