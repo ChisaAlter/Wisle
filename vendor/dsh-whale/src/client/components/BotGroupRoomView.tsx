@@ -27,7 +27,6 @@ import {
 } from '../../shared/bot-groups.js';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
   useGroupById,
@@ -41,6 +40,8 @@ import {
 } from '../store/rpc';
 import { BotAvatar, BotGroupAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
+import { AccessibleMenu } from './Primitives';
+import { formatBotRelativeTime, isImeComposing } from './bot-ui-helpers';
 import {
   BotGroupReplyPicker,
   type BotGroupReplyModeValue,
@@ -814,6 +815,7 @@ export function BotGroupRoomView() {
   const [groupDetail, setGroupDetail] = useState<BotGroupRecord | null>(null);
   const [threadId, setThreadId] = useState<string>('');
   const [messages, setMessages] = useState<GroupMessageRecord[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(true);
   const [hasMore, setHasMore] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [draft, setDraft] = useState('');
@@ -831,7 +833,13 @@ export function BotGroupRoomView() {
   const [groupNameDraft, setGroupNameDraft] = useState('');
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
   const [threadTitleDraft, setThreadTitleDraft] = useState('');
-  const [threadMenu, setThreadMenu] = useState<{ id: string; title: string; x: number; y: number } | null>(null);
+  const [threadMenu, setThreadMenu] = useState<{
+    id: string;
+    title: string;
+    x: number;
+    y: number;
+    contextTriggerEl?: HTMLElement | null;
+  } | null>(null);
 
   useEffect(() => {
     setRenamingGroup(false);
@@ -880,7 +888,11 @@ export function BotGroupRoomView() {
 
   const loadMessages = useCallback(async (options: { reset?: boolean } = {}) => {
     if (!storeGroup?.id) {
+      setLoadingMessages(false);
       return;
+    }
+    if (options.reset) {
+      setLoadingMessages(true);
     }
     try {
       const res = await callBotRpc<{
@@ -931,6 +943,10 @@ export function BotGroupRoomView() {
       }
     } catch (err) {
       console.warn('[dsh-bots] Failed to read group messages', err);
+    } finally {
+      if (options.reset) {
+        setLoadingMessages(false);
+      }
     }
   }, [scrollToBottom, storeGroup?.id, threadId]);
 
@@ -983,6 +999,7 @@ export function BotGroupRoomView() {
   useEffect(() => {
     setThreadId('');
     setMessages([]);
+    setLoadingMessages(true);
     setHasMore(false);
     setStopNotice(null);
     lastLatestSeqRef.current = 0;
@@ -1049,6 +1066,19 @@ export function BotGroupRoomView() {
       textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
     });
   };
+
+  const openItemWorkbench = useCallback((itemRef: string) => {
+    botsStore.openGroupWorkbench(itemRef);
+  }, []);
+
+  const hiddenQuietCount = useMemo(
+    () => messages.filter(isQuietWakeMessage).length,
+    [messages],
+  );
+  const visibleMessages = useMemo(
+    () => (showQuietWakes ? messages : messages.filter((m) => !isQuietWakeMessage(m))),
+    [messages, showQuietWakes],
+  );
 
   if (!group) {
     return (
@@ -1269,17 +1299,13 @@ export function BotGroupRoomView() {
         return;
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event)) {
       event.preventDefault();
       void handleSend();
     }
   };
 
   const memberNames = memberBots.map((b) => b.name);
-
-  const openItemWorkbench = useCallback((itemRef: string) => {
-    botsStore.openGroupWorkbench(itemRef);
-  }, []);
 
   const startGroupRename = () => {
     setGroupNameDraft(group.name);
@@ -1326,15 +1352,6 @@ export function BotGroupRoomView() {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
   };
-
-  const hiddenQuietCount = useMemo(
-    () => messages.filter(isQuietWakeMessage).length,
-    [messages],
-  );
-  const visibleMessages = useMemo(
-    () => (showQuietWakes ? messages : messages.filter((m) => !isQuietWakeMessage(m))),
-    [messages, showQuietWakes],
-  );
 
   const renderTurnStatusBadge = (turn: GroupTurnRecord, msgCreatedAt?: number) => {
     const startTs = turn.startedAt ?? msgCreatedAt;
@@ -1444,7 +1461,7 @@ export function BotGroupRoomView() {
                 onChange={(e) => setGroupNameDraft(e.target.value)}
                 onBlur={() => void commitGroupRename()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     void commitGroupRename();
                   } else if (e.key === 'Escape') {
@@ -1542,7 +1559,7 @@ export function BotGroupRoomView() {
                 onChange={(e) => setThreadTitleDraft(e.target.value)}
                 onBlur={() => void commitThreadRename(th.id, title)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     void commitThreadRename(th.id, title);
                   } else if (e.key === 'Escape') {
@@ -1559,7 +1576,7 @@ export function BotGroupRoomView() {
               type="button"
               className="dsh-bots-chip"
               data-active={threadId === th.id ? 'true' : 'false'}
-              title={tr('bots.groups.renameThread', 'Rename thread')}
+              title={title}
               onClick={() => setThreadId(th.id)}
               onDoubleClick={(e) => {
                 e.preventDefault();
@@ -1568,7 +1585,7 @@ export function BotGroupRoomView() {
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setThreadMenu({ id: th.id, title, x: e.clientX, y: e.clientY });
+                setThreadMenu({ id: th.id, title, x: e.clientX, y: e.clientY, contextTriggerEl: e.currentTarget });
               }}
             >
               <span>{title}</span>
@@ -1594,20 +1611,25 @@ export function BotGroupRoomView() {
       </div>
 
       {threadMenu && (
-        <div
-          className="dsh-bots-popover"
-          style={{ left: Math.max(8, threadMenu.x), top: Math.max(8, threadMenu.y) }}
-          onMouseLeave={() => setThreadMenu(null)}
+        <AccessibleMenu
+          open
+          onClose={() => setThreadMenu(null)}
+          ariaLabel={tr('bots.groups.renameThread', 'Rename thread')}
+          contextTriggerEl={threadMenu.contextTriggerEl}
+          closeOnScroll
+          data-dsh-bots-popover="group-thread-menu"
+          style={{ left: Math.max(8, threadMenu.x), top: Math.max(8, threadMenu.y), minWidth: 160 }}
         >
           <button
             type="button"
+            role="menuitem"
             className="dsh-bots-menu-item"
             onClick={() => startThreadRename(threadMenu.id, threadMenu.title)}
           >
             <IconEdit size={13} />
             <span>{tr('bots.groups.renameThread', 'Rename thread')}</span>
           </button>
-        </div>
+        </AccessibleMenu>
       )}
 
       <div className="dsh-bots-group-feed-wrap">
@@ -1626,10 +1648,22 @@ export function BotGroupRoomView() {
             </div>
           )}
 
-          {visibleMessages.length === 0 ? (
+          {loadingMessages && visibleMessages.length === 0 ? (
+            <div className="dsh-bots-skeleton-list" aria-busy="true" style={{ maxWidth: 460, margin: '40px auto' }}>
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="dsh-bots-skeleton-row">
+                  <div className="dsh-bots-skeleton-avatar" />
+                  <div className="dsh-bots-skeleton-col">
+                    <div className="dsh-bots-skeleton-bar dsh-bots-skeleton-bar-lg" />
+                    <div className="dsh-bots-skeleton-bar dsh-bots-skeleton-bar-sm" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : visibleMessages.length === 0 ? (
             <div className="dsh-bots-empty" style={{ maxWidth: 460, margin: '40px auto' }}>
               {zh
-                ? '输入消息开始多鱼协作，输入 @ 可精准呼叫指定大肥鱼队友或 @everyone，支持直接粘贴或上传图片。'
+                ? '输入消息开始协作，输入 @ 可精准呼叫指定队友或 @everyone，支持直接粘贴或上传图片。'
                 : 'Send a message to start collaborating. Type @ to mention a bot or paste/upload images.'}
             </div>
           ) : (
@@ -1697,7 +1731,7 @@ export function BotGroupRoomView() {
                         {typeof msg.durationMs === 'number' && Number.isFinite(msg.durationMs) && (
                           <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(msg.durationMs)}</span>
                         )}
-                        <span>{formatRelativeTime(msg.createdAt, now, locale)}</span>
+                        <span>{formatBotRelativeTime(msg.createdAt, now, locale)}</span>
                       </div>
                     </div>
                   )}
@@ -1795,7 +1829,7 @@ export function BotGroupRoomView() {
                                 <div className="dsh-bots-muted">{step.task || step.summary || ''}</div>
                                 {step.verifyCmd && (
                                   <div style={{ marginTop: 4 }}>
-                                    <code className="dsh-bots-badge" style={{ fontFamily: 'var(--ds-font-mono, monospace)' }}>
+                                    <code className="dsh-bots-badge" style={{ fontFamily: 'var(--ds-font-family-code)' }}>
                                       {step.verifyCmd}
                                     </code>
                                   </div>

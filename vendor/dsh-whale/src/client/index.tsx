@@ -109,6 +109,14 @@ interface SessionsStateLike {
 }
 
 interface SessionsServiceLike {
+  mainSessionId?:
+    | string
+    | null
+    | (() => string | null)
+    | {
+      getSnapshot?: () => string | null;
+      subscribe?: (listener: () => void) => () => void;
+    };
   list?: {
     getSnapshot?: () => SessionsStateLike;
     subscribe?: (listener: () => void) => () => void;
@@ -116,6 +124,7 @@ interface SessionsServiceLike {
   open?: (sessionId: string) => Promise<void> | void;
   handleSessionAdded?: (summary: Record<string, unknown>) => void;
   binding?: (sessionId: string) => {
+    ctx?: unknown;
     eventSource?: {
       getSnapshot?: () => { entries?: readonly FocusSessionEventEntry[] };
     };
@@ -279,21 +288,53 @@ function readLocaleActive(locale: LocaleServiceLike | undefined): string {
   return 'zh-CN';
 }
 
+const mainSessionIdBySnapshotCache = new WeakMap<Record<string, SessionRowLike>, string | null>();
+
 function readMainSessionId(sessions: SessionsServiceLike | undefined): string | null {
   try {
+    const direct = sessions?.mainSessionId;
+    if (typeof direct === 'string') {
+      return direct.trim() || null;
+    }
+    if (typeof direct === 'function') {
+      const value = direct();
+      return typeof value === 'string' && value.trim() ? value : null;
+    }
+    if (direct && typeof direct === 'object' && typeof direct.getSnapshot === 'function') {
+      const value = direct.getSnapshot();
+      return typeof value === 'string' && value.trim() ? value : null;
+    }
     const byId = sessions?.list?.getSnapshot?.()?.byId;
     if (!byId) {
       return null;
     }
+    if (mainSessionIdBySnapshotCache.has(byId)) {
+      return mainSessionIdBySnapshotCache.get(byId) ?? null;
+    }
+    let found: string | null = null;
     for (const row of Object.values(byId)) {
       if ((row?.retainedBy?.mainView ?? 0) > 0 && typeof row?.id === 'string') {
-        return row.id;
+        found = row.id;
+        break;
       }
     }
+    mainSessionIdBySnapshotCache.set(byId, found);
+    return found;
   } catch (err) {
     console.warn('[dsh-whale] Failed to inspect active mainView session', err);
   }
   return null;
+}
+
+function subscribeMainSessionId(
+  sessions: SessionsServiceLike | undefined,
+  listener: () => void,
+): (() => void) | undefined {
+  const direct = sessions?.mainSessionId;
+  if (direct && typeof direct === 'object' && typeof direct.subscribe === 'function') {
+    return direct.subscribe(listener);
+  }
+  return sessions?.list?.subscribe?.(listener);
 }
 
 function readActivePanelId(layout: HarnessClientContext['layout']): string | null {
@@ -345,11 +386,11 @@ function registerSlotWhenDeclared(
 
 function BotConversationFrameSeat(props: {
   children?: ReactNode;
-  useSessions?: <T>(selector: (state: SessionsStateLike) => T) => T;
+  sessionId?: string | null;
 }) {
   return (
     <BotConversationFrame
-      useSessions={props.useSessions}
+      sessionId={props.sessionId}
       renderFirstScreen={(bot, onDismiss) => (
         <div style={{ width: '100%', maxWidth: 460 }}>
           <BotFirstScreen key={bot.id} bot={bot} onDismiss={onDismiss} />
@@ -630,8 +671,7 @@ function registerWorkspaceHandToBotMenu(ctx: HarnessClientContext): void {
           if (!sessionId || !state.botsEnabled || !state.bots.length) return [];
           const row = readOptionalService<SessionsServiceLike>(ctx, 'sessions')?.list?.getSnapshot?.()?.byId?.[sessionId];
           if (!row || row.presentation?.owner || row.blank || row.origin === 'subagent' || row.formatStatus === 'migration-required') return [];
-          if (state.bots.some(bot => bot.chatSessionId === sessionId || bot.homeSessionId === sessionId
-            || state.chatsByBot[bot.id]?.chats.some(chat => chat.sessionId === sessionId || chat.chatId === sessionId))) return [];
+          if (state.sessionToBotIndex.has(sessionId)) return [];
           return [{
             id: 'dsh-whale:hand-session-to-bot',
             label: readLocaleActive(ctx.locale) === 'zh-CN' ? '交给已有队友…' : 'Link to a teammate…',
@@ -689,6 +729,82 @@ function readComposerText(el: HTMLElement): string {
     return String((el as HTMLTextAreaElement).value ?? '');
   }
   return String(el.textContent ?? '');
+}
+
+interface SessionInputSnapshotLike {
+  draft?: string;
+  attachmentIds?: readonly string[];
+  restoringImages?: boolean;
+  edit?: unknown;
+}
+
+interface SessionInputLike {
+  state?: {
+    getSnapshot?: () => SessionInputSnapshotLike | undefined;
+  };
+  actions?: {
+    persistDraft?: () => void;
+  };
+  setDraft?: (text: string) => void;
+  cancelEdit?: () => void;
+  removeAttachment?: (id: string) => boolean;
+  pruneAttachments?: (ids: readonly string[]) => void;
+  focus?: () => void;
+}
+
+interface ConversationServiceLike {
+  input?: {
+    for?: (actx: unknown) => SessionInputLike | undefined;
+  };
+  releaseDraftAttachment?: (id: string) => void;
+}
+
+function resolveSessionInputForId(
+  ctx: HarnessClientContext,
+  sessions: SessionsServiceLike | undefined,
+  sessionId?: string | null,
+): { conversation: ConversationServiceLike; input: SessionInputLike } | null {
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!sid) {
+    return null;
+  }
+  const conversation = readOptionalService<ConversationServiceLike>(ctx, 'conversation');
+  if (typeof conversation?.input?.for !== 'function') {
+    return null;
+  }
+  try {
+    const binding = sessions?.binding?.(sid);
+    if (!binding || binding.ctx === undefined || binding.ctx === null) {
+      return null;
+    }
+    const input = conversation.input.for(binding.ctx);
+    return input ? { conversation, input } : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearComposerDraftDom(el: HTMLElement): void {
+  try {
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const input = el as HTMLTextAreaElement;
+      const proto = el.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) {
+        setter.call(input, '');
+      } else {
+        input.value = '';
+      }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    el.textContent = '';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch (err) {
+    console.warn('[dsh-whale] Failed to clear composer draft DOM', err);
+  }
 }
 
 function applyComposerDraft(el: HTMLElement, text: string): boolean {
@@ -953,6 +1069,34 @@ export function apply(ctx: HarnessClientContext): void {
     let lastMainSessionId: string | null | undefined;
     let lastPanelId: string | null | undefined;
     let lastSweepSid: string | null | undefined;
+    let disposed = false;
+    let pendingSweepCancel: (() => void) | null = null;
+
+    const scheduleDeferredSweep = (targetSid: string | null) => {
+      pendingSweepCancel?.();
+      pendingSweepCancel = null;
+      const run = () => {
+        pendingSweepCancel = null;
+        if (disposed || botsStore.getState().bots.length === 0) return;
+        void botsStore.sweepQuietChats(readOpenSessionTabIds(targetSid));
+      };
+      const winWithIdle = typeof window !== 'undefined'
+        ? (window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+          cancelIdleCallback?: (id: number) => void;
+        })
+        : null;
+      if (winWithIdle && typeof winWithIdle.requestIdleCallback === 'function') {
+        const handle = winWithIdle.requestIdleCallback(run, { timeout: 300 });
+        pendingSweepCancel = () => { winWithIdle.cancelIdleCallback?.(handle); };
+        return;
+      }
+      let cancelled = false;
+      pendingSweepCancel = () => { cancelled = true; };
+      void Promise.resolve().then(() => {
+        if (!cancelled) run();
+      });
+    };
 
     const syncMainSelection = (force = false) => {
       const currentState = botsStore.getState();
@@ -979,7 +1123,10 @@ export function apply(ctx: HarnessClientContext): void {
       const prevActiveBotId = currentState.activeBotId;
       const prevActiveGroupId = currentState.activeGroupId;
       const settingsBotId = currentState.settingsRoute?.host === 'page' ? currentState.settingsRoute.botId : null;
-      if (sid && panelId === null) {
+      const wasInBotContext = Boolean(prevActiveBotId || prevActiveGroupId);
+      const nextBot = sid && panelId === null ? (currentState.sessionToBotIndex.get(sid) ?? null) : null;
+
+      if (sid && panelId === null && sid !== prevSid && !nextBot) {
         const row = sessions?.list?.getSnapshot?.()?.byId?.[sid];
         if (!row?.presentation) {
           const wsItems = getWorkspaces()?.list?.getSnapshot?.()?.items ?? [];
@@ -989,6 +1136,20 @@ export function apply(ctx: HarnessClientContext): void {
           }
         }
       }
+
+      // Fast path for ordinary non-Bot session switches (`prevBot === null && nextBot === null`):
+      // zero botsStore writes, zero localStorage reads, zero DOM tab queries, zero sweepQuiet HTTP calls.
+      if (panelId === null && !wasInBotContext && !nextBot && !settingsBotId) {
+        if (sid) {
+          const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
+          const expanded = readRightbarExpanded(ctx, rightbar);
+          if (expanded !== null) {
+            lastOrdinaryRightbarOpen = expanded;
+          }
+        }
+        return;
+      }
+
       const next = resolveActiveBotSelection({
         activePanelId: panelId,
         mainSessionId: sid,
@@ -1005,7 +1166,6 @@ export function apply(ctx: HarnessClientContext): void {
       };
 
       const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
-      const wasInBotContext = Boolean(prevActiveBotId || prevActiveGroupId);
       const nextInBotContext = Boolean(next.botId || next.groupId);
       if (!wasInBotContext && nextInBotContext) {
         if (currentState.rightSidebarOpenBeforeBots === null) {
@@ -1038,15 +1198,21 @@ export function apply(ctx: HarnessClientContext): void {
       });
       markEnteredBotSessionSeen(currentState, prevSid, sid, next);
 
-      if (prevSid !== undefined && sid !== prevSid && sid !== lastSweepSid && currentState.bots.length > 0) {
+      if (
+        prevSid !== undefined
+        && sid !== prevSid
+        && sid !== lastSweepSid
+        && currentState.bots.length > 0
+        && (wasInBotContext || nextInBotContext)
+      ) {
         lastSweepSid = sid;
-        void botsStore.sweepQuietChats(readOpenSessionTabIds(sid));
+        scheduleDeferredSweep(sid);
       }
     };
 
     syncMainSelection(true);
-    const unsubSessions = sessions?.list?.subscribe?.(() => syncMainSelection(true));
-    const unsubPanel = ctx.layout?.panelInfo?.subscribe?.(() => syncMainSelection(true));
+    const unsubSessions = subscribeMainSessionId(sessions, () => syncMainSelection(false));
+    const unsubPanel = ctx.layout?.panelInfo?.subscribe?.(() => syncMainSelection(false));
     const unsubChrome = ctx.layout?.chrome?.subscribe?.(() => {
       const state = botsStore.getState();
       const sid = readMainSessionId(sessions);
@@ -1068,6 +1234,9 @@ export function apply(ctx: HarnessClientContext): void {
       }, 5 * 60_000)
       : null;
     return () => {
+      disposed = true;
+      pendingSweepCancel?.();
+      pendingSweepCancel = null;
       if (sweepTimer !== null && typeof window !== 'undefined') {
         window.clearInterval(sweepTimer);
       }
@@ -1288,6 +1457,8 @@ export function apply(ctx: HarnessClientContext): void {
           options?: { initialBotId?: string | null; initialPrompt?: string },
         ) => void;
         __DSH_BOTS_HAS_UNSAVED_DRAFT__?: (botId: string, homeSessionId?: string | null) => boolean;
+        __DSH_BOTS_CLEAR_UNSAVED_DRAFT__?: (botId: string, homeSessionId?: string | null) => boolean;
+        __DSH_BOTS_FOCUS_MAIN_COMPOSER__?: (botId: string, homeSessionId?: string | null) => boolean;
       })
       : null;
     if (!win) {
@@ -1295,14 +1466,40 @@ export function apply(ctx: HarnessClientContext): void {
     }
 
     const activeTimers = new Set<number>();
+    const prefillTimersByBot = new Map<string, Set<number>>();
     const pendingDrafts = new Map<string, string>();
-    const trackTimer = (id: number) => {
+    const trackTimer = (id: number, prefillBotId?: string) => {
       activeTimers.add(id);
+      if (prefillBotId) {
+        let set = prefillTimersByBot.get(prefillBotId);
+        if (!set) {
+          set = new Set<number>();
+          prefillTimersByBot.set(prefillBotId, set);
+        }
+        set.add(id);
+      }
       return id;
     };
-    const clearTrackedTimer = (id: number) => {
+    const untrackTimer = (id: number, prefillBotId?: string) => {
       activeTimers.delete(id);
+      if (prefillBotId) {
+        const set = prefillTimersByBot.get(prefillBotId);
+        set?.delete(id);
+        if (set && set.size === 0) {
+          prefillTimersByBot.delete(prefillBotId);
+        }
+      }
+    };
+    const clearTrackedTimer = (id: number, prefillBotId?: string) => {
+      untrackTimer(id, prefillBotId);
       win.clearTimeout?.(id);
+    };
+    const clearPrefillTimersForBot = (botId: string) => {
+      const set = prefillTimersByBot.get(botId);
+      if (!set) return;
+      for (const tid of [...set]) {
+        clearTrackedTimer(tid, botId);
+      }
     };
 
     const handlePrefillDraft = (event: Event) => {
@@ -1326,6 +1523,9 @@ export function apply(ctx: HarnessClientContext): void {
       }
       let attempts = 0;
       const tryInject = () => {
+        if (botId && !pendingDrafts.has(botId)) {
+          return;
+        }
         attempts += 1;
         const composer = findMainChatComposer();
         if (composer && applyComposerDraft(composer, text)) {
@@ -1336,16 +1536,16 @@ export function apply(ctx: HarnessClientContext): void {
         }
         if (attempts < 5 && typeof win.setTimeout === 'function') {
           const tid = trackTimer(win.setTimeout(() => {
-            activeTimers.delete(tid);
+            untrackTimer(tid, botId || undefined);
             tryInject();
-          }, 120));
+          }, 120), botId || undefined);
         }
       };
       if (typeof win.setTimeout === 'function') {
         const tid = trackTimer(win.setTimeout(() => {
-          activeTimers.delete(tid);
+          untrackTimer(tid, botId || undefined);
           tryInject();
-        }, 0));
+        }, 0), botId || undefined);
       } else {
         tryInject();
       }
@@ -1362,7 +1562,7 @@ export function apply(ctx: HarnessClientContext): void {
         target.classList?.add('dsh-bots-pane-rim-flash');
         if (typeof win.setTimeout === 'function') {
           const tid = trackTimer(win.setTimeout(() => {
-            activeTimers.delete(tid);
+            untrackTimer(tid);
             target.classList?.remove('dsh-bots-pane-rim-flash');
           }, 720));
         }
@@ -1414,6 +1614,19 @@ export function apply(ctx: HarnessClientContext): void {
       if (pendingDrafts.has(botId)) {
         return true;
       }
+      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      if (resolvedInput) {
+        const snap = resolvedInput.input.state?.getSnapshot?.();
+        if (snap) {
+          if (String(snap.draft ?? '').trim().length > 0) {
+            return true;
+          }
+          if ((snap.attachmentIds?.length ?? 0) > 0 || snap.restoringImages === true) {
+            return true;
+          }
+          return false;
+        }
+      }
       const state = botsStore.getState();
       const activeIsHome = Boolean(homeSessionId) && state.activeSessionId === homeSessionId;
       if (activeIsHome) {
@@ -1425,14 +1638,93 @@ export function apply(ctx: HarnessClientContext): void {
       return false;
     };
 
+    const defaultClearUnsavedDraft = (botId: string, homeSessionId?: string | null): boolean => {
+      let clearedAny = false;
+      if (pendingDrafts.delete(botId)) {
+        clearedAny = true;
+      }
+      clearPrefillTimersForBot(botId);
+
+      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      if (resolvedInput) {
+        const { conversation, input } = resolvedInput;
+        try {
+          const snap = input.state?.getSnapshot?.();
+          if (snap?.edit) {
+            input.cancelEdit?.();
+            clearedAny = true;
+          }
+          if (typeof input.setDraft === 'function') {
+            input.setDraft('');
+            clearedAny = true;
+          }
+          const attachmentIds = [...(input.state?.getSnapshot?.()?.attachmentIds ?? [])];
+          if (attachmentIds.length > 0) {
+            for (const attachmentId of attachmentIds) {
+              input.removeAttachment?.(attachmentId);
+            }
+            const remainingIds = input.state?.getSnapshot?.()?.attachmentIds ?? [];
+            if (remainingIds.length > 0) {
+              input.pruneAttachments?.([]);
+            }
+            for (const attachmentId of attachmentIds) {
+              conversation.releaseDraftAttachment?.(attachmentId);
+            }
+            clearedAny = true;
+          }
+          input.actions?.persistDraft?.();
+        } catch (err) {
+          console.warn('[dsh-whale] Failed to clear conversation session draft', err);
+        }
+        return clearedAny;
+      }
+
+      const state = botsStore.getState();
+      const activeIsHome = Boolean(homeSessionId) && state.activeSessionId === homeSessionId;
+      if (activeIsHome) {
+        const composer = findMainChatComposer();
+        if (composer && readComposerText(composer).trim().length > 0) {
+          clearComposerDraftDom(composer);
+          clearedAny = true;
+        }
+      }
+      return clearedAny;
+    };
+
+    const defaultFocusMainComposer = (_botId: string, homeSessionId?: string | null): boolean => {
+      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      if (typeof resolvedInput?.input.focus === 'function') {
+        try {
+          resolvedInput.input.focus();
+          return true;
+        } catch {
+          // Fall through to DOM focus.
+        }
+      }
+      const composer = findMainChatComposer();
+      if (composer && typeof composer.focus === 'function') {
+        composer.focus();
+        return true;
+      }
+      return false;
+    };
+
     const previousOpen = win.__dshWhaleOpen;
     const previousHandToBot = win.__dshWhaleHandToBot;
     const previousDraftHook = win.__DSH_BOTS_HAS_UNSAVED_DRAFT__;
+    const previousClearDraftHook = win.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__;
+    const previousFocusComposerHook = win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__;
 
     win.__dshWhaleOpen = openDefaultBot;
     win.__dshWhaleHandToBot = handToBotBridge;
     if (typeof previousDraftHook !== 'function') {
       win.__DSH_BOTS_HAS_UNSAVED_DRAFT__ = defaultUnsavedDraftCheck;
+    }
+    if (typeof previousClearDraftHook !== 'function') {
+      win.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__ = defaultClearUnsavedDraft;
+    }
+    if (typeof previousFocusComposerHook !== 'function') {
+      win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__ = defaultFocusMainComposer;
     }
 
     win.addEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
@@ -1443,6 +1735,7 @@ export function apply(ctx: HarnessClientContext): void {
       for (const tid of [...activeTimers]) {
         clearTrackedTimer(tid);
       }
+      prefillTimersByBot.clear();
       pendingDrafts.clear();
       win.removeEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
       win.removeEventListener?.(FLASH_CHAT_PANE_EVENT, handleFlashChatPane);
@@ -1467,6 +1760,20 @@ export function apply(ctx: HarnessClientContext): void {
           win.__DSH_BOTS_HAS_UNSAVED_DRAFT__ = previousDraftHook;
         } else {
           delete win.__DSH_BOTS_HAS_UNSAVED_DRAFT__;
+        }
+      }
+      if (win.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__ === defaultClearUnsavedDraft) {
+        if (previousClearDraftHook !== undefined) {
+          win.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__ = previousClearDraftHook;
+        } else {
+          delete win.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__;
+        }
+      }
+      if (win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__ === defaultFocusMainComposer) {
+        if (previousFocusComposerHook !== undefined) {
+          win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__ = previousFocusComposerHook;
+        } else {
+          delete win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__;
         }
       }
     };

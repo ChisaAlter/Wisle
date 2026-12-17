@@ -448,6 +448,8 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
   assert.equal(typeof plugin.window.__dshWhaleOpen, 'function');
   assert.equal(typeof plugin.window.__dshWhaleHandToBot, 'function');
   assert.equal(typeof plugin.window.__DSH_BOTS_HAS_UNSAVED_DRAFT__, 'function');
+  assert.equal(typeof plugin.window.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__, 'function');
+  assert.equal(typeof plugin.window.__DSH_BOTS_FOCUS_MAIN_COMPOSER__, 'function');
 
   // Calling all disposers cleans up slots, right tab, SSE, and window bridges.
   for (const dispose of plugin.disposers.splice(0).reverse()) {
@@ -456,6 +458,8 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
   assert.equal(plugin.window.__dshWhaleOpen, undefined);
   assert.equal(plugin.window.__dshWhaleHandToBot, undefined);
   assert.equal(plugin.window.__DSH_BOTS_HAS_UNSAVED_DRAFT__, undefined);
+  assert.equal(plugin.window.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__, undefined);
+  assert.equal(plugin.window.__DSH_BOTS_FOCUS_MAIN_COMPOSER__, undefined);
   assert.equal(host.rightTabDisposed, 1);
   assert.ok(host.slotDisposed.length >= 10);
   assert.ok(plugin.eventSources.every((es) => es.closed));
@@ -488,7 +492,10 @@ nodeTest('window.__dshWhaleOpen opens bound pet bot via uiWorkspace, falls back 
     const plugin = loadBotsPluginVm(t, {
       rpcHandler: (method) => {
         if (method === 'bots.list') return fixtures;
-        if (method === 'bots.chat.open') return { sessionId: 'sess-whale-home' };
+        if (method === 'bots.chat.open') {
+      const target = fixtures.bots.find((b) => b.id === params?.botId);
+      return { sessionId: target?.chatSessionId ?? 'sess-whale-home' };
+    }
         return { ok: true };
       },
     });
@@ -530,7 +537,10 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   const fixtures = defaultBotFixtures();
   const fetchImpl = makeRpcFetch((method, params) => {
     if (method === 'bots.list') return fixtures;
-    if (method === 'bots.chat.open') return { sessionId: 'sess-whale-home' };
+    if (method === 'bots.chat.open') {
+      const target = fixtures.bots.find((b) => b.id === params?.botId);
+      return { sessionId: target?.chatSessionId ?? 'sess-whale-home' };
+    }
     if (method === 'bots.settings.set') {
       Object.assign(fixtures, params);
       return { ok: true };
@@ -667,14 +677,10 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
         h(ActionsComp, { sessionId: 'ordinary-session-1' }),
       ),
       h('section', { id: 'normal-frame' },
-        h(FrameComp, {
-          useSessions: (sel) => sel({ byId: { 'ordinary-session-1': { id: 'ordinary-session-1', retainedBy: { mainView: 1 } } } }),
-        }, h('span', { className: 'inner-hero' }, 'NormalBody')),
+        h(FrameComp, { sessionId: 'ordinary-session-1' }, h('span', { className: 'inner-hero' }, 'NormalBody')),
       ),
       h('section', { id: 'paused-frame' },
-        h(FrameComp, {
-          useSessions: (sel) => sel({ byId: { 'sess-paused-home': { id: 'sess-paused-home', retainedBy: { mainView: 1 } } } }),
-        }, h('span', { className: 'inner-hero' }, 'PausedBody')),
+        h(FrameComp, { sessionId: 'sess-paused-home' }, h('span', { className: 'inner-hero' }, 'PausedBody')),
       ),
       h('section', { id: 'global-settings' }, h(SettingsComp, {})),
       h(OverlayComp, {}),
@@ -707,6 +713,8 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.ok(whaleCard?.foldBtn && whaleCard?.sublist, 'multi-chat bot must keep fold toggle and sublist');
   assert.equal(pausedCard?.foldBtn, null, 'single-chat bot must omit redundant fold button');
   assert.equal(pausedCard?.sublist, null, 'single-chat bot must omit redundant Home Chat subrow');
+  await act(async () => { pausedCard.card.click(); });
+  await flush();
   assert.equal(pausedCard?.card?.getAttribute('data-active'), 'true', 'single-chat active bot highlights its own row');
 
   // Switch active selection to multi-chat bot Home Chat: parent card itself highlights while sublist stays expanded.
@@ -789,7 +797,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.ok(leadingPill.querySelector('.dsh-bots-reveal-label'));
   await act(async () => { leadingPill.click(); });
   await flush();
-  const sideChatMenuItem = [...leadingEl.querySelectorAll('.dsh-bots-pmenu [role="menuitemradio"]')]
+  const sideChatMenuItem = [...dom.window.document.querySelectorAll('.dsh-bots-pmenu [role="menuitemradio"]')]
     .find((btn) => btn.textContent?.includes('支线讨论'));
   assert.ok(sideChatMenuItem, 'dropdown menu must list bot chats');
   await act(async () => { sideChatMenuItem.click(); });
@@ -1405,7 +1413,10 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   const fixtures = defaultBotFixtures();
   const fetchImpl = makeRpcFetch((method, params) => {
     if (method === 'bots.list') return fixtures;
-    if (method === 'bots.chat.open') return { sessionId: 'sess-whale-home' };
+    if (method === 'bots.chat.open') {
+      const target = fixtures.bots.find((b) => b.id === params?.botId);
+      return { sessionId: target?.chatSessionId ?? 'sess-whale-home' };
+    }
     if (method === 'bots.chatTree') return fixtures.chatsByBot[params.botId] ?? { chats: [] };
     if (method === 'bots.crew.list') return { adoptions: [] };
     if (method === 'bots.crew.adopt') return { adoption: params };
@@ -1731,6 +1742,15 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   const sideDeleteBtn = dom.window.document.querySelector('.dsh-bots-chat-row-menu .dsh-bots-menu-item-danger');
   assert.ok(sideDeleteBtn && !sideDeleteBtn.disabled, 'Side Chat delete menu item must be enabled');
   await act(async () => { sideDeleteBtn.click(); });
+  await flush();
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'bots.chat.delete' && c.params?.botId === 'bot-whale' && c.params?.sessionId === 'sess-whale-side'),
+    false,
+    'Side Chat delete must require confirmation before invoking bots.chat.delete',
+  );
+  const sideDeleteConfirmBtn = dom.window.document.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
+  assert.ok(sideDeleteConfirmBtn, 'Side Chat delete must open danger confirmation dialog');
+  await act(async () => { sideDeleteConfirmBtn.click(); });
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.chat.delete' && c.params?.botId === 'bot-whale' && c.params?.sessionId === 'sess-whale-side'));
 
@@ -4318,14 +4338,23 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   assert.equal(mergeCall.params.expectedTargetOid, '3333333333333333333333333333333333333333');
   assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-1"]'), null, 'merged item leaves review state after reload');
 
-  // Click Discard Changes on second review item -> bots.work.discard -> reloads list.
+  // Click Discard Changes on second review item -> confirm dialog -> bots.work.discard -> reloads list.
   const reviewCard2 = doc.querySelector('[data-dsh-bots-work-review="item-review-2"]');
   assert.ok(reviewCard2);
   const discardBtn2 = reviewCard2.querySelector('[data-dsh-bots-review-action="discard"]');
   await act(async () => { discardBtn2.click(); });
   await flush();
+  assert.equal(
+    rpcCalls.find((c) => c.method === 'bots.work.discard' && c.params?.itemUid === 'item-review-2'),
+    undefined,
+    'clicking Discard Changes must require confirmation before invoking bots.work.discard',
+  );
+  const discardConfirmBtn = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
+  assert.ok(discardConfirmBtn, 'Discard Changes must open danger confirmation dialog');
+  await act(async () => { discardConfirmBtn.click(); });
+  await flush();
   const discardCall = rpcCalls.find((c) => c.method === 'bots.work.discard' && c.params?.itemUid === 'item-review-2');
-  assert.ok(discardCall, 'clicking Discard Changes must invoke bots.work.discard');
+  assert.ok(discardCall, 'confirming Discard Changes must invoke bots.work.discard');
   assert.equal(discardCall.params.dispatchId, 'disp-review-2');
   assert.equal(discardCall.params.branchName, 'bot/exp-discard');
   assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-2"]'), null, 'discarded item leaves review state after reload');
@@ -5397,4 +5426,838 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   assert.equal(cleanLocalCard.querySelector('[data-host-badge="cloud"]'), null);
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
 });
+
+domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and preserves shell controls from modal inert', async (t) => {
+  const botsCss = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'src', 'client', 'styles', 'bots.css'),
+    'utf8',
+  );
+  const backdropBlock = /\.dsh-bots-backdrop\s*\{([^}]*)\}/.exec(botsCss)?.[1] ?? '';
+  assert.match(backdropBlock, /pointer-events:\s*auto\s*;/, '.dsh-bots-backdrop must explicitly declare pointer-events: auto');
+  assert.match(backdropBlock, /-webkit-app-region:\s*no-drag\s*;/, '.dsh-bots-backdrop must explicitly declare -webkit-app-region: no-drag');
+
+  // --- Scenario A: Harness conversation.input draft + attachments + localStorage + modal inert exclusion ---
+  const dom = new JSDOM(
+      '<!doctype html><html><body>'
+      + '<div id="app-root"><div id="mount"></div></div>'
+      + '<div id="dshd-shell-controls"><button type="button" data-act="close">Close</button></div>'
+      + '<div data-window-decoration=""></div>'
+      + '<div data-dsh-toast-stack=""></div>'
+      + '</body></html>',
+      { url: 'http://127.0.0.1:4199/' },
+    );
+    const doc = dom.window.document;
+    const appRoot = doc.getElementById('app-root');
+    const shellControls = doc.getElementById('dshd-shell-controls');
+    const windowDeco = doc.querySelector('[data-window-decoration]');
+    const toastStack = doc.querySelector('[data-dsh-toast-stack]');
+    // JSDOM does not define HTMLElement.prototype.inert by default; attach property so inert syncing is exercised.
+    for (const el of [appRoot, shellControls, windowDeco, toastStack]) {
+      el.inert = false;
+    }
+
+    const sessionId = 'ses_draft_bot_1';
+    dom.window.localStorage.setItem(
+      `dsh.conversation.${sessionId}`,
+      JSON.stringify({ draft: '如果完全不能按形状挑，为什么是 29 个？', view: 'terminal' }),
+    );
+    dom.window.localStorage.setItem(
+      `wisle.draft-images.v1.${sessionId}`,
+      JSON.stringify([{ attachmentId: 'img-1', mediaType: 'image/png', bytes: 12, width: 4, height: 4 }]),
+    );
+    dom.window.localStorage.setItem(`custom.draft:${sessionId}`, 'leftover');
+    dom.window.localStorage.setItem(`dsh.composer-draft-attachments-unloaded.${sessionId}`, '1');
+
+    let liveDraft = '如果完全不能按形状挑，为什么是 29 个？';
+    let liveAttachments = ['att-1'];
+    const releasedAttachments = [];
+    let focusCalls = 0;
+    let deletedBotId = null;
+
+    const bindingCtx = { sessionId };
+    const sessionInput = {
+      state: {
+        getSnapshot: () => ({ draft: liveDraft, attachmentIds: [...liveAttachments] }),
+      },
+      setDraft: (next) => { liveDraft = next; },
+      removeAttachment: (id) => {
+        const prevLen = liveAttachments.length;
+        liveAttachments = liveAttachments.filter((item) => item !== id);
+        return liveAttachments.length !== prevLen;
+      },
+      pruneAttachments: (keep) => {
+        const keepSet = new Set(keep);
+        liveAttachments = liveAttachments.filter((id) => keepSet.has(id));
+      },
+      focus: () => { focusCalls += 1; },
+    };
+    const conversation = {
+      input: {
+        for: (actx) => (actx === bindingCtx ? sessionInput : undefined),
+      },
+      releaseDraftAttachment: (id) => { releasedAttachments.push(id); },
+    };
+
+    const eventSources = [];
+    class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.closed = false;
+        this.listeners = new Map();
+        eventSources.push(this);
+      }
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type).add(fn);
+      }
+      removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+      close() { this.closed = true; }
+    }
+
+    const fetchImpl = async (_url, init) => {
+      const body = JSON.parse(init?.body || '{}');
+      let result = {};
+      if (body.method === 'bots.list') {
+        result = {
+          botsEnabled: true,
+          bots: [{
+            id: 'bot-fish',
+            name: '剁椒鱼头',
+            purpose: '测试队友',
+            activeHostKind: 'local',
+            hostState: 'active',
+            chatSessionId: sessionId,
+            homeSessionId: sessionId,
+            homePath: 'C:/tmp/bots/bot-fish',
+          }],
+          chatsByBot: {},
+          groups: [],
+          needsYou: {},
+        };
+      } else if (body.method === 'bots.delete') {
+        deletedBotId = body.params?.botId ?? null;
+        result = { ok: true, folderPath: 'C:/tmp/bots/bot-fish' };
+      } else if (body.method === 'bots.chat.open') {
+        result = { sessionId };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({ ok: true, result }),
+      };
+    };
+
+    const spec = { current: null };
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const prevES = global.EventSource;
+    const prevFetch = global.fetch;
+    global.window = dom.window;
+    global.document = doc;
+    global.EventSource = FakeEventSource;
+    global.fetch = fetchImpl;
+    dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+    dom.window.EventSource = FakeEventSource;
+    dom.window.fetch = fetchImpl;
+
+    vm.runInNewContext(
+      fs.readFileSync(CLIENT_FILE, 'utf8'),
+      {
+        window: dom.window,
+        document: doc,
+        localStorage: dom.window.localStorage,
+        sessionStorage: dom.window.sessionStorage,
+        EventSource: FakeEventSource,
+        fetch: fetchImpl,
+        AbortController,
+        Headers,
+        Event: dom.window.Event,
+        CustomEvent: dom.window.CustomEvent,
+        KeyboardEvent: dom.window.KeyboardEvent,
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        URL,
+        URLSearchParams,
+        console,
+      },
+      { filename: CLIENT_FILE },
+    );
+
+    const pluginExports = spec.current.factory((id) => {
+      if (id === 'react') return React;
+      if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+      if (id === 'react-dom') return ReactDOM;
+      if (id === 'react-dom/client') return { createRoot };
+      return {};
+    });
+
+    const disposers = [];
+    const harness = makeHarnessCtx({ disposers });
+    harness.ctx.sessions.binding = (sid) => (sid === sessionId ? { ctx: bindingCtx } : undefined);
+    const origGet = harness.ctx.get;
+    harness.ctx.get = (key) => (key === 'conversation' ? conversation : origGet(key));
+
+    pluginExports.apply(harness.ctx);
+    const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+    const ModalHost = harness.registrations.find((r) => r.decl.name === 'shell.overlay').component;
+
+    const root = createRoot(doc.getElementById('mount'));
+    t.after(() => {
+      act(() => { root.unmount(); });
+      for (const d of disposers.splice(0).reverse()) d?.();
+      for (const es of eventSources) if (!es.closed) es.close();
+      global.window = prevWin;
+      global.document = prevDoc;
+      global.EventSource = prevES;
+      global.fetch = prevFetch;
+      dom.window.close();
+    });
+
+    await act(async () => {
+      root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(ModalHost)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    await settle();
+
+    // Open bot context menu -> Delete bot
+    const moreBtn = doc.querySelector('.dsh-bots-card-more-btn');
+    assert.ok(moreBtn, 'card more menu trigger must exist');
+    await act(async () => { moreBtn.click(); });
+    await settle();
+    const deleteMenuItem = [...doc.querySelectorAll('[role="menuitem"]')].find(
+      (el) => el.getAttribute('data-danger') === 'true' || /移除|删除|Delete/i.test(el.textContent || ''),
+    );
+    assert.ok(deleteMenuItem, 'delete menu item must exist');
+    await act(async () => { deleteMenuItem.click(); });
+    await settle();
+
+    const alertDialog = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+    assert.ok(alertDialog, 'DeleteBotConfirmDialog must open');
+    assert.match(alertDialog.textContent, /存在未保存的草稿，已阻止删除/);
+
+    // Verify modal background inert excludes shell controls, window decoration, and toast stack while hiding #app-root.
+    assert.equal(appRoot.getAttribute('aria-hidden'), 'true');
+    assert.equal(appRoot.inert, true);
+    assert.equal(shellControls.getAttribute('aria-hidden'), null, '#dshd-shell-controls must stay accessible when modal is open');
+    assert.equal(shellControls.inert, false, '#dshd-shell-controls must not become inert when modal is open');
+    assert.equal(windowDeco.getAttribute('aria-hidden'), null);
+    assert.equal(windowDeco.inert, false);
+    assert.equal(toastStack.getAttribute('aria-hidden'), null);
+    assert.equal(toastStack.inert, false);
+
+    // Confirm button is initially disabled due to draft blocker.
+    const getConfirmBtn = () => alertDialog.querySelector('.dsh-bots-modal-footer button[data-variant="danger"]');
+    assert.equal(getConfirmBtn()?.disabled, true, 'Delete confirm button must be disabled while drafts exist');
+
+    // Click "打开主对话": closes modal, opens bot home, and focuses main composer via conversation.input.focus().
+    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主对话/.test(b.textContent || ''));
+    assert.ok(openHomeBtn, 'Open Home Chat button must exist');
+    await act(async () => { openHomeBtn.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await settle();
+    assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Open Home Chat must close dialog');
+    assert.ok(focusCalls >= 1, 'Open Home Chat must focus main composer after modal closes');
+    assert.equal(appRoot.getAttribute('aria-hidden'), null);
+    assert.equal(appRoot.inert, false);
+
+    // Re-open delete dialog and click "放弃这些本地草稿".
+    await act(async () => { moreBtn.click(); });
+    await settle();
+    const deleteMenuItem2 = [...doc.querySelectorAll('[role="menuitem"]')].find(
+      (el) => el.getAttribute('data-danger') === 'true' || /移除|删除|Delete/i.test(el.textContent || ''),
+    );
+    await act(async () => { deleteMenuItem2.click(); });
+    await settle();
+
+    const alertDialog2 = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+    assert.ok(alertDialog2);
+    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃这些本地草稿/.test(b.textContent || ''));
+    assert.ok(discardBtn, 'Discard local drafts button must exist');
+    await act(async () => { discardBtn.click(); });
+    await settle();
+
+    assert.equal(liveDraft, '', 'Discard must clear live conversation draft');
+    assert.deepEqual(liveAttachments, [], 'Discard must clear live conversation draft attachments');
+    assert.deepEqual(releasedAttachments, ['att-1'], 'Discard must release cleared draft attachments');
+    assert.deepEqual(
+      JSON.parse(dom.window.localStorage.getItem(`dsh.conversation.${sessionId}`)),
+      { draft: '', view: 'terminal' },
+      'Discard must clear persisted draft while preserving view preference',
+    );
+    assert.equal(dom.window.localStorage.getItem(`wisle.draft-images.v1.${sessionId}`), null);
+    assert.equal(dom.window.localStorage.getItem(`custom.draft:${sessionId}`), null);
+    assert.equal(alertDialog2.querySelector('[role="alert"]'), null, 'Draft blocker alert must disappear after discard');
+
+    const confirmBtn2 = alertDialog2.querySelector('.dsh-bots-modal-footer button[data-variant="danger"]');
+    assert.equal(confirmBtn2?.disabled, false, 'Delete confirm button must unlock immediately after discard');
+
+    await act(async () => { confirmBtn2.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    await settle();
+    assert.equal(deletedBotId, 'bot-fish', 'Unlocked Delete button must execute bots.delete RPC');
+    assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Delete confirmation dialog must close after deletion');
+});
+
+domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and focuses composer on Open Home Chat', async (t) => {
+  // --- Scenario B: DOM fallback composer (without conversation service) ---
+  const dom = new JSDOM(
+      '<!doctype html><html><body>'
+      + '<div id="app-root">'
+      + '<div id="mount"></div>'
+      + '<main><div data-dsh-composer=""><div data-lexical-editor="true" contenteditable="true" tabindex="0">本地未发送草稿</div></div></main>'
+      + '</div>'
+      + '</body></html>',
+      { url: 'http://127.0.0.1:4199/' },
+    );
+    const doc = dom.window.document;
+    const composer = doc.querySelector('[data-lexical-editor="true"]');
+    const sessionId = 'ses_dom_fallback_1';
+
+    const eventSources = [];
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.closed = false; eventSources.push(this); }
+      addEventListener() {}
+      removeEventListener() {}
+      close() { this.closed = true; }
+    }
+
+    const fetchImpl = async (_url, init) => {
+      const body = JSON.parse(init?.body || '{}');
+      const result = body.method === 'bots.list'
+        ? {
+          botsEnabled: true,
+          bots: [{
+            id: 'bot-dom',
+            name: 'DOM鱼',
+            activeHostKind: 'local',
+            hostState: 'active',
+            chatSessionId: sessionId,
+            homeSessionId: sessionId,
+          }],
+          chatsByBot: {},
+          groups: [],
+          needsYou: {},
+        }
+        : body.method === 'bots.chat.open'
+          ? { sessionId }
+          : {};
+      return { ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ ok: true, result }) };
+    };
+
+    const spec = { current: null };
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const prevES = global.EventSource;
+    const prevFetch = global.fetch;
+    global.window = dom.window;
+    global.document = doc;
+    global.EventSource = FakeEventSource;
+    global.fetch = fetchImpl;
+    dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+    dom.window.EventSource = FakeEventSource;
+    dom.window.fetch = fetchImpl;
+
+    vm.runInNewContext(
+      fs.readFileSync(CLIENT_FILE, 'utf8'),
+      {
+        window: dom.window,
+        document: doc,
+        localStorage: dom.window.localStorage,
+        sessionStorage: dom.window.sessionStorage,
+        EventSource: FakeEventSource,
+        fetch: fetchImpl,
+        AbortController,
+        Headers,
+        Event: dom.window.Event,
+        CustomEvent: dom.window.CustomEvent,
+        KeyboardEvent: dom.window.KeyboardEvent,
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        URL,
+        URLSearchParams,
+        console,
+      },
+      { filename: CLIENT_FILE },
+    );
+
+    const pluginExports = spec.current.factory((id) => {
+      if (id === 'react') return React;
+      if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+      if (id === 'react-dom') return ReactDOM;
+      if (id === 'react-dom/client') return { createRoot };
+      return {};
+    });
+
+    const disposers = [];
+    const harness = makeHarnessCtx({ disposers });
+    pluginExports.apply(harness.ctx);
+    const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+    const ModalHost = harness.registrations.find((r) => r.decl.name === 'shell.overlay').component;
+
+    const root = createRoot(doc.getElementById('mount'));
+    t.after(() => {
+      act(() => { root.unmount(); });
+      for (const d of disposers.splice(0).reverse()) d?.();
+      for (const es of eventSources) if (!es.closed) es.close();
+      global.window = prevWin;
+      global.document = prevDoc;
+      global.EventSource = prevES;
+      global.fetch = prevFetch;
+      dom.window.close();
+    });
+
+    await act(async () => {
+      root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(ModalHost)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    await settle();
+
+    // Activate bot so state.activeSessionId === sessionId.
+    const primaryCardBtn = doc.querySelector('.dsh-bots-card .dsh-bots-split-row-primary');
+    assert.ok(primaryCardBtn);
+    await act(async () => { primaryCardBtn.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    await settle();
+
+    const moreBtn = doc.querySelector('.dsh-bots-card-more-btn');
+    await act(async () => { moreBtn.click(); });
+    await settle();
+    const deleteMenuItem = [...doc.querySelectorAll('[role="menuitem"]')].find(
+      (el) => el.getAttribute('data-danger') === 'true' || /移除|删除|Delete/i.test(el.textContent || ''),
+    );
+    await act(async () => { deleteMenuItem.click(); });
+    await settle();
+
+    const alertDialog = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+    assert.ok(alertDialog);
+    assert.match(alertDialog.textContent, /主对话输入框存在未发送草稿/);
+
+    // Click Open Home Chat -> closes modal and focuses the DOM composer.
+    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主对话/.test(b.textContent || ''));
+    await act(async () => { openHomeBtn.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await settle();
+    assert.equal(doc.activeElement, composer, 'Open Home Chat must focus DOM composer fallback');
+
+    // Re-open delete dialog and click Discard -> clears DOM composer and unlocks confirm button.
+    await act(async () => { moreBtn.click(); });
+    await settle();
+    const deleteMenuItem2 = [...doc.querySelectorAll('[role="menuitem"]')].find(
+      (el) => el.getAttribute('data-danger') === 'true' || /移除|删除|Delete/i.test(el.textContent || ''),
+    );
+    await act(async () => { deleteMenuItem2.click(); });
+    await settle();
+
+    const alertDialog2 = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃这些本地草稿/.test(b.textContent || ''));
+    await act(async () => { discardBtn.click(); });
+    await settle();
+    assert.equal(composer.textContent, '', 'DOM fallback discard must clear composer text');
+    const confirmBtn = alertDialog2.querySelector('.dsh-bots-modal-footer button[data-variant="danger"]');
+    assert.equal(confirmBtn?.disabled, false, 'Delete confirm button must unlock after DOM fallback discard');
+});
+
+domTest('BotGroupRoomView survives group deletion without React #300, DeleteGroupConfirmDialog unlocks on second open, and BotGroupDialog preserves edits across SSE refreshes', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+    url: 'http://127.0.0.1:41992/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const eventSources = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  let groupsList = [
+    {
+      id: 'grp-1',
+      name: '鱼群一',
+      members: [{ botId: 'bot-a' }, { botId: 'bot-b' }],
+      replyMode: { kind: 'all' },
+      threads: [{ id: 'th-1', title: '默认话题' }],
+    },
+    {
+      id: 'grp-2',
+      name: '鱼群二',
+      members: [{ botId: 'bot-a' }, { botId: 'bot-b' }],
+      replyMode: { kind: 'all' },
+      threads: [{ id: 'th-2', title: '默认话题' }],
+    },
+  ];
+
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    let result = {};
+    if (body.method === 'bots.list') {
+      result = {
+        botsEnabled: true,
+        bots: [
+          { id: 'bot-a', name: '测试甲', activeHostKind: 'local', hostState: 'active', chatSessionId: 'ses-a' },
+          { id: 'bot-b', name: '测试乙', activeHostKind: 'local', hostState: 'active', chatSessionId: 'ses-b' },
+        ],
+        groups: groupsList.map((g) => ({ ...g, members: g.members.map((m) => ({ ...m })) })),
+        chatsByBot: {},
+        needsYou: {},
+      };
+    } else if (body.method === 'bots.groups.delete') {
+      groupsList = groupsList.filter((g) => g.id !== body.params?.groupId);
+      result = { deleted: true };
+    } else if (body.method === 'bots.groups.get') {
+      result = groupsList.find((g) => g.id === body.params?.groupId) ?? null;
+    } else if (body.method === 'bots.groups.messages') {
+      result = { messages: [], hasMore: false };
+    }
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result }),
+    };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      AbortController,
+      Headers,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      MouseEvent: dom.window.MouseEvent,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+  const ModalHost = harness.registrations.find((r) => r.decl.name === 'shell.overlay').component;
+  const GroupRoom = harness.registrations.find((r) => r.decl.name === 'main' && r.decl.key === 'dsh-bots:group').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    dom.window.close();
+  });
+
+  await act(async () => {
+    root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(GroupRoom), h(ModalHost)));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  await settle();
+
+  // Select group 1 so BotGroupRoomView renders its live room.
+  const openGroupMenu = async (groupName) => {
+    const cards = [...doc.querySelectorAll('.dsh-bots-card')];
+    const card = cards.find((c) => c.textContent.includes(groupName));
+    assert.ok(card, `sidebar card for ${groupName} must exist`);
+    const moreBtn = card.querySelector('.dsh-bots-card-more-btn');
+    assert.ok(moreBtn, `more button for ${groupName} must exist`);
+    await act(async () => { moreBtn.click(); });
+    await settle();
+    return [...doc.querySelectorAll('[role="menuitem"]')];
+  };
+
+  // Delete group 1 while BotGroupRoomView is mounted -> must NOT throw React #300.
+  const menu1 = await openGroupMenu('鱼群一');
+  const delItem1 = menu1.find((el) => el.getAttribute('data-danger') === 'true' || /解散|删除|Delete/i.test(el.textContent || ''));
+  assert.ok(delItem1);
+  await act(async () => { delItem1.click(); });
+  await settle();
+  const confirm1 = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
+  assert.ok(confirm1 && !confirm1.disabled);
+  await act(async () => { confirm1.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+  await settle();
+  assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'first DeleteGroupConfirmDialog must close');
+  assert.ok(doc.querySelector('.dsh-bots-group-room'), 'BotGroupRoomView must stay mounted without crashing');
+
+  // Open DeleteGroupConfirmDialog a second time for group 2 -> must NOT be stuck busy/disabled.
+  const menu2 = await openGroupMenu('鱼群二');
+  const delItem2 = menu2.find((el) => el.getAttribute('data-danger') === 'true' || /解散|删除|Delete/i.test(el.textContent || ''));
+  assert.ok(delItem2);
+  await act(async () => { delItem2.click(); });
+  await settle();
+  const dialog2 = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+  assert.ok(dialog2, 'second DeleteGroupConfirmDialog must open');
+  const footerBtns2 = [...dialog2.querySelectorAll('.dsh-bots-modal-footer button')];
+  assert.equal(footerBtns2.length, 2);
+  assert.equal(footerBtns2[0].disabled, false, 'Cancel button must be enabled on second open');
+  assert.equal(footerBtns2[1].disabled, false, 'Confirm button must be enabled on second open');
+  await act(async () => { footerBtns2[0].click(); });
+  await settle();
+  assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Cancel must close second DeleteGroupConfirmDialog');
+
+  // Open BotGroupDialog to edit group 2, type a draft name, emit SSE change -> draft must survive refresh.
+  const menuEdit = await openGroupMenu('鱼群二');
+  const manageItem = menuEdit.find((el) => /管理成员|编辑|Manage/i.test(el.textContent || ''));
+  assert.ok(manageItem, 'Manage members menu item must exist');
+  await act(async () => { manageItem.click(); });
+  await settle();
+  const nameInput = doc.querySelector('.dsh-bots-modal input.dsh-bots-input');
+  assert.ok(nameInput, 'BotGroupDialog name input must exist');
+  const nativeSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+  await act(async () => {
+    nativeSetter.call(nameInput, '我刚改的群名');
+    nameInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(nameInput).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey) nameInput[propsKey]?.onChange?.({ target: nameInput, currentTarget: nameInput });
+  });
+  assert.equal(nameInput.value, '我刚改的群名');
+
+  // Emit SSE change so botsStore.refresh() runs and replaces group object references.
+  for (const es of eventSources) {
+    es.emit('bots:changed', { data: JSON.stringify({ kinds: ['groups'] }) });
+  }
+  await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+  await settle();
+  assert.equal(nameInput.value, '我刚改的群名', 'SSE refresh must NOT wipe unsaved BotGroupDialog edits');
+});
+
+domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toast dedupe, portals UiToast outside modal inert root, and renders BotAvatar fallback', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app-root"><div id="mount"></div></div></body></html>', {
+    url: 'http://127.0.0.1:41993/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const appRoot = doc.getElementById('app-root');
+  appRoot.inert = false;
+  const eventSources = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const recordedHeaders = [];
+  let fail409Count = 0;
+
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init?.body || '{}');
+    const hdrs = init?.headers || {};
+    recordedHeaders.push({ method: body.method, botId: body.params?.botId, epochHeader: hdrs['x-wisle-placement-epoch'] });
+
+    if (body.method === 'bots.list') {
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({
+          ok: true,
+          result: {
+            botsEnabled: true,
+            bots: [
+              // Local bot WITHOUT top-level placementEpoch -> must NOT send x-wisle-placement-epoch: 0.
+              { id: 'bot-no-epoch', name: '零代鱼', avatar: 'mascot:W1', activeHostKind: 'local', hostState: 'active', chatSessionId: 'ses-1' },
+              // Bot with nested placement.leaseEpoch -> must send x-wisle-placement-epoch: 2.
+              { id: 'bot-nested-epoch', name: '二代鱼', activeHostKind: 'local', placement: { leaseEpoch: 2 }, chatSessionId: 'ses-2' },
+            ],
+            groups: [],
+            chatsByBot: {},
+            needsYou: {},
+          },
+        }),
+      };
+    }
+
+    if (body.method === 'bots.delete' && body.params?.botId === 'bot-no-epoch' && fail409Count < 2) {
+      fail409Count += 1;
+      return {
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        headers: new Headers(),
+        json: async () => ({
+          ok: false,
+          error: {
+            code: 'STALE_LEASE_EPOCH',
+            message: 'Stale lease epoch for bot bot-no-epoch',
+            data: {
+              currentEpoch: 3,
+              placement: { leaseEpoch: 3, activeHostKind: 'local', hostState: 'active' },
+            },
+          },
+        }),
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result: { deleted: true } }),
+    };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      AbortController,
+      Headers,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  // Stub ui-primitives with a minimal Toast component to verify portal outside #app-root.
+  const StubUiToast = ({ text, tone }) => h('div', { 'data-stub-ui-toast': tone ?? 'info' }, text);
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { Toast: StubUiToast };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+  const ModalHost = harness.registrations.find((r) => r.decl.name === 'shell.overlay').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    dom.window.close();
+  });
+
+  await act(async () => {
+    root.render(h(React.Fragment, null, h(Sidebar, { wide: true }), h(ModalHost)));
+  });
+  await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  await settle();
+
+  // BotAvatar renders fallback while mascot image is loading and hides broken <img> on error.
+  const firstCard = [...doc.querySelectorAll('.dsh-bots-card')].find((c) => c.textContent.includes('零代鱼'));
+  assert.ok(firstCard);
+  assert.ok(firstCard.querySelector('.dsh-bots-avatar-fallback'), 'BotAvatar must show fallback while image is loading');
+  const avatarImg = firstCard.querySelector('img.dsh-bots-avatar-img');
+  assert.ok(avatarImg, 'BotAvatar must render img element for mascot');
+  await act(async () => {
+    avatarImg.dispatchEvent(new dom.window.Event('error'));
+  });
+  await settle();
+  assert.equal(firstCard.querySelector('img.dsh-bots-avatar-img'), null, 'BotAvatar must remove broken img on error');
+  assert.ok(firstCard.querySelector('.dsh-bots-avatar-fallback'), 'BotAvatar must retain fallback after error');
+
+  // Open DeleteBotConfirmDialog for bot-no-epoch and trigger 409 twice -> epoch=0 header must NEVER be sent,
+  // error.data.placement converges epoch to 3, convergence toast deduplicates, and UiToast host stays outside #app-root inert.
+  const moreBtn = firstCard.querySelector('.dsh-bots-card-more-btn');
+  await act(async () => { moreBtn.click(); });
+  await settle();
+  const delItem = [...doc.querySelectorAll('[role="menuitem"]')].find((el) => el.getAttribute('data-danger') === 'true');
+  await act(async () => { delItem.click(); });
+  await settle();
+
+  const confirmBtn = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
+  assert.ok(confirmBtn);
+  await act(async () => { confirmBtn.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+  await settle();
+
+  // First delete attempt had NO x-wisle-placement-epoch header (never "0").
+  const deleteHeaders = recordedHeaders.filter((r) => r.method === 'bots.delete' && r.botId === 'bot-no-epoch');
+  assert.equal(deleteHeaders[0].epochHeader, undefined, 'missing placementEpoch must NOT send x-wisle-placement-epoch: 0');
+
+  // Second delete attempt carries converged epoch "3" parsed from error.data.placement!
+  const confirmBtn2 = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
+  assert.ok(confirmBtn2, 'DeleteBotConfirmDialog must remain open after failed 409 delete');
+  await act(async () => { confirmBtn2.click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+  await settle();
+  const deleteHeadersAfter = recordedHeaders.filter((r) => r.method === 'bots.delete' && r.botId === 'bot-no-epoch');
+  assert.equal(deleteHeadersAfter[1].epochHeader, '3', '409 error.data.placement must converge cached epoch to 3');
+
+  // Toast host is portaled directly under document.body with [data-dsh-bots-toast-host], NOT marked inert/aria-hidden when modal is open.
+  const toastHost = doc.querySelector('body > [data-dsh-bots-toast-host]');
+  assert.ok(toastHost, 'BotsToastHost UiToast branch must portal outside #app-root to document.body');
+  assert.equal(toastHost.getAttribute('aria-hidden'), null, 'toast host must not be marked aria-hidden while modal is open');
+  assert.equal(Boolean(toastHost.inert), false, 'toast host must not be marked inert while modal is open');
+  assert.equal(appRoot.getAttribute('aria-hidden'), 'true', '#app-root must still be aria-hidden while modal is open');
+
+  // Convergence info toast must be deduplicated within the 4s window (only 1 info toast across two 409s).
+  const infoToasts = [...toastHost.querySelectorAll('[data-stub-ui-toast="info"]')];
+  assert.equal(infoToasts.length, 1, 'repeated STALE_LEASE_EPOCH for the same bot must deduplicate convergence toast');
+});
+
+
 

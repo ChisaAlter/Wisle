@@ -462,6 +462,7 @@ const selectSidebarBotsState = (s: BotsState) => ({
   sidebarBotsHeight: s.sidebarBotsHeight,
   sidebarProjectsFirst: s.sidebarProjectsFirst,
   chatsByBot: s.chatsByBot,
+  modal: s.modal,
 });
 
 export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = '' }: SidebarBotsSectionProps) {
@@ -481,6 +482,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     sidebarBotsHeight: storedHeight,
     sidebarProjectsFirst: projectsFirst,
     chatsByBot,
+    modal,
   } = useBotsState(selectSidebarBotsState, shallowEqual);
 
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -506,6 +508,14 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const createPresence = useBotsPresence(Boolean(createAnchor), 180);
 
   useEffect(() => { botsStore.start(); }, []);
+
+  // Always dismiss sidebar popovers whenever a modal dialog opens or changes.
+  useEffect(() => {
+    if (modal) {
+      setCreateAnchor(null);
+      setOptionsAnchor(null);
+    }
+  }, [modal]);
 
   const dedupedBots = useMemo(() => {
     const byId = new Map<string, BotRecord>();
@@ -560,24 +570,44 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     };
   }, [allEntries, arrangedEntries, trimmedSearch]);
 
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+    resizeCleanupRef.current = null;
+  }, []);
+
   const handleResizePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    resizeCleanupRef.current?.();
     const startY = event.clientY;
     const startHeight = listRef.current?.getBoundingClientRect().height ?? storedHeight ?? 240;
     let latestHeight = startHeight;
+    const detach = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onCancel);
+      if (resizeCleanupRef.current === detach) {
+        resizeCleanupRef.current = null;
+      }
+    };
     const onMove = (moveEvent: globalThis.PointerEvent) => {
       latestHeight = Math.max(SIDEBAR_BOTS_MIN_HEIGHT, Math.round(startHeight + (moveEvent.clientY - startY)));
       setDragHeight(latestHeight);
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    const onEnd = () => {
+      detach();
       setDragHeight(null);
       const normalized = normalizeSidebarBotsHeight(latestHeight);
       if (normalized !== null) void botsStore.updateGlobalSettings({ sidebarBotsHeight: normalized });
     };
+    const onCancel = () => {
+      detach();
+      setDragHeight(null);
+    };
+    resizeCleanupRef.current = detach;
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onCancel);
   }, [storedHeight]);
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

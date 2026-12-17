@@ -14,6 +14,8 @@ import {
 } from '../store/rpc';
 import { AvatarPickerPopover, type AvatarPickerValue, type CroppedAvatarImage } from './AvatarPicker';
 import { BotAvatar } from './BotAvatar';
+import { AccessibleMenu } from './Primitives';
+import { stripMarkdownPreview } from './bot-ui-helpers';
 import {
   IconCopy,
   IconMoreHorizontal,
@@ -81,9 +83,10 @@ export function BotPanelHeader({
   const changeSeq = useBotsState((state) => state.changeSeq);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const avatarBtnRef = useRef<HTMLButtonElement | null>(null);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const [pickerRect, setPickerRect] = useState<DOMRect | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreAnchor, setMoreAnchor] = useState<{ left: number; top: number } | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [earliestAutoTs, setEarliestAutoTs] = useState<number | null>(null);
 
@@ -126,28 +129,6 @@ export function BotPanelHeader({
       cancelled = true;
     };
   }, [bot.id, bot.paused, changeSeq, nextRunAt]);
-
-  useEffect(() => {
-    if (!moreOpen) {
-      return undefined;
-    }
-    const handleClick = (event: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
-        setMoreOpen(false);
-      }
-    };
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMoreOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [moreOpen]);
 
   const resolvedNextRunTs = useMemo(() => {
     if (bot.paused) return null;
@@ -226,7 +207,8 @@ export function BotPanelHeader({
 
   const { displaySub, fullSubTitle } = useMemo(() => {
     if (subtitle) {
-      return { displaySub: subtitle, fullSubTitle: subtitle };
+      const cleaned = stripMarkdownPreview(subtitle, 160);
+      return { displaySub: cleaned, fullSubTitle: cleaned };
     }
     if (bot.paused) {
       const label = tr('bots.row.paused', zh ? '已暂停' : 'Paused');
@@ -307,21 +289,44 @@ export function BotPanelHeader({
           <IconSettings size={15} />
         </button>
 
-        <div ref={moreRef} className="dsh-bots-pmenu-wrap">
+        <div className="dsh-bots-pmenu-wrap">
           <button
+            ref={moreBtnRef}
             type="button"
             className="dsh-bots-pbtn dsh-bots-pbtn-icon"
             aria-label={tr('bots.panel.more', 'More')}
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             title={tr('bots.panel.more', 'More')}
-            onClick={() => setMoreOpen((prev) => !prev)}
+            onClick={() => {
+              if (moreOpen) {
+                setMoreOpen(false);
+              } else {
+                const rect = moreBtnRef.current?.getBoundingClientRect();
+                setMoreAnchor(rect ? { left: Math.max(8, rect.right - 200), top: rect.bottom + 6 } : { left: 16, top: 48 });
+                setMoreOpen(true);
+              }
+            }}
           >
             <IconMoreHorizontal size={15} />
           </button>
 
           {moreOpen && (
-            <div className="dsh-bots-pmenu" role="menu">
+            <AccessibleMenu
+              open={moreOpen}
+              onClose={() => setMoreOpen(false)}
+              ariaLabel={tr('bots.panel.more', 'More')}
+              triggerRef={moreBtnRef}
+              closeOnScroll
+              className="dsh-bots-pmenu"
+              data-dsh-bots-popover="panel-header-more"
+              style={{
+                position: 'fixed',
+                left: moreAnchor?.left ?? 16,
+                top: moreAnchor?.top ?? 48,
+                minWidth: 196,
+              }}
+            >
               <button
                 type="button"
                 className="dsh-bots-pmenu-item"
@@ -355,7 +360,7 @@ export function BotPanelHeader({
                 <IconCopy size={14} />
                 <span>{tr('bots.row.copyPath', 'Copy Path')}</span>
               </button>
-              <div className="dsh-bots-pmenu-sep" />
+              <div className="dsh-bots-pmenu-sep" role="separator" />
               <button
                 type="button"
                 className="dsh-bots-pmenu-item"
@@ -368,7 +373,7 @@ export function BotPanelHeader({
                 <IconSettings size={14} />
                 <span>{zh ? '在独立页面打开设置' : 'Open full settings page'}</span>
               </button>
-            </div>
+            </AccessibleMenu>
           )}
         </div>
       </div>

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject }
 import { addressedBotWords } from '../../shared/bot-quiet-result.js';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -13,6 +12,7 @@ import { BotGroupAvatar } from './BotAvatar';
 import type { SearchTextSegment } from './BotSidebarCard';
 import { IconEdit, IconEye, IconEyeOff, IconMoreHorizontal, IconTrash, IconUsers } from './Icons';
 import { AccessibleMenu, SplitRow } from './Primitives';
+import { formatBotRelativeTime, isImeComposing, stripMarkdownPreview } from './bot-ui-helpers';
 
 export interface BotGroupSidebarCardProps {
   group: BotGroupRecord;
@@ -137,7 +137,7 @@ export function BotGroupSidebarCard({
   );
 
   const subtitle = useMemo(() => {
-    const cleaned = group.lastMessageText ? (addressedBotWords(group.lastMessageText) ?? '') : '';
+    const cleaned = group.lastMessageText ? stripMarkdownPreview(addressedBotWords(group.lastMessageText) ?? '', 120) : '';
     if (cleaned) {
       return group.lastMessageAuthor
         ? `${group.lastMessageAuthor}: ${cleaned}`
@@ -163,7 +163,7 @@ export function BotGroupSidebarCard({
     setMenuPos({ x: event.clientX, y: event.clientY });
   };
 
-  const timeText = formatRelativeTime(group.lastActiveAt ?? group.updatedAt ?? group.createdAt, now, locale);
+  const timeText = formatBotRelativeTime(group.lastActiveAt ?? group.updatedAt ?? group.createdAt, now, locale);
   const isActive = activeGroupId === group.id;
 
   return (
@@ -223,7 +223,7 @@ export function BotGroupSidebarCard({
                 onChange={(e) => setRenameText(e.target.value)}
                 onBlur={commitRename}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     commitRename();
                   } else if (e.key === 'Escape') {

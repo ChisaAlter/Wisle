@@ -1,6 +1,6 @@
 // Create / edit multi-bot group dialog with Tab-to-accept suggested name and animated checkmarks.
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   BOT_GROUP_LIMITS,
   botGroupMissing,
@@ -17,6 +17,7 @@ import {
 import { BotAvatar } from './BotAvatar';
 import { IconCheck, IconSearch, IconUsers, IconX } from './Icons';
 import { Button, ModalDialog } from './Primitives';
+import { isImeComposing } from './bot-ui-helpers';
 
 export interface BotGroupDialogProps {
   open: boolean;
@@ -40,11 +41,19 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
     () => (existingGroup?.members ?? []).map((m) => m.botId),
     [existingGroup],
   );
+  const lastInitKeyRef = useRef<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) {
+      lastInitKeyRef.current = null;
       return;
     }
+    const initKey = groupId ? `edit:${groupId}:${existingGroup ? 'ready' : 'pending'}` : 'new';
+    if (lastInitKeyRef.current === initKey) {
+      return;
+    }
+    lastInitKeyRef.current = initKey;
     setSearch('');
     setError(null);
     setSaving(false);
@@ -55,7 +64,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
       setName('');
       setPickedIds([]);
     }
-  }, [existingGroup, open, savedMemberIds]);
+  }, [existingGroup, groupId, open, savedMemberIds]);
 
   const orderedIds = useMemo(
     () => (editing ? botGroupPickOrder(savedMemberIds, pickedIds) : pickedIds),
@@ -103,6 +112,9 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
   const canSubmit = !missing && !unchanged && !saving;
 
   const handleNameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) {
+      return;
+    }
     if (event.key === 'Tab' && !name.trim() && suggestedName) {
       event.preventDefault();
       setName(suggestedName);
@@ -134,6 +146,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
       setSaving(false);
     }
   };
@@ -143,6 +156,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
       open={open}
       onClose={onClose}
       closeDisabled={saving}
+      initialFocusRef={nameInputRef}
     >
       {({ titleId }) => (
         <>
@@ -155,7 +169,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
                   : tr('bots.groups.newGroup', 'New group')}
               </span>
             </div>
-            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
+            <button type="button" className="dsh-bots-icon-btn" disabled={saving} onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
               <IconX size={16} />
             </button>
           </div>
@@ -166,6 +180,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
               {locale === 'zh-CN' ? '鱼群名称' : 'Group name'}
             </label>
             <input
+              ref={nameInputRef}
               type="text"
               className="dsh-bots-input"
               maxLength={BOT_GROUP_LIMITS.nameMaxLength}

@@ -330,7 +330,7 @@ export function createBotsRuntime(options) {
   const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
 
   runtime.botsService = createBotsService({
-    ctx, executionEngine: runtime.executionEngine,
+    ctx, executionEngine: runtime.executionEngine, worktreeRunner,
     dshHome,
     db,
     botsStore,
@@ -338,11 +338,13 @@ export function createBotsRuntime(options) {
     groupsStore,
     workStore,
     memoryService,
+    mcpManager,
     sessionRuntime: runtime.sessionRuntime,
     eventBus,
     getLookAroundUpNextCount: (botId) => runtime.lookAroundService?.countUnseenUpNext(botId) ?? 0,
     getLookAroundService: () => runtime.lookAroundService,
     getAutomationsService: () => runtime.automationsService,
+    getConnectorsService: () => runtime.connectorsService,
     getGroupsService: () => runtime.groupsService,
     getGroupsList: () => runtime.groupsService?.list() ?? [],
     onBotResumed: (/** @type {string} */ botId) => {
@@ -373,14 +375,10 @@ export function createBotsRuntime(options) {
   });
 
   runtime.groupsService = createGroupsService({
-    ctx,
-    db,
-    dshHome,
-    botsStore,
-    groupsStore,
-    sessionRuntime: runtime.sessionRuntime,
-    executionEngine: runtime.executionEngine,
-    eventBus,
+    ctx, db, dshHome, botsStore, groupsStore, workStore, memoryService,
+    sessionRuntime: runtime.sessionRuntime, executionEngine: runtime.executionEngine, eventBus,
+    getConnectorsService: () => runtime.connectorsService,
+    getAutomationsService: () => runtime.automationsService,
   });
 
   runtime.automationsService = createAutomationsService({
@@ -418,6 +416,7 @@ export function createBotsRuntime(options) {
     botsStore,
     workStore,
     botsService: runtime.botsService,
+    memoryService,
   });
 
   /** @type {Promise<any>} */

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   type ButtonHTMLAttributes,
@@ -25,6 +26,7 @@ import {
 import { createPortal } from 'react-dom';
 import * as UiPrimitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { BOT_CLOSE_POPOVERS_EVENT, dispatchCloseAllBotPopovers } from './bot-ui-helpers';
 
 function resolvePrimitive<P>(name: string): ComponentType<P> | null {
   const candidate = (UiPrimitives as Record<string, unknown>)[name];
@@ -674,6 +676,58 @@ export function AccessibleMenu({
   });
 
   useEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      return undefined;
+    }
+    const handleGlobalClose = () => {
+      onClose();
+    };
+    window.addEventListener(BOT_CLOSE_POPOVERS_EVENT, handleGlobalClose);
+    return () => window.removeEventListener(BOT_CLOSE_POPOVERS_EVENT, handleGlobalClose);
+  }, [open, onClose]);
+
+  useLayoutEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      return;
+    }
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    const pad = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let nextLeft = rect.left;
+    let nextTop = rect.top;
+    if (rect.right > vw - pad) {
+      nextLeft = Math.max(pad, vw - pad - rect.width);
+    }
+    if (nextLeft < pad) {
+      nextLeft = pad;
+    }
+    if (rect.bottom > vh - pad) {
+      const trigger = triggerEl ?? triggerRef?.current ?? null;
+      const triggerRect = trigger?.getBoundingClientRect();
+      if (triggerRect && triggerRect.top - pad >= Math.min(rect.height, vh - pad * 2)) {
+        nextTop = Math.max(pad, triggerRect.top - rect.height - 4);
+      } else {
+        nextTop = Math.max(pad, vh - pad - rect.height);
+      }
+    }
+    if (nextTop < pad) {
+      nextTop = pad;
+    }
+    if (Math.abs(nextLeft - rect.left) > 1) {
+      el.style.left = `${Math.round(nextLeft)}px`;
+      el.style.right = 'auto';
+    }
+    if (Math.abs(nextTop - rect.top) > 1) {
+      el.style.top = `${Math.round(nextTop)}px`;
+      el.style.bottom = 'auto';
+    }
+  }, [open, style, triggerEl, triggerRef]);
+
+  useEffect(() => {
     if (!open || typeof document === 'undefined') {
       return undefined;
     }
@@ -729,6 +783,12 @@ export function AccessibleMenu({
     return null;
   }
 
+  const mergedStyle: CSSProperties = {
+    maxHeight: 'min(60vh, 420px)',
+    overflowY: 'auto',
+    ...style,
+  };
+
   return createPortal(
     <div
       ref={menuRef}
@@ -737,7 +797,7 @@ export function AccessibleMenu({
       aria-hidden={open ? undefined : true}
       tabIndex={-1}
       className={className ? `dsh-bots-popover ${className}` : 'dsh-bots-popover'}
-      style={style}
+      style={mergedStyle}
       data-dsh-bots-popover={dataPopover}
       data-motion={dataMotion}
       data-state={dataState}
@@ -759,6 +819,25 @@ interface BackgroundHideRecord {
 const activeModalBackdrops = new Set<HTMLElement>();
 let hiddenBackgroundRecords: BackgroundHideRecord[] = [];
 
+function shouldKeepActiveDuringModal(child: HTMLElement): boolean {
+  if (activeModalBackdrops.has(child)) return true;
+  if (child.id === 'dshd-shell-controls' || child.hasAttribute('data-window-decoration')) return true;
+  if (
+    child.classList.contains('dsh-bots-backdrop')
+    || child.classList.contains('dsh-bots-toasts')
+    || child.classList.contains('dsh-bots-popover')
+    || child.hasAttribute('data-dsh-toast-stack')
+    || child.hasAttribute('data-dsh-bots-toast-host')
+  ) {
+    return true;
+  }
+  const role = child.getAttribute('role');
+  if (role === 'menu' || role === 'status' || role === 'alert') return true;
+  if (child.getAttribute('aria-modal') === 'true') return true;
+  if (role === 'presentation' && child.getAttribute('data-dsh-motion') === 'overlay') return true;
+  return false;
+}
+
 function syncModalBackgroundInert(): void {
   if (typeof document === 'undefined' || !document.body) return;
   if (activeModalBackdrops.size === 0) {
@@ -778,9 +857,7 @@ function syncModalBackgroundInert(): void {
   const tracked = new Set(hiddenBackgroundRecords.map((r) => r.el));
   for (const child of Array.from(document.body.children)) {
     if (!isHtmlElement(child)) continue;
-    if (activeModalBackdrops.has(child)) continue;
-    if (child.classList.contains('dsh-bots-backdrop') || child.classList.contains('dsh-bots-toasts')) continue;
-    if (child.getAttribute('role') === 'menu' || child.classList.contains('dsh-bots-popover')) continue;
+    if (shouldKeepActiveDuringModal(child)) continue;
     if (tracked.has(child)) continue;
     hiddenBackgroundRecords.push({
       el: child,
@@ -847,6 +924,7 @@ export function ModalDialog({
     if (!open || typeof document === 'undefined') {
       return undefined;
     }
+    dispatchCloseAllBotPopovers();
     const prev = isHtmlElement(document.activeElement) ? document.activeElement : null;
     previousActiveRef.current = prev;
 

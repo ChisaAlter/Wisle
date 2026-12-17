@@ -9,6 +9,7 @@ import { RPC_METHODS, callBotRpc, modelRoute, type BotRecord } from '../store/rp
 import { BotAvatar } from './BotAvatar';
 import { BotFirstScreenSurfaceContext } from './BotConversationChrome';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
+import { isImeComposing } from './bot-ui-helpers';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -270,7 +271,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
                 value={offerPrompt}
                 onChange={(e) => setOfferPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     void handleQuickCreateTeammate();
                   }
@@ -476,10 +477,17 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
   };
 
   const handleCopyDetail = () => {
-    if (!detailPayload || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    if (!detailPayload) {
       return;
     }
-    void navigator.clipboard.writeText(detailPayload).then(() => {
+    void botsStore.copyToClipboard(detailPayload).then((ok) => {
+      if (!ok) {
+        botsStore.pushToast({
+          message: zh ? '复制失败' : 'Copy failed',
+          tone: 'error',
+        });
+        return;
+      }
       setCopiedDetail(true);
       if (typeof window !== 'undefined') {
         if (copyTimerRef.current !== null) {
@@ -490,7 +498,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
           setCopiedDetail(false);
         }, 2000);
       }
-    }).catch(() => {});
+    });
   };
 
   const headerSubtitle = collapsed

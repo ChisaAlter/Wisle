@@ -19,7 +19,6 @@ import {
 } from './bot-quick-ask';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -43,7 +42,9 @@ import { BotItemStats, type DigestStatus } from './BotItemStats';
 import { BotItemWait } from './BotItemWait';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { Button, SplitRow } from './Primitives';
+import { ConfirmDialogShell } from './BotConfirmDialogs';
+import { AccessibleMenu, Button, SplitRow } from './Primitives';
+import { formatBotRelativeTime, toLocalDateTimeInputValue } from './bot-ui-helpers';
 import {
   BotItemDetailView,
   writeBotItemDraft,
@@ -190,11 +191,27 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     canceled: true,
   });
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
-  const [snoozeTargetUid, setSnoozeTargetUid] = useState<string | null>(null);
+  const [snoozeMenu, setSnoozeMenu] = useState<{
+    uid: string;
+    left: number;
+    top: number;
+    triggerEl: HTMLElement | null;
+  } | null>(null);
   const [customSnoozeVal, setCustomSnoozeVal] = useState('');
-  const [bulkStatusMenuOpen, setBulkStatusMenuOpen] = useState(false);
-  const [bulkSnoozeMenuOpen, setBulkSnoozeMenuOpen] = useState(false);
+  const [customSnoozeErr, setCustomSnoozeErr] = useState('');
+  const [bulkStatusMenu, setBulkStatusMenu] = useState<{
+    left: number;
+    top: number;
+    triggerEl: HTMLElement | null;
+  } | null>(null);
+  const [bulkSnoozeMenu, setBulkSnoozeMenu] = useState<{
+    left: number;
+    top: number;
+    triggerEl: HTMLElement | null;
+  } | null>(null);
   const [bulkCustomSnooze, setBulkCustomSnooze] = useState('');
+  const [bulkSnoozeErr, setBulkSnoozeErr] = useState('');
+  const [confirmCleanStaleOpen, setConfirmCleanStaleOpen] = useState(false);
   const [submittingAskKeys, setSubmittingAskKeys] = useState<Record<string, boolean>>({});
   const [answeredAskKeys, setAnsweredAskKeys] = useState<Record<string, boolean>>({});
   const inFlightAskRef = useRef<Set<string>>(new Set());
@@ -391,7 +408,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     if (uids.length === 0) {
       return;
     }
-    setBulkStatusMenuOpen(false);
+    setBulkStatusMenu(null);
     try {
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_STATUS, { botId: bot.id, uids, uid: uids[0], status });
       setSelectedUids((prev) => prev.filter((id) => !uids.includes(id)));
@@ -405,8 +422,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     if (uids.length === 0) {
       return;
     }
-    setSnoozeTargetUid(null);
-    setBulkSnoozeMenuOpen(false);
+    setSnoozeMenu(null);
+    setBulkSnoozeMenu(null);
     try {
       const batchItems = uids.map((uid) => {
         const targetItem = filteredItems.find((entry) => entry.uid === uid) as (WorkItemFull & { othersLastEventId?: number }) | undefined;
@@ -733,7 +750,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-              onClick={() => void batchStatus(staleItems.map((i) => i.uid), 'canceled')}
+              onClick={() => setConfirmCleanStaleOpen(true)}
             >
               {zh ? `清理陈旧项（${staleItems.length}）` : `Clean stale (${staleItems.length})`}
             </button>
@@ -803,48 +820,26 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                   className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
                                   title={zh ? '延后提醒' : 'Snooze'}
                                   aria-label={zh ? '延后提醒' : 'Snooze'}
-                                  onClick={() => setSnoozeTargetUid((prev) => (prev === item.uid ? null : item.uid))}
+                                  aria-haspopup="menu"
+                                  aria-expanded={snoozeMenu?.uid === item.uid}
+                                  onClick={(e) => {
+                                    if (snoozeMenu?.uid === item.uid) {
+                                      setSnoozeMenu(null);
+                                      return;
+                                    }
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    setCustomSnoozeErr('');
+                                    setSnoozeMenu({
+                                      uid: item.uid,
+                                      left: Math.max(8, rect.right - 208),
+                                      top: rect.bottom + 4,
+                                      triggerEl: e.currentTarget,
+                                    });
+                                  }}
                                 >
                                   <IconClock size={12} />
                                 </button>
-                              {snoozeTargetUid === item.uid && (
-                                <div className="dsh-bots-pmenu" role="menu">
-                                  {snoozePresets.map((preset) => (
-                                    <button
-                                      key={preset.id}
-                                      type="button"
-                                      className="dsh-bots-pmenu-item"
-                                      onClick={() => void batchSnooze([item.uid], preset.at)}
-                                    >
-                                      {botItemSnoozePresetName(preset, tr)}
-                                    </button>
-                                  ))}
-                                  <div className="dsh-bots-pmenu-sep" />
-                                  <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                    <input
-                                      type="datetime-local"
-                                      className="dsh-bots-pinput"
-                                      style={{ fontSize: 11, padding: '3px 5px' }}
-                                      value={customSnoozeVal}
-                                      onChange={(e) => setCustomSnoozeVal(e.target.value)}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-                                      disabled={!customSnoozeVal}
-                                      onClick={() => {
-                                        const ts = Date.parse(customSnoozeVal);
-                                        if (Number.isFinite(ts) && ts > Date.now()) {
-                                          void batchSnooze([item.uid], ts);
-                                        }
-                                      }}
-                                    >
-                                      {zh ? '确认时间' : 'Apply'}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
+                              </div>
                               <button
                                 type="button"
                                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -878,7 +873,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                               {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
                               <BotItemWait item={item} locale={locale} />
                               <span className="dsh-bots-muted">
-                                {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
+                                {formatBotRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
                               </span>
                             </div>
                           </div>
@@ -948,90 +943,43 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
               <button
                 type="button"
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-                onClick={() => {
-                  setBulkSnoozeMenuOpen(false);
-                  setBulkStatusMenuOpen((prev) => !prev);
+                aria-haspopup="menu"
+                aria-expanded={Boolean(bulkStatusMenu)}
+                onClick={(e) => {
+                  setBulkSnoozeMenu(null);
+                  if (bulkStatusMenu) {
+                    setBulkStatusMenu(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setBulkStatusMenu({ left: rect.left, top: rect.top - 8, triggerEl: e.currentTarget });
                 }}
               >
                 <span>{zh ? '移至状态' : 'Move to'}</span>
                 <IconChevronDown size={11} />
               </button>
-              {bulkStatusMenuOpen && (
-                <div className="dsh-bots-pmenu dsh-bots-pmenu-up" role="menu">
-                  {BOT_ITEM_STATUSES.filter(st => st !== 'done' || !reviewItems.some(row => selectedUids.includes(row.uid))).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      className="dsh-bots-pmenu-item"
-                      role="menuitem"
-                      onClick={() => void batchStatus(selectedUids, st as WorkItemFull['status'])}
-                    >
-                      {tr(`bots.items.status.${st}`, st)}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             <div className="dsh-bots-pmenu-wrap">
               <button
                 type="button"
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                onClick={() => {
-                  setBulkStatusMenuOpen(false);
-                  setBulkSnoozeMenuOpen((prev) => !prev);
+                aria-haspopup="menu"
+                aria-expanded={Boolean(bulkSnoozeMenu)}
+                onClick={(e) => {
+                  setBulkStatusMenu(null);
+                  if (bulkSnoozeMenu) {
+                    setBulkSnoozeMenu(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setBulkSnoozeErr('');
+                  setBulkSnoozeMenu({ left: Math.max(8, rect.right - 210), top: rect.top - 8, triggerEl: e.currentTarget });
                 }}
               >
                 <IconClock size={11} />
                 <span>{zh ? '延后' : 'Snooze'}</span>
               </button>
-              {bulkSnoozeMenuOpen && (
-                <div className="dsh-bots-pmenu dsh-bots-pmenu-up" role="menu">
-                  {snoozePresets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="dsh-bots-pmenu-item"
-                      role="menuitem"
-                      onClick={() => void batchSnooze(selectedUids, preset.at)}
-                    >
-                      {botItemSnoozePresetName(preset, tr)}
-                    </button>
-                  ))}
-                  <div className="dsh-bots-pmenu-sep" />
-                  <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <input
-                      type="datetime-local"
-                      className="dsh-bots-pinput"
-                      style={{ fontSize: 11, padding: '3px 5px' }}
-                      value={bulkCustomSnooze}
-                      onChange={(e) => setBulkCustomSnooze(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-                      disabled={!bulkCustomSnooze}
-                      onClick={() => {
-                        const ts = Date.parse(bulkCustomSnooze);
-                        if (Number.isFinite(ts) && ts > Date.now()) {
-                          void batchSnooze(selectedUids, ts);
-                        }
-                      }}
-                    >
-                      {zh ? '应用自定义时间' : 'Apply custom time'}
-                    </button>
-                  </div>
-                  <div className="dsh-bots-pmenu-sep" />
-                  <button
-                    type="button"
-                    className="dsh-bots-pmenu-item"
-                    role="menuitem"
-                    onClick={() => void batchSnooze(selectedUids, null)}
-                  >
-                    {zh ? '取消延后' : 'Clear snooze'}
-                  </button>
-                </div>
-              )}
             </div>
 
             <button
@@ -1039,8 +987,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-ghost"
               aria-label={zh ? '清空选择' : 'Clear selection'}
               onClick={() => {
-                setBulkStatusMenuOpen(false);
-                setBulkSnoozeMenuOpen(false);
+                setBulkStatusMenu(null);
+                setBulkSnoozeMenu(null);
                 setSelectedUids([]);
               }}
             >
@@ -1049,6 +997,190 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
           </div>
         </div>
       )}
+
+      {snoozeMenu && (
+        <AccessibleMenu
+          open
+          onClose={() => setSnoozeMenu(null)}
+          ariaLabel={zh ? '延后提醒' : 'Snooze'}
+          triggerEl={snoozeMenu.triggerEl}
+          closeOnScroll
+          className="dsh-bots-pmenu"
+          data-dsh-bots-popover="item-snooze"
+          style={{ position: 'fixed', left: snoozeMenu.left, top: snoozeMenu.top, width: 212 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {snoozePresets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              role="menuitem"
+              className="dsh-bots-pmenu-item"
+              onClick={() => {
+                const targetUid = snoozeMenu.uid;
+                setSnoozeMenu(null);
+                void batchSnooze([targetUid], preset.at);
+              }}
+            >
+              {botItemSnoozePresetName(preset, tr)}
+            </button>
+          ))}
+          <div className="dsh-bots-pmenu-sep" role="separator" />
+          <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <input
+              type="datetime-local"
+              className="dsh-bots-pinput"
+              aria-label={zh ? '自定义延后时间' : 'Custom snooze time'}
+              min={toLocalDateTimeInputValue()}
+              style={{ fontSize: 11, padding: '3px 5px' }}
+              value={customSnoozeVal}
+              onChange={(e) => {
+                setCustomSnoozeVal(e.target.value);
+                setCustomSnoozeErr('');
+              }}
+            />
+            {customSnoozeErr && (
+              <div className="dsh-bots-error-text" role="alert" style={{ fontSize: 11 }}>
+                {customSnoozeErr}
+              </div>
+            )}
+            <button
+              type="button"
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+              disabled={!customSnoozeVal}
+              onClick={() => {
+                const ts = Date.parse(customSnoozeVal);
+                if (!Number.isFinite(ts) || ts <= Date.now()) {
+                  setCustomSnoozeErr(zh ? '请选择未来的时间' : 'Choose a future time');
+                  return;
+                }
+                const targetUid = snoozeMenu.uid;
+                setSnoozeMenu(null);
+                void batchSnooze([targetUid], ts);
+              }}
+            >
+              {zh ? '确认时间' : 'Apply'}
+            </button>
+          </div>
+        </AccessibleMenu>
+      )}
+
+      {bulkStatusMenu && (
+        <AccessibleMenu
+          open
+          onClose={() => setBulkStatusMenu(null)}
+          ariaLabel={zh ? '批量移至状态' : 'Bulk move to status'}
+          triggerEl={bulkStatusMenu.triggerEl}
+          className="dsh-bots-pmenu"
+          data-dsh-bots-popover="bulk-status"
+          style={{ position: 'fixed', left: bulkStatusMenu.left, top: Math.max(8, bulkStatusMenu.top - 220), minWidth: 160 }}
+        >
+          {BOT_ITEM_STATUSES.filter(st => st !== 'done' || !reviewItems.some(row => selectedUids.includes(row.uid))).map((st) => (
+            <button
+              key={st}
+              type="button"
+              className="dsh-bots-pmenu-item"
+              role="menuitem"
+              onClick={() => {
+                setBulkStatusMenu(null);
+                void batchStatus(selectedUids, st as WorkItemFull['status']);
+              }}
+            >
+              {tr(`bots.items.status.${st}`, st)}
+            </button>
+          ))}
+        </AccessibleMenu>
+      )}
+
+      {bulkSnoozeMenu && (
+        <AccessibleMenu
+          open
+          onClose={() => setBulkSnoozeMenu(null)}
+          ariaLabel={zh ? '批量延后提醒' : 'Bulk snooze'}
+          triggerEl={bulkSnoozeMenu.triggerEl}
+          className="dsh-bots-pmenu"
+          data-dsh-bots-popover="bulk-snooze"
+          style={{ position: 'fixed', left: bulkSnoozeMenu.left, top: Math.max(8, bulkSnoozeMenu.top - 280), width: 216 }}
+        >
+          {snoozePresets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="dsh-bots-pmenu-item"
+              role="menuitem"
+              onClick={() => {
+                setBulkSnoozeMenu(null);
+                void batchSnooze(selectedUids, preset.at);
+              }}
+            >
+              {botItemSnoozePresetName(preset, tr)}
+            </button>
+          ))}
+          <div className="dsh-bots-pmenu-sep" role="separator" />
+          <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <input
+              type="datetime-local"
+              className="dsh-bots-pinput"
+              aria-label={zh ? '自定义延后时间' : 'Custom snooze time'}
+              min={toLocalDateTimeInputValue()}
+              style={{ fontSize: 11, padding: '3px 5px' }}
+              value={bulkCustomSnooze}
+              onChange={(e) => {
+                setBulkCustomSnooze(e.target.value);
+                setBulkSnoozeErr('');
+              }}
+            />
+            {bulkSnoozeErr && (
+              <div className="dsh-bots-error-text" role="alert" style={{ fontSize: 11 }}>
+                {bulkSnoozeErr}
+              </div>
+            )}
+            <button
+              type="button"
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+              disabled={!bulkCustomSnooze}
+              onClick={() => {
+                const ts = Date.parse(bulkCustomSnooze);
+                if (!Number.isFinite(ts) || ts <= Date.now()) {
+                  setBulkSnoozeErr(zh ? '请选择未来的时间' : 'Choose a future time');
+                  return;
+                }
+                setBulkSnoozeMenu(null);
+                void batchSnooze(selectedUids, ts);
+              }}
+            >
+              {zh ? '应用自定义时间' : 'Apply custom time'}
+            </button>
+          </div>
+          <div className="dsh-bots-pmenu-sep" role="separator" />
+          <button
+            type="button"
+            className="dsh-bots-pmenu-item"
+            role="menuitem"
+            onClick={() => {
+              setBulkSnoozeMenu(null);
+              void batchSnooze(selectedUids, null);
+            }}
+          >
+            {zh ? '取消延后' : 'Clear snooze'}
+          </button>
+        </AccessibleMenu>
+      )}
+
+      <ConfirmDialogShell
+        open={confirmCleanStaleOpen}
+        danger
+        title={zh ? `清理 ${staleItems.length} 条陈旧工作项？` : `Cancel ${staleItems.length} stale items?`}
+        description={zh
+          ? '这些长期未活跃的工作项将统一标记为「已取消」。'
+          : 'All listed stale items will be moved to Canceled status.'}
+        confirmLabel={zh ? '确认清理' : 'Clean stale'}
+        onCancel={() => setConfirmCleanStaleOpen(false)}
+        onConfirm={() => {
+          setConfirmCleanStaleOpen(false);
+          void batchStatus(staleItems.map((i) => i.uid), 'canceled');
+        }}
+      />
     </div>
   );
 }

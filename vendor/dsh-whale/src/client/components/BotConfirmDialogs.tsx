@@ -20,28 +20,142 @@ import { IconAlertTriangle, IconSpinner, IconTrash } from './Icons';
 import { NewBotDialog } from './NewBotDialog';
 import { ModalDialog, resolveUiToast } from './Primitives';
 
+const CONVERSATION_STORAGE_PREFIX = 'dsh.conversation.';
+const DRAFT_IMAGES_STORAGE_PREFIX = 'wisle.draft-images.v1.';
+const UNLOAD_MARK_STORAGE_PREFIX = 'dsh.composer-draft-attachments-unloaded.';
+
 interface UnsavedDraftBlockers {
   soulDirty: boolean;
   homeDraft: boolean;
   itemDraftKeys: string[];
 }
 
-function detectUnsavedDraftsForBot(botId: string, homeSessionId?: string | null): UnsavedDraftBlockers {
+interface BotDraftHostWindow {
+  __DSH_BOTS_HAS_UNSAVED_DRAFT__?: (id: string, sessionId?: string | null) => boolean;
+  __DSH_BOTS_CLEAR_UNSAVED_DRAFT__?: (id: string, sessionId?: string | null) => boolean;
+  __DSH_BOTS_FOCUS_MAIN_COMPOSER__?: (id: string, sessionId?: string | null) => boolean;
+}
+
+function collectBotHomeSessionIds(bot?: {
+  chatSessionId?: string | null;
+  homeSessionId?: string | null;
+  activeHostKind?: string | null;
+  spaceId?: string | null;
+} | null): string[] {
+  const candidates: string[] = [];
+  const push = (value: string | null | undefined) => {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (trimmed && !candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+  const rawPrimary = bot?.chatSessionId ?? bot?.homeSessionId ?? null;
+  const rawSecondary = bot?.homeSessionId ?? null;
+  const isCloud = Boolean(bot && bot.activeHostKind && bot.activeHostKind !== 'local' && bot.spaceId);
+  const encodeIfCloud = (sid: string | null | undefined) => {
+    const trimmed = typeof sid === 'string' ? sid.trim() : '';
+    if (!trimmed) return null;
+    if (isCloud && bot?.spaceId && !trimmed.startsWith('cloud:')) {
+      return `cloud:${bot.spaceId}:${trimmed}`;
+    }
+    return trimmed;
+  };
+  push(encodeIfCloud(rawPrimary));
+  push(rawPrimary);
+  push(encodeIfCloud(rawSecondary));
+  push(rawSecondary);
+  return candidates;
+}
+
+function hasStoredConversationDraft(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !('draft' in parsed)) {
+      return false;
+    }
+    const draft = (parsed as { draft?: unknown }).draft;
+    if (typeof draft === 'string') {
+      return draft.trim().length > 0;
+    }
+    if (draft && typeof draft === 'object') {
+      const obj = draft as {
+        text?: unknown;
+        references?: unknown;
+        quotes?: unknown;
+        command?: unknown;
+      };
+      if (typeof obj.text === 'string' && obj.text.trim().length > 0) {
+        return true;
+      }
+      if (Array.isArray(obj.references) && obj.references.length > 0) {
+        return true;
+      }
+      if (Array.isArray(obj.quotes) && obj.quotes.length > 0) {
+        return true;
+      }
+      if (obj.command && typeof obj.command === 'object') {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function hasStoredDraftImages(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isWildcardSessionDraftKey(key: string, homeSessionIds: readonly string[]): boolean {
+  for (const sid of homeSessionIds) {
+    if (!key.includes(sid)) continue;
+    if (/draft/i.test(key.split(sid).join(''))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function clearStoredConversationDraft(storage: Storage, key: string): void {
+  const raw = storage.getItem(key);
+  if (raw === null) return;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const next = { ...(parsed as Record<string, unknown>), draft: '' };
+      storage.setItem(key, JSON.stringify(next));
+      return;
+    }
+  } catch {
+    // Malformed entry; remove it so stale data does not block deletion.
+  }
+  storage.removeItem(key);
+}
+
+function detectUnsavedDraftsForBot(botId: string, homeSessionIds: readonly string[] = []): UnsavedDraftBlockers {
   const soulDirty = hasUnsavedSoulDraft(botId);
   let homeDraft = false;
   const itemDraftKeys: string[] = [];
 
   if (typeof window !== 'undefined') {
-    const hostHook = (window as unknown as {
-      __DSH_BOTS_HAS_UNSAVED_DRAFT__?: (id: string, sessionId?: string | null) => boolean;
-    }).__DSH_BOTS_HAS_UNSAVED_DRAFT__;
+    const hostHook = (window as unknown as BotDraftHostWindow).__DSH_BOTS_HAS_UNSAVED_DRAFT__;
     if (typeof hostHook === 'function') {
-      try {
-        if (hostHook(botId, homeSessionId)) {
-          homeDraft = true;
+      const probeIds: (string | null)[] = homeSessionIds.length > 0 ? [...homeSessionIds] : [null];
+      for (const sid of probeIds) {
+        try {
+          if (hostHook(botId, sid)) {
+            homeDraft = true;
+            break;
+          }
+        } catch {
+          // Ignore host hook error.
         }
-      } catch {
-        // Ignore host hook error.
       }
     }
 
@@ -57,14 +171,15 @@ function detectUnsavedDraftsForBot(botId: string, homeSessionId?: string | null)
     if (window.localStorage) {
       try {
         const itemPrefix = `dsh-bots.itemDraft:${botId}:`;
-        const sessionCandidateKeys = homeSessionId
-          ? [
-            `dsh-bots.homeDraft:${botId}`,
-            `dsh.chatDraft:${homeSessionId}`,
-            `dsh-chat-draft:${homeSessionId}`,
-            `chat-draft:${homeSessionId}`,
-          ]
-          : [`dsh-bots.homeDraft:${botId}`];
+        const conversationKeys = new Set(homeSessionIds.map((sid) => `${CONVERSATION_STORAGE_PREFIX}${sid}`));
+        const draftImageKeys = new Set(homeSessionIds.map((sid) => `${DRAFT_IMAGES_STORAGE_PREFIX}${sid}`));
+        const unloadMarkKeys = new Set(homeSessionIds.map((sid) => `${UNLOAD_MARK_STORAGE_PREFIX}${sid}`));
+        const sessionCandidateKeys = new Set<string>([`dsh-bots.homeDraft:${botId}`]);
+        for (const sid of homeSessionIds) {
+          sessionCandidateKeys.add(`dsh.chatDraft:${sid}`);
+          sessionCandidateKeys.add(`dsh-chat-draft:${sid}`);
+          sessionCandidateKeys.add(`chat-draft:${sid}`);
+        }
 
         for (let i = 0; i < window.localStorage.length; i += 1) {
           const key = window.localStorage.key(i);
@@ -73,9 +188,19 @@ function detectUnsavedDraftsForBot(botId: string, homeSessionId?: string | null)
           if (!val || !val.trim()) continue;
           if (key.startsWith(itemPrefix)) {
             itemDraftKeys.push(key);
-          } else if (sessionCandidateKeys.includes(key)) {
+          } else if (conversationKeys.has(key)) {
+            if (hasStoredConversationDraft(val)) {
+              homeDraft = true;
+            }
+          } else if (draftImageKeys.has(key)) {
+            if (hasStoredDraftImages(val)) {
+              homeDraft = true;
+            }
+          } else if (unloadMarkKeys.has(key)) {
+            continue;
+          } else if (sessionCandidateKeys.has(key)) {
             homeDraft = true;
-          } else if (homeSessionId && key.includes(homeSessionId) && /draft/i.test(key)) {
+          } else if (isWildcardSessionDraftKey(key, homeSessionIds)) {
             homeDraft = true;
           }
         }
@@ -88,9 +213,26 @@ function detectUnsavedDraftsForBot(botId: string, homeSessionId?: string | null)
   return { soulDirty, homeDraft, itemDraftKeys };
 }
 
-function clearLocalDraftsForBot(botId: string, homeSessionId?: string | null, itemDraftKeys: string[] = []): void {
+function clearLocalDraftsForBot(
+  botId: string,
+  homeSessionIds: readonly string[] = [],
+  itemDraftKeys: string[] = [],
+): void {
   clearUnsavedSoulDraftFlag(botId);
   if (typeof window === 'undefined') return;
+
+  const clearHook = (window as unknown as BotDraftHostWindow).__DSH_BOTS_CLEAR_UNSAVED_DRAFT__;
+  if (typeof clearHook === 'function') {
+    const targetIds: (string | null)[] = homeSessionIds.length > 0 ? [...homeSessionIds] : [null];
+    for (const sid of targetIds) {
+      try {
+        clearHook(botId, sid);
+      } catch {
+        // Ignore host hook error.
+      }
+    }
+  }
+
   try {
     window.sessionStorage?.removeItem(`dsh-bots.prefillDraft:${botId}`);
   } catch {
@@ -98,18 +240,87 @@ function clearLocalDraftsForBot(botId: string, homeSessionId?: string | null, it
   }
   if (window.localStorage) {
     try {
-      window.localStorage.removeItem(`dsh-bots.homeDraft:${botId}`);
-      if (homeSessionId) {
-        window.localStorage.removeItem(`dsh.chatDraft:${homeSessionId}`);
-        window.localStorage.removeItem(`dsh-chat-draft:${homeSessionId}`);
-        window.localStorage.removeItem(`chat-draft:${homeSessionId}`);
+      const storage = window.localStorage;
+      storage.removeItem(`dsh-bots.homeDraft:${botId}`);
+      for (const sid of homeSessionIds) {
+        clearStoredConversationDraft(storage, `${CONVERSATION_STORAGE_PREFIX}${sid}`);
+        storage.removeItem(`${DRAFT_IMAGES_STORAGE_PREFIX}${sid}`);
+        storage.removeItem(`dsh.chatDraft:${sid}`);
+        storage.removeItem(`dsh-chat-draft:${sid}`);
+        storage.removeItem(`chat-draft:${sid}`);
+      }
+      if (homeSessionIds.length > 0) {
+        const conversationKeys = new Set(homeSessionIds.map((sid) => `${CONVERSATION_STORAGE_PREFIX}${sid}`));
+        const wildcardKeys: string[] = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const key = storage.key(i);
+          if (!key) continue;
+          if (conversationKeys.has(key) || key.startsWith(UNLOAD_MARK_STORAGE_PREFIX)) continue;
+          if (isWildcardSessionDraftKey(key, homeSessionIds)) {
+            wildcardKeys.push(key);
+          }
+        }
+        for (const key of wildcardKeys) {
+          storage.removeItem(key);
+        }
       }
       for (const k of itemDraftKeys) {
-        window.localStorage.removeItem(k);
+        storage.removeItem(k);
       }
     } catch {
       // Ignore storage error.
     }
+  }
+}
+
+function focusMainChatComposerForBot(botId: string, homeSessionIds: readonly string[]): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (document.querySelector('[aria-modal="true"]')) return;
+  const focusHook = (window as unknown as BotDraftHostWindow).__DSH_BOTS_FOCUS_MAIN_COMPOSER__;
+  if (typeof focusHook === 'function') {
+    const targetIds: (string | null)[] = homeSessionIds.length > 0 ? [...homeSessionIds] : [null];
+    for (const sid of targetIds) {
+      try {
+        if (focusHook(botId, sid)) {
+          return;
+        }
+      } catch {
+        // Fall through to DOM focus.
+      }
+    }
+  }
+  const selectors = [
+    '[data-dsh-composer] [data-lexical-editor="true"]',
+    '[data-dsh-composer] textarea',
+    '[data-dsh-composer] [contenteditable="true"]',
+    'main [data-lexical-editor="true"]',
+    'main textarea',
+    'main [contenteditable="true"]',
+  ];
+  for (const selector of selectors) {
+    const nodes = document.querySelectorAll<HTMLElement>(selector);
+    for (const el of nodes) {
+      if (el.closest?.('.dsh-bots-modal, .dsh-bots-sidebar, .dsh-bots-panel, .dsh-bots-popover')) {
+        continue;
+      }
+      if ((el as HTMLTextAreaElement).disabled) {
+        continue;
+      }
+      el.focus?.();
+      return;
+    }
+  }
+}
+
+function scheduleFocusMainChatComposer(botId: string, homeSessionIds: readonly string[]): void {
+  if (typeof window === 'undefined') return;
+  const run = () => {
+    focusMainChatComposerForBot(botId, homeSessionIds);
+  };
+  if (typeof window.setTimeout === 'function') {
+    window.setTimeout(run, 0);
+  } else {
+    run();
   }
 }
 
@@ -207,14 +418,15 @@ export function DeleteBotConfirmDialog({
     itemDraftKeys: [],
   });
 
-  const homeSessionId = bot?.chatSessionId ?? bot?.homeSessionId ?? null;
+  const homeSessionIds = collectBotHomeSessionIds(bot);
+  const homeSessionKey = homeSessionIds.join('|');
 
   useEffect(() => {
     if (open && bot) {
       setBusy(false);
-      setBlockers(detectUnsavedDraftsForBot(bot.id, homeSessionId));
+      setBlockers(detectUnsavedDraftsForBot(bot.id, collectBotHomeSessionIds(bot)));
     }
-  }, [bot, homeSessionId, open]);
+  }, [bot, homeSessionKey, open]);
 
   if (!bot) {
     return null;
@@ -226,7 +438,7 @@ export function DeleteBotConfirmDialog({
     if (busy) {
       return;
     }
-    const latest = detectUnsavedDraftsForBot(bot.id, homeSessionId);
+    const latest = detectUnsavedDraftsForBot(bot.id, homeSessionIds);
     setBlockers(latest);
     if (latest.soulDirty || latest.homeDraft || latest.itemDraftKeys.length > 0) {
       botsStore.pushToast({
@@ -309,7 +521,10 @@ export function DeleteBotConfirmDialog({
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs"
                 onClick={() => {
                   onClose();
-                  void botsStore.openBotHome(bot.id);
+                  void botsStore.openBotHome(bot.id).finally(() => {
+                    scheduleFocusMainChatComposer(bot.id, homeSessionIds);
+                  });
+                  scheduleFocusMainChatComposer(bot.id, homeSessionIds);
                 }}
               >
                 {zh ? '打开主对话' : 'Open Home Chat'}
@@ -319,8 +534,17 @@ export function DeleteBotConfirmDialog({
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
               onClick={() => {
-                clearLocalDraftsForBot(bot.id, homeSessionId, blockers.itemDraftKeys);
-                setBlockers(detectUnsavedDraftsForBot(bot.id, homeSessionId));
+                clearLocalDraftsForBot(bot.id, homeSessionIds, blockers.itemDraftKeys);
+                const remaining = detectUnsavedDraftsForBot(bot.id, homeSessionIds);
+                setBlockers(remaining);
+                if (remaining.soulDirty || remaining.homeDraft || remaining.itemDraftKeys.length > 0) {
+                  botsStore.pushToast({
+                    message: zh
+                      ? '未能清空全部草稿，请打开主对话手动清空或等待当前发送完成'
+                      : 'Could not clear all drafts. Open Home Chat to clear them manually or wait for sending to finish.',
+                    tone: 'error',
+                  });
+                }
               }}
             >
               {zh ? '放弃这些本地草稿' : 'Discard local drafts'}
@@ -415,6 +639,12 @@ export function DeleteGroupConfirmDialog({
   const group = useGroupById(groupId);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (open) {
+      setBusy(false);
+    }
+  }, [open, groupId]);
+
   if (!group) {
     return null;
   }
@@ -432,6 +662,7 @@ export function DeleteGroupConfirmDialog({
         message: err instanceof Error ? err.message : String(err),
         tone: 'error',
       });
+    } finally {
       setBusy(false);
     }
   };
@@ -461,8 +692,8 @@ export function BotsToastHost() {
   }
 
   if (UiToast) {
-    return (
-      <>
+    return createPortal(
+      <div data-dsh-bots-toast-host="" style={{ display: 'contents' }}>
         {toasts.map((toast) => (
           <UiToast
             key={toast.id}
@@ -479,7 +710,8 @@ export function BotsToastHost() {
             onDone={() => botsStore.dismissToast(toast.id)}
           />
         ))}
-      </>
+      </div>,
+      document.body,
     );
   }
 

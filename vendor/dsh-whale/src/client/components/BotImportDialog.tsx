@@ -292,11 +292,12 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
                 type="button"
                 className="dsh-bots-icon-btn"
                 title={zh ? '重新扫描' : 'Rescan'}
+                disabled={loading || importing}
                 onClick={() => void loadSources()}
               >
                 <IconRefresh size={15} className={loading ? 'dsh-bots-spin' : undefined} />
               </button>
-              <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={zh ? '关闭' : 'Close'}>
+              <button type="button" className="dsh-bots-icon-btn" disabled={importing} onClick={onClose} aria-label={zh ? '关闭' : 'Close'}>
                 <IconX size={16} />
               </button>
             </div>

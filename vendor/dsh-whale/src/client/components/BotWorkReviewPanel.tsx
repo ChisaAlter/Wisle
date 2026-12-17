@@ -17,6 +17,7 @@ import {
   IconEye,
   IconTrash,
 } from './Icons';
+import { ConfirmDialogShell } from './BotConfirmDialogs';
 
 export interface WorkItemReviewSummary {
   reviewUid?: string;
@@ -215,6 +216,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const isCode = review.kind === 'code' || Boolean(review.candidateOid || review.targetKey);
   const ownerName = useBotsState(state => state.bots.find(bot => bot.id === (review.submittedBy?.botId || botId))?.name);
   const source = review.submittedBy?.kind === 'owner' ? (zh ? '你' : 'You') : ownerName || review.submittedBy?.botId || botId;
@@ -320,7 +322,7 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
         <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs" data-dsh-bots-review-action="return"
           aria-expanded={returning} disabled={pending} onClick={() => setReturning(!returning)}>{zh ? '退回补充' : 'Request revision'}</button>
         {isCode && ready && review.worktreePath && <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-danger" data-dsh-bots-review-action="discard"
-          disabled={pending || stale || diffResult?.checkoutChanged} onClick={() => void decide('discard')}><IconTrash size={12} />{zh ? '放弃改动' : 'Discard changes'}</button>}
+          disabled={pending || stale || diffResult?.checkoutChanged} onClick={() => setConfirmDiscardOpen(true)}><IconTrash size={12} />{zh ? '放弃改动' : 'Discard changes'}</button>}
       </div>
       {returning && <form className="dsh-bots-review-return" onSubmit={e => { e.preventDefault(); if (reason.trim()) void decide('return'); }}>
         <textarea aria-label={zh ? '补充要求' : 'Revision requested'} placeholder={zh ? '还需要补充什么？' : 'What should be revised?'}
@@ -388,6 +390,24 @@ function Submission({ botId, item, review, compact, onMutated }: BotWorkReviewPa
           </pre>
         </div>
       )}
+
+      <ConfirmDialogShell
+        open={confirmDiscardOpen}
+        danger
+        busy={busy === 'discard'}
+        title={zh ? '放弃此次代码改动？' : 'Discard these code changes?'}
+        description={zh
+          ? '将销毁该后台工作树中的全部代码变更且无法撤销。如需继续迭代请先「退回补充」。'
+          : 'This permanently discards all code changes in the isolated worktree and cannot be undone.'}
+        confirmLabel={zh ? '放弃改动' : 'Discard changes'}
+        onCancel={() => {
+          if (busy !== 'discard') setConfirmDiscardOpen(false);
+        }}
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          void decide('discard');
+        }}
+      />
     </div>
   );
 }
