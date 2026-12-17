@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 /**
  * Unified Execution Switch Engine (`src/main/cloud/execution-switch.js`).
@@ -7,131 +7,38 @@
  */
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const path = require('node:path');
 const CONTRACT = require('../../shared/execution-switch-contract.json');
-const { tryGetDesktopDshHome } = require('../../shared/dsh-home');
-const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const { computeBundleSha256, packLocalSessionToBundle } = require('./portable-bundle');
 const { buildImmutableRootManifest, computeRootDigest, stageBundleToLocalHiddenDir, activateLocalStagedSession, discardLocalStagedSession, validateImmutableRootManifest } = require('./portable-bundle-staging');
 const { sha256EqualHex } = require('./portable-bundle-jsonl');
+const { createSwitchStateStore, isUnknownOutcomeError, normalizeHostDescriptor, validateVerifiedReceipt } = require('./execution-switch-store');
+const { buildPendingWorkspaceBinding, findMissingBoundWorkspaceDir, isSyncableLocalWorkspaceDir, packLocalWorkspace, recordCommittedWorkspaceBinding, resolveTargetCwdFromBinding } = require('./workspace-sync');
 const { syncBotFenceOnCloudToLocalCommit, syncBotFenceOnConfirmedAbort, syncBotFenceOnLocalToCloudCommit } = require('./whale-switch-fencing');
 
-const STATE_FILE_REL = path.join('cloud-switches', 'state.json');
 const UNKNOWN_PENDING_STATE = 'UNKNOWN_PENDING_CONFIRMATION';
 const VALID_RESOURCE_KINDS = new Set(CONTRACT.resourceKinds);
-const VALID_HOST_KINDS = new Set(CONTRACT.hostKinds);
 const TERMINAL_STATES = new Set(CONTRACT.terminalStates);
-const RETRYABLE_NETWORK_CODES = new Set(['SERVER_UNREACHABLE', 'ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'ABORT_ERR']);
-const RECEIPT_STRING_KEYS = ['operationId', 'rawSessionId', 'rootDigest', 'targetMode', 'targetInstanceId', 'cwd'];
 
 /** @param {unknown} v @returns {Record<string, any> | null} */
 const asObj = (v) => (isPlainObject(v) ? /** @type {Record<string, any>} */ (v) : null);
 /** @param {unknown} value @returns {string} */
 const trimStr = (value) => (typeof value === 'string' ? value.trim() : '');
-/** @param {string} kind @param {string} id */
-const freezeKey = (kind, id) => `${kind}:${id}`;
 /** @param {Record<string, any> | null} local */
 const isSettledLocalOperation = (local) => Boolean(
   local && TERMINAL_STATES.has(local.state) && (local.state !== 'COMMITTED' || local.direction !== 'cloud-to-local' || local.activated),
 );
 
-/** @param {unknown} err */
-function isUnknownOutcomeError(err) {
-  if (!err || typeof err !== 'object') return false;
-  const e = /** @type {Record<string, any>} */ (err);
-  if (typeof e.code === 'string' && RETRYABLE_NETWORK_CODES.has(e.code)) return true;
-  if (Number.isInteger(e.status) && Number(e.status) >= 500) return true;
-  return e.name === 'AbortError' || e.name === 'TimeoutError';
-}
-
-/** @param {unknown} raw @param {string} fallbackKind */
-function normalizeHostDescriptor(raw, fallbackKind) {
-  const obj = asObj(raw);
-  const kind = typeof raw === 'string' && raw.trim() ? raw.trim() : (trimStr(obj?.kind) || fallbackKind);
-  if (!VALID_HOST_KINDS.has(kind)) throw createCloudError('VALIDATION_ERROR', `Unsupported host kind: ${kind}`);
-  /** @type {Record<string, string>} */
-  const out = { kind };
-  if (obj) { for (const k of ['hostId', 'spaceId', 'instanceId', 'deviceId']) { if (trimStr(obj[k])) out[k] = trimStr(obj[k]); } }
-  return out;
-}
-/** @param {Record<string, any>} rcpt @param {Record<string, any>} expected @param {string} code */
-function assertReceiptExpectedFields(rcpt, expected, code) {
-  for (const k of ['operationId', 'rawSessionId', 'targetMode', 'targetInstanceId']) {
-    if (expected[k] && rcpt[k] !== expected[k]) throw createCloudError(code, `Receipt ${k} mismatch: ${rcpt[k]}`);
-  }
-  if (expected.rootDigest && !sha256EqualHex(rcpt.rootDigest, expected.rootDigest)) throw createCloudError(code, 'Receipt rootDigest mismatch');
-  if (expected.cwd && path.resolve(rcpt.cwd) !== path.resolve(expected.cwd)) throw createCloudError(code, `Receipt cwd mismatch: ${rcpt.cwd}`);
-}
-/** @param {unknown} receipt @param {{ operationId?: string, rawSessionId?: string, rootDigest?: string, targetMode?: string, targetInstanceId?: string, cwd?: string }} [expected] @returns {Record<string, any>} */
-function validateVerifiedReceipt(receipt, expected = {}) {
-  const code = CONTRACT.errorCodes.verificationFailed;
-  const rcpt = asObj(receipt);
-  if (!rcpt) throw createCloudError(code, 'Target preparation receipt must be a JSON object');
-  for (const field of CONTRACT.verifiedReceiptRequiredFields) {
-    if (!Object.prototype.hasOwnProperty.call(rcpt, field) || rcpt[field] === undefined || rcpt[field] === null) throw createCloudError(code, `Target receipt missing required field: ${field}`);
-  }
-  if (rcpt.ok !== true || rcpt.verified !== true) throw createCloudError(code, 'Target receipt must explicitly confirm ok=true and verified=true');
-  for (const key of RECEIPT_STRING_KEYS) { if (!trimStr(rcpt[key])) throw createCloudError(code, `Target receipt field ${key} must be a non-empty string`); }
-  assertReceiptExpectedFields(rcpt, expected, code);
-  return { ...rcpt };
-}
-
-/**
- * Durable JSON state store persisted at `<dshHome>/cloud-switches/state.json`.
- * @param {() => string | null} getDshHome
- */
-function createSwitchStateStore(getDshHome) {
-  function resolveStateFile() {
-    const raw = getDshHome();
-    const dshHome = raw ? path.resolve(raw) : tryGetDesktopDshHome();
-    if (!dshHome) throw createCloudError('DSH_HOME_UNAVAILABLE', 'Desktop DSH_HOME is not available');
-    return { dshHome, stateFile: path.join(dshHome, STATE_FILE_REL) };
-  }
-  /** @returns {{ dshHome: string, stateFile: string, data: { specVersion: number, operations: Record<string, any>, freezes: Record<string, any> } }} */
-  function load() {
-    const { dshHome, stateFile } = resolveStateFile();
-    if (!fs.existsSync(stateFile)) return { dshHome, stateFile, data: { specVersion: CONTRACT.specVersion, operations: {}, freezes: {} } };
-    const parsed = asObj(JSON.parse(fs.readFileSync(stateFile, 'utf8'))) || {};
-    return { dshHome, stateFile, data: { specVersion: CONTRACT.specVersion, operations: asObj(parsed.operations) || {}, freezes: asObj(parsed.freezes) || {} } };
-  }
-  /** @param {(state: { operations: Record<string, any>, freezes: Record<string, any> }, dshHome: string) => any} mutator */
-  function update(mutator) {
-    const { dshHome, stateFile, data } = load();
-    const result = mutator(data, dshHome);
-    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    atomicWriteFileSync(stateFile, JSON.stringify(data, null, 2), { mode: 0o600 });
-    return result;
-  }
-  return {
-    getDshHome: () => resolveStateFile().dshHome,
-    getOperation: (/** @type {string} */ opId) => load().data.operations[opId] || null,
-    listOperations: () => Object.values(load().data.operations),
-    saveOperation: (/** @type {Record<string, any>} */ rec) => update((d) => { d.operations[rec.operationId] = { ...rec }; return d.operations[rec.operationId]; }),
-    patchOperation: (/** @type {string} */ opId, /** @type {Record<string, any>} */ patch) => update((d) => (d.operations[opId] ? (d.operations[opId] = { ...d.operations[opId], ...patch }) : null)),
-    getFreeze: (/** @type {string} */ kind, /** @type {string} */ id) => load().data.freezes[freezeKey(kind, id)] || null,
-    setFreeze: (/** @type {Record<string, any>} */ entry) => update((d) => { const k = freezeKey(entry.resourceKind, entry.resourceId); d.freezes[k] = { ...entry }; return d.freezes[k]; }),
-    markFreezeRetired: (/** @type {string} */ kind, /** @type {string} */ id, /** @type {string} */ opId) => update((d) => {
-      const k = freezeKey(kind, id);
-      if (d.freezes[k]?.operationId === opId) d.freezes[k] = { ...d.freezes[k], retired: true };
-      return d.freezes[k] || null;
-    }),
-    unfreezeIfAborted: (/** @type {string} */ kind, /** @type {string} */ id, /** @type {string} */ opId, /** @type {number} */ epoch) => update((d) => {
-      const k = freezeKey(kind, id);
-      const cur = d.freezes[k];
-      if (!cur || cur.retired === true || cur.operationId !== opId || cur.sourceEpoch !== epoch) return false;
-      delete d.freezes[k];
-      return true;
-    }),
-    clearFreezeForActivatedTarget: (/** @type {string} */ kind, /** @type {string} */ id, /** @type {number | null} */ nextEpoch) => update((d) => {
-      const k = freezeKey(kind, id);
-      const cur = d.freezes[k];
-      if (!cur || (Number.isInteger(nextEpoch) && Number(nextEpoch) <= Number(cur.sourceEpoch))) return false;
-      delete d.freezes[k];
-      return true;
-    }),
-  };
+/** @param {string} dshHome @param {Record<string, any>} params @returns {string} */
+function resolveDefaultLocalBotCwd(dshHome, params) {
+  const wd = params.rootManifest?.whaleDomain;
+  const rawFolder = trimStr(params.preallocatedTargetIds?.botFolder)
+    || trimStr(wd?.folder)
+    || trimStr(wd?.botFolder)
+    || trimStr(params.resourceId);
+  if (!rawFolder || /[/\\\0]/.test(rawFolder) || rawFolder === '.' || rawFolder === '..') return '';
+  return path.join(dshHome, 'data', 'bots', rawFolder);
 }
 
 /** @param {Record<string, any> | undefined} codec @param {'sealBotDomainState' | 'hydrateBotDomainState'} method */
@@ -177,6 +84,8 @@ class LocalDesktopHostTransport {
       upToSeq: params.upToSeq, expectedAgentPreset: params.expectedAgentPreset,
       workspaceRef: params.workspaceRef, modelContext: params.modelContext, clientVersion: this.clientVersion, now: this.now,
     });
+    const packedWs = params.resourceKind !== 'bot' && isSyncableLocalWorkspaceDir(params.cwd, dshHome) ? packLocalWorkspace(params.cwd) : null;
+    const workspace = packedWs && packedWs.fileCount > 0 ? { ...packedWs, localCwd: path.resolve(params.cwd) } : null;
     const logicalSessionId = trimStr(params.logicalSessionId) || sessionId;
     const rootManifest = buildImmutableRootManifest({
       operationId: params.operationId, sourceEpoch: params.sourceEpoch, parentRootDigest: params.parentRootDigest ?? null,
@@ -188,30 +97,36 @@ class LocalDesktopHostTransport {
       }],
       whaleDomain,
     });
-    return { packed, rootManifest, rootDigest: computeRootDigest(rootManifest), whaleDomain, tailSeq: packed.tailSeq };
+    return { packed, rootManifest, rootDigest: computeRootDigest(rootManifest), whaleDomain, tailSeq: packed.tailSeq, workspace };
   }
 
   /** @param {Record<string, any>} params */
   async prepareAndVerify(params) {
     const dshHome = this.store.getDshHome();
+    let effectiveTargetCwd = trimStr(params.targetCwd);
+    const rawSessionId = params.preallocatedTargetIds?.rawSessionId;
     if (params.resourceKind === 'bot') {
       const hydrateBotDomainState = requireWhaleCodecMethod(params.whaleCodec, 'hydrateBotDomainState');
       await hydrateBotDomainState({
         dshHome, operationId: params.operationId, botId: params.resourceId,
         rootManifest: params.rootManifest, rootDigest: params.rootDigest,
         whaleDomain: params.rootManifest?.whaleDomain ?? null,
-        preallocatedHomeSessionId: params.preallocatedTargetIds?.rawSessionId ?? null,
+        preallocatedHomeSessionId: rawSessionId ?? null,
         targetHost: params.targetHost ?? null, staging: true,
       });
+      if (!effectiveTargetCwd) effectiveTargetCwd = resolveDefaultLocalBotCwd(dshHome, params);
     }
+    const targetInstanceId = params.targetInstanceId || 'local-desktop';
+    const cwdOpt = effectiveTargetCwd || undefined;
     const receipt = stageBundleToLocalHiddenDir(params.bundle, {
-      dshHome, operationId: params.operationId, localSessionId: params.preallocatedTargetIds?.rawSessionId || params.targetSessionId,
-      targetCwd: params.targetCwd, expectedRootDigest: params.rootDigest, targetInstanceId: params.targetInstanceId || 'local-desktop',
-      expectedAgentPreset: params.expectedAgentPreset, expectedPlacement: params.expectedPlacement, compression: params.compression === 'none' ? 'none' : 'zstd', now: this.now,
+      dshHome, operationId: params.operationId, localSessionId: rawSessionId || params.targetSessionId,
+      targetCwd: cwdOpt, expectedRootDigest: params.rootDigest, targetInstanceId,
+      expectedAgentPreset: params.expectedAgentPreset, expectedPlacement: params.expectedPlacement, compression: params.compression === 'none' ? 'none' : 'zstd',
+      workspaceSnapshot: params.workspaceSnapshot, baselineFiles: params.baselineFiles, conflictPolicy: params.conflictPolicy, now: this.now,
     });
     return validateVerifiedReceipt(receipt, {
-      operationId: params.operationId, rawSessionId: params.preallocatedTargetIds?.rawSessionId,
-      rootDigest: params.rootDigest, targetMode: 'local', targetInstanceId: params.targetInstanceId || 'local-desktop', cwd: params.targetCwd,
+      operationId: params.operationId, rawSessionId,
+      rootDigest: params.rootDigest, targetMode: 'local', targetInstanceId, cwd: cwdOpt,
     });
   }
 
@@ -229,12 +144,8 @@ class LocalDesktopHostTransport {
   /** @param {Record<string, any>} params */
   discard(params) {
     const res = discardLocalStagedSession({ dshHome: this.store.getDshHome(), operationId: params.operationId });
-    const unfrozen = params.confirmedAborted === true && params.unfreezeSource
-      ? this.store.unfreezeIfAborted(
-        params.unfreezeSource.resourceKind, params.unfreezeSource.resourceId,
-        params.operationId, params.unfreezeSource.sourceEpoch,
-      )
-      : false;
+    const src = params.confirmedAborted === true ? params.unfreezeSource : null;
+    const unfrozen = src ? this.store.unfreezeIfAborted(src.resourceKind, src.resourceId, params.operationId, src.sourceEpoch) : false;
     return { ...res, unfrozen };
   }
 }
@@ -315,7 +226,7 @@ class DockerSandboxHostTransport {
   async freezeAndExportActive(auth, params) {
     const rawExported = await this.apiClient.exportActiveSessionBundle(
       auth.serverOrigin, auth.accessToken, params.spaceId, params.sourceRawSessionId,
-      { operationId: params.operationId, freezeOperationId: params.operationId, ...(Number.isInteger(params.upToSeq) ? { upToSeq: params.upToSeq } : {}), ...(asObj(params.workspaceRef) ? { workspaceRef: params.workspaceRef } : {}) },
+      { operationId: params.operationId, freezeOperationId: params.operationId, ...(params.includeWorkspace ? { includeWorkspace: true } : {}), ...(Number.isInteger(params.upToSeq) ? { upToSeq: params.upToSeq } : {}), ...(asObj(params.workspaceRef) ? { workspaceRef: params.workspaceRef } : {}) },
     );
     const exported = asObj(rawExported);
     if (!exported) throw createCloudError('SESSION_ACTIVE_EXPORT_FAILED', 'Cloud active export returned invalid response');
@@ -323,7 +234,7 @@ class DockerSandboxHostTransport {
     if (!asObj(bundle.manifest) || typeof bundle.bundleSha256 !== 'string') {
       throw createCloudError('SESSION_ACTIVE_EXPORT_FAILED', 'Cloud active export did not return a verifiable Portable Bundle');
     }
-    return { bundle, ...resolveCloudExportRoot(exported, bundle, params, this.now) };
+    return { bundle, workspaceSnapshot: asObj(exported.workspaceSnapshot) || null, ...resolveCloudExportRoot(exported, bundle, params, this.now) };
   }
 
   /** @param {{ serverOrigin: string, accessToken: string }} auth @param {string} sp @param {string} op @param {Record<string, any>} body @param {Record<string, any>} expected */
@@ -342,9 +253,7 @@ function resolveSwitchHosts(payload, spaceId, deps) {
   const explicitSource = typeof payload.source === 'string' ? payload.source.trim() : trimStr(asObj(payload.sourceHost)?.kind);
   const targetKind = explicitTarget || (rawDirection === 'cloud-to-local' ? 'local' : 'cloud-sandbox');
   const sourceKind = explicitSource || (targetKind === 'local' ? 'cloud-sandbox' : 'local');
-  if (sourceKind === targetKind) {
-    throw createCloudError('VALIDATION_ERROR', `Source and target host kind cannot both be ${sourceKind}`);
-  }
+  if (sourceKind === targetKind) throw createCloudError('VALIDATION_ERROR', `Source and target host kind cannot both be ${sourceKind}`);
   const localDeviceId = trimStr(deps.getDeviceId?.()) || 'local-desktop';
   const defaultHost = (/** @type {string} */ kind) => ({ kind, ...(kind === 'local' ? { hostId: localDeviceId } : { spaceId }) });
   const sourceHost = normalizeHostDescriptor(payload.sourceHost || defaultHost(sourceKind), sourceKind);
@@ -365,6 +274,8 @@ function extractSwitchPayloadExtras(payload, resourceId) {
     modelContext: asObj(payload.modelContext) || undefined,
     expectedPlacement: asObj(payload.expectedPlacement) || undefined,
     compression: payload.compression === 'none' ? 'none' : 'zstd',
+    conflictPolicy: payload.conflictPolicy === 'overwrite' ? 'overwrite' : 'fail',
+    allowSessionOnlyFallback: payload.allowSessionOnlyFallback === true,
   };
 }
 
@@ -386,6 +297,38 @@ function resolveNormalizedTargetCwd(payload, direction) {
   return isCrossPlatformPosix ? undefined : raw;
 }
 
+/** @param {Record<string, any>} payload @param {string} direction @param {string} resourceKind @param {string} spaceId @param {Record<string, any>} extras @param {Record<string, any>} deps */
+function resolveWorkspaceTargetForRequest(payload, direction, resourceKind, spaceId, extras, deps) {
+  const canLookup = direction === 'cloud-to-local' && resourceKind !== 'bot' && typeof deps.getWorkspaceBinding === 'function';
+  const workspaceBinding = canLookup
+    ? deps.getWorkspaceBinding({ spaceId, cloudRawSessionId: extras.sourceRawSessionId, logicalSessionId: extras.logicalSessionId })
+    : null;
+  const dshHome = typeof deps.getDshHome === 'function' ? deps.getDshHome() : null;
+  const explicitTargetCwd = resolveNormalizedTargetCwd(payload, direction);
+  const targetCwd = resolveTargetCwdFromBinding(explicitTargetCwd, workspaceBinding, dshHome);
+  if (canLookup && !targetCwd) {
+    // BUG-010: never silently degrade a bound project to the scratch `no-workspace` dir (which would retire the cloud session
+    // without delivering its code). Fail closed BEFORE anything is frozen/created so the cloud session stays fully intact.
+    const missingDir = findMissingBoundWorkspaceDir(workspaceBinding, dshHome);
+    if (missingDir) {
+      throw createCloudError('WORKSPACE_TARGET_CWD_MISSING', `The original local project directory no longer exists or is not a directory: ${missingDir}. Choose a local directory (targetCwd) and retry; the cloud session was left untouched.`);
+    }
+  }
+  // BUG-012: baseline hashes describe the files of the ORIGINAL bound directory only. When the user re-targets to a different
+  // directory, comparing that baseline against the new dir would flag every file as a bogus local conflict ("deleted locally").
+  const effectiveBinding = workspaceBinding && targetCwd && !isSameLocalPath(workspaceBinding.localCwd, targetCwd)
+    ? { ...workspaceBinding, baselineFiles: {} }
+    : workspaceBinding;
+  return { workspaceBinding: effectiveBinding, targetCwd };
+}
+
+/** @param {unknown} a @param {unknown} b */
+function isSameLocalPath(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a.trim() || !b.trim()) return false;
+  const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+}
+
 /** @param {Record<string, any>} payload @param {Record<string, any>} deps */
 function normalizeStartSwitchRequest(payload, deps) {
   if (!asObj(payload)) throw createCloudError('VALIDATION_ERROR', 'startSwitch payload must be an object');
@@ -400,7 +343,8 @@ function normalizeStartSwitchRequest(payload, deps) {
   const sourceEpoch = parseOptionalPositiveEpoch(payload.sourceEpoch) ?? (direction === 'local-to-cloud' ? 1 : undefined);
   const requestId = trimStr(payload.requestId) || trimStr(payload.operationId) || `sw_${crypto.randomUUID()}`;
   const operationId = trimStr(payload.operationId) || requestId;
-  const targetCwd = resolveNormalizedTargetCwd(payload, direction);
+  const extras = extractSwitchPayloadExtras(payload, resourceId);
+  const { workspaceBinding, targetCwd } = resolveWorkspaceTargetForRequest(payload, direction, resourceKind, spaceId, extras, deps);
   const expectedAgentPreset = trimStr(payload.expectedAgentPreset) || undefined;
   const requestDigest = computeBundleSha256({
     specVersion: CONTRACT.specVersion, spaceId, resourceKind, resourceId,
@@ -410,8 +354,7 @@ function normalizeStartSwitchRequest(payload, deps) {
   });
   return {
     operationId, requestId, requestDigest, spaceId, resourceKind, resourceId, direction,
-    sourceHost, sourceEpoch, targetHost, targetCwd, expectedAgentPreset,
-    ...extractSwitchPayloadExtras(payload, resourceId),
+    sourceHost, sourceEpoch, targetHost, targetCwd, expectedAgentPreset, workspaceBinding, ...extras,
   };
 }
 
@@ -425,6 +368,8 @@ class ExecutionSwitchEngine {
     this.store = createSwitchStateStore(deps.getDefaultDshHome);
     this.localTransport = new LocalDesktopHostTransport({ store: this.store, clientVersion: deps.clientVersion, drainLocalWrites: deps.drainLocalWrites, now: this.now });
     this.cloudTransport = new DockerSandboxHostTransport({ apiClient: deps.apiClient, now: this.now });
+    /** @type {Map<string, { requestDigest: string, promise: Promise<Record<string, any>> }>} */
+    this._inFlightStarts = new Map();
   }
   /** @param {string} spaceId */
   _captureAuthContext(spaceId) {
@@ -484,7 +429,8 @@ class ExecutionSwitchEngine {
         this.log(`switch ${localRecord.operationId} post-commit activation deferred: ${errorMessageOf(err)}`);
       }
     }
-    return this._formatView(this.store.saveOperation({ ...updatedBase, state: 'COMMITTED', confirmationPending: false, activated, activationResult }));
+    const workspaceSync = recordCommittedWorkspaceBinding(this.store, localRecord, updatedBase, remoteOp, activationResult, this.now());
+    return this._formatView(this.store.saveOperation({ ...updatedBase, state: 'COMMITTED', confirmationPending: false, activated, activationResult, ...(workspaceSync ? { workspaceSync } : {}) }));
   }
   /** @param {Record<string, any>} localRecord @param {Record<string, any>} remoteOp */
   async _applyAuthoritativeState(localRecord, remoteOp) {
@@ -512,14 +458,13 @@ class ExecutionSwitchEngine {
     return this._formatView(this.store.saveOperation(updatedBase), { ok: false });
   }
 
-  /** @param {Record<string, any>} record @param {Record<string, any>} auth @param {unknown} cause */
-  async _abortBeforeCommit(record, auth, cause) {
+  /** @param {Record<string, any>} record @param {Record<string, any>} auth @param {unknown} cause @param {string} [fallbackSourceRawSessionId] */
+  async _abortBeforeCommit(record, auth, cause, fallbackSourceRawSessionId = '') {
     const errCode = trimStr(/** @type {any} */ (cause)?.code) || 'EXECUTION_SWITCH_FAILED';
     const errMsg = errorMessageOf(cause);
+    const unfreezeSessionId = record.sourceHost?.kind === 'cloud-sandbox' ? (trimStr(record.sourceRawSessionId) || trimStr(fallbackSourceRawSessionId) || trimStr(record.resourceId)) : '';
     try {
-      const aborted = await this._callCloud(auth, (a) => this.cloudTransport.abort(a, record.spaceId, record.operationId, {
-        reason: errMsg, errorCode: errCode,
-      }));
+      const aborted = await this._callCloud(auth, (a) => this.cloudTransport.abort(a, record.spaceId, record.operationId, { reason: errMsg, errorCode: errCode, ...(unfreezeSessionId ? { unfreezeSessionId } : {}) }));
       await this._applyAuthoritativeState({ ...record, errorCode: errCode, errorMessage: errMsg }, { ...aborted, state: 'ABORTED' });
     } catch (abortErr) {
       if (trimStr(/** @type {any} */ (abortErr)?.code) === CONTRACT.errorCodes.switchAlreadyCommitted) {
@@ -544,7 +489,11 @@ class ExecutionSwitchEngine {
           && trimStr(/** @type {any} */ (commitErr)?.code) !== CONTRACT.errorCodes.switchAlreadyCommitted) {
         const probed = await this.getSwitch({ operationId: prepared.operationId, spaceId: prepared.spaceId });
         if (probed.state === 'COMMITTED') return probed;
-        throw commitErr;
+        // Outcome cannot be confirmed (control plane unreachable): stay pending, never unfreeze without a confirmed ABORTED.
+        if (probed.state === UNKNOWN_PENDING_STATE || TERMINAL_STATES.has(probed.state)) throw commitErr;
+        // BUG-008: deterministic rejection (e.g. 409 STALE_LEASE_EPOCH) of a still-PREPARED op must release the server op,
+        // sandbox staging/frozen markers and the local freeze, otherwise the resource is locked forever.
+        return await this._abortBeforeCommit(prepared, auth, commitErr);
       }
       return await this.getSwitch({ operationId: prepared.operationId, spaceId: prepared.spaceId });
     }
@@ -560,13 +509,13 @@ class ExecutionSwitchEngine {
         cwd: req.sourceCwd, title: req.title, upToSeq: req.upToSeq, expectedAgentPreset: req.expectedAgentPreset,
         workspaceRef: req.workspaceRef, modelContext: req.modelContext, whaleCodec: this.deps.whaleCodec,
       });
-      return { bundle: sealed.packed, rootManifest: sealed.rootManifest, rootDigest: sealed.rootDigest, tailSeq: sealed.tailSeq };
+      return { bundle: sealed.packed, rootManifest: sealed.rootManifest, rootDigest: sealed.rootDigest, tailSeq: sealed.tailSeq, workspace: sealed.workspace || null };
     }
     return await this._callCloud(auth, (a) => this.cloudTransport.freezeAndExportActive(a, {
       operationId: record.operationId, spaceId: record.spaceId, resourceId: record.resourceId,
       sourceRawSessionId: req.sourceRawSessionId, logicalSessionId: req.logicalSessionId,
       sourceEpoch: record.sourceEpoch, parentRootDigest: req.parentRootDigest,
-      upToSeq: req.upToSeq, workspaceRef: req.workspaceRef,
+      includeWorkspace: record.resourceKind !== 'bot', upToSeq: req.upToSeq, workspaceRef: req.workspaceRef,
     }));
   }
 
@@ -578,63 +527,73 @@ class ExecutionSwitchEngine {
       rootDigest: exported.rootDigest, rootManifest: exported.rootManifest, tailSeq: exported.tailSeq,
       watermarks: asObj(exported.rootManifest?.watermarks) || { tailSeq: exported.tailSeq },
     }));
-    const sealed = this.store.saveOperation({ ...freezing, state: 'SEALED', rootDigest: exported.rootDigest, rootManifest: exported.rootManifest, updatedAtMs: this.now() });
-    return { record: sealed, bundle: exported.bundle, rootManifest: exported.rootManifest };
+    const pendingWorkspaceBinding = buildPendingWorkspaceBinding(exported.workspace);
+    const sealed = this.store.saveOperation({ ...freezing, state: 'SEALED', rootDigest: exported.rootDigest, rootManifest: exported.rootManifest, ...(pendingWorkspaceBinding ? { pendingWorkspaceBinding } : {}), updatedAtMs: this.now() });
+    return { record: sealed, bundle: exported.bundle, rootManifest: exported.rootManifest, workspace: exported.workspace || null, workspaceSnapshot: exported.workspaceSnapshot || null };
   }
 
-  /** @param {Record<string, any>} record @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth @param {Record<string, any> | null} existingBundle @param {Record<string, any> | null} existingManifest */
-  async _prepareRecord(record, req, auth, existingBundle, existingManifest) {
-    let bundle = existingBundle;
-    let rootManifest = existingManifest || record.rootManifest || null;
-    if (!bundle) { const reExport = await this._exportForRecord(record, req, auth); bundle = reExport.bundle; rootManifest = reExport.rootManifest; }
-    if (record.direction === 'local-to-cloud') {
-      const { verifiedReceipt } = await this._callCloud(auth, (a) => this.cloudTransport.prepareAndVerify(
-        a, record.spaceId, record.operationId,
-        {
-          materializeOnSandbox: true, staging: true, rootDigest: record.rootDigest, rootManifest,
-          bundle: toWireBundlePayload(bundle), preallocatedTargetIds: record.preallocatedTargetIds,
-          targetMode: record.targetHost.kind, targetInstanceId: record.targetHost.instanceId,
-        },
-        {
-          operationId: record.operationId, rawSessionId: record.preallocatedTargetIds?.rawSessionId,
-          rootDigest: record.rootDigest, targetMode: record.targetHost.kind, targetInstanceId: record.targetHost.instanceId,
-        },
-      ));
-      return this.store.saveOperation({ ...record, state: 'PREPARED', verifiedReceipt, updatedAtMs: this.now() });
+  /** @param {Record<string, any>} record @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth @param {Record<string, any> | null} existingBundle @param {Record<string, any> | null} existingManifest @param {Record<string, any> | null} [existingWorkspace] @param {Record<string, any> | null} [existingWorkspaceSnapshot] */
+  async _prepareRecord(record, req, auth, existingBundle, existingManifest, existingWorkspace = null, existingWorkspaceSnapshot = null) {
+    const exported = existingBundle
+      ? { bundle: existingBundle, rootManifest: existingManifest || record.rootManifest || null, workspace: existingWorkspace, workspaceSnapshot: existingWorkspaceSnapshot }
+      : await this._exportForRecord(record, req, auth);
+    const verifiedReceipt = record.direction === 'local-to-cloud'
+      ? await this._prepareLocalToCloud(record, req, auth, exported)
+      : await this._prepareCloudToLocal(record, req, auth, exported);
+    return this.store.saveOperation({ ...record, state: 'PREPARED', verifiedReceipt, updatedAtMs: this.now() });
+  }
+
+  /** @param {Record<string, any>} record @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth @param {Record<string, any>} exported */
+  async _prepareLocalToCloud(record, req, auth, exported) {
+    const workspace = exported.workspace || null;
+    const { verifiedReceipt } = await this._callCloud(auth, (a) => this.cloudTransport.prepareAndVerify(
+      a, record.spaceId, record.operationId,
+      {
+        materializeOnSandbox: true, staging: true, rootDigest: record.rootDigest, rootManifest: exported.rootManifest,
+        bundle: toWireBundlePayload(exported.bundle), preallocatedTargetIds: record.preallocatedTargetIds,
+        targetMode: record.targetHost.kind, targetInstanceId: record.targetHost.instanceId,
+        ...(workspace?.snapshot ? { workspaceSnapshot: workspace.snapshot } : {}),
+      },
+      { operationId: record.operationId, rawSessionId: record.preallocatedTargetIds?.rawSessionId, rootDigest: record.rootDigest, targetMode: record.targetHost.kind, targetInstanceId: record.targetHost.instanceId },
+    ));
+    if (workspace?.snapshot && verifiedReceipt.workspaceSynced !== true && !req.allowSessionOnlyFallback) {
+      throw createCloudError(CONTRACT.errorCodes.workspaceSyncUnsupported || 'WORKSPACE_SYNC_UNSUPPORTED', 'Cloud sandbox did not confirm workspace code synchronization');
+    }
+    return verifiedReceipt;
+  }
+
+  /** @param {Record<string, any>} record @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth @param {Record<string, any>} exported */
+  async _prepareCloudToLocal(record, req, auth, exported) {
+    const workspaceSnapshot = exported.workspaceSnapshot || null;
+    if (workspaceSnapshot && !trimStr(req.targetCwd) && record.resourceKind !== 'bot') {
+      throw createCloudError('WORKSPACE_TARGET_CWD_MISSING', 'The cloud session contains project code but no local target directory is bound; choose a local directory (targetCwd) and retry. The cloud session was left untouched.');
     }
     const localReceipt = await this.localTransport.prepareAndVerify({
       operationId: record.operationId, resourceKind: record.resourceKind, resourceId: record.resourceId,
-      bundle, rootManifest, rootDigest: record.rootDigest, preallocatedTargetIds: record.preallocatedTargetIds,
+      bundle: exported.bundle, rootManifest: exported.rootManifest, rootDigest: record.rootDigest, preallocatedTargetIds: record.preallocatedTargetIds,
       targetHost: record.targetHost, targetCwd: req.targetCwd, targetInstanceId: record.targetHost.instanceId || record.targetHost.hostId || 'local-desktop',
-      expectedAgentPreset: req.expectedAgentPreset, expectedPlacement: req.expectedPlacement, compression: req.compression, whaleCodec: this.deps.whaleCodec,
+      expectedAgentPreset: req.expectedAgentPreset, expectedPlacement: req.expectedPlacement, compression: req.compression,
+      workspaceSnapshot, baselineFiles: req.workspaceBinding?.baselineFiles || {}, conflictPolicy: req.conflictPolicy, whaleCodec: this.deps.whaleCodec,
     });
     const { verifiedReceipt } = await this._callCloud(auth, (a) => this.cloudTransport.prepareAndVerify(
       a, record.spaceId, record.operationId, { staging: true, rootDigest: record.rootDigest, verifiedReceipt: localReceipt },
       { operationId: record.operationId, rawSessionId: localReceipt.rawSessionId, rootDigest: record.rootDigest, targetMode: 'local', targetInstanceId: localReceipt.targetInstanceId, cwd: localReceipt.cwd },
     ));
-    return this.store.saveOperation({ ...record, state: 'PREPARED', verifiedReceipt, updatedAtMs: this.now() });
+    return verifiedReceipt;
   }
 
   /** @param {Record<string, any>} record @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth */
   async _driveFromRecord(record, req, auth) {
     let current = record;
-    /** @type {Record<string, any> | null} */
-    let bundle = null;
-    /** @type {Record<string, any> | null} */
-    let rootManifest = current.rootManifest || null;
+    let exported = { bundle: null, rootManifest: current.rootManifest || null, workspace: null, workspaceSnapshot: null };
     try {
       if (current.state === 'REQUESTED' || current.state === 'FREEZING') {
         const sealed = await this._sealRecord(current, req, auth);
         current = sealed.record;
-        bundle = sealed.bundle;
-        rootManifest = sealed.rootManifest;
+        exported = sealed;
       }
-      if (current.state === 'SEALED') {
-        current = await this._prepareRecord(current, req, auth, bundle, rootManifest);
-      }
-    } catch (preCommitErr) {
-      return await this._abortBeforeCommit(current, auth, preCommitErr);
-    }
+      if (current.state === 'SEALED') current = await this._prepareRecord(current, req, auth, exported.bundle, exported.rootManifest, exported.workspace, exported.workspaceSnapshot);
+    } catch (preCommitErr) { return await this._abortBeforeCommit(current, auth, preCommitErr, req.sourceRawSessionId); }
     return await this._commitPrepared(current, auth);
   }
 
@@ -678,7 +637,7 @@ class ExecutionSwitchEngine {
     return this.store.saveOperation({
       operationId: trimStr(created?.operationId) || req.operationId, requestId: req.requestId,
       requestDigest: req.requestDigest, spaceId: req.spaceId, resourceKind: req.resourceKind,
-      resourceId: req.resourceId, direction: req.direction, sourceHost: req.sourceHost,
+      resourceId: req.resourceId, sourceRawSessionId: req.sourceRawSessionId, logicalSessionId: req.logicalSessionId, direction: req.direction, sourceHost: req.sourceHost,
       sourceEpoch: resolvedSourceEpoch, targetHost, preallocatedTargetIds,
       rootDigest: trimStr(created?.rootDigest) || null, rootManifest: null,
       state: trimStr(created?.state) || 'REQUESTED', confirmationPending: false,
@@ -691,7 +650,25 @@ class ExecutionSwitchEngine {
 
   /** @param {Record<string, any>} payload */
   async startSwitch(payload) {
-    const req = normalizeStartSwitchRequest(payload, this.deps);
+    const req = normalizeStartSwitchRequest(payload, { ...this.deps, getWorkspaceBinding: (/** @type {Record<string, any>} */ k) => this.store.getWorkspaceBinding(k), getDshHome: () => this.store.getDshHome() });
+    // BUG-009: concurrent startSwitch calls for the same operation share ONE in-flight run (otherwise each would FREEZE/export
+    // with a different capturedAtMs and the loser would drift-abort the shared server-side operation).
+    const inflight = this._inFlightStarts.get(req.operationId);
+    if (inflight) {
+      if (!sha256EqualHex(String(inflight.requestDigest), req.requestDigest)) {
+        throw createCloudError(CONTRACT.errorCodes.idempotencyDigestMismatch, `Switch ${req.operationId} is in flight with a different request digest`);
+      }
+      return await inflight.promise;
+    }
+    const promise = this._startSwitchFromRequest(req).finally(() => {
+      if (this._inFlightStarts.get(req.operationId)?.promise === promise) this._inFlightStarts.delete(req.operationId);
+    });
+    this._inFlightStarts.set(req.operationId, { requestDigest: req.requestDigest, promise });
+    return await promise;
+  }
+
+  /** @param {ReturnType<typeof normalizeStartSwitchRequest>} req */
+  async _startSwitchFromRequest(req) {
     if (req.resourceKind === 'bot') {
       requireWhaleCodecMethod(this.deps.whaleCodec, req.direction === 'local-to-cloud' ? 'sealBotDomainState' : 'hydrateBotDomainState');
     }
@@ -758,9 +735,9 @@ class ExecutionSwitchEngine {
     const switches = this.store.listOperations()
       .filter((op) => {
         const needsActivation = op.state === 'COMMITTED' && op.direction === 'cloud-to-local' && !op.activated;
-        if (!includeTerminal && TERMINAL_STATES.has(op.state) && !needsActivation) return false;
-        if (filterSpaceId && op.spaceId !== filterSpaceId) return false;
-        return !currentAccountOnly || this._authMatchesCurrentSession(op.authContext);
+        return (includeTerminal || !TERMINAL_STATES.has(op.state) || needsActivation)
+          && (!filterSpaceId || op.spaceId === filterSpaceId)
+          && (!currentAccountOnly || this._authMatchesCurrentSession(op.authContext));
       })
       .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))
       .map((op) => this._formatView(op));
@@ -776,11 +753,7 @@ class ExecutionSwitchEngine {
     const pendingConfirmation = [];
     for (const op of pending) {
       const outcome = await this.getSwitch({ operationId: String(op.operationId), spaceId: String(op.spaceId) });
-      if (outcome.state === UNKNOWN_PENDING_STATE || !TERMINAL_STATES.has(outcome.state)) {
-        pendingConfirmation.push(outcome);
-      } else {
-        reconciled.push(outcome);
-      }
+      (outcome.state === UNKNOWN_PENDING_STATE || !TERMINAL_STATES.has(outcome.state) ? pendingConfirmation : reconciled).push(outcome);
     }
     return { ok: true, reconciled, pendingConfirmation };
   }
@@ -789,4 +762,4 @@ class ExecutionSwitchEngine {
 /** @param {ConstructorParameters<typeof ExecutionSwitchEngine>[0]} deps */
 function createExecutionSwitchEngine(deps) { return new ExecutionSwitchEngine(deps); }
 
-module.exports = { UNKNOWN_PENDING_STATE, validateVerifiedReceipt, LocalDesktopHostTransport, DockerSandboxHostTransport, ExecutionSwitchEngine, createExecutionSwitchEngine };
+module.exports = { UNKNOWN_PENDING_STATE, normalizeStartSwitchRequest, validateVerifiedReceipt, LocalDesktopHostTransport, DockerSandboxHostTransport, ExecutionSwitchEngine, createExecutionSwitchEngine };

@@ -369,7 +369,9 @@ test('/desktop/cloud-device-rpc enforces pathPrefixes, structured argv[], and co
     method: 'subprocess.exec',
     requestId: 'req-execpath-ok',
     params: { argv: [process.execPath, '-v'] },
-    commandPrefixes: [process.execPath],
+    // Array form keeps argv[0] intact: the string form is whitespace-tokenised, which splits
+    // "C:\Program Files\nodejs\node.exe" and can never match an install path containing spaces.
+    commandPrefixes: [[process.execPath]],
   });
   assert.equal(okExecPath.status, 200);
   assert.equal(okExecPath.json.ok, true);

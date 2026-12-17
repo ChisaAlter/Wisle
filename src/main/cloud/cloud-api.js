@@ -598,7 +598,7 @@ function createCloudApiClient(options = {}) {
   }
 
   /** @param {string} s @param {string} t @param {string} sp @param {string} sid @param {Record<string, any>} [body] */
-  const exportActiveSessionBundle = (s, t, sp, sid, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/${encodeURIComponent(sid)}/export-active`, { method: 'POST', accessToken: t, body, fallbackCode: 'SESSION_ACTIVE_EXPORT_FAILED', timeoutMs: 30_000 });
+  const exportActiveSessionBundle = (s, t, sp, sid, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/${encodeURIComponent(sid)}/export-active`, { method: 'POST', accessToken: t, body, fallbackCode: 'SESSION_ACTIVE_EXPORT_FAILED', timeoutMs: 60_000 });
   /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any>} body */
   const createOrReplaySwitch = (s, t, sp, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_CREATE_FAILED' });
   /** @param {string} s @param {string} t @param {string} sp @param {string} op */

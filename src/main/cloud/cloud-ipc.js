@@ -22,6 +22,16 @@ function assertSafeSessionTransferPayload(payload, opts) {
   if (opts?.rejectInlineBundle && Object.prototype.hasOwnProperty.call(payload, 'bundle') && payload.bundle !== undefined) {
     throw createCloudError('VALIDATION_ERROR', 'inline bundle import is not allowed over IPC');
   }
+  if (Object.prototype.hasOwnProperty.call(payload, 'conflictPolicy') && payload.conflictPolicy !== undefined) {
+    if (payload.conflictPolicy !== 'fail' && payload.conflictPolicy !== 'overwrite') {
+      throw createCloudError('VALIDATION_ERROR', 'conflictPolicy must be "fail" or "overwrite"');
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(payload, 'allowSessionOnlyFallback')
+      && payload.allowSessionOnlyFallback !== undefined
+      && typeof payload.allowSessionOnlyFallback !== 'boolean') {
+    throw createCloudError('VALIDATION_ERROR', 'allowSessionOnlyFallback must be a boolean');
+  }
 }
 
 /**

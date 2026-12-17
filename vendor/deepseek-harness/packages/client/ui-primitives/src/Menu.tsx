@@ -332,7 +332,7 @@ export function Menu({ material = 'translucent', getAnchorRect, matchAnchorWidth
   // and keep the anchor alive through the retained exit transition.
   useLayoutEffect(() => {
     const next = activeAnchor ? anchorRef.current : null
-    setExternalAnchor(current => (current === next ? current : next))
+    if (next !== externalAnchor) setExternalAnchor(next)
   })
   useLayoutEffect(() => {
     if (!activeAnchor || externalAnchor === null) return
@@ -689,8 +689,9 @@ export function Menu({ material = 'translucent', getAnchorRect, matchAnchorWidth
       {anchor}
       {portal ? (list !== false && createPortal(list, document.body)) : list}
       {open && exiting === undefined && submenu.entry !== undefined && <SubmenuPanel material={material} key={submenu.entry.id}
-        entry={submenu.entry} submenu={submenu} compact={compact} dense={dense} contextual={contextual}
-        backLabel={submenuBackLabel ?? submenu.entry.label} onSelect={onSelect} onClose={onClose} afterSelection={refocusAfterSelection} />}
+        depth={1} entry={submenu.entry} submenu={submenu} compact={compact} dense={dense} contextual={contextual}
+        backLabel={submenuBackLabel ?? submenu.entry.label} submenuBackLabel={submenuBackLabel}
+        onSelect={onSelect} onClose={onClose} afterSelection={refocusAfterSelection} refocusAnchor={refocusAnchor} />}
     </span>
   )
 }

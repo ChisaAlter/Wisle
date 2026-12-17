@@ -11,7 +11,6 @@ import {
 } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import { targetUnavailable } from './execution-location.js';
-import { getActiveCloudLocale, translateCloud } from './locales.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
@@ -158,8 +157,7 @@ function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remo
 /** @param {string} id */
 function locationHintKey(id) {
   if (id === 'cloud-sandbox') return 'machine.cloudFiles';
-  if (id === 'cloud-this-pc') return 'machine.cloudLocalFiles';
-  if (id === 'local') return 'machine.localFiles';
+  if (id === 'local') return 'machine.thisPc';
   return id.startsWith('ssh:') ? 'machine.sshFiles' : 'machine.pairedFiles';
 }
 
@@ -173,8 +171,10 @@ function findPairedTarget(devices, target, deviceId) {
  * Derive trigger icon, label, dot status, and selected menu ID for Hero / blank draft target selector.
  */
 export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remoteMachines, remoteCurrentId, remoteStatus, t }) {
-  const activeTarget = state.signedIn ? state.executionTarget : 'local';
-  const selectedCloudDev = findPairedTarget(otherCloudDevices, activeTarget, state.targetDeviceId);
+  const rawTarget = state.signedIn ? state.executionTarget : 'local';
+  const targetDeviceId = String(state.targetDeviceId || '').trim();
+  const activeTarget = rawTarget === 'cloud-local-target' && !targetDeviceId ? 'local' : rawTarget;
+  const selectedCloudDev = findPairedTarget(otherCloudDevices, activeTarget, targetDeviceId);
   const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || '') : '';
   const activeSshMachine = findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus);
 
@@ -196,9 +196,10 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
     triggerDotClass = online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
     selectedTopId = `cloud-dev:${devId}`;
   } else if (activeTarget === 'cloud-local-target') {
-    triggerLabel = state.targetDeviceId || t('badge.cloudLocal');
-    triggerDotClass = !state.targetDeviceId && state.tunnelConnected ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
-    selectedTopId = state.targetDeviceId ? `cloud-dev:${state.targetDeviceId}` : 'cloud-this-pc';
+    triggerIcon = h(ServerIcon, { size: 16 });
+    triggerLabel = targetDeviceId;
+    triggerDotClass = 'dshc-machineDot';
+    selectedTopId = `cloud-dev:${targetDeviceId}`;
   } else if (activeSshMachine) {
     triggerIcon = h(ServerIcon, { size: 16 });
     triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
@@ -206,7 +207,7 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
     selectedTopId = `ssh:${activeSshMachine.id}`;
   }
 
-  const reason = targetUnavailable(state, activeTarget, state.targetDeviceId);
+  const reason = targetUnavailable(state, activeTarget, activeTarget === 'cloud-local-target' ? targetDeviceId : '');
   return {
     locationHint: t(reason || locationHintKey(selectedTopId)),
     activeTarget,
@@ -228,7 +229,7 @@ function buildLocalSwitchEntry({ state, switching, confirming = false, t }) {
       label: h(
         'span',
         { className: 'dshc-menuRow' },
-        h('span', { className: 'dshc-menuRowTitle' }, t('sessionEnv.switchToCloud')),
+        h('span', { className: 'dshc-menuRowTitle' }, t('sessionEnv.signInMoveToCloud')),
         h('span', { className: 'dshc-menuMeta' }, t('machine.signedOut')),
       ),
     };
@@ -237,7 +238,7 @@ function buildLocalSwitchEntry({ state, switching, confirming = false, t }) {
   const titleText = t(
     confirming
       ? 'sessionEnv.confirmingSwitch'
-      : (switching ? 'sessionEnv.switchingToCloud' : 'sessionEnv.switchToCloud'),
+      : (switching ? 'sessionEnv.switchingToCloud' : 'sessionEnv.moveToCloudAction'),
   );
   return {
     id: 'session:transfer-to-cloud',
@@ -259,7 +260,7 @@ function buildCloudToLocalSwitchEntry({ switching, confirming = false, t }) {
   const labelText = t(
     confirming
       ? 'sessionEnv.confirmingSwitch'
-      : (switching ? 'sessionEnv.switchingToLocal' : 'sessionEnv.switchToLocal'),
+      : (switching ? 'sessionEnv.switchingToLocal' : 'sessionEnv.moveToLocalAction'),
   );
   return {
     id: 'session:transfer-to-local',
@@ -568,22 +569,4 @@ export async function pickDirectoryPath(uiWorkspaceSvc) {
   if (!picker) return '';
   const chosenPath = await picker();
   return typeof chosenPath === 'string' && chosenPath.trim() ? chosenPath : '';
-}
-
-export async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc }) {
-  const invokeCreate = () => workspacesSvc.create({ path: chosenPath });
-  const created = typeof cloudStore?.runWithCreateTarget === 'function'
-    ? await cloudStore.runWithCreateTarget({ backend: 'local', mode: 'local', endpoint: 'workspace/create', path: chosenPath }, invokeCreate)
-    : await invokeCreate();
-  if (!created?.workspaceId || decodeCloudId(created.workspaceId)) {
-    throw new Error(translateCloud(getActiveCloudLocale(), 'machine.localCreateFailed'));
-  }
-  if (typeof uiWorkspaceSvc?.openWorkspace === 'function') {
-    let committed = false;
-    await uiWorkspaceSvc.openWorkspace(created.workspaceId, (openedSessionId) => {
-      if (openedSessionId) committed = true;
-    });
-    return { workspaceId: created.workspaceId, committed };
-  }
-  return { workspaceId: created.workspaceId, committed: true };
 }

@@ -1757,7 +1757,7 @@ test('cloud-store resets stale context on space/user/server switch, isolates per
   store.dispose();
 });
 
-test('Machine Switcher renders desktop hostname while signed out, opens folder/settings, and loads SSH remotes', async () => {
+test('Machine Switcher renders desktop hostname while signed out, opens settings, and loads SSH remotes under dedicated group', async () => {
   const h = createUiHarness({
     signedIn: false,
     serverMode: 'official',
@@ -1783,19 +1783,17 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
     },
     fetch: async (url, opts) => {
       fetchCalls.push([url, opts?.method || 'GET', opts?.body || '']);
-      if (url === '/api/dsh-remote/machines') {
+      if (url === '/api/dsh-remote/status') {
         return {
           ok: true,
           json: async () => ({
+            connected: false,
             currentId: 'ssh-prod',
             machines: [
               { id: 'ssh-prod', name: 'Prod Box', host: '10.0.0.8', port: 2222, username: 'dev', workspace: '/srv/app' },
             ],
           }),
         };
-      }
-      if (url === '/api/dsh-remote/status') {
-        return { ok: true, json: async () => ({ connected: false }) };
       }
       if (url === '/api/dsh-remote/current') {
         return { ok: true, json: async () => ({ ok: true }) };
@@ -1820,22 +1818,18 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
   assert.match(textOf(tree), /机器/);
   assert.match(textOf(tree), /未登录/);
-  assert.match(textOf(tree), /本地运行/);
+  assert.match(textOf(tree), /本机/);
+  assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder').length, 0);
+  assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-this-pc').length, 0);
+  assert.equal(findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true').length, 0);
+  assert.equal(findAll(tree, (n) => n.props['data-menu-label'] === 'other-ssh-label').length, 1);
   const sshItem = findAll(tree, (n) => n.props['data-menu-id'] === 'ssh:ssh-prod')[0];
   assert.ok(sshItem);
   assert.equal(findAll(sshItem, (n) => n.props?.className === 'dshc-menuMeta').length, 1);
   assert.match(textOf(tree), /Prod Box/);
-  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/machines'), true);
+  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/machines'), false);
+  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/status'), true);
 
-  assert.equal(findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true').length, 0);
-  const openFolderItem = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem' && n.props['data-menu-id'] === 'local:open-folder')[0];
-  assert.ok(openFolderItem);
-  await openFolderItem.props.onClick();
-  assert.equal(workspacePickCount, 1);
-
-  tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
   await findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-sandbox')[0].props.onClick();
   assert.deepEqual([...openedSettings], ['account']);
 
@@ -1844,7 +1838,7 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
   await findAll(tree, (n) => n.props['data-menu-id'] === 'ssh:ssh-prod')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current' && c[1] === 'POST' && JSON.parse(c[2]).id === 'ssh-prod'), true);
-  assert.equal(workspacePickCount, 2);
+  assert.equal(workspacePickCount, 1);
 
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
@@ -2051,17 +2045,15 @@ test('Machine Switcher aborts SSH switch and renders error toast without opening
     const loaded = await loadClientWithMocks(h, {
       shell: { hostname: 'TEST-HOST' },
       fetch: async (url) => {
-        if (url === '/api/dsh-remote/machines') {
+        if (url === '/api/dsh-remote/status') {
           return {
             ok: true,
             json: async () => ({
+              connected: false,
               currentId: '',
               machines: [{ id: 'ssh-gone', name: 'Gone Box', host: '10.0.0.9', port: 22, username: 'dev' }],
             }),
           };
-        }
-        if (url === '/api/dsh-remote/status') {
-          return { ok: true, json: async () => ({ connected: false }) };
         }
         if (url === '/api/dsh-remote/current') {
           if (mode === 'network-error') throw new Error('connect ECONNREFUSED');
@@ -2113,17 +2105,15 @@ test('Machine Switcher ignores stale SSH switch completion after user chooses an
   const loaded = await loadClientWithMocks(h, {
     shell: { hostname: 'TEST-HOST' },
     fetch: async (url) => {
-      if (url === '/api/dsh-remote/machines') {
+      if (url === '/api/dsh-remote/status') {
         return {
           ok: true,
           json: async () => ({
+            connected: false,
             currentId: '',
             machines: [{ id: 'ssh-slow', name: 'Slow Box', host: '10.0.0.10', port: 22, username: 'dev' }],
           }),
         };
-      }
-      if (url === '/api/dsh-remote/status') {
-        return { ok: true, json: async () => ({ connected: false }) };
       }
       if (url === '/api/dsh-remote/current') {
         return await new Promise((resolve) => { resolveCurrentReq = resolve; });
@@ -2159,14 +2149,11 @@ test('Machine Switcher ignores stale SSH switch completion after user chooses an
   store.dispose();
 });
 
-test('Machine Switcher rebinds blank session on cloud switch with rollback on failure, clears SSH on This PC, and triggers direct folder pick', async () => {
+test('Machine Switcher rebinds blank session on cloud switch with rollback on failure and clears SSH on This PC', async () => {
   const fetchCalls = [];
   let createOutcome = { ok: true, value: 'cloud:sp-rebind:ses-cloud-1' };
-  let createWorkspaceError = null;
   const openedSessions = [];
   const createdWorkspaces = [];
-  const openedWorkspaces = [];
-  let selectedDir = 'D:\\repos\\fresh-app';
 
   const h = createUiHarness({
     signedIn: true,
@@ -2184,17 +2171,17 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
     shell: { hostname: 'MY-DESKTOP' },
     fetch: async (url, opts) => {
       fetchCalls.push([url, opts?.method || 'GET', opts?.body || '']);
-      if (url === '/api/dsh-remote/machines') {
+      if (url === '/api/dsh-remote/status') {
         return {
           ok: true,
           json: async () => ({
+            connected: true,
+            machineId: 'ssh-1',
             currentId: 'ssh-1',
+            host: '10.0.0.2',
             machines: [{ id: 'ssh-1', name: 'Build Host', host: '10.0.0.2', port: 22, username: 'dev' }],
           }),
         };
-      }
-      if (url === '/api/dsh-remote/status') {
-        return { ok: true, json: async () => ({ connected: true, machineId: 'ssh-1', host: '10.0.0.2' }) };
       }
       if (url === '/api/dsh-remote/current') {
         return { ok: true, json: async () => ({ ok: true }) };
@@ -2218,17 +2205,8 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
     }),
     getWorkspaces: () => ({
       list: { getSnapshot: () => ({ items: [{ workspaceId: 'lw-1', path: 'D:\\repo' }] }) },
-      create: async ({ path: dir }) => {
-        if (createWorkspaceError) throw createWorkspaceError;
-        return { workspaceId: `ws-${dir}` };
-      },
     }),
     getUiWorkspace: () => ({
-      selectDirectory: async () => selectedDir,
-      openWorkspace: async (wsId, beforeOpen) => {
-        beforeOpen?.(`loc-opened-${wsId}`);
-        openedWorkspaces.push(wsId);
-      },
       openSession: (sid) => { openedSessions.push(sid); },
     }),
   });
@@ -2256,30 +2234,7 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
   assert.deepEqual(openedSessions, ['cloud:sp-rebind:ses-cloud-1']);
   assert.equal(store.getSnapshot().sessionTargets['cloud:sp-rebind:ses-cloud-1'], 'cloud-unconfirmed');
 
-  // 3) Cancelling "Open folder..." while on cloud-sandbox leaves executionTarget and SSH completely untouched.
-  selectedDir = null;
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1' });
-  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
-  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current'), false);
-  assert.equal(openedWorkspaces.length, 0);
-
-  // 4) Workspace creation failure after picking a folder rolls back executionTarget to cloud-sandbox and leaves SSH untouched.
-  selectedDir = 'D:\\repos\\fail-app';
-  createWorkspaceError = new Error('workspace create failed');
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1' });
-  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
-  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current'), false);
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1' });
-  assert.match(textOf(findAll(tree, (n) => n.props['data-toast-tone'] === 'error')[0]), /workspace create failed/);
-
-  // 5) Selecting "This PC" clears active SSH via POST /api/dsh-remote/current { id: '' } and rebinds away from cloud session.
-  createWorkspaceError = null;
+  // 3) Selecting "This PC" clears active SSH via POST /api/dsh-remote/current { id: '' } and rebinds away from cloud session.
   createOutcome = { ok: true, value: 'loc-fresh-2' };
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1', openWithDraft: (id) => openedSessions.push(id) });
@@ -2288,14 +2243,6 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current' && JSON.parse(c[2]).id === ''), true);
   assert.equal(store.getSnapshot().executionTarget, 'local');
   assert.equal(openedSessions.at(-1), 'loc-fresh-2');
-
-  // 6) Clicking "Open folder..." with valid pick opens local workspace and clears SSH.
-  selectedDir = 'D:\\repos\\fresh-app';
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'loc-fresh-2' });
-  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.deepEqual(openedWorkspaces, ['ws-D:\\repos\\fresh-app']);
   store.dispose();
 });
 
@@ -2385,10 +2332,7 @@ test('ModelSyncExtras locks upload scope when opening form before async space cr
   store.dispose();
 });
 
-test('Machine Switcher isolates "Open folder..." local create from global executionTarget, requires committed navigation before clearing SSH, and verifies rebind mode/space/device', async () => {
-  const fetchCalls = [];
-  let releaseWsCreate = null;
-  let simulateAbortedNav = false;
+test('Machine Switcher verifies rebind mode/space/device and falls back legacy cloud-local-target without targetDeviceId to local', async () => {
   let mockCreateImpl = null;
   const openedSessions = [];
 
@@ -2416,22 +2360,12 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
 
   const loaded = await loadClientWithMocks(h, {
     shell: { hostname: 'WORKSTATION' },
-    fetch: async (url, opts) => {
-      fetchCalls.push([url, opts?.method || 'GET', opts?.body || '']);
+    fetch: async (url) => {
       if (url === '/api/dsh-remote/machines') {
-        return {
-          ok: true,
-          json: async () => ({
-            currentId: 'ssh-live',
-            machines: [{ id: 'ssh-live', name: 'SSH Live', host: '10.0.0.3', port: 22, username: 'dev' }],
-          }),
-        };
+        return { ok: true, json: async () => ({ currentId: '', machines: [] }) };
       }
       if (url === '/api/dsh-remote/status') {
-        return { ok: true, json: async () => ({ connected: true, machineId: 'ssh-live', host: '10.0.0.3' }) };
-      }
-      if (url === '/api/dsh-remote/current') {
-        return { ok: true, json: async () => ({ ok: true }) };
+        return { ok: true, json: async () => ({ connected: false }) };
       }
       return { ok: false, json: async () => ({}) };
     },
@@ -2439,7 +2373,6 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
 
   const store = loaded.createCloudStore({ cloudApi: h.cloudApi });
   await store.start();
-  store.setExecutionTarget('cloud-sandbox');
   const useCloudState = () => store.getSnapshot();
   const HeroTarget = loaded.createHeroTargetSelector({
     cloudStore: store,
@@ -2449,52 +2382,20 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
     }),
     getWorkspaces: () => ({
       list: { getSnapshot: () => ({ items: [{ workspaceId: 'lw-1', path: 'D:\\repo' }] }) },
-      create: async ({ path: dir }) => new Promise((resolve) => {
-        releaseWsCreate = () => resolve({ workspaceId: `ws-${dir}` });
-      }),
     }),
     getUiWorkspace: () => ({
-      selectDirectory: async () => 'D:\\repos\\local-proj',
-      openWorkspace: async (_wsId, beforeOpen) => {
-        if (!simulateAbortedNav) beforeOpen?.('loc-committed-1');
-      },
       openSession: (sid) => openedSessions.push(sid),
     }),
   });
   const t = (k, v) => translateCloud('zh', k, v);
 
-  // 1) While "Open folder..." create is pending, global executionTarget stays 'cloud-sandbox',
-  //    scoped override only matches workspace/create for chosen path, and aborted openWorkspace
-  //    does NOT flip executionTarget or clear SSH.
-  simulateAbortedNav = true;
-  let tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 15));
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  const pendingFolder = findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
-  assert.deepEqual(
-    { ...store.matchCreateTargetOverride({ endpoint: 'workspace/create', args: { path: 'D:\\repos\\local-proj' } }) },
-    { backend: 'local', mode: 'local', endpoint: 'workspace/create', path: 'D:\\repos\\local-proj' },
-  );
-  assert.equal(store.matchCreateTargetOverride({ endpoint: 'session/create', args: {} }), null);
-  releaseWsCreate();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
-  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current'), false);
-
-  // 1b) When openWorkspace commits (calls beforeOpen), executionTarget becomes 'local' and SSH clears.
-  simulateAbortedNav = false;
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
-  tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 15));
-  releaseWsCreate();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(store.getSnapshot().executionTarget, 'local');
-  assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current' && JSON.parse(c[2]).id === ''), true);
+  // 1) Legacy persisted cloud-local-target without targetDeviceId smoothly falls back to local in Hero
+  store.setExecutionTarget('cloud-local-target', { targetDeviceId: '' });
+  let tree = h.renderTree(HeroTarget, { t, sessionId: 'loc-blank', openWithDraft: (id) => openedSessions.push(id) });
+  const fallbackTrigger = findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(fallbackTrigger), 'WORKSTATION');
+  const fallbackMenu = findAll(tree, (n) => n.props['data-menu-open'] !== undefined)[0];
+  assert.equal(fallbackMenu.props['data-menu-selected'], 'local');
 
   // 2) Choosing Cloud Sandbox when transport recorded created session as cloud-local-target -> rejects,
   //    rolls back executionTarget, does NOT open session, and preserves 'cloud-local-target' in sessionTargets.
@@ -2818,7 +2719,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
 
   const localMenuItems = findAll(localTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   assert.deepEqual(localMenuItems.map((m) => m.props['data-menu-id']), ['session:transfer-to-cloud']);
-  assert.deepEqual(localMenuItems.map((m) => textOf(m)), ['切换到云端沙箱']);
+  assert.deepEqual(localMenuItems.map((m) => textOf(m)), ['移到云端']);
 
   localMenuItems[0].props.onClick();
   assert.deepEqual({ ...transferCalls.at(-1) }, { direction: 'toCloud', sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo', title: '' });
@@ -2844,7 +2745,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
 
   const cloudMenuItems = findAll(cloudTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   assert.deepEqual(cloudMenuItems.map((m) => m.props['data-menu-id']), ['session:transfer-to-local']);
-  assert.deepEqual(cloudMenuItems.map((m) => textOf(m)), ['切换回本机']);
+  assert.deepEqual(cloudMenuItems.map((m) => textOf(m)), ['移回本机']);
 
   cloudMenuItems[0].props.onClick();
   assert.deepEqual({ ...transferCalls.at(-1) }, { direction: 'toLocal', sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
@@ -2898,7 +2799,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   signedOutTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
   const signedOutItems = findAll(signedOutTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   assert.deepEqual(signedOutItems.map((m) => m.props['data-menu-id']), ['session:signin-to-cloud']);
-  assert.match(textOf(signedOutItems[0]), /切换到云端/);
+  assert.match(textOf(signedOutItems[0]), /登录以移到云端/);
   assert.match(textOf(signedOutItems[0]), /未登录/);
   await signedOutItems[0].props.onClick();
   assert.deepEqual([...openedSettings], ['account']);
@@ -2936,19 +2837,16 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   const fetchCalls = [];
   const fakeFetch = async (url) => {
     fetchCalls.push(url);
-    if (url === '/api/dsh-remote/machines') {
-      return {
-        ok: true,
-        json: async () => ({
-          currentId: 'ssh-gpu-1',
-          machines: [{ id: 'ssh-gpu-1', name: 'prod-gpu-01', host: '10.0.0.8', username: 'alex' }],
-        }),
-      };
-    }
     if (url === '/api/dsh-remote/status') {
       return {
         ok: true,
-        json: async () => ({ connected: true, machineId: 'ssh-gpu-1', host: '10.0.0.8' }),
+        json: async () => ({
+          connected: true,
+          machineId: 'ssh-gpu-1',
+          currentId: 'ssh-gpu-1',
+          host: '10.0.0.8',
+          machines: [{ id: 'ssh-gpu-1', name: 'prod-gpu-01', host: '10.0.0.8', username: 'alex' }],
+        }),
       };
     }
     return { ok: false, json: async () => null };
@@ -2964,7 +2862,7 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   const tEn = (k, v) => translateCloud('en', k, v);
   const tZh = (k, v) => translateCloud('zh', k, v);
 
-  // 1) Blank draft menu has peer local:open-folder immediately after local and zero nested buttons inside any menuitem
+  // 1) Blank draft menu keeps only clean mutually-exclusive targets (local, cloud-sandbox, other-devices) without open-folder or cloud-this-pc
   const controller = loaded.createCloudSessionController({ cloudStore: store, translate: tEn });
   const HeroTarget = loaded.createHeroTargetSelector({
     cloudStore: store,
@@ -2975,22 +2873,23 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   findAll(heroTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   heroTree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
   const topItems = findAll(heroTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
-  const localIdx = topItems.findIndex((m) => m.props['data-menu-id'] === 'local');
-  const openFolderIdx = topItems.findIndex((m) => m.props['data-menu-id'] === 'local:open-folder');
-  assert.ok(localIdx >= 0);
-  assert.equal(openFolderIdx, localIdx + 1);
+  assert.equal(topItems.some((m) => m.props['data-menu-id'] === 'local:open-folder'), false);
+  assert.equal(topItems.some((m) => m.props['data-menu-id'] === 'cloud-this-pc'), false);
+  assert.equal(topItems.findIndex((m) => m.props['data-menu-id'] === 'local'), 0);
+  assert.equal(topItems.findIndex((m) => m.props['data-menu-id'] === 'cloud-sandbox'), 1);
+  assert.equal(topItems.findIndex((m) => m.props['data-menu-id'] === 'other-devices'), 2);
   for (const item of topItems) {
     const nestedInteractive = findAll(item, (n) => n !== item && (n.type === 'button' || n.props?.role === 'button'));
     assert.equal(nestedInteractive.length, 0);
   }
 
-  // 2) Active non-cloud conversation refreshes remote machines and shows SSH server icon, host name, and SSH remote workspace subtitle
+  // 2) Active non-cloud conversation reuses RemoteHostRegistry singleton with 0 new fetches and shows SSH server icon, host name, and SSH remote workspace subtitle
   fetchCalls.length = 0;
   h.resetHooks();
   let sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(fetchCalls.includes('/api/dsh-remote/machines'), true);
-  assert.equal(fetchCalls.includes('/api/dsh-remote/status'), true);
+  assert.equal(fetchCalls.includes('/api/dsh-remote/machines'), false);
+  assert.equal(fetchCalls.includes('/api/dsh-remote/status'), false);
   sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
   const sshTrigger = findAll(sshTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(sshTrigger), 'prod-gpu-01');
@@ -3491,7 +3390,7 @@ test('Unified bidirectional switch routes ordinary & managed bot sessions via st
   trigger.props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'loc-ordinary', variant: 'composer' });
   const switchItem = findAll(tree, (n) => n.type === 'button' && n.props['data-menu-id'] === 'session:transfer-to-cloud')[0];
-  assert.equal(textOf(switchItem), '切换到云端沙箱');
+  assert.equal(textOf(switchItem), '移到云端');
   switchItem.props.onClick();
 
   let overlay = h.renderTree(OverlayHost, { t });
@@ -3538,7 +3437,7 @@ test('Unified bidirectional switch routes ordinary & managed bot sessions via st
   cloudTrigger.props.onClick();
   cloudTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-direct-1', variant: 'composer' });
   const backItem = findAll(cloudTree, (n) => n.type === 'button' && n.props['data-menu-id'] === 'session:transfer-to-local')[0];
-  assert.equal(textOf(backItem), '切换回本机');
+  assert.equal(textOf(backItem), '移回本机');
   backItem.props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   const backCall = h.apiCalls.filter((c) => c[0] === 'startCloudSwitch').at(-1);
@@ -3591,6 +3490,123 @@ test('Unified bidirectional switch routes ordinary & managed bot sessions via st
   overlay = h.renderTree(OverlayHost, { t });
   assert.equal(findAll(overlay, (n) => n.props?.['data-transfer-advanced'] !== undefined).length, 0);
   assert.equal(findAll(overlay, (n) => n.props?.['data-transfer-hint'] === 'copy').length, 1);
+
+  store.dispose();
+});
+
+test('Capy-style HeroTargetSelector filters revoked devices, nests offline devices in 3-level submenu with relative timestamps, and isolates SSH remotes', async () => {
+  const nowMs = Date.now();
+  const h = createUiHarness({
+    signedIn: true,
+    serverMode: 'official',
+    user: { id: 'u-capy-hero', displayName: 'Ayase' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1', name: 'Personal' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-pc', reason: null },
+    tunnelConnected: true,
+    proxyBaseUrl: 'http://127.0.0.1:41000/cloud-proxy',
+    devicesPayload: {
+      localDevices: [{ deviceId: 'dev-pc', name: 'AYASE', isCurrent: true, online: true }],
+      serverDevices: [
+        { deviceId: 'dev-pc', name: 'AYASE', platform: 'win32', isCurrent: true, status: 'online_idle', online: true },
+        { deviceId: 'dev-busy', name: 'Work Linux', platform: 'linux', status: 'busy', online: true, activeJobs: 1 },
+        { deviceId: 'dev-idle', name: 'Ayase Mac', platform: 'darwin', status: 'online_idle', online: true },
+        { deviceId: 'dev-off-old', name: 'Old Laptop', platform: 'win32', status: 'paired_offline', online: false, lastDisconnectedAtMs: nowMs - (3 * 86_400_000) },
+        { deviceId: 'dev-off-recent', name: 'chisa的Mac mini', platform: 'darwin', status: 'paired_offline', online: false, lastSeenAtMs: nowMs - (26 * 3_600_000) },
+        { deviceId: 'dev-off-notime', name: 'Dormant Box', platform: 'linux', status: 'offline', online: false },
+        { deviceId: 'dev-revoked', name: 'Stale Ghost', platform: 'win32', status: 'revoked', online: false },
+      ],
+    },
+  });
+  h.reactMock.useEffect = (fn) => { fn(); };
+
+  const loaded = await loadClientWithMocks(h, {
+    shell: { hostname: 'AYASE' },
+    fetch: async (url) => {
+      if (url === '/api/dsh-remote/status') {
+        return {
+          ok: true,
+          json: async () => ({
+            connected: false,
+            currentId: '',
+            machines: [{ id: 'ssh-kvm', name: 'kvm18048', host: '10.0.0.9', port: 22, username: 'root' }],
+          }),
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    },
+  });
+
+  const store = loaded.createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const HeroTarget = loaded.createHeroTargetSelector({
+    cloudStore: store,
+    useCloudState: () => store.getSnapshot(),
+  });
+  const tZh = (k, v) => translateCloud('zh', k, v);
+  const tEn = (k, v) => translateCloud('en', k, v);
+
+  let tree = h.renderTree(HeroTarget, { t: tZh, variant: 'hero' });
+  findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
+  await new Promise((r) => setTimeout(r, 15));
+  tree = h.renderTree(HeroTarget, { t: tZh, variant: 'hero' });
+
+  // 1) Top-level Hero menu is cleanly [local, cloud-sandbox, other-devices], no open-folder, no cloud-this-pc, no menuRowMain
+  assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder').length, 0);
+  assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-this-pc').length, 0);
+  assert.equal(findAll(tree, (n) => n.props?.className === 'dshc-menuRowMain').length, 0);
+  const localItem = findAll(tree, (n) => n.props['data-menu-id'] === 'local')[0];
+  assert.equal(textOf(localItem), 'AYASE本机');
+  const sandboxItem = findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-sandbox')[0];
+  assert.equal(textOf(sandboxItem), '云端沙箱云端托管');
+
+  // 2) Revoked device is completely filtered out; total count = 2 online + 3 offline + 1 SSH = 6
+  assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-dev:dev-revoked').length, 0);
+  const otherTrigger = findAll(tree, (n) => n.props['data-menu-id'] === 'other-devices')[0];
+  assert.equal(textOf(otherTrigger), '其他设备6');
+
+  // 3) Online devices render directly in level-2 submenu with idle before busy; idle stays clean without subtitle
+  const otherSub = findAll(tree, (n) => n.props['data-menu-submenu'] === 'other-devices')[0];
+  assert.ok(otherSub);
+  const directButtons = otherSub.children.filter((c) => c?.type === 'button' && c.props.role === 'menuitem');
+  assert.deepEqual(
+    directButtons.map((b) => b.props['data-menu-id']),
+    ['cloud-dev:dev-idle', 'cloud-dev:dev-busy', 'ssh:ssh-kvm', 'manage-remote'],
+  );
+  assert.equal(textOf(directButtons[0]), 'Ayase Mac');
+  assert.equal(textOf(directButtons[1]), 'Work Linux工作中');
+
+  // 4) Offline devices collapse into 3rd-level submenu 'other-offline', sorted most-recent-first with relative times
+  const offlineTrigger = findAll(otherSub, (n) => n.props['data-menu-id'] === 'other-offline')[0];
+  assert.ok(offlineTrigger);
+  assert.equal(textOf(offlineTrigger), '离线3');
+  const offlineSub = findAll(otherSub, (n) => n.props['data-menu-submenu'] === 'other-offline')[0];
+  assert.ok(offlineSub);
+  const offlineButtons = findAll(offlineSub, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  assert.deepEqual(
+    offlineButtons.map((b) => b.props['data-menu-id']),
+    ['cloud-dev:dev-off-recent', 'cloud-dev:dev-off-old', 'cloud-dev:dev-off-notime'],
+  );
+  assert.equal(offlineButtons.every((b) => b.props.disabled === true), true);
+  assert.equal(textOf(offlineButtons[0]), 'chisa的Mac mini1天前');
+  assert.equal(textOf(offlineButtons[1]), 'Old Laptop3天前');
+  assert.equal(textOf(offlineButtons[2]), 'Dormant Box');
+
+  // 5) SSH remotes are isolated under their own 'SSH 远程' label
+  const sshLabel = findAll(otherSub, (n) => n.props['data-menu-label'] === 'other-ssh-label')[0];
+  assert.ok(sshLabel);
+  assert.equal(textOf(sshLabel), 'SSH 远程');
+
+  // 6) English copy check for Hero + 3-level offline submenu + active Capy actions
+  tree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-label'] === 'machine-label')[0]), 'Machine');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'local')[0]), 'AYASEThis computer');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'other-offline')[0]), 'Offline3');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-dev:dev-off-recent')[0]), 'chisa的Mac mini1d ago');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-label'] === 'other-ssh-label')[0]), 'SSH Remote');
+  assert.equal(tEn('sessionEnv.moveToCloudAction'), 'Move to Cloud');
+  assert.equal(tEn('sessionEnv.signInMoveToCloud'), 'Sign in to move to Cloud');
+  assert.equal(tEn('sessionEnv.moveToLocalAction'), 'Move to Local');
 
   store.dispose();
 });
