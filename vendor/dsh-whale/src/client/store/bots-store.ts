@@ -93,7 +93,14 @@ export interface BotToast {
 }
 
 export interface BotsHostBridge {
-  openSession?: (sessionId: string, options?: { botId?: string }) => void;
+  openSession?: (sessionId: string, options?: {
+    botId?: string;
+    botName?: string;
+    owner?: string;
+    hostKind?: BotHostKind;
+    spaceId?: string | null;
+    cwd?: string | null;
+  }) => void;
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
   openRightPanel?: (botId: string, tab?: BotRightPanelTab) => void;
   openGlobalSettings?: () => void;
@@ -239,6 +246,26 @@ function encodeCloudSessionId(spaceId: string | null | undefined, sessionId: str
   if (!cleanSid) return null;
   if (!spaceId || cleanSid.startsWith('cloud:')) return cleanSid;
   return `cloud:${spaceId}:${cleanSid}`;
+}
+
+function resolveBotUiSessionId(bot: BotRecord | undefined, sessionId: string | null | undefined): string | null {
+  const cleanSid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!cleanSid) return null;
+  if (bot && bot.activeHostKind && bot.activeHostKind !== 'local' && bot.spaceId) {
+    return encodeCloudSessionId(bot.spaceId, cleanSid);
+  }
+  return cleanSid;
+}
+
+function buildOpenSessionOptions(bot: BotRecord | undefined, botId: string, owner = 'dsh-bots:home') {
+  return {
+    botId,
+    ...(bot?.name ? { botName: bot.name } : {}),
+    owner,
+    ...(bot?.activeHostKind ? { hostKind: bot.activeHostKind } : {}),
+    ...(bot?.spaceId ? { spaceId: bot.spaceId } : {}),
+    ...(bot?.homePath ? { cwd: bot.homePath } : {}),
+  };
 }
 
 function stripCloudSessionPrefix(sessionId: string | null | undefined): string {
@@ -1012,7 +1039,11 @@ class BotsStore {
 
     if (nextUiSessionId && this.state.activeBotId === bot.id) {
       try {
-        this.host.openSession?.(nextUiSessionId, { botId: bot.id });
+        this.host.openSession?.(nextUiSessionId, buildOpenSessionOptions({
+          ...bot,
+          activeHostKind: nextHostKind,
+          spaceId: nextSpaceId,
+        }, bot.id, 'dsh-bots:home'));
       } catch {
         this.pushToast({
           message: zh ? '切换已完成，请重新点击队友打开对话' : 'Switch completed; click the teammate to open chat.',
@@ -1248,17 +1279,22 @@ class BotsStore {
 
   async openBotHome(botId: string): Promise<void> {
     const bot = this.state.bots.find((entry) => entry.id === botId);
-    const known = resolveKnownBotSession(bot);
+    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
+    const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
     this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: known });
-    if (known) { this.host.openSession?.(known, { botId }); void this.markChatSeen(botId, known, true); }
+    if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
     if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
     try {
       const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId });
       if (this.state.activeBotId !== botId) return;
-      const sid = res?.sessionId ?? known;
+      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
+      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
       if (!sid) { this.setState({ activeBotId: null }); return; }
       this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
-      if (sid !== known) { this.host.openSession?.(sid, { botId }); void this.markChatSeen(botId, sid, true); }
+      if (sid !== known) {
+        this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, 'dsh-bots:home'));
+        void this.markChatSeen(botId, sid, true);
+      }
     } catch (err) {
       if (!known && this.state.activeBotId === botId) this.setState({ activeBotId: null });
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
@@ -1266,9 +1302,12 @@ class BotsStore {
   }
 
   openBotChat(botId: string, sessionId: string): void {
-    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
-    this.host.openSession?.(sessionId, { botId });
-    void this.markChatSeen(botId, sessionId, true);
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
+    const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
+    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
+    this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
+    void this.markChatSeen(botId, uiSid, true);
   }
 
   openGroup(groupId: string, threadId?: string): void {
@@ -1283,19 +1322,22 @@ class BotsStore {
     }
     if (options.dontAskAgain) await this.updateGlobalSettings({ skipNewHomeChatConfirm: true });
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_RESET, { botId });
-    if (res?.sessionId) {
-      this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: res.sessionId });
-      this.host.openSession?.(res.sessionId, { botId });
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const uiSid = resolveBotUiSessionId(bot, res?.sessionId);
+    if (uiSid) {
+      this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
+      this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, 'dsh-bots:home'));
     }
     void this.refresh();
   }
 
   async startSideChat(botId: string, options: { title?: string; prompt?: string } = {}): Promise<string | null> {
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.SESSION_START, { botId, ...options });
-    const sessionId = res?.sessionId ?? null;
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const sessionId = resolveBotUiSessionId(bot, res?.sessionId);
     if (sessionId) {
       this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
-      this.host.openSession?.(sessionId, { botId });
+      this.host.openSession?.(sessionId, buildOpenSessionOptions(bot, botId, 'dsh-bots:chat'));
       void this.refreshBotChatTree(botId);
     }
     return sessionId;

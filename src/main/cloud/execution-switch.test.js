@@ -194,7 +194,7 @@ async function startMockControlPlane(hooks = {}) {
         resourceId: body.resourceId,
         requestDigest: body.requestDigest,
         sourceHost: body.sourceHost,
-        sourceEpoch: body.sourceEpoch,
+        sourceEpoch: body.sourceEpoch ?? hooks.serverAuthoritativeEpoch ?? 1,
         targetHost: body.targetHost,
         targetInstanceId: targetKind === 'local' ? (body.targetHost?.hostId || 'local-desktop') : `sbx_${spaceId}`,
         preallocatedTargetIds: { rawSessionId: preallocatedRaw },
@@ -991,7 +991,7 @@ test('Wisle-Cloud wrapped { switch, replayed, placement } envelopes, seal waterm
           resourceId: body.resourceId,
           requestDigest: body.requestDigest,
           sourceHost: body.sourceHost,
-          sourceEpoch: body.sourceEpoch,
+          sourceEpoch: body.sourceEpoch ?? hooks.serverAuthoritativeEpoch ?? 1,
           targetHost: body.targetHost,
           targetInstanceId: 'sbx_wire_1',
           preallocatedTargetIds: { rawSessionId: 'cloud_wire_ses_1' },
@@ -1215,6 +1215,51 @@ test('bot switch fails closed with WHALE_CODEC_UNAVAILABLE when whaleCodec is mi
       assert.equal(hydratedArgs.targetHost?.hostId, 'dev_local_beta');
       assert.deepEqual(hydratedArgs.whaleDomain, cloudWhaleDomain);
       assert.deepEqual(hydratedArgs.rootManifest?.whaleDomain, cloudWhaleDomain);
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('cloud-to-local omits undefined sourceEpoch so control plane resolves authoritative leaseEpoch and avoids fake POSIX cwd on Windows', async () => {
+  await withOwnedTempDir('wisle-switch-ep-', async (dir) => {
+    const dshHome = path.join(dir, 'dsh-home');
+    const cp = await startMockControlPlane({ serverAuthoritativeEpoch: 2 });
+    cp.cloudSessions.set('ses_cloud_ep2', {
+      title: 'Epoch Seed',
+      events: [
+        { type: 'session/header', seq: 0, ts: 1700000001000, data: { sessionId: 'ses_cloud_ep2', cwd: '/home/wisle/.dsh/workspace' } },
+        { type: 'session/title', seq: 1, ts: 1700000001001, data: { title: 'Epoch Seed', messageSeqs: [], source: { kind: 'user' } } },
+      ],
+      attachments: [],
+      blobs: {},
+    });
+    try {
+      const apiClient = createCloudApiClient();
+      const engine = createExecutionSwitchEngine({
+        apiClient,
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok_ep', userId: 'usr_ep' }),
+        getActiveSpaceId: () => 'spc_ep',
+        getDeviceId: () => 'dev_ep',
+      });
+      const res = await engine.startSwitch({
+        requestId: 'sw_c2l_auto_epoch',
+        resourceKind: 'session',
+        resourceId: 'ses_cloud_ep2',
+        sourceRawSessionId: 'ses_cloud_ep2',
+        spaceId: 'spc_ep',
+        source: 'cloud-sandbox',
+        target: 'local',
+        targetCwd: '/home/wisle/.dsh/workspace',
+      });
+      assert.equal(res.state, 'COMMITTED');
+      assert.equal(res.sourceEpoch, 2);
+      const createCall = cp.callLog.find((c) => c.method === 'POST' && c.url === '/api/v1/spaces/spc_ep/switches');
+      assert.equal(createCall?.body?.sourceEpoch, undefined, 'cloud-to-local must not hardcode sourceEpoch=1 when omitted');
+      if (process.platform === 'win32') {
+        assert.ok(String(res.verifiedReceipt?.cwd || '').startsWith(path.resolve(dshHome)), `expected local dshHome fallback cwd, got ${res.verifiedReceipt?.cwd}`);
+      }
     } finally {
       await cp.close();
     }

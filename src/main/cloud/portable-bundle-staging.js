@@ -202,6 +202,10 @@ function validateTargetCwd(rawCwd) {
   if (trimmed.split(/[\\/]+/).includes('..')) {
     throw createCloudError('BUNDLE_PATH_TRAVERSAL', 'Path traversal forbidden in targetCwd');
   }
+  // Cloud Linux sandbox paths (e.g. `/home/wisle/.dsh/workspace`) must not resolve into fake `C:\home\...` on Windows.
+  if (process.platform === 'win32' && trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return undefined;
+  }
   const resolved = path.resolve(trimmed);
   if (!path.isAbsolute(resolved)) throw createCloudError('VALIDATION_ERROR', 'targetCwd must be an absolute path');
   return resolved;

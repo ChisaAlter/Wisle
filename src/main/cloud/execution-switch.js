@@ -367,11 +367,22 @@ function extractSwitchPayloadExtras(payload, resourceId) {
   };
 }
 
-/** @param {unknown} raw */
-function parsePositiveEpoch(raw) {
-  const epoch = raw === undefined ? 1 : Number(raw);
+/** @param {unknown} raw @returns {number | undefined} */
+function parseOptionalPositiveEpoch(raw) {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const epoch = Number(raw);
   if (!Number.isInteger(epoch) || epoch < 1) throw createCloudError('VALIDATION_ERROR', 'sourceEpoch must be a positive integer');
   return epoch;
+}
+
+/** @param {Record<string, any>} payload @param {string} direction */
+function resolveNormalizedTargetCwd(payload, direction) {
+  const raw = trimStr(payload.targetCwd || payload.targetWorkspacePath) || undefined;
+  if (!raw) return undefined;
+  const isCrossPlatformPosix = direction === 'cloud-to-local'
+    && process.platform === 'win32'
+    && raw.startsWith('/') && !raw.startsWith('//');
+  return isCrossPlatformPosix ? undefined : raw;
 }
 
 /** @param {Record<string, any>} payload @param {Record<string, any>} deps */
@@ -385,15 +396,15 @@ function normalizeStartSwitchRequest(payload, deps) {
   if (!VALID_RESOURCE_KINDS.has(resourceKind)) throw createCloudError('VALIDATION_ERROR', `Unsupported resourceKind: ${resourceKind}`);
   const resourceId = normalizeNonEmptyId(payload.resourceId || payload.sessionId || payload.botId, 'resourceId', 256);
   const { sourceHost, targetHost, direction } = resolveSwitchHosts(payload, spaceId, deps);
-  const sourceEpoch = parsePositiveEpoch(payload.sourceEpoch);
+  const sourceEpoch = parseOptionalPositiveEpoch(payload.sourceEpoch) ?? (direction === 'local-to-cloud' ? 1 : undefined);
   const requestId = trimStr(payload.requestId) || trimStr(payload.operationId) || `sw_${crypto.randomUUID()}`;
   const operationId = trimStr(payload.operationId) || requestId;
-  const targetCwd = trimStr(payload.targetCwd || payload.targetWorkspacePath) || undefined;
+  const targetCwd = resolveNormalizedTargetCwd(payload, direction);
   const expectedAgentPreset = trimStr(payload.expectedAgentPreset) || undefined;
   const requestDigest = computeBundleSha256({
     specVersion: CONTRACT.specVersion, spaceId, resourceKind, resourceId,
     sourceHostKind: sourceHost.kind, targetHostKind: targetHost.kind,
-    targetSpaceId: targetHost.spaceId || spaceId, sourceEpoch,
+    targetSpaceId: targetHost.spaceId || spaceId, sourceEpoch: sourceEpoch ?? null,
     targetCwd: targetCwd || null, expectedAgentPreset: expectedAgentPreset || null,
   });
   return {
@@ -656,12 +667,15 @@ class ExecutionSwitchEngine {
       ? { rawSessionId: `wisle_sw_${req.operationId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)}` }
       : {});
     const targetHost = { ...req.targetHost, ...(trimStr(created?.targetInstanceId) ? { instanceId: trimStr(created.targetInstanceId) } : {}) };
+    const resolvedSourceEpoch = Number.isInteger(created?.sourceEpoch) && Number(created.sourceEpoch) >= 1
+      ? Number(created.sourceEpoch)
+      : (req.sourceEpoch ?? 1);
     const nowMs = this.now();
     return this.store.saveOperation({
       operationId: trimStr(created?.operationId) || req.operationId, requestId: req.requestId,
       requestDigest: req.requestDigest, spaceId: req.spaceId, resourceKind: req.resourceKind,
       resourceId: req.resourceId, direction: req.direction, sourceHost: req.sourceHost,
-      sourceEpoch: req.sourceEpoch, targetHost, preallocatedTargetIds,
+      sourceEpoch: resolvedSourceEpoch, targetHost, preallocatedTargetIds,
       rootDigest: trimStr(created?.rootDigest) || null, rootManifest: null,
       state: trimStr(created?.state) || 'REQUESTED', confirmationPending: false,
       verifiedReceipt: asObj(created?.verifiedReceipt) || null, activated: false, activationResult: null,
@@ -689,7 +703,9 @@ class ExecutionSwitchEngine {
     const created = await this._callCloud(auth, (a) => this.cloudTransport.createOrReplay(a, req.spaceId, {
       operationId: req.operationId, requestId: req.requestId, requestDigest: req.requestDigest,
       resourceKind: req.resourceKind, resourceId: req.resourceId,
-      sourceHost: req.sourceHost, sourceEpoch: req.sourceEpoch, targetHost: req.targetHost,
+      sourceHost: req.sourceHost,
+      ...(req.sourceEpoch !== undefined ? { sourceEpoch: req.sourceEpoch } : {}),
+      targetHost: req.targetHost,
     }));
     const record = this._buildInitialRecord(req, asObj(created) || {}, auth);
     return TERMINAL_STATES.has(record.state)

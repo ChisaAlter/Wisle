@@ -11847,6 +11847,16 @@ function validateSwitchReady(state, direction, explicitSpaceId, t) {
   }
   return { ok: true, error: "", spaceId };
 }
+function resolveSwitchEpochField(meta) {
+  const raw = typeof meta?.placementEpoch === "number" ? meta.placementEpoch : meta?.leaseEpoch;
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? { sourceEpoch: raw } : {};
+}
+function resolveSwitchCwdFields(cleanCwd, direction) {
+  if (!cleanCwd) return {};
+  if (direction === "toCloud") return { cwd: cleanCwd };
+  if (cleanCwd.startsWith("/home/wisle/") || cleanCwd.startsWith("/workspace")) return {};
+  return { targetCwd: cleanCwd };
+}
 function buildSwitchStartPayload({ direction, sessionId, spaceId, cwd, title, meta, botId, sessionsSvc }) {
   const decoded = decodeCloudId2(sessionId);
   const sourceRawSessionId = decoded ? decoded.rawId : sessionId;
@@ -11868,9 +11878,9 @@ function buildSwitchStartPayload({ direction, sessionId, spaceId, cwd, title, me
     direction: direction === "toCloud" ? "local-to-cloud" : "cloud-to-local",
     source: direction === "toCloud" ? "local" : "cloud-sandbox",
     target: direction === "toCloud" ? "cloud-sandbox" : "local",
-    ...cleanCwd ? direction === "toCloud" ? { cwd: cleanCwd } : { targetCwd: cleanCwd } : {},
+    ...resolveSwitchCwdFields(cleanCwd, direction),
     ...cleanTitle ? { title: cleanTitle } : {},
-    ...typeof meta?.placementEpoch === "number" ? { sourceEpoch: meta.placementEpoch } : {}
+    ...resolveSwitchEpochField(meta)
   };
 }
 function isPendingSwitchState(outcome, state) {

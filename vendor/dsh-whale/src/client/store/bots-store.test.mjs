@@ -900,4 +900,39 @@ test('409 STALE_LEASE_EPOCH & OUTBOUND_PENDING_RECONCILE auto-converge routing, 
   assert.equal(switchCalls[0].resourceKind, 'bot');
   assert.equal(switchCalls[0].resourceId, 'bot-takeover');
   assert.equal(switchCalls[0].target, 'local');
+
+  // openBotHome on a cloud-sandbox bot must encode raw CHAT_OPEN sessionId with cloud:<spaceId>: prefix.
+  const openedSessions = [];
+  botsStore.bindHost({
+    openSession: (sid, opts) => { openedSessions.push({ sid, opts }); },
+  });
+  botsStore.setState({
+    bots: [{
+      id: 'bot-cloud-open',
+      name: '云端剁椒鱼',
+      activeHostKind: 'cloud-sandbox',
+      spaceId: 'spc_open_1',
+      placementEpoch: 2,
+      chatSessionId: 'cloud:spc_open_1:ses_raw_home_1',
+      homeSessionId: 'cloud:spc_open_1:ses_raw_home_1',
+    }],
+  });
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (body.method === 'bots/chat/open') {
+      return new Response(JSON.stringify({ ok: true, result: { sessionId: 'ses_raw_home_1' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await botsStore.openBotHome('bot-cloud-open');
+  assert.equal(openedSessions.length, 1, 'should not re-open with unencoded raw sessionId');
+  assert.equal(openedSessions[0].sid, 'cloud:spc_open_1:ses_raw_home_1');
+  assert.equal(openedSessions[0].opts?.owner, 'dsh-bots:home');
+  assert.equal(openedSessions[0].opts?.spaceId, 'spc_open_1');
 });

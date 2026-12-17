@@ -65,6 +65,7 @@ export interface SessionSummary {
   backend?: 'local' | 'cloud'
   spaceId?: string
   cloudState?: string
+  placementEpoch?: number
 }
 
 export { sessionWorkingDirectory } from '../../types.ts'
@@ -718,7 +719,7 @@ export class ClientSessions implements ISessions {
     const ids: SessionId[] = []
     const byId: Record<SessionId, SessionSummary> = {}
     for (const entry of items) {
-      const presentation = entry.projectionValues?.sessionListMetadata?.presentation
+      const presentation = entry.projectionValues?.sessionListMetadata?.presentation ?? entry.presentation
       ids.push(entry.sessionId)
       byId[entry.sessionId] = {
         id: entry.sessionId,
@@ -742,6 +743,7 @@ export class ClientSessions implements ISessions {
         ...(entry.backend !== undefined ? { backend: entry.backend } : {}),
         ...(entry.spaceId !== undefined ? { spaceId: entry.spaceId } : {}),
         ...(entry.cloudState !== undefined ? { cloudState: entry.cloudState } : {}),
+        ...(entry.placementEpoch !== undefined ? { placementEpoch: entry.placementEpoch } : {}),
       }
     }
     for (const [parentId, projection] of Object.entries(projectionsBySession)) {

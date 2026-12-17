@@ -419,6 +419,15 @@ export class SessionManager {
             if (s.running && !removedSincePull.has(s.sessionId)) this.engagedSessions.add(s.sessionId)
           }
           const summaries = mutations.reduce(applyMutation, baseline)
+          // Preserve actively retained presentation-owned (e.g. managed Whale bot) summaries
+          // that ordinary `session/list` intentionally hides to preserve zero-leak invariants.
+          const presentIds = new Set(summaries.map(s => s.sessionId))
+          for (const prev of established) {
+            if (prev.presentation !== undefined && this.sessions.has(prev.sessionId) && !presentIds.has(prev.sessionId)) {
+              summaries.push(prev)
+              presentIds.add(prev.sessionId)
+            }
+          }
           this.summaries = summaries
           // A full list can remove identities without a removal frame.
           const retained = this.retainedIds(summaries)
