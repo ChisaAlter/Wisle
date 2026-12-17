@@ -1,696 +1,329 @@
-/* Next-gen 4-layer compositor-only optical composer beam:
-   - Unmounted at rest (zero DOM / GPU layers when idle)
-   - Interruptible 5-state lifecycle (320ms staggered ignition, 420ms reverse afterglow exit)
-   - Zero registered CSS custom properties and zero CSS blur/hue filters (100% transform + opacity)
-   - Static pre-feathered 4-edge alpha masks rasterized once on mount */
+/* Shared composer beam. Geometry is pinned by the composer-beam feature card. */
+
+@property --dsh-composer-beam-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --dsh-composer-beam-breathe-scale {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
 
 .beamLayer {
   position: absolute;
-  inset: calc(-1 * var(--dsh-composer-beam-halo-outset, 10px));
+  inset: -4px;
   z-index: 0;
-  contain: layout style;
-  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer-frame));
-  pointer-events: none;
-  opacity: 0;
-  transform: scale(0.992);
-  transition:
-    opacity var(--ds-duration-beam-in, 320ms) var(--ds-ease-spring-smooth),
-    transform var(--ds-duration-beam-in, 320ms) var(--ds-ease-spring-smooth);
-}
-
-.beamLayer[data-beam-phase='active'] {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.beamLayer[data-beam-phase='exiting'] {
-  opacity: 0;
-  transform: scale(0.996);
-  transition:
-    opacity var(--ds-duration-beam-out, 420ms) var(--ds-ease-silk-exit),
-    transform var(--ds-duration-beam-out, 420ms) var(--ds-ease-silk-exit);
-}
-
-/* Unified breathing + night-dimming envelope so stroke, inner cavity, and halo pulse in phase. */
-.beamBreathingEnvelope {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: var(--dsh-composer-beam-night-factor, 1);
-}
-
-.cardBeam[data-beam-breathing='on'] .beamBreathingEnvelope {
-  animation: dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) ease-in-out infinite alternate;
-}
-
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true'])[data-beam-breathing='on'] .beamBreathingEnvelope {
-  will-change: opacity;
-}
-
-/* ============================================================================
-   Layer 1: Exterior Feathered Halo (.beamHalo)
-   Eight disjoint static perimeter mask tiles (4 straight-edge linear bands +
-   4 circular corner radial rings) eliminate card-center bleed while wrapping
-   every rounded corner with zero contour clipping or tile seams.
-   ============================================================================ */
-.beamHalo {
-  position: absolute;
-  inset: 0;
   overflow: hidden;
-  contain: layout style paint;
-  border-radius: calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px));
+  border-radius: var(--dsw-radius-composer-frame);
+  corner-shape: round;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 360ms var(--ds-ease-spring-smooth) 60ms;
-  -webkit-mask:
-    linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) 0 / max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) var(--dsh-composer-beam-halo-outset, 12px) no-repeat,
-    linear-gradient(
-      to top,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) 100% / max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) var(--dsh-composer-beam-halo-outset, 12px) no-repeat,
-    linear-gradient(
-      to right,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) 0 calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) / var(--dsh-composer-beam-halo-outset, 12px) max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) no-repeat,
-    linear-gradient(
-      to left,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) 100% calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) / var(--dsh-composer-beam-halo-outset, 12px) max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) no-repeat,
-    radial-gradient(
-      circle farthest-side at 100% 100%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 0 0 / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 0% 100%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 100% 0 / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 100% 0%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 0 100% / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 0% 0%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 100% 100% / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat;
-  -webkit-mask-composite: source-over, source-over, source-over, source-over, source-over, source-over, source-over;
-  mask:
-    linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) 0 / max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) var(--dsh-composer-beam-halo-outset, 12px) no-repeat,
-    linear-gradient(
-      to top,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) 100% / max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) var(--dsh-composer-beam-halo-outset, 12px) no-repeat,
-    linear-gradient(
-      to right,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) 0 calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) / var(--dsh-composer-beam-halo-outset, 12px) max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) no-repeat,
-    linear-gradient(
-      to left,
-      transparent 0,
-      transparent calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px)),
-      rgba(255, 255, 255, 0.05) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      rgba(255, 255, 255, 0.22) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.58) calc(var(--dsh-composer-beam-halo-outset, 12px) - var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      #fff 100%
-    ) 100% calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) / var(--dsh-composer-beam-halo-outset, 12px) max(0px, calc(100% - 2 * (var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)))) no-repeat,
-    radial-gradient(
-      circle farthest-side at 100% 100%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 0 0 / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 0% 100%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 100% 0 / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 100% 0%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 0 100% / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat,
-    radial-gradient(
-      circle farthest-side at 0% 0%,
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) - 0.25px),
-      #fff calc(100% - var(--dsh-composer-beam-halo-outset, 12px)),
-      rgba(255, 255, 255, 0.58) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.25),
-      rgba(255, 255, 255, 0.22) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.58),
-      rgba(255, 255, 255, 0.05) calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px) * 0.82),
-      transparent calc(100% - var(--dsh-composer-beam-halo-outset, 12px) + var(--dsh-composer-beam-halo-feather, 11.52px))
-    ) 100% 100% / calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px)) no-repeat;
-  mask-composite: add;
 }
 
-.beamLayer[data-beam-phase='active'] .beamHalo {
-  opacity: var(--dsh-composer-beam-bloom-opacity, 0.62);
-}
-
-.beamLayer[data-beam-phase='exiting'] .beamHalo {
-  opacity: 0;
-  transition: opacity 320ms var(--ds-ease-silk-exit) 0ms;
-}
-
-:global(body[data-ds-dark-theme]) .beamHalo {
-  mix-blend-mode: screen;
-}
-
-/* ============================================================================
-   Layer 2: Inner Glass Wall Ambient Reflection (.beamInner)
-   8-layer static mask: 4 asymmetric liquid corner/edge puddles plus 4
-   wall-hugging cavity fades (0..20px) keep the center pure while reproducing
-   the organic aurora glass wash along the rim.
-   ============================================================================ */
-.beamInner {
+.beamInner,
+.beamStroke,
+.beamBloom {
   position: absolute;
-  inset: var(--dsh-composer-beam-halo-outset, 10px);
-  overflow: hidden;
-  contain: layout style paint;
-  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));
   pointer-events: none;
   opacity: 0;
-  transition: opacity 320ms var(--ds-ease-spring-smooth) 40ms;
-  -webkit-mask-image:
-    radial-gradient(ellipse 180px 32px at 74% 100%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.48) 46%, transparent 100%),
-    radial-gradient(ellipse 84px 32px at 94% 0%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.44) 48%, transparent 100%),
-    radial-gradient(ellipse 92px 34px at 6% 0%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.46) 48%, transparent 100%),
-    radial-gradient(ellipse 96px 34px at 20% 0%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.36) 48%, transparent 100%),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to top, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to right, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to left, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px);
-  -webkit-mask-composite: source-over, source-over, source-over, source-over, source-over, source-over, source-over;
-  mask-image:
-    radial-gradient(ellipse 180px 32px at 74% 100%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.48) 46%, transparent 100%),
-    radial-gradient(ellipse 84px 32px at 94% 0%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.44) 48%, transparent 100%),
-    radial-gradient(ellipse 92px 34px at 6% 0%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.46) 48%, transparent 100%),
-    radial-gradient(ellipse 96px 34px at 20% 0%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.36) 48%, transparent 100%),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to top, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to right, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px),
-    linear-gradient(to left, rgba(255, 255, 255, 0.78) 0, rgba(255, 255, 255, 0.28) 7px, rgba(255, 255, 255, 0.08) 13px, transparent 20px);
-  mask-composite: add;
+  transition: opacity 420ms ease;
 }
 
-.beamLayer[data-beam-phase='active'] .beamInner {
-  opacity: calc(var(--dsh-composer-beam-inner-opacity, 0.48) * 0.42);
-}
-
-:global(body[data-ds-dark-theme]) .beamInner {
-  mix-blend-mode: screen;
-}
-
-:global(body[data-ds-dark-theme]) .beamLayer[data-beam-phase='active'] .beamInner {
-  opacity: var(--dsh-composer-beam-inner-opacity, 0.48);
-}
-
-.beamLayer[data-beam-phase='exiting'] .beamInner {
-  opacity: 0;
-  transition: opacity 380ms var(--ds-ease-silk-exit) 0ms;
-}
-
-/* ============================================================================
-   Layers 3 & 4: Precision Rim Stroke + Incandescent Comet Head (.beamStroke)
-   ============================================================================ */
+.beamInner,
 .beamStroke {
-  position: absolute;
-  inset: var(--dsh-composer-beam-halo-outset, 10px);
-  overflow: hidden;
-  contain: layout style paint;
-  padding: var(--dsh-composer-beam-track-width, 2px);
-  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 280ms var(--ds-ease-spring-smooth) 0ms;
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
+  inset: 4px;
+  border-radius: var(--dsw-radius-composer);
+  corner-shape: round;
 }
 
-.beamLayer[data-beam-phase='active'] .beamStroke {
-  opacity: var(--dsh-composer-beam-stroke-opacity, 0.88);
-}
-
-.beamLayer[data-beam-phase='exiting'] .beamStroke {
-  opacity: 0;
-  transition: opacity 420ms var(--ds-ease-silk-exit) 0ms;
-}
-
-/* ============================================================================
-   Shared Compositor Rotors (Pure transform: rotate() + opacity relay)
-   ============================================================================ */
-.beamHaloRotor,
-.beamHaloRotorMid,
-.beamHaloRotorAlt,
-.beamInnerRotor,
-.beamInnerRotorMid,
-.beamInnerRotorAlt,
-.beamRotor,
-.beamRotorMid,
-.beamRotorAlt {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 145%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%) rotate(0deg);
+.cardBeam {
   animation-name: dsh-composer-beam-spin;
   animation-duration: var(--dsh-composer-beam-period, 1.96s);
   animation-timing-function: var(--dsh-composer-beam-easing, linear);
   animation-iteration-count: infinite;
 }
 
-/* Half-resolution backing store for soft diffused halo/inner rotors (1/4 pixel area);
-   translate(50%, 50%) + scale(2) preserve exact center and 145% extent without changing transform. */
-.beamHaloRotor,
-.beamHaloRotorMid,
-.beamHaloRotorAlt,
-.beamInnerRotor,
-.beamInnerRotorMid,
-.beamInnerRotorAlt {
-  width: 72.5%;
-  translate: 50% 50%;
-  scale: 2;
-}
-
-.beamRotor,
-.beamRotorMid,
-.beamRotorAlt {
-  will-change: transform;
-}
-
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotor,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotor {
-  will-change: transform;
-}
-
-.beamHaloRotor {
-  background: var(
-    --dsh-composer-beam-bloom-gradient,
-    conic-gradient(
-      from 0deg,
-      transparent 0%,
-      transparent 65%,
-      rgba(255, 255, 255, 0.16) 68.5%,
-      rgba(255, 255, 255, 0.44) 70.5%,
-      rgba(255, 255, 255, 0.14) 73.5%,
-      transparent 77%,
-      transparent 100%
-    ),
-    conic-gradient(
-      from 0deg,
-      transparent 0%,
-      transparent 50%,
-      rgba(80, 157, 243, 0.022) 51%,
-      rgba(106, 123, 249, 0.09) 54%,
-      rgba(133, 89, 255, 0.158) 57%,
-      rgba(134, 87, 255, 0.161) 57.14%,
-      rgba(141, 91, 241, 0.18) 58%,
-      rgba(158, 100, 210, 0.307) 60%,
-      rgba(184, 114, 162, 0.497) 63%,
-      rgba(192, 119, 146, 0.56) 64%,
-      rgba(209, 128, 114, 0.704) 66%,
-      rgba(234, 142, 67, 0.92) 69%,
-      rgba(251, 151, 35, 1) 71%,
-      rgba(255, 153, 28, 0.976) 71.43%,
-      rgba(255, 149, 37, 0.945) 72%,
-      rgba(255, 128, 85, 0.78) 75%,
-      rgba(255, 107, 132, 0.528) 78%,
-      rgba(255, 94, 164, 0.36) 80%,
-      rgba(255, 87, 180, 0.3) 81%,
-      rgba(255, 66, 228, 0.12) 84%,
-      rgba(255, 54, 255, 0.017) 85.71%,
-      transparent 86%,
-      transparent 100%
-    )
-  );
-}
-
-.beamInnerRotor {
-  background: var(
-    --dsh-composer-beam-inner-gradient,
-    conic-gradient(
-      from 0deg,
-      transparent 0%,
-      transparent 12%,
-      rgba(30, 186, 255, 0.032) 14.29%,
-      rgba(30, 189, 246, 0.042) 15%,
-      rgba(32, 204, 211, 0.084) 18%,
-      rgba(33, 218, 175, 0.126) 21%,
-      rgba(34, 223, 163, 0.14) 22%,
-      rgba(35, 233, 139, 0.18) 24%,
-      rgba(36, 247, 103, 0.24) 27%,
-      rgba(37, 255, 84, 0.271) 28.57%,
-      rgba(34, 254, 98, 0.3) 30%,
-      rgba(28, 253, 128, 0.36) 33%,
-      rgba(26, 253, 138, 0.38) 34%,
-      rgba(22, 252, 158, 0.443) 36%,
-      rgba(16, 251, 188, 0.538) 39%,
-      rgba(10, 249, 217, 0.633) 42%,
-      rgba(8, 249, 226, 0.661) 42.86%,
-      rgba(27, 225, 230, 0.728) 45%,
-      rgba(36, 213, 232, 0.76) 46%,
-      rgba(53, 191, 236, 0.8) 48%,
-      rgba(80, 157, 243, 0.86) 51%,
-      rgba(106, 123, 249, 0.92) 54%,
-      rgba(124, 100, 253, 0.96) 56%,
-      rgba(133, 89, 255, 0.96) 57%,
-      rgba(134, 87, 255, 0.96) 57.14%,
-      rgba(158, 100, 210, 0.96) 60%,
-      rgba(184, 114, 162, 0.96) 63%,
-      rgba(209, 128, 114, 0.96) 66%,
-      rgba(234, 142, 67, 0.96) 69%,
-      rgba(255, 153, 28, 0.96) 71.43%,
-      rgba(255, 149, 37, 0.96) 72%,
-      rgba(255, 135, 69, 0.96) 74%,
-      rgba(255, 128, 85, 0.917) 75%,
-      rgba(255, 107, 132, 0.79) 78%,
-      rgba(255, 87, 180, 0.662) 81%,
-      rgba(255, 80, 196, 0.62) 82%,
-      rgba(255, 66, 228, 0.487) 84%,
-      rgba(255, 54, 255, 0.373) 85.71%,
-      rgba(255, 54, 244, 0.287) 87%,
-      rgba(255, 54, 236, 0.22) 88%,
-      rgba(255, 55, 219, 0.147) 90%,
-      rgba(255, 55, 193, 0.037) 93%,
-      transparent 94%,
-      transparent 100%
-    )
-  );
-}
-
-.beamRotor {
-  background: var(
-    --dsh-composer-beam-palette-gradient,
-    conic-gradient(
-      from 0deg,
-      transparent 0%,
-      transparent 54%,
-      rgba(255, 255, 255, 0.08) 58%,
-      rgba(255, 255, 255, 0.5) 64%,
-      rgba(255, 255, 255, 0.16) 70%,
-      transparent 76%,
-      transparent 100%
-    ),
-    conic-gradient(
-      from 0deg,
-      transparent 0%,
-      transparent 30%,
-      rgba(28, 253, 128, 0.05) 33%,
-      rgba(22, 252, 158, 0.1) 36%,
-      rgba(16, 251, 188, 0.194) 39%,
-      rgba(10, 249, 217, 0.287) 42%,
-      rgba(8, 249, 226, 0.314) 42.86%,
-      rgba(18, 236, 228, 0.35) 44%,
-      rgba(27, 225, 230, 0.431) 45%,
-      rgba(53, 191, 236, 0.675) 48%,
-      rgba(80, 157, 243, 0.919) 51%,
-      rgba(89, 145, 245, 1) 52%,
-      rgba(106, 123, 249, 1) 54%,
-      rgba(133, 89, 255, 1) 57%,
-      rgba(134, 87, 255, 1) 57.14%,
-      rgba(158, 100, 210, 1) 60%,
-      rgba(184, 114, 162, 1) 63%,
-      rgba(209, 128, 114, 1) 66%,
-      rgba(234, 142, 67, 1) 69%,
-      rgba(255, 153, 28, 1) 71.43%,
-      rgba(255, 149, 37, 1) 72%,
-      rgba(255, 128, 85, 1) 75%,
-      rgba(255, 107, 132, 1) 78%,
-      rgba(255, 94, 164, 1) 80%,
-      rgba(255, 87, 180, 0.892) 81%,
-      rgba(255, 66, 228, 0.567) 84%,
-      rgba(255, 54, 255, 0.381) 85.71%,
-      rgba(255, 54, 253, 0.35) 86%,
-      rgba(255, 54, 244, 0.308) 87%,
-      rgba(255, 55, 219, 0.183) 90%,
-      rgba(255, 55, 202, 0.1) 92%,
-      rgba(255, 55, 193, 0.075) 93%,
-      transparent 96%,
-      transparent 100%
-    )
-  );
-}
-
-/* Bi-phase & Tri-phase chromatic relay rotors (zero muddy gray midpoints). */
-.beamHaloRotorMid,
-.beamInnerRotorMid,
-.beamRotorMid,
-.beamHaloRotorAlt,
-.beamInnerRotorAlt,
-.beamRotorAlt {
-  opacity: 0;
-  animation-duration: var(--dsh-composer-beam-period, 1.96s), var(--dsh-composer-beam-hue-cycle-period, 12s);
-  animation-timing-function: var(--dsh-composer-beam-easing, linear), ease-in-out;
-  animation-iteration-count: infinite, infinite;
-  animation-direction: normal, normal;
-}
-
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotorMid,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotorMid,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamRotorMid,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotorAlt,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotorAlt,
-.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamRotorAlt {
-  will-change: transform, opacity;
-}
-
-.beamHaloRotorMid {
-  background: var(--dsh-composer-beam-bloom-mid-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-tri-mid;
-}
-
-.beamInnerRotorMid {
-  background: var(--dsh-composer-beam-inner-mid-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-tri-mid;
-}
-
-.beamRotorMid {
-  background: var(--dsh-composer-beam-mid-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-tri-mid;
-}
-
-.beamHaloRotorAlt {
-  background: var(--dsh-composer-beam-bloom-alt-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-blend;
-}
-
-.beamInnerRotorAlt {
-  background: var(--dsh-composer-beam-inner-alt-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-blend;
-}
-
-.beamRotorAlt {
-  background: var(--dsh-composer-beam-alt-gradient, transparent);
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-blend;
-}
-
-.cardBeam[data-beam-hue-phases='3'] .beamHaloRotorAlt,
-.cardBeam[data-beam-hue-phases='3'] .beamInnerRotorAlt,
-.cardBeam[data-beam-hue-phases='3'] .beamRotorAlt {
-  animation-name: dsh-composer-beam-spin, dsh-composer-beam-hue-tri-pos;
-}
-
-.cardBeam[data-beam-hue-cycle='on'] .beamRotor {
-  background: var(--dsh-composer-beam-neg-gradient, var(--dsh-composer-beam-palette-gradient));
-}
-
-.cardBeam[data-beam-hue-cycle='on'] .beamInnerRotor {
-  background: var(--dsh-composer-beam-inner-neg-gradient, var(--dsh-composer-beam-inner-gradient));
-}
-
-.cardBeam[data-beam-hue-cycle='on'] .beamHaloRotor {
-  background: var(--dsh-composer-beam-bloom-neg-gradient, var(--dsh-composer-beam-bloom-gradient));
-}
-
-.cardBeam[data-beam-direction='counterclockwise'] .beamRotor,
-.cardBeam[data-beam-direction='counterclockwise'] .beamInnerRotor,
-.cardBeam[data-beam-direction='counterclockwise'] .beamHaloRotor {
+.cardBeam[data-beam-direction='counterclockwise'] {
   animation-direction: reverse;
 }
 
-.cardBeam[data-beam-direction='counterclockwise'] .beamRotorMid,
-.cardBeam[data-beam-direction='counterclockwise'] .beamInnerRotorMid,
-.cardBeam[data-beam-direction='counterclockwise'] .beamHaloRotorMid,
-.cardBeam[data-beam-direction='counterclockwise'] .beamRotorAlt,
-.cardBeam[data-beam-direction='counterclockwise'] .beamInnerRotorAlt,
-.cardBeam[data-beam-direction='counterclockwise'] .beamHaloRotorAlt {
-  animation-direction: reverse, normal;
-}
-
-.cardBeam[data-beam-direction='pingPong'] .beamRotor,
-.cardBeam[data-beam-direction='pingPong'] .beamInnerRotor,
-.cardBeam[data-beam-direction='pingPong'] .beamHaloRotor {
+.cardBeam[data-beam-direction='pingPong'] {
   animation-direction: alternate;
 }
 
-.cardBeam[data-beam-direction='pingPong'] .beamRotorMid,
-.cardBeam[data-beam-direction='pingPong'] .beamInnerRotorMid,
-.cardBeam[data-beam-direction='pingPong'] .beamHaloRotorMid,
-.cardBeam[data-beam-direction='pingPong'] .beamRotorAlt,
-.cardBeam[data-beam-direction='pingPong'] .beamInnerRotorAlt,
-.cardBeam[data-beam-direction='pingPong'] .beamHaloRotorAlt {
-  animation-direction: alternate, normal;
+.cardBeam .beamStroke {
+  opacity: calc(
+    var(--dsh-composer-beam-stroke-opacity, 0.6)
+    * var(--dsh-composer-beam-night-factor, 1)
+    * var(--dsh-composer-beam-breathe-scale, 1)
+  );
+  animation: dsh-composer-beam-hue 12s ease-in-out infinite;
+}
+
+.beamStroke {
+  z-index: 3;
+  padding: var(--dsh-composer-beam-track-width, 2px);
+  background:
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 54%,
+      rgba(255, 255, 255, 0.06) 58%,
+      rgba(255, 255, 255, 0.5) 64%,
+      rgba(255, 255, 255, 0.15) 70%,
+      transparent 76%,
+      transparent 100%
+    ),
+    var(--dsh-composer-beam-palette-gradient,
+      conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      rgb(255, 50, 100),
+      rgb(40, 140, 255),
+      rgb(50, 200, 80),
+      rgb(30, 185, 170),
+      rgb(100, 70, 255),
+      rgb(255, 120, 40),
+      rgb(240, 50, 180),
+      rgb(255, 50, 100)
+      )
+    );
+  -webkit-mask:
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 30%,
+      rgba(255, 255, 255, 0.1) 36%,
+      rgba(255, 255, 255, 0.35) 44%,
+      #fff 52%,
+      #fff 80%,
+      rgba(255, 255, 255, 0.35) 86%,
+      rgba(255, 255, 255, 0.1) 92%,
+      transparent 96%,
+      transparent 100%
+    ),
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: source-in, xor;
+  mask:
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 30%,
+      rgba(255, 255, 255, 0.1) 36%,
+      rgba(255, 255, 255, 0.35) 44%,
+      #fff 52%,
+      #fff 80%,
+      rgba(255, 255, 255, 0.35) 86%,
+      rgba(255, 255, 255, 0.1) 92%,
+      transparent 96%,
+      transparent 100%
+    ),
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: intersect, exclude;
+}
+
+.beamInner {
+  z-index: 1;
+  background: var(
+    --dsh-composer-beam-inner-gradient,
+    radial-gradient(ellipse 180px 32px at 74% 100%, rgba(100, 70, 255, 0.42), transparent),
+    radial-gradient(ellipse 74px 32px at 94% 0%, rgba(255, 120, 40, 0.38), transparent),
+    radial-gradient(ellipse 80px 40px at 6% 0%, rgba(40, 140, 255, 0.4), transparent),
+    radial-gradient(ellipse 90px 45px at 20% 0%, rgba(255, 50, 100, 0.36), transparent)
+  );
+  box-shadow: var(
+    --dsh-composer-beam-inner-shadow,
+    inset 0 0 18px 3px rgba(100, 70, 255, 0.28),
+    inset 0 0 42px 10px rgba(255, 50, 100, 0.1)
+  );
+  clip-path: inset(0 round 22px);
+  -webkit-mask:
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 10%,
+      rgba(255, 255, 255, 0.08) 18%,
+      rgba(255, 255, 255, 0.25) 30%,
+      rgba(255, 255, 255, 0.7) 44%,
+      #fff 56%,
+      #fff 72%,
+      rgba(255, 255, 255, 0.65) 80%,
+      rgba(255, 255, 255, 0.2) 84%,
+      transparent 88%,
+      transparent 100%
+    ),
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 40%,
+      rgba(255, 255, 255, 0.15) 50%,
+      rgba(255, 255, 255, 0.5) 62%,
+      #fff 72%,
+      #fff 82%,
+      rgba(255, 255, 255, 0.3) 88%,
+      transparent 94%,
+      transparent 100%
+    );
+  -webkit-mask-composite: source-over;
+  mask:
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 10%,
+      rgba(255, 255, 255, 0.08) 18%,
+      rgba(255, 255, 255, 0.25) 30%,
+      rgba(255, 255, 255, 0.7) 44%,
+      #fff 56%,
+      #fff 72%,
+      rgba(255, 255, 255, 0.65) 80%,
+      rgba(255, 255, 255, 0.2) 84%,
+      transparent 88%,
+      transparent 100%
+    ),
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 40%,
+      rgba(255, 255, 255, 0.15) 50%,
+      rgba(255, 255, 255, 0.5) 62%,
+      #fff 72%,
+      #fff 82%,
+      rgba(255, 255, 255, 0.3) 88%,
+      transparent 94%,
+      transparent 100%
+    );
+  mask-composite: add;
+}
+
+.cardBeam .beamInner {
+  opacity: calc(
+    var(--dsh-composer-beam-inner-opacity, 0.42)
+    * var(--dsh-composer-beam-night-factor, 1)
+    * var(--dsh-composer-beam-breathe-scale, 1)
+  );
+  animation: dsh-composer-beam-hue 12s ease-in-out infinite;
+}
+
+.beamBloom {
+  inset: 0;
+  z-index: 2;
+  filter: blur(var(--dsh-composer-beam-glow-blur, 8px)) brightness(1.3) saturate(1.2);
+}
+
+.beamBloom::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  padding: 1.5px;
+  border-radius: var(--dsw-radius-composer);
+  corner-shape: round;
+  background: var(
+    --dsh-composer-beam-bloom-gradient,
+    conic-gradient(
+      from var(--dsh-composer-beam-angle),
+      transparent 0%,
+      transparent 58%,
+      rgba(255, 255, 255, 0.08) 64%,
+      rgba(255, 80, 180, 0.55) 69%,
+      rgba(80, 180, 255, 0.7) 70.5%,
+      rgba(255, 80, 180, 0.45) 73%,
+      transparent 82%,
+      transparent 100%
+    )
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.cardBeam .beamBloom {
+  opacity: calc(
+    var(--dsh-composer-beam-bloom-opacity, 0.36)
+    * var(--dsh-composer-beam-night-factor, 1)
+    * var(--dsh-composer-beam-breathe-scale, 1)
+  );
+  animation: dsh-composer-beam-hue-bloom 12s ease-in-out infinite;
+}
+
+.cardBeam[data-beam-hue-cycle='off'] .beamStroke,
+.cardBeam[data-beam-hue-cycle='off'] .beamInner,
+.cardBeam[data-beam-hue-cycle='off'] .beamBloom {
+  animation: none;
+}
+
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='on'] .beamStroke {
+  animation:
+    dsh-composer-beam-hue var(--dsh-composer-beam-hue-cycle-period, 12s) ease-in-out infinite,
+    dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) var(--dsh-composer-beam-easing, ease-in-out) infinite alternate;
+}
+
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='on'] .beamInner {
+  animation:
+    dsh-composer-beam-hue var(--dsh-composer-beam-hue-cycle-period, 12s) ease-in-out infinite,
+    dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) var(--dsh-composer-beam-easing, ease-in-out) infinite alternate;
+}
+
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='on'] .beamBloom {
+  animation:
+    dsh-composer-beam-hue-bloom var(--dsh-composer-beam-hue-cycle-period, 12s) ease-in-out infinite,
+    dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) var(--dsh-composer-beam-easing, ease-in-out) infinite alternate;
+}
+
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='off'] .beamStroke,
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='off'] .beamInner,
+.cardBeam[data-beam-breathing='on'][data-beam-hue-cycle='off'] .beamBloom {
+  animation: dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) var(--dsh-composer-beam-easing, ease-in-out) infinite alternate;
 }
 
 @keyframes dsh-composer-beam-spin {
-  from {
-    transform: translate(-50%, -50%) rotate(0deg);
-  }
-
   to {
-    transform: translate(-50%, -50%) rotate(360deg);
+    --dsh-composer-beam-angle: 360deg;
+  }
+}
+
+@keyframes dsh-composer-beam-hue {
+  0%,
+  100% {
+    filter: hue-rotate(calc(var(--dsh-composer-beam-hue-offset, 0deg) - var(--dsh-composer-beam-hue-cycle-range, 30deg))) brightness(1.3) saturate(1.2);
+  }
+  50% {
+    filter: hue-rotate(calc(var(--dsh-composer-beam-hue-offset, 0deg) + var(--dsh-composer-beam-hue-cycle-range, 30deg))) brightness(1.3) saturate(1.2);
+  }
+}
+
+@keyframes dsh-composer-beam-hue-bloom {
+  0%,
+  100% {
+    filter: blur(var(--dsh-composer-beam-glow-blur, 8px)) hue-rotate(calc(var(--dsh-composer-beam-hue-offset, 0deg) - var(--dsh-composer-beam-hue-cycle-range, 30deg))) brightness(1.3) saturate(1.2);
+  }
+  50% {
+    filter: blur(var(--dsh-composer-beam-glow-blur, 8px)) hue-rotate(calc(var(--dsh-composer-beam-hue-offset, 0deg) + var(--dsh-composer-beam-hue-cycle-range, 30deg))) brightness(1.3) saturate(1.2);
   }
 }
 
 @keyframes dsh-composer-beam-breathe {
-  from {
-    opacity: var(--dsh-composer-beam-breathe-low, 0.36);
-  }
-
+  from,
   to {
-    opacity: var(--dsh-composer-beam-night-factor, 1);
+    --dsh-composer-beam-breathe-scale: 1;
   }
-}
-
-/* Bi-phase sweep (-range -> +range -> -range) for hueCycle.range <= 45deg. */
-@keyframes dsh-composer-beam-hue-blend {
-  0%,
-  100% {
-    opacity: 0;
-  }
-
   50% {
-    opacity: 1;
+    --dsh-composer-beam-breathe-scale: calc(1 + var(--dsh-composer-beam-breathing-amplitude, 0.3));
   }
-}
-
-/* Tri-phase chromatic relay (-range -> 0deg -> +range -> 0deg -> -range) for range > 45deg. */
-@keyframes dsh-composer-beam-hue-tri-mid {
-  0%,
-  50%,
-  100% {
-    opacity: 0;
-  }
-
-  25%,
-  75% {
-    opacity: 1;
-  }
-}
-
-@keyframes dsh-composer-beam-hue-tri-pos {
-  0%,
-  25%,
-  75%,
-  100% {
-    opacity: 0;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
-.beamLayer[data-beam-paused='true'] .beamBreathingEnvelope,
-.beamLayer[data-beam-paused='true'] .beamHalo > span,
-.beamLayer[data-beam-paused='true'] .beamInner > span,
-.beamLayer[data-beam-paused='true'] .beamStroke > span,
-:global(html[data-dshd-window-hidden]) .beamLayer .beamBreathingEnvelope,
-:global(html[data-dshd-window-hidden]) .beamLayer .beamHalo > span,
-:global(html[data-dshd-window-hidden]) .beamLayer .beamInner > span,
-:global(html[data-dshd-window-hidden]) .beamLayer .beamStroke > span {
-  animation-play-state: paused !important;
-  will-change: auto !important;
-}
-
-.beamLayer[data-beam-phase='exiting'] .beamBreathingEnvelope,
-.beamLayer[data-beam-phase='exiting'] .beamHalo > span,
-.beamLayer[data-beam-phase='exiting'] .beamInner > span,
-.beamLayer[data-beam-phase='exiting'] .beamStroke > span,
-:global(html[data-dsh-low-power-gpu]) .beamLayer .beamBreathingEnvelope,
-:global(html[data-dsh-low-power-gpu]) .beamLayer .beamHalo > span,
-:global(html[data-dsh-low-power-gpu]) .beamLayer .beamInner > span {
-  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .beamLayer {
+  .cardBeam {
+    animation: none;
+  }
+
+  .beamLayer,
+  .beamInner,
+  .beamStroke,
+  .beamBloom {
     display: none;
   }
 }

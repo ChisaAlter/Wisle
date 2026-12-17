@@ -764,8 +764,9 @@ describe('applyWallpaperLayer', () => {
     expect(c2d.fillRect).toHaveBeenCalled()
     expect(c2d.wasFilterAssigned()).toBe(false)
     expect(c2d.ctx.globalCompositeOperation).toBe('source-over')
-    // Calibrated dark alpha (0.280) with screen blooms + contrast-guard veil keeps dark Canvas2D restrained.
-    expect(c2d.gradStops.some(([, color]) => color.includes('0.280'))).toBe(true)
+    // v0.3.17 hard-light bloom alpha (0.760 on orbs) + calibrated mask veil keeps dark Canvas2D crisp.
+    expect(c2d.gradStops.some(([, color]) => color.includes('0.760'))).toBe(true)
+    expect(c2d.ctx.fillStyle).toBe('rgba(0, 0, 0, 0.5)')
   })
 
   it('writes stored color, speed, count, and variant overrides onto the gradient element', () => {
@@ -882,11 +883,12 @@ describe('applyWallpaperLayer', () => {
     expect(customBloom0[1]).toBeCloseTo(0x33 / 255, 2)
     expect(customBloom0[2]).toBeCloseTo(0xea / 255, 2)
 
-    // 4) Fragment shader preserves light-mode theme warmth instead of mixing toward hardcoded cool blue-white.
+    // 4) Fragment shader uses v0.3.17 hard-light bloom compositing without hardcoded cool-blue washout.
     const shaderSources = webgl.ctx.shaderSource.mock.calls.map(call => String(call[1]))
     const fragmentSource = shaderSources.find(src => src.includes('u_bloom0')) ?? ''
     expect(fragmentSource).not.toContain('vec3(0.96, 0.97, 0.99)')
-    expect(fragmentSource).toContain('tintedPaper')
+    expect(fragmentSource).not.toContain('mistBase = baseLin * 0.72')
+    expect(fragmentSource).toContain('hardLight(')
 
     // Cleanup inline body styles set by this test.
     for (const token of [

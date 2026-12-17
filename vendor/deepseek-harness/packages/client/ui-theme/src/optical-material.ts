@@ -105,7 +105,7 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-viewpill-active-bg': '#ffffff',
     '--dsw-specific-sidebar-nav-item-active': '#ebeef2',
     '--dsw-specific-sidebar-nav-item-active-accent': '#e4edfd',
-    '--dsw-specific-selector': '#f4f6f9',
+    '--dsw-specific-selector': '#f5f6f7',
     '--dsw-specific-tip': '#f4f6f9',
     '--dsw-specific-input-major': '#ffffff',
     '--dsw-specific-login-input': '#f7f8fa',
@@ -169,7 +169,7 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-viewpill-active-bg': '#22252d',
     '--dsw-specific-sidebar-nav-item-active': '#252932',
     '--dsw-specific-sidebar-nav-item-active-accent': '#1d273a',
-    '--dsw-specific-selector': '#1f2229',
+    '--dsw-specific-selector': '#353638',
     '--dsw-specific-tip': '#1f2229',
     '--dsw-specific-input-major': '#22252d',
     '--dsw-specific-login-input': '#13151a',
@@ -419,7 +419,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
         : (isDark ? Math.round(20 + 68 * s) : Math.round(30 + 62 * s))
     const l1TabAlpha = isDark ? Math.round(22 + 78 * s) : Math.round(52 + 48 * s)
     const l1RowAlpha = isDark ? Math.round(18 + 82 * s) : Math.round(44 + 56 * s)
-    const l3ComposerAlpha = isDark ? Math.round(52 + 48 * s) : Math.round(78 + 22 * s)
+    const l3ComposerAlpha = isDark ? Math.round(44 + 56 * s) : Math.round(48 + 52 * s)
     const l3MenuAlpha = Math.round(56 + 30 * s)
     const l3PanelAlpha = isDark ? Math.round(32 + 68 * s) : Math.round(46 + 54 * s)
     const l3PanelCardAlpha = isDark ? Math.round(38 + 62 * s) : Math.round(52 + 48 * s)
@@ -473,10 +473,10 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     : Math.round(5 + 10 * s + 38 * s * s)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
-  const l2SurfaceAlpha = s >= 1 ? 94 : Math.round(4 + 10 * s + 44 * s * s)
-  const l3ComposerAlpha = input.mode === 'dark'
-    ? Math.round(28 + 64 * s)
-    : Math.round(78 + 20 * s)
+  const l2SurfaceAlpha = s >= 1 ? 94 : Math.round(3 + 8 * s + 36 * s * s)
+  // v0.3.17 frosted-glass composer solidity follows glassOpacity directly (40% at default),
+  // floored at 24% on the lowest slider stops so text stays legible without opaque white blocks.
+  const l3ComposerAlpha = Math.max(24, effectiveSolidity)
   const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
@@ -859,9 +859,9 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ['--dsw-alias-markdown-code-segment-selected', '--dsh-panel-elevated-bg', buttonElevatedAlpha, darkCardLift * 0.9],
     ['--dsw-alias-markdown-citation', '--dsh-panel-card-bg', tintWashAlpha, darkCardLift],
     ['--dsw-alias-markdown-tag', '--dsh-panel-subtle-bg', tintWashAlpha, darkCardLift],
-    ['--dsw-specific-input-major', '--dsh-composer-bg', m.l3ComposerAlpha, darkCardLift * 0.75],
+    ['--dsw-specific-input-major', '--dsh-composer-bg', m.l3ComposerAlpha, 0],
     ['--dsw-specific-login-input', '--dsh-codeblock-bg', m.l3ComposerAlpha, darkCardLift * 0.65],
-    ['--dsw-specific-selector', '--dsh-panel-bg', cardAlpha, darkCardLift],
+    ['--dsw-specific-selector', '--dsh-panel-bg', transparentLive ? 72 : Math.round(92 + 8 * s), 0],
     ['--dsw-specific-tip', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
     ['--dsw-specific-bubble', '--dsh-bubble-user-bg', transparentLive ? (isDark ? 64 : 76) : Math.round((isDark ? 68 : 78) + (nativeWindowMaterial ? 32 : 18) * s), darkSubtleLift * 0.5],
     ['--dsw-specific-bubble-highlight', '--dsw-specific-bubble', transparentLive ? (isDark ? 72 : 82) : Math.round((isDark ? 74 : 84) + (nativeWindowMaterial ? 26 : 14) * s), darkSubtleLift * 0.5],
