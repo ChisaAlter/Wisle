@@ -1309,7 +1309,7 @@
 /* ---- Popovers, Context Menu & Hover Card (Unified Frosted Overlay Surfaces) ---- */
 .dsh-bots-popover {
   position: fixed;
-  z-index: 1200;
+  z-index: 1450;
   min-width: 196px;
   padding: 4px;
   box-sizing: border-box;
@@ -1323,9 +1323,14 @@
   animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
-/* Modal-internal popover (AvatarPicker opened inside Create/Edit Bot modal) stays above modal backdrop. */
-.dsh-bots-popover[data-dsh-bots-popover='avatar-picker'] {
-  z-index: 1450;
+/* Non-modal shell popovers sit below modal backdrop (1400) while modal-internal popovers (e.g. avatar-picker) stay at 1450. */
+.dsh-bots-popover[data-dsh-bots-popover='create'],
+.dsh-bots-popover[data-dsh-bots-popover='options'],
+.dsh-bots-popover[data-dsh-bots-popover='conv-chats'],
+.dsh-bots-popover[data-dsh-bots-popover='panel-header-more'],
+.dsh-bots-popover[data-dsh-bots-popover='group-thread-menu'],
+.dsh-bots-popover[data-dsh-bots-popover='chats-row-menu'] {
+  z-index: 1200;
 }
 
 .dsh-bots-popover[data-motion='presence'] {
