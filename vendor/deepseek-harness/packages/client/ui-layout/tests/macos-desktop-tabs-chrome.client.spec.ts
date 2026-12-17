@@ -14,6 +14,7 @@ const css = readFileSync(fileURLToPath(new URL('../src/client/AppFrame.module.cs
 const rulesText = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 const baseThemeCss = readFileSync(fileURLToPath(new URL('../../ui-theme/src/styles/base.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
 const skinsThemeCss = readFileSync(fileURLToPath(new URL('../../ui-theme/src/styles/skins.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
+const sessionTabBarCss = readFileSync(fileURLToPath(new URL('../../ui-workspace/src/client/SessionTabBar.module.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 interface CssRuleBlock {
   selector: string
@@ -99,13 +100,14 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(rootBlock?.body).toMatch(/--dsh-window-corner-radius:\s*20px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-inset:\s*6px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-radius:\s*14px;/)
+    expect(rootBlock?.body).toMatch(/--dsh-tab-radius:\s*var\(--dsh-workspace-radius\);/)
 
     const winRule = baseBlocks.find(block =>
       block.selector.includes("html[data-platform='win32']") && block.selector.includes('html[data-native-window-frame]'),
     )
     expect(winRule?.body).toMatch(/--dsh-window-corner-radius:\s*8px;/)
     expect(winRule?.body).toMatch(/--dsh-workspace-inset:\s*4px;/)
-    expect(winRule?.body).toMatch(/--dsh-workspace-radius:\s*4px;/)
+    expect(winRule?.body).toMatch(/--dsh-workspace-radius:\s*8px;/)
 
     const maxRule = baseBlocks.find(block =>
       block.selector.includes('html[data-window-maximized]') && block.selector.includes('html[data-fullscreen]')
@@ -118,9 +120,16 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
       block.selector.includes("html[data-platform='win32'][data-window-maximized]")
       && block.selector.includes('html[data-native-window-frame][data-fullscreen]'),
     )
-    expect(winMaxRule?.body).toMatch(/--dsh-workspace-radius:\s*4px;/)
+    expect(winMaxRule?.body).toMatch(/--dsh-workspace-radius:\s*8px;/)
 
     expect(skinsThemeCss).not.toMatch(/--dsh-workspace-radius\s*:/)
     expect(skinsThemeCss).not.toMatch(/--dsh-workspace-inset\s*:/)
+    expect(skinsThemeCss).not.toMatch(/--dsh-tab-radius\s*:/)
+
+    const tabBlocks = parseRuleBlocks(sessionTabBarCss)
+    const tabRule = tabBlocks.find(block => block.selector === '.tab')
+    expect(tabRule?.body).toMatch(/border:\s*none;/)
+    expect(tabRule?.body).toMatch(/border-radius:\s*var\(--dsh-tab-radius,\s*var\(--dsh-workspace-radius,[^;]+\);/)
+    expect(tabRule?.body).toMatch(/corner-shape:\s*round;/)
   })
 })

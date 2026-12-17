@@ -98,7 +98,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   let codeblockBg: string
   let codeblockHeaderBg: string
   let rowSelectedBg: string
-  let tabActiveBg: string
+  let elevatedBg: string
   let composerBg: string
   let popoverBg: string
   let panelBg: string
@@ -142,7 +142,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.85, H: surfaceHue })
     codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: raisedC * 0.8, H: surfaceHue })
     rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
-    tabActiveBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    elevatedBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     popoverBg = oklchToHex({ L: popoverL, C: raisedC * 0.9, H: surfaceHue })
     panelBg = oklchToHex({ L: panelL, C: cardC, H: surfaceHue })
@@ -178,7 +178,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.95, H: surfaceHue })
     codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: frameC * 0.9, H: surfaceHue })
     rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
-    tabActiveBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    elevatedBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     popoverBg = oklchToHex({ L: elevatedL, C: raisedC * 0.85, H: surfaceHue })
     panelBg = oklchToHex({ L: panelL, C: cardC * 0.95, H: surfaceHue })
@@ -281,19 +281,19 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   })
 
   const cardTileFill = isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.52)'
-  const floatingFill = isDark ? cardFill : tabActiveBg
+  const floatingFill = isDark ? cardFill : elevatedBg
   const floatingHover = mixOklch(floatingFill, seeds.foreground, isDark ? 0.065 : 0.045)
   const ghostActiveFill = isDark ? mixOklch(rowSelectedBg, seeds.foreground, 0.04) : panelRailBg
   const ghostActiveHover = mixOklch(ghostActiveFill, seeds.foreground, isDark ? 0.07 : 0.04)
   const ghostActiveBorder = withAlpha(borderInkHex, isDark ? 0.34 : 0.36)
   const hoverSolid = mixOklch(surfaceBg, seeds.foreground, isDark ? 0.075 : 0.052)
-  const codeSegmentSelected = isDark ? cardFillHover : tabActiveBg
+  const codeSegmentSelected = isDark ? cardFillHover : elevatedBg
   const codeSegmentUnselected = isDark ? surfaceBg : codeblockHeaderBg
   const hovercardBg = isDark
     ? popoverBg
     : oklchToHex({ L: 0.25, C: achromaticTheme ? 0 : Math.min(frameC, 0.015), H: surfaceHue })
   const tooltipBg = isDark
-    ? tabActiveBg
+    ? elevatedBg
     : oklchToHex({ L: 0.24, C: achromaticTheme ? 0 : Math.min(frameC, 0.015), H: surfaceHue })
   const tooltipLabel = isDark ? seeds.foreground : '#ffffff'
   const dimmedForeground = mixOklch(seeds.foreground, surfaceBg, isDark ? 0.72 : 0.80)
@@ -326,9 +326,9 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsw-alias-card-fill': cardFill,
     '--dsw-alias-card-fill-hover': cardFillHover,
     '--dsw-alias-card-tile-fill': cardTileFill,
-    '--dsw-alias-settings-card-fill': isDark ? rowSelectedBg : tabActiveBg,
+    '--dsw-alias-settings-card-fill': isDark ? rowSelectedBg : elevatedBg,
     '--dsw-alias-button-contrast-fill': secondaryForeground,
-    '--dsw-alias-button-elevated-fill': isDark ? tabActiveBg : surfaceBg,
+    '--dsw-alias-button-elevated-fill': isDark ? elevatedBg : surfaceBg,
     '--dsw-alias-button-floating-fill': floatingFill,
     '--dsw-alias-button-floating-hover': floatingHover,
     '--dsw-alias-button-ghost-active-border': ghostActiveBorder,
@@ -435,7 +435,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-window-ring': windowRing,
     '--dsh-frame-ring-highlight': frameRingHighlight,
     '--dsh-chrome-topbar-bg': frameBg,
-    '--dsh-chrome-tab-active-bg': tabActiveBg,
+    '--dsh-chrome-tab-active-bg': surfaceBg,
     '--dsh-chrome-tab-active-shadow': isDark
       ? '0 1px 2px rgb(0 0 0 / 0.12)'
       : `0 1px 3px rgb(${shadowRgb} / 0.05), 0 0.5px 1px rgb(${shadowRgb} / 0.03)`,
@@ -453,7 +453,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
       ? '0 2px 10px rgb(0 0 0 / 0.28)'
       : `0 1px 3px rgb(${shadowRgb} / 0.05)`,
     '--dsh-viewpill-track-bg': viewpillTrackBg,
-    '--dsh-viewpill-active-bg': tabActiveBg,
+    '--dsh-viewpill-active-bg': elevatedBg,
     '--dsh-viewpill-active-shadow': isDark
       ? '0 1px 2px rgb(0 0 0 / 0.12)'
       : `0 1px 2px rgb(${shadowRgb} / 0.06)`,
@@ -475,7 +475,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
 
     '--dsh-panel-bg': panelBg,
     '--dsh-panel-rail-bg': panelRailBg,
-    '--dsh-panel-card-bg': isDark ? rowSelectedBg : tabActiveBg,
+    '--dsh-panel-card-bg': isDark ? rowSelectedBg : elevatedBg,
     '--dsh-panel-elevated-bg': popoverBg,
     '--dsh-panel-elevated-surface-bg': popoverBg,
 
