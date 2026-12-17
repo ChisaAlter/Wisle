@@ -227,4 +227,23 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarationsFrom(tabOrdinary, '.overflowBtn')?.get('transition')).not.toContain('transform')
     expect(declarationsFrom(tabOrdinary, '.overflowBtn:active')?.get('transform')).toBeUndefined()
   })
+
+  it('gives selected sidebar rows matched-slot floating elevation, outer hairline hygiene, active feedback, and single-stroke keyboard focus', () => {
+    const restShadow = rowDeclarations('.sessionRow')?.get('box-shadow')
+    expect(restShadow).toBe(
+      '0 0 0 0.5px transparent, 0 1px 2px -0.5px transparent, 0 4px 10px -4px transparent, inset 0 1px 0 transparent',
+    )
+    const selected = rowDeclarations(':global([data-dsh-sidebar]) .sessionRow.sessionCard.selected')
+    expect(selected?.get('position')).toBe('relative')
+    expect(selected?.get('z-index')).toBe('1')
+    expect(selected?.get('box-shadow')).toContain('0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent)')
+    expect(selected?.get('box-shadow')).toContain('var(--dsh-sidebar-row-selected-shadow')
+    expect(selected?.get('box-shadow')).not.toContain('inset 0 0 0 0.5px')
+    expect(rowDeclarations('.sessionRow:not(.selected):active')?.get('background-color'))
+      .toBe('var(--dsw-alias-interactive-bg-active)')
+    expect(rowDeclarations('.sessionRow:not(.selected):active')?.get('transform')).toBeUndefined()
+    expect(rowDeclarations('.sessionRow:focus-visible')?.get('outline-offset')).toBe('-2px')
+    expect(rowDeclarations(":global(html[data-input-modality='keyboard']) .sessionRow.selected:focus-visible")?.get('--dsh-sidebar-row-selected-border'))
+      .toBe('transparent')
+  })
 })

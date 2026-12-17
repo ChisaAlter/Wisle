@@ -65,6 +65,38 @@ function pickLocalDeviceId(state) {
 }
 
 /**
+ * Build a cloud `session/create` / `workspace/create` routing choice for `spaceId`.
+ * Preserves `cloud-local-target` only when `spaceId` matches the active Space so
+ * cross-space device IDs never leak, while enforcing availability checks on the active Space.
+ * @param {Record<string, any>} state
+ * @param {string | undefined} target
+ * @param {string} spaceId
+ * @param {string} locale
+ */
+function resolveCloudCreateChoice(state, target, spaceId, locale) {
+  const sameActiveSpace = !state.activeSpaceId || !spaceId || spaceId === state.activeSpaceId;
+  const effectiveTarget = sameActiveSpace && target === 'cloud-local-target' ? 'cloud-local-target' : 'cloud-sandbox';
+  if (sameActiveSpace) {
+    const reason = targetUnavailable(state, effectiveTarget, effectiveTarget === 'cloud-local-target' ? state.targetDeviceId : '');
+    if (reason) {
+      return { backend: 'cloud', spaceId, unavailableReason: translateCloud(locale, reason) };
+    }
+  }
+  if (effectiveTarget === 'cloud-local-target') {
+    return {
+      backend: 'cloud',
+      spaceId,
+      mode: 'local-target',
+      executionTarget: {
+        kind: 'local-daemon',
+        deviceId: pickLocalDeviceId(state),
+      },
+    };
+  }
+  return { backend: 'cloud', spaceId, mode: 'sandbox' };
+}
+
+/**
  * Resolve multiplexer `session/create` & `workspace/create` execution target
  * from the active cloud UI state.
  * @param {() => Record<string, any>} getState
@@ -80,24 +112,13 @@ function createTargetResolver(getState, getCreateOverride) {
     }
     const state = getState();
     const target = state.executionTarget;
+    const locale = getActiveCloudLocale() || globalThis.navigator?.language || 'en';
+    if (ctx?.inferredTarget?.backend === 'cloud') {
+      const spaceId = ctx.inferredTarget.spaceId || pickSpaceId(state);
+      return resolveCloudCreateChoice(state, target, spaceId, locale);
+    }
     if (!target || target === 'local') return { backend: 'local', mode: 'local' };
-    const spaceId = pickSpaceId(state);
-    const reason = targetUnavailable(state, target, state.targetDeviceId);
-    if (reason) {
-      return { backend: 'cloud', spaceId, unavailableReason: translateCloud(getActiveCloudLocale() || globalThis.navigator?.language || 'en', reason) };
-    }
-    if (target === 'cloud-local-target') {
-      return {
-        backend: 'cloud',
-        spaceId,
-        mode: 'local-target',
-        executionTarget: {
-          kind: 'local-daemon',
-          deviceId: pickLocalDeviceId(state),
-        },
-      };
-    }
-    return { backend: 'cloud', spaceId, mode: 'sandbox' };
+    return resolveCloudCreateChoice(state, target, pickSpaceId(state), locale);
   };
 }
 
@@ -184,6 +205,84 @@ function buildCloudBackends(state, readState, customFactory, opts = {}) {
       return Boolean(cur.proxyBaseUrl && !isDeviceBlocked(cur) && sameAuthContext(context, authContextOf(cur)));
     },
   })];
+}
+
+/**
+ * Sync confirmed cloud execution targets from `session/list` or `api-session/added` summaries into `cloudStore`.
+ * @param {readonly any[]} summaries
+ * @param {any} store
+ */
+function syncCloudSummaryTargets(summaries, store) {
+  if (!store || !Array.isArray(summaries) || summaries.length === 0) return;
+  /** @type {Array<{ sessionId: string, mode: 'cloud-local-target' | 'cloud-sandbox', spaceId: string, deviceId: string }>} */
+  const entries = [];
+  for (const summary of summaries) {
+    if (!summary || typeof summary !== 'object' || typeof summary.sessionId !== 'string') continue;
+    const parsed = decodeCloudId(summary.sessionId);
+    if (!parsed) continue;
+    const reported = reportedTarget(summary);
+    if (reported.mode === 'cloud-unconfirmed') continue;
+    entries.push({
+      sessionId: summary.sessionId,
+      mode: /** @type {'cloud-local-target' | 'cloud-sandbox'} */ (reported.mode),
+      spaceId: parsed.spaceId,
+      deviceId: reported.deviceId,
+    });
+  }
+  if (entries.length === 0) return;
+  if (typeof store.syncSessionTargets === 'function') {
+    store.syncSessionTargets(entries);
+    return;
+  }
+  for (const entry of entries) {
+    store.recordSessionTarget?.(entry.sessionId, entry.mode, { spaceId: entry.spaceId, deviceId: entry.deviceId });
+  }
+}
+
+/**
+ * Observe `$events` frames to mirror newly added cloud session execution targets into `cloudStore`.
+ * @param {AsyncIterable<any>} source
+ * @param {any} store
+ */
+async function* tapCloudEventTargets(source, store) {
+  for await (const frame of source) {
+    if (frame?.type === 'emit' && frame.event === 'api-session/added' && Array.isArray(frame.args) && frame.args[0]) {
+      syncCloudSummaryTargets([frame.args[0]], store);
+    }
+    yield frame;
+  }
+}
+
+/** @param {{ muxRpc: any, channel: string, endpoint: string, payload: any, callOpts: any, context: ReturnType<typeof authContextOf>, response: any, getEffectiveState: () => Record<string, any>, store: any }} opts */
+async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store }) {
+  const currentCtx = authContextOf(getEffectiveState());
+  if (!sameAuthContext(context, currentCtx)) {
+    if (sameAuthContext(context, currentCtx, { checkSpace: false })) {
+      const retried = await muxRpc.call(channel, endpoint, payload, callOpts);
+      if (retried?.ok && Array.isArray(retried.value?.items)) syncCloudSummaryTargets(retried.value.items, store);
+      return retried;
+    }
+    return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud account changed' } };
+  }
+  if (response?.ok && Array.isArray(response.value?.items)) {
+    syncCloudSummaryTargets(response.value.items, store);
+  }
+  return response;
+}
+
+/** @param {{ context: ReturnType<typeof authContextOf>, response: any, getEffectiveState: () => Record<string, any>, store: any }} opts */
+function settleSessionCreateCall({ context, response, getEffectiveState, store }) {
+  if (!response?.ok || !response?.value?.sessionId || !store) return response;
+  const parsed = decodeCloudId(response.value.sessionId);
+  if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+    return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
+  }
+  const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: 'local', deviceId: '' };
+  store.recordSessionTarget(response.value.sessionId, mode, {
+    spaceId: parsed?.spaceId || '',
+    deviceId,
+  });
+  return response;
 }
 
 /**
@@ -307,32 +406,22 @@ export function bootstrapCloudMultiplexer(options = {}) {
           call: async (channel, endpoint, payload, callOpts) => {
             const context = authContextOf(getEffectiveState());
             const response = await muxRpc.call(channel, endpoint, payload, callOpts);
-            if (endpoint === 'session/list' && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
-              // DSH coalesces overlapping list refreshes. Repeat only the read, never a create or prompt.
-              if (sameAuthContext(context, authContextOf(getEffectiveState()), { checkSpace: false })) {
-                return muxRpc.call(channel, endpoint, payload, callOpts);
-              }
-              return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud account changed' } };
+            if (endpoint === 'session/list') {
+              return settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store });
             }
-            if (
-              endpoint === 'session/create'
-              && response?.ok
-              && response?.value?.sessionId
-              && store
-            ) {
-              const parsed = decodeCloudId(response.value.sessionId);
-              if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
-                return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
-              }
-              const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: 'local', deviceId: '' };
-              store.recordSessionTarget(response.value.sessionId, mode, {
-                spaceId: parsed?.spaceId || '',
-                deviceId,
-              });
+            if (endpoint === 'session/create') {
+              return settleSessionCreateCall({ context, response, getEffectiveState, store });
             }
             return response;
           },
-          open: (channel, endpoint, payload, signal, uplink) => muxRpc.open(channel, endpoint, payload, signal, uplink),
+          open: (channel, endpoint, payload, signal, uplink) => {
+            const stream = muxRpc.open(channel, endpoint, payload, signal, uplink);
+            const cleanEp = String(endpoint || '').replace(/^\/+/, '');
+            if (store && (cleanEp === '$events' || cleanEp === 'api/$events')) {
+              return tapCloudEventTargets(stream, store);
+            }
+            return stream;
+          },
           resetStreams: (reason) => {
             const backendReset = typeof activeLocalBackend?.resetStreams === 'function'
               ? activeLocalBackend.resetStreams

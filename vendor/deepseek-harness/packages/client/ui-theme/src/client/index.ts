@@ -38,8 +38,8 @@ import {
 } from '../theme-family.ts'
 import { listThemeFamilies, resolveThemeFamily } from '../builtin-families.ts'
 import {
-  BACKGROUND_EFFECT_VARIANTS, DEFAULT_BACKGROUND_EFFECT_VARIANT,
-  TRANSPARENT_MIN_BLUR, clampBackgroundEffectCount,
+  BACKGROUND_EFFECT_VARIANTS, DEEPSEEK_GRADIENT_TOKENS, DEFAULT_BACKGROUND_EFFECT_VARIANT,
+  GRADIENT_THEME_TOKENS, TRANSPARENT_MIN_BLUR, clampBackgroundEffectCount,
   clampBackgroundEffectSpeed, clampWallpaperEffect, isWallpaperDataUrl,
   sanitizeBackgroundEffectColors,
 } from '../wallpaper.ts'
@@ -1423,6 +1423,17 @@ export function apply(ctx: ClientContext): void {
   ctx.provide('theme', theme)
   installIconSprite(ctx, theme.getTheme().active.icons)
 
+  const resolveSnapshotGradientTokens = (snapshot: ThemeSnapshot): Record<string, string> => {
+    const scheme = snapshot.active.colorScheme
+    const fallback = DEEPSEEK_GRADIENT_TOKENS[scheme]
+    const tokens: Record<string, string> = {}
+    for (const name of GRADIENT_THEME_TOKENS) {
+      const value = snapshot.active.tokens[name]
+      tokens[name] = value !== undefined && value.length > 0 ? value : fallback[name]
+    }
+    return tokens
+  }
+
   const extras = (snapshot: ThemeSnapshot): void => {
     applyAppearanceDocumentExtras({
       minimalMode: snapshot.minimalMode === true,
@@ -1440,6 +1451,9 @@ export function apply(ctx: ClientContext): void {
       backgroundEffectSpeed: snapshot.backgroundEffectSpeed,
       backgroundEffectCount: snapshot.backgroundEffectCount,
       backgroundEffectVariant: snapshot.backgroundEffectVariant,
+      colorScheme: snapshot.active.colorScheme,
+      skin: snapshot.active.skin ?? DEFAULT_THEME_SKIN,
+      themeGradientTokens: resolveSnapshotGradientTokens(snapshot),
       cursorEffectEnabled: snapshot.cursorEffectEnabled,
       cursorEffect: snapshot.cursorEffect,
       cursorEffectColors: snapshot.cursorEffectColors,

@@ -145,6 +145,7 @@ export function TelegramAccessSettings({ account, busy = false, onSave }) {
             'data-kind': 'primary',
             disabled: busy,
             loading: busy,
+            feedback: busy ? '保存中…' : undefined,
           }, '保存访问设置'))
       : null);
 }

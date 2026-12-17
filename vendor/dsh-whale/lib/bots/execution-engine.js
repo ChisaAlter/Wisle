@@ -35,6 +35,8 @@ import { appendDecisionTsv, botMetaDir, botsRootDir } from './fs-home.js';
 import { BOT_OWNER_WORK } from './session-runtime.js';
 import { ITEM_LIMITS } from './items-validation.js';
 import { createExecutionDelivery, ingestExecutionBrief } from './runtime-live-wiring.js';
+import { assertBotLeaseActive, isBotPlacementWritable } from './fencing-guard.js';
+import { recordFencedWorkerReceipt, verifyWorkerReceiptLeaseEpoch } from './resident-fencing.js';
 import { ACTIVE_EXECUTION_STATES } from './work-store-executions.js';
 import {
   createWorktreeRunner,
@@ -596,6 +598,13 @@ export function createExecutionEngine(deps) {
     return formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome: null, reservationId });
   }
 
+  /** @param {string} botId @param {unknown} rawEpoch */
+  function resolveBoundLeaseEpoch(botId, rawEpoch) {
+    const activeFence = assertBotLeaseActive(runtime.db, botId, /** @type {any} */ (rawEpoch));
+    const parsed = Number(rawEpoch);
+    return Number.isInteger(parsed) && parsed >= 1 ? parsed : (activeFence?.leaseEpoch ?? 1);
+  }
+
   /**
    * Single execution submission entry point across all four machine carriers.
    * @param {any} rawSpec
@@ -606,12 +615,16 @@ export function createExecutionEngine(deps) {
       allowCustomVerifyCmd: options.allowCustomVerifyCmd === true, customVerifyProfiles,
     });
     const awaitCompletion = options.awaitCompletion === true || rawSpec?.awaitCompletion === true;
-    const requested = {
-      ...spec, createTrackingItem: Boolean(options.createTrackingItem ?? rawSpec?.createTrackingItem),
-      awaitCompletion, inlineCallId: awaitCompletion ? activeToolCallId(options.exec, spec.parentSessionId) : null,
-    };
     const bot = runtime.botsStore?.getBot?.(spec.botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${spec.botId}`), { code: 'bot_not_found' });
+    const boundLeaseEpoch = resolveBoundLeaseEpoch(spec.botId, options.leaseEpoch ?? rawSpec?.leaseEpoch);
+    const requestedWithEpoch = {
+      ...spec,
+      leaseEpoch: boundLeaseEpoch,
+      createTrackingItem: Boolean(options.createTrackingItem ?? rawSpec?.createTrackingItem),
+      awaitCompletion,
+      inlineCallId: awaitCompletion ? activeToolCallId(options.exec, spec.parentSessionId) : null,
+    };
 
     const worktreeRunner = spec.into === 'report' ? null : resolveRunner(options.worktreeRunner);
     const controlBridge = resolveBridge(options.controlBridge);
@@ -619,16 +632,17 @@ export function createExecutionEngine(deps) {
     const safeCwd = !isRemote || (spec.machineKind === 'cloud' && spec.into !== 'report')
       ? worktreeRunner.validateWorkerCwd(spec.cwd) : spec.cwd;
 
-    const reserved = await admit(requested, specDigest, safeCwd, controlBridge);
-    if (reserved.idempotent) return formatIdempotentSubmitResponse(reserved);
+    const reserved = await admit(requestedWithEpoch, specDigest, safeCwd, controlBridge);
+    if (reserved.idempotent) return { ...formatIdempotentSubmitResponse(reserved), leaseEpoch: boundLeaseEpoch };
     const { execution, work, spec: fullSpec } = reserved;
     const dispatchArgs = {
-      bot, spec: fullSpec, specDigest, executionId: execution.executionId, attemptEpoch: execution.attemptEpoch,
+      bot, spec: { ...fullSpec, leaseEpoch: boundLeaseEpoch }, specDigest, executionId: execution.executionId, attemptEpoch: execution.attemptEpoch,
       work, safeCwd, worktreeRunner, options, controlBridge, admissionTaskId: `bot-exec:${spec.dispatchId}`,
       reservationId: execution.budgetReservationId, awaitCompletion,
     };
     inFlightDispatches.add(spec.dispatchId);
-    return isRemote ? dispatchRemoteExecution(dispatchArgs) : dispatchLocalExecution(dispatchArgs);
+    const submitted = await (isRemote ? dispatchRemoteExecution(dispatchArgs) : dispatchLocalExecution(dispatchArgs));
+    return submitted && typeof submitted === 'object' ? { ...submitted, leaseEpoch: boundLeaseEpoch } : submitted;
   }
 
   /** @param {any} row @param {any} worktreeRunner @param {string} reason */
@@ -672,6 +686,7 @@ export function createExecutionEngine(deps) {
     let skippedInFlight = 0;
 
     for (const row of active) {
+      if (!isBotPlacementWritable(runtime.db, row.botId).allowed) continue;
       if (inFlightDispatches.has(row.dispatchId)) { skippedInFlight += 1; continue; }
       if (row.machineKind !== 'local') {
         // Do not block local startup on a node or on model inference.
@@ -738,7 +753,23 @@ export function createExecutionEngine(deps) {
       workStore: runtime.workStore, budgetService: runtime.budgetService, itemsStore: runtime.itemsStore,
       eventBus: runtime.eventBus, controlBridge: resolveBridge(params?.controlBridge), ...params,
     }),
-    settleExecutionConditional: (/** @type {any} */ params) => runtime.workStore.settleExecutionConditional(params),
+    /** @param {{ dispatchId: string, botId: string, leaseEpoch: number, outcome: string, result?: any, now?: number }} payload */
+    submitWorkerReceipt: (payload) => recordFencedWorkerReceipt(runtime.db, payload, payload?.now),
+    /** @param {any} params */
+    settleExecutionConditional: (params) => {
+      if (runtime.db && params?.leaseEpoch !== undefined) {
+        const targetBotId = params.botId || runtime.workStore?.getExecutionByDispatch?.(params.dispatchId)?.botId;
+        if (targetBotId) {
+          verifyWorkerReceiptLeaseEpoch(runtime.db, {
+            dispatchId: String(params.dispatchId ?? ''),
+            botId: String(targetBotId),
+            leaseEpoch: Number(params.leaseEpoch),
+            outcome: String(params.terminalState ?? 'settled'),
+          });
+        }
+      }
+      return runtime.workStore.settleExecutionConditional(params);
+    },
     getExecutionByDispatch: (/** @type {string} */ dispatchId) => runtime.workStore.getExecutionByDispatch(dispatchId),
     listExecutions: (/** @type {any} */ opts) => runtime.workStore.listExecutions(opts),
   };

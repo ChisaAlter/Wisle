@@ -37,6 +37,7 @@ const {
 const {
   buildRestoredSessionHeader,
   computeInheritedEventCount,
+  extractEventTitleCandidate,
   extractSubagentCatalog,
   normalizeDelegationDepth,
   normalizeSessionIdMap,
@@ -168,40 +169,43 @@ function redactAuditString(text) {
   return res && res.ok && typeof res.text === 'string' ? res.text : '[REDACTED]';
 }
 
-/**
- * Parse raw JSONL lines into `{ header, normalizedEvents, derivedTitle, attRefs }`.
- * @param {string[]} lines
- * @param {string} titleOverride
- * @param {() => number} nowFn
- */
-function parseSessionLinesForExport(lines, titleOverride, nowFn) {
+/** @param {Record<string, any>} evt @param {Record<string, any>} sanitized @param {number} seq @param {Record<string, any>} header @param {() => number} nowFn */
+function buildNormalizedExportEvent(evt, sanitized, seq, header, nowFn) {
+  return {
+    ...sanitized,
+    type: typeof evt.type === 'string' ? evt.type : sanitized.type,
+    seq,
+    time: Number.isFinite(evt.time) ? Math.trunc(Number(evt.time)) : (Number(header.createdAt) || nowFn()),
+    data: sanitized.data === undefined ? {} : sanitized.data,
+    ignorable: evt.ignorable === true,
+  };
+}
+
+/** @param {string[]} lines @param {string} titleOverride @param {() => number} nowFn @param {number} [upToSeq] */
+function parseSessionLinesForExport(lines, titleOverride, nowFn, upToSeq) {
   const header = JSON.parse(lines[0]);
   if (!header || header.type !== 'session' || typeof header.id !== 'string') {
     throw createCloudError('BUNDLE_CORRUPT_LOG', 'First JSONL line is not a valid session header');
   }
   const normalizedEvents = [];
   let derivedTitle = titleOverride ? redactAuditString(titleOverride) : '';
+  let presentationTitle = '';
   /** @type {Map<string, any>} */
   const attRefs = new Map();
+  const seqCap = Number.isInteger(upToSeq) && Number(upToSeq) >= -1 ? Number(upToSeq) : null;
 
   for (let i = 1; i < lines.length; i += 1) {
     const evt = JSON.parse(lines[i]);
     if (!evt || typeof evt !== 'object' || Array.isArray(evt)) continue;
+    if (seqCap !== null && normalizedEvents.length > seqCap) break;
     collectAttachmentRefs(evt, attRefs);
     const sanitizedEvt = /** @type {Record<string, any>} */ (sanitizeExportValue(evt));
-    if (!derivedTitle && sanitizedEvt.type === 'session/title' && typeof sanitizedEvt.data?.title === 'string') {
-      derivedTitle = redactAuditString(sanitizedEvt.data.title.trim());
-    }
-    normalizedEvents.push({
-      ...sanitizedEvt,
-      type: typeof evt.type === 'string' ? evt.type : sanitizedEvt.type,
-      seq: normalizedEvents.length,
-      time: Number.isFinite(evt.time) ? Math.trunc(Number(evt.time)) : (Number(header.createdAt) || nowFn()),
-      data: sanitizedEvt.data === undefined ? {} : sanitizedEvt.data,
-      ignorable: evt.ignorable === true,
-    });
+    const titleHit = titleOverride ? null : extractEventTitleCandidate(sanitizedEvt);
+    if (titleHit?.kind === 'title') derivedTitle = redactAuditString(titleHit.value);
+    else if (titleHit?.kind === 'presentation') presentationTitle = redactAuditString(titleHit.value);
+    normalizedEvents.push(buildNormalizedExportEvent(evt, sanitizedEvt, normalizedEvents.length, header, nowFn));
   }
-  return { header, normalizedEvents, derivedTitle, attRefs };
+  return { header, normalizedEvents, derivedTitle: derivedTitle || presentationTitle, attRefs };
 }
 
 /**
@@ -351,69 +355,60 @@ function buildBundleManifest(opts, header, normalizedEvents, derivedTitle, attac
   };
 }
 
-/**
- * Read local JSONL session + verified attachments and pack into Portable Session Bundle v1.
- * @param {{
- *   dshHome?: string,
- *   sessionId: string,
- *   spaceId?: string,
- *   cwd?: string,
- *   title?: string,
- *   workspaceRef?: Record<string, any>,
- *   modelContext?: Record<string, any>,
- *   clientVersion?: string,
- *   now?: () => number,
- * }} opts
- */
-function packLocalSessionToBundle(opts) {
-  const nowFn = typeof opts?.now === 'function' ? opts.now : () => Date.now();
-  const dshHome = opts?.dshHome ? path.resolve(opts.dshHome) : tryGetDesktopDshHome();
-  if (!dshHome) throw createCloudError('DSH_HOME_UNAVAILABLE', 'Desktop DSH_HOME is not available');
-  const rawSessionId = String(opts?.sessionId || '').trim();
-  if (!rawSessionId) throw createCloudError('VALIDATION_ERROR', 'sessionId is required');
-
-  const found = findLocalSessionLogFile(dshHome, rawSessionId, opts?.cwd);
+/** @param {string} dshHome @param {string} rawSessionId @param {string | undefined} cwd */
+function loadLocalSessionLogLines(dshHome, rawSessionId, cwd) {
+  const found = findLocalSessionLogFile(dshHome, rawSessionId, cwd);
   const rawLimit = found.isZstd ? MAX_COMPRESSED_BYTES : MAX_UNCOMPRESSED_BYTES;
   if (fs.statSync(found.path).size > rawLimit) {
     throw createCloudError('BUNDLE_TOO_LARGE', `Session log file exceeds maximum allowed size (${rawLimit} bytes)`);
   }
-  /** @type {Buffer | null} */
-  let decoded = decodeSessionLogBytes(fs.readFileSync(found.path), found.isZstd, MAX_UNCOMPRESSED_BYTES);
-  /** @type {string[] | null} */
-  let lines = decoded.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
-  decoded = null;
+  const decoded = decodeSessionLogBytes(fs.readFileSync(found.path), found.isZstd, MAX_UNCOMPRESSED_BYTES);
+  const lines = decoded.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
   if (lines.length === 0) throw createCloudError('BUNDLE_CORRUPT_LOG', 'Empty JSONL session log');
+  return lines;
+}
 
-  const titleOverride = typeof opts?.title === 'string' && opts.title.trim() ? opts.title.trim() : '';
-  const { header, normalizedEvents, derivedTitle, attRefs } = parseSessionLinesForExport(lines, titleOverride, nowFn);
-  lines = null;
-  const { blobs, attachmentManifest } = loadVerifiedLocalAttachments(dshHome, attRefs);
-
-  /** @type {Buffer | null} */
-  let uncompressedBuf = Buffer.from(normalizedEvents.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
+/** @param {Array<Record<string, any>>} normalizedEvents */
+function compressExportedEvents(normalizedEvents) {
+  const uncompressedBuf = Buffer.from(normalizedEvents.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
   if (uncompressedBuf.byteLength > MAX_UNCOMPRESSED_BYTES) {
     throw createCloudError('BUNDLE_TOO_LARGE', 'Exported events exceed maximum uncompressed size');
   }
-  /** @type {Buffer | null} */
-  let compressedBuf = zlib.gzipSync(uncompressedBuf);
+  const compressedBuf = zlib.gzipSync(uncompressedBuf);
   if (compressedBuf.byteLength > MAX_COMPRESSED_BYTES) {
     throw createCloudError('BUNDLE_TOO_LARGE', 'Exported events exceed maximum compressed size');
   }
-  const manifest = buildBundleManifest(opts || {}, header, normalizedEvents, derivedTitle, attachmentManifest, uncompressedBuf, compressedBuf, nowFn);
-  uncompressedBuf = null;
-  const subagentCatalog = extractSubagentCatalog(normalizedEvents);
-  const eventsGzipBase64 = compressedBuf.toString('base64');
-  compressedBuf = null;
+  return { uncompressedBuf, compressedBuf };
+}
 
+/**
+ * Read local JSONL session + verified attachments and pack into Portable Session Bundle v1.
+ * @param {{ dshHome?: string, sessionId: string, spaceId?: string, cwd?: string, title?: string, upToSeq?: number, expectedAgentPreset?: string, workspaceRef?: Record<string, any>, modelContext?: Record<string, any>, clientVersion?: string, now?: () => number }} opts
+ */
+function packLocalSessionToBundle(opts) {
+  const safeOpts = opts || /** @type {any} */ ({});
+  const nowFn = typeof safeOpts.now === 'function' ? safeOpts.now : () => Date.now();
+  const dshHome = safeOpts.dshHome ? path.resolve(safeOpts.dshHome) : tryGetDesktopDshHome();
+  if (!dshHome) throw createCloudError('DSH_HOME_UNAVAILABLE', 'Desktop DSH_HOME is not available');
+  const rawSessionId = String(safeOpts.sessionId || '').trim();
+  if (!rawSessionId) throw createCloudError('VALIDATION_ERROR', 'sessionId is required');
+
+  const lines = loadLocalSessionLogLines(dshHome, rawSessionId, safeOpts.cwd);
+  const titleOverride = typeof safeOpts.title === 'string' && safeOpts.title.trim() ? safeOpts.title.trim() : '';
+  const { header, normalizedEvents, derivedTitle, attRefs } = parseSessionLinesForExport(lines, titleOverride, nowFn, safeOpts.upToSeq);
+  if (safeOpts.expectedAgentPreset && header.agentPreset && header.agentPreset !== safeOpts.expectedAgentPreset) {
+    throw createCloudError('VALIDATION_ERROR', `Session agentPreset ${header.agentPreset} does not match ${safeOpts.expectedAgentPreset}`);
+  }
+  const { blobs, attachmentManifest } = loadVerifiedLocalAttachments(dshHome, attRefs);
+  const { uncompressedBuf, compressedBuf } = compressExportedEvents(normalizedEvents);
+  const manifest = buildBundleManifest(safeOpts, header, normalizedEvents, derivedTitle, attachmentManifest, uncompressedBuf, compressedBuf, nowFn);
   return {
-    bundleVersion: BUNDLE_VERSION,
-    bundleSha256: computeBundleSha256(manifest),
-    manifest,
-    eventsCodec: 'gzip',
-    eventsGzipBase64,
-    blobs,
-    localSessionId: header.id,
-    subagentCatalog,
+    bundleVersion: BUNDLE_VERSION, bundleSha256: computeBundleSha256(manifest), manifest,
+    eventsCodec: 'gzip', eventsGzipBase64: compressedBuf.toString('base64'), blobs,
+    localSessionId: header.id, cwd: typeof header.cwd === 'string' ? header.cwd : null,
+    agentPreset: typeof header.agentPreset === 'string' ? header.agentPreset : null,
+    eventCount: normalizedEvents.length, tailSeq: normalizedEvents.length > 0 ? normalizedEvents.length - 1 : -1,
+    subagentCatalog: extractSubagentCatalog(normalizedEvents),
   };
 }
 
@@ -622,29 +617,17 @@ function parseVerifiedBundleEvents(bundle, manifest) {
   return { parsedEvents };
 }
 
-/**
- * Pre-check target session non-existence, serialize remapped events, and write
- * verified attachments + session file with rollback on failure.
- * @param {{
- *   dshHome: string,
- *   resolvedCwd: string | undefined,
- *   localSessionId: string,
- *   manifest: Record<string, any>,
- *   header: Record<string, any>,
- *   parsedEvents: Array<Record<string, any>>,
- *   preparedAttachments: Array<{ sha: string, bucket: string, bytes: Buffer }>,
- *   sessionIdMap: Record<string, string> | undefined,
- *   compression: 'zstd' | 'none' | undefined,
- *   beforePersist?: () => void,
- * }} params
- */
+/** @param {Record<string, any>} params */
 function persistRestoredSessionFiles(params) {
-  const { dshHome, resolvedCwd, localSessionId, manifest, header, parsedEvents, preparedAttachments } = params;
+  const { dshHome, resolvedCwd, ensureScratchCwd, localSessionId, manifest, header, parsedEvents, preparedAttachments } = params;
   const sessionsRoot = path.join(dshHome, 'sessions');
-  const projectDirPath = path.join(sessionsRoot, resolvedCwd ? projectKey(resolvedCwd) : '_no-cwd');
-  const candidateSessionDir = path.join(projectDirPath, encodeSegment(localSessionId));
+  const projectDirPath = path.join(sessionsRoot, projectKey(resolvedCwd));
   assertNoSymlinkSegmentsUnder(dshHome, sessionsRoot);
-  const { safePath: sessionDirPath, targetStat: existingDirStat } = assertNoSymlinkSegmentsUnder(sessionsRoot, candidateSessionDir);
+  if (ensureScratchCwd) assertNoSymlinkSegmentsUnder(dshHome, resolvedCwd);
+  const { safePath: sessionDirPath, targetStat: existingDirStat } = assertNoSymlinkSegmentsUnder(
+    sessionsRoot,
+    path.join(projectDirPath, encodeSegment(localSessionId)),
+  );
   if (existingDirStat !== null) {
     throw createCloudError('SESSION_ALREADY_EXISTS', `Local session directory already exists for ${localSessionId}`);
   }
@@ -657,15 +640,12 @@ function persistRestoredSessionFiles(params) {
   const eventCount = remapped.serializedLines.length;
   const restoredCatalog = remapped.subagentCatalog;
   const headerLine = JSON.stringify(header);
-  /** @type {string | null} */
-  let eventsBody = eventCount > 0 ? `${remapped.serializedLines.join('\n')}\n` : '';
+  const eventsBody = eventCount > 0 ? `${remapped.serializedLines.join('\n')}\n` : '';
   remapped.serializedLines.length = 0;
   const useZstd = params.compression !== 'none' && typeof zlib.zstdCompressSync === 'function';
-  /** @type {Buffer | null} */
-  let fileBytes = useZstd
+  const fileBytes = useZstd
     ? encodeSessionLogZstd(headerLine, eventsBody)
     : Buffer.from(`${headerLine}\n${eventsBody}`, 'utf8');
-  eventsBody = null;
 
   params.beforePersist?.();
   const created = fs.mkdirSync(projectDirPath, { recursive: true });
@@ -682,16 +662,15 @@ function persistRestoredSessionFiles(params) {
   try {
     const { restoredCount, newlyCreatedPaths } = writeVerifiedAttachments(dshHome, preparedAttachments);
     newObjects = newlyCreatedPaths;
+    if (ensureScratchCwd) fs.mkdirSync(resolvedCwd, { recursive: true });
     const { safePath: targetFile } = assertNoSymlinkSegmentsUnder(
       sessionDirPath,
       path.join(sessionDirPath, useZstd ? 'session.v4.jsonl.zstd' : 'session.v4.jsonl'),
       { forbidTargetDirectory: true },
     );
     atomicWriteFileSync(targetFile, fileBytes, { mode: 0o600 });
-    fileBytes = null;
     return { targetFile, eventCount, restoredCount, subagentCatalog: restoredCatalog };
   } catch (err) {
-    // Never recursively remove a directory another process may now use.
     try {
       fs.rmdirSync(sessionDirPath);
       if (created) fs.rmdirSync(projectDirPath);
@@ -704,24 +683,25 @@ function persistRestoredSessionFiles(params) {
   }
 }
 
+/** @param {string} dshHome @param {Record<string, any>} manifest @param {Record<string, any>} opts */
+function resolveRestorePlacement(dshHome, manifest, opts) {
+  const explicitTargetCwd = validateOptionalTargetCwd(opts.targetCwd);
+  const allowedCwd = opts.expectedPlacement?.allowedCwd ? validateOptionalTargetCwd(opts.expectedPlacement.allowedCwd) : undefined;
+  const resolvedCwd = explicitTargetCwd || allowedCwd || path.join(dshHome, 'no-workspace');
+  if (allowedCwd && path.resolve(resolvedCwd) !== path.resolve(allowedCwd)) {
+    throw createCloudError('VALIDATION_ERROR', `targetCwd ${resolvedCwd} violates placement cwd ${allowedCwd}`);
+  }
+  const expectedPreset = opts.expectedAgentPreset || opts.expectedPlacement?.agentPreset || null;
+  if (expectedPreset && manifest.lineage?.agentPreset && manifest.lineage.agentPreset !== expectedPreset) {
+    throw createCloudError('VALIDATION_ERROR', `Session agentPreset ${manifest.lineage.agentPreset} does not match ${expectedPreset}`);
+  }
+  return { resolvedCwd, ensureScratchCwd: !explicitTargetCwd && !allowedCwd, expectedPreset };
+}
+
 /**
- * Restore a verified Portable Session Bundle into `dshHome` as an independent local
- * Harness v4 session log + content-addressed attachments.
- *
- * Pre-validates target session directory non-existence and all attachment digests
- * BEFORE writing any attachment files to disk, and rolls back newly created files
- * if persisting the session log fails. Never touches SQLite files.
+ * Restore a verified Portable Session Bundle into `dshHome` as an independent local Harness v4 session log.
  * @param {Record<string, any>} bundle
- * @param {{
- *   dshHome?: string,
- *   localSessionId?: string,
- *   parentSessionId?: string,
- *   sessionIdMap?: Record<string, string>,
- *   targetCwd?: string,
- *   compression?: 'zstd' | 'none',
- *   beforePersist?: () => void,
- *   now?: () => number,
- * }} [opts]
+ * @param {{ dshHome?: string, localSessionId?: string, parentSessionId?: string, sessionIdMap?: Record<string, string>, targetCwd?: string, expectedAgentPreset?: string, expectedPlacement?: { allowedCwd?: string, agentPreset?: string }, compression?: 'zstd' | 'none', beforePersist?: () => void, now?: () => number }} [opts]
  */
 function restoreBundleToLocalSession(bundle, opts = {}) {
   const nowFn = typeof opts.now === 'function' ? opts.now : () => Date.now();
@@ -734,48 +714,29 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     manifest.attachments === undefined ? [] : manifest.attachments,
     bundle.blobs === undefined ? {} : bundle.blobs,
   );
-
   const localSessionId = pickLocalImportSessionId(opts.localSessionId, nowFn);
-  const resolvedCwd = validateOptionalTargetCwd(opts.targetCwd);
+  const { resolvedCwd, ensureScratchCwd, expectedPreset } = resolveRestorePlacement(dshHome, manifest, opts);
   const { header, inheritedEventCount } = buildRestoredSessionHeader(
-    manifest,
-    parsedEvents,
-    localSessionId,
-    resolvedCwd,
-    { parentSessionId: opts.parentSessionId, sessionIdMap: opts.sessionIdMap },
-    nowFn,
+    manifest, parsedEvents, localSessionId, resolvedCwd,
+    { parentSessionId: opts.parentSessionId, sessionIdMap: opts.sessionIdMap }, nowFn,
   );
+  if (expectedPreset) header.agentPreset = expectedPreset;
 
   const { targetFile, eventCount, restoredCount, subagentCatalog: restoredCatalog } = persistRestoredSessionFiles({
-    dshHome,
-    resolvedCwd,
-    localSessionId,
-    manifest,
-    header,
-    parsedEvents,
-    preparedAttachments,
-    sessionIdMap: opts.sessionIdMap,
-    compression: opts.compression,
-    beforePersist: opts.beforePersist,
+    dshHome, resolvedCwd, ensureScratchCwd, localSessionId, manifest, header, parsedEvents, preparedAttachments,
+    sessionIdMap: opts.sessionIdMap, compression: opts.compression, beforePersist: opts.beforePersist,
   });
 
   return {
-    ok: true,
-    localSessionId,
-    cloudSessionId: manifest.sessionId,
+    ok: true, localSessionId, cloudSessionId: manifest.sessionId,
     bundleId: typeof bundle.bundleId === 'string' ? bundle.bundleId : null,
     bundleSha256: expectedBundleSha,
     spaceId: typeof bundle.spaceId === 'string' ? bundle.spaceId : (manifest.spaceId || null),
-    sessionPath: targetFile,
-    cwd: resolvedCwd || null,
-    eventCount,
-    attachmentCount: restoredCount,
+    sessionPath: targetFile, cwd: resolvedCwd || null, eventCount, attachmentCount: restoredCount,
     lineage: {
       parentSession: typeof header.parentSession === 'string' ? header.parentSession : null,
-      isSeeded: Boolean(header.isSeeded),
-      inheritedEventCount,
-      delegationDepth: Number(header.delegationDepth || 0),
-      origin: header.origin || 'primary',
+      isSeeded: Boolean(header.isSeeded), inheritedEventCount,
+      delegationDepth: Number(header.delegationDepth || 0), origin: header.origin || 'primary',
       subagentCatalog: restoredCatalog,
     },
   };

@@ -11,7 +11,7 @@ import {
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionTitlebarWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
   CommitReview,
   DefaultBranchConfirmableAction,
@@ -333,9 +333,10 @@ function GitActions({
   const onConversation = usePanelInfo(info => info.activePanelId === null)
   const cwd = useSessions((s) => {
     // A presented working directory (a Project's repository) outranks the
-    // Session's own cwd, matching the terminal and open-in-app targets.
+    // Session's own cwd, matching the terminal and open-in-app targets;
+    // multi-project Whale/Bot sessions expose no titlebar Git target.
     const mainView = Object.values(s.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
-    return sessionWorkingDirectory(mainView)
+    return sessionTitlebarWorkingDirectory(mainView, s.byId)
   })
   const showChrome = useTitlebarGit(value => value)
   const fallbackStore = useMemo(

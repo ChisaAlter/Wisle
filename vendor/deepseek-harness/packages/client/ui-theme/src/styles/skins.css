@@ -46,7 +46,6 @@ html[data-dsh-skin='codex'] {
   --dsh-popover-radius: 10px;
   --dsh-popover-item-radius: 6px;
   --dsh-panel-card-radius: 10px;
-  --dsh-tab-radius: 7px;
   --dsh-row-radius: 6px;
   --dsh-sidebar-row-radius: var(--dsh-row-radius);
   --dsh-ctrl-radius: 6px;
@@ -64,7 +63,7 @@ html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]):not([data-desktop
   box-sizing: border-box;
   padding: 0;
   border-radius: 0;
-  background: var(--dsw-specific-sidebar-fill);
+  background: var(--dsh-chrome-topbar-bg);
 }
 
 html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
@@ -85,9 +84,8 @@ html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame-region='cente
 
 html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='sidebar'] {
   padding: 0;
-  background: var(--dsw-specific-sidebar-fill);
   border: 0;
-  border-right: 0.5px solid var(--dsw-alias-border-l1);
+  box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l1);
 }
 
 html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='center'],
@@ -115,25 +113,27 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar] [data-dsh-sidebar-toggle] > svg {
   display: block;
 }
 
+/* Unified L0 chrome across desktopTabs and classic: sidebar rides the shared outer canvas. */
 html[data-dsh-skin='codex'] [data-dsh-sidebar] {
   width: 100%;
   --dsh-sidebar-inline-padding: 10px;
   overflow: clip;
   border: 0;
   border-radius: 0;
-  background: var(--dsw-specific-sidebar-fill);
+  background: transparent;
   box-shadow: none;
   font-size: 13px;
 }
 
-/* Desktop top-tabs shell: sidebar and rows ride the unified outer chrome with no y=40px seam. */
-html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] [data-dsh-sidebar] {
-  background: transparent;
+html[data-dsh-skin='codex'] [data-dsh-frame][data-phone] [data-dsh-sidebar] {
+  background: var(--dsw-specific-sidebar-fill);
 }
 
 html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] .dshcx-row-on {
   background: var(--dsh-sidebar-row-selected-bg);
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l1));
+  box-shadow:
+    0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l1)),
+    var(--dsh-sidebar-row-selected-shadow, 0 1px 2px -0.5px transparent, 0 4px 10px -4px transparent, inset 0 1px 0 transparent);
 }
 
 html[data-dsh-skin='codex'] [data-dsh-sidebar-new] {
@@ -276,7 +276,6 @@ html[data-dsh-skin='claude'] {
   --dsh-popover-radius: 14px;
   --dsh-popover-item-radius: 10px;
   --dsh-panel-card-radius: 14px;
-  --dsh-tab-radius: 10px;
   --dsh-row-radius: 10px;
   --dsh-sidebar-row-radius: var(--dsh-row-radius);
   --dsh-ctrl-radius: 10px;
@@ -298,20 +297,23 @@ html[data-dsh-skin='claude'] [data-dsh-sidebar-brand] * {
   --dsw-font-family: var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
 }
 
-/* Classic Claude without a live backdrop keeps opaque warm-paper columns.
- * Under desktop top-tabs or any live backdrop (`gradient | wallpaper | acrylic | crystal`),
- * AppFrame and `material.css` own the chrome seamlessly. */
+/* Classic Claude without a live backdrop keeps opaque warm-paper center columns,
+ * while L0 frame/sidebar chrome rides `--dsh-chrome-topbar-bg` identically across modes. */
 html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   box-sizing: border-box;
   padding: 0;
-  background: var(--dsw-alias-bg-base);
 }
 
 html[data-windows-titlebar][data-dsh-skin='claude'] [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   padding-top: var(--dsh-windows-titlebar-height);
 }
 
-html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='sidebar'],
+html[data-dsh-skin='claude'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='sidebar'] {
+  padding: 0;
+  border: 0;
+  box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l2);
+}
+
 html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='center'],
 html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='rightbar'],
 html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='bottom'] {
@@ -320,23 +322,17 @@ html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-b
   border: 0;
 }
 
-html[data-dsh-skin='claude'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-sidebar] {
-  width: 100%;
-  border: 0;
-  border-right: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 0;
-  background: var(--dsw-specific-sidebar-fill);
-  box-shadow: none;
-  font-size: 13px;
-}
-
-html[data-dsh-skin='claude'] [data-dsh-frame][data-desktop-tabs] [data-dsh-sidebar] {
+html[data-dsh-skin='claude'] [data-dsh-frame] [data-dsh-sidebar] {
   width: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   font-size: 13px;
+}
+
+html[data-dsh-skin='claude'] [data-dsh-frame][data-phone] [data-dsh-sidebar] {
+  background: var(--dsw-specific-sidebar-fill);
 }
 
 html[data-dsh-skin='claude'] [data-dsh-chat] {

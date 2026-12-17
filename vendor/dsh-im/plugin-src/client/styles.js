@@ -184,12 +184,12 @@ const CSS = String.raw`
 .dim-panel .ddt-tools .dim-credentialButton[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-active);
 }
-.dim-panel .bxf-headingTools .dim-scanButton:disabled,
-.dim-panel .dxw-tools .dim-scanButton:disabled,
-.dim-panel .ddt-tools .dim-scanButton:disabled,
-.dim-panel .bxf-headingTools .dim-credentialButton:disabled,
-.dim-panel .dxw-tools .dim-credentialButton:disabled,
-.dim-panel .ddt-tools .dim-credentialButton:disabled {
+.dim-panel .bxf-headingTools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .dxw-tools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .ddt-tools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .bxf-headingTools .dim-credentialButton:disabled:not([aria-busy="true"]),
+.dim-panel .dxw-tools .dim-credentialButton:disabled:not([aria-busy="true"]),
+.dim-panel .ddt-tools .dim-credentialButton:disabled:not([aria-busy="true"]) {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -797,7 +797,7 @@ const CSS = String.raw`
 .dim-directoryPickerActions button:hover:not(:disabled):not(.dim-directoryPickerPrimary) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
-.dim-directoryPickerActions button:disabled { cursor: not-allowed; opacity: .4; }
+.dim-directoryPickerActions button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .4; }
 .dim-panel .dim-cardSummary { min-width: 0; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; font-weight: 400; line-height: 18px; overflow-wrap: anywhere; white-space: normal; }
 .dim-panel .dim-cardFooterLayout { min-width: 0; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .dim-panel .dim-cardFooterLayout > .dim-cardActions { align-self: stretch; }
@@ -939,6 +939,12 @@ const CSS = String.raw`
   .dim-directoryPickerSpinner { animation-duration: 1.8s; }
 }
 .dim-busyButton { position: relative; }
+.dim-busyButton[aria-busy="true"]:disabled { cursor: progress; opacity: 1; }
+.dim-busyButton[data-kind="primary"][aria-busy="true"]:disabled {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.dim-busyButton[aria-busy="true"] [data-state="ongoing"] { color: currentColor; }
 .dim-controlSpinner { width: 14px; height: 14px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: dim-feedback-spin .8s linear infinite; }
 .dim-controlSpinner { position: absolute; right: 28px; top: 50%; margin-top: -7px; pointer-events: none; color: var(--dsw-alias-label-secondary); }
 .dim-controlBusy { position: relative; display: block; min-width: 0; }

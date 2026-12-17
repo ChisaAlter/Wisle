@@ -40,6 +40,18 @@ export interface SessionListEntry {
    * `TitledSessionSummary.projectionValues`.
    */
   projectionValues?: Readonly<Partial<SessionProjectionSummaryValues>>
+  targetMode?: SessionSummary['targetMode']
+  targetDeviceId?: SessionSummary['targetDeviceId']
+  executionTarget?: SessionSummary['executionTarget']
+  backend?: SessionSummary['backend']
+  spaceId?: SessionSummary['spaceId']
+  cloudState?: SessionSummary['cloudState']
+  placementEpoch?: SessionSummary['placementEpoch']
+  rootDigest?: SessionSummary['rootDigest']
+  presentation?: SessionSummary['presentation']
+  ownerTag?: SessionSummary['ownerTag']
+  botId?: SessionSummary['botId']
+  visibilityState?: SessionSummary['visibilityState']
   /** Lineage indent depth: root = 0; the UI just multiplies by the indent width. */
   depth: number
 }

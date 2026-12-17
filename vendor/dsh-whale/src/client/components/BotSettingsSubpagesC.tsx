@@ -58,6 +58,7 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
   const [argsText, setArgsText] = useState('');
   const [editingName, setEditingName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [listRes, probRes] = await Promise.allSettled([
@@ -85,7 +86,9 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
   }, [load]);
 
   const handleQuickPaste = async () => {
+    if (busyAction !== null) return;
     setError(null);
+    setBusyAction('paste');
     try {
       const parsed = parseBotToolPaste(pasteInput) as ToolServerRow;
       await callBotRpc(RPC_METHODS.TOOLS_ADD, { botId: bot.id, server: parsed });
@@ -93,10 +96,13 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleSaveManual = async () => {
+    if (busyAction !== null) return;
     setError(null);
     const server: ToolServerRow = manualMode === 'http'
       ? { name: name.trim(), transport: 'http', url: url.trim() }
@@ -106,6 +112,7 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
       setError(checked.reason || 'Invalid tool server');
       return;
     }
+    setBusyAction('manual');
     try {
       if (editingName) {
         await callBotRpc(RPC_METHODS.TOOLS_UPDATE, { botId: bot.id, name: editingName, patch: server });
@@ -120,6 +127,8 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -189,7 +198,9 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
             variant="primary"
             size="sm"
             shape="pill"
-            disabled={!pasteInput.trim()}
+            disabled={!pasteInput.trim() || busyAction !== null}
+            loading={busyAction === 'paste'}
+            feedback={busyAction === 'paste' ? (zh ? '添加中…' : 'Adding…') : undefined}
             onClick={() => void handleQuickPaste()}
           >
             {zh ? '解析添加' : 'Add'}
@@ -276,7 +287,9 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
             variant="primary"
             size="sm"
             shape="pill"
-            disabled={!name.trim()}
+            disabled={!name.trim() || busyAction !== null}
+            loading={busyAction === 'manual'}
+            feedback={busyAction === 'manual' ? (zh ? '保存中…' : 'Saving…') : undefined}
             onClick={() => void handleSaveManual()}
           >
             {editingName ? (zh ? '更新工具' : 'Update') : (zh ? '保存工具' : 'Save tool')}
@@ -314,16 +327,27 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
               >
                 <IconEdit size={11} />
               </button>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger"
+                aria-label={zh ? `移除 ${srv.name}` : `Remove ${srv.name}`}
+                disabled={busyAction !== null}
+                loading={busyAction === `remove:${srv.name}`}
                 onClick={async () => {
-                  await callBotRpc(RPC_METHODS.TOOLS_REMOVE, { botId: bot.id, name: srv.name });
-                  void load();
+                  if (busyAction !== null) return;
+                  setBusyAction(`remove:${srv.name}`);
+                  try {
+                    await callBotRpc(RPC_METHODS.TOOLS_REMOVE, { botId: bot.id, name: srv.name });
+                    await load();
+                  } finally {
+                    setBusyAction(null);
+                  }
                 }}
               >
                 <IconTrash size={11} />
-              </button>
+              </Button>
             </div>
           </div>
         ))

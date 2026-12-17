@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { EMPTY_CARD_MASCOT_IDS, mascotAvatar, recommendedMascotColor } from '../../shared/bot-avatar.js';
 import {
+  BOT_SIDEBAR_DISPLAY_CHOICES,
   BOT_SIDEBAR_SORT_CHOICES,
   SIDEBAR_BOTS_MIN_HEIGHT,
   botHasSubChats,
@@ -27,11 +28,13 @@ import {
   sortAndFilterBots,
 } from '../../shared/bot-sidebar-logic.js';
 import { botsStore, shallowEqual, useBotsLocale, useBotsState, useNow, type BotsState } from '../store/bots-store';
-import type { BotGroupRecord, BotRecord, BotSidebarSort, BotSidebarView } from '../store/rpc';
+import type { BotGroupRecord, BotRecord, BotSidebarDisplayMode, BotSidebarSort, BotSidebarView } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure, useBotsPresence } from './BotDisclosure';
 import { BotGroupSidebarCard } from './BotGroupSidebarCard';
 import { BotContextMenu, BotSidebarCard, type BotCardSearchMatch } from './BotSidebarCard';
+import { BotGroupSidebarIconTile, BotSidebarIconTile } from './BotSidebarIconTile';
+import { BotSubChatList } from './BotSubChatList';
 import { AccessibleMenu } from './Primitives';
 import {
   IconBellOff,
@@ -87,8 +90,13 @@ function OptionsPopover({
     recent: { title: tr('bots.options.sortRecent', 'Recent') },
     name: { title: tr('bots.options.sortName', 'Name') },
   };
+  const displayLabels: Record<BotSidebarDisplayMode, string> = {
+    list: tr('bots.options.displayList', locale === 'zh-CN' ? '列表' : 'List'),
+    icons: tr('bots.options.displayIcons', locale === 'zh-CN' ? '图标' : 'Icons'),
+  };
+  const displayMode: BotSidebarDisplayMode = view.displayMode === 'icons' ? 'icons' : 'list';
   const left = Math.min(anchorRect.left, window.innerWidth - 252);
-  const top = Math.min(anchorRect.bottom + 6, window.innerHeight - 340);
+  const top = Math.min(anchorRect.bottom + 6, Math.max(8, window.innerHeight - 420));
 
   return (
     <AccessibleMenu
@@ -125,6 +133,26 @@ function OptionsPopover({
         );
       })}
       <div className="dsh-bots-menu-sep" role="separator" />
+      <div className="dsh-bots-menu-section" role="presentation">{tr('bots.options.displayMode', locale === 'zh-CN' ? '展示方式' : 'Display')}</div>
+      {BOT_SIDEBAR_DISPLAY_CHOICES.map((choice) => {
+        const id = choice.id as BotSidebarDisplayMode;
+        const checked = displayMode === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={checked}
+            data-dsh-bots-display-mode={id}
+            className="dsh-bots-menu-item"
+            onClick={() => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, displayMode: id } })}
+          >
+            <span style={{ width: 14, flexShrink: 0 }} aria-hidden="true">{checked ? <IconCheck size={13} /> : null}</span>
+            <span>{displayLabels[id]}</span>
+          </button>
+        );
+      })}
+      <div className="dsh-bots-menu-sep" role="separator" />
       <div className="dsh-bots-menu-section" role="presentation">{tr('bots.options.filters', 'Filters')}</div>
       <button
         type="button"
@@ -147,7 +175,7 @@ function OptionsPopover({
         <span>{tr('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}</span>
       </button>
       <div className="dsh-bots-menu-sep" role="separator" />
-      {hasExpandableBots && (
+      {displayMode === 'list' && hasExpandableBots && (
         <>
           <button
             type="button"
@@ -430,6 +458,7 @@ const selectSidebarBotsState = (s: BotsState) => ({
   sectionCollapsed: s.sectionCollapsed,
   collapsedBotIds: s.collapsedBotIds,
   activeBotId: s.activeBotId,
+  activeGroupId: s.activeGroupId,
   sidebarBotsHeight: s.sidebarBotsHeight,
   sidebarProjectsFirst: s.sidebarProjectsFirst,
   chatsByBot: s.chatsByBot,
@@ -448,6 +477,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     sectionCollapsed,
     collapsedBotIds,
     activeBotId,
+    activeGroupId,
     sidebarBotsHeight: storedHeight,
     sidebarProjectsFirst: projectsFirst,
     chatsByBot,
@@ -477,20 +507,32 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
 
   useEffect(() => { botsStore.start(); }, []);
 
-  const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
+  const dedupedBots = useMemo(() => {
+    const byId = new Map<string, BotRecord>();
+    for (const bot of bots) {
+      if (!bot?.id) continue;
+      const existing = byId.get(bot.id);
+      if (!existing || (bot.placementEpoch ?? 0) >= (existing.placementEpoch ?? 0)) {
+        byId.set(bot.id, bot);
+      }
+    }
+    return [...byId.values()];
+  }, [bots]);
+
+  const botsById = useMemo(() => new Map(dedupedBots.map((bot) => [bot.id, bot])), [dedupedBots]);
   const collapsedSet = useMemo(() => new Set(collapsedBotIds), [collapsedBotIds]);
-  const allCollapsed = bots.length > 0 && bots.every((bot) => collapsedSet.has(bot.id));
+  const allCollapsed = dedupedBots.length > 0 && dedupedBots.every((bot) => collapsedSet.has(bot.id));
   const hasExpandableBots = useMemo(
-    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
-    [bots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers],
+    () => collapsedSet.size > 0 || dedupedBots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
+    [dedupedBots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers],
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
-  const totalNeedsYou = useMemo(() => bots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [bots, needsYou]);
+  const totalNeedsYou = useMemo(() => dedupedBots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [dedupedBots, needsYou]);
 
   const allEntries = useMemo<SidebarEntry[]>(() => [
     ...groups.map((group): SidebarEntry => ({ kind: 'group', id: group.id, group })),
-    ...bots.map((bot): SidebarEntry => ({ kind: 'bot', id: bot.id, bot })),
-  ], [bots, groups]);
+    ...dedupedBots.map((bot): SidebarEntry => ({ kind: 'bot', id: bot.id, bot })),
+  ], [dedupedBots, groups]);
 
   const arrangedEntries = useMemo<SidebarEntry[]>(() => {
     const arrange = sortAndFilterBots as (
@@ -546,11 +588,24 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     if (next !== null) void botsStore.updateGlobalSettings({ sidebarBotsHeight: next });
   };
 
+  const displayMode: BotSidebarDisplayMode = view.displayMode === 'icons' ? 'icons' : 'list';
+  const isIconsMode = displayMode === 'icons';
+
+  const visibleBotIds = useMemo(
+    () => arrangedEntries
+      .filter((entry): entry is Extract<SidebarEntry, { kind: 'bot' }> => entry.kind === 'bot')
+      .map((entry) => entry.bot.id),
+    [arrangedEntries],
+  );
+
   const handleDragOverBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
-    setDropTarget({ botId: targetId, position: event.clientY - rect.top < rect.height / 2 ? 'before' : 'after' });
+    const isBefore = isIconsMode
+      ? event.clientX - rect.left < rect.width / 2
+      : event.clientY - rect.top < rect.height / 2;
+    setDropTarget({ botId: targetId, position: isBefore ? 'before' : 'after' });
   };
 
   const handleDropBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
@@ -568,21 +623,23 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   };
 
   const handleMoveBot = useCallback((botId: string, direction: 'up' | 'down') => {
-    const ids = bots.map((b) => b.id);
-    const currentIndex = ids.indexOf(botId);
-    if (currentIndex < 0) return;
-    const nextIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
-    if (nextIndex < 0 || nextIndex >= ids.length) return;
-    const [movedId] = ids.splice(currentIndex, 1);
-    ids.splice(nextIndex, 0, movedId);
+    const currentVisibleIndex = visibleBotIds.indexOf(botId);
+    if (currentVisibleIndex < 0) return;
+    const nextVisibleIndex = direction === 'up' ? currentVisibleIndex - 1 : currentVisibleIndex + 1;
+    if (nextVisibleIndex < 0 || nextVisibleIndex >= visibleBotIds.length) return;
+    const neighborId = visibleBotIds[nextVisibleIndex];
+    const ids = bots.map((b) => b.id).filter((id) => id !== botId);
+    const neighborIndex = ids.indexOf(neighborId);
+    if (neighborIndex < 0) return;
+    ids.splice(direction === 'up' ? neighborIndex : neighborIndex + 1, 0, botId);
     void botsStore.reorderBots(ids);
     const botName = botsById.get(botId)?.name ?? botId;
     setReorderAnnouncement(
       zh
-        ? `已将「${botName}」移至第 ${nextIndex + 1} 位（共 ${ids.length} 位）`
-        : `Moved ${botName} to position ${nextIndex + 1} of ${ids.length}`,
+        ? `已将「${botName}」移至第 ${nextVisibleIndex + 1} 位（共 ${visibleBotIds.length} 位）`
+        : `Moved ${botName} to position ${nextVisibleIndex + 1} of ${visibleBotIds.length}`,
     );
-  }, [bots, botsById, zh]);
+  }, [bots, botsById, visibleBotIds, zh]);
 
   if (!botsEnabled) return null;
   if (!wide) {
@@ -603,6 +660,13 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   }
   const allHiddenPaused = !searchResult && bots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
   const showPaused = () => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hidePausedBots: false } });
+
+  const activeIconBot = (() => {
+    if (!isIconsMode || activeGroupId || !activeBotId) return null;
+    const matched = visibleRows.find((row) => row.entry.kind === 'bot' && row.entry.bot.id === activeBotId);
+    if (!matched || matched.entry.kind !== 'bot') return null;
+    return botHasSubChats(chatsByBot[matched.entry.bot.id], view.hideSleepingWorkers) ? matched.entry.bot : null;
+  })();
 
   const hasResizeHandle = sectionBodyPresent && (bots.length > 0 || groups.length > 0);
   const activeOptionsAnchor = optionsAnchor ?? lastOptionsAnchorRef.current;
@@ -699,45 +763,106 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
               <div
                 ref={listRef}
                 className="dsh-bots-list"
+                data-display-mode={displayMode}
                 data-sidebar-nested-scroller=""
                 style={{ maxHeight: effectiveMaxHeight ? `${effectiveMaxHeight}px` : '40vh' }}
               >
-                {visibleRows.map(({ entry, match }) => {
-                  if (entry.kind === 'group') {
+                {isIconsMode ? (
+                  <>
+                    <div className="dsh-bots-icon-grid" data-display-mode="icons">
+                      {visibleRows.map(({ entry, match }) => {
+                        if (entry.kind === 'group') {
+                          return (
+                            <BotGroupSidebarIconTile
+                              key={`group:${entry.group.id}`}
+                              group={entry.group}
+                              botsById={botsById}
+                              nameSegments={match?.nameSegments ?? null}
+                            />
+                          );
+                        }
+                        const manualSortEnabled = view.sortBy === 'manual' && !searchResult;
+                        const visibleIndex = manualSortEnabled ? visibleBotIds.indexOf(entry.bot.id) : -1;
+                        return (
+                          <BotSidebarIconTile
+                            key={`bot:${entry.bot.id}`}
+                            bot={entry.bot}
+                            now={now}
+                            manualSort={manualSortEnabled}
+                            canMoveUp={manualSortEnabled && visibleIndex > 0}
+                            canMoveDown={manualSortEnabled && visibleIndex >= 0 && visibleIndex < visibleBotIds.length - 1}
+                            onMoveUp={() => handleMoveBot(entry.bot.id, 'up')}
+                            onMoveDown={() => handleMoveBot(entry.bot.id, 'down')}
+                            searchMatch={match}
+                            dragging={draggingBotId === entry.bot.id}
+                            dropPosition={dropTarget?.botId === entry.bot.id ? dropTarget.position : null}
+                            onDragStart={setDraggingBotId}
+                            onDragOverCard={handleDragOverBot}
+                            onDropCard={handleDropBot}
+                            onDragEnd={() => { setDraggingBotId(null); setDropTarget(null); }}
+                          />
+                        );
+                      })}
+                    </div>
+                    {activeIconBot && (
+                      <div className="dsh-bots-icon-active-subchats">
+                        <button
+                          type="button"
+                          className="dsh-bots-icon-active-subchats-header"
+                          aria-expanded={!collapsedSet.has(activeIconBot.id)}
+                          onClick={() => botsStore.toggleBotCollapsed(activeIconBot.id)}
+                        >
+                          <span className="dsh-bots-icon-active-subchats-title">{activeIconBot.name}</span>
+                          <BotChevron open={!collapsedSet.has(activeIconBot.id)} size={12} />
+                        </button>
+                        <BotDisclosure open={!collapsedSet.has(activeIconBot.id)} className="dsh-bots-sublist-disclosure">
+                          <BotSubChatList
+                            bot={activeIconBot}
+                            now={now}
+                            hideSleepingWorkers={view.hideSleepingWorkers}
+                          />
+                        </BotDisclosure>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  visibleRows.map(({ entry, match }) => {
+                    if (entry.kind === 'group') {
+                      return (
+                        <BotGroupSidebarCard
+                          key={`group:${entry.group.id}`}
+                          group={entry.group}
+                          botsById={botsById}
+                          now={now}
+                          nameSegments={match?.nameSegments ?? null}
+                        />
+                      );
+                    }
+                    const manualSortEnabled = view.sortBy === 'manual' && !searchResult;
+                    const visibleIndex = manualSortEnabled ? visibleBotIds.indexOf(entry.bot.id) : -1;
                     return (
-                      <BotGroupSidebarCard
-                        key={`group:${entry.group.id}`}
-                        group={entry.group}
-                        botsById={botsById}
+                      <BotSidebarCard
+                        key={`bot:${entry.bot.id}`}
+                        bot={entry.bot}
                         now={now}
-                        nameSegments={match?.nameSegments ?? null}
+                        collapsed={collapsedSet.has(entry.bot.id)}
+                        hideSleepingWorkers={view.hideSleepingWorkers}
+                        manualSort={manualSortEnabled}
+                        canMoveUp={manualSortEnabled && visibleIndex > 0}
+                        canMoveDown={manualSortEnabled && visibleIndex >= 0 && visibleIndex < visibleBotIds.length - 1}
+                        onMoveUp={() => handleMoveBot(entry.bot.id, 'up')}
+                        onMoveDown={() => handleMoveBot(entry.bot.id, 'down')}
+                        searchMatch={match}
+                        dragging={draggingBotId === entry.bot.id}
+                        dropPosition={dropTarget?.botId === entry.bot.id ? dropTarget.position : null}
+                        onDragStart={setDraggingBotId}
+                        onDragOverCard={handleDragOverBot}
+                        onDropCard={handleDropBot}
+                        onDragEnd={() => { setDraggingBotId(null); setDropTarget(null); }}
                       />
                     );
-                  }
-                  const manualSortEnabled = view.sortBy === 'manual' && !searchResult;
-                  const botIndex = manualSortEnabled ? bots.findIndex((candidate) => candidate.id === entry.bot.id) : -1;
-                  return (
-                    <BotSidebarCard
-                      key={`bot:${entry.bot.id}`}
-                      bot={entry.bot}
-                      now={now}
-                      collapsed={collapsedSet.has(entry.bot.id)}
-                      hideSleepingWorkers={view.hideSleepingWorkers}
-                      manualSort={manualSortEnabled}
-                      canMoveUp={manualSortEnabled && botIndex > 0}
-                      canMoveDown={manualSortEnabled && botIndex >= 0 && botIndex < bots.length - 1}
-                      onMoveUp={() => handleMoveBot(entry.bot.id, 'up')}
-                      onMoveDown={() => handleMoveBot(entry.bot.id, 'down')}
-                      searchMatch={match}
-                      dragging={draggingBotId === entry.bot.id}
-                      dropPosition={dropTarget?.botId === entry.bot.id ? dropTarget.position : null}
-                      onDragStart={setDraggingBotId}
-                      onDragOverCard={handleDragOverBot}
-                      onDropCard={handleDropBot}
-                      onDragEnd={() => { setDraggingBotId(null); setDropTarget(null); }}
-                    />
-                  );
-                })}
+                  })
+                )}
               </div>
             )}
 

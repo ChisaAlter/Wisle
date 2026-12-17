@@ -34,7 +34,7 @@ const CSS = String.raw`
 .ddt-button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-interactive-bg-hover); }
 .ddt-button:active:not(:disabled) { transform: translateY(1px); }
 .ddt-button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.ddt-button:disabled { cursor: not-allowed; opacity: .55; }
+.ddt-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 .ddt-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .ddt-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .ddt-button[data-kind="danger"] { color: var(--ddt-error); }

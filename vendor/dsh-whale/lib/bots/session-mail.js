@@ -4,6 +4,7 @@
  * `askedInConversation` -> item's associated chat -> Bot Home Chat fallback.
  */
 import { isClosedStatus } from './items-validation.js';
+import { isBotPlacementWritable } from './fencing-guard.js';
 import { buildInternalUserMessage, prunePendingItemMailFromInbox, resolveLiveAgent } from './session-work.js';
 
 const freshSignal = () => new AbortController().signal;
@@ -169,6 +170,7 @@ export function formatOwedMailPrompt(group, store) {
  * Create a serialized owed-mail drainer bound to a session runtime.
  * @param {{
  *   ctx?: any,
+ *   db?: any,
  *   itemsStore: any,
  *   botsStore: any,
  *   controllerOf: () => any,
@@ -177,7 +179,7 @@ export function formatOwedMailPrompt(group, store) {
  * }} deps
  */
 export function createOwedMailDrainer(deps) {
-  const { ctx = null, itemsStore, botsStore, controllerOf, openHomeChat, buildControllerUnavailableRefusal } = deps;
+  const { ctx = null, db = null, itemsStore, botsStore, controllerOf, openHomeChat, buildControllerUnavailableRefusal } = deps;
   /** @type {Set<number>} */
   const deliveredEventIds = new Set();
   /** @type {Promise<any> | null} */
@@ -259,7 +261,7 @@ export function createOwedMailDrainer(deps) {
           continue;
         }
         const bot = bStore?.getBot?.(openGroup.ownerBotId);
-        if (!bot || bot.paused) {
+        if (!bot || bot.paused || (db && !isBotPlacementWritable(db, openGroup.ownerBotId).allowed)) {
           skippedGroups += 1;
           continue;
         }

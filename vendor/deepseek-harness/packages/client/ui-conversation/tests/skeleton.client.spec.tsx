@@ -2164,4 +2164,35 @@ describe('ConversationRoot resident composer', () => {
     act(() => fireResize(tools.parentElement!, 380))
     expect(within(tools).getAllByRole('button').map(el => el.textContent)).toEqual(['session-panel', 'panel-toggles'])
   })
+
+  it.each([
+    { label: 'bot home', owner: 'dsh-bots:home' },
+    { label: 'bot side chat', owner: 'dsh-bots:chat' },
+    { label: 'legacy whale', owner: 'dsh-whale:assistant' },
+  ])('omits Git and workspace overflow controls for $label sessions while keeping panel toggles', ({ owner }) => {
+    const renderDesktopTrailing = (id?: string) => <button type="button">{id}</button>
+    const botView = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs: true,
+      summaryCwd: '/home/user/.whaleisle/bots/bot-1',
+      summaryPresentation: { owner, title: '剁椒鱼头' },
+      renderDesktopTrailing,
+    })
+    const tools = botView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')!
+    expect(within(tools).getAllByRole('button').map(el => el.textContent)).toEqual(['session-panel', 'panel-toggles'])
+    act(() => fireResize(tools.parentElement!, 380))
+    expect(within(tools).getAllByRole('button').map(el => el.textContent)).toEqual(['session-panel', 'panel-toggles'])
+    expect(botView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')).toBeNull()
+  })
+
+  it('keeps Git controls for project sessions with an explicit workingDirectory', () => {
+    const renderDesktopTrailing = (id?: string) => <button type="button">{id}</button>
+    const projectView = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs: true,
+      summaryCwd: '/app-data/projects/p1',
+      summaryPresentation: { owner: 'project', title: 'Project', workingDirectory: '/repo' },
+      renderDesktopTrailing,
+    })
+    const tools = projectView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')!
+    expect(within(tools).getAllByRole('button').map(el => el.textContent)).toEqual(['git-actions', 'session-panel', 'panel-toggles'])
+  })
 })

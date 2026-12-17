@@ -43,10 +43,12 @@ function normalizeChatInput(chat, existing, now) {
   const rest = { ...chat };
   for (const key of [
     'sessionId', 'botId', 'kind', 'title', 'origin',
-    'externalSource', 'externalId', 'closedAt', 'seenAt', 'createdAt', 'updatedAt',
+    'externalSource', 'externalId', 'logicalChatId', 'hostRawSessionId',
+    'closedAt', 'seenAt', 'createdAt', 'updatedAt',
   ]) {
     delete rest[key];
   }
+  const logicalFallback = kind === 'home' ? `home:${chat.botId}` : chat.sessionId;
   return {
     sessionId: chat.sessionId,
     botId: chat.botId,
@@ -55,6 +57,8 @@ function normalizeChatInput(chat, existing, now) {
     origin: pickChatField(chat, existing, 'origin', kind),
     externalSource: pickChatField(chat, existing, 'externalSource'),
     externalId: pickChatField(chat, existing, 'externalId'),
+    logicalChatId: pickChatField(chat, existing, 'logicalChatId', logicalFallback),
+    hostRawSessionId: pickChatField(chat, existing, 'hostRawSessionId', chat.sessionId),
     closedAt: pickChatField(chat, existing, 'closedAt'),
     seenAt: pickChatField(chat, existing, 'seenAt'),
     createdAt: existing?.createdAt ?? (Number.isFinite(chat.createdAt) ? chat.createdAt : now),
@@ -67,6 +71,7 @@ function normalizeChatInput(chat, existing, now) {
 function mapChatRow(row) {
   if (!row) return null;
   const extra = parseJson(row.record, {});
+  const logicalFallback = row.kind === 'home' ? `home:${row.bot_id}` : row.session_id;
   return {
     ...extra,
     sessionId: row.session_id,
@@ -76,6 +81,8 @@ function mapChatRow(row) {
     origin: row.origin,
     externalSource: row.external_source ?? null,
     externalId: row.external_id ?? null,
+    logicalChatId: row.logical_chat_id ?? extra.logicalChatId ?? logicalFallback,
+    hostRawSessionId: row.host_raw_session_id ?? extra.hostRawSessionId ?? row.session_id,
     closedAt: row.closed_at ?? null,
     seenAt: row.seen_at ?? null,
     createdAt: row.created_at,
@@ -130,26 +137,54 @@ export function buildBotsStore(db, deps) {
   const selectOpenChatsByBotStmt = db.prepare(
     'SELECT * FROM bot_chats WHERE bot_id = ? AND closed_at IS NULL ORDER BY updated_at DESC, created_at DESC',
   );
+  const chatColumns = new Set(
+    db.prepare('PRAGMA table_info(bot_chats)').all().map((/** @type {any} */ col) => String(col.name)),
+  );
+  const hasV8ChatColumns = chatColumns.has('logical_chat_id') && chatColumns.has('host_raw_session_id');
   const selectExternalChatStmt = db.prepare(
     'SELECT * FROM bot_chats WHERE external_source = ? AND external_id = ? LIMIT 1',
   );
-  const upsertChatStmt = db.prepare(`
-    INSERT INTO bot_chats (
-      session_id, bot_id, kind, title, origin, external_source, external_id,
-      record, closed_at, seen_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(session_id) DO UPDATE SET
-      bot_id = excluded.bot_id,
-      kind = excluded.kind,
-      title = excluded.title,
-      origin = excluded.origin,
-      external_source = excluded.external_source,
-      external_id = excluded.external_id,
-      record = excluded.record,
-      closed_at = excluded.closed_at,
-      seen_at = excluded.seen_at,
-      updated_at = excluded.updated_at
-  `);
+  const selectLogicalChatStmt = hasV8ChatColumns
+    ? db.prepare('SELECT * FROM bot_chats WHERE bot_id = ? AND logical_chat_id = ? ORDER BY updated_at DESC LIMIT 1')
+    : null;
+  const upsertChatStmt = hasV8ChatColumns
+    ? db.prepare(`
+      INSERT INTO bot_chats (
+        session_id, bot_id, kind, title, origin, external_source, external_id,
+        logical_chat_id, host_raw_session_id,
+        record, closed_at, seen_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET
+        bot_id = excluded.bot_id,
+        kind = excluded.kind,
+        title = excluded.title,
+        origin = excluded.origin,
+        external_source = excluded.external_source,
+        external_id = excluded.external_id,
+        logical_chat_id = excluded.logical_chat_id,
+        host_raw_session_id = excluded.host_raw_session_id,
+        record = excluded.record,
+        closed_at = excluded.closed_at,
+        seen_at = excluded.seen_at,
+        updated_at = excluded.updated_at
+    `)
+    : db.prepare(`
+      INSERT INTO bot_chats (
+        session_id, bot_id, kind, title, origin, external_source, external_id,
+        record, closed_at, seen_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET
+        bot_id = excluded.bot_id,
+        kind = excluded.kind,
+        title = excluded.title,
+        origin = excluded.origin,
+        external_source = excluded.external_source,
+        external_id = excluded.external_id,
+        record = excluded.record,
+        closed_at = excluded.closed_at,
+        seen_at = excluded.seen_at,
+        updated_at = excluded.updated_at
+    `);
   const markChatSeenStmt = db.prepare(
     'UPDATE bot_chats SET seen_at = ?, updated_at = max(updated_at, ?) WHERE session_id = ?',
   );
@@ -352,13 +387,27 @@ export function buildBotsStore(db, deps) {
     assertDatabaseWritable(db, 'db_read_only');
     const existing = chat?.sessionId ? mapChatRow(selectChatStmt.get(chat.sessionId)) : null;
     const norm = normalizeChatInput(chat, existing, now);
-    upsertChatStmt.run(
-      norm.sessionId, norm.botId, norm.kind, norm.title, norm.origin,
-      norm.externalSource, norm.externalId, JSON.stringify(norm.rest),
-      norm.closedAt, norm.seenAt, norm.createdAt, norm.updatedAt,
-    );
+    if (hasV8ChatColumns) {
+      upsertChatStmt.run(
+        norm.sessionId, norm.botId, norm.kind, norm.title, norm.origin,
+        norm.externalSource, norm.externalId, norm.logicalChatId, norm.hostRawSessionId,
+        JSON.stringify(norm.rest), norm.closedAt, norm.seenAt, norm.createdAt, norm.updatedAt,
+      );
+    } else {
+      upsertChatStmt.run(
+        norm.sessionId, norm.botId, norm.kind, norm.title, norm.origin,
+        norm.externalSource, norm.externalId, JSON.stringify(norm.rest),
+        norm.closedAt, norm.seenAt, norm.createdAt, norm.updatedAt,
+      );
+    }
     touchDatabaseActivity(db);
     return mapChatRow(selectChatStmt.get(norm.sessionId));
+  }
+
+  /** @param {any} botId @param {any} logicalChatId */
+  function findChatByLogicalId(botId, logicalChatId) {
+    if (!selectLogicalChatStmt) return null;
+    return mapChatRow(selectLogicalChatStmt.get(String(botId), String(logicalChatId)));
   }
 
   /** @param {any} sessionId */
@@ -419,6 +468,7 @@ export function buildBotsStore(db, deps) {
     updateGlobalConfig,
     upsertChat,
     getChat,
+    findChatByLogicalId,
     listChats,
     findExternalChat,
     markChatSeen,

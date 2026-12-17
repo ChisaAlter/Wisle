@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   Button, IconClockOutlineRegular, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular,
   IconSearchOutlineRegular, IconTrashOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular,
-  Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, Tooltip,
+  Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -371,6 +371,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
             aria-disabled={clearing}
             onClick={confirmClearEnded}
           >
+            {clearing && <StateDot state="ongoing" size={12} />}
             {t(clearing ? 'clear.pending' : 'clear.confirm')}
           </Button>
         </div>}

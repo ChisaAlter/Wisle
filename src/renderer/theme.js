@@ -46,6 +46,8 @@ const OVERRIDE_PROP_NAMES = [
   '--dsw-alias-interactive-bg-active',
   '--dsw-specific-input-major',
   '--dsw-specific-menu',
+  '--dsw-specific-sidebar-fill',
+  '--dsh-chrome-topbar-bg',
 ];
 
 function clearWallpaperOverrides(root) {
@@ -78,6 +80,9 @@ function applyDerivedSurfaceTokens(root, bg, fg, dark) {
   const codeBg = dark
     ? `color-mix(in srgb, ${bg} 92%, #000000)`
     : `color-mix(in srgb, ${bg} 96%, ${fg})`;
+  const sidebarFill = dark
+    ? `color-mix(in srgb, ${bg} 78%, #000000)`
+    : `color-mix(in srgb, ${bg} 95%, ${fg})`;
   root.style.setProperty('--dsw-alias-bg-layer-1', layer1);
   root.style.setProperty('--dsw-alias-bg-layer-2', layer2);
   root.style.setProperty('--dsw-alias-bg-layer-3', layer3);
@@ -89,6 +94,8 @@ function applyDerivedSurfaceTokens(root, bg, fg, dark) {
   root.style.setProperty('--dsw-alias-bg-module-platform', layer2);
   root.style.setProperty('--dsw-alias-markdown-code-block', codeBg);
   root.style.setProperty('--dsh-codeblock-bg', codeBg);
+  root.style.setProperty('--dsw-specific-sidebar-fill', sidebarFill);
+  root.style.setProperty('--dsh-chrome-topbar-bg', sidebarFill);
   root.style.setProperty('--dsw-alias-button-primary-hover', `color-mix(in srgb, ${fg} 85%, ${bg})`);
   root.style.setProperty('--dsw-specific-input-major', `color-mix(in srgb, ${layer2} 85%, transparent)`);
   root.style.setProperty('--dsw-specific-menu', `color-mix(in srgb, ${elevated} 92%, transparent)`);

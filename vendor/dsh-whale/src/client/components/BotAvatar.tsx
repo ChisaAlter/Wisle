@@ -15,6 +15,7 @@ import {
   type BotDotState,
   type BotRecord,
 } from '../store/rpc';
+import { useBotsLocale } from '../store/bots-store';
 import { IconGauge, IconPause } from './Icons';
 
 export type AvatarStatusKind =
@@ -39,6 +40,7 @@ export interface BotAvatarProps {
   radius?: number;
   dataUrlOverride?: string | null;
   status?: AvatarStatusKind | BotDotState;
+  statusLabel?: string;
   unread?: boolean;
   usageLimit?: boolean;
   paused?: boolean;
@@ -61,6 +63,7 @@ function defaultRadiusForSize(size: number): number {
 
 export function resolveAvatarStatus(options: {
   status?: AvatarStatusKind | BotDotState;
+  statusLabel?: string;
   unread?: boolean;
   usageLimit?: boolean;
   paused?: boolean;
@@ -104,22 +107,51 @@ export function getAvatarMaskStyle(size: number, hasDot: boolean): CSSProperties
   };
 }
 
+function defaultStatusLabel(
+  status: AvatarStatusKind,
+  tr: (key: string, fallback: string) => string,
+): string | undefined {
+  switch (status) {
+    case 'failed':
+      return tr('bots.avatar.status.failed', 'Action failed');
+    case 'working':
+    case 'monitoring':
+      return tr('bots.avatar.status.working', 'Working');
+    case 'unread':
+      return tr('bots.avatar.status.unread', 'Unread updates');
+    case 'paused':
+      return tr('bots.avatar.status.paused', 'Paused');
+    case 'disconnected':
+      return tr('bots.avatar.status.disconnected', 'Disconnected');
+    case 'usage-limit':
+      return tr('bots.avatar.status.usageLimit', 'Usage limit reached');
+    default:
+      return undefined;
+  }
+}
+
 export function AvatarCutoutDot({
   size,
   status,
+  label,
 }: {
   size: number;
   status: AvatarStatusKind;
+  label?: string;
 }) {
   if (!status || status === 'attention') {
     return null;
   }
   const dotSize = size <= 24 ? 6 : size <= 44 ? 8 : 10;
+  const a11yProps = label
+    ? { role: 'img' as const, 'aria-label': label, title: label }
+    : { 'aria-hidden': true as const };
   if (status === 'usage-limit') {
     return (
       <span
         className="dsh-bots-avatar-dot"
         data-state="usage-limit"
+        {...a11yProps}
         style={{
           width: dotSize + 4,
           height: dotSize + 4,
@@ -134,6 +166,7 @@ export function AvatarCutoutDot({
       <span
         className="dsh-bots-avatar-dot"
         data-state="paused"
+        {...a11yProps}
         style={{
           width: dotSize + 3,
           height: dotSize + 3,
@@ -147,6 +180,7 @@ export function AvatarCutoutDot({
     <span
       className={`dsh-bots-avatar-dot ${status === 'working' ? 'dsh-bots-pulse' : ''}`.trim()}
       data-state={status}
+      {...a11yProps}
       style={{ width: dotSize, height: dotSize }}
     />
   );
@@ -209,13 +243,16 @@ export function BotAvatar({
   radius,
   dataUrlOverride,
   status,
+  statusLabel,
   unread,
   usageLimit,
   paused,
   className,
   style,
 }: BotAvatarProps) {
+  const { tr } = useBotsLocale();
   const effectiveStatus = resolveAvatarStatus({ status, unread, usageLimit, paused });
+  const resolvedStatusLabel = statusLabel ?? defaultStatusLabel(effectiveStatus, tr);
   const borderRadius = radius ?? defaultRadiusForSize(size);
   const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride);
   const fallbackChar = botFallback({ avatar: avatar ?? null, name: name ?? '' });
@@ -230,6 +267,7 @@ export function BotAvatar({
     <span
       className={`dsh-bots-avatar-wrap ${className ?? ''}`.trim()}
       data-ring={showWarningRing ? 'warning' : undefined}
+      title={resolvedStatusLabel}
       style={{ width: size, height: size, borderRadius, ...style }}
     >
       <span
@@ -276,7 +314,7 @@ export function BotAvatar({
           </span>
         )}
       </span>
-      <AvatarCutoutDot size={size} status={effectiveStatus} />
+      <AvatarCutoutDot size={size} status={effectiveStatus} label={resolvedStatusLabel} />
     </span>
   );
 }

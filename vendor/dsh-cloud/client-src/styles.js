@@ -383,6 +383,14 @@ const CSS = `
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
+.dshc-machineTrigger[aria-busy='true'] {
+  cursor: progress;
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-machineTrigger[aria-busy='true'] [data-state='ongoing'] {
+  color: currentColor;
+  flex-shrink: 0;
+}
 .dshc-machineName {
   min-width: 0;
   flex: 0 1 auto;
@@ -554,8 +562,9 @@ const CSS = `
   background: var(--dsw-alias-button-primary-hover);
   color: var(--dsw-alias-label-primary-foreground);
 }
-.dshc-btnPrimary[aria-busy='true']:disabled svg[data-state='ongoing'] {
+.dshc-btnPrimary[aria-busy='true']:disabled [data-state='ongoing'] {
   color: currentColor;
+  flex-shrink: 0;
 }
 .dshc-btnPrimary:disabled:not([aria-busy='true']) {
   opacity: 1;

@@ -209,14 +209,21 @@ export const BACKGROUND_EFFECT_PRESETS = [
 export type BackgroundEffectPreset = typeof BACKGROUND_EFFECT_PRESETS[number]
 
 /**
- * Install-default backdrop palette: authentic Northern Aurora spectrum
- * (aurora teal, glacial cyan, twilight indigo, borealis emerald, soft amethyst),
- * single-sourced by the `aurora` row in `client/effect-presets.ts`.
+ * Named Northern Aurora backdrop palette (aurora teal, glacial cyan, twilight
+ * indigo, borealis emerald, soft amethyst), single-sourced by the `aurora`
+ * preset in `client/effect-presets.ts`.
  */
-export const DEFAULT_BACKGROUND_EFFECT_COLORS = ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa']
+export const AURORA_BACKGROUND_EFFECT_COLORS = ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa']
 
-/** Install-default backdrop scheme id, matching {@link DEFAULT_BACKGROUND_EFFECT_COLORS}. */
-export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'aurora'
+/**
+ * Install-default backdrop palette overrides: empty so ambient gradients follow
+ * the active theme family's calibrated `--dsw-specific-gradient-*` tokens until
+ * the user explicitly picks a named preset or custom colors.
+ */
+export const DEFAULT_BACKGROUND_EFFECT_COLORS: string[] = []
+
+/** Install-default backdrop scheme id: follow the active theme palette. */
+export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'default'
 
 /** Bloom shape the ambient gradient paints. */
 export type BackgroundEffectVariant = typeof BACKGROUND_EFFECT_VARIANTS[number]
@@ -521,7 +528,7 @@ export const ThemeSettingsFields = {
   // No schema default: an omitted value must stay detectable so the render
   // default (defaultBackgroundEffect) applies only to users who never chose.
   [THEME_BACKGROUND_EFFECT_FIELD]: z.union([...BACKGROUND_EFFECTS]),
-  [THEME_BACKGROUND_EFFECT_COLORS_FIELD]: z.array(z.string()).default(DEFAULT_BACKGROUND_EFFECT_COLORS),
+  [THEME_BACKGROUND_EFFECT_COLORS_FIELD]: z.array(z.string()).default([]),
   [THEME_BACKGROUND_EFFECT_SPEED_FIELD]: z.number()
     .min(MIN_BACKGROUND_EFFECT_SPEED).max(MAX_BACKGROUND_EFFECT_SPEED)
     .default(DEFAULT_BACKGROUND_EFFECT_SPEED),
@@ -691,7 +698,12 @@ export function resolveWindowMaterialMode(
  */
 export function resolveThemeSettings(section: ThemeSettings | undefined): ThemeSettings {
   if (section === undefined) {
-    return { ...DEFAULT_THEME_SETTINGS, customThemes: [], backgroundEffect: defaultBackgroundEffect() }
+    return {
+      ...DEFAULT_THEME_SETTINGS,
+      customThemes: [],
+      backgroundEffectColors: [...DEFAULT_THEME_SETTINGS.backgroundEffectColors],
+      backgroundEffect: defaultBackgroundEffect(),
+    }
   }
   const storedEffect: unknown = section.backgroundEffect
   const wallpaperSources = Array.isArray(section.wallpaperSources)

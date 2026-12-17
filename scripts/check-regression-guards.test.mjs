@@ -703,6 +703,7 @@ test('desktop chrome symmetry guard enforces SessionTabBar, AppFrame, and 44px s
   ].join('\n');
   const validAppFrame = [
     ':global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .desktopTopbar { padding-top: 1px; }',
+    '.desktopTopbar { height: var(--dsh-desktop-topbar-height, 40px); }',
     '.topbarLeading { display: flex; height: 100%; }',
     '.topbarTabs { display: flex; height: 100%; }',
   ].join('\n');
@@ -750,4 +751,99 @@ test('desktop chrome symmetry guard enforces SessionTabBar, AppFrame, and 44px s
   assert.match(out, /AppFrame\.module\.css: .* `\.topbarTabs` must retain `height: 100%`/);
   assert.match(out, /ConversationRoot\.module\.css: .* must not declare height-eating one-sided `border-bottom: 0\.5px solid/);
   assert.match(out, /SidebarRight\.module\.css: .* must not declare height-eating one-sided `border-bottom: 0\.5px solid/);
+});
+
+test('cross-package desktop shell SSOT guard enforces shared tokens, zero 40/44 or 13/18 forks, and unified sidebar surfaces', (t) => {
+  const valid = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css': [
+      ':global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .desktopTopbar { padding-top: 1px; }',
+      '.desktopTopbar { height: var(--dsh-desktop-topbar-height, 40px); }',
+      '.topbarLeading { display: flex; height: 100%; }',
+      '.topbarTabs { display: flex; height: 100%; }',
+      '.frame:not([data-desktop-tabs]) .sidebarCol { background-color: var(--dsw-specific-sidebar-fill); }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css': [
+      '.root { background: transparent; }',
+      '.topStrip { height: var(--dsh-desktop-topbar-height, 40px); }',
+      '.topActions { gap: var(--dsh-sidebar-top-control-gap, 6px); }',
+      '.topActions .iconButton { width: var(--dsh-sidebar-top-control-size, 28px); height: var(--dsh-sidebar-top-control-size, 28px); }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/HeaderLeadingControls.module.css': [
+      '.desktopPair { gap: var(--dsh-sidebar-top-control-gap, 6px); }',
+      '.desktopPair .iconButton { width: var(--dsh-sidebar-top-control-size, 28px); height: var(--dsh-sidebar-top-control-size, 28px); }',
+    ].join('\n'),
+    'src/main/harness-chrome-inject.js': [
+      'const CAPTION_HEIGHT = 40;',
+      'const CONTROL_HEIGHT = 28;',
+      "const ROOT_THEME_ATTRS = ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop'];",
+    ].join('\n'),
+    'src/main/chrome.js': [
+      'const MAC_TRAFFIC_LIGHT_Y = 13;',
+      'function syncMacTrafficLights(win) { win.setWindowButtonPosition({ x: 16, y: MAC_TRAFFIC_LIGHT_Y }); }',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(valid), []);
+
+  const broken = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css': [
+      ':global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .desktopTopbar { padding-top: 1px; }',
+      '.desktopTopbar { height: 40px; }',
+      '.topbarLeading { display: flex; height: 100%; }',
+      '.topbarTabs { display: flex; height: 100%; }',
+      '.frame:not([data-desktop-tabs]) .sidebarCol { background-image: var(--dsh-chrome-topbar-pattern, none); }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css': [
+      ':global([data-dsh-frame]:not([data-phone])) .root[data-desktop-tabs-active] { background: transparent; }',
+      '.topStrip { height: 44px; }',
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/HeaderLeadingControls.module.css': [
+      '.desktopPair { gap: 6px; }',
+      '.desktopPair .iconButton { width: 28px; height: 28px; }',
+    ].join('\n'),
+    'src/main/harness-chrome-inject.js': [
+      'const CAPTION_HEIGHT = 40;',
+      'const CLASSIC_CAPTION_HEIGHT = 44;',
+      'const CONTROL_HEIGHT = 28;',
+      "const ROOT_THEME_ATTRS = ['data-dsh-skin'];",
+    ].join('\n'),
+    'src/main/chrome.js': [
+      'const MAC_TABS_TRAFFIC_LIGHT_Y = 13;',
+      'const MAC_CLASSIC_TRAFFIC_LIGHT_Y = 18;',
+    ].join('\n'),
+  });
+  const out = collect(broken).join('\n');
+  assert.match(out, /AppFrame\.module\.css: must consume --dsh-desktop-topbar-height SSOT token/);
+  assert.match(out, /AppFrame\.module\.css: classic \.frame:not\(\[data-desktop-tabs\]\) \.sidebarCol must not mount --dsh-chrome-topbar-pattern/);
+  assert.match(out, /SidebarRoot\.module\.css: must consume --dsh-desktop-topbar-height SSOT token/);
+  assert.match(out, /SidebarRoot\.module\.css: must consume --dsh-sidebar-top-control-size SSOT token/);
+  assert.match(out, /SidebarRoot\.module\.css: must consume --dsh-sidebar-top-control-gap SSOT token/);
+  assert.match(out, /SidebarRoot\.module\.css: non-phone \.root must not fork background by \[data-desktop-tabs-active\]/);
+  assert.match(out, /HeaderLeadingControls\.module\.css: must consume --dsh-sidebar-top-control-size SSOT token/);
+  assert.match(out, /HeaderLeadingControls\.module\.css: must consume --dsh-sidebar-top-control-gap SSOT token/);
+  assert.match(out, /harness-chrome-inject\.js: forbidden Classic vs Tabs chrome height fork/);
+  assert.match(out, /harness-chrome-inject\.js: ROOT_THEME_ATTRS must include "data-dsh-theme"/);
+  assert.match(out, /chrome\.js: forbidden macOS traffic light Y fork/);
+});
+
+test('CSS theme scope guard blocks bare :not([data-dsh-skin]) color/gradient/brand rules unless scoped to [data-dsh-theme=deepseek]', (t) => {
+  const clean = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css': [
+      "html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body { --dsh-chrome-topbar-bg: #f1f4f9; --dsh-chrome-topbar-pattern: none; }",
+      "html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body[data-ds-dark-theme] { --dsh-chrome-topbar-bg: #121722; }",
+    ].join('\n'),
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/material.css': [
+      "html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='acrylic'] body { --dsh-sidebar-ambient-wash: none; }",
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const broken = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css': [
+      "html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body { --dsh-chrome-topbar-bg: #f1f4f9; }",
+      "html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body[data-ds-dark-theme] { background-image: linear-gradient(180deg, #121722, #0a0d14); }",
+    ].join('\n'),
+  });
+  const out = collect(broken).join('\n');
+  assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body" without \[data-dsh-theme='deepseek'\] scope/);
+  assert.match(out, /design-platform\.css: forbidden bare :not\(\[data-dsh-skin\]\) color\/gradient\/brand rule "html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\) body\[data-ds-dark-theme\]" without \[data-dsh-theme='deepseek'\] scope/);
 });

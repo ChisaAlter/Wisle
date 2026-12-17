@@ -662,7 +662,7 @@ export function SidebarRoot({
         </div>
       )}
 
-      {canStartSession && renderNewSessionRow(wide)}
+      {canStartSession && (!unifiedChrome || !wide) && renderNewSessionRow(wide)}
 
       <div className={css.scrollRegion}>
         <div

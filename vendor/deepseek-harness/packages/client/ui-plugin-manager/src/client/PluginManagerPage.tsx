@@ -1572,17 +1572,29 @@ function ConfirmDialog({ name, t, onConfirm, onCancel }: {
   readonly onConfirm: () => void
   readonly onCancel: () => void
 }): ReactNode {
+  const [confirming, setConfirming] = useState(false)
   return (
     <Modal
       open
-      onClose={onCancel}
+      onClose={() => { if (!confirming) onCancel() }}
       title={t('confirmUninstallTitle', { name })}
       closeLabel={t('close')}
       description={t('confirmUninstallDescription')}
       footer={(
         <>
-          <Button variant="outline" shape="pill" onClick={onCancel}>{t('cancel')}</Button>
-          <Button variant="primary" shape="pill" className={css.dangerButton} onClick={onConfirm}>
+          <Button variant="outline" shape="pill" disabled={confirming} onClick={onCancel}>{t('cancel')}</Button>
+          <Button
+            variant="primary"
+            shape="pill"
+            className={css.dangerButton}
+            disabled={confirming}
+            loading={confirming}
+            onClick={() => {
+              if (confirming) return
+              setConfirming(true)
+              onConfirm()
+            }}
+          >
             {t('confirmUninstall')}
           </Button>
         </>

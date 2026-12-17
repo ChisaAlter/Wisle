@@ -35,4 +35,12 @@ describe('Button styles', () => {
   it('keeps anchored popup triggers stationary on active press', () => {
     expect(declarations('button[aria-haspopup]:active:not(:disabled)')).toContain('transform: none;')
   })
+
+  it('keeps busy buttons opaque with foreground spinner color while dimming non-busy disabled buttons', () => {
+    expect(declarations("button:disabled:not([aria-busy='true'])")).toContain('opacity: 0.4;')
+    expect(declarations("button[aria-busy='true']:disabled")).toContain('opacity: 1;')
+    expect(declarations("primary[aria-busy='true']:disabled")).toContain('var(--dsw-alias-label-primary-foreground)')
+    expect(declarations('feedback')).toContain('--dsh-state-dot-color: currentColor;')
+    expect(declarations("feedback [data-state='ongoing']")).toContain('color: currentColor;')
+  })
 })

@@ -194,6 +194,11 @@ function isDshWhalePath(path) {
 }
 
 /** @param {string} path */
+function isDesktopChromeWebPath(path) {
+  return /^src\/main\/(?:chrome|harness-chrome-inject)/.test(path)
+}
+
+/** @param {string} path */
 function isRemotePath(path) {
   return path.startsWith('vendor/chisacode-remote/') ||
     path.startsWith('mobile/web/') ||
@@ -305,7 +310,7 @@ function classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers)
     scope.whale_web = true
   }
   if (isVendorPluginPath(path)) scope.vendor_plugins = true
-  if (isDshWhalePath(path)) scope.whale_web = true
+  if (isDshWhalePath(path) || isDesktopChromeWebPath(path)) scope.whale_web = true
   if (isRemotePath(path)) scope.remote = true
 }
 
@@ -349,6 +354,7 @@ const SCOPE_RULES = [
   {
     scopes: ['whale_web'],
     test: (path) => isDshWhalePath(path) ||
+      isDesktopChromeWebPath(path) ||
       /^scripts\/(?:build-dsh-whale-client|run-whale-big-fish-qa|qa-header-alignment|lib\/header-alignment-audit)\.mjs$/.test(path),
   },
   { scopes: ['remote'], test: isRemotePath },

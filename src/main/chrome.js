@@ -34,8 +34,7 @@ const {
 } = require('./window-geometry-guard');
 
 const TITLEBAR_HEIGHT = 40;
-const MAC_TABS_TRAFFIC_LIGHT_Y = 13;
-const MAC_CLASSIC_TRAFFIC_LIGHT_Y = 18;
+const MAC_TRAFFIC_LIGHT_Y = 13;
 // The inject script builds its window controls through window.whaleDom; the
 // shared builder's source is concatenated ahead of it because an
 // executeJavaScript payload cannot require files itself.
@@ -161,16 +160,16 @@ function shellWindowChrome(overrides = {}) {
       // corners makes Electron remove that style before creating the buttons.
       roundedCorners: true,
       titleBarStyle: /** @type {'hidden'} */ ('hidden'),
-      trafficLightPosition: overrides.trafficLightPosition || { x: 16, y: 18 },
+      trafficLightPosition: overrides.trafficLightPosition || { x: 16, y: MAC_TRAFFIC_LIGHT_Y },
     } : {}),
   });
 }
 
 /**
  * @param {Electron.BrowserWindow | null | undefined} win
- * @param {boolean} desktopTabs
+ * @param {boolean} [_desktopTabs]
  */
-function syncMacTrafficLights(win, desktopTabs) {
+function syncMacTrafficLights(win, _desktopTabs) {
   if (
     process.platform === 'darwin'
     && win
@@ -179,7 +178,7 @@ function syncMacTrafficLights(win, desktopTabs) {
   ) {
     win.setWindowButtonPosition({
       x: 16,
-      y: desktopTabs ? MAC_TABS_TRAFFIC_LIGHT_Y : MAC_CLASSIC_TRAFFIC_LIGHT_Y,
+      y: MAC_TRAFFIC_LIGHT_Y,
     });
   }
 }
@@ -425,9 +424,10 @@ function bindChromeIpc() {
       const win = windowFromEvent(event, role);
       if (!win || win.isDestroyed()) return;
       try {
+        const isTransparent = transparentWindows.has(win);
         const applied = applyWindowMaterial(win, material, {
-          transparent: transparentWindows.has(win),
-          restoreColor: chromeBackgroundFor(win),
+          transparent: isTransparent,
+          restoreColor: isTransparent ? currentTheme().bg : chromeBackgroundFor(win),
           crystalFrost: windowsAcrylicSupported(),
           view: getOwnedHarnessView(win),
         });
@@ -590,7 +590,7 @@ function attachIntegratedChrome(win, options = {}) {
     enableNativeWindowMotion(win);
   }
   if (process.platform === 'darwin') {
-    win.setWindowButtonPosition({ x: 16, y: options.role === 'launcher' ? 9 : 18 });
+    win.setWindowButtonPosition({ x: 16, y: options.role === 'launcher' ? 9 : MAC_TRAFFIC_LIGHT_Y });
     win.setWindowButtonVisibility(true);
   }
   if (options.role) {

@@ -593,6 +593,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
           message={t('dirtyMessage')}
           discardLabel={t('discardChanges')}
           saveLabel={t('saveChanges')}
+          savingLabel={t('saving')}
           busy={pending === 'batch'}
           disabled={busy && pending !== 'batch'}
           onDiscard={discardDrafts}

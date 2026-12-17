@@ -3,10 +3,13 @@
  */
 
 import * as React from 'react';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { SafeToast } from './SafeToast.js';
 import { targetUnavailable } from './execution-location.js';
+import { readSessionTitle } from './cloud-session-switch.js';
 import { getRoutableRemoteDevices } from './cloud-store.js';
+
+const { Menu } = Primitives;
 import {
   CheckIcon,
   ChevronUpIcon,
@@ -197,17 +200,26 @@ function buildHeroMenuItems({
   ];
 }
 
-function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd }) {
+/** @param {string} itemId @param {{ sessionController: any, sessionId?: string, sessionCwd: string, sessionTitle: string, sessionMeta: any, sessionsSvc: any, uiWorkspaceSvc: any }} opts */
+function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd, sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc }) {
   if (itemId === 'session:signin-to-cloud') {
     openSettingsSection('account');
     return true;
   }
   if (itemId === 'session:transfer-to-local') {
-    sessionController?.openTransfer({ direction: 'toLocal', sessionId, cwd: sessionCwd });
+    if (typeof sessionController?.switchToLocal === 'function') {
+      void sessionController.switchToLocal({ sessionId, cwd: sessionCwd, title: sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+    } else {
+      sessionController?.openTransfer({ direction: 'toLocal', sessionId, cwd: sessionCwd });
+    }
     return true;
   }
   if (itemId === 'session:transfer-to-cloud') {
-    sessionController?.openTransfer({ direction: 'toCloud', sessionId, cwd: sessionCwd });
+    if (typeof sessionController?.switchToCloud === 'function') {
+      void sessionController.switchToCloud({ sessionId, cwd: sessionCwd, title: sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+    } else {
+      sessionController?.openTransfer({ direction: 'toCloud', sessionId, cwd: sessionCwd, title: sessionTitle });
+    }
     return true;
   }
   return false;
@@ -433,6 +445,81 @@ function resolveSelectorContext({
   };
 }
 
+/** @param {boolean} isActiveConversation @param {string | undefined} sessionId @param {Record<string, any> | null} controllerSnap */
+function deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap) {
+  const matched = isActiveConversation && Boolean(sessionId);
+  return {
+    isSwitchingThisSession: matched && controllerSnap?.switchingSessionId === sessionId,
+    isConfirmingThisSession: matched && controllerSnap?.pendingSwitch?.sessionId === sessionId,
+    switchingDirection: controllerSnap?.switchingDirection || null,
+  };
+}
+
+/** @param {string} itemId @param {Record<string, any>} ctx */
+async function dispatchTargetMenuItem(itemId, ctx) {
+  const { cloudStore, activeTarget, state, seq, clearActiveSsh, rebindTargetSession } = ctx;
+  const prevTarget = activeTarget;
+  const prevDeviceId = String(state.targetDeviceId || '');
+  if (itemId === 'cloud-sandbox') {
+    if (!state.signedIn) { openSettingsSection('account'); return; }
+    cloudStore.setExecutionTarget('cloud-sandbox');
+    await rebindTargetSession({ nextTarget: 'cloud-sandbox', nextDeviceId: '', prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId === 'local') {
+    if (!(await clearActiveSsh(seq))) return;
+    cloudStore.setExecutionTarget('local');
+    await rebindTargetSession({ nextTarget: 'local', nextDeviceId: '', prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId === 'cloud-this-pc' || itemId.startsWith('cloud-dev:')) {
+    const devId = itemId === 'cloud-this-pc' ? '' : itemId.slice('cloud-dev:'.length);
+    cloudStore.setExecutionTarget('cloud-local-target', { targetDeviceId: devId });
+    await rebindTargetSession({ nextTarget: 'cloud-local-target', nextDeviceId: devId, prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId.startsWith('ssh:')) {
+    await performSshMachineSelect(/** @type {any} */ ({ ...ctx, machineId: itemId.slice('ssh:'.length) }));
+    return;
+  }
+  if (itemId === 'manage-remote') openSettingsSection('remote-workspace');
+}
+
+/** @param {{ isSwitchingThisSession: boolean, isConfirmingThisSession: boolean, switchingDirection: 'toCloud' | 'toLocal' | null, env: Record<string, any>, envSubtitle: string, open: boolean, setOpen: Function, t: Function }} opts */
+function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSession, switchingDirection, env, envSubtitle, open, setOpen, t }) {
+  const StateDotComp = Primitives.StateDot;
+  const isStateDot = typeof StateDotComp === 'function' || (typeof StateDotComp === 'object' && StateDotComp !== null && '$$typeof' in StateDotComp);
+  const busyForSwitch = isSwitchingThisSession || isConfirmingThisSession;
+  const triggerIconNode = busyForSwitch
+    ? (isStateDot ? h(StateDotComp, { state: 'ongoing', size: 12 }) : h(CloudOutlineIcon, { size: 16 }))
+    : env.triggerIcon;
+  const triggerDisplayLabel = isConfirmingThisSession
+    ? t('sessionEnv.confirmingSwitch')
+    : (isSwitchingThisSession
+      ? t(switchingDirection === 'toLocal' ? 'sessionEnv.switchingToLocal' : 'sessionEnv.switchingToCloud')
+      : env.triggerLabel);
+  return h(
+    'button',
+    {
+      type: 'button',
+      className: 'dshc-machineTrigger',
+      'data-cloud-target-selector': 'true',
+      'aria-haspopup': 'menu',
+      'aria-expanded': open,
+      'aria-busy': busyForSwitch || undefined,
+      disabled: busyForSwitch,
+      'aria-label': t('target.label'),
+      title: [triggerDisplayLabel, env.locationHint || envSubtitle].filter(Boolean).join(' · '),
+      onPointerDown: (/** @type {any} */ e) => { e?.stopPropagation?.(); },
+      onClick: () => { if (!busyForSwitch) setOpen((/** @type {boolean} */ prev) => !prev); },
+    },
+    triggerIconNode,
+    h('span', { className: 'dshc-machineName' }, triggerDisplayLabel),
+    busyForSwitch ? null : h('span', { className: env.triggerDotClass, 'aria-hidden': 'true' }),
+    h(ChevronUpIcon),
+  );
+}
+
 /**
  * Create `conversation.composer.dock.leading` machine & execution-target switcher.
  * @param {{
@@ -468,9 +555,20 @@ export function createHeroTargetSelector({
       () => sessionsSvc?.list?.getSnapshot?.() || null,
       () => null,
     );
+    const controllerSnap = React.useSyncExternalStore(
+      (/** @type {() => void} */ listener) => (typeof sessionController?.subscribe === 'function' ? sessionController.subscribe(listener) : noopSub()),
+      () => (typeof sessionController?.getSnapshot === 'function' ? sessionController.getSnapshot() : null),
+      () => null,
+    );
 
     const isActiveConversation = variant === 'composer' && Boolean(sessionId);
     const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
+    const {
+      isSwitchingThisSession,
+      isConfirmingThisSession,
+      switchingDirection,
+    } = deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap);
+    const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : undefined;
     const canFetch = typeof fetch === 'function' && Boolean(getWindowRef());
     const shouldFetchRemote = canFetch && (!isActiveConversation || !activeSessionDecoded);
     const {
@@ -575,10 +673,13 @@ export function createHeroTargetSelector({
     };
 
     const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
+    const sessionTitle = readSessionTitle(sessionsSvc, sessionId);
     const menuItems = isActiveConversation
       ? buildConversationMenuItems({
         state,
         activeSessionDecoded,
+        switching: isSwitchingThisSession,
+        confirming: isConfirmingThisSession,
         triggerLabel: env.triggerLabel,
         envSubtitle,
         locationHint: env.locationHint,
@@ -602,74 +703,48 @@ export function createHeroTargetSelector({
         return;
       }
       const seq = ++selectionSeqRef.current;
-      const prevTarget = activeTarget;
-      const prevDeviceId = String(state.targetDeviceId || '');
       setOpen(false);
       if (typeof itemId === 'string' && itemId.startsWith('session:')) {
-        dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd });
-        return;
-      }
-      if (itemId === 'cloud-sandbox') {
-        if (!state.signedIn) {
-          openSettingsSection('account');
-          return;
-        }
-        cloudStore.setExecutionTarget('cloud-sandbox');
-        await rebindTargetSession({ nextTarget: 'cloud-sandbox', nextDeviceId: '', prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (itemId === 'local') {
-        if (!(await clearActiveSsh(seq))) return;
-        cloudStore.setExecutionTarget('local');
-        await rebindTargetSession({ nextTarget: 'local', nextDeviceId: '', prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (typeof itemId === 'string' && (itemId === 'cloud-this-pc' || itemId.startsWith('cloud-dev:'))) {
-        const devId = itemId === 'cloud-this-pc' ? '' : itemId.slice('cloud-dev:'.length);
-        cloudStore.setExecutionTarget('cloud-local-target', { targetDeviceId: devId });
-        await rebindTargetSession({ nextTarget: 'cloud-local-target', nextDeviceId: devId, prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (typeof itemId === 'string' && itemId.startsWith('ssh:')) {
-        await performSshMachineSelect({
-          machineId: itemId.slice('ssh:'.length),
-          seq,
-          selectionSeqRef,
-          state,
-          canFetch,
-          cloudStore,
-          setSshError,
-          setRemoteCurrentId,
-          setRemoteStatus,
-          refreshRemoteMachines,
-          onOpenWorkspacePicker,
-          t,
+        dispatchSessionMenuItem(itemId, {
+          sessionController,
+          sessionId,
+          sessionCwd,
+          sessionTitle,
+          sessionMeta,
+          sessionsSvc,
+          uiWorkspaceSvc: getUiWorkspace?.(),
         });
         return;
       }
-      if (itemId === 'manage-remote') {
-        openSettingsSection('remote-workspace');
-      }
+      if (typeof itemId !== 'string') return;
+      await dispatchTargetMenuItem(itemId, {
+        cloudStore,
+        activeTarget,
+        state,
+        seq,
+        canFetch,
+        selectionSeqRef,
+        clearActiveSsh,
+        rebindTargetSession,
+        setSshError,
+        setRemoteCurrentId,
+        setRemoteStatus,
+        refreshRemoteMachines,
+        onOpenWorkspacePicker,
+        t,
+      });
     };
 
-    const triggerButton = h(
-      'button',
-      {
-        type: 'button',
-        className: 'dshc-machineTrigger',
-        'data-cloud-target-selector': 'true',
-        'aria-haspopup': 'menu',
-        'aria-expanded': open,
-        'aria-label': t('target.label'),
-        title: [env.triggerLabel, env.locationHint || envSubtitle].filter(Boolean).join(' · '),
-        onPointerDown: (e) => { e?.stopPropagation?.(); },
-        onClick: () => setOpen((prev) => !prev),
-      },
-      env.triggerIcon,
-      h('span', { className: 'dshc-machineName' }, env.triggerLabel),
-      h('span', { className: env.triggerDotClass, 'aria-hidden': 'true' }),
-      h(ChevronUpIcon),
-    );
+    const triggerButton = renderMachineTriggerButton({
+      isSwitchingThisSession,
+      isConfirmingThisSession,
+      switchingDirection,
+      env,
+      envSubtitle,
+      open,
+      setOpen,
+      t,
+    });
 
     return h(
       'div',

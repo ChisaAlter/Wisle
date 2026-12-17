@@ -29,6 +29,17 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 紧凑单行控件（顶栏、页签栏、胶囊/pill、按钮、工具条）须保证上下视觉留白均衡：补偿 `1px` 边框/描边偏移；在 SF Pro / Segoe UI / Inter 字体下不得出现 `padding-top > padding-bottom`（由 `scripts/check-regression-guards.mjs` 守卫）。
 
+### 2.3 架构红线 · Architectural Redlines
+
+- **跨模式顶栏/侧栏 SSOT**：Tabs 与 Classic 模式共享单一几何与画布事实源（`--dsh-desktop-topbar-height: 40px`、`--dsh-sidebar-top-control-size: 28px`、`--dsh-sidebar-top-control-gap: 6px`、Electron 主进程顶栏 40 / 按钮 28 / macOS 红绿灯 `y=13`），严禁按布局模式分叉高度、坐标或侧栏底色。
+- **主题专属 CSS 严格限定家族作用域**：主题专属颜色/渐变/品牌 token 规则禁止使用裸 `:not([data-dsh-skin])`，必须显式限定 `html[data-dsh-theme='<familyId>']`（如 DeepSeek 块须限定 `[data-dsh-theme='deepseek']`），防止级联污染派生配色主题。
+- **禁止修改审计算法掩盖视觉异常**：不得通过放宽阈值、跳过 Classic 分支或改写几何/表面审计算法来掩盖真实视觉/布局缺陷，所有异常必须根因修复。
+
+### 2.4 输入框工具栏与弹出菜单交互 · Composer Controls & Menu Triggers
+
+- **次级工具控件静息态无框**：输入框底部工具栏的次级动作与选择器（如 `+` 菜单按钮、权限/模式选择、模型选择等）静息态保持透明无描边、自然融入输入框，仅主行动按钮（如发送/停止）保留实心填充；仅在 `hover` / `active` / 展开态（`aria-expanded="true"`）使用统一克制的柔和浅底（`--dsw-alias-interactive-bg-hover` / `--dsw-alias-interactive-bg-active`）并保留 `:focus-visible` 键盘焦点环；禁止在任何主题或背景材质（含 Solid 纯色背景）下给这些次级控件套静息态实心底色或边框/内描边。
+- **弹出菜单触发器支持二次点击收回**：点击触发按钮展开弹出菜单或浮层后，再次点击同一触发按钮必须立即收回，且 `aria-expanded` 与实际开闭状态保持严格同步，不得因编辑区聚焦、outside-click 竞态或异步状态追踪提前清掉触发源而无法收回。
+
 ---
 
 ## 3. Focus & Floating Elevation / 聚焦与悬浮阴影规范
@@ -136,6 +147,8 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 | 在带外 `box-shadow` 的元素上用 `border-inline: ... solid transparent` + `background-clip: padding-box` 做内缩 | 外阴影绘制在 border-box 外沿、与 padding-box 底块脱节，左右出现悬空黑线 | 使用 `margin-inline` 实现内缩，让外阴影紧贴卡片可视边缘 |
 | 在列表、折叠区或标签栏上贴边使用 `overflow: hidden` / `clip-path: inset(0)` 裁切子项外阴影 | 柔和模糊阴影被父容器边界生硬切断，形成暗边或残缺投影 | 在展开/可见态预留阴影溢出空间（padding 或负向 `clip-path` 留白），仅在收起动画态裁切 |
 | 在同一元素上同时叠画 CSS `border`、`box-shadow` 描边层（如 `--dsw-elevation-stroke`、`0 0 0 1px`）与 `:focus-visible` `outline` | 产生双重/三重加粗边线、双色描边或视觉脏边 | 统一单一描边来源（如 `border: 0` 配 `--dsw-elevation-stroke`，或单层 `border` + 克制底色/阴影） |
+| 在任何主题或背景材质（含 Solid）下给输入框底部次级控件（`+`、模式、模型选择）加静息态实心底色或描边框 | 整排选项被生硬圈起、视觉沉重杂乱，削弱主行动按钮层级 | 静息态透明无描边融入输入框，仅在 hover / active / `aria-expanded="true"` 显示柔和浅底并保留 `:focus-visible` |
+| 弹出菜单触发器无法二次点击收回，或因编辑区聚焦/异步状态追踪提前清掉触发源与 `aria-expanded` | 再次点击同一触发器反复重开而非收回，破坏交互直觉与无障碍状态同步 | 保持触发源及 `aria-expanded` 与实际开闭态严格同步，再次点击同一触发器立即收回菜单 |
 
 ---
 
@@ -143,7 +156,11 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 - **Color Tokens**：静态原色与 Light / Dark 语义变量唯一源为 [design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)；无法直接引入 `ui-theme` 的宿主壳层通过 `npm run generate:tokens` 生成镜像 [dsh-webui-tokens.css](src/shared/dsh-webui-tokens.css)，禁止手写散落色值。
 - **Typography**：正文默认系统无衬线栈（`-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif`），代码使用等宽栈（`'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, ...`），品牌字标使用 `Montserrat`。字重按角色区分，不在常规内容滥用粗体；中间字重（如 Figma `510`）统一归整为 `500`。
-- **Radii & Shell Geometry**：遵守同心圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：窗口圆角 `20px`（Windows 原生边框 `8px`），工作区圆角 `14px`，输入框 `--dsh-composer-radius: 20px` / `--dsw-radius-composer: 22px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
+- **Radii & Shell Geometry**：遵守按平台分流的壳层几何与圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：
+  - **macOS / Linux**：窗口圆角 `20px`、工作区 inset `6px`、工作区与顶部标签圆角 `14px`（最大化/全屏时窗口圆角 `0px`，工作区与顶部标签圆角收敛为 `8px`）。
+  - **Windows（原生 DWM 边框）**：窗口圆角 `8px`、工作区 inset `4px`、工作区与顶部标签圆角 `8px`（最大化/全屏保持 `8px`）。
+  - **工作区与顶部激活标签统一事实源**：工作区（`.workspaceSurface`）与顶部激活标签（`.tab` / `.tabActive`）共享同一圆角（`--dsh-tab-radius: var(--dsh-workspace-radius)`，均采用 `corner-shape: round`）及同一背景色事实源（`--dsh-chrome-tab-active-bg` 与 `--dsh-workspace-surface-bg` 在各主题与光学材质下保持一致）。
+  - **组件尺度**：输入框 `--dsh-composer-radius: 20px` / `--dsw-radius-composer: 22px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
 
 ---
 

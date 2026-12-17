@@ -804,6 +804,103 @@ describe('applyWallpaperLayer', () => {
     expect(layer.style.getPropertyValue('--dsh-gradient-start')).toBe('')
     expect(layer.style.getPropertyValue('--dsh-gradient-speed')).toBe('')
   })
+
+  it('consumes Claude gradient tokens without skipping them, synchronizes themeGradientTokens before DOM body.style updates, and avoids cool-blue light washout', () => {
+    const webgl = createMockWebGL2Context()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) =>
+      type === 'webgl2' ? (webgl.ctx as unknown as WebGL2RenderingContext) : null)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+
+    // 1) Claude skin reads its own --dsw-specific-gradient-* CSS custom properties on document.body.
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    document.documentElement.setAttribute('data-dsh-skin', 'claude')
+    document.body.style.setProperty('--dsw-specific-gradient-start', '#f5efe6')
+    document.body.style.setProperty('--dsw-specific-gradient-end', '#eadbc8')
+    document.body.style.setProperty('--dsw-specific-gradient-1', '#d97757')
+    document.body.style.setProperty('--dsw-specific-gradient-2', '#e8a27c')
+    document.body.style.setProperty('--dsw-specific-gradient-3', '#c6613f')
+    document.body.style.setProperty('--dsw-specific-gradient-4', '#f2d0b6')
+    document.body.style.setProperty('--dsw-specific-gradient-5', '#b85332')
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectColors: [],
+    })
+    const claudeBloom0 = webgl.uniforms.get('u_bloom0') as [number, number, number]
+    // #d97757 -> (217/255, 119/255, 87/255) = warm terracotta (R >> B).
+    expect(claudeBloom0[0]).toBeCloseTo(217 / 255, 2)
+    expect(claudeBloom0[1]).toBeCloseTo(119 / 255, 2)
+    expect(claudeBloom0[2]).toBeCloseTo(87 / 255, 2)
+
+    // 2) Synchronous themeGradientTokens and skin override stale DOM attributes/body.style immediately (no waiting for ThemePresenter).
+    expect(webgl.uniforms.get('u_intensity')).toBeCloseTo(0.72, 2)
+    document.documentElement.setAttribute('data-dsh-skin', 'codex')
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectColors: [],
+      colorScheme: 'light',
+      skin: 'default',
+      themeGradientTokens: {
+        '--dsw-specific-gradient-start': '#e8f3ee',
+        '--dsw-specific-gradient-end': '#d7eae2',
+        '--dsw-specific-gradient-1': '#2b9e78',
+        '--dsw-specific-gradient-2': '#4ab593',
+        '--dsw-specific-gradient-3': '#1f7f60',
+        '--dsw-specific-gradient-4': '#7acbb1',
+        '--dsw-specific-gradient-5': '#3aa984',
+      },
+    })
+    const celadonBloom0 = webgl.uniforms.get('u_bloom0') as [number, number, number]
+    // #2b9e78 -> (43/255, 158/255, 120/255) = jade green, applied synchronously despite stale codex skin and terracotta body.style.
+    expect(celadonBloom0[0]).toBeCloseTo(43 / 255, 2)
+    expect(celadonBloom0[1]).toBeCloseTo(158 / 255, 2)
+    expect(celadonBloom0[2]).toBeCloseTo(120 / 255, 2)
+    expect(webgl.uniforms.get('u_intensity')).toBeCloseTo(1, 2)
+    document.documentElement.removeAttribute('data-dsh-skin')
+
+    // 3) Explicit custom colors still take precedence over themeGradientTokens.
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectColors: ['', '', '#9333ea'],
+      colorScheme: 'light',
+      themeGradientTokens: {
+        '--dsw-specific-gradient-1': '#2b9e78',
+      },
+    })
+    const customBloom0 = webgl.uniforms.get('u_bloom0') as [number, number, number]
+    expect(customBloom0[0]).toBeCloseTo(0x93 / 255, 2)
+    expect(customBloom0[1]).toBeCloseTo(0x33 / 255, 2)
+    expect(customBloom0[2]).toBeCloseTo(0xea / 255, 2)
+
+    // 4) Fragment shader preserves light-mode theme warmth instead of mixing toward hardcoded cool blue-white.
+    const shaderSources = webgl.ctx.shaderSource.mock.calls.map(call => String(call[1]))
+    const fragmentSource = shaderSources.find(src => src.includes('u_bloom0')) ?? ''
+    expect(fragmentSource).not.toContain('vec3(0.96, 0.97, 0.99)')
+    expect(fragmentSource).toContain('tintedPaper')
+
+    // Cleanup inline body styles set by this test.
+    for (const token of [
+      '--dsw-specific-gradient-start',
+      '--dsw-specific-gradient-end',
+      '--dsw-specific-gradient-1',
+      '--dsw-specific-gradient-2',
+      '--dsw-specific-gradient-3',
+      '--dsw-specific-gradient-4',
+      '--dsw-specific-gradient-5',
+    ]) {
+      document.body.style.removeProperty(token)
+    }
+  })
 })
 
 describe('encodeWallpaperFile', () => {

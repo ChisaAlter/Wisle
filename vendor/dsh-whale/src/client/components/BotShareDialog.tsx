@@ -26,7 +26,7 @@ import {
   IconUpload,
   IconX,
 } from './Icons';
-import { ModalDialog } from './Primitives';
+import { Button, ModalDialog } from './Primitives';
 
 export interface BotShareDialogProps {
   open: boolean;
@@ -977,24 +977,23 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
       </div>
 
       <div className="dsh-bots-modal-footer">
-        <button type="button" className="dsh-bots-btn" onClick={onClose}>
+        <button type="button" className="dsh-bots-btn" disabled={importing} onClick={onClose}>
           {tr('bots.new.cancel', 'Cancel')}
         </button>
-        <button
+        <Button
           type="button"
-          className="dsh-bots-btn"
-          data-variant="primary"
+          variant="primary"
           disabled={!canConfirmImport}
+          loading={importing}
+          feedback={importing ? (zh ? '导入中…' : 'Importing…') : undefined}
           onClick={() => void handleConfirmImport()}
         >
-          {importing
-            ? (zh ? '导入中…' : 'Importing…')
-            : hasBlockers
-              ? (zh ? '存在阻断项，无法导入' : 'Blocked by safety scan')
-              : changedAfterReview && !reviewSatisfied
-                ? (zh ? '请重新审阅' : 'Review again')
-                : (zh ? '确认导入' : 'Import bot')}
-        </button>
+          {hasBlockers
+            ? (zh ? '存在阻断项，无法导入' : 'Blocked by safety scan')
+            : changedAfterReview && !reviewSatisfied
+              ? (zh ? '请重新审阅' : 'Review again')
+              : (zh ? '确认导入' : 'Import bot')}
+        </Button>
       </div>
     </>
   );

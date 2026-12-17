@@ -189,6 +189,7 @@ function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisa
           size: 'sm',
           'data-wisle-action': 'signout',
           loading: state.busy,
+          feedback: state.busy ? t('account.signingOut') : undefined,
           disabled: state.busy,
           onClick: () => void cloudStore.signOut(),
         },
@@ -237,10 +238,33 @@ function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisa
       className: 'dshc-btnPrimary',
       'data-wisle-action': oauthDisabled ? 'open-server-modal' : 'signin',
       loading: Boolean(state.busy),
+      feedback: state.busy ? t('account.signingIn') : undefined,
       disabled: !cloudStore.isAvailable() || Boolean(state.busy),
       onClick: onPrimarySignIn,
     },
     oauthDisabled ? t('account.wislePasswordSignIn') : t('account.wisleSignIn'),
+  );
+}
+
+/** @param {{ state: Record<string, any>, meta: Record<string, any>, cloudStore: any, t: Function }} props */
+function WisleReconnectAction({ state, meta, cloudStore, t }) {
+  if (!state.signedIn || meta.hasDeviceAlert || state.tunnelConnected || typeof cloudStore?.reconnect !== 'function') {
+    return null;
+  }
+  const reconnecting = Boolean(state.busy || meta.tunnelReconnecting);
+  return h(
+    Button,
+    {
+      type: 'button',
+      variant: 'outline',
+      size: 'sm',
+      'data-wisle-action': 'reconnect',
+      loading: reconnecting,
+      feedback: reconnecting ? t('account.tunnelReconnecting') : undefined,
+      disabled: Boolean(state.busy),
+      onClick: () => void cloudStore.reconnect(),
+    },
+    meta.tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'),
   );
 }
 
@@ -281,21 +305,7 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             { className: 'dshc-cardTitle' },
             h('span', null, state.signedIn ? meta.displayName : t('account.wisleTitle')),
             h(Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
-            state.signedIn && !meta.hasDeviceAlert && !state.tunnelConnected && typeof cloudStore?.reconnect === 'function'
-              ? h(
-                Button,
-                {
-                  type: 'button',
-                  variant: 'outline',
-                  size: 'sm',
-                  'data-wisle-action': 'reconnect',
-                  loading: Boolean(state.busy || meta.tunnelReconnecting),
-                  disabled: Boolean(state.busy),
-                  onClick: () => void cloudStore.reconnect(),
-                },
-                meta.tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'),
-              )
-              : null,
+            h(WisleReconnectAction, { state, meta, cloudStore, t }),
             state.signedIn && state.billingSummary?.subscription?.planName
               ? h('span', { 'data-cloud-subscription': 'header-plan' }, h(Tag, { tone: 'outline' }, state.billingSummary.subscription.planName))
               : null,
@@ -375,6 +385,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
         size: 'sm',
         'data-deepseek-action': 'signout',
         loading: Boolean(state.busy),
+        feedback: state.busy ? t('account.signingOut') : undefined,
         disabled: Boolean(state.busy),
         onClick: () => void deepseekStore?.signOut?.(),
       },
@@ -421,6 +432,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
       className: 'dshc-btnPrimary',
       'data-deepseek-action': 'signin',
       loading: Boolean(state.busy),
+      feedback: state.busy ? t('account.signingIn') : undefined,
       disabled: !state.available || Boolean(state.busy),
       onClick: () => void deepseekStore?.signIn?.(),
     },

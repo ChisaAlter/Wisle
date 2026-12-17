@@ -7,6 +7,7 @@
  */
 
 import { isStrictlyQuietResult, normalizeQuietDelivery } from '../../src/shared/bot-quiet-result.js';
+import { isBotPlacementWritable } from './fencing-guard.js';
 import { initialItemBrief, partitionGroupByOpenItems } from './session-mail.js';
 
 /** @param {string} kind @param {string} actorKind @param {any} data */
@@ -62,6 +63,7 @@ export function formatOwedMailPrompt(group, itemsStore = null) {
 /**
  * Create the owed-mail reconciler.
  * @param {{
+ *   db?: any,
  *   itemsStore: any,
  *   botsStore?: any,
  *   sessionRuntime: any,
@@ -70,7 +72,7 @@ export function formatOwedMailPrompt(group, itemsStore = null) {
  * }} deps
  */
 export function createMailReconciler(deps) {
-  const { itemsStore, botsStore = null, sessionRuntime, eventBus = null, wakeBot = null } = deps;
+  const { db = null, itemsStore, botsStore = null, sessionRuntime, eventBus = null, wakeBot = null } = deps;
   if (!itemsStore) throw new Error('createMailReconciler requires itemsStore');
 
   /** @type {Promise<any> | null} */
@@ -116,6 +118,9 @@ export function createMailReconciler(deps) {
     const bot = botsStore?.getBot?.(openGroup.ownerBotId) ?? null;
     if (botsStore && !bot) return { status: 'skipped', reason: 'bot_not_found', eventIds: [] };
     if (bot?.paused) return { status: 'skipped', reason: 'bot_paused', eventIds: [] };
+    if (db && !isBotPlacementWritable(db, openGroup.ownerBotId).allowed) {
+      return { status: 'skipped', reason: 'bot_fenced', eventIds: [] };
+    }
 
     const prompt = formatOwedMailPrompt(openGroup, itemsStore);
     if (typeof wakeBot === 'function') {

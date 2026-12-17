@@ -74,9 +74,19 @@ async function cancelResponseBody(upstreamRes) {
  */
 async function streamUpstreamResponse(upstreamRes, res, method, corsHeaders) {
   const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
-  res.writeHead(upstreamRes.status, clientHeaders);
   const contentType = upstreamRes.headers.get('content-type') || '';
-  if (contentType.toLowerCase().includes('text/event-stream')) {
+  const isSse = contentType.toLowerCase().includes('text/event-stream');
+  if (isSse) {
+    clientHeaders['X-Accel-Buffering'] = 'no';
+    clientHeaders['Cache-Control'] = 'no-store';
+    delete clientHeaders['Content-Length'];
+    delete clientHeaders['content-length'];
+    if (res.socket && typeof res.socket.setNoDelay === 'function') {
+      res.socket.setNoDelay(true);
+    }
+  }
+  res.writeHead(upstreamRes.status, clientHeaders);
+  if (isSse) {
     res.flushHeaders();
   }
   const hasNoBody = !upstreamRes.body
@@ -435,6 +445,7 @@ function createCloudProxyServer(options) {
         abortController.abort();
       }
     };
+    req.once('aborted', onClientClose);
     res.once('close', onClientClose);
 
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
@@ -444,6 +455,7 @@ function createCloudProxyServer(options) {
         lookupImpl: options.lookupHost,
       });
     } catch {
+      req.off('aborted', onClientClose);
       res.off('close', onClientClose);
       sendJsonError(res, 403, 'SSRF_CONTROL_ORIGIN_BLOCKED', 'Upstream cloud target hits blocked desktop control origin', corsHeaders);
       return;
@@ -491,6 +503,7 @@ function createCloudProxyServer(options) {
         sendJsonError(res, 502, 'PROXY_UPSTREAM_ERROR', 'Failed to reach configured cloud server', corsHeaders);
       }
     } finally {
+      req.off('aborted', onClientClose);
       res.off('close', onClientClose);
     }
   }

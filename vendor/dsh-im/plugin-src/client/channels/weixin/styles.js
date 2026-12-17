@@ -32,7 +32,7 @@ const CSS = String.raw`
 .dxw-button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-interactive-bg-hover); }
 .dxw-button:active:not(:disabled) { transform: translateY(1px); }
 .dxw-button:focus-visible, .dxw-input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.dxw-button:disabled { cursor: not-allowed; opacity: .55; }
+.dxw-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 .dxw-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .dxw-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .dxw-button[data-kind="danger"] { color: var(--dxw-error); }

@@ -30,7 +30,7 @@ import {
   IconSpinner,
   IconX,
 } from './Icons';
-import { ModalDialog } from './Primitives';
+import { Button, ModalDialog } from './Primitives';
 
 export interface BotImportDialogProps {
   open: boolean;
@@ -498,24 +498,23 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
             <span>{zh ? '导入 JSON 分享包…' : 'Import package JSON…'}</span>
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="dsh-bots-btn" onClick={onClose}>
+            <button type="button" className="dsh-bots-btn" disabled={importing} onClick={onClose}>
               {tr('bots.new.cancel', 'Cancel')}
             </button>
-            <button
+            <Button
               type="button"
-              className="dsh-bots-btn"
-              data-variant="primary"
+              variant="primary"
               disabled={!canImport}
+              loading={importing}
+              feedback={importing ? (zh ? '导入中…' : 'Importing…') : undefined}
               onClick={() => void handleImport()}
             >
-              {importing
-                ? (zh ? '导入中…' : 'Importing…')
-                : hasBlockers
-                  ? (zh ? '存在阻断项，无法导入' : 'Blocked by scan')
-                  : changedAfterReview && !reviewSatisfied
-                    ? (zh ? '请重新审阅' : 'Review again')
-                    : (zh ? '导入队友' : 'Import bot')}
-            </button>
+              {hasBlockers
+                ? (zh ? '存在阻断项，无法导入' : 'Blocked by scan')
+                : changedAfterReview && !reviewSatisfied
+                  ? (zh ? '请重新审阅' : 'Review again')
+                  : (zh ? '导入队友' : 'Import bot')}
+            </Button>
           </div>
         </div>
 

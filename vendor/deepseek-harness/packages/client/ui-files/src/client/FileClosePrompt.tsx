@@ -26,6 +26,7 @@ export function FileClosePrompt({ useCloseRequest, cancelClose, discardClose, sa
       <Button variant="ghost" disabled={request?.busy} onClick={cancelClose}>{t('unsaved.keep')}</Button>
       <Button variant="ghost" disabled={request?.busy} onClick={discardClose}>{t('unsaved.discard')}</Button>
       {!request?.conflict && <Button variant="primary" disabled={request?.busy} loading={request?.busy === true}
+        feedback={request?.busy ? t('preview.saving') : undefined}
         onClick={() => { void saveClose() }}>{t('unsaved.save')}</Button>}
     </>}
   >

@@ -234,6 +234,15 @@ function buildRestoredSessionHeader(manifest, parsedEvents, localSessionId, reso
   };
 }
 
+/** @param {Record<string, any>} sanitizedEvt */
+function extractEventTitleCandidate(sanitizedEvt) {
+  const raw = typeof sanitizedEvt?.data?.title === 'string' ? sanitizedEvt.data.title.trim() : '';
+  if (!raw) return null;
+  if (sanitizedEvt.type === 'session/title') return { kind: 'title', value: raw };
+  if (sanitizedEvt.type === 'session/presentation') return { kind: 'presentation', value: raw };
+  return null;
+}
+
 module.exports = {
   normalizeSessionIdMap,
   normalizeDelegationDepth,
@@ -241,4 +250,5 @@ module.exports = {
   extractSubagentCatalog,
   serializeEventsWithRemap,
   buildRestoredSessionHeader,
+  extractEventTitleCandidate,
 };

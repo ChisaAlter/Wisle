@@ -18,7 +18,7 @@
   font-family: var(--dsw-font-family);
 }
 
-button[aria-busy='true']:not(.shell-feedback-task-summary):not([data-button-label]) { position: relative; color: transparent; transition: none; }
+button[aria-busy='true']:not(.shell-feedback-task-summary):not([data-button-label]) { position: relative; color: transparent; transition: none; opacity: 1; cursor: progress; }
 button[aria-busy='true']:not(.shell-feedback-task-summary):not([data-button-label]) > * { visibility: hidden; }
 button[aria-busy='true']:not(.shell-feedback-task-summary):not([data-button-label])::after {
   content: '';

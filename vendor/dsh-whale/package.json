@@ -61,6 +61,10 @@
     "./scope": "./lib/scope.js",
     "./persona": "./lib/persona.js",
     "./preset": "./lib/preset.js",
+    "./whale-domain-codec": "./lib/bots/whale-domain-codec.js",
+    "./fencing-guard": "./lib/bots/fencing-guard.js",
+    "./resident-fencing": "./lib/bots/resident-fencing.js",
+    "./offline-reconcile": "./lib/bots/offline-reconcile.js",
     "./client": "./client/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"

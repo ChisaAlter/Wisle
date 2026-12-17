@@ -35,6 +35,63 @@ export function sessionWorkingDirectory(summary: { readonly cwd?: string | undef
   return summary?.presentation?.workingDirectory || summary?.cwd || undefined
 }
 
+/**
+ * Whether a presentation owner belongs to a multi-project Whale/Bot teammate
+ * rather than a single-project workspace.
+ */
+export function isWhaleBotPresentationOwner(owner: string | undefined): boolean {
+  return typeof owner === 'string'
+    && (owner.startsWith('dsh-bots:') || owner.startsWith('dsh-whale:') || owner === 'dsh-whale')
+}
+
+interface SessionTitlebarDirectoryRow {
+  readonly cwd?: string | undefined
+  readonly origin?: 'subagent' | undefined
+  readonly parentId?: string | undefined
+  readonly parentSessionId?: string | undefined
+  readonly presentation?: SessionPresentation | undefined
+}
+
+/**
+ * Whether a Session (or its root ancestor for a subagent) represents a single-project
+ * workspace that should surface titlebar Git and folder-opener controls.
+ * Whale/Bot sessions span multiple projects and plugin presentations without an
+ * explicit `workingDirectory` only use an internal runtime cwd.
+ */
+export function sessionAllowsTitlebarWorkspaceControls(
+  summary: SessionTitlebarDirectoryRow | undefined,
+  byId?: Readonly<Record<string, SessionTitlebarDirectoryRow | undefined>>,
+): boolean {
+  if (summary === undefined) return false
+  const seen = new Set<SessionTitlebarDirectoryRow>()
+  let cursor: SessionTitlebarDirectoryRow | undefined = summary
+  while (cursor !== undefined && !seen.has(cursor)) {
+    seen.add(cursor)
+    const presentation = cursor.presentation
+    if (presentation !== undefined) {
+      if (isWhaleBotPresentationOwner(presentation.owner)) return false
+      return typeof presentation.workingDirectory === 'string' && presentation.workingDirectory.length > 0
+    }
+    const parentId: string | undefined = cursor.parentId ?? cursor.parentSessionId
+    if (cursor.origin !== 'subagent' || parentId === undefined || byId === undefined) break
+    cursor = byId[parentId]
+  }
+  return true
+}
+
+/**
+ * Working directory for titlebar workspace controls (Git and folder opener).
+ * Returns undefined for multi-project Whale/Bot sessions and plugin sessions
+ * without an explicit `presentation.workingDirectory`.
+ */
+export function sessionTitlebarWorkingDirectory(
+  summary: SessionTitlebarDirectoryRow | undefined,
+  byId?: Readonly<Record<string, SessionTitlebarDirectoryRow | undefined>>,
+): string | undefined {
+  if (!sessionAllowsTitlebarWorkspaceControls(summary, byId)) return undefined
+  return sessionWorkingDirectory(summary)
+}
+
 /** Set or release persistent presentation on an existing Session. */
 export interface SessionPresentationRequest {
   readonly sessionId: SessionId
@@ -170,6 +227,12 @@ export type QueueAction =
     readonly toIndex: number
   }
 
+/** Execution target metadata attached by cloud multiplexers / remote hosts. */
+export interface SessionExecutionTarget {
+  readonly kind?: string
+  readonly deviceId?: string
+}
+
 /** One Session list entry. */
 export interface SessionSummary {
   /** Whether this Session currently owns a live Agent. */
@@ -184,6 +247,18 @@ export interface SessionSummary {
   readonly origin?: 'subagent'
   readonly cwd?: string
   readonly projections?: SessionProjectionHints
+  readonly targetMode?: string
+  readonly targetDeviceId?: string
+  readonly executionTarget?: SessionExecutionTarget
+  readonly backend?: 'local' | 'cloud'
+  readonly spaceId?: string
+  readonly cloudState?: string
+  readonly placementEpoch?: number
+  readonly rootDigest?: string
+  readonly presentation?: SessionPresentation
+  readonly ownerTag?: string
+  readonly botId?: string
+  readonly visibilityState?: 'staging' | 'active' | 'retired'
 }
 
 /** One session-content search result. */

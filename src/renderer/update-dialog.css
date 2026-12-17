@@ -455,7 +455,7 @@ details pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled:not([aria-busy="true"]) { opacity: 0.5; cursor: default; }
 [hidden] { display: none !important; }
 /* Overlay recipe mirrors vendor data-dsh-motion='overlay' panel: opacity +
    translateY(8px) + scale(0.96), 200ms in / 100ms out, reduced-motion flat. */

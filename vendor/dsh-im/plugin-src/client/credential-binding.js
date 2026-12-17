@@ -109,7 +109,9 @@ export function CredentialBindingPanel({
         shape: 'pill',
         className: 'ddt-button',
         'data-kind': 'primary',
-        disabled: busy || (hasIdentity && !identity.trim()) || !secret.trim(), loading: busy, }, '绑定并连接'),
+        disabled: busy || (hasIdentity && !identity.trim()) || !secret.trim(),
+        loading: busy,
+        feedback: busy ? '连接中…' : undefined, }, '绑定并连接'),
       h(ActionButton, {
         type: 'button',
         variant: 'outline',

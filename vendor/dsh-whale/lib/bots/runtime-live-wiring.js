@@ -8,6 +8,7 @@
 import { controllerFrom } from '../shared.js';
 import { validateNonGitWritableDir } from './writable-dir.js';
 import { buildInternalUserMessage, resolveLiveAgent } from './session-work.js';
+import { isBotPlacementWritable } from './fencing-guard.js';
 
 const END_TURN_TOOL_NAME = 'end_turn';
 const MAX_WRITABLE_DIRS = 32;
@@ -298,6 +299,7 @@ export function createExecutionDelivery(runtime, deliverWake, onError) {
     const counts = { delivered: 0, failed: 0 };
     if (!workStore?.listWakeOutbox || runtime.isClosed?.()) return counts;
     for (const entry of workStore.listWakeOutbox({ botId, status: 'pending', limit: 50 })) {
+      if (!isBotPlacementWritable(runtime.db, entry.botId).allowed) continue;
       if (pendingInline.has(entry.id)) continue;
       const result = await deliverOnce(entry);
       if (result === 'delivered') counts.delivered++;

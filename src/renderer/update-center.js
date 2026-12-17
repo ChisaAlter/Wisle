@@ -23,6 +23,7 @@
   /** @type {any} */
   let view = null;
   let pending = false;
+  let pendingActionKey = '';
   let startupError = '';
   let startupLoading = false;
   let notesTab = 0;
@@ -108,10 +109,13 @@
     const node = /** @type {HTMLButtonElement & { _action?: any }} */ (document.createElement('button'));
     node.type = 'button';
     node._action = action;
-    node.dataset.actionKey = `${action.id}:${action.arg ?? ''}`;
+    const actionKey = `${action.id}:${action.arg ?? ''}`;
+    node.dataset.actionKey = actionKey;
     node.className = action.kind;
     node.textContent = action.label;
     node.disabled = Boolean(action.disabled) || pending;
+    if (pending && pendingActionKey === actionKey) node.setAttribute('aria-busy', 'true');
+    else node.removeAttribute('aria-busy');
     node.addEventListener('click', () => {
       const current = node._action;
       if (current) void run(current.id, current.arg);
@@ -134,10 +138,13 @@
       if (sameShape) {
         actions.forEach((action, idx) => {
           const node = existing[idx];
+          const actionKey = `${action.id}:${action.arg ?? ''}`;
           node._action = action;
           if (node.className !== action.kind) node.className = action.kind;
           if (node.textContent !== action.label) node.textContent = action.label;
           node.disabled = Boolean(action.disabled) || pending;
+          if (pending && pendingActionKey === actionKey) node.setAttribute('aria-busy', 'true');
+          else node.removeAttribute('aria-busy');
         });
         return;
       }
@@ -208,6 +215,7 @@
     }
     if (pending) return;
     pending = true;
+    pendingActionKey = `${id}:${arg ?? ''}`;
     if (view) render(view);
     try {
       render(await api.command(id, arg));
@@ -215,6 +223,7 @@
       if (view) render({ ...view, phase: 'error', error: describeCommandError(id, arg, error) });
     } finally {
       pending = false;
+      pendingActionKey = '';
       if (view) render(view);
     }
   }

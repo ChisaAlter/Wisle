@@ -116,7 +116,8 @@ export function apply(ctx) {
     }
   };
   const t = ctx.locale.bind(NS);
-  const sessionController = createCloudSessionController({ cloudStore, translate: t });
+  const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace');
+  const sessionController = createCloudSessionController({ cloudStore, translate: t, getSessions, getUiWorkspace });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
@@ -172,6 +173,7 @@ export function apply(ctx) {
           cloudStore,
           controller: sessionController,
           getSessions,
+          getUiWorkspace,
           observeLocale: ctx.locale,
           t,
         })), `dsh-cloud: ${target} context menu`);
@@ -216,7 +218,6 @@ export function apply(ctx) {
   const ModelSyncExtras = createModelSyncExtras({ cloudStore, useCloudState });
   const CloudModelRoutingFooter = createCloudModelRoutingFooter({ cloudStore, useCloudState });
   const CloudSessionRowBadge = createSessionRowBadge({ useCloudState });
-  const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace');
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,

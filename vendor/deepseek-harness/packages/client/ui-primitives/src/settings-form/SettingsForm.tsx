@@ -75,6 +75,7 @@ export function SettingsForm(props: SettingsFormProps) {
         message={labels.dirty}
         discardLabel={labels.discard}
         saveLabel={labels.save}
+        savingLabel={labels.saving}
         saveAriaLabel={state.saving ? labels.saving : labels.save}
         onDiscard={props.onDiscard}
         onSave={props.onSave}

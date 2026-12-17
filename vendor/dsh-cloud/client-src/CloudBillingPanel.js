@@ -248,6 +248,7 @@ function SubscriptionRedeemRow({
           className: 'dshc-btnPrimary',
           'data-cloud-action': 'redeem-code',
           loading: redeeming,
+          feedback: redeeming ? t('account.subRedeeming') : undefined,
           disabled: Boolean(busy || redeeming || !redeemCode.trim()),
           onClick: onRedeem,
         },

@@ -287,9 +287,14 @@ body {
   outline-offset: 2px;
 }
 
-.btn:disabled {
+.btn:disabled:not([aria-busy='true']) {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.btn[aria-busy='true']:disabled {
+  opacity: 1;
+  cursor: progress;
 }
 
 .btn.primary {

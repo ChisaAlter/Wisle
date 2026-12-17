@@ -219,12 +219,64 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
   };
 }
 
+/** @param {{ state: Record<string, any>, switching: boolean, confirming?: boolean, t: Function }} opts */
+function buildLocalSwitchEntry({ state, switching, confirming = false, t }) {
+  if (!state.signedIn) {
+    return {
+      id: 'session:signin-to-cloud',
+      icon: h(CloudOutlineIcon, { size: 16 }),
+      label: h(
+        'span',
+        { className: 'dshc-menuRow' },
+        h('span', { className: 'dshc-menuRowTitle' }, t('sessionEnv.switchToCloud')),
+        h('span', { className: 'dshc-menuMeta' }, t('machine.signedOut')),
+      ),
+    };
+  }
+  const unavailableReason = targetUnavailable(state, 'cloud-sandbox', '');
+  const titleText = t(
+    confirming
+      ? 'sessionEnv.confirmingSwitch'
+      : (switching ? 'sessionEnv.switchingToCloud' : 'sessionEnv.switchToCloud'),
+  );
+  return {
+    id: 'session:transfer-to-cloud',
+    disabled: Boolean(switching || confirming || unavailableReason),
+    icon: h(CloudOutlineIcon, { size: 16 }),
+    label: unavailableReason
+      ? h(
+        'span',
+        { className: 'dshc-menuRow' },
+        h('span', { className: 'dshc-menuRowTitle' }, titleText),
+        h('span', { className: 'dshc-menuMeta' }, t(unavailableReason)),
+      )
+      : titleText,
+  };
+}
+
+/** @param {{ switching: boolean, confirming?: boolean, t: Function }} opts */
+function buildCloudToLocalSwitchEntry({ switching, confirming = false, t }) {
+  const labelText = t(
+    confirming
+      ? 'sessionEnv.confirmingSwitch'
+      : (switching ? 'sessionEnv.switchingToLocal' : 'sessionEnv.switchToLocal'),
+  );
+  return {
+    id: 'session:transfer-to-local',
+    disabled: Boolean(switching || confirming),
+    icon: h(LaptopIcon, { size: 16 }),
+    label: labelText,
+  };
+}
+
 /**
- * Build Capy-style environment header + session migration menu items for an active conversation.
+ * Build Capy-style environment header + unified bidirectional switch menu items for an active conversation.
  */
 export function buildConversationMenuItems({
   state,
   activeSessionDecoded,
+  switching = false,
+  confirming = false,
   triggerLabel,
   envSubtitle,
   locationHint = '',
@@ -248,25 +300,11 @@ export function buildConversationMenuItems({
     ),
   };
   const sepEntry = { type: 'separator', id: 'session-env-sep' };
-  if (!state.signedIn) {
-    return [
-      headerEntry,
-      sepEntry,
-      {
-        id: 'session:signin-to-cloud',
-        icon: h(CloudOutlineIcon, { size: 16 }),
-        label: h(
-          'span',
-          { className: 'dshc-menuRow' },
-          h('span', { className: 'dshc-menuRowTitle' }, t('sessionEnv.moveToCloud')),
-          h('span', { className: 'dshc-menuMeta' }, t('machine.signedOut')),
-        ),
-      },
-    ];
-  }
   const transferEntry = activeSessionDecoded
-    ? { id: 'session:transfer-to-local', icon: h(LaptopIcon, { size: 16 }), label: t('sessionEnv.moveToLocal') }
-    : { id: 'session:transfer-to-cloud', icon: h(CloudOutlineIcon, { size: 16 }), label: t('sessionEnv.moveToCloud') };
+    ? (state.signedIn
+      ? buildCloudToLocalSwitchEntry({ switching, confirming, t })
+      : buildLocalSwitchEntry({ state, switching, confirming, t }))
+    : buildLocalSwitchEntry({ state, switching, confirming, t });
   return [headerEntry, sepEntry, transferEntry];
 }
 

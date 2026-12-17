@@ -82,6 +82,8 @@ function render(mode: string) {
       <ActionButton id="im" className="bxf-button dim-scanButton" loading={loading} feedback={feedback ?? (loading ? '正在接入飞书机器人…' : undefined)}><svg width="16" height="16" /><span>扫码接入</span></ActionButton>
     </div></section>
     <Button id="compact" size="sm" style={{ height: 26 }} loading={loading} feedback={loading ? '正在提交价格设置…' : undefined}>提交</Button>
+    {React.createElement(Button, { id: 'primary-sm', variant: 'primary', size: 'sm', loading }, '复制会话到云端')}
+    {React.createElement(Button, { id: 'primary-pill-sm', variant: 'primary', size: 'sm', shape: 'pill', loading, feedback: loading ? '保存中…' : undefined }, '保存更改')}
   </main><ImReferences loading={loading} feedback={feedback} /></>));
 }
 (window as any).feedbackBench = { render };

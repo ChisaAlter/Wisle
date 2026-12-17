@@ -26,6 +26,10 @@ const { createEventsMultiplexer } = require('./events-mux.js');
 const { createDualBackendTransport } = require('./transport-mux.js');
 const { createDualFileUpload } = require('./upload-mux.js');
 const { AsyncQueue } = require('./stream-utils.js');
+const {
+  isManagedBotOwnerTag,
+  isStagingVisibility,
+} = require('./visibility.js');
 
 /**
  * @typedef {import('./transport-mux.js').DualTransportOptions & {
@@ -135,6 +139,8 @@ module.exports = {
   encodeCloudId,
   extractTargetFromCall,
   isHostGlobalEndpoint,
+  isManagedBotOwnerTag,
+  isStagingVisibility,
   rewritePayloadToRaw,
   rewriteValueToVirtual,
 };

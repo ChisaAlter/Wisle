@@ -21,6 +21,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import { sessionAllowsTitlebarWorkspaceControls } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-api-session-controller/remote'
 import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@deepseek-ai/dsh-host-open-in-app/shared'
 import { OpenInAppController } from './controller.ts'
@@ -81,7 +82,7 @@ export function apply(ctx: ClientContext): void {
     if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return undefined
     const list = ctx.sessions.list.getSnapshot()
     const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
-    const root = session === undefined ? undefined
+    const root = session === undefined || !sessionAllowsTitlebarWorkspaceControls(session, list.byId) ? undefined
       : session.presentation?.workingDirectory || selectSessionDirectory(list, session.id)
     const appId = controller.currentApp()
     return root && appId !== undefined ? { appId, path: root } : undefined
@@ -121,8 +122,11 @@ export function apply(ctx: ClientContext): void {
     props: PropsRuntime<'conversation.session.header.utilities'> & Omit<OpenInAppActionProps, 'absolutePath'>,
   ) {
     const { sessionId, useSessions } = props
-    const cwd = useSessions(state =>
-      state.byId[sessionId]?.presentation?.workingDirectory || selectSessionDirectory(state, sessionId))
+    const cwd = useSessions((state) => {
+      const row = state.byId[sessionId]
+      if (!sessionAllowsTitlebarWorkspaceControls(row, state.byId)) return undefined
+      return row?.presentation?.workingDirectory || selectSessionDirectory(state, sessionId)
+    })
     const scratch = props.useWorkspaces(state => state.scratchCwd)
     return cwd && cwd !== scratch ? createElement(OpenInAppAction, { ...props, absolutePath: cwd, titlebar: true }) : null
   }

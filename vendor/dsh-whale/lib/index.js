@@ -53,6 +53,27 @@ import {
 import { delegateBotsEndpoint, ensureWhaleOrBotSession, mountBotsLazy } from './bots/host-mount.js';
 import { installWhaleLazySubsystems, runLazySideQuestion } from './host-lazy.js';
 import { hasPreExistingLegacyWhaleData } from './bots/legacy-check.js';
+export {
+  createWhaleDomainCodec,
+  hydrateBotDomainState,
+  sealBotDomainState,
+} from './bots/whale-domain-codec.js';
+export {
+  ConnectionRevocationRegistry,
+  exportWakeScheduleIndex,
+  submitCrossHostGroupDelivery,
+  verifyExecutionAuthorization,
+} from './bots/resident-fencing.js';
+export {
+  assertAutoFailoverPolicy,
+  captureOfflineFileBranch,
+  createOfflineDraftEntry,
+  normalizeFactKey,
+  reconcileMarkdownThreeWay,
+  reconcileOfflineDraftMessages,
+  reconcileOutboundReceipts,
+  reconcileWorkItemsAndJournal,
+} from './bots/offline-reconcile.js';
 
 export const name = 'dsh-whale';
 export const inject = ['systemPrompt', 'connection', 'webServer'];

@@ -338,16 +338,12 @@ function harnessApi(renderer, remoteFeature) {
       listAuthProviders: invoke(renderer, 'shell:cloud-auth-providers'),
       signInExternalOAuth: invoke(renderer, 'shell:cloud-sign-in-external'),
       getBillingSummary: invoke(renderer, 'shell:cloud-billing-summary'),
-      redeemSubscriptionCode: invoke(renderer, 'shell:cloud-subscription-redeem'),
-      setSpaceSandboxConfig: invoke(renderer, 'shell:cloud-space-sandbox-config'),
-      exportSessionToCloud: invoke(renderer, 'shell:cloud-session-export'),
-      importSessionFromCloud: invoke(renderer, 'shell:cloud-session-import'),
-      listLinkedServers: invoke(renderer, 'shell:cloud-linked-servers-list'),
-      createLinkedServer: invoke(renderer, 'shell:cloud-linked-server-create'),
-      updateLinkedServer: invoke(renderer, 'shell:cloud-linked-server-update'),
-      rotateLinkedServerSecret: invoke(renderer, 'shell:cloud-linked-server-rotate-secret'),
-      deleteLinkedServer: invoke(renderer, 'shell:cloud-linked-server-delete'),
-      switchLinkedServer: invoke(renderer, 'shell:cloud-linked-server-switch'),
+      redeemSubscriptionCode: invoke(renderer, 'shell:cloud-subscription-redeem'), setSpaceSandboxConfig: invoke(renderer, 'shell:cloud-space-sandbox-config'),
+      exportSessionToCloud: invoke(renderer, 'shell:cloud-session-export'), importSessionFromCloud: invoke(renderer, 'shell:cloud-session-import'),
+      startCloudSwitch: invoke(renderer, 'shell:cloud-switch-start'), getCloudSwitch: invoke(renderer, 'shell:cloud-switch-get'), listPendingCloudSwitches: invoke(renderer, 'shell:cloud-switch-list-pending'),
+      listLinkedServers: invoke(renderer, 'shell:cloud-linked-servers-list'), createLinkedServer: invoke(renderer, 'shell:cloud-linked-server-create'),
+      updateLinkedServer: invoke(renderer, 'shell:cloud-linked-server-update'), rotateLinkedServerSecret: invoke(renderer, 'shell:cloud-linked-server-rotate-secret'),
+      deleteLinkedServer: invoke(renderer, 'shell:cloud-linked-server-delete'), switchLinkedServer: invoke(renderer, 'shell:cloud-linked-server-switch'),
       onStateChanged: subscribe(renderer, 'shell:cloud-state-changed'),
     },
     bgDesktop: {
@@ -489,11 +485,13 @@ const role = shellRole();
 const isMainFrame = process.isMainFrame === true;
 const api = isMainFrame ? buildShellApi(role, ipcRenderer) : null;
 
-// The shell owns native fullscreen state; the client uses this mark to clear
-// the macOS traffic-light inset when the system hides its window buttons.
+// The shell owns native fullscreen and maximized states; the client uses these
+// marks before first paint to keep macOS traffic-light insets and window/workspace
+// corner geometry synchronized with the native frame.
 if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(role)
     && typeof window !== 'undefined' && typeof document !== 'undefined') {
   let fullscreen = false;
+  let maximized = false;
   // Ambient effects pause while the window is minimized or in the tray.
   let hidden = false;
   const isNativeFrame = nativeWindowFrameFlag();
@@ -501,6 +499,7 @@ if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(rol
     if (document.documentElement === null) return;
     document.documentElement.dataset.platform = process.platform;
     document.documentElement.toggleAttribute('data-fullscreen', fullscreen);
+    document.documentElement.toggleAttribute('data-window-maximized', maximized);
     document.documentElement.toggleAttribute('data-dshd-window-hidden', hidden);
     if (isNativeFrame) {
       document.documentElement.toggleAttribute('data-native-window-frame', true);
@@ -508,8 +507,9 @@ if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(rol
   };
   /** @param {unknown} state */
   const applyWindowState = (state) => {
-    const view = /** @type {{ fullscreen?: unknown, visible?: unknown } | null | undefined} */ (state);
+    const view = /** @type {{ fullscreen?: unknown, maximized?: unknown, visible?: unknown } | null | undefined} */ (state);
     fullscreen = Boolean(view?.fullscreen);
+    maximized = Boolean(view?.maximized);
     if (typeof view?.visible === 'boolean') hidden = !view.visible;
     markWindow();
   };

@@ -1597,7 +1597,8 @@ function CredentialBindingPanel({
           className: "ddt-button",
           "data-kind": "primary",
           disabled: busy || hasIdentity && !identity.trim() || !secret.trim(),
-          loading: busy
+          loading: busy,
+          feedback: busy ? "\u8FDE\u63A5\u4E2D\u2026" : void 0
         }, "\u7ED1\u5B9A\u5E76\u8FDE\u63A5"),
         h(ActionButton, {
           type: "button",
@@ -2111,7 +2112,7 @@ var CSS = String.raw`
 .ddt-button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-interactive-bg-hover); }
 .ddt-button:active:not(:disabled) { transform: translateY(1px); }
 .ddt-button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.ddt-button:disabled { cursor: not-allowed; opacity: .55; }
+.ddt-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 .ddt-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .ddt-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .ddt-button[data-kind="danger"] { color: var(--ddt-error); }
@@ -5725,7 +5726,7 @@ var CSS3 = String.raw`
   outline-offset: 2px;
 }
 
-.bxf-button:disabled { cursor: not-allowed; opacity: .55; }
+.bxf-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 
 .bxf-button[data-kind="primary"] {
   border: none;
@@ -7202,10 +7203,10 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
           heartbeatSeconds: Number(form.heartbeatSeconds),
           workspaces: parseMap(form.workspaces, "\u5DE5\u4F5C\u533A\u6620\u5C04"),
           instructionPresets: parseMap(form.instructionPresets, "\u6307\u4EE4\u9884\u8BBE\u6620\u5C04")
-        })), loading: busy === "save" }, "\u4FDD\u5B58\u5E76\u8FDE\u63A5"),
-        h(Button10, { disabled: !model.configured || Boolean(busy), onClick: () => void run("test", () => invoke(OFFICE_RPC_ENDPOINTS.test)), loading: busy === "test" }, "\u6D4B\u8BD5\u8FDE\u63A5"),
-        h(Button10, { disabled: !model.configured || Boolean(busy), loading: busy === "reconnect", onClick: () => void run("reconnect", () => invoke(OFFICE_RPC_ENDPOINTS.reconnect)) }, "\u91CD\u65B0\u8FDE\u63A5"),
-        h(Button10, { kind: "danger", disabled: !model.configured || Boolean(busy), loading: busy === "remove", onClick: () => void run("remove", () => invoke(OFFICE_RPC_ENDPOINTS.remove, { confirm: true })) }, "\u79FB\u9664\u8FDE\u63A5")
+        })), loading: busy === "save", feedback: busy === "save" ? "\u4FDD\u5B58\u4E2D\u2026" : void 0 }, "\u4FDD\u5B58\u5E76\u8FDE\u63A5"),
+        h(Button10, { disabled: !model.configured || Boolean(busy), onClick: () => void run("test", () => invoke(OFFICE_RPC_ENDPOINTS.test)), loading: busy === "test", feedback: busy === "test" ? "\u6D4B\u8BD5\u4E2D\u2026" : void 0 }, "\u6D4B\u8BD5\u8FDE\u63A5"),
+        h(Button10, { disabled: !model.configured || Boolean(busy), loading: busy === "reconnect", feedback: busy === "reconnect" ? "\u91CD\u8FDE\u4E2D\u2026" : void 0, onClick: () => void run("reconnect", () => invoke(OFFICE_RPC_ENDPOINTS.reconnect)) }, "\u91CD\u65B0\u8FDE\u63A5"),
+        h(Button10, { kind: "danger", disabled: !model.configured || Boolean(busy), loading: busy === "remove", feedback: busy === "remove" ? "\u79FB\u9664\u4E2D\u2026" : void 0, onClick: () => void run("remove", () => invoke(OFFICE_RPC_ENDPOINTS.remove, { confirm: true })) }, "\u79FB\u9664\u8FDE\u63A5")
       )
     ),
     hooks && h(
@@ -7251,9 +7252,9 @@ var CSS5 = `
 .dof-hook code { min-width: 0; overflow: hidden; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .dof-actions { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .dof-actions .ddt-button[data-kind="danger"] { color: var(--dsw-alias-state-error-primary); }
-.dof-actions .ddt-button:disabled { opacity: 0.62; color: var(--dsw-alias-label-secondary); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3); }
-.dof-actions .ddt-button[data-kind="primary"]:disabled { opacity: 0.4; cursor: not-allowed; color: var(--dsw-alias-label-primary-foreground); box-shadow: none; }
-.dof-actions .ddt-button[data-kind="danger"]:disabled { opacity: 0.65; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-secondary)); }
+.dof-actions .ddt-button:disabled:not([aria-busy="true"]) { opacity: 0.62; color: var(--dsw-alias-label-secondary); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3); }
+.dof-actions .ddt-button[data-kind="primary"]:disabled:not([aria-busy="true"]) { opacity: 0.4; cursor: not-allowed; color: var(--dsw-alias-label-primary-foreground); box-shadow: none; }
+.dof-actions .ddt-button[data-kind="danger"]:disabled:not([aria-busy="true"]) { opacity: 0.65; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-secondary)); }
 .dof-metrics { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .dof-metric { min-width: 0; padding: 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-interactive-bg-hover); }
 .dof-metric span { display: block; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
@@ -7477,7 +7478,8 @@ function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
           className: "ddt-button",
           "data-kind": "primary",
           disabled: busy || !botToken.trim() || !appToken.trim(),
-          loading: busy
+          loading: busy,
+          feedback: busy ? "\u8FDE\u63A5\u4E2D\u2026" : void 0
         }, "\u9A8C\u8BC1\u5E76\u8FDE\u63A5"),
         h(ActionButton, {
           type: "button",
@@ -7745,7 +7747,8 @@ function TelegramAccessSettings({ account, busy = false, onSave }) {
         className: "ddt-button",
         "data-kind": "primary",
         disabled: busy,
-        loading: busy
+        loading: busy,
+        feedback: busy ? "\u4FDD\u5B58\u4E2D\u2026" : void 0
       }, "\u4FDD\u5B58\u8BBF\u95EE\u8BBE\u7F6E")
     ) : null
   );
@@ -9585,7 +9588,7 @@ var CSS9 = String.raw`
 .dxw-button:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-interactive-bg-hover); }
 .dxw-button:active:not(:disabled) { transform: translateY(1px); }
 .dxw-button:focus-visible, .dxw-input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.dxw-button:disabled { cursor: not-allowed; opacity: .55; }
+.dxw-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 .dxw-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .dxw-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .dxw-button[data-kind="danger"] { color: var(--dxw-error); }
@@ -10013,7 +10016,8 @@ function WhatsappAccessSettings({ account, busy = false, onSave }) {
         className: "ddt-button",
         "data-kind": "primary",
         disabled: busy,
-        loading: busy
+        loading: busy,
+        feedback: busy ? "\u4FDD\u5B58\u4E2D\u2026" : void 0
       }, "\u4FDD\u5B58\u8BBF\u95EE\u8BBE\u7F6E")
     ) : null
   );
@@ -10907,12 +10911,12 @@ var CSS11 = String.raw`
 .dim-panel .ddt-tools .dim-credentialButton[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-active);
 }
-.dim-panel .bxf-headingTools .dim-scanButton:disabled,
-.dim-panel .dxw-tools .dim-scanButton:disabled,
-.dim-panel .ddt-tools .dim-scanButton:disabled,
-.dim-panel .bxf-headingTools .dim-credentialButton:disabled,
-.dim-panel .dxw-tools .dim-credentialButton:disabled,
-.dim-panel .ddt-tools .dim-credentialButton:disabled {
+.dim-panel .bxf-headingTools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .dxw-tools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .ddt-tools .dim-scanButton:disabled:not([aria-busy="true"]),
+.dim-panel .bxf-headingTools .dim-credentialButton:disabled:not([aria-busy="true"]),
+.dim-panel .dxw-tools .dim-credentialButton:disabled:not([aria-busy="true"]),
+.dim-panel .ddt-tools .dim-credentialButton:disabled:not([aria-busy="true"]) {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -11520,7 +11524,7 @@ var CSS11 = String.raw`
 .dim-directoryPickerActions button:hover:not(:disabled):not(.dim-directoryPickerPrimary) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
-.dim-directoryPickerActions button:disabled { cursor: not-allowed; opacity: .4; }
+.dim-directoryPickerActions button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .4; }
 .dim-panel .dim-cardSummary { min-width: 0; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; font-weight: 400; line-height: 18px; overflow-wrap: anywhere; white-space: normal; }
 .dim-panel .dim-cardFooterLayout { min-width: 0; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .dim-panel .dim-cardFooterLayout > .dim-cardActions { align-self: stretch; }
@@ -11662,6 +11666,12 @@ var CSS11 = String.raw`
   .dim-directoryPickerSpinner { animation-duration: 1.8s; }
 }
 .dim-busyButton { position: relative; }
+.dim-busyButton[aria-busy="true"]:disabled { cursor: progress; opacity: 1; }
+.dim-busyButton[data-kind="primary"][aria-busy="true"]:disabled {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.dim-busyButton[aria-busy="true"] [data-state="ongoing"] { color: currentColor; }
 .dim-controlSpinner { width: 14px; height: 14px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: dim-feedback-spin .8s linear infinite; }
 .dim-controlSpinner { position: absolute; right: 28px; top: 50%; margin-top: -7px; pointer-events: none; color: var(--dsw-alias-label-secondary); }
 .dim-controlBusy { position: relative; display: block; min-width: 0; }

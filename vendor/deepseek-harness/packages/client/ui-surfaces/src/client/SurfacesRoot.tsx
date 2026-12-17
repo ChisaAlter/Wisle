@@ -294,6 +294,7 @@ function SurfacesBody({
     | { kind: 'all' }
     | null
   >(null)
+  const [savingClose, setSavingClose] = useState(false)
   const [tabsMenuOpen, setTabsMenuOpen] = useState(false)
 
   const setDirty = useCallback((sessionKey: string, id: string, dirty: boolean): void => {
@@ -482,7 +483,7 @@ function SurfacesBody({
       )}
       <Modal
         open={pendingClose !== null}
-        onClose={() => { setPendingClose(null) }}
+        onClose={() => { if (!savingClose) setPendingClose(null) }}
         title={t('unsaved.title')}
         closeLabel={t('unsaved.close')}
         description={
@@ -493,9 +494,10 @@ function SurfacesBody({
         }
         footer={(
           <>
-            <Button variant="ghost" onClick={() => { setPendingClose(null) }}>{t('unsaved.keep')}</Button>
+            <Button variant="ghost" disabled={savingClose} onClick={() => { setPendingClose(null) }}>{t('unsaved.keep')}</Button>
             <Button
               variant="ghost"
+              disabled={savingClose}
               onClick={() => {
                 /* v8 ignore next -- confirm is only rendered while pendingClose is set. */
                 if (pendingClose !== null) runClose(pendingClose)
@@ -505,18 +507,26 @@ function SurfacesBody({
             </Button>
             <Button
               variant="primary"
+              disabled={savingClose}
+              loading={savingClose}
+              feedback={savingClose ? t('unsaved.saving') : undefined}
               onClick={() => {
+                if (savingClose || pendingClose === null) return
+                const pending = pendingClose
+                setSavingClose(true)
                 void (async () => {
-                  if (pendingClose === null) return
-                  const pending = pendingClose
-                  const dirty = idsClosing(pending).filter(id => dirtyIds.has(id) || bufferIsDirty(id))
-                  for (const id of dirty) {
-                    const save = saveById.current.get(`${key}:${id}`)
-                    if (save === undefined) return
-                    const ok = await save()
-                    if (!ok) return
+                  try {
+                    const dirty = idsClosing(pending).filter(id => dirtyIds.has(id) || bufferIsDirty(id))
+                    for (const id of dirty) {
+                      const save = saveById.current.get(`${key}:${id}`)
+                      if (save === undefined) return
+                      const ok = await save()
+                      if (!ok) return
+                    }
+                    runClose(pending)
+                  } finally {
+                    setSavingClose(false)
                   }
-                  runClose(pending)
                 })()
               }}
             >

@@ -21,7 +21,7 @@ export interface BotGroupSidebarCardProps {
   nameSegments?: SearchTextSegment[] | null;
 }
 
-function GroupContextMenu({
+export function GroupContextMenu({
   group,
   position,
   triggerRef,

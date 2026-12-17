@@ -53,7 +53,7 @@
 .spinner {
   display: inline-block;
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsh-state-dot-color, var(--dsw-alias-label-tertiary));
 }
 
 /* The ring keeps the spinner SVG's proportions: its stroke is 2 of 24 units and

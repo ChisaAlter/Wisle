@@ -19,6 +19,7 @@ const {
   DARK_ACRYLIC_LUMINOSITY_TINT,
   LIGHT_CRYSTAL_FROST_TINT,
   DARK_CRYSTAL_FROST_TINT,
+  deriveThemeTintArgb,
   windowsAcrylicSupported,
   isValidWindowMaterial,
   hasAcrylicMaterial,
@@ -637,7 +638,32 @@ test('window-acrylic catches native acrylic helper throws without crashing', () 
   }
 });
 
-test('transparent acrylic and crystal pass dark/light tintArgb and live-refresh on rememberChromeColor', () => {
+test('deriveThemeTintArgb preserves theme hue at restrained saturation and falls back to neutral defaults when absent', () => {
+  const amberDark = deriveThemeTintArgb('#14100b', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+  const celadonDark = deriveThemeTintArgb('#071411', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+  const amberLight = deriveThemeTintArgb('#fbf6ee', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+  const celadonLight = deriveThemeTintArgb('#f3faf7', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+  const vividCustomLight = deriveThemeTintArgb('#ff6600', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+
+  assert.equal(amberDark, 0x1414100B);
+  assert.equal(celadonDark, 0x14071411);
+  assert.notEqual(amberDark, celadonDark);
+  assert.equal(amberLight, 0x12FBF6EE);
+  assert.equal(celadonLight, 0x12F3FAF7);
+  assert.notEqual(amberLight, celadonLight);
+
+  // Vivid custom light theme keeps warm hue (R > G > B) with capped chroma and light acrylic alpha (0x12).
+  assert.equal((vividCustomLight >>> 24) & 0xff, 0x12);
+  const vr = (vividCustomLight >>> 16) & 0xff;
+  const vg = (vividCustomLight >>> 8) & 0xff;
+  const vb = vividCustomLight & 0xff;
+  assert.ok(vr > vg && vg > vb, 'vivid orange must preserve warm hue ordering');
+  assert.ok(vr - vb <= 56, 'vivid theme chroma must be restrained for frosted glass');
+  assert.equal(deriveThemeTintArgb('#00000000', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT), null);
+  assert.equal(deriveThemeTintArgb('', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT), null);
+});
+
+test('transparent acrylic and crystal derive theme-tinted tintArgb and live-refresh across theme switches', () => {
   const events = [];
   const win = {
     isDestroyed: () => false,
@@ -646,18 +672,43 @@ test('transparent acrylic and crystal pass dark/light tintArgb and live-refresh 
       return true;
     },
   };
-  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: true, restoreColor: '#181a1f' }), true);
-  assert.deepEqual(events.at(-1), [true, DARK_ACRYLIC_LUMINOSITY_TINT]);
+  // Without any theme color, falls back to neutral default constants.
+  const fallbackEvents = [];
+  const fallbackWin = {
+    isDestroyed: () => false,
+    updateAcrylic(visible, options) {
+      fallbackEvents.push([visible, options?.tintArgb ?? null]);
+      return true;
+    },
+  };
+  assert.equal(applyWindowMaterial(fallbackWin, 'acrylic', { transparent: true, systemTransparencyEnabled: true }), true);
+  assert.ok(
+    fallbackEvents.at(-1)[1] === LIGHT_ACRYLIC_LUMINOSITY_TINT || fallbackEvents.at(-1)[1] === DARK_ACRYLIC_LUMINOSITY_TINT,
+    'missing theme color falls back to neutral preset tint',
+  );
 
-  rememberChromeColor(win, '#ffffff');
-  assert.deepEqual(events.at(-1), [true, LIGHT_ACRYLIC_LUMINOSITY_TINT]);
+  // With theme colors, derives hue-preserving ARGB veil and refreshes live even within dark mode.
+  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: true, restoreColor: '#181a1f' }), true);
+  assert.deepEqual(events.at(-1), [true, deriveThemeTintArgb('#181a1f', LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT)]);
+
+  rememberChromeColor(win, '#14100b');
+  assert.deepEqual(events.at(-1), [true, 0x1414100B]);
+  const callsAfterAmber = events.length;
+  rememberChromeColor(win, '#14100b');
+  assert.equal(events.length, callsAfterAmber, 'unchanged chrome color must not trigger redundant acrylic update');
+
+  rememberChromeColor(win, '#071411');
+  assert.deepEqual(events.at(-1), [true, 0x14071411]);
+
+  rememberChromeColor(win, '#fbf6ee');
+  assert.deepEqual(events.at(-1), [true, 0x12FBF6EE]);
 
   assert.equal(applyWindowMaterial(win, 'crystal', { transparent: true, crystalFrost: true, systemTransparencyEnabled: true }), true);
   assert.equal(hasCrystalMaterial(win), true);
-  assert.deepEqual(events.at(-1), [true, LIGHT_CRYSTAL_FROST_TINT]);
+  assert.deepEqual(events.at(-1), [true, 0x08FBF6EE]);
 
   rememberChromeColor(win, '#111215');
-  assert.deepEqual(events.at(-1), [true, DARK_CRYSTAL_FROST_TINT]);
+  assert.deepEqual(events.at(-1), [true, deriveThemeTintArgb('#111215', LIGHT_CRYSTAL_FROST_TINT, DARK_CRYSTAL_FROST_TINT)]);
 
   assert.equal(resetWindowMaterial(win, { transparent: true }), true);
   assert.deepEqual(events.at(-1), [false, null]);
@@ -690,7 +741,7 @@ test('crystal skips HostBackdropBrush when OS transparency is disabled and syncs
 
   rememberChromeColor(win, '#111215');
   assert.equal(syncWindowMaterialForSystemTransparency(win, true, { transparent: true, crystalFrost: true }), true);
-  assert.deepEqual(events.at(-1), [true, DARK_CRYSTAL_FROST_TINT]);
+  assert.deepEqual(events.at(-1), [true, deriveThemeTintArgb('#111215', LIGHT_CRYSTAL_FROST_TINT, DARK_CRYSTAL_FROST_TINT)]);
   assert.equal(hasCrystalMaterial(win), true);
 
   assert.equal(syncWindowMaterialForSystemTransparency(win, false, { transparent: true, crystalFrost: true }), true);

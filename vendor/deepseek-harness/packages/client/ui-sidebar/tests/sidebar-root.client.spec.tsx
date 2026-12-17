@@ -1270,7 +1270,7 @@ it('keeps search before sidebar toggle in HeaderLeadingControls when desktopTabs
   expect(buttons[1]!.hasAttribute('data-dsh-sidebar-toggle')).toBe(true)
 })
 
-it.each([false, true])('renders the standalone New Session button above sidebar.sections.before (desktopTabs=%s)', async (desktopTabs) => {
+it.each([false, true])('omits the standalone top-left New Session button in expanded unifiedChrome (desktopTabs=%s)', async (desktopTabs) => {
   const nav = createSidebarNavStore().create()
   const shellMode = createSnapshotStore({
     mode: desktopTabs ? 'tabs' as const : 'classic' as const,
@@ -1319,25 +1319,23 @@ it.each([false, true])('renders the standalone New Session button above sidebar.
   )
 
   const view = render(renderPane(false))
-  const newBtn = document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-new]')!
   const bots = screen.getByTestId('bots-section')
   const viewport = document.querySelector('[data-sidebar-scrollport]')!
-  expect(newBtn).toBeTruthy()
-  expect(newBtn.textContent).toContain('New session')
-  expect(viewport.contains(newBtn)).toBe(false)
-  expect(newBtn.compareDocumentPosition(bots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(document.querySelector('[data-dsh-sidebar-new]')).toBeNull()
+  expect(viewport.contains(bots)).toBe(true)
   expect(document.querySelector('[data-dsh-persistent-rail]')).toBeNull()
-
-  fireEvent.click(newBtn)
-  expect(startSession).toHaveBeenCalledOnce()
-  expect(trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
 
   // In classic mode, collapsing settles to the icon-only rail control without a persistent rail.
   view.rerender(renderPane(true))
   expect(document.querySelector('[data-dsh-persistent-rail]')).toBeNull()
   if (!desktopTabs) {
     await waitFor(() => {
-      expect(document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-new]')?.textContent).toBe('')
+      const railNewBtn = document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-new]')
+      expect(railNewBtn).toBeTruthy()
+      expect(railNewBtn?.textContent).toBe('')
     })
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-new]')!)
+    expect(startSession).toHaveBeenCalledOnce()
+    expect(trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
   }
 })

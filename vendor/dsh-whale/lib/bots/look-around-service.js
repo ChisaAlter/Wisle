@@ -10,6 +10,7 @@ import {
   nextLookAroundAt, normalizeSuggestion, patchLookAround, pruneLookAroundState,
 } from '../../src/shared/index.js';
 import { botMetaDir, writeAtomicFile } from './fs-home.js';
+import { assertBotLeaseActive, isBotPlacementWritable } from './fencing-guard.js';
 import { extractSweepUsageFields, recordLookAroundUsage } from './usage-metering.js';
 
 const TICK_MS = 60_000;
@@ -277,6 +278,7 @@ function recordSweepFailure(state, bot, botsStore, maxFailures, now) {
  * Create Look Around & Up Next service.
  * @param {{
  *   dshHome: string,
+ *   db?: any,
  *   botsStore: any,
  *   sessionRuntime: any,
  *   eventBus: any,
@@ -288,7 +290,7 @@ function recordSweepFailure(state, bot, botsStore, maxFailures, now) {
  * }} deps
  */
 export function createLookAroundService(deps) {
-  const { dshHome, botsStore, sessionRuntime, eventBus, budgetService = null } = deps;
+  const { dshHome, db = null, botsStore, sessionRuntime, eventBus, budgetService = null } = deps;
   const maxConsecutiveFailures = Number.isInteger(deps.maxConsecutiveFailures) && Number(deps.maxConsecutiveFailures) > 0
     ? Number(deps.maxConsecutiveFailures)
     : LOOK_AROUND_MAX_CONSECUTIVE_FAILURES;
@@ -416,6 +418,7 @@ export function createLookAroundService(deps) {
   function setConfig(botId, patch, now = Date.now()) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
+    if (db) assertBotLeaseActive(db, bot.id);
     const nextCfg = patchLookAround(botLookAround(bot), patch, now);
     botsStore.updateBot(bot.id, { lookAround: nextCfg }, now);
     const state = readBotState(bot.id, now);
@@ -438,6 +441,7 @@ export function createLookAroundService(deps) {
   function addSuggestion(botId, candidate, { runSessionId = null, now = Date.now() } = {}) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
+    if (db) assertBotLeaseActive(db, bot.id);
     const norm = /** @type {any} */ (normalizeSuggestion(candidate));
     if (!norm.ok) {
       throw Object.assign(new Error(norm.reason), { code: norm.code });
@@ -520,10 +524,11 @@ export function createLookAroundService(deps) {
     return { ok: Boolean(outcome?.ok), runId, botId: bot.id, summary: outcome?.summary ?? '', replacedCount, consecutiveFailures: state.consecutiveFailures, circuitTripped };
   }
 
-  /** @param {string} botId @param {number} [now] @param {{ isBackground?: boolean, background?: boolean }} [options] */
+  /** @param {string} botId @param {number} [now] @param {{ isBackground?: boolean, background?: boolean, leaseEpoch?: number }} [options] */
   async function lookNow(botId, now = Date.now(), options = {}) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
+    if (db) assertBotLeaseActive(db, bot.id, options.leaseEpoch);
     if (runningBots.has(bot.id)) return { ok: true, alreadyRunning: true, botId: bot.id };
     const blocked = checkBudgetGate(bot.id, now, options);
     if (blocked) return blocked;
@@ -614,6 +619,7 @@ export function createLookAroundService(deps) {
   async function startSuggestion(botId, suggestionId, { chat = 'home', now = Date.now(), background = false } = {}) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
+    if (db) assertBotLeaseActive(db, bot.id);
     const initial = readOpenSuggestion(bot.id, suggestionId, now);
     if (initial.entry.status !== 'open') {
       return { ok: false, alreadyResolved: true, status: initial.entry.status, suggestion: initial.entry };
@@ -710,6 +716,7 @@ export function createLookAroundService(deps) {
     const isBackground = options.isBackground === true;
     for (const bot of botsStore.listBots()) {
       if (bot.paused || runningBots.has(bot.id)) continue;
+      if (db && !isBotPlacementWritable(db, bot.id).allowed) continue;
       if (isBackground && (deferredUntil.get(bot.id) ?? 0) > now) continue;
       const cfg = botLookAround(bot);
       if (!cfg.on) continue;

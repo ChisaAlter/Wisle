@@ -580,7 +580,10 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -1046,7 +1049,10 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -2228,7 +2234,10 @@ domTest('sidebar active highlight clears when switching to ordinary session, bla
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -2574,7 +2583,10 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -3020,7 +3032,10 @@ domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -3302,7 +3317,10 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -3606,7 +3624,10 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -3738,7 +3759,13 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   assert.equal(doc.activeElement, optionItems[0], 'opening AccessibleMenu must focus the first enabled menu item');
 
   const radioItems = [...optionsMenu.querySelectorAll('[role="menuitemradio"]')];
-  assert.equal(radioItems.length, 4, 'OptionsPopover must render 4 sort options as menuitemradio');
+  assert.equal(radioItems.length, 6, 'OptionsPopover must render 4 sort options + 2 display mode options as menuitemradio');
+  const displayModeRadios = [...optionsMenu.querySelectorAll('[role="menuitemradio"][data-dsh-bots-display-mode]')];
+  assert.deepEqual(
+    displayModeRadios.map((el) => el.getAttribute('data-dsh-bots-display-mode')),
+    ['list', 'icons'],
+    'OptionsPopover must expose list and icons display mode options',
+  );
   const checkboxItems = [...optionsMenu.querySelectorAll('[role="menuitemcheckbox"]')];
   assert.ok(checkboxItems.length >= 2, 'OptionsPopover must render showPaused/showGroups as menuitemcheckbox');
   assert.ok(
@@ -3795,10 +3822,24 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     await flush();
   }
 
-  const moveDownBtn = doc.querySelector('.dsh-bots-card-reorder-group button[title*="Move down"]');
-  assert.ok(moveDownBtn, 'manual sort mode must render inline Move down button on bot card');
+  // Inline reorder arrows are removed; reordering stays available via BotContextMenu, drag, and Alt+Up/Down.
+  assert.equal(
+    doc.querySelector('.dsh-bots-card-reorder-group'),
+    null,
+    'manual sort mode must not render inline reorder arrow buttons on bot cards',
+  );
+  const botCardsBeforeMove = [...doc.querySelectorAll('.dsh-bots-card')].filter((el) => !el.textContent?.includes('核心小组'));
+  const firstMoreBtn = botCardsBeforeMove[0]?.querySelector('.dsh-bots-card-more-btn');
+  assert.ok(firstMoreBtn, 'first bot card must expose action menu trigger');
   rpcCalls.length = 0;
-  await act(async () => { moveDownBtn.click(); });
+  await act(async () => { firstMoreBtn.click(); });
+  await flush();
+  const firstBotMenu = doc.querySelector('[role="menu"]');
+  assert.ok(firstBotMenu, 'clicking more trigger must open BotContextMenu');
+  const moveDownMenuItem = [...firstBotMenu.querySelectorAll('[role="menuitem"]')]
+    .find((el) => /Move down|下移/i.test(el.textContent || ''));
+  assert.ok(moveDownMenuItem, 'BotContextMenu must include Move down in manual sort');
+  await act(async () => { moveDownMenuItem.click(); });
   await flush();
 
   const updateCalls1 = rpcCalls.filter((c) => c.method === 'bots.update' && typeof c.params?.sidebarOrder === 'number');
@@ -4124,7 +4165,10 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
       AbortController,
       URL,
       URLSearchParams,
+      Event: dom.window.Event,
       CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
       console,
     },
     { filename: CLIENT_FILE },
@@ -4286,5 +4330,1074 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   assert.equal(discardCall.params.branchName, 'bot/exp-discard');
   assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-2"]'), null, 'discarded item leaves review state after reload');
 });
+
+domTest('sidebar display mode toggle (list/icons), visible-list reorder with hidden paused bots, and icon-mode drag/menu/subchats', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+    url: 'http://localhost:3456/',
+  });
+  const eventSources = [];
+  const rpcCalls = [];
+  const openedSessions = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const now = Date.now();
+  const fixtures = {
+    botsEnabled: true,
+    botSidebarView: { sortBy: 'manual', displayMode: 'list', hidePausedBots: true, hideSleepingWorkers: false },
+    bots: [
+      {
+        id: 'bot-a',
+        name: '剁椒鱼头',
+        avatar: 'mascot:whale-blue',
+        avatarColor: '#e0f2fe',
+        chatSessionId: 'sess-a-home',
+        homeSessionId: 'sess-a-home',
+        sidebarOrder: 0,
+        lastActiveAt: now,
+        createdAt: now - 3000,
+      },
+      {
+        id: 'bot-paused-mid',
+        name: '休眠鱼',
+        avatar: 'mascot:whale-indigo',
+        paused: true,
+        chatSessionId: 'sess-paused-home',
+        homeSessionId: 'sess-paused-home',
+        sidebarOrder: 1,
+        lastActiveAt: now - 1000,
+        createdAt: now - 2000,
+      },
+      {
+        id: 'bot-c',
+        name: '清蒸大肥鱼',
+        avatar: 'mascot:whale-coral',
+        chatSessionId: 'sess-c-home',
+        homeSessionId: 'sess-c-home',
+        sidebarOrder: 2,
+        lastActiveAt: now - 500,
+        createdAt: now - 1000,
+      },
+    ],
+    groups: [],
+    needsYou: {},
+    chatsByBot: {
+      'bot-a': {
+        botId: 'bot-a',
+        chats: [
+          { chatId: 'sess-a-home', sessionId: 'sess-a-home', origin: 'home', closed: false, running: [], finished: [] },
+          { chatId: 'sess-a-look', sessionId: 'sess-a-look', origin: 'automation', title: 'Look Around', closed: false, running: [], finished: [], lastActiveAt: now - 60000 },
+        ],
+      },
+    },
+    models: [],
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    let result = { ok: true };
+    if (body.method === 'bots.list') {
+      result = fixtures;
+    } else if (body.method === 'bots.settings.set') {
+      if (body.params?.botSidebarView) {
+        fixtures.botSidebarView = { ...fixtures.botSidebarView, ...body.params.botSidebarView };
+      }
+      result = { ok: true, botSidebarView: fixtures.botSidebarView };
+    } else if (body.method === 'bots.update') {
+      const target = fixtures.bots.find((b) => b.id === body.params?.botId);
+      if (target && typeof body.params?.sidebarOrder === 'number') {
+        target.sidebarOrder = body.params.sidebarOrder;
+      }
+      result = { ok: true, bot: target };
+    } else if (body.method === 'bots.openChat') {
+      const target = fixtures.bots.find((b) => b.id === body.params?.botId);
+      result = { ok: true, sessionId: target?.chatSessionId ?? 'sess-a-home' };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+
+  const globalValues = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const savedGlobals = Object.fromEntries(
+    Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, v] of Object.entries(globalValues)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
+
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const registrations = [];
+  const declared = new Set(ALL_SLOT_SPECS);
+  const ctx = {
+    locale: { register: () => () => {}, getLocale: () => ({ active: 'zh-CN' }), subscribe: () => () => {} },
+    layout: {
+      selectPanel: () => {},
+      panelInfo: {
+        getSnapshot: () => ({ activePanelId: null }),
+        subscribe: () => () => {},
+      },
+    },
+    settingsNavigation: { open: () => {}, close: () => {} },
+    sessions: {
+      list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} },
+      open: (sid) => { openedSessions.push(sid); },
+    },
+    uiWorkspace: {
+      openSession: (sid) => { openedSessions.push(sid); },
+    },
+    sidebarRight: {
+      openTab: () => {},
+      openTabIn: () => true,
+      isExpanded: () => true,
+      toggleExpanded: () => {},
+    },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      spec: (n) => (declared.has(n) ? {} : undefined),
+      subscribe: () => () => {},
+      inject: (_n, fn) => fn(),
+      register: (decl, component) => { registrations.push({ decl, component }); return () => {}; },
+    },
+    inject: (_d, cb) => { cb(ctx); return () => {}; },
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => d?.(); },
+  };
+
+  pluginExports.apply(ctx);
+  const SidebarComp = registrations.find((r) => r.decl.name === 'sidebar.sections.before')?.component;
+  assert.ok(SidebarComp, 'sidebar.sections.before slot must be registered');
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => { root.unmount(); });
+    for (const d of disposers) d();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+    dom.window.close();
+  });
+
+  const doc = dom.window.document;
+  const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  await act(async () => {
+    root.render(React.createElement(SidebarComp, { wide: true }));
+  });
+  await flush();
+
+  // Verify disabled styling for .dsh-bots-icon-btn and removal of .dsh-bots-card-reorder-group in injected CSS.
+  const injectedCss = [...doc.querySelectorAll('style')].map((s) => s.textContent || '').join('\n');
+  assert.match(injectedCss, /\.dsh-bots-icon-btn:disabled/, 'icon buttons must define :disabled style');
+  assert.match(injectedCss, /\.dsh-bots-icon-btn:hover:not\(:disabled\)/, 'icon button hover must exclude :disabled');
+  assert.doesNotMatch(injectedCss, /\.dsh-bots-card-reorder-group/, 'removed inline reorder group selector must not remain in CSS');
+
+  // 1. With hidePausedBots=true, only bot-a and bot-c are visible; moving bot-a down skips hidden bot-paused-mid and swaps with bot-c.
+  assert.equal(doc.querySelector('.dsh-bots-card-reorder-group'), null, 'inline reorder arrows must not render');
+  const cards = [...doc.querySelectorAll('.dsh-bots-card')];
+  assert.equal(cards.length, 2, 'hidePausedBots must hide middle paused bot');
+  const firstCardPrimary = cards[0].querySelector('button.dsh-bots-split-row-primary');
+  rpcCalls.length = 0;
+  await act(async () => {
+    firstCardPrimary.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+  });
+  await flush();
+  const reorderUpdates = rpcCalls.filter((c) => c.method === 'bots.update' && typeof c.params?.sidebarOrder === 'number');
+  assert.deepEqual(
+    reorderUpdates.map((c) => [c.params.botId, c.params.sidebarOrder]),
+    [['bot-paused-mid', 0], ['bot-c', 1], ['bot-a', 2]],
+    'moving first visible bot down must place it immediately after next visible bot (skipping hidden paused bot)',
+  );
+
+  // 2. Switch display mode from List -> Icons via OptionsPopover and verify persistence + Expand all hidden in icon mode.
+  const optionsTrigger = doc.querySelector('[data-dsh-bots-trigger="options"]');
+  await act(async () => { optionsTrigger.click(); });
+  await flush();
+  assert.ok(
+    [...doc.querySelectorAll('[data-dsh-bots-popover="options"] [role="menuitem"]')].some((el) => /折叠全部|展开全部/.test(el.textContent || '')),
+    'list mode with sub-chats must show expand/collapse all menu item',
+  );
+  const iconsRadio = doc.querySelector('[data-dsh-bots-popover="options"] [data-dsh-bots-display-mode="icons"]');
+  assert.ok(iconsRadio, 'OptionsPopover must render Icons display mode radio');
+  rpcCalls.length = 0;
+  await act(async () => { iconsRadio.click(); });
+  await flush();
+  const settingsUpdate = rpcCalls.find((c) => c.method === 'bots.settings.set' && c.params?.botSidebarView?.displayMode === 'icons');
+  assert.ok(settingsUpdate, 'clicking Icons must persist botSidebarView.displayMode="icons"');
+
+  // Reopen OptionsPopover to confirm expand/collapse all is hidden in icon mode, then dismiss.
+  if (!doc.querySelector('[data-dsh-bots-popover="options"]')) {
+    await act(async () => { optionsTrigger.click(); });
+    await flush();
+  }
+  assert.equal(
+    [...doc.querySelectorAll('[data-dsh-bots-popover="options"] [role="menuitem"]')].some((el) => /折叠全部|展开全部/.test(el.textContent || '')),
+    false,
+    'icon mode must hide list-only expand/collapse all menu item',
+  );
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+
+  // 3. Icon grid renders only visible bots (filter honored), click switches bot and reveals active bot's sub-chats (Look Around).
+  const iconGrid = doc.querySelector('.dsh-bots-icon-grid[data-display-mode="icons"]');
+  assert.ok(iconGrid, 'icons mode must render .dsh-bots-icon-grid');
+  const iconTiles = [...iconGrid.querySelectorAll('.dsh-bots-icon-tile')];
+  assert.equal(iconTiles.length, 2, 'icons mode must respect hidePausedBots filter');
+  const botATile = iconTiles.find((el) => (el.textContent || '').includes('剁椒鱼头'));
+  const botCTile = iconTiles.find((el) => (el.textContent || '').includes('清蒸大肥鱼'));
+  assert.ok(botATile && botCTile, 'both visible bots must render icon tiles');
+
+  // Click bot-a icon tile to activate it and show its active sub-chat section (Look Around).
+  await act(async () => { botATile.querySelector('.dsh-bots-icon-tile-primary').click(); });
+  await flush();
+  assert.ok(openedSessions.includes('sess-a-home'), 'clicking icon tile must open bot home session');
+  const subchatPanel = doc.querySelector('.dsh-bots-icon-active-subchats');
+  assert.ok(subchatPanel, 'active bot with sub-chats must expose compact sub-chat panel under icon grid');
+  assert.match(subchatPanel.textContent || '', /Look Around/, 'sub-chat panel must display Look Around entry');
+
+  // 4. Icon mode supports context menu (with Move up/down) and drag-and-drop reorder.
+  const tileMoreBtn = botATile.querySelector('.dsh-bots-icon-tile-more');
+  assert.ok(tileMoreBtn, 'icon tile must render action menu button');
+  await act(async () => { tileMoreBtn.click(); });
+  await flush();
+  const tileMenu = doc.querySelector('[role="menu"]');
+  assert.ok(tileMenu, 'clicking icon tile more button must open BotContextMenu');
+  assert.ok(
+    [...tileMenu.querySelectorAll('[role="menuitem"]')].some((el) => /上移|Move up/.test(el.textContent || '')),
+    'icon tile BotContextMenu must preserve Move up/down in manual sort',
+  );
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+
+  // Drag bot-a tile onto bot-c tile (left half -> before bot-c) and verify bots.update sidebarOrder RPCs.
+  rpcCalls.length = 0;
+  const botCWrap = botCTile.closest('.dsh-bots-icon-tile-wrap');
+  botCWrap.getBoundingClientRect = () => ({ left: 0, top: 0, width: 64, height: 64, right: 64, bottom: 64 });
+  await act(async () => {
+    botATile.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+  });
+  await act(async () => {
+    const dragOver = new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 4, clientY: 16 });
+    botCWrap.dispatchEvent(dragOver);
+  });
+  await act(async () => {
+    const drop = new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 4, clientY: 16 });
+    botCWrap.dispatchEvent(drop);
+  });
+  await flush();
+  const dragUpdates = rpcCalls.filter((c) => c.method === 'bots.update' && typeof c.params?.sidebarOrder === 'number');
+  assert.deepEqual(
+    dragUpdates.map((c) => [c.params.botId, c.params.sidebarOrder]),
+    [['bot-paused-mid', 0], ['bot-a', 1], ['bot-c', 2]],
+    'drag-and-drop in icon mode must reorder bots via bots.update sidebarOrder',
+  );
+});
+
+domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry, edit & resend, dismiss & sidebar semantics', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main><div data-dsh-composer="true"><textarea id="composer-input"></textarea></div></body></html>', {
+    url: 'http://localhost:3123/',
+    pretendToBeVisual: true,
+  });
+
+  const eventSources = [];
+  const rpcCalls = [];
+  const prefillEvents = [];
+  let openedSettingsTab = null;
+  let retryDeferred = null;
+  let nextRetryResponse = { ok: false, error: 'request', errorMessage: '上游连接超时' };
+
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const botKickoffFailed = {
+    id: 'bot-dep-fish',
+    name: '依赖升级鱼',
+    avatar: 'mascot:W1',
+    avatarColor: '#c7f0db',
+    purpose: '扫描过时与存在漏洞的依赖包，按优先级分批建议升级',
+    firstRun: true,
+    chatSessionId: 'sess-dep-home',
+    homeSessionId: 'sess-dep-home',
+    dotState: 'failed',
+    unread: true,
+    kickoff: {
+      status: 'failed',
+      step: 'first-message',
+      failure: 'quota',
+      error: 'quota',
+      errorCode: 'RATE_LIMIT',
+      errorMessage: 'openKodo 7 天额度已用尽',
+      errorDetail: 'HTTP 429 weekly_credit_limit: refills at Dec 23 01:10 UTC',
+      retryAfterMs: 510333000,
+      prompt: '扫描过时与存在漏洞的依赖包，按优先级分批建议升级',
+      attemptId: 'bot-kickoff-attempt-1',
+      sessionId: 'sess-dep-home',
+      updatedAt: 1734405885000,
+    },
+  };
+
+  const fixtures = {
+    bots: [botKickoffFailed],
+    groups: [],
+    needsYou: {},
+    chatsByBot: {
+      'bot-dep-fish': {
+        chats: [{ chatId: 'sess-dep-home', sessionId: 'sess-dep-home', origin: 'home', title: 'Home Chat' }],
+      },
+    },
+    models: [
+      { id: 'magpie/openkodo-flash', provider: 'magpie', model: 'openkodo-flash', label: 'openKodo Flash', default: true },
+      { id: 'deepseek/deepseek-chat', provider: 'deepseek', model: 'deepseek-chat', label: 'DeepSeek Chat', default: false },
+    ],
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    let result = { ok: true };
+    if (body.method === 'bots.list') {
+      result = {
+        ...fixtures,
+        bots: fixtures.bots.map((b) => ({ ...b, kickoff: b.kickoff ? { ...b.kickoff } : null })),
+      };
+    } else if (body.method === 'bots.kickoff.retry') {
+      if (retryDeferred) {
+        result = await retryDeferred.promise;
+        retryDeferred = null;
+      } else {
+        result = nextRetryResponse;
+      }
+    } else if (body.method === 'bots.kickoff.dismiss') {
+      result = { ok: true };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+
+  const globalValues = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    sessionStorage: dom.window.sessionStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    CustomEvent: dom.window.CustomEvent,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const savedGlobals = Object.fromEntries(
+    Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, v] of Object.entries(globalValues)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
+
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.addEventListener('dsh-bots:prefill-chat-draft', (ev) => {
+    prefillEvents.push(ev.detail);
+  });
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const registrations = [];
+  const declared = new Set(ALL_SLOT_SPECS);
+  const useSessions = (selector) => selector({
+    byId: {
+      'sess-dep-home': { id: 'sess-dep-home', retainedBy: { mainView: 1 } },
+    },
+  });
+  const ctx = {
+    locale: { register: () => () => {}, getLocale: () => ({ active: 'zh-CN' }), subscribe: () => () => {} },
+    layout: {
+      selectPanel: () => {},
+      panelInfo: { getSnapshot: () => ({ activePanelId: null }), subscribe: () => () => {} },
+    },
+    settingsNavigation: { open: (tab) => { openedSettingsTab = tab; }, close: () => {} },
+    sessions: {
+      list: {
+        getSnapshot: () => ({ byId: { 'sess-dep-home': { id: 'sess-dep-home', retainedBy: { mainView: 1 } } } }),
+        subscribe: () => () => {},
+      },
+      open: () => {},
+    },
+    uiWorkspace: { openSession: () => {} },
+    sidebarRight: { openTab: () => {}, openTabIn: () => true, isExpanded: () => true, toggleExpanded: () => {} },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      spec: (n) => (declared.has(n) ? {} : undefined),
+      subscribe: () => () => {},
+      inject: (_n, fn) => fn(),
+      register: (decl, component) => { registrations.push({ decl, component }); return () => {}; },
+    },
+    inject: (_d, cb) => { cb(ctx); return () => {}; },
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => d?.(); },
+  };
+
+  pluginExports.apply(ctx);
+  const SidebarComp = registrations.find((r) => r.decl.name === 'sidebar.sections.before')?.component;
+  const FrameComp = registrations.find((r) => r.decl.name === 'conversation.hero.frame')?.component;
+  assert.ok(SidebarComp && FrameComp, 'sidebar and conversation.hero.frame slots must be registered');
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => { root.unmount(); });
+    for (const d of disposers) d();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+    dom.window.close();
+  });
+
+  const h = React.createElement;
+  const flush = (ms = 60) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  const renderTree = () => h('div', null,
+    h(SidebarComp, { wide: true }),
+    h(FrameComp, { useSessions }, h('div', { id: 'underlying-chat-log' }, '真实会话内容与红字报错')),
+  );
+
+  await act(async () => { root.render(renderTree()); });
+  await flush();
+
+  const doc = dom.window.document;
+
+  // 1. Failed state renders non-blocking dock above underlying chat, NOT fullscreen overlay, with quota error details.
+  assert.ok(doc.querySelector('.dsh-bots-first-dock[data-dsh-bots-first-surface="dock"]'), 'failed kickoff must render in non-blocking top dock');
+  assert.equal(doc.querySelector('.dsh-bots-first-overlay'), null, 'failed kickoff must NOT render fullscreen blur overlay');
+  assert.ok(doc.querySelector('#underlying-chat-log'), 'underlying chat messages must remain visible');
+  const firstCard = doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first="failed"]');
+  assert.ok(firstCard, 'failed kickoff card must render');
+  assert.equal(firstCard.querySelector('.dsh-bots-avatar-dot[data-state="failed"]'), null, 'card avatar must not hardcode duplicate failed red dot');
+  assert.match(firstCard.textContent || '', /当前模型额度已用尽/, 'quota failure must show quota title');
+  assert.match(firstCard.textContent || '', /openKodo 7 天额度已用尽/, 'errorMessage must be displayed');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-error-code]')?.textContent, 'RATE_LIMIT');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-retry-after]')?.textContent, '约 6 天后重置', 'retryAfterMs must format cleanly without extra space');
+
+  // Toggle technical details disclosure.
+  const detailsToggle = firstCard.querySelector('[data-dsh-bots-first-details-toggle]');
+  assert.ok(detailsToggle, 'errorDetail must expose collapsible technical details toggle');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-detail-pre]'), null, 'technical details must be collapsed by default');
+  await act(async () => { detailsToggle.click(); });
+  await flush();
+  assert.match(firstCard.querySelector('[data-dsh-bots-first-detail-pre]')?.textContent || '', /HTTP 429 weekly_credit_limit/, 'expanded details must show errorDetail');
+
+  // 2. Sidebar card shows error tone subtitle and accessible red dot semantics.
+  const sidebarLine = doc.querySelector('.dsh-bots-card-line[data-tone="error"]');
+  assert.ok(sidebarLine, 'sidebar card must show error tone subtitle when kickoff failed');
+  assert.match(sidebarLine.textContent || '', /当前模型额度已用尽/, 'sidebar subtitle must describe kickoff failure');
+  const sidebarDot = doc.querySelector('.dsh-bots-card .dsh-bots-avatar-dot[data-state="failed"]');
+  assert.ok(sidebarDot, 'sidebar avatar must show failed dot');
+  assert.ok(sidebarDot.getAttribute('aria-label') && sidebarDot.getAttribute('title'), 'avatar failed dot must carry aria-label and title');
+
+  // 3. Select alternate model, verify aria-busy + double-click guard + error feedback on ok:false.
+  const modelSelect = firstCard.querySelector('select.dsh-bots-select');
+  assert.ok(modelSelect, 'quota failure must render model selector when models are available');
+  await act(async () => {
+    const desc = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value');
+    desc.set.call(modelSelect, 'deepseek/deepseek-chat');
+    modelSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  await flush();
+
+  const retryBtn = firstCard.querySelector('[data-dsh-bots-first-retry]');
+  assert.match(retryBtn.textContent || '', /切换模型并重试/, 'selecting alternate model must switch CTA to switch & retry');
+
+  rpcCalls.length = 0;
+  let resolveRetry;
+  retryDeferred = { promise: new Promise((resolve) => { resolveRetry = resolve; }) };
+  await act(async () => {
+    retryBtn.click();
+    retryBtn.click(); // re-entrancy attempt
+  });
+  assert.equal(retryBtn.disabled, true, 'retry button must be disabled while in flight');
+  assert.equal(retryBtn.getAttribute('aria-busy'), 'true', 'retry button must set aria-busy="true" while retrying');
+  assert.match(retryBtn.textContent || '', /重试中/, 'retry button label must indicate retrying state');
+
+  await act(async () => {
+    resolveRetry(nextRetryResponse);
+  });
+  await flush();
+  const retryRpcs = rpcCalls.filter((c) => c.method === 'bots.kickoff.retry');
+  assert.equal(retryRpcs.length, 1, 're-entrancy guard must block duplicate concurrent retry RPCs');
+  assert.deepEqual(retryRpcs[0].params.model, { provider: 'deepseek', model: 'deepseek-chat' }, 'retry RPC must include switched model route');
+  assert.match(
+    doc.querySelector('[data-dsh-bots-first-retry-error]')?.textContent || '',
+    /上游连接超时/,
+    'ok:false retry response must surface errorMessage in alert banner',
+  );
+
+  // 4. Collapse into compact single-line recovery bar with quick retry button.
+  const collapseBtn = firstCard.querySelector('button[aria-label="收起"]');
+  assert.ok(collapseBtn, 'card must render collapse button');
+  await act(async () => { collapseBtn.click(); });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-card')?.getAttribute('data-collapsed'), 'true', 'clicking collapse must switch card to compact bar');
+  assert.ok(doc.querySelector('[data-dsh-bots-first-quick-retry]'), 'collapsed recovery bar must keep quick retry action');
+
+  // Expand back and test Edit & resend -> dispatches prefill event + calls bots.kickoff.dismiss.
+  await act(async () => { doc.querySelector('button[aria-label="展开"]').click(); });
+  await flush();
+  rpcCalls.length = 0;
+  const editBtn = doc.querySelector('[data-dsh-bots-first-edit]');
+  assert.ok(editBtn, 'card with prompt must render Edit & resend button');
+  await act(async () => { editBtn.click(); });
+  await flush();
+  assert.equal(prefillEvents.length, 1, 'Edit & resend must dispatch dsh-bots:prefill-chat-draft');
+  assert.equal(prefillEvents[0].text, botKickoffFailed.kickoff.prompt, 'prefill event must carry original kickoff prompt');
+  assert.equal(doc.querySelector('#composer-input')?.value, botKickoffFailed.kickoff.prompt, 'main composer textarea must receive prefilled kickoff prompt');
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.kickoff.dismiss' && c.params?.botId === 'bot-dep-fish' && c.params?.attemptId === 'bot-kickoff-attempt-1'),
+    'dismissing failed card must call bots.kickoff.dismiss with botId and attemptId',
+  );
+  assert.equal(doc.querySelector('.dsh-bots-first-card'), null, 'dismissed kickoff attempt must hide card');
+
+  // 5. New attemptId on same bot must reappear; busy failure renders View latest CTA; Escape dismisses.
+  fixtures.bots[0] = {
+    ...botKickoffFailed,
+    kickoff: {
+      ...botKickoffFailed.kickoff,
+      failure: 'busy',
+      error: 'busy',
+      errorCode: 'EDIT_STALE',
+      errorMessage: '会话已有新消息',
+      attemptId: 'bot-kickoff-attempt-2',
+    },
+  };
+  await act(async () => {
+    eventSources[eventSources.length - 1].emit('bots:changed', { data: JSON.stringify({ botIds: ['bot-dep-fish'], kinds: ['bot', 'status'] }) });
+  });
+  await flush(250);
+  const busyCard = doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]');
+  assert.ok(busyCard, 'new attemptId must render even after earlier attempt was dismissed');
+  assert.ok(busyCard.querySelector('[data-dsh-bots-first-view-latest]'), 'busy failure must expose View latest messages primary button');
+
+  // Escape must NOT dismiss the kickoff card when a foreground dialog or menu is open.
+  rpcCalls.length = 0;
+  const fakeModal = doc.createElement('div');
+  fakeModal.setAttribute('role', 'dialog');
+  fakeModal.setAttribute('aria-modal', 'true');
+  doc.body.appendChild(fakeModal);
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.ok(doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]'), 'Escape while modal dialog is open must not dismiss kickoff card');
+  assert.equal(rpcCalls.filter((c) => c.method === 'bots.kickoff.dismiss').length, 0, 'Escape while modal dialog is open must not call bots.kickoff.dismiss');
+  fakeModal.remove();
+
+  const fakeMenu = doc.createElement('div');
+  fakeMenu.className = 'dsh-bots-pmenu';
+  fakeMenu.setAttribute('role', 'menu');
+  doc.body.appendChild(fakeMenu);
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.ok(doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]'), 'Escape while dropdown menu is open must not dismiss kickoff card');
+  assert.equal(rpcCalls.filter((c) => c.method === 'bots.kickoff.dismiss').length, 0, 'Escape while dropdown menu is open must not call bots.kickoff.dismiss');
+  fakeMenu.remove();
+
+  rpcCalls.length = 0;
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-card'), null, 'Escape key must dismiss failed card');
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.kickoff.dismiss' && c.params?.attemptId === 'bot-kickoff-attempt-2'));
+
+  // 6. Running kickoff starts in overlay, and clicking collapse immediately moves it to non-blocking dock (removes overlay).
+  fixtures.bots[0] = {
+    ...botKickoffFailed,
+    kickoff: {
+      status: 'running',
+      step: 'first-message',
+      attemptId: 'bot-kickoff-attempt-3',
+      sessionId: 'sess-dep-home',
+    },
+  };
+  await act(async () => {
+    eventSources[eventSources.length - 1].emit('bots:changed', { data: JSON.stringify({ botIds: ['bot-dep-fish'], kinds: ['bot', 'status'] }) });
+  });
+  await flush(250);
+  assert.ok(doc.querySelector('.dsh-bots-first-overlay[data-dsh-bots-first-surface="overlay"]'), 'running kickoff starts in overlay');
+  await act(async () => { doc.querySelector('.dsh-bots-first-card button[aria-label="收起"]').click(); });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-overlay'), null, 'collapsing running kickoff must remove fullscreen overlay');
+  assert.ok(doc.querySelector('.dsh-bots-first-dock[data-dsh-bots-first-surface="dock"]'), 'collapsing running kickoff must dock compact bar at top');
+  assert.equal(openedSettingsTab, null);
+});
+
+domTest('Wave 1B: multi-host deduplication renders one card per bot, quiet 11px cloud micro-badge only on cloud bots, and unified right-click switch', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
+    url: 'http://localhost:3123/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const eventSources = [];
+  const rpcCalls = [];
+  const switchCalls = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const cloudStateListeners = new Set();
+  const cloudState = {
+    signedIn: true,
+    serverOrigin: 'https://cloud.wisle.dev',
+    user: { id: 'usr_1' },
+    activeSpaceId: 'spc_cloud_1',
+    proxyBaseUrl: 'http://127.0.0.1:41888/cloud-proxy/tok',
+    deviceState: { state: 'active', canConnect: true },
+  };
+  let nextSwitchResponse = {
+    ok: true,
+    operationId: 'sw_bot_1',
+    spaceId: 'spc_cloud_1',
+    state: 'COMMITTED',
+    placement: {
+      activeHostKind: 'cloud-sandbox',
+      spaceId: 'spc_cloud_1',
+      leaseEpoch: 2,
+      activeRawSessionId: 'ses_cloud_localbot',
+    },
+  };
+
+  dom.window.shell = {
+    cloud: {
+      getState: async () => ({ ...cloudState }),
+      onStateChanged: (fn) => {
+        cloudStateListeners.add(fn);
+        return () => cloudStateListeners.delete(fn);
+      },
+      startCloudSwitch: async (payload) => {
+        switchCalls.push(payload);
+        return nextSwitchResponse;
+      },
+      getCloudSwitch: async () => nextSwitchResponse,
+    },
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    const rawUrl = String(url);
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push({ url: rawUrl, body });
+    if (rawUrl.includes('/spaces/spc_cloud_1/dsh-bots/rpc')) {
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'x-wisle-placement-epoch': '4' }),
+        json: async () => ({
+          ok: true,
+          result: {
+            botsEnabled: true,
+            bots: [
+              {
+                id: 'bot-duojiao',
+                name: '剁椒',
+                purpose: '云端常驻',
+                activeHostKind: 'cloud-sandbox',
+                spaceId: 'spc_cloud_1',
+                placementEpoch: 4,
+                chatSessionId: 'ses_cld_duojiao',
+                homeSessionId: 'ses_cld_duojiao',
+              },
+            ],
+            chatsByBot: {},
+            groups: [],
+            needsYou: {},
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({
+        ok: true,
+        result: {
+          botsEnabled: true,
+          bots: [
+            {
+              id: 'bot-duojiao',
+              name: '剁椒',
+              purpose: '旧本地副本',
+              activeHostKind: 'local',
+              placementEpoch: 2,
+              chatSessionId: 'ses_loc_duojiao_old',
+            },
+            {
+              id: 'bot-local',
+              name: '本机鱼',
+              purpose: '本地运行',
+              activeHostKind: 'local',
+              placementEpoch: 1,
+              chatSessionId: 'ses_loc_only',
+            },
+          ],
+          chatsByBot: {},
+          groups: [],
+          needsYou: {},
+        },
+      }),
+    };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.innerWidth = 1400;
+  dom.window.innerHeight = 900;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      AbortController,
+      Headers,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    dom.window.close();
+  });
+
+  const flush = async (ms = 60) => {
+    await act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+    await settle();
+  };
+
+  await act(async () => { root.render(h(Sidebar, { wide: true })); });
+  await flush(120);
+
+  // 1. Same botId across local (epoch 2) and cloud (epoch 4) renders ONLY ONE card, with cloud micro-badge.
+  const cards = [...doc.querySelectorAll('.dsh-bots-card')];
+  assert.equal(cards.length, 2, 'must render exactly 2 deduplicated cards (剁椒 + 本机鱼)');
+
+  const duojiaoCard = cards.find((c) => c.textContent.includes('剁椒'));
+  const localCard = cards.find((c) => c.textContent.includes('本机鱼'));
+  assert.ok(duojiaoCard, 'cloud bot card must exist');
+  assert.ok(localCard, 'local bot card must exist');
+
+  // Cloud bot shows restrained 11px monochrome cloud icon; local bot has NO host badge.
+  const cloudBadge = duojiaoCard.querySelector('[data-host-badge="cloud"]');
+  assert.ok(cloudBadge, 'cloud bot must show restrained cloud micro-badge');
+  assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '11');
+  assert.equal(localCard.querySelector('[data-host-badge="cloud"]'), null, 'local bot must stay clean without cloud badge');
+
+  // 2. Right-clicking local bot exposes "切换到云端沙箱" which invokes window.shell.cloud.startCloudSwitch({ resourceKind: 'bot', ... })
+  await act(async () => {
+    localCard.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+  });
+  await flush(30);
+  const switchMenuItem = doc.querySelector('[data-bot-action="switch-host"]');
+  assert.ok(switchMenuItem, 'context menu must expose unified host switch item');
+  assert.equal(switchMenuItem.getAttribute('data-target-host'), 'cloud-sandbox');
+  assert.match(switchMenuItem.textContent, /切换到云端沙箱/);
+
+  await act(async () => { switchMenuItem.click(); });
+  await flush(60);
+  assert.equal(switchCalls.length, 1);
+  assert.equal(switchCalls[0].resourceKind, 'bot');
+  assert.equal(switchCalls[0].resourceId, 'bot-local');
+  assert.equal(switchCalls[0].target, 'cloud-sandbox');
+  assert.equal(switchCalls[0].direction, 'local-to-cloud');
+});
+
+domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status indicators without cluttering clean local cards', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="mount"></div></body></html>', {
+    url: 'http://127.0.0.1:41998/',
+    pretendToBeVisual: true,
+  });
+  const doc = dom.window.document;
+  const eventSources = [];
+
+  class FakeEventSource {
+    constructor(url) { this.url = url; this.closed = false; eventSources.push(this); }
+    addEventListener() {}
+    close() { this.closed = true; }
+  }
+
+  dom.window.shell = {
+    cloud: {
+      getState: async () => ({
+        signedIn: true,
+        serverOrigin: 'https://cloud.example',
+        user: { id: 'u1' },
+        activeSpaceId: 'spc_p3',
+        proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+        deviceState: { canConnect: true },
+      }),
+      onStateChanged: () => () => {},
+      startCloudSwitch: async () => ({ ok: true, state: 'COMMITTED' }),
+    },
+  };
+
+  const fetchImpl = async (url) => {
+    const isCloud = String(url).includes('/spaces/spc_p3/');
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({
+        ok: true,
+        result: {
+          botsEnabled: true,
+          bots: isCloud
+            ? [
+              {
+                id: 'bot-taken-over',
+                name: '接管云鱼',
+                activeHostKind: 'cloud-sandbox',
+                spaceId: 'spc_p3',
+                placementEpoch: 5,
+                hostState: 'taken_over',
+                chatSessionId: 'ses_cld_to',
+              },
+              {
+                id: 'bot-reconcile',
+                name: '对账云鱼',
+                activeHostKind: 'cloud-sandbox',
+                spaceId: 'spc_p3',
+                placementEpoch: 6,
+                hostState: 'reconcile_pending',
+                pendingDraftCount: 2,
+                pendingConflictCount: 1,
+                pendingReconcileOutboundCount: 1,
+                chatSessionId: 'ses_cld_rec',
+              },
+            ]
+            : [
+              {
+                id: 'bot-clean-local',
+                name: '纯净本机鱼',
+                purpose: '日常本机助手',
+                activeHostKind: 'local',
+                placementEpoch: 1,
+                hostState: 'active',
+                chatSessionId: 'ses_loc_clean',
+              },
+            ],
+          chatsByBot: {},
+          groups: [],
+          needsYou: {},
+        },
+      }),
+    };
+  };
+
+  const spec = { current: null };
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  const prevES = global.EventSource;
+  const prevFetch = global.fetch;
+  global.window = dom.window;
+  global.document = doc;
+  global.EventSource = FakeEventSource;
+  global.fetch = fetchImpl;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec.current = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: doc,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      AbortController,
+      Headers,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      URLSearchParams,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.current.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const harness = makeHarnessCtx({ disposers });
+  pluginExports.apply(harness.ctx);
+  const Sidebar = harness.registrations.find((r) => r.decl.name === 'sidebar.sections.before').component;
+
+  const root = createRoot(doc.getElementById('mount'));
+  t.after(() => {
+    act(() => { root.unmount(); });
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    global.window = prevWin;
+    global.document = prevDoc;
+    global.EventSource = prevES;
+    global.fetch = prevFetch;
+    dom.window.close();
+  });
+
+  await act(async () => { root.render(h(Sidebar, { wide: true })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+  await settle();
+
+  const cards = [...doc.querySelectorAll('.dsh-bots-card')];
+  assert.equal(cards.length, 3);
+
+  const takenOverCard = cards.find((c) => c.textContent.includes('接管云鱼'));
+  const reconcileCard = cards.find((c) => c.textContent.includes('对账云鱼'));
+  const cleanLocalCard = cards.find((c) => c.textContent.includes('纯净本机鱼'));
+  assert.ok(takenOverCard && reconcileCard && cleanLocalCard);
+
+  assert.equal(takenOverCard.querySelector('[data-host-badge="cloud"]')?.getAttribute('data-host-state'), 'taken_over');
+  assert.equal(takenOverCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'taken_over');
+  assert.match(takenOverCard.textContent, /云端接管/);
+
+  assert.equal(reconcileCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'reconcile_pending');
+  assert.match(reconcileCard.textContent, /外发结果待对账/);
+
+  assert.equal(cleanLocalCard.querySelector('[data-host-badge="cloud"]'), null);
+  assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
+});
+
+
 
 

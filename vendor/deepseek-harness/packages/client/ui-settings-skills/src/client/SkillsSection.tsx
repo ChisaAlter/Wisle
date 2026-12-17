@@ -831,6 +831,7 @@ export function SkillsSection(props: SkillsSectionProps) {
               variant="primary"
               disabled={deletePending}
               loading={deletePending}
+              feedback={deletePending ? t('deleting') : undefined}
               onClick={() => {
                 /* v8 ignore next -- the confirm button only renders while a target is selected */
                 if (deleting === undefined) return
@@ -1054,6 +1055,7 @@ function SkillEditor({ open, creating, draft, cwd, groups, pending, t, onClose, 
             variant="primary"
             disabled={pending || missingRequired}
             loading={pending}
+            feedback={pending ? t('saving') : undefined}
             onClick={() => {
               const next = validate()
               setErrors(next)

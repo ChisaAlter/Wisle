@@ -10,7 +10,7 @@
 }
 
 .desktopPair {
-  gap: 6px;
+  gap: var(--dsh-sidebar-top-control-gap, 6px);
 }
 
 .iconButton {
@@ -21,6 +21,7 @@
   width: 30px;
   height: 30px;
   padding: 0;
+  box-sizing: border-box;
   border: 0.5px solid transparent;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
@@ -33,8 +34,9 @@
 }
 
 .desktopPair .iconButton {
-  width: 28px;
-  height: 28px;
+  width: var(--dsh-sidebar-top-control-size, 28px);
+  height: var(--dsh-sidebar-top-control-size, 28px);
+  border: 0.5px solid transparent;
 }
 
 @media (hover: hover) {

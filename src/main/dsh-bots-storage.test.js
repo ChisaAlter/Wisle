@@ -784,7 +784,7 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
   const { DatabaseSync } = require('node:sqlite');
   const { openBotsDatabase, botsDbPath, BOTS_SCHEMA_VERSION } = await importBotsModule('db.js');
   const { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL } = await importBotsModule('db-schema.js');
-  assert.equal(BOTS_SCHEMA_VERSION, 7);
+  assert.equal(BOTS_SCHEMA_VERSION, 8);
 
   const v3Tables = [
     'automation_claims', 'webhook_events', 'memory_index_meta', 'memory_fts',
@@ -807,7 +807,7 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
     const handle = openBotsDatabase({ dshHome: root });
     registerClose(() => handle.close());
 
-    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 7);
+    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 8);
     const tables = handle.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
@@ -860,7 +860,7 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
 
     const upgraded = openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 7);
+      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 8);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const tables = upgraded.db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -886,7 +886,7 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
     // Second open at v6 is a no-op
     const reopened = openBotsDatabase({ dshHome: root });
     registerClose(() => reopened.close());
-    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 7);
+    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 8);
     assert.equal(reopened.bots.getBot('b-old').name, 'Old Bot');
   });
 
@@ -906,7 +906,7 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
 
     const upgraded = openBotsDatabase({ dshHome: root });
     registerClose(() => upgraded.close());
-    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 7);
+    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 8);
     const row = upgraded.db.prepare('SELECT claim_id, trigger_context, boot_epoch FROM automation_claims WHERE claim_id = ?').get('cl-v3');
     assert.equal(row.claim_id, 'cl-v3');
     assert.equal(row.trigger_context, null);

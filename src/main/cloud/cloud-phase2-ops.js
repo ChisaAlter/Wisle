@@ -8,6 +8,7 @@ const {
   normalizeServerOrigin,
 } = require('./crypto-envelope');
 const { packLocalSessionToBundleAsync, restoreBundleToLocalSessionAsync } = require('./portable-bundle');
+const { createExecutionSwitchEngine } = require('./execution-switch');
 const { normalizeSubscriptionSummary } = require('../../shared/cloud-validation.mjs');
 
 const EXTERNAL_PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -72,6 +73,41 @@ function assertNewSessionInSpace(uploaded, sourceId, spaceId) {
   }
 }
 
+/** @param {...unknown} values */
+function pickTrimmedString(...values) {
+  for (const v of values) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return undefined;
+}
+
+/**
+ * Normalize uploaded session bundle receipt with target execution metadata.
+ * @param {Record<string, any>} uploaded
+ * @param {Record<string, any>} packed
+ * @param {string} spaceId
+ */
+function formatExportedSessionReceipt(uploaded, packed, spaceId) {
+  const cloudSessionId = pickTrimmedString(uploaded.cloudSessionId, uploaded.sessionId, uploaded.session?.sessionId) || '';
+  const targetMode = uploaded.targetMode || uploaded.session?.targetMode;
+  const executionTarget = uploaded.executionTarget || uploaded.session?.executionTarget;
+  const targetDeviceId = uploaded.targetDeviceId || uploaded.session?.targetDeviceId;
+  return {
+    ...uploaded,
+    ok: true,
+    spaceId,
+    localSessionId: packed.localSessionId,
+    sessionId: cloudSessionId,
+    cloudSessionId,
+    ...(targetMode ? { targetMode } : {}),
+    ...(executionTarget ? { executionTarget } : {}),
+    ...(targetDeviceId ? { targetDeviceId } : {}),
+    ...(typeof uploaded.materialized === 'boolean' ? { materialized: uploaded.materialized } : {}),
+    bundleSha256: uploaded.bundleSha256 || packed.bundleSha256,
+    manifest: uploaded.manifest || packed.manifest,
+  };
+}
+
 /**
  * Phase 2 Wisle Cloud runtime operations: external OAuth providers, billing/quota
  * summary, and Portable Session Bundle v1 export/import. Kept separate from
@@ -98,13 +134,29 @@ function assertNewSessionInSpace(uploaded, sourceId, spaceId) {
  *   updateSpaceSummary?: (space: Record<string, any>, expectedSession?: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => boolean | void,
  *   refreshActiveUserProfile?: (expectedSession: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => Promise<boolean | void>,
  *   getDefaultDshHome: () => string | null,
+ *   getDeviceId?: () => string | null,
+ *   whaleCodec?: { sealBotDomainState?: (ctx: Record<string, any>) => Promise<any>, hydrateBotDomainState?: (ctx: Record<string, any>) => Promise<any> },
  *   ledgerFile?: string,
  *   getBudgetLimitUsd?: () => number | null | undefined,
  *   clientVersion: string,
  *   now: () => number,
+ *   log?: (line: string) => void,
  * }} deps
  */
 function createPhase2CloudOps(deps) {
+  const executionSwitch = createExecutionSwitchEngine({
+    apiClient: deps.apiClient,
+    getDefaultDshHome: deps.getDefaultDshHome,
+    getActiveSession: deps.getActiveSession,
+    getActiveSpaceId: deps.getActiveSpaceId,
+    getSessionEpoch: deps.getSessionEpoch,
+    withFreshAuth: deps.withFreshAuth,
+    getDeviceId: deps.getDeviceId,
+    clientVersion: deps.clientVersion,
+    whaleCodec: deps.whaleCodec,
+    now: deps.now,
+    log: deps.log,
+  });
   function billingScope() {
     const account = deps.getActiveSession();
     return JSON.stringify([account?.serverOrigin, account?.userId, deps.getActiveSpaceId()]);
@@ -343,13 +395,14 @@ function createPhase2CloudOps(deps) {
       dshHome: dshHome || undefined,
       sessionId,
       spaceId,
-      cwd: typeof payload.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : undefined,
-      title: typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : undefined,
+      cwd: pickTrimmedString(payload.cwd, payload.workspacePath),
+      title: pickTrimmedString(payload.title),
       workspaceRef: isPlainObject(payload.workspaceRef) ? payload.workspaceRef : undefined,
       modelContext: isPlainObject(payload.modelContext) ? payload.modelContext : undefined,
       clientVersion: deps.clientVersion,
       now: deps.now,
       serializeUploadPayload: true,
+      materialize: payload.materialize !== false,
     });
 
     const uploaded = await transfer(({ serverOrigin, accessToken }) => deps.apiClient.importSessionBundle(
@@ -359,14 +412,7 @@ function createPhase2CloudOps(deps) {
       packed.uploadBodyBytes,
     ));
     assertNewSessionInSpace(uploaded, packed.localSessionId, spaceId);
-    return {
-      ...uploaded,
-      ok: true,
-      spaceId,
-      localSessionId: packed.localSessionId,
-      bundleSha256: uploaded.bundleSha256 || packed.bundleSha256,
-      manifest: uploaded.manifest || packed.manifest,
-    };
+    return formatExportedSessionReceipt(uploaded, packed, spaceId);
   }
 
   /** @param {Record<string, any>} payload */
@@ -432,6 +478,11 @@ function createPhase2CloudOps(deps) {
     setSpaceSandboxConfig,
     exportSessionToCloud,
     importSessionFromCloud,
+    startSwitch: (/** @type {Record<string, any>} */ payload) => executionSwitch.startSwitch(payload),
+    getSwitch: (/** @type {string | { operationId: string, spaceId?: string }} */ payload) => executionSwitch.getSwitch(payload),
+    listPendingSwitches: (/** @type {Record<string, any>} */ opts) => executionSwitch.listPendingSwitches(opts || {}),
+    reconcilePendingSwitchesOnBoot: () => executionSwitch.reconcilePendingSwitchesOnBoot(),
+    isResourceFrozen: (/** @type {string} */ kind, /** @type {string} */ id) => executionSwitch.isResourceFrozen(kind, id),
   };
 }
 

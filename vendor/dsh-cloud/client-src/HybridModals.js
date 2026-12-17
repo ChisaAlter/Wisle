@@ -223,6 +223,46 @@ function hasTransferSource({ mode, isToLocal, repoPath, snapshotId, needsSourceI
   return !needsSourceId || Boolean(cloudSessionInput.trim() || bundleIdInput.trim());
 }
 
+/** @param {'live' | 'copy'} mode @param {boolean} isToLocal */
+function resolveTransferSubmitCopy(mode, isToLocal) {
+  if (mode === 'copy') {
+    return {
+      labelKey: isToLocal ? 'bundle.import' : 'bundle.export',
+      busyKey: isToLocal ? 'bundle.importing' : 'bundle.exporting',
+    };
+  }
+  return {
+    labelKey: isToLocal ? 'handoff.restore' : 'handoff.stage',
+    busyKey: isToLocal ? 'handoff.restoring' : 'handoff.staging',
+  };
+}
+
+/** @param {{ receipt: any, busy: boolean, submitDisabled: boolean, submitLabel: string, submitBusyLabel: string, onClose: () => void, onConfirm: () => void, t: Function }} opts */
+function renderTransferModalFooter({ receipt, busy, submitDisabled, submitLabel, submitBusyLabel, onClose, onConfirm, t }) {
+  if (receipt) {
+    return h(Button, { variant: 'primary', size: 'sm', onClick: onClose }, t('common.close'));
+  }
+  return h(
+    React.Fragment,
+    null,
+    h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose }, t('handoff.cancel')),
+    h(
+      Button,
+      {
+        variant: 'primary',
+        size: 'sm',
+        className: 'dshc-btnPrimary',
+        'data-transfer-submit': 'true',
+        disabled: submitDisabled,
+        loading: busy,
+        feedback: busy ? submitBusyLabel : undefined,
+        onClick: () => onConfirm(),
+      },
+      submitLabel,
+    ),
+  );
+}
+
 /** @param {Record<string, any>} props */
 export function SessionTransferModal({
   open,
@@ -256,6 +296,7 @@ export function SessionTransferModal({
   const missingSpace = !activeSpaceId;
   const needsSourceId = mode === 'copy' && isToLocal && !isCloudSession;
   const repoLabel = mode === 'copy' ? t('bundle.targetWorkspace') : t('transfer.repoFolderLabel');
+  const { labelKey, busyKey } = resolveTransferSubmitCopy(mode, isToLocal);
   const submitDisabled = busy || missingSpace || !hasTransferSource({
     mode, isToLocal, repoPath, snapshotId, needsSourceId, cloudSessionInput, bundleIdInput,
   });
@@ -269,24 +310,16 @@ export function SessionTransferModal({
       onClose: () => { if (!busy) onClose(); },
       title: isToLocal ? t('transfer.titleToLocal') : t('transfer.titleToCloud'),
       closeLabel: t('common.close'),
-      footer: receipt ? h(Button, { variant: 'primary', size: 'sm', onClick: onClose }, t('common.close')) : h(
-        React.Fragment,
-        null,
-        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose }, t('handoff.cancel')),
-        h(
-          Button,
-          {
-            variant: 'primary',
-            size: 'sm',
-            className: 'dshc-btnPrimary',
-            'data-transfer-submit': 'true',
-            disabled: submitDisabled,
-            loading: busy,
-            onClick: () => onConfirm(),
-          },
-          mode === 'copy' ? t(isToLocal ? 'bundle.import' : 'bundle.export') : t(isToLocal ? 'handoff.restore' : 'handoff.stage'),
-        ),
-      ),
+      footer: renderTransferModalFooter({
+        receipt,
+        busy,
+        submitDisabled,
+        submitLabel: t(labelKey),
+        submitBusyLabel: t(busyKey),
+        onClose,
+        onConfirm,
+        t,
+      }),
     },
     receipt ? h(TransferReceipt, { receipt }) : h(
       'div',
@@ -352,27 +385,33 @@ export function SessionTransferModal({
           ),
         ),
       ),
-      h(
-        SafeDisclosureRow,
-        {
-          title: t(needsSourceId ? 'bundle.chooseId' : 'transfer.advancedOptions'),
-          open: advancedOpen,
-          onToggle: () => setAdvancedOpen(!advancedOpen),
-        },
-        h(TransferAdvancedFields, {
-          mode,
-          isToLocal,
-          needsSourceId,
-          busy,
-          buildCmd,
-          setBuildCmd,
-          cloudSessionInput,
-          setCloudSessionInput,
-          bundleIdInput,
-          setBundleIdInput,
-          t,
-        }),
-      ),
+      isToLocal
+        ? h(
+          SafeDisclosureRow,
+          {
+            title: t(needsSourceId ? 'bundle.chooseId' : 'transfer.advancedOptions'),
+            open: advancedOpen,
+            onToggle: () => setAdvancedOpen(!advancedOpen),
+          },
+          h(TransferAdvancedFields, {
+            mode,
+            isToLocal,
+            needsSourceId,
+            busy,
+            buildCmd,
+            setBuildCmd,
+            cloudSessionInput,
+            setCloudSessionInput,
+            bundleIdInput,
+            setBundleIdInput,
+            t,
+          }),
+        )
+        : h(
+          'div',
+          { className: 'dshc-caption', 'data-transfer-hint': mode },
+          t(mode === 'live' ? 'transfer.advancedLiveToCloudHint' : 'transfer.advancedCopyToCloudHint'),
+        ),
     ),
   );
 }

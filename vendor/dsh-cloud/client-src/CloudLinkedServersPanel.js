@@ -222,6 +222,7 @@ function CreateLinkedServerForm({ name, serverOrigin, allowAny, submitting, disa
           size: 'sm',
           'data-linked-action': 'create',
           loading: submitting === true,
+          feedback: submitting === true ? t('account.linkedAdding') : undefined,
           disabled: disabled || submitting === true || !safeName.trim() || !safeOrigin.trim(),
           onClick: onSubmit,
         },

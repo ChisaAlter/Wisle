@@ -939,11 +939,11 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.variant'] }))
     fireEvent.click(screen.getByRole('menuitem', { name: COPY['effect.variant.chaos'] }))
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
-    // The draft starts from the shipped aurora scheme; the color edit lands on it.
+    // The draft starts from the theme-following default scheme (empty slots); the color edit lands on bloom 2 only.
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffect: 'gradient',
       backgroundEffectPreset: 'custom',
-      backgroundEffectColors: ['', '', '#2dd4bf', '#112233', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectColors: ['', '', '', '#112233', '', '', ''],
       backgroundEffectSpeed: 160,
       backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
       backgroundEffectVariant: 'chaos',

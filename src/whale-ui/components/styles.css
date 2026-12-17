@@ -81,7 +81,12 @@
 .whale-button:not(:disabled):hover { background: var(--whale-button-hover); }
 .whale-button[data-color=danger]:not(:disabled):hover, .whale-button[data-color=success]:not(:disabled):hover { background: var(--button-color); opacity: .85; }
 .whale-button[data-variant=outline]:not(:disabled):hover, .whale-button[data-variant=ghost]:not(:disabled):hover, .whale-button[data-variant=soft]:not(:disabled):hover { background: var(--whale-hover); }
-.whale-button:disabled { opacity: .4; cursor: not-allowed; }
+.whale-button:disabled:not([aria-busy=true]) { opacity: .4; cursor: not-allowed; }
+.whale-button[aria-busy=true] { opacity: 1; cursor: progress; }
+.whale-button[data-variant=solid][aria-busy=true] { background: var(--whale-button-hover); }
+.whale-button-spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: whale-button-spin 700ms linear infinite; }
+@keyframes whale-button-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .whale-button-spinner { animation: none; } }
 .whale-icon-button { padding: 0; border-radius: 8px; width: 28px; height: 28px; min-height: 28px; flex-shrink: 0; }
 .whale-pressable { cursor: pointer; border: 1px solid transparent; min-width: 0; }
 .whale-pressable:hover { background: var(--whale-hover); }

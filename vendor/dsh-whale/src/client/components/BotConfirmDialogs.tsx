@@ -16,7 +16,7 @@ import { clearUnsavedSoulDraftFlag, hasUnsavedSoulDraft } from './BotSettingsSub
 import { BotShareDialog } from './BotShareDialog';
 import { BotTemplatesDialog } from './BotTemplatesDialog';
 import { HandToBotDialog, type HandToBotWorkspace } from './HandToBotDialog';
-import { IconAlertTriangle, IconTrash } from './Icons';
+import { IconAlertTriangle, IconSpinner, IconTrash } from './Icons';
 import { NewBotDialog } from './NewBotDialog';
 import { ModalDialog, resolveUiToast } from './Primitives';
 
@@ -175,9 +175,11 @@ export function ConfirmDialogShell({
               className="dsh-bots-btn"
               data-variant={danger ? 'danger' : 'primary'}
               disabled={busy || confirmDisabled}
+              aria-busy={busy || undefined}
               onClick={onConfirm}
             >
-              {confirmLabel}
+              {busy ? <IconSpinner size={13} /> : null}
+              <span>{confirmLabel}</span>
             </button>
           </div>
         </>

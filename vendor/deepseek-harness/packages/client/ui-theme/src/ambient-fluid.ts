@@ -72,11 +72,13 @@ const BACKDROP_ATTR_NAME = 'data-dsh-backdrop'
 const MINIMAL_ATTR_NAME = 'data-dsh-minimal'
 /** Root attribute carrying the active presentation skin (`codex`, `claude`, or absent). */
 const SKIN_ATTR_NAME = 'data-dsh-skin'
+/** Root attribute carrying the active theme family id (`deepseek`, `amber`, `celadon`, …). */
+const THEME_ATTR_NAME = 'data-dsh-theme'
 /** Root attribute the desktop shell sets while its window is minimized or hidden. */
 export const WINDOW_HIDDEN_ATTR = 'data-dshd-window-hidden'
 
 /** Theme token names backing the seven ambient-gradient color slots. */
-const GRADIENT_THEME_TOKENS = [
+export const GRADIENT_THEME_TOKENS = [
   '--dsw-specific-gradient-start',
   '--dsw-specific-gradient-end',
   '--dsw-specific-gradient-1',
@@ -85,6 +87,32 @@ const GRADIENT_THEME_TOKENS = [
   '--dsw-specific-gradient-4',
   '--dsw-specific-gradient-5',
 ] as const
+
+/**
+ * Calibrated DeepSeek ambient gradient stops matching `design-platform.css`
+ * (`body` and `body[data-ds-dark-theme]`), used so synchronous snapshot updates
+ * switching back to DeepSeek never sample stale inline tokens from the previous family.
+ */
+export const DEEPSEEK_GRADIENT_TOKENS = Object.freeze({
+  light: Object.freeze({
+    '--dsw-specific-gradient-start': '#edf2fb',
+    '--dsw-specific-gradient-end': '#e7eef9',
+    '--dsw-specific-gradient-1': '#4b83ff',
+    '--dsw-specific-gradient-2': '#7cb3ff',
+    '--dsw-specific-gradient-3': '#7c8cf8',
+    '--dsw-specific-gradient-4': '#93c5fd',
+    '--dsw-specific-gradient-5': '#a7b8ff',
+  }),
+  dark: Object.freeze({
+    '--dsw-specific-gradient-start': '#101218',
+    '--dsw-specific-gradient-end': '#141824',
+    '--dsw-specific-gradient-1': '#2f6bff',
+    '--dsw-specific-gradient-2': '#4d88ff',
+    '--dsw-specific-gradient-3': '#6366f1',
+    '--dsw-specific-gradient-4': '#1d4ed8',
+    '--dsw-specific-gradient-5': '#38bdf8',
+  }),
+})
 
 const EFFECT_COLOR = /^#[0-9a-f]{6}$/i
 
@@ -101,6 +129,12 @@ export interface GradientConfigState {
   readonly count: number
   readonly speed: number
   readonly customColors: readonly string[]
+  /** Resolved palette half from the active snapshot so palette updates never lag behind DOM writes. */
+  readonly isDark?: boolean | undefined
+  /** Active presentation skin (`'default' | 'codex' | 'claude'`) passed synchronously from ThemeSnapshot. */
+  readonly skin?: string | undefined
+  /** Active theme's `--dsw-specific-gradient-*` stops passed synchronously from ThemeSnapshot. */
+  readonly themeTokens?: Readonly<Record<string, string>> | undefined
 }
 
 export interface AmbientFluidOptions {
@@ -290,11 +324,17 @@ function resolveThemeTokenRgb(style: CSSStyleDeclaration | null, tokenName: stri
  * tokens (zero legacy blacklist) + user color overrides. Called ONLY on
  * config/theme transitions — never inside the rAF render loop.
  */
-function resolveGradientPalette(customColors: readonly string[]): GradientPalette {
-  const root = document.documentElement
+function resolveEffectiveSkin(skin: string | undefined): string {
+  if (skin !== undefined) return skin === 'default' ? '' : skin
+  return document.documentElement.getAttribute(SKIN_ATTR_NAME) ?? ''
+}
+
+function resolveGradientPalette(
+  config: Pick<GradientConfigState, 'customColors' | 'isDark' | 'skin' | 'themeTokens'>,
+): GradientPalette {
   const body = document.body
-  const isDark = body.hasAttribute('data-ds-dark-theme')
-  const skin = root.getAttribute(SKIN_ATTR_NAME) ?? ''
+  const isDark = config.isDark ?? body.hasAttribute('data-ds-dark-theme')
+  const skin = resolveEffectiveSkin(config.skin)
   const defaults = skin === 'claude'
     ? (isDark ? FALLBACK_CLAUDE_DARK_PALETTE : FALLBACK_CLAUDE_LIGHT_PALETTE)
     : (isDark ? FALLBACK_DARK_PALETTE : FALLBACK_LIGHT_PALETTE)
@@ -302,7 +342,7 @@ function resolveGradientPalette(customColors: readonly string[]): GradientPalett
   const resolved: Rgb01[] = []
   for (let i = 0; i < BACKGROUND_EFFECT_COLOR_SLOTS; i += 1) {
     const fallback = defaults[i] ?? FALLBACK_LIGHT_PALETTE[0]
-    const override = customColors[i] ?? ''
+    const override = config.customColors[i] ?? ''
     if (override !== '') {
       const parsed = parseCssColorRgb01(override)
       if (parsed !== null) {
@@ -311,8 +351,14 @@ function resolveGradientPalette(customColors: readonly string[]): GradientPalett
       }
     }
     const tokenName = GRADIENT_THEME_TOKENS[i]
+    const snapshotRaw = tokenName === undefined ? undefined : config.themeTokens?.[tokenName]
+    const snapshotColor = snapshotRaw === undefined ? null : parseCssColorRgb01(snapshotRaw)
+    if (snapshotColor !== null) {
+      resolved.push(snapshotColor)
+      continue
+    }
     const tokenColor = tokenName === undefined ? null : resolveThemeTokenRgb(bodyStyle, tokenName)
-    if (tokenColor !== null && skin !== 'claude') {
+    if (tokenColor !== null) {
       resolved.push(tokenColor)
     } else {
       resolved.push(fallback)
@@ -587,13 +633,15 @@ void main() {
     darkLin *= (yTarget / yDark);
   }
 
-  // Light optical composite: Soft-light pastel wash + perceptual luminance floor (Y >= 0.68 -> WCAG >= 5.29:1).
+  // Light optical composite: Soft-light pastel wash + hue-preserving luminance floor (Y >= 0.68 -> WCAG >= 5.29:1).
   vec3 softWash = mix(baseLin, bloomLin, 0.72);
   vec3 lightLin = mix(baseLin, softWash, clamp(energy * 0.34 * u_intensity, 0.0, 0.48));
   float yLight = dot(lightLin, vec3(0.2126, 0.7152, 0.0722));
   if (yLight < 0.68) {
     float lift = clamp((0.68 - yLight) / max(1.0 - yLight, 0.05), 0.0, 1.0);
-    lightLin = mix(lightLin, vec3(0.96, 0.97, 0.99), lift * 0.92);
+    float baseMax = max(max(baseLin.r, baseLin.g), max(baseLin.b, 0.001));
+    vec3 tintedPaper = mix(vec3(0.97), clamp(baseLin / baseMax, 0.0, 1.0) * 0.98, 0.42);
+    lightLin = mix(lightLin, tintedPaper, lift * 0.92);
   }
 
   vec3 colLin = mix(lightLin, darkLin, u_isDark);
@@ -963,7 +1011,7 @@ export function createAmbientFluidRenderer(
   let canvas = initialCanvas
   let config: GradientConfigState = { ...initial }
   let backend: GradientBackend | null = null
-  let palette: GradientPalette = resolveGradientPalette(config.customColors)
+  let palette: GradientPalette = resolveGradientPalette(config)
   let rafId = 0
   let themeMutationRafId = 0
   let pendingStaticCommit = false
@@ -990,7 +1038,7 @@ export function createAmbientFluidRenderer(
 
   const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : 0)
 
-  const activeSkin = (): string => document.documentElement.getAttribute(SKIN_ATTR_NAME) ?? ''
+  const activeSkin = (): string => resolveEffectiveSkin(config.skin)
 
   const isBusyActivity = (now: number): boolean => {
     if (preview) return false
@@ -1336,7 +1384,7 @@ export function createAmbientFluidRenderer(
     syncBufferSize()
     backend = acquireBackend(true)
     canvasTainted = false
-    palette = resolveGradientPalette(config.customColors)
+    palette = resolveGradientPalette(config)
     syncLoop(true)
   }
 
@@ -1349,7 +1397,7 @@ export function createAmbientFluidRenderer(
       releaseBackend()
       return
     }
-    const nextPalette = resolveGradientPalette(config.customColors)
+    const nextPalette = resolveGradientPalette(config)
     const paletteChanged = !samePalette(palette, nextPalette)
     if (paletteChanged) palette = nextPalette
     if (paletteChanged || commitStatic || backend === null) {
@@ -1373,7 +1421,7 @@ export function createAmbientFluidRenderer(
         return
       }
       const hadBackend = backend !== null
-      const nextPalette = resolveGradientPalette(config.customColors)
+      const nextPalette = resolveGradientPalette(config)
       const paletteChanged = !samePalette(palette, nextPalette)
       if (paletteChanged) palette = nextPalette
       syncLoop(paletteChanged || !hadBackend)
@@ -1391,7 +1439,7 @@ export function createAmbientFluidRenderer(
     }
     // Paint immediately into the preserved buffer when paused so hidden windows do not wait on throttled rAF.
     if (!shouldAnimate()) {
-      const nextPalette = resolveGradientPalette(config.customColors)
+      const nextPalette = resolveGradientPalette(config)
       if (!samePalette(palette, nextPalette)) {
         palette = nextPalette
         syncLoop(true)
@@ -1411,7 +1459,7 @@ export function createAmbientFluidRenderer(
     observer = new MutationObserver(onThemeMutation)
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: [SKIN_ATTR_NAME, BACKDROP_ATTR_NAME, MINIMAL_ATTR_NAME, WINDOW_HIDDEN_ATTR],
+      attributeFilter: [SKIN_ATTR_NAME, THEME_ATTR_NAME, BACKDROP_ATTR_NAME, MINIMAL_ATTR_NAME, WINDOW_HIDDEN_ATTR],
     })
     observer.observe(document.body, {
       attributes: true,
@@ -1441,7 +1489,7 @@ export function createAmbientFluidRenderer(
     update(next: GradientConfigState): void {
       if (destroyed) return
       config = { ...next }
-      const nextPalette = resolveGradientPalette(config.customColors)
+      const nextPalette = resolveGradientPalette(config)
       if (!samePalette(palette, nextPalette)) palette = nextPalette
       syncBufferSize()
       syncLoop(true)

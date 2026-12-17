@@ -28,10 +28,20 @@ interface DismissedHit {
   readonly quoted: boolean
   readonly start: number
   readonly end: number
+  /**
+   * Draft revision captured when a launcher-opened menu was dismissed so a
+   * focus-driven re-track over an existing trigger token cannot reopen it.
+   */
+  readonly launcherDraftRev?: number
 }
 
 /** Whether a tracked hit is the one the user just dismissed (same token, same query). */
 function dismissedHit(dismissed: DismissedHit, hit: TriggerHit): boolean {
+  if (dismissed.launcherDraftRev !== undefined
+    && dismissed.launcherDraftRev === hit.span.draftRev
+    && hit.span.end >= dismissed.start && hit.span.end <= dismissed.end) {
+    return true
+  }
   return dismissed.trigger === hit.trigger && dismissed.query === hit.query && dismissed.quoted === hit.quoted
     && dismissed.start === hit.span.start && dismissed.end === hit.span.end
 }
@@ -126,15 +136,18 @@ export class InputTriggerController {
   track(draft: string, caret: number, guard: TriggerGuard, draftRev: number): void {
     if (this.disposed) return
     const launched = this.launcher.getSnapshot() !== null
+    // A launcher-opened menu is opened by a gesture, not by a typed token:
+    // focusing the editor to drive it with the keyboard re-tracks the unchanged
+    // draft and caret right away. That track must leave both the menu and its
+    // launcher identity intact so activating the launcher again closes it.
+    if (launched && guard.tier !== 'frozen' && this.menu.getSnapshot().open && this.hit !== null
+      && draftRev === this.hit.span.draftRev
+      && caret >= this.hit.span.start && caret <= this.hit.span.end) {
+      return
+    }
     this.clearLauncher()
     const raw = detectTrigger(draft, caret, guard)
     if (raw === null) {
-      // A launcher-opened menu is opened by a gesture, not by a typed token:
-      // the focus it takes to drive it with the keyboard re-tracks an empty
-      // draft right away, and that track must not close what the gesture
-      // opened. The launcher flag is cleared here, so this holds for that one
-      // follow-up track only; typing or picking takes over from there.
-      if (launched) return
       this.hit = null
       // A frozen-tier track is the submit gesture's own bookkeeping, not a new
       // intent from the user: a command submitted after a dismissal must not
@@ -644,8 +657,10 @@ export class InputTriggerController {
   /** Record the open menu's identity as dismissed, so a bare re-track cannot revive it. */
   private rememberDismissed(): void {
     const hit = this.hit
+    const launched = this.launcher.getSnapshot() !== null
     this.dismissed = hit === null ? null : {
       trigger: hit.trigger, query: hit.query, quoted: hit.quoted, start: hit.span.start, end: hit.span.end,
+      ...(launched ? { launcherDraftRev: hit.span.draftRev } : {}),
     }
   }
 

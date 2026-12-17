@@ -149,13 +149,13 @@ test('macOS shell windows retain their alpha silhouette and expose native traffi
     assert.equal(options.transparent, true);
     assert.equal(options.roundedCorners, true, 'AppKit titled style must remain available for native buttons');
     assert.equal(options.titleBarStyle, 'hidden');
-    assert.deepEqual(options.trafficLightPosition, { x: 16, y: 18 });
+    assert.deepEqual(options.trafficLightPosition, { x: 16, y: 13 });
     assert.equal(chrome.windowChrome().titleBarStyle, undefined, 'pet/overlay windows must not gain native buttons');
     assert.equal(chrome.windowChrome().trafficLightPosition, undefined);
     for (const role of [undefined, 'launcher']) {
       const win = chromeTestWindow();
       chrome.attachIntegratedChrome(win, { role });
-      assert.deepEqual(win.buttonPosition, { x: 16, y: role === 'launcher' ? 9 : 18 });
+      assert.deepEqual(win.buttonPosition, { x: 16, y: role === 'launcher' ? 9 : 13 });
       assert.equal(win.buttonVisibility, true);
     }
   } finally {
@@ -483,7 +483,7 @@ test('did-navigate-in-page on harness window uses lightweight alive probe instea
   }
 });
 
-test('shell:chrome-metrics updates macOS traffic light position for desktopTabs true/false', () => {
+test('shell:chrome-metrics keeps macOS traffic light position unified at y=13 across desktopTabs true/false', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
   const win = chromeTestWindow();
@@ -496,7 +496,7 @@ test('shell:chrome-metrics updates macOS traffic light position for desktopTabs 
   const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
   try {
     chrome.attachIntegratedChrome(win);
-    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
 
     const listener = ipcListeners.get('shell:chrome-metrics');
     assert.equal(typeof listener, 'function');
@@ -506,9 +506,93 @@ test('shell:chrome-metrics updates macOS traffic light position for desktopTabs 
     assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
 
     listener(event, { desktopTabs: false });
-    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
   } finally {
     restore();
     Object.defineProperty(process, 'platform', platform);
+  }
+});
+
+test('shell:chrome-metrics live-refreshes active acrylic/crystal tint on theme switches instead of sticking to neutral tint', () => {
+  const win = chromeTestWindow();
+  const harnessUrl = 'http://127.0.0.1:3080/';
+  win.harnessWc = {
+    mainFrame: { url: harnessUrl },
+    isDestroyed: () => false,
+    getURL: () => harnessUrl,
+  };
+  const acrylicEvents = [];
+  const acrylicPath = require.resolve('./window-acrylic');
+  const prevAcrylic = require.cache[acrylicPath];
+  const materialPath = require.resolve('./window-material');
+  const prevMaterial = require.cache[materialPath];
+  const transparencyPath = require.resolve('./window-transparency');
+  const prevTransparency = require.cache[transparencyPath];
+  require.cache[acrylicPath] = {
+    id: acrylicPath,
+    filename: acrylicPath,
+    loaded: true,
+    exports: {
+      prepareWindowAcrylic: () => true,
+      setWindowAcrylic: (_w, visible, options) => {
+        acrylicEvents.push([visible, options?.tintArgb ?? null]);
+        return true;
+      },
+    },
+  };
+  require.cache[transparencyPath] = {
+    id: transparencyPath,
+    filename: transparencyPath,
+    loaded: true,
+    exports: {
+      readSystemTransparencyEnabled: () => true,
+      attachWindowTransparencySync: () => () => {},
+    },
+  };
+  delete require.cache[materialPath];
+  const realMaterial = require('./window-material');
+  require.cache[materialPath].exports = {
+    ...realMaterial,
+    windowsAcrylicSupported: () => true,
+    windowsCrystalSupported: () => true,
+  };
+  const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.markWindowTransparent(win);
+    chrome.bindChromeIpc();
+    const materialListener = ipcListeners.get('shell:window-material');
+    const metricsListener = ipcListeners.get('shell:chrome-metrics');
+    const event = { sender: win.harnessWc, senderFrame: win.harnessWc.mainFrame };
+
+    // Initial activation on transparent window receives currentTheme().bg (not #00000000).
+    materialListener(event, 'acrylic');
+    assert.equal(acrylicEvents.length, 1);
+    assert.equal(acrylicEvents[0][0], true);
+    assert.equal(
+      acrylicEvents[0][1],
+      realMaterial.deriveThemeTintArgb(chrome.currentTheme().bg, realMaterial.LIGHT_ACRYLIC_LUMINOSITY_TINT, realMaterial.DARK_ACRYLIC_LUMINOSITY_TINT),
+    );
+
+    // Switching themes via shell:chrome-metrics updates the active acrylic tint in place.
+    metricsListener(event, { bg: '#14100b', desktopTabs: true });
+    assert.deepEqual(acrylicEvents.at(-1), [true, 0x1414100B]);
+
+    metricsListener(event, { bg: '#071411', desktopTabs: true });
+    assert.deepEqual(acrylicEvents.at(-1), [true, 0x14071411]);
+
+    // Switching to crystal preserves the latest theme color tint with crystal frost alpha.
+    materialListener(event, 'crystal');
+    assert.deepEqual(acrylicEvents.at(-1), [true, 0x08071411]);
+
+    metricsListener(event, { bg: '#fbf6ee', desktopTabs: true });
+    assert.deepEqual(acrylicEvents.at(-1), [true, 0x08FBF6EE]);
+  } finally {
+    restore();
+    if (prevAcrylic) require.cache[acrylicPath] = prevAcrylic;
+    else delete require.cache[acrylicPath];
+    if (prevMaterial) require.cache[materialPath] = prevMaterial;
+    else delete require.cache[materialPath];
+    if (prevTransparency) require.cache[transparencyPath] = prevTransparency;
+    else delete require.cache[transparencyPath];
   }
 });

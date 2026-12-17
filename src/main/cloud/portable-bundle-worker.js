@@ -39,12 +39,14 @@ function buildWorkerOpts(rawOpts) {
   }
   delete opts.nowMs;
   delete opts.serializeUploadPayload;
+  delete opts.materialize;
   return opts;
 }
 
 /** @param {Record<string, any>} msg */
 function handlePackMessage(msg) {
   const serializeUploadPayload = Boolean(msg.opts?.serializeUploadPayload);
+  const hasMaterializeFlag = typeof msg.opts?.materialize === 'boolean';
   const packed = packLocalSessionToBundle(/** @type {any} */ (buildWorkerOpts(msg.opts)));
   if (!serializeUploadPayload) {
     return { response: { id: msg.id, ok: true, result: packed }, transferList: undefined };
@@ -54,6 +56,7 @@ function handlePackMessage(msg) {
     manifest: packed.manifest,
     eventsGzipBase64: packed.eventsGzipBase64,
     blobs: packed.blobs,
+    ...(hasMaterializeFlag ? { materialize: Boolean(msg.opts.materialize) } : {}),
   });
   const uploadBodyBytes = textEncoder.encode(uploadJson);
   return {

@@ -727,7 +727,7 @@ describe('RemoteSection', () => {
     fireEvent.change(input, { target: { value: 'Tablet' } })
     const form = input.closest('form')!
     fireEvent.submit(form)
-    const save = manage.getByRole('button', { name: en.save }) as HTMLButtonElement
+    const save = manage.getByRole('button', { name: en.saving }) as HTMLButtonElement
     expect(save.getAttribute('aria-busy')).toBe('true')
     expect(save.disabled).toBe(true)
     expect(input.disabled).toBe(true)

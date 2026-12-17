@@ -43,7 +43,7 @@ import { BotItemStats, type DigestStatus } from './BotItemStats';
 import { BotItemWait } from './BotItemWait';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { SplitRow } from './Primitives';
+import { Button, SplitRow } from './Primitives';
 import {
   BotItemDetailView,
   writeBotItemDraft,
@@ -173,6 +173,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
 
   const [scopeFilter, setScopeFilter] = useState<'all' | 'home' | 'side'>('all');
   const [statusFilter, setStatusFilter] = useState<InboxFilter>('all');
+  const [decidingAccess, setDecidingAccess] = useState<string | null>(null);
   const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [page, setPage] = useState<InboxPage | null>(null);
   const now = Math.max(useNow(60_000), page?.fetchedAt ?? 0);
@@ -470,12 +471,15 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   };
 
   const decideAccess = async (id: string, decision: 'granted' | 'declined') => {
+    if (decidingAccess !== null) return;
+    setDecidingAccess(`${id}:${decision}`);
     try {
       await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id, decision });
-      void reloadAll();
-      void botsStore.refresh();
+      await Promise.all([reloadAll(), botsStore.refresh()]);
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setDecidingAccess(null);
     }
   };
 
@@ -590,20 +594,28 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                   {req.message || (zh ? '请求向此队友提问的权限' : 'Requested permission to ask this teammate.')}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button
+                  <Button
                     type="button"
-                    className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+                    variant="primary"
+                    size="sm"
+                    disabled={decidingAccess !== null}
+                    loading={decidingAccess === `${req.id}:granted`}
+                    feedback={decidingAccess === `${req.id}:granted` ? (zh ? '处理中…' : 'Working…') : undefined}
                     onClick={() => void decideAccess(req.id, 'granted')}
                   >
                     {zh ? '批准' : 'Approve'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                    variant="outline"
+                    size="sm"
+                    disabled={decidingAccess !== null}
+                    loading={decidingAccess === `${req.id}:declined`}
+                    feedback={decidingAccess === `${req.id}:declined` ? (zh ? '处理中…' : 'Working…') : undefined}
                     onClick={() => void decideAccess(req.id, 'declined')}
                   >
                     {zh ? '拒绝' : 'Decline'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}

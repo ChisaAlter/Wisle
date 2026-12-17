@@ -18,13 +18,12 @@
      width, and the expanded text would then always fit. */
   max-width: 360px;
   height: 28px;
-  padding: 0 8px 0 10px;
+  padding: 0 6px 0 8px;
   border: none;
-  /* Rounded chip chrome, matching the sibling permission trigger. */
+  /* Frameless at rest; soft rounded tint on hover/open, matching the sibling permission trigger. */
   border-radius: var(--dsw-radius-sm);
   outline: none;
-  background: var(--dsh-composer-chip-bg, transparent);
-  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-composer-chip-border, transparent);
+  background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 20px;
@@ -35,11 +34,21 @@
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
+.trigger[aria-expanded='true']:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 @media (hover: hover) {
   .trigger:hover:not(:disabled) {
-    background: var(--dsh-composer-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
+}
+
+.trigger:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .trigger:focus-visible:not([data-selection-focus]) {

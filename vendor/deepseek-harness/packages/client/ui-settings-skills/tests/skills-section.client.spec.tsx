@@ -1020,7 +1020,7 @@ describe('SkillsSection', () => {
     expect(remove).toHaveBeenCalledOnce()
     expect(confirm.disabled).toBe(true)
     expect(confirm.getAttribute('aria-busy')).toBe('true')
-    expect(within(dialog).getByRole('button', { name: en.deleteConfirm })).toBe(confirm)
+    expect(within(dialog).getByRole('button', { name: en.deleting })).toBe(confirm)
     // Close stays blocked while the deletion is pending.
     fireEvent.click(within(dialog).getByRole('button', { name: en.close }))
     expect(screen.getByRole('dialog')).toBeTruthy()
