@@ -418,9 +418,18 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     }
   }
 
+  // Painted backdrops (gradient / wallpaper): keep total effective L2 workspace
+  // opacity equal to the canonical `l2Total` curve (`14 + 80 * s`) while
+  // assigning a restrained L0 frame/sidebar tint and the remaining incremental
+  // alpha to L2 so L0 < L2 < L3 holds without double-darkening the workspace.
+  const l2Total = Math.round(14 + 80 * s)
+  const l0TintPercent = s >= 1 ? 84 : Math.round((s ** 1.2) * 80)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
-  const l2SurfaceAlpha = Math.round(14 + 80 * s)
+  const l2SurfaceAlpha = Math.max(
+    0,
+    Math.round(((l2Total - l0TintPercent) / Math.max(1, 100 - l0TintPercent)) * 100),
+  )
   const l3ComposerAlpha = Math.round(32 + 64 * s)
   const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
@@ -431,7 +440,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   return {
     flatChrome: false,
     effectiveSolidity,
-    l0TintPercent: 0,
+    l0TintPercent,
     l1TabAlpha,
     l1RowAlpha,
     l2SurfaceAlpha,
@@ -445,7 +454,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     modalBackdropFilter: s < 0.98
       ? (lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)')
       : 'none',
-    highTranslucency: l2SurfaceAlpha <= 42,
+    highTranslucency: l2Total <= 42,
   }
 }
 
@@ -669,11 +678,21 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   const viewpillTrackSolid = solidColor(base, mode, '--dsh-viewpill-track-bg', '--dsh-panel-rail-bg')
   const menuGroupSolid = solidColor(base, mode, '--dsw-alias-menu-group-header-fill', '--dsh-panel-elevated-bg')
 
-  // Single unified L0 frame canvas via --dsw-alias-bg-base; chrome bars stay transparent
-  // so rounded workspace insets share one seamless tint without corner seams.
-  tokens['--dsh-chrome-topbar-bg'] = 'transparent'
-  tokens['--dsh-sidebar-bg'] = 'transparent'
-  tokens['--dsw-specific-sidebar-fill'] = 'transparent'
+  // Painted backdrops (gradient / non-transparent wallpaper) tint L0 chrome with the
+  // active family's frame/sidebar hue at `l0TintPercent` so sidebar & topbar visibly follow
+  // theme switches while preserving translucency. Native materials and full-transparent
+  // wallpaper keep L0 chrome bars transparent so the compositor / wallpaper shines through.
+  const frameSolid = solidColor(base, mode, '--dsh-chrome-topbar-bg', '--dsw-specific-sidebar-fill')
+  const sidebarSolid = solidColor(base, mode, '--dsh-sidebar-bg', '--dsw-specific-sidebar-fill')
+  if (isPaintedBackdrop && !transparentLive) {
+    tokens['--dsh-chrome-topbar-bg'] = mixAlpha(frameSolid, m.l0TintPercent)
+    tokens['--dsh-sidebar-bg'] = mixAlpha(sidebarSolid, m.l0TintPercent)
+    tokens['--dsw-specific-sidebar-fill'] = mixAlpha(sidebarSolid, m.l0TintPercent)
+  } else {
+    tokens['--dsh-chrome-topbar-bg'] = 'transparent'
+    tokens['--dsh-sidebar-bg'] = 'transparent'
+    tokens['--dsw-specific-sidebar-fill'] = 'transparent'
+  }
   const elevatedPillBg = mode === 'dark' && s < 0.96
     ? (transparentLive
         ? 'rgba(255, 255, 255, 0.14)'
@@ -717,8 +736,10 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-panel-card-bg'] = translucentSurface(panelCardSolid, m.l3PanelCardAlpha, mode, darkCardLift)
   tokens['--dsh-panel-elevated-surface-bg'] = translucentSurface(elevatedSurfaceSolid, elevatedSurfaceAlpha, mode, darkOverlayLift)
 
-  // Compatibility alias tokens aligned with the same optical ladder
-  tokens['--dsw-alias-bg-base'] = mixAlpha(bgBaseSolid, m.l0TintPercent)
+  // Compatibility alias tokens aligned with the same optical ladder.
+  // Painted backdrops tint L0 directly on `.frame` via `--dsh-chrome-topbar-bg`,
+  // so `body` (`--dsw-alias-bg-base`) stays transparent to prevent double-tinting.
+  tokens['--dsw-alias-bg-base'] = isPaintedBackdrop ? 'transparent' : mixAlpha(bgBaseSolid, m.l0TintPercent)
   tokens['--dsw-alias-bg-layer-1'] = mixAlpha(layer1Solid, m.l2SurfaceAlpha)
   tokens['--dsw-alias-bg-layer-2'] = mixAlpha(layer2Solid, m.l3PanelCardAlpha)
   tokens['--dsw-alias-terminal-pane'] = mixAlpha(bgBaseSolid, m.terminalAlpha)

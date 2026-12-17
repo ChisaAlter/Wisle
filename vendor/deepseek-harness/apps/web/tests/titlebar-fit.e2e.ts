@@ -126,8 +126,36 @@ describe('web e2e: right-panel titlebar fit', () => {
     const branch = page.locator('[data-git-part="branch"]')
     const controls = page.locator('[data-dsh-header] [data-open-target="directory"], [data-session-panel-toggle], [data-panel-toggle]')
     const positions = () => controls.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().x)))
-    let classic: number[] = []
-    for (const mode of ['classic', 'tabs']) {
+    interface RectSnapshot {
+      readonly x: number
+      readonly y: number
+      readonly width: number
+      readonly height: number
+    }
+    interface LayoutParitySnapshot {
+      readonly topbarHeight: number
+      readonly search: RectSnapshot
+      readonly toggle: RectSnapshot
+      readonly newSession: RectSnapshot
+      readonly sidebarLeft: number
+      readonly sidebarWidth: number
+      readonly dockTop: number
+      readonly dockHeight: number
+      readonly trailingX: number[]
+    }
+    const readBox = async (locator: ReturnType<Page['locator']>): Promise<RectSnapshot> => {
+      const box = await locator.first().boundingBox()
+      if (!box) throw new Error('Expected visible element boundingBox')
+      return { x: box.x, y: box.y, width: box.width, height: box.height }
+    }
+    const assertRectClose = (actual: RectSnapshot, expected: RectSnapshot, label: string) => {
+      expect(Math.abs(actual.x - expected.x), `${label}.x`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(actual.y - expected.y), `${label}.y`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(actual.width - expected.width), `${label}.width`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(actual.height - expected.height), `${label}.height`).toBeLessThanOrEqual(0.5)
+    }
+    let classicParity: LayoutParitySnapshot | null = null
+    for (const mode of ['classic', 'tabs'] as const) {
       if (mode === 'tabs') {
         await page.locator('[data-dsh-shell-mode-toggle]').click()
         await page.locator('[data-desktop-trailing-bar]').waitFor()
@@ -145,42 +173,101 @@ describe('web e2e: right-panel titlebar fit', () => {
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
       await expect.poll(() => branch.evaluate(el => el.clientWidth)).toBeLessThan(66)
       const before = await positions()
-      if (mode === 'classic') classic = before
-      else expect(before).toEqual(classic)
+
+      const topStripLocator = mode === 'tabs'
+        ? page.locator('[data-desktop-topbar]')
+        : page.locator('[data-dsh-sidebar-top-strip="true"]')
+      const topStripBox = await readBox(topStripLocator)
+      const sidebarBox = await readBox(page.locator('[data-dsh-frame-region="sidebar"]'))
+      const dockBox = await readBox(page.locator('[data-dsh-sidebar-dock="true"]'))
+      const currentParity: LayoutParitySnapshot = {
+        topbarHeight: topStripBox.height,
+        search: await readBox(page.locator('[data-dsh-sidebar-search]:visible')),
+        toggle: await readBox(page.locator('[data-dsh-sidebar-toggle]:visible')),
+        newSession: await readBox(page.locator('[data-dsh-sidebar-new]:visible')),
+        sidebarLeft: sidebarBox.x,
+        sidebarWidth: sidebarBox.width,
+        dockTop: dockBox.y,
+        dockHeight: dockBox.height,
+        trailingX: before,
+      }
+      expect(Math.abs(currentParity.topbarHeight - 40), `${mode} topbar height`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(currentParity.search.width - 28), `${mode} search width`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(currentParity.search.height - 28), `${mode} search height`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(currentParity.toggle.width - 28), `${mode} toggle width`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(currentParity.toggle.height - 28), `${mode} toggle height`).toBeLessThanOrEqual(0.5)
+      expect(currentParity.newSession.y, `${mode} newSession clears 40px top strip`).toBeGreaterThanOrEqual(43.5)
+
+      if (classicParity === null) {
+        classicParity = currentParity
+      } else {
+        expect(Math.abs(currentParity.topbarHeight - classicParity.topbarHeight), 'topbarHeight delta').toBeLessThanOrEqual(0.5)
+        assertRectClose(currentParity.search, classicParity.search, 'search')
+        assertRectClose(currentParity.toggle, classicParity.toggle, 'toggle')
+        assertRectClose(currentParity.newSession, classicParity.newSession, 'newSession')
+        expect(Math.abs(currentParity.sidebarLeft - classicParity.sidebarLeft), 'sidebarLeft delta').toBeLessThanOrEqual(0.5)
+        expect(Math.abs(currentParity.sidebarWidth - classicParity.sidebarWidth), 'sidebarWidth delta').toBeLessThanOrEqual(0.5)
+        expect(Math.abs(currentParity.dockTop - classicParity.dockTop), 'dockTop delta').toBeLessThanOrEqual(0.5)
+        expect(Math.abs(currentParity.dockHeight - classicParity.dockHeight), 'dockHeight delta').toBeLessThanOrEqual(0.5)
+        expect(currentParity.trailingX).toEqual(classicParity.trailingX)
+      }
+
       const opener = page.locator('[data-dsh-header] [data-open-target="directory"]')
       const openerIcon = opener.locator('button:not([aria-haspopup="menu"]) [data-icon]')
       await expect.poll(() => openerIcon.getAttribute('data-icon')).toBe('dsw-icon-folder-open-outline-medium')
       await expect.poll(() => opener.getAttribute('data-size')).toBe('titlebar')
       expect(await openerIcon.evaluate(icon => ({ width: icon.getBoundingClientRect().width, height: icon.getBoundingClientRect().height })))
         .toEqual({ width: 16, height: 16 })
-      if (mode === 'tabs') {
-        const headerSymmetry = await page.locator('[data-dsh-header][data-desktop-single-header="true"]').first().evaluate(header => {
-          const hRect = header.getBoundingClientRect()
-          const hStyle = getComputedStyle(header)
-          const borderTop = Number.parseFloat(hStyle.borderTopWidth) || 0
-          const borderBottom = Number.parseFloat(hStyle.borderBottomWidth) || 0
-          const innerMid = (hRect.top + borderTop + hRect.bottom - borderBottom) / 2
-          const items = [...header.querySelectorAll<HTMLElement>('[data-open-target="directory"], [data-git-toolbar], [data-session-panel-toggle], [data-panel-toggle], [role="tab"]')]
-            .filter(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
-          const metrics = items.map(el => {
-            const box = el.getBoundingClientRect()
-            return { height: box.height, offset: Math.abs((box.top + box.bottom) / 2 - innerMid), mid: (box.top + box.bottom) / 2 }
-          })
-          return {
-            borderTop,
-            borderBottom,
-            count: metrics.length,
-            heights: metrics.map(m => m.height),
-            maxOffset: metrics.length ? Math.max(...metrics.map(m => m.offset)) : Infinity,
-            spread: metrics.length >= 2 ? Math.max(...metrics.map(m => m.mid)) - Math.min(...metrics.map(m => m.mid)) : 0,
-          }
+
+      const topStripSymmetry = await topStripLocator.first().evaluate(strip => {
+        const sRect = strip.getBoundingClientRect()
+        const sStyle = getComputedStyle(strip)
+        const padTop = Number.parseFloat(sStyle.paddingTop) || 0
+        const padBottom = Number.parseFloat(sStyle.paddingBottom) || 0
+        const innerMid = (sRect.top + padTop + sRect.bottom - padBottom) / 2
+        const buttons = [...strip.querySelectorAll<HTMLElement>('[data-dsh-sidebar-search], [data-dsh-sidebar-toggle]')]
+          .filter(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+        const offsets = buttons.map(el => {
+          const b = el.getBoundingClientRect()
+          return Math.abs((b.top + b.bottom) / 2 - innerMid)
         })
+        return { count: buttons.length, maxOffset: offsets.length ? Math.max(...offsets) : Infinity }
+      })
+      expect(topStripSymmetry.count, `${mode} top strip button count`).toBe(2)
+      expect(topStripSymmetry.maxOffset, `${mode} top strip vertical symmetry`).toBeLessThanOrEqual(0.5)
+
+      const headerLocator = mode === 'tabs'
+        ? page.locator('[data-dsh-header][data-desktop-single-header="true"]').first()
+        : page.locator('[data-dsh-header]').first()
+      const headerSymmetry = await headerLocator.evaluate((header, isTabs) => {
+        const hRect = header.getBoundingClientRect()
+        const hStyle = getComputedStyle(header)
+        const borderTop = Number.parseFloat(hStyle.borderTopWidth) || 0
+        const borderBottom = Number.parseFloat(hStyle.borderBottomWidth) || 0
+        const innerMid = (hRect.top + borderTop + hRect.bottom - borderBottom) / 2
+        const items = [...header.querySelectorAll<HTMLElement>('[data-open-target="directory"], [data-git-toolbar], [data-session-panel-toggle], [data-panel-toggle], [role="tab"]')]
+          .filter(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+        const metrics = items.map(el => {
+          const box = el.getBoundingClientRect()
+          return { height: box.height, offset: Math.abs((box.top + box.bottom) / 2 - innerMid), mid: (box.top + box.bottom) / 2 }
+        })
+        return {
+          isTabs,
+          borderTop,
+          borderBottom,
+          count: metrics.length,
+          heights: metrics.map(m => m.height),
+          maxOffset: metrics.length ? Math.max(...metrics.map(m => m.offset)) : Infinity,
+          spread: metrics.length >= 2 ? Math.max(...metrics.map(m => m.mid)) - Math.min(...metrics.map(m => m.mid)) : 0,
+        }
+      }, mode === 'tabs')
+      expect(headerSymmetry.count, `${mode} header controls`).toBeGreaterThanOrEqual(mode === 'tabs' ? 4 : 2)
+      expect(headerSymmetry.spread, `${mode} header vertical alignment spread`).toBeLessThanOrEqual(1)
+      if (mode === 'tabs') {
         expect(headerSymmetry.borderTop).toBe(0)
         expect(headerSymmetry.borderBottom).toBe(0)
-        expect(headerSymmetry.count).toBeGreaterThanOrEqual(4)
         for (const h of headerSymmetry.heights) expect(Math.abs(h - 30)).toBeLessThanOrEqual(0.5)
         expect(headerSymmetry.maxOffset).toBeLessThanOrEqual(0.5)
-        expect(headerSymmetry.spread).toBeLessThanOrEqual(1)
       }
       if (process.env.DSH_UI_REVIEW_OUTPUT !== undefined) {
         await page.screenshot({ path: process.env.DSH_UI_REVIEW_OUTPUT + '-' + mode + '.png', animations: 'disabled' })

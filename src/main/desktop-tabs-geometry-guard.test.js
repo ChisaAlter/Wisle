@@ -56,7 +56,7 @@ class FakeElement {
   }
 }
 
-function makeSandbox(map, rootAttrs = {}, rootDataset = {}) {
+function makeSandbox(map, rootAttrs = {}, rootDataset = {}, extraDocument = {}) {
   const rootEl = new FakeElement({ attrs: rootAttrs, dataset: rootDataset });
   const document = {
     documentElement: rootEl,
@@ -69,6 +69,7 @@ function makeSandbox(map, rootAttrs = {}, rootDataset = {}) {
       if (!value) return [];
       return Array.isArray(value) ? value : [value];
     },
+    ...extraDocument,
   };
   const pageEval = async (_wc, fn, ...args) => {
     const script = `(${fn.toString()})(...__args)`;
@@ -80,6 +81,51 @@ function makeSandbox(map, rootAttrs = {}, rootDataset = {}) {
     });
   };
   return { pageEval, map };
+}
+
+function baseClassicMap() {
+  return {
+    '[data-dsh-frame]': new FakeElement({
+      style: { backgroundColor: 'rgb(240, 242, 245)', backgroundImage: 'none' },
+      rect: { top: 0, bottom: 800, left: 0, right: 1200, width: 1200, height: 800 },
+    }),
+    '[data-dsh-sidebar]': new FakeElement({
+      style: { backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none' },
+      rect: { top: 0, bottom: 800, left: 0, right: 260, width: 260, height: 800 },
+    }),
+    '[data-dsh-frame-region="sidebar"]': new FakeElement({
+      style: { backgroundColor: 'rgb(240, 242, 245)', backgroundImage: 'none' },
+      rect: { top: 0, bottom: 800, left: 0, right: 260, width: 260, height: 800 },
+    }),
+    '[data-workspace-surface]': new FakeElement({
+      style: { display: 'contents', backgroundColor: 'rgba(0, 0, 0, 0)' },
+      visible: false,
+      rect: { top: 0, bottom: 0, width: 0, height: 0 },
+    }),
+    '[data-dsh-frame-region="center"]': new FakeElement({
+      style: { backgroundColor: 'rgb(255, 255, 255)', backgroundImage: 'none' },
+      rect: { top: 0, bottom: 800, left: 260, right: 1200, width: 940, height: 800 },
+    }),
+    '[data-dsh-shell-mode-toggle="true"]': new FakeElement(),
+    '[data-dsh-sidebar-top-strip="true"]': new FakeElement({
+      rect: { top: 0, bottom: 40, left: 0, right: 260, width: 260, height: 40 },
+    }),
+    '[data-dshd-caption="band"]': new FakeElement({
+      rect: { top: 0, bottom: 40, left: 0, right: 1200, width: 1200, height: 40 },
+    }),
+    '[data-dsh-sidebar-search="true"]': new FakeElement({
+      style: { webkitAppRegion: 'no-drag' },
+      rect: { top: 6.5, bottom: 34.5, left: 186, right: 214, width: 28, height: 28 },
+    }),
+    '[data-dsh-sidebar-toggle]': new FakeElement({
+      style: { webkitAppRegion: 'no-drag' },
+      rect: { top: 6.5, bottom: 34.5, left: 220, right: 248, width: 28, height: 28 },
+    }),
+    '[data-dsh-sidebar-new]': new FakeElement({
+      style: { webkitAppRegion: 'no-drag' },
+      rect: { top: 46, bottom: 78, left: 8, right: 252, width: 244, height: 32 },
+    }),
+  };
 }
 
 function baseDesktopTabsMap() {
@@ -241,17 +287,95 @@ test('active mode rejects out-of-band widths including subpixel 247.6px and 256.
   }
 });
 
-test('confirmed classic mode skips geometry assertions cleanly and recordDesktopTabsGeometry names steps by mode', async () => {
-  const { pageEval } = makeSandbox({
-    '[data-dsh-frame]': new FakeElement(),
-    '#dshd-shell-titlebar-trailing': new FakeElement(),
+test('classic mode enforces unified 40px topbar, 28px centered leading controls, non-occluding drag band, and never skips', async () => {
+  const okMap = baseClassicMap();
+  okMap['[data-main-panel], [data-main-panel-full]'] = new FakeElement();
+  const { pageEval: okEval } = makeSandbox(okMap, { 'data-dsh-theme': 'amber', 'data-dsh-backdrop': 'solid' }, { desktopTabs: 'false' }, {
+    elementFromPoint: () => okMap['[data-dsh-sidebar-toggle]'],
   });
   /** @type {Array<{ name: string, ok: boolean, detail: string }>} */
   const calls = [];
-  await recordDesktopTabsGeometry(pageEval, {}, (name, ok, detail) => {
+  await recordDesktopTabsGeometry(okEval, {}, (name, ok, detail) => {
     calls.push({ name, ok, detail });
   }, { expectedMode: 'secondary' });
-  assert.deepEqual(calls, [{ name: 'frame.desktopTabsGeometry.secondary', ok: true, detail: 'classic mode' }]);
+  assert.deepEqual(calls, [{ name: 'frame.desktopTabsGeometry.secondary', ok: true, detail: 'classic secondary ok' }]);
+
+  const bareClassic = makeSandbox({
+    '[data-dsh-frame]': new FakeElement(),
+    '#dshd-shell-titlebar-trailing': new FakeElement(),
+  }, {}, { desktopTabs: 'false' });
+  const bareRes = await checkDesktopTabsGeometry(bareClassic.pageEval, {}, { expectedMode: 'blank' });
+  assert.equal(bareRes.skipped, false, 'classic mode must never silently skip');
+  assert.equal(bareRes.ok, false);
+  assert.match(bareRes.detail, /missing classic sidebar top strip/);
+
+  const badHeightMap = baseClassicMap();
+  badHeightMap['[data-dsh-sidebar-top-strip="true"]'] = new FakeElement({
+    rect: { top: 0, bottom: 44, left: 0, right: 260, width: 260, height: 44 },
+  });
+  badHeightMap['[data-dshd-caption="band"]'] = new FakeElement({
+    rect: { top: 0, bottom: 48, left: 0, right: 1200, width: 1200, height: 48 },
+  });
+  badHeightMap['[data-dsh-sidebar-search="true"]'] = new FakeElement({
+    rect: { top: 10, bottom: 40, left: 186, right: 216, width: 30, height: 30 },
+  });
+  const { pageEval: badHeightEval } = makeSandbox(badHeightMap, {}, { desktopTabs: 'false' });
+  const badHeightRes = await checkDesktopTabsGeometry(badHeightEval, {}, { expectedMode: 'blank' });
+  assert.equal(badHeightRes.ok, false);
+  assert.match(badHeightRes.detail, /classic top strip height 44\.0px != 40px/);
+  assert.match(badHeightRes.detail, /classic caption drag band height 48\.0px != 40px/);
+  assert.match(badHeightRes.detail, /classic leading control\[0\] height 30\.0px != 28px/);
+  assert.match(badHeightRes.detail, /overlaps new-session control/);
+
+  const occludedMap = baseClassicMap();
+  const captionBand = occludedMap['[data-dshd-caption="band"]'];
+  const { pageEval: occludedEval } = makeSandbox(occludedMap, {}, { desktopTabs: 'false' }, {
+    elementFromPoint: () => captionBand,
+  });
+  const occludedRes = await checkDesktopTabsGeometry(occludedEval, {}, { expectedMode: 'blank' });
+  assert.equal(occludedRes.ok, false);
+  assert.match(occludedRes.detail, /occludes interactive control/);
+});
+
+test('checkSurface validates [data-dsh-frame] and [data-dsh-sidebar] backgroundColor and backgroundImage across tabs and classic', async () => {
+  const leakedTabsMap = baseDesktopTabsMap();
+  leakedTabsMap['[data-dsh-frame]'] = new FakeElement({
+    attrs: { 'data-desktop-tabs': '' },
+    style: {
+      backgroundColor: 'rgb(248, 244, 236)',
+      backgroundImage: 'radial-gradient(circle at 20% 0%, rgba(226, 238, 255, 0.9), transparent)',
+    },
+  });
+  leakedTabsMap['[data-dsh-sidebar]'] = new FakeElement({
+    style: {
+      backgroundColor: 'not-a-color',
+      backgroundImage: 'linear-gradient(180deg, rgb(241, 244, 249), rgb(230, 236, 246))',
+    },
+  });
+  const { pageEval: leakedTabsEval } = makeSandbox(leakedTabsMap, {
+    'data-dsh-theme': 'amber',
+    'data-dsh-backdrop': 'solid',
+  });
+  const leakedTabsRes = await checkDesktopTabsGeometry(leakedTabsEval, {}, { expectedMode: 'blank' });
+  assert.equal(leakedTabsRes.ok, false);
+  assert.match(leakedTabsRes.detail, /\[data-dsh-frame\] leaked DeepSeek backgroundImage under theme "amber"/);
+  assert.match(leakedTabsRes.detail, /\[data-dsh-sidebar\] invalid backgroundColor/);
+  assert.match(leakedTabsRes.detail, /\[data-dsh-sidebar\] leaked DeepSeek backgroundImage under theme "amber"/);
+
+  const leakedClassicMap = baseClassicMap();
+  leakedClassicMap['[data-dsh-sidebar]'] = new FakeElement({
+    style: {
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      backgroundImage: 'linear-gradient(90deg, rgba(100, 120, 140, 0.2), transparent)',
+    },
+  });
+  const { pageEval: leakedClassicEval } = makeSandbox(leakedClassicMap, {
+    'data-dsh-theme': 'celadon',
+    'data-dsh-backdrop': 'solid',
+  }, { desktopTabs: 'false' });
+  const leakedClassicRes = await checkDesktopTabsGeometry(leakedClassicEval, {}, { expectedMode: 'blank' });
+  assert.equal(leakedClassicRes.ok, false);
+  assert.match(leakedClassicRes.detail, /\[data-dsh-sidebar\] unexpected backgroundImage in solid non-deepseek theme "celadon"/);
 });
 
 test('translucent backdrops (gradient, wallpaper, acrylic, crystal) allow 0%-100% glass alpha with visible non-zero surface', async () => {

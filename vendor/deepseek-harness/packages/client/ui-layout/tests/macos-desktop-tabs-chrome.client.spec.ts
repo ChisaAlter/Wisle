@@ -1,10 +1,10 @@
 /**
- * macOS desktopTabs chrome parity invariants in AppFrame.module.css.
+ * Cross-mode desktop chrome parity invariants in AppFrame.module.css.
  *
- * Classic macOS vibrancy rules must stay scoped to non-phone, non-minimal,
- * non-desktopTabs frames so desktop top-tabs mode shares one seamless outer
- * chrome fill across `.desktopTopbar` and `.sidebarCol`, matching Windows and
- * Linux without a y=36px horizontal color seam.
+ * Classic and desktopTabs frames share one outer L0 chrome canvas (`.frame`)
+ * and one SSOT topbar height token (`--dsh-desktop-topbar-height: 40px`) across
+ * Windows, Linux, and macOS so switching layouts never shifts sidebar colors,
+ * gradients, or top-strip geometry.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -33,41 +33,35 @@ function parseRuleBlocks(source: string): CssRuleBlock[] {
 describe('AppFrame.module.css macOS desktopTabs parity', () => {
   const blocks = parseRuleBlocks(rulesText)
 
-  it('scopes macOS classic .sidebarCol wash and reduced-transparency fill away from desktopTabs, phone, and minimal', () => {
-    const darwinSidebarRules = blocks.filter(
-      block => block.selector.includes("data-platform='darwin'") && block.selector.includes('.sidebarCol'),
-    )
-    expect(darwinSidebarRules.length).toBeGreaterThanOrEqual(2)
-    for (const rule of darwinSidebarRules) {
-      expect(rule.selector).toContain(':not([data-desktop-tabs])')
-      expect(rule.selector).toContain(':not([data-phone])')
-      expect(rule.selector).toContain(':not([data-sidebar-drawer])')
-      expect(rule.selector).toContain(':not([data-dsh-minimal])')
-      // Keep negation wrappers inside :where() so skin rules (Codex/Claude) still win in classic mode.
-      expect(rule.selector).toContain(':where(')
-    }
-  })
+  it('unifies .frame L0 chrome and .sidebarCol across Classic and desktopTabs without macOS classic vibrancy drift', () => {
+    const frameBlock = blocks.find(block => block.selector === '.frame')
+    expect(frameBlock?.body).toMatch(/background:\s*var\(--dsh-chrome-topbar-bg,\s*var\(--dsw-alias-bg-base\)\);/)
+    expect(frameBlock?.body).toMatch(/background-image:\s*var\(--dsh-chrome-topbar-pattern,\s*none\);/)
 
-  it('lets .frame[data-desktop-tabs] use --dsh-chrome-topbar-bg on macOS without a transparent override', () => {
-    const desktopTabsFrame = blocks.find(block => block.selector === '.frame[data-desktop-tabs]')
-    expect(desktopTabsFrame?.body).toMatch(/background:\s*var\(--dsh-chrome-topbar-bg\);/)
-
-    const darwinDesktopTabsFrame = blocks.find(
+    const darwinFrameRules = blocks.filter(
       block => block.selector.includes("data-platform='darwin'")
-        && block.selector.includes('.frame[data-desktop-tabs]')
-        && !block.selector.includes('.topbarLeading'),
+        && block.selector.includes('.frame')
+        && !block.selector.includes('.topbarLeading')
+        && !block.selector.includes('data-sidebar-collapsed'),
     )
-    expect(darwinDesktopTabsFrame).toBeUndefined()
+    expect(darwinFrameRules).toEqual([])
+
+    const sidebarCol = blocks.find(block => block.selector === '.sidebarCol')
+    expect(sidebarCol?.body).toMatch(/background-color:\s*var\(--dsh-sidebar-rail-fill,\s*var\(--dsw-specific-sidebar-fill\)\);/)
+    expect(sidebarCol?.body).toMatch(/background-image:\s*var\(--dsh-sidebar-ambient-wash,\s*none\);/)
+
+    const classicSidebarCol = blocks.find(block => block.selector === '.frame:not([data-desktop-tabs]) .sidebarCol')
+    expect(classicSidebarCol?.body).not.toContain('--dsh-chrome-topbar-pattern')
+    expect(classicSidebarCol?.body).not.toMatch(/background-image\s*:/)
+
+    const tabsSidebarCol = blocks.find(block => block.selector === '.frame[data-desktop-tabs] .sidebarCol')
+    expect(tabsSidebarCol?.body).not.toMatch(/background(?:-color|-image)?\s*:/)
   })
 
-  it('scopes macOS .centerCol background to classic mode without a duplicate border-left hairline', () => {
-    const darwinCenterRules = blocks.filter(
-      block => block.selector.includes("data-platform='darwin'") && block.selector.includes('.centerCol'),
-    )
-    expect(darwinCenterRules).toHaveLength(1)
-    expect(darwinCenterRules[0]?.selector).toContain(':not([data-desktop-tabs])')
-    expect(darwinCenterRules[0]?.body).toMatch(/background:\s*var\(--dsw-alias-bg-base\);/)
-    expect(darwinCenterRules[0]?.body).not.toMatch(/border-left\s*:/)
+  it('keeps classic workspace regions painted with L2 workspace surface tokens', () => {
+    const classicCenter = blocks.find(block => block.selector === '.frame:not([data-desktop-tabs]) .centerCol')
+    expect(classicCenter?.body).toMatch(/background-color:\s*var\(--dsh-workspace-surface-bg,\s*var\(--dsw-alias-bg-base\)\);/)
+    expect(classicCenter?.body).toMatch(/background-image:\s*var\(--dsh-workspace-surface-pattern,\s*none\);/)
   })
 
   it('keeps macOS collapsed leading clearance scoped out of desktopTabs', () => {
@@ -81,22 +75,26 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     }
   })
 
-  it('uses a 40px desktopTopbar/captionDrag and concentric round workspaceSurface corners', () => {
+  it('consumes SSOT --dsh-desktop-topbar-height across both Classic and desktopTabs chrome', () => {
     const topbar = blocks.find(block => block.selector === '.desktopTopbar')
+    const classicCaptionDrag = blocks.find(block => block.selector === '.captionDrag')
     const captionDrag = blocks.find(block => block.selector === '.frame[data-desktop-tabs] .captionDrag')
     const workspaceSurface = blocks.find(block => block.selector === '.workspaceSurface')
     const sidebarHandle = blocks.find(block => block.selector === ".frame[data-desktop-tabs] > .handle[data-side='sidebar']")
 
-    expect(topbar?.body).toMatch(/height:\s*40px;/)
-    expect(captionDrag?.body).toMatch(/height:\s*40px;/)
-    expect(sidebarHandle?.body).toMatch(/top:\s*40px;/)
+    expect(topbar?.body).toMatch(/height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/)
+    expect(classicCaptionDrag?.body).toMatch(/height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/)
+    expect(captionDrag?.body).toMatch(/height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/)
+    expect(sidebarHandle?.body).toMatch(/top:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/)
     expect(workspaceSurface?.body).toMatch(/border-radius:\s*var\(--dsh-workspace-radius,[^;]+\);\s*corner-shape:\s*round;/)
   })
 
-  it('defines platform-concentric corner tokens in base.css without skin radius overrides', () => {
+  it('defines platform-concentric corner and SSOT topbar tokens in base.css without skin radius overrides', () => {
     const baseBlocks = parseRuleBlocks(baseThemeCss)
     const rootBlock = baseBlocks.find(block => block.selector === ':root')
     expect(rootBlock?.body).toMatch(/--dsh-desktop-topbar-height:\s*40px;/)
+    expect(rootBlock?.body).toMatch(/--dsh-sidebar-top-control-size:\s*28px;/)
+    expect(rootBlock?.body).toMatch(/--dsh-sidebar-top-control-gap:\s*6px;/)
     expect(rootBlock?.body).toMatch(/--dsh-window-corner-radius:\s*20px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-inset:\s*6px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-radius:\s*14px;/)

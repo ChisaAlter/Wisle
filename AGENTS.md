@@ -1,5 +1,5 @@
 # Wisle (`src/`, `mobile/`, `scripts/`, `vendor/deepseek-harness`)
 
-- `npm run setup`, `npm run check`, `npm run typecheck:whale-ui` (after `prepare:whale-ui`), `npm test` ([DSH compatibility & PRs](CONTRIBUTING.md))
-- mobile/android: `bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`
-- UI ([DESIGN.md](DESIGN.md)): restrained states (floating shadow, no loud rings); single-line vertical symmetry (offset 1px rings; padding-top <= padding-bottom)
+- `npm run setup`, `check`, `typecheck:whale-ui` (post `prepare:whale-ui`), `test` ([PRs](CONTRIBUTING.md))
+- Android: `bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`
+- UI ([DESIGN.md](DESIGN.md)): restrained states, `pt<=pb` symmetry; cross-mode topbar/sidebar SSOT; theme CSS scopes `[data-dsh-theme]` (no bare `:not([data-dsh-skin])`); never weaken audits to hide UI bugs

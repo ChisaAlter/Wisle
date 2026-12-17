@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FontFamilies, ThemePreference, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { fontFamilyVariable } from '@deepseek-ai/dsh-client-ui-theme/src/theme-settings.ts'
-import { DARK_ATTRIBUTE, SKIN_ATTRIBUTE, THEME_SOURCE_ATTRIBUTE, ThemePresenter } from '@deepseek-ai/dsh-client-ui-layout/src/client/theme-presenter.ts'
+import {
+  DARK_ATTRIBUTE, SKIN_ATTRIBUTE, THEME_FAMILY_ATTRIBUTE, THEME_SOURCE_ATTRIBUTE, ThemePresenter,
+} from '@deepseek-ai/dsh-client-ui-layout/src/client/theme-presenter.ts'
 
 const LIGHT_THEME_COLOR = 'rgb(255, 255, 255)'
 const DARK_THEME_COLOR = 'rgb(21, 21, 23)'
@@ -77,6 +79,7 @@ beforeEach(() => {
   document.documentElement.style.removeProperty('color-scheme')
   document.documentElement.removeAttribute(THEME_SOURCE_ATTRIBUTE)
   document.documentElement.removeAttribute(SKIN_ATTRIBUTE)
+  document.documentElement.removeAttribute(THEME_FAMILY_ATTRIBUTE)
   document.body.removeAttribute(DARK_ATTRIBUTE)
   document.body.removeAttribute('style')
   const style = document.createElement('style')
@@ -243,6 +246,26 @@ describe('ThemePresenter', () => {
     presenter.apply({ ...base, active: { ...base.active, skin: 'codex' } })
     presenter.dispose()
     expect(document.documentElement.hasAttribute(SKIN_ATTRIBUTE)).toBe(false)
+  })
+
+  it('publishes, switches, and retracts html[data-dsh-theme] for built-in, derived, and fallback families', () => {
+    const presenter = new ThemePresenter()
+    const base = snapshot('light')
+    presenter.apply({ ...base, active: { ...base.active, id: 'deepseek' } })
+    expect(document.documentElement.getAttribute(THEME_FAMILY_ATTRIBUTE)).toBe('deepseek')
+
+    presenter.apply({ ...base, activeLightThemeId: 'amber', active: { ...base.active, id: 'amber' } })
+    expect(document.documentElement.getAttribute(THEME_FAMILY_ATTRIBUTE)).toBe('amber')
+
+    presenter.apply({ ...base, activeLightThemeId: 'celadon', active: { ...base.active, id: 'light' } })
+    expect(document.documentElement.getAttribute(THEME_FAMILY_ATTRIBUTE)).toBe('celadon')
+
+    const darkBase = snapshot('dark')
+    presenter.apply({ ...darkBase, activeDarkThemeId: 'midnight', active: { ...darkBase.active, id: 'dark' } })
+    expect(document.documentElement.getAttribute(THEME_FAMILY_ATTRIBUTE)).toBe('midnight')
+
+    presenter.dispose()
+    expect(document.documentElement.hasAttribute(THEME_FAMILY_ATTRIBUTE)).toBe(false)
   })
 
   it('reclaims stale pre-plugin boot inline tokens when applying a solid snapshot', () => {

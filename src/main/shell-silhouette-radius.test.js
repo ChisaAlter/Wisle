@@ -98,8 +98,8 @@ test('desktopTabs topbar uses 40px height and platform-separated round workspace
   assert.match(themeTokens, /html\[data-platform='win32'\]\[data-window-maximized\][\s\S]*?html\[data-native-window-frame\]\[data-fullscreen\]\s*\{[^}]*--dsh-workspace-radius:\s*8px;/s);
   assert.doesNotMatch(skinTokens, /--dsh-(?:workspace-(?:radius|inset)|tab-radius)\s*:/);
 
-  assert.match(frameModule, /\.desktopTopbar\s*\{[^}]*height:\s*40px;/s);
-  assert.match(frameModule, /\.frame\[data-desktop-tabs\]\s+\.captionDrag\s*\{[^}]*height:\s*40px;/s);
+  assert.match(frameModule, /\.desktopTopbar\s*\{[^}]*height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/s);
+  assert.match(frameModule, /\.captionDrag\s*\{[^}]*height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/s);
   assert.match(frameModule, /\.workspaceSurface\s*\{[^}]*border-radius:\s*var\(--dsh-workspace-radius,[^;]+\);\s*corner-shape:\s*round;/s);
 
   const tabRule = tabBarModule.match(/^\.tab\s*\{([^}]*)\}/m)?.[1];

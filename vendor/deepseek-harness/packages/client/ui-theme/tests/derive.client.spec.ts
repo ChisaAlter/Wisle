@@ -867,4 +867,120 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(composerRule![1]).not.toMatch(/\bbox-shadow\s*:/)
     }
   })
+
+  it('publishes SSOT desktop chrome geometry tokens, isolates DeepSeek solid rules, and derives family-matched L0/gradient tokens', () => {
+    const baseCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/base.css', import.meta.url)),
+      'utf8',
+    )
+    expect(baseCss).toContain('--dsh-desktop-topbar-height: 40px;')
+    expect(baseCss).toContain('--dsh-sidebar-top-control-size: 28px;')
+    expect(baseCss).toContain('--dsh-sidebar-top-control-gap: 6px;')
+
+    const platformCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)),
+      'utf8',
+    )
+    expect(platformCss).toContain("html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body")
+    expect(platformCss).toContain("html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body[data-ds-dark-theme]")
+    expect(platformCss).not.toMatch(/html\[data-dsh-backdrop='solid'\]:not\(\[data-dsh-skin\]\)/)
+    const topbarPatternDecls = [...platformCss.matchAll(/--dsh-chrome-topbar-pattern:[\s\S]*?;/g)].map(m => m[0])
+    expect(topbarPatternDecls.length).toBe(2)
+    for (const decl of topbarPatternDecls) {
+      expect(decl).not.toContain('rgba(255, 255, 255, 0.72)')
+      expect(decl).not.toContain('radial-gradient(')
+      expect(decl).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    }
+    expect(platformCss).not.toContain('rgb(122 155 240')
+    expect(platformCss).not.toContain('rgb(143 137 184')
+
+    const materialCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/material.css', import.meta.url)),
+      'utf8',
+    )
+    const paintedBlock = materialCss.match(
+      /html:not\(\[data-dsh-minimal\]\):not\(\[data-dsh-skin='codex'\]\)\[data-dsh-backdrop='gradient'\] body,\s*html:not\(\[data-dsh-minimal\]\):not\(\[data-dsh-skin='codex'\]\)\[data-dsh-backdrop='wallpaper'\] body\s*\{([^}]*)\}/,
+    )
+    expect(paintedBlock).not.toBeNull()
+    expect(paintedBlock![1]).not.toContain('--dsh-chrome-topbar-bg')
+    expect(paintedBlock![1]).not.toContain('--dsh-sidebar-bg')
+    expect(materialCss).not.toContain('rgba(122, 155, 240')
+    expect(materialCss).not.toContain('rgba(143, 137, 184')
+
+    const skinsCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/skins.css', import.meta.url)),
+      'utf8',
+    )
+    expect(skinsCss).not.toMatch(/html\[data-dsh-skin='(?:codex|claude)'\]\s+\[data-dsh-frame\](?::not\(\[data-desktop-tabs\]\)|\[data-desktop-tabs\])\s+\[data-dsh-sidebar\]/)
+
+    // Every non-DeepSeek built-in family derives all seven ambient gradient stops and resets topbar pattern.
+    const gradientKeys = [
+      '--dsw-specific-gradient-start',
+      '--dsw-specific-gradient-end',
+      '--dsw-specific-gradient-1',
+      '--dsw-specific-gradient-2',
+      '--dsw-specific-gradient-3',
+      '--dsw-specific-gradient-4',
+      '--dsw-specific-gradient-5',
+    ] as const
+    for (const family of BUILTIN_THEME_FAMILIES) {
+      if (family.id === 'deepseek') continue
+      for (const mode of ['light', 'dark'] as const) {
+        const derived = deriveThemeTokens(family[mode], mode)
+        for (const key of gradientKeys) {
+          expect(derived[key], `${family.id}/${mode} ${key}`).toMatch(/^#[0-9a-f]{6}$/)
+        }
+        expect(derived['--dsh-chrome-topbar-pattern'], `${family.id}/${mode} pattern`).toBe('none')
+      }
+    }
+
+    const amber = BUILTIN_THEME_FAMILIES.find(item => item.id === 'amber')!
+    const celadon = BUILTIN_THEME_FAMILIES.find(item => item.id === 'celadon')!
+    const amberLight = deriveThemeTokens(amber.light, 'light')
+    const celadonLight = deriveThemeTokens(celadon.light, 'light')
+    expect(amberLight['--dsw-specific-gradient-1']).not.toBe(celadonLight['--dsw-specific-gradient-1'])
+
+    // Painted backdrops (gradient / wallpaper) tint L0 chrome with the active family's frame/sidebar color.
+    const amberGradient = computeOpticalMaterial({
+      backdrop: 'gradient',
+      mode: 'light',
+      glassOpacity: 40,
+      baseTokens: amberLight,
+    })
+    const celadonGradient = computeOpticalMaterial({
+      backdrop: 'gradient',
+      mode: 'light',
+      glassOpacity: 40,
+      baseTokens: celadonLight,
+    })
+    expect(amberGradient['--dsw-alias-bg-base']).toBe('transparent')
+    expect(amberGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-chrome-topbar-bg']} 27%, transparent)`)
+    expect(celadonGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${celadonLight['--dsh-chrome-topbar-bg']} 27%, transparent)`)
+    expect(amberGradient['--dsh-chrome-topbar-bg']).not.toBe(celadonGradient['--dsh-chrome-topbar-bg'])
+    expect(amberGradient['--dsh-sidebar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 27%, transparent)`)
+    expect(amberGradient['--dsw-specific-sidebar-fill']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 27%, transparent)`)
+    expect(amberGradient['--dsh-workspace-surface-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-workspace-surface-bg']} 26%, transparent)`)
+
+    // Full-transparent wallpaper and native acrylic/crystal preserve transparent L0 chrome bars.
+    const transparentWallpaper = computeOpticalMaterial({
+      backdrop: 'wallpaper',
+      mode: 'light',
+      glassOpacity: 40,
+      transparent: true,
+      baseTokens: amberLight,
+    })
+    expect(transparentWallpaper['--dsh-chrome-topbar-bg']).toBe('transparent')
+    expect(transparentWallpaper['--dsh-sidebar-bg']).toBe('transparent')
+    expect(transparentWallpaper['--dsw-specific-sidebar-fill']).toBe('transparent')
+
+    const acrylicAmber = computeOpticalMaterial({
+      backdrop: 'acrylic',
+      mode: 'light',
+      glassOpacity: 40,
+      baseTokens: amberLight,
+    })
+    expect(acrylicAmber['--dsh-chrome-topbar-bg']).toBe('transparent')
+    expect(acrylicAmber['--dsh-sidebar-bg']).toBe('transparent')
+    expect(acrylicAmber['--dsw-specific-sidebar-fill']).toBe('transparent')
+  })
 })

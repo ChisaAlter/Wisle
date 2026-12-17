@@ -149,13 +149,13 @@ test('macOS shell windows retain their alpha silhouette and expose native traffi
     assert.equal(options.transparent, true);
     assert.equal(options.roundedCorners, true, 'AppKit titled style must remain available for native buttons');
     assert.equal(options.titleBarStyle, 'hidden');
-    assert.deepEqual(options.trafficLightPosition, { x: 16, y: 18 });
+    assert.deepEqual(options.trafficLightPosition, { x: 16, y: 13 });
     assert.equal(chrome.windowChrome().titleBarStyle, undefined, 'pet/overlay windows must not gain native buttons');
     assert.equal(chrome.windowChrome().trafficLightPosition, undefined);
     for (const role of [undefined, 'launcher']) {
       const win = chromeTestWindow();
       chrome.attachIntegratedChrome(win, { role });
-      assert.deepEqual(win.buttonPosition, { x: 16, y: role === 'launcher' ? 9 : 18 });
+      assert.deepEqual(win.buttonPosition, { x: 16, y: role === 'launcher' ? 9 : 13 });
       assert.equal(win.buttonVisibility, true);
     }
   } finally {
@@ -483,7 +483,7 @@ test('did-navigate-in-page on harness window uses lightweight alive probe instea
   }
 });
 
-test('shell:chrome-metrics updates macOS traffic light position for desktopTabs true/false', () => {
+test('shell:chrome-metrics keeps macOS traffic light position unified at y=13 across desktopTabs true/false', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
   const win = chromeTestWindow();
@@ -496,7 +496,7 @@ test('shell:chrome-metrics updates macOS traffic light position for desktopTabs 
   const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
   try {
     chrome.attachIntegratedChrome(win);
-    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
 
     const listener = ipcListeners.get('shell:chrome-metrics');
     assert.equal(typeof listener, 'function');
@@ -506,7 +506,7 @@ test('shell:chrome-metrics updates macOS traffic light position for desktopTabs 
     assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
 
     listener(event, { desktopTabs: false });
-    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
   } finally {
     restore();
     Object.defineProperty(process, 'platform', platform);

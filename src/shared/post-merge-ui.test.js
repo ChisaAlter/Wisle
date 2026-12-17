@@ -277,7 +277,7 @@ test('macOS desktopTabs chrome avoids classic vibrancy seam, transparent frame o
     appFrameCss,
     /:global\(\[data-platform='darwin'\]\)\s*\.frame\[data-desktop-tabs\]\s*\{/,
   );
-  assert.match(
+  assert.doesNotMatch(
     appFrameCss,
     /:global\(html\[data-platform='darwin'\]:where\(:not\(\[data-dsh-minimal\]\)\)\)\s*\.frame:where\(:not\(\[data-sidebar-drawer\]\):not\(\[data-phone\]\):not\(\[data-desktop-tabs\]\)\)\s*\.sidebarCol\s*\{/,
   );

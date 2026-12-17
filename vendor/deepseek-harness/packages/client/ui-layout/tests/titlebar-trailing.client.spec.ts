@@ -28,7 +28,7 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     const band = declarations('.captionDrag')
     expect(band?.get('grid-column')).toBe('1 / -1')
     expect(band?.get('grid-row')).toBe('1')
-    expect(band?.get('height')).toBe('48px')
+    expect(band?.get('height')).toBe('var(--dsh-desktop-topbar-height, 40px)')
     expect(band?.get('-webkit-app-region')).toBe('drag')
     expect(band?.get('z-index')).toBeUndefined()
   })
@@ -89,10 +89,11 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(declarations('.frame[data-phone] .titlebarTrailing')?.get('max-width')).toBe('calc(100% - 64px)')
     expect(declarations('.frame[data-phone-sidebar] .titlebarTrailing')?.get('visibility')).toBe('hidden')
     expect(declarations('.frame[data-phone-sidebar] .titlebarTrailing')?.get('pointer-events')).toBe('none')
-    // Desktop layout keeps the theme's translucent rail fill untouched.
+    // Desktop layout keeps the theme's translucent rail fill and ambient wash unified across modes.
     const desktop = declarations('.sidebarCol')
-    expect(desktop?.get('background')).toBe('var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill))')
-    expect(desktop?.get('background-color')).toBeUndefined()
+    expect(desktop?.get('background-color')).toBe('var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill))')
+    expect(desktop?.get('background-image')).toBe('var(--dsh-sidebar-ambient-wash, none)')
+    expect(desktop?.get('background')).toBeUndefined()
   })
 
   it('sizes the frame as border-box and keeps classic rightbar handles below the header row', () => {

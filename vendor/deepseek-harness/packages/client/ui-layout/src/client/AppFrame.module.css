@@ -11,7 +11,8 @@
   overflow: clip;
   border-radius: var(--dsw-radius-xl);
   corner-shape: round;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-chrome-topbar-bg, var(--dsw-alias-bg-base));
+  background-image: var(--dsh-chrome-topbar-pattern, none);
 }
 
 :global(html[data-native-window-frame]) .frame {
@@ -71,12 +72,6 @@
   background: transparent;
 }
 
-/* macOS desktop lets the window vibrancy reach the sidebar while the
-   conversation canvas remains opaque. */
-:global([data-platform='darwin']) .frame {
-  background: transparent;
-}
-
 /* The constant step below the window's top strip (traffic lights, sidebar
    toggle, shell.leading controls), the same in both sidebar states. Entry
    pages in the main panel (plugin manager, settings-like pages — not the
@@ -118,36 +113,6 @@
   border-radius: 0;
 }
 
-:global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
-  /* A blue wash over the top of the translucent tint, gone by a third of the
-     column, and a faint blue-grey-violet rising through the bottom third.
-     Every layer stays transparent so vibrancy shows; ui-theme sets each
-     palette's wash strength and tint. */
-  background:
-    linear-gradient(
-      to bottom,
-      var(--dsw-specific-sidebar-wash-top),
-      var(--dsw-specific-sidebar-wash-top-clear) 35%,
-      var(--dsw-specific-sidebar-wash-bottom-clear) 68%,
-      var(--dsw-specific-sidebar-wash-bottom)
-    ),
-    var(--dsw-specific-sidebar-tint);
-  border-right: none;
-}
-
-/* macOS Reduce Transparency: the OS flattens the window's vibrancy layer to a
-   solid grey, so the thin tint and washes read washed-out over it. Replace
-   them with a 90%-opaque fill of the same token in both themes. */
-@media (prefers-reduced-transparency: reduce) {
-  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
-    background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
-  }
-}
-
-:global([data-platform='darwin']) .frame:where(:not([data-desktop-tabs])) .centerCol {
-  background: var(--dsw-alias-bg-base);
-}
-
 /* Fullscreen covers the frame while its underlying columns enter or exit. */
 .frame[data-rightbar-fullscreen],
 .frame[data-rightbar-fullscreen] .handle,
@@ -167,10 +132,12 @@
   grid-row: 1 / 4;
   min-width: 0;
   overflow: hidden;
-  /* Indirection: ui-theme rebinds --dsh-sidebar-rail-fill to transparent while
-     the sidebar mask is hidden, so the frame canvas shows through. */
-  background: var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill));
-  border-right: 0.5px solid var(--dsw-alias-border-l3);
+  /* Shared L0 sidebar surface across Classic and desktopTabs: ui-theme rebinds
+     --dsh-sidebar-rail-fill to transparent while the sidebar mask is hidden so
+     the unified full-window .frame L0 canvas shows through identically. */
+  background-color: var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill));
+  background-image: var(--dsh-sidebar-ambient-wash, none);
+  border-right: none;
 }
 
 .centerCol {
@@ -418,7 +385,7 @@
   grid-column: 1 / -1;
   grid-row: 1;
   align-self: start;
-  height: 48px;
+  height: var(--dsh-desktop-topbar-height, 40px);
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -649,14 +616,14 @@
    + single-row 44px frameless card header; consumes Layer 1 --dsh-* tokens)
    ========================================================================= */
 .frame[data-desktop-tabs] {
-  background: var(--dsh-chrome-topbar-bg);
+  background: var(--dsh-chrome-topbar-bg, var(--dsw-alias-bg-base));
   background-image: var(--dsh-chrome-topbar-pattern, none);
 }
 
 .frame[data-desktop-tabs] .captionDrag {
   grid-column: 1 / -1;
   grid-row: 1;
-  height: 40px;
+  height: var(--dsh-desktop-topbar-height, 40px);
 }
 
 .desktopTopbar {
@@ -666,7 +633,7 @@
   z-index: 21;
   display: flex;
   align-items: center;
-  height: 40px;
+  height: var(--dsh-desktop-topbar-height, 40px);
   box-sizing: border-box;
   min-width: 0;
   padding: 0;
@@ -747,7 +714,6 @@
 .frame[data-desktop-tabs] .sidebarCol {
   grid-column: 1;
   grid-row: 2;
-  background: var(--dsh-sidebar-ambient-wash, transparent);
   border-right: none;
   contain: layout style paint;
 }
@@ -929,18 +895,26 @@
   grid-row: 1 / -1;
 }
 
-/* Classic mode: prevent sidebar border-right from shifting content width by 1px during new/classic switch. */
+/* Classic mode: prevent sidebar border-right from shifting content width by 1px during new/classic switch.
+   The outer .frame owns --dsh-chrome-topbar-pattern across the full viewport so classic and desktopTabs
+   sample the exact same coordinate space on the sidebar. */
 .frame:not([data-desktop-tabs]) .sidebarCol {
   border-right: none;
-  background-image: var(--dsh-chrome-topbar-pattern, none);
   box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l2);
 }
 
 .frame:not([data-desktop-tabs]) .centerCol {
+  background-color: var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base));
   background-image: var(--dsh-workspace-surface-pattern, none);
   background-size: var(--dsh-workspace-surface-pattern-size, auto);
   background-repeat: var(--dsh-workspace-surface-pattern-repeat, no-repeat);
   background-position: var(--dsh-workspace-surface-pattern-position, 0 0);
+}
+
+.frame:not([data-desktop-tabs]) .titlebarBand,
+.frame:not([data-desktop-tabs]) .detailsCol,
+.frame:not([data-desktop-tabs]) .terminalDrawerCol {
+  background-color: var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base));
 }
 
 .frame[data-desktop-tabs] .bottomRow {
@@ -948,7 +922,7 @@
 }
 
 .frame[data-desktop-tabs] > .handle[data-side='sidebar'] {
-  top: 40px;
+  top: var(--dsh-desktop-topbar-height, 40px);
   bottom: var(--dsh-workspace-inset, 6px);
 }
 

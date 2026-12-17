@@ -64,6 +64,8 @@
   /* Concentric desktop shell geometry (DeepSeek default):
    * 20px window frame - 6px shell inset = 14px workspace card radius. */
   --dsh-desktop-topbar-height: 40px;
+  --dsh-sidebar-top-control-size: 28px;
+  --dsh-sidebar-top-control-gap: 6px;
   --dsh-window-corner-radius: 20px;
   --dsh-frame-gap: 0px;
   --dsh-workspace-inset: 6px;

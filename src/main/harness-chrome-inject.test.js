@@ -30,6 +30,10 @@ test('injected chrome script omits the marketplace window-control', () => {
 
 test('injected chrome owns only the window-control plate', () => {
   assert.match(injectSource, /const CAPTION_HEIGHT = 40/);
+  assert.match(injectSource, /const CONTROL_HEIGHT = 28/);
+  assert.doesNotMatch(injectSource, /CLASSIC_CAPTION_HEIGHT/);
+  assert.doesNotMatch(injectSource, /CLASSIC_CONTROL_HEIGHT/);
+  assert.doesNotMatch(injectSource, /CLASSIC_EDGE_Y/);
   assert.match(injectSource, /addEventListener\('pointerdown'/);
   assert.match(injectSource, /pointer-events:\s*none/);
   assert.match(injectSource, /--dshd-wco-controls/);
@@ -248,6 +252,15 @@ test('healer observes shallow container childList, heals all 4 nodes, ignores de
     themeObserver.observed.map((entry) => entry.target),
     [context.document.documentElement, context.document.body],
   );
+  assert.deepEqual(
+    [...themeObserver.observed[0].opts.attributeFilter],
+    ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'],
+    'ROOT_THEME_ATTRS must observe the complete theme attribute set including data-dsh-theme',
+  );
+  assert.deepEqual(
+    [...themeObserver.observed[1].opts.attributeFilter],
+    ['data-ds-dark-theme'],
+  );
   for (const entry of themeObserver.observed) {
     assert.equal(entry.opts.attributes, true);
     assert.ok(Array.isArray(entry.opts.attributeFilter) && entry.opts.attributeFilter.length > 0);
@@ -451,13 +464,17 @@ test('unchanged measure skips redundant DOM/CSS-var writes and defers getCompute
   assert.equal(computedCalls, 2);
 });
 
-test('toggling data-desktop-tabs switches chrome metrics between 40px tabs and 44px classic and reports desktopTabs', () => {
+test('toggling data-desktop-tabs keeps unified 40px/28px chrome metrics across tabs and classic while reporting desktopTabs and data-dsh-theme updates', () => {
   const cssVars = {};
   const reported = [];
+  let currentBg = 'rgb(255, 255, 255)';
   const sandbox = createInjectSandbox({
     cssVars,
     shell: {
       reportChrome: (sample) => reported.push(sample),
+    },
+    getComputedStyle() {
+      return { backgroundColor: currentBg, getPropertyValue: () => '' };
     },
   });
   const context = vm.createContext(sandbox);
@@ -467,22 +484,34 @@ test('toggling data-desktop-tabs switches chrome metrics between 40px tabs and 4
   const host = context.document.getElementById('dshd-shell-controls');
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
   const themeObserver = sandbox.__test.observers[1];
+  assert.ok(themeObserver.observed[0].opts.attributeFilter.includes('data-dsh-theme'));
   assert.equal(host.style.height, '40px');
   assert.equal(host.style.padding, '6px 8px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
+  assert.match(style.textContent, /height:\s*28px;/);
   assert.equal(reported.length, 1);
   assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: true });
 
   context.document.documentElement.setAttribute('data-desktop-tabs', 'false');
   themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
   sandbox.__test.runTimers();
-  assert.equal(host.style.height, '44px');
-  assert.equal(host.style.padding, '7px 8px');
-  assert.equal(cssVars['--dshd-wco-caption'], '44px');
-  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*44px;/);
-  assert.match(style.textContent, /height:\s*30px;/);
+  assert.equal(host.style.height, '40px');
+  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(cssVars['--dshd-wco-caption'], '40px');
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
+  assert.match(style.textContent, /height:\s*28px;/);
+  assert.doesNotMatch(style.textContent, /height:\s*30px;/);
+  assert.doesNotMatch(style.textContent, /--dsh-frame-top-clearance:\s*44px;/);
   assert.equal(reported.length, 2);
   assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: false });
+
+  currentBg = 'rgb(248, 244, 236)';
+  context.document.documentElement.setAttribute('data-dsh-theme', 'amber');
+  themeObserver.callback([{ attributeName: 'data-dsh-theme' }], themeObserver);
+  sandbox.__test.runTimers();
+  assert.equal(reported.length, 3);
+  assert.deepEqual({ ...reported.at(-1) }, { bg: '#f8f4ec', desktopTabs: false });
 
   context.document.documentElement.setAttribute('data-desktop-tabs', 'true');
   themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
@@ -492,8 +521,8 @@ test('toggling data-desktop-tabs switches chrome metrics between 40px tabs and 4
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /height:\s*28px;/);
-  assert.equal(reported.length, 3);
-  assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: true });
+  assert.equal(reported.length, 4);
+  assert.deepEqual({ ...reported.at(-1) }, { bg: '#f8f4ec', desktopTabs: true });
 });
 
 function createInjectSandbox(options = {}) {
