@@ -309,6 +309,31 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   const illustrationSurface = mixOklch(surfaceBg, borderInkHex, isDark ? 0.15 : 0.06)
   const illustrationDetail = mixOklch(surfaceBg, borderInkHex, isDark ? 0.24 : 0.20)
 
+  // Family-matched ambient fluid backdrop stops (`#dsh-gradient-canvas` reads these seven tokens).
+  const frameLch = hexToOklch(frameBg)
+  const surfaceLch = hexToOklch(surfaceBg)
+  const gradientStart = isDark
+    ? oklchToHex({ L: Math.max(0.11, frameLch.L), C: achromaticTheme ? 0 : Math.min(frameC * 1.15, 0.028), H: surfaceHue })
+    : mixOklch(frameBg, seeds.accent, achromaticTheme ? 0 : 0.03)
+  const gradientEnd = isDark
+    ? oklchToHex({ L: Math.min(0.24, surfaceLch.L), C: achromaticTheme ? 0 : Math.min(frameC * 1.25, 0.032), H: (surfaceHue + 10) % 360 })
+    : mixOklch(surfaceBg, frameBg, 0.55)
+  const gradient1 = isDark
+    ? oklchToHex({ L: clamp(acLch.L, 0.46, 0.70), C: achromaticTheme ? 0 : clamp(acLch.C * 0.95, 0.07, 0.21), H: acLch.H })
+    : oklchToHex({ L: clamp(acLch.L + 0.06, 0.52, 0.76), C: achromaticTheme ? 0 : clamp(acLch.C * 0.9, 0.06, 0.19), H: acLch.H })
+  const gradient2 = isDark
+    ? oklchToHex({ L: clamp(acLch.L - 0.06, 0.42, 0.66), C: achromaticTheme ? 0 : clamp(acLch.C * 0.82, 0.06, 0.18), H: (acLch.H + 22) % 360 })
+    : oklchToHex({ L: clamp(acLch.L + 0.14, 0.62, 0.84), C: achromaticTheme ? 0 : clamp(acLch.C * 0.78, 0.05, 0.16), H: (acLch.H + 22) % 360 })
+  const gradient3 = isDark
+    ? oklchToHex({ L: clamp(acLch.L - 0.12, 0.36, 0.60), C: achromaticTheme ? 0 : clamp(acLch.C * 0.85, 0.06, 0.18), H: (acLch.H + 342) % 360 })
+    : oklchToHex({ L: clamp(acLch.L + 0.10, 0.58, 0.80), C: achromaticTheme ? 0 : clamp(acLch.C * 0.82, 0.05, 0.17), H: (acLch.H + 342) % 360 })
+  const gradient4 = isDark
+    ? oklchToHex({ L: clamp(acLch.L - 0.16, 0.32, 0.56), C: achromaticTheme ? 0 : clamp(acLch.C * 0.72, 0.05, 0.16), H: (surfaceHue + 18) % 360 })
+    : oklchToHex({ L: clamp(acLch.L + 0.18, 0.68, 0.88), C: achromaticTheme ? 0 : clamp(Math.max(acLch.C * 0.6, frameC * 3), 0.04, 0.14), H: (surfaceHue + 12) % 360 })
+  const gradient5 = isDark
+    ? oklchToHex({ L: clamp(acLch.L + 0.04, 0.48, 0.74), C: achromaticTheme ? 0 : clamp(acLch.C * 0.92, 0.06, 0.20), H: (acLch.H + 348) % 360 })
+    : oklchToHex({ L: clamp(acLch.L + 0.02, 0.48, 0.72), C: achromaticTheme ? 0 : clamp(acLch.C * 0.95, 0.06, 0.20), H: (acLch.H + 350) % 360 })
+
   const tokens: ThemeTokens = {
     // Core alias & surface palette
     '--dsw-alias-bg-base': seeds.background,
@@ -429,12 +454,20 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsw-specific-login-input': codeblockBg,
     '--dsw-specific-selector': panelBg,
     '--dsw-specific-tip': panelBg,
+    '--dsw-specific-gradient-start': gradientStart,
+    '--dsw-specific-gradient-end': gradientEnd,
+    '--dsw-specific-gradient-1': gradient1,
+    '--dsw-specific-gradient-2': gradient2,
+    '--dsw-specific-gradient-3': gradient3,
+    '--dsw-specific-gradient-4': gradient4,
+    '--dsw-specific-gradient-5': gradient5,
 
     // Direct desktop shell semantic tokens (single source of truth)
     '--dsh-shadow-rgb': shadowRgb,
     '--dsh-window-ring': windowRing,
     '--dsh-frame-ring-highlight': frameRingHighlight,
     '--dsh-chrome-topbar-bg': frameBg,
+    '--dsh-chrome-topbar-pattern': 'none',
     '--dsh-chrome-tab-active-bg': tabActiveBg,
     '--dsh-chrome-tab-active-shadow': isDark
       ? '0 1px 2px rgb(0 0 0 / 0.12)'

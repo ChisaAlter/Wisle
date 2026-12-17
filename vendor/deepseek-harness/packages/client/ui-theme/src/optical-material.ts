@@ -421,6 +421,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     }
   }
 
+  const l0TintPercent = s >= 1 ? 88 : Math.round(18 + 60 * s)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
   const l2SurfaceAlpha = Math.round((s ** 1.2) * 94)
@@ -434,7 +435,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   return {
     flatChrome: false,
     effectiveSolidity,
-    l0TintPercent: 0,
+    l0TintPercent,
     l1TabAlpha,
     l1RowAlpha,
     l2SurfaceAlpha,
@@ -672,11 +673,21 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   const viewpillTrackSolid = solidColor(base, mode, '--dsh-viewpill-track-bg', '--dsh-panel-rail-bg')
   const menuGroupSolid = solidColor(base, mode, '--dsw-alias-menu-group-header-fill', '--dsh-panel-elevated-bg')
 
-  // Single unified L0 frame canvas via --dsw-alias-bg-base; chrome bars stay transparent
-  // so rounded workspace insets share one seamless tint without corner seams.
-  tokens['--dsh-chrome-topbar-bg'] = 'transparent'
-  tokens['--dsh-sidebar-bg'] = 'transparent'
-  tokens['--dsw-specific-sidebar-fill'] = 'transparent'
+  // Painted backdrops (gradient / non-transparent wallpaper) tint L0 chrome with the
+  // active family's frame/sidebar hue at `l0TintPercent` so sidebar & topbar visibly follow
+  // theme switches while preserving translucency. Native materials and full-transparent
+  // wallpaper keep L0 chrome bars transparent so the compositor / wallpaper shines through.
+  const frameSolid = solidColor(base, mode, '--dsh-chrome-topbar-bg', '--dsw-specific-sidebar-fill')
+  const sidebarSolid = solidColor(base, mode, '--dsh-sidebar-bg', '--dsw-specific-sidebar-fill')
+  if (isPaintedBackdrop && !transparentLive) {
+    tokens['--dsh-chrome-topbar-bg'] = mixAlpha(frameSolid, m.l0TintPercent)
+    tokens['--dsh-sidebar-bg'] = mixAlpha(sidebarSolid, m.l0TintPercent)
+    tokens['--dsw-specific-sidebar-fill'] = mixAlpha(sidebarSolid, m.l0TintPercent)
+  } else {
+    tokens['--dsh-chrome-topbar-bg'] = 'transparent'
+    tokens['--dsh-sidebar-bg'] = 'transparent'
+    tokens['--dsw-specific-sidebar-fill'] = 'transparent'
+  }
   const tabActiveBg = mode === 'dark' && s < 0.96
     ? (transparentLive
         ? 'rgba(255, 255, 255, 0.14)'

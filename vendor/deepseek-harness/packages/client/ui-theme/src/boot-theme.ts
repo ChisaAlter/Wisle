@@ -30,6 +30,9 @@ import { TRANSPARENT_GLASS_SOLIDITY, isWallpaperDataUrl } from './wallpaper.ts'
  */
 export const BACKDROP_ATTR = 'data-dsh-backdrop'
 
+/** Root attribute naming the active theme family id (`deepseek`, `amber`, `celadon`, …). */
+export const THEME_FAMILY_ATTR = 'data-dsh-theme'
+
 /** Effective backdrop material mode projected onto `html[data-dsh-backdrop]`. */
 export type BackdropMode = OpticalBackdropMode
 
@@ -77,6 +80,10 @@ export interface ThemeBootPayload {
   lightSkin?: ThemeSkinId
   /** Presentation skin for the dark half. */
   darkSkin?: ThemeSkinId
+  /** Resolved theme family id for the light half. */
+  lightThemeId?: string
+  /** Resolved theme family id for the dark half. */
+  darkThemeId?: string
   /** Canvas color for the light half before the token sheet paints. */
   lightBackground?: string
   /** Canvas color for the dark half before the token sheet paints. */
@@ -158,6 +165,8 @@ export function buildThemeBootPayload(section: ThemeSettings | undefined): Theme
     darkTokens: tokensFor(settings, 'dark'),
     lightSkin: skinFor(settings, 'light'),
     darkSkin: skinFor(settings, 'dark'),
+    lightThemeId: familyFor(settings, 'light').id,
+    darkThemeId: familyFor(settings, 'dark').id,
     lightBackground: backgroundFor(settings, 'light'),
     darkBackground: backgroundFor(settings, 'dark'),
     fontSizeInterface: settings.fontSizeInterface,
@@ -215,6 +224,8 @@ function bootThemeScript(payload: ThemeBootPayload): string {
   const darkTokens = ${JSON.stringify(payload.darkTokens)}
   const lightSkin = ${JSON.stringify(payload.lightSkin ?? DEFAULT_THEME_SKIN)}
   const darkSkin = ${JSON.stringify(payload.darkSkin ?? DEFAULT_THEME_SKIN)}
+  const lightThemeId = ${JSON.stringify(payload.lightThemeId ?? DEFAULT_FAMILY_ID)}
+  const darkThemeId = ${JSON.stringify(payload.darkThemeId ?? DEFAULT_FAMILY_ID)}
   const fontSizeInterface = ${JSON.stringify(payload.fontSizeInterface)}
   const glassOpacity = ${JSON.stringify(payload.glassOpacity)}
   const systemDark = preference === 'system'
@@ -222,6 +233,7 @@ function bootThemeScript(payload: ThemeBootPayload): string {
     && matchMedia('(prefers-color-scheme: dark)').matches
   const dark = preference === 'dark' || systemDark
   const skin = dark ? darkSkin : lightSkin
+  const themeId = dark ? darkThemeId : lightThemeId
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   document.documentElement.style.fontSize = fontSizeInterface + 'px'
   const minimal = ${JSON.stringify(payload.minimalMode === true)}
@@ -245,6 +257,7 @@ function bootThemeScript(payload: ThemeBootPayload): string {
   document.documentElement.dataset.dsThemeSource = preference
   if (skin === 'default') document.documentElement.removeAttribute('data-dsh-skin')
   else document.documentElement.setAttribute('data-dsh-skin', skin)
+  document.documentElement.setAttribute(${JSON.stringify(THEME_FAMILY_ATTR)}, themeId)
   document.body.toggleAttribute('data-ds-dark-theme', dark)
   const tokens = dark ? darkTokens : lightTokens
   const writtenTokens = []

@@ -591,11 +591,11 @@ html[data-platform='darwin'] body {
   --dsw-specific-sidebar-glass-collapsed-hover: var(--dsw-alias-interactive-bg-hover);
   --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.55);
   --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.3);
-  --dsw-specific-sidebar-tint: color-mix(in srgb, color-mix(in srgb, var(--dsw-specific-sidebar-fill) 97%, rgb(122 155 240)) 40%, transparent);
-  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.09);
-  --dsw-specific-sidebar-wash-bottom-clear: rgb(143 137 184 / 0);
-  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.1);
-  --dsw-specific-sidebar-wash-top-clear: rgb(122 155 240 / 0);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, color-mix(in srgb, var(--dsw-specific-sidebar-fill) 97%, var(--dsw-alias-state-business-primary)) 40%, transparent);
+  --dsw-specific-sidebar-wash-bottom: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent);
+  --dsw-specific-sidebar-wash-bottom-clear: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0%, transparent);
+  --dsw-specific-sidebar-wash-top: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
+  --dsw-specific-sidebar-wash-top-clear: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0%, transparent);
 }
 
 html[data-platform='darwin'] body[data-ds-dark-theme] {
@@ -604,8 +604,8 @@ html[data-platform='darwin'] body[data-ds-dark-theme] {
   --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.15);
   --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.2);
   --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 50%, transparent);
-  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.07);
-  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.08);
+  --dsw-specific-sidebar-wash-bottom: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent);
+  --dsw-specific-sidebar-wash-top: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);
 }
 
 /* Unified optical menu-surface binding (owned exclusively by design-platform.css
@@ -623,10 +623,11 @@ html[data-dsh-backdrop] body {
 /* ============================================================================
  * DeepSeek No-Effect Light ("Mineral Atelier" — static architectural studio
  * tones, zero animations/WebGL/main-surface live blur, unmistakable composer
- * and input figure-ground separation). Scoped to `data-dsh-backdrop='solid'`
- * without a custom skin so effect-enabled, Codex, and Claude modes stay intact.
+ * and input figure-ground separation). Scoped explicitly to `data-dsh-theme='deepseek'`
+ * under `data-dsh-backdrop='solid'` so non-DeepSeek families, effect-enabled,
+ * Codex, and Claude modes stay strictly isolated.
  * ============================================================================ */
-html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body {
+html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body {
   --dsw-alias-bg-base: #f1f4f9;
   --dsw-alias-bg-layer-1: #f1f4f9;
   --dsw-alias-bg-layer-2: #ffffff;
@@ -696,10 +697,12 @@ html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body {
   --dsh-window-ring: rgba(15, 25, 48, 0.16);
   --dsh-frame-ring-highlight: rgba(255, 255, 255, 0.92);
   --dsh-chrome-topbar-bg: #dfe6f0;
-  --dsh-chrome-topbar-pattern:
-    radial-gradient(58% 140% at 10% 0%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 64%),
-    radial-gradient(50% 130% at 92% 100%, rgba(148, 174, 218, 0.28) 0%, rgba(148, 174, 218, 0) 66%),
-    linear-gradient(158deg, #e7edf6 0%, #dbe3ef 52%, #e3e9f3 100%);
+  --dsh-chrome-topbar-pattern: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(148, 174, 218, 0.08) 100%
+  );
   --dsh-chrome-tab-active-bg: #ffffff;
   --dsh-chrome-tab-active-border: rgba(18, 30, 56, 0.16);
   --dsh-chrome-tab-active-shadow:
@@ -799,7 +802,7 @@ html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body {
  * DeepSeek No-Effect Dark ("Obsidian Studio" — deep indigo-slate architectural
  * stepping, luminous crisp bevel rims, unmistakable lifted composer & inputs).
  * ============================================================================ */
-html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body[data-ds-dark-theme] {
+html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) body[data-ds-dark-theme] {
   --dsw-alias-bg-base: #121722;
   --dsw-alias-bg-layer-1: #121722;
   --dsw-alias-bg-layer-2: #1c2333;
@@ -869,10 +872,12 @@ html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body[data-ds-dark-theme] {
   --dsh-window-ring: rgba(186, 208, 255, 0.16);
   --dsh-frame-ring-highlight: rgba(212, 228, 255, 0.11);
   --dsh-chrome-topbar-bg: #0a0d14;
-  --dsh-chrome-topbar-pattern:
-    radial-gradient(60% 135% at 10% 0%, rgba(92, 138, 232, 0.15) 0%, rgba(92, 138, 232, 0) 60%),
-    radial-gradient(54% 120% at 92% 100%, rgba(72, 104, 190, 0.10) 0%, rgba(72, 104, 190, 0) 64%),
-    linear-gradient(158deg, #0e131e 0%, #090c12 52%, #0c1019 100%);
+  --dsh-chrome-topbar-pattern: linear-gradient(
+    180deg,
+    rgba(92, 138, 232, 0.08) 0%,
+    rgba(92, 138, 232, 0) 42%,
+    rgba(72, 104, 190, 0.05) 100%
+  );
   --dsh-chrome-tab-active-bg: #20283a;
   --dsh-chrome-tab-active-border: rgba(186, 208, 255, 0.20);
   --dsh-chrome-tab-active-shadow:

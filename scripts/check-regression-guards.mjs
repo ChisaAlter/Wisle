@@ -46,8 +46,15 @@ const VERTICAL_SYMMETRY_EXTRA_DIRS = [
 const HARNESS_CLIENT_PACKAGES_DIR = 'vendor/deepseek-harness/packages/client';
 const SESSION_TAB_BAR_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-workspace/src/client/SessionTabBar.module.css';
 const APP_FRAME_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-layout/src/client/AppFrame.module.css';
+const SIDEBAR_ROOT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css';
+const HEADER_LEADING_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/HeaderLeadingControls.module.css';
+const UI_THEME_STYLES_DIR = 'vendor/deepseek-harness/packages/client/ui-theme/src/styles';
+const HARNESS_CHROME_INJECT_PATH = 'src/main/harness-chrome-inject.js';
+const MAIN_CHROME_PATH = 'src/main/chrome.js';
 const CONVERSATION_ROOT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css';
 const SIDEBAR_RIGHT_CSS_PATH = 'vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css';
+const CSS_NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
+const COLOR_OR_BRAND_DECL_RE = /(?:^|;)\s*(?:(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?-color|outline-color|fill|stroke|box-shadow)\s*:|--(?:dsw|dsh)-(?:alias|specific|chrome|sidebar|workspace|panel|composer|brand|theme|surface|gradient|shadow|accent)[\w-]*\s*:|--[\w-]+\s*:[^;]*(?:#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix|linear-gradient|radial-gradient|conic-gradient)\s*\())/i;
 const ASYMMETRIC_PADDING_ALLOWLIST = new Map([
   // Classic bottom-underlined view tab strip (`padding: 0 0 11px` reserves room for the 2px ::after bar).
   [CONVERSATION_ROOT_CSS_PATH, new Set(['.tab'])],
@@ -217,6 +224,264 @@ function collectHarnessClientSrcDirs(root) {
 }
 
 /**
+ * Split a comma-separated CSS selector list at top-level commas.
+ * @param {string} selectorList
+ * @returns {string[]}
+ */
+function splitTopLevelSelectors(selectorList) {
+  /** @type {string[]} */
+  const out = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of selectorList) {
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      const trimmed = current.trim();
+      if (trimmed) out.push(trimmed);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  const trimmed = current.trim();
+  if (trimmed) out.push(trimmed);
+  return out;
+}
+
+/**
+ * Advance past a balanced `{ ... }` block starting immediately after `{`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function skipCssBalancedBraces(css, start) {
+  let pos = start;
+  let depth = 1;
+  while (pos < css.length && depth > 0) {
+    if (css[pos] === '{') depth += 1;
+    else if (css[pos] === '}') depth -= 1;
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
+ * Find the end of a CSS rule header at top-level `{`, `;`, or `}`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function findCssHeaderEnd(css, start) {
+  let pos = start;
+  let paren = 0;
+  let bracket = 0;
+  while (pos < css.length) {
+    const ch = css[pos];
+    if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket += 1;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
+ * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
+ * @param {string} css
+ * @returns {Array<{ selector: string, body: string }>}
+ */
+function extractCssStyleRules(css) {
+  /** @type {Array<{ selector: string, body: string }>} */
+  const rules = [];
+  const n = css.length;
+  /** @param {number} start */
+  const scanBlock = (start) => {
+    let pos = start;
+    while (pos < n) {
+      while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
+      if (pos >= n || css[pos] === '}') return pos + 1;
+      const headerStart = pos;
+      pos = findCssHeaderEnd(css, pos);
+      if (pos >= n) return pos;
+      if (css[pos] === ';') { pos += 1; continue; }
+      if (css[pos] === '}') return pos + 1;
+      const header = css.slice(headerStart, pos).trim();
+      pos += 1;
+      if (header.startsWith('@')) {
+        pos = CSS_NESTED_AT_RULE_RE.test(header) ? scanBlock(pos) : skipCssBalancedBraces(css, pos);
+        continue;
+      }
+      const bodyStart = pos;
+      pos = skipCssBalancedBraces(css, pos);
+      const body = css.slice(bodyStart, pos - 1);
+      if (header) rules.push({ selector: header, body });
+    }
+    return pos;
+  };
+  scanBlock(0);
+  return rules;
+}
+
+/**
+ * Strip JS single-line and block comments for static source checks.
+ * @param {string} source
+ * @returns {string}
+ */
+function stripJsComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkAppFrameSsot(root, violations) {
+  const appFrameAbs = join(root, APP_FRAME_CSS_PATH);
+  if (!existsSync(appFrameAbs)) return;
+  const css = stripCssComments(read(appFrameAbs));
+  if (!/var\(--dsh-desktop-topbar-height\b/.test(css)) {
+    fail(violations, APP_FRAME_CSS_PATH, 'must consume --dsh-desktop-topbar-height SSOT token');
+  }
+  for (const { selector, body } of extractCssStyleRules(css)) {
+    if (!body.includes('--dsh-chrome-topbar-pattern')) continue;
+    for (const rawSel of splitTopLevelSelectors(selector)) {
+      const sel = rawSel.replace(/\s+/g, ' ').trim();
+      if (sel.includes(':not([data-desktop-tabs])') && /\.sidebarCol\b/.test(sel)) {
+        fail(violations, APP_FRAME_CSS_PATH, 'classic .frame:not([data-desktop-tabs]) .sidebarCol must not mount --dsh-chrome-topbar-pattern');
+      }
+    }
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkSidebarRootSsot(root, violations) {
+  const sidebarRootAbs = join(root, SIDEBAR_ROOT_CSS_PATH);
+  if (!existsSync(sidebarRootAbs)) return;
+  const css = stripCssComments(read(sidebarRootAbs));
+  for (const token of ['--dsh-desktop-topbar-height', '--dsh-sidebar-top-control-size', '--dsh-sidebar-top-control-gap']) {
+    if (!new RegExp(`var\\(${token}\\b`).test(css)) {
+      fail(violations, SIDEBAR_ROOT_CSS_PATH, `must consume ${token} SSOT token`);
+    }
+  }
+  for (const { selector, body } of extractCssStyleRules(css)) {
+    if (!/(?:^|;)\s*background(?:-color|-image)?\s*:/i.test(body)) continue;
+    for (const rawSel of splitTopLevelSelectors(selector)) {
+      const sel = rawSel.replace(/\s+/g, ' ').trim();
+      const isRootTabsFork = /\.root\b[^\s,{]*\[data-desktop-tabs-active\]/.test(sel)
+        || /\[data-desktop-tabs-active\][^{]*\.root\b/.test(sel);
+      if (isRootTabsFork && !/(?<!:not\()\[data-phone\]/.test(sel)) {
+        fail(violations, SIDEBAR_ROOT_CSS_PATH, `non-phone .root must not fork background by [data-desktop-tabs-active] ("${sel}")`);
+      }
+    }
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkHeaderLeadingSsot(root, violations) {
+  const headerLeadingAbs = join(root, HEADER_LEADING_CSS_PATH);
+  if (!existsSync(headerLeadingAbs)) return;
+  const css = stripCssComments(read(headerLeadingAbs));
+  for (const token of ['--dsh-sidebar-top-control-size', '--dsh-sidebar-top-control-gap']) {
+    if (!new RegExp(`var\\(${token}\\b`).test(css)) {
+      fail(violations, HEADER_LEADING_CSS_PATH, `must consume ${token} SSOT token`);
+    }
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkElectronChromeSsot(root, violations) {
+  const injectAbs = join(root, HARNESS_CHROME_INJECT_PATH);
+  if (existsSync(injectAbs)) {
+    const code = stripJsComments(read(injectAbs));
+    const hasHeightFork = /\bCLASSIC_(?:CAPTION_HEIGHT|CONTROL_HEIGHT|EDGE_Y)\b/.test(code)
+      || /(?:isDesktopTabsMode\(\)|desktopTabs)[^;\n]*\?\s*(?:CAPTION_HEIGHT|40)\s*:\s*44\b/.test(code)
+      || /(?:isDesktopTabsMode\(\)|desktopTabs)[^;\n]*\?\s*(?:CONTROL_HEIGHT|28)\s*:\s*30\b/.test(code);
+    if (hasHeightFork) {
+      fail(violations, HARNESS_CHROME_INJECT_PATH, 'forbidden Classic vs Tabs chrome height fork (40/44 or 28/30); keep unified 40px/28px SSOT');
+    }
+    if (!/\bconst\s+CAPTION_HEIGHT\s*=\s*40\b/.test(code) || !/\bconst\s+CONTROL_HEIGHT\s*=\s*28\b/.test(code)) {
+      fail(violations, HARNESS_CHROME_INJECT_PATH, 'must define unified CAPTION_HEIGHT = 40 and CONTROL_HEIGHT = 28');
+    }
+    const rootThemeAttrs = /\bconst\s+ROOT_THEME_ATTRS\s*=\s*\[([^\]]*)\]/.exec(code);
+    if (!rootThemeAttrs || !/['"]data-dsh-theme['"]/.test(rootThemeAttrs[1])) {
+      fail(violations, HARNESS_CHROME_INJECT_PATH, 'ROOT_THEME_ATTRS must include "data-dsh-theme"');
+    }
+  }
+
+  const chromeAbs = join(root, MAIN_CHROME_PATH);
+  if (existsSync(chromeAbs)) {
+    const code = stripJsComments(read(chromeAbs));
+    const hasTrafficLightFork = /\bMAC_(?:CLASSIC|TABS)_TRAFFIC_LIGHT_Y\b/.test(code)
+      || /desktopTabs[^;\n]*\?\s*13\s*:\s*18\b/.test(code)
+      || /trafficLightPosition[^;\n]*y:\s*18\b/.test(code)
+      || /setWindowButtonPosition\([^)]*:\s*18\b/.test(code);
+    if (hasTrafficLightFork) {
+      fail(violations, MAIN_CHROME_PATH, 'forbidden macOS traffic light Y fork (13/18); keep unified y=13 across Tabs and Classic');
+    }
+  }
+}
+
+/**
+ * Static Gate 1 (Cross-Package SSOT): enforce unified topbar/sidebar tokens,
+ * zero 40/44 or 13/18 Electron mode forks, and unified L0 chrome surfaces.
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkDesktopShellSsotInvariants(root, violations) {
+  checkAppFrameSsot(root, violations);
+  checkSidebarRootSsot(root, violations);
+  checkHeaderLeadingSsot(root, violations);
+  checkElectronChromeSsot(root, violations);
+}
+
+/**
+ * Static Gate 2 (CSS Theme Scope): forbid any bare `:not([data-dsh-skin])`
+ * color/gradient/brand token rule in `ui-theme/src/styles/*.css` unless
+ * explicitly scoped to `[data-dsh-theme='deepseek']`.
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkUiThemeSkinScope(root, violations) {
+  const stylesDir = join(root, UI_THEME_STYLES_DIR);
+  if (!existsSync(stylesDir)) return;
+  for (const full of walk(stylesDir)) {
+    const r = rel(root, full);
+    if (!r.endsWith('.css')) continue;
+    const css = stripCssComments(read(full));
+    for (const { selector, body } of extractCssStyleRules(css)) {
+      if (!COLOR_OR_BRAND_DECL_RE.test(body)) continue;
+      for (const rawSel of splitTopLevelSelectors(selector)) {
+        const sel = rawSel.replace(/\s+/g, ' ').trim();
+        if (
+          /:not\(\s*\[data-dsh-skin\]\s*\)/.test(sel)
+          && !/\[data-dsh-theme\s*=\s*['"]?deepseek['"]?\s*\]/i.test(sel)
+        ) {
+          fail(
+            violations,
+            r,
+            `forbidden bare :not([data-dsh-skin]) color/gradient/brand rule "${sel}" without [data-dsh-theme='deepseek'] scope`,
+          );
+        }
+      }
+    }
+  }
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  */
@@ -279,6 +544,8 @@ function checkDesignInvariants(root, violations) {
     }
   }
   checkDesktopChromeSymmetry(root, violations);
+  checkDesktopShellSsotInvariants(root, violations);
+  checkUiThemeSkinScope(root, violations);
   for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
     const abs = join(root, relPath);
     if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);

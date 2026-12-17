@@ -34,6 +34,12 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 - **次级工具控件静息态无框**：输入框底部工具栏的次级动作与选择器（如 `+` 菜单按钮、权限/模式选择、模型选择等）静息态保持透明无描边、自然融入输入框，仅主行动按钮（如发送/停止）保留实心填充；仅在 `hover` / `active` / 展开态（`aria-expanded="true"`）使用统一克制的柔和浅底（`--dsw-alias-interactive-bg-hover` / `--dsw-alias-interactive-bg-active`）并保留 `:focus-visible` 键盘焦点环；禁止在任何主题或背景材质（含 Solid 纯色背景）下给这些次级控件套静息态实心底色或边框/内描边。
 - **弹出菜单触发器支持二次点击收回**：点击触发按钮展开弹出菜单或浮层后，再次点击同一触发按钮必须立即收回，且 `aria-expanded` 与实际开闭状态保持严格同步，不得因编辑区聚焦、outside-click 竞态或异步状态追踪提前清掉触发源而无法收回。
 
+### 2.4 架构红线 · Architectural Redlines
+
+- **跨模式顶栏/侧栏 SSOT**：Tabs 与 Classic 模式共享单一几何与画布事实源（`--dsh-desktop-topbar-height: 40px`、`--dsh-sidebar-top-control-size: 28px`、`--dsh-sidebar-top-control-gap: 6px`、Electron 主进程顶栏 40 / 按钮 28 / macOS 红绿灯 `y=13`），严禁按布局模式分叉高度、坐标或侧栏底色。
+- **主题专属 CSS 严格限定家族作用域**：主题专属颜色/渐变/品牌 token 规则禁止使用裸 `:not([data-dsh-skin])`，必须显式限定 `html[data-dsh-theme='<familyId>']`（如 DeepSeek 块须限定 `[data-dsh-theme='deepseek']`），防止级联污染派生配色主题。
+- **禁止修改审计算法掩盖视觉异常**：不得通过放宽阈值、跳过 Classic 分支或改写几何/表面审计算法来掩盖真实视觉/布局缺陷，所有异常必须根因修复。
+
 ---
 
 ## 3. Focus & Floating Elevation / 聚焦与悬浮阴影规范

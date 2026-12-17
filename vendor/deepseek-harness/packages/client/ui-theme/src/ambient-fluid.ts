@@ -72,6 +72,8 @@ const BACKDROP_ATTR_NAME = 'data-dsh-backdrop'
 const MINIMAL_ATTR_NAME = 'data-dsh-minimal'
 /** Root attribute carrying the active presentation skin (`codex`, `claude`, or absent). */
 const SKIN_ATTR_NAME = 'data-dsh-skin'
+/** Root attribute carrying the active theme family id (`deepseek`, `amber`, `celadon`, …). */
+const THEME_ATTR_NAME = 'data-dsh-theme'
 /** Root attribute the desktop shell sets while its window is minimized or hidden. */
 export const WINDOW_HIDDEN_ATTR = 'data-dshd-window-hidden'
 
@@ -1411,7 +1413,7 @@ export function createAmbientFluidRenderer(
     observer = new MutationObserver(onThemeMutation)
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: [SKIN_ATTR_NAME, BACKDROP_ATTR_NAME, MINIMAL_ATTR_NAME, WINDOW_HIDDEN_ATTR],
+      attributeFilter: [SKIN_ATTR_NAME, THEME_ATTR_NAME, BACKDROP_ATTR_NAME, MINIMAL_ATTR_NAME, WINDOW_HIDDEN_ATTR],
     })
     observer.observe(document.body, {
       attributes: true,

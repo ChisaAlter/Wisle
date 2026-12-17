@@ -19,6 +19,9 @@ export const DARK_ATTRIBUTE = 'data-ds-dark-theme'
 /** Root attribute naming the active presentation skin (`claude`, `codex`, …). */
 export const SKIN_ATTRIBUTE = 'data-dsh-skin'
 
+/** Root attribute naming the active theme family id (`deepseek`, `amber`, `celadon`, …). */
+export const THEME_FAMILY_ATTRIBUTE = 'data-dsh-theme'
+
 /**
  * Root attribute publishing the theme source (`light`, `dark`, or `system`)
  * for host shells that mirror it into the native theme (the Electron preload
@@ -91,6 +94,12 @@ export class ThemePresenter {
     const skin = snapshot.active.skin ?? 'default'
     if (skin === 'default') document.documentElement.removeAttribute(SKIN_ATTRIBUTE)
     else document.documentElement.setAttribute(SKIN_ATTRIBUTE, skin)
+    const activeId = snapshot.active.id
+    const fallbackFamilyId = scheme === 'dark' ? snapshot.activeDarkThemeId : snapshot.activeLightThemeId
+    const themeFamilyId = activeId && activeId !== 'light' && activeId !== 'dark'
+      ? activeId
+      : (fallbackFamilyId || 'deepseek')
+    document.documentElement.setAttribute(THEME_FAMILY_ATTRIBUTE, themeFamilyId)
     const body = document.body
     if (scheme === 'dark') body.setAttribute(DARK_ATTRIBUTE, '')
     else body.removeAttribute(DARK_ATTRIBUTE)
@@ -144,6 +153,7 @@ export class ThemePresenter {
     document.documentElement.style.removeProperty('color-scheme')
     document.documentElement.removeAttribute(THEME_SOURCE_ATTRIBUTE)
     document.documentElement.removeAttribute(SKIN_ATTRIBUTE)
+    document.documentElement.removeAttribute(THEME_FAMILY_ATTRIBUTE)
     const body = document.body
     this.adoptBootTokens(body)
     body.removeAttribute(DARK_ATTRIBUTE)

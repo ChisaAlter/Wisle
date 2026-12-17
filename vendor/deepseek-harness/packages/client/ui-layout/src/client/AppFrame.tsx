@@ -797,7 +797,7 @@ export function AppFrame({
         ...(desktopTabs
           ? {
             gridTemplateColumns: `${motion.effectiveSidebarWidth}px minmax(0, 1fr)`,
-            gridTemplateRows: '40px minmax(0, 1fr) auto',
+            gridTemplateRows: 'var(--dsh-desktop-topbar-height, 40px) minmax(0, 1fr) auto',
           }
           : {
             gridTemplateColumns: phone
