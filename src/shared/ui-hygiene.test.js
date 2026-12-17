@@ -401,7 +401,7 @@ test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar 
   const handoffStart = src.indexOf('export function createSessionHandoffActions');
   assert.ok(handoffStart >= 0, 'createSessionHandoffActions present');
   const handoffSlice = src.slice(handoffStart);
-  assert.match(handoffSlice, /if\s*\(!kind\)\s*return\s+null/);
+  assert.match(handoffSlice, /if\s*\(!decoded\)\s*return\s+null/);
 });
 
 test('shared --dsw-target-size-* tokens are defined across token sheets and applied to compact surfaces', () => {
