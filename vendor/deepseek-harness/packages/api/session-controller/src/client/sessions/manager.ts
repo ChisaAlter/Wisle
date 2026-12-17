@@ -419,6 +419,15 @@ export class SessionManager {
             if (s.running && !removedSincePull.has(s.sessionId)) this.engagedSessions.add(s.sessionId)
           }
           const summaries = mutations.reduce(applyMutation, baseline)
+          // Preserve actively retained presentation-owned (e.g. managed Whale bot) summaries
+          // that ordinary `session/list` intentionally hides to preserve zero-leak invariants.
+          const presentIds = new Set(summaries.map(s => s.sessionId))
+          for (const prev of established) {
+            if (prev.presentation !== undefined && this.sessions.has(prev.sessionId) && !presentIds.has(prev.sessionId)) {
+              summaries.push(prev)
+              presentIds.add(prev.sessionId)
+            }
+          }
           this.summaries = summaries
           // A full list can remove identities without a removal frame.
           const retained = this.retainedIds(summaries)
@@ -827,6 +836,18 @@ export class SessionManager {
         && prev.origin === entry.origin && prev.title === entry.title && prev.depth === entry.depth
         && prev.formatStatus === entry.formatStatus
         && prev.projectionValues === entry.projectionValues
+        && prev.targetMode === entry.targetMode
+        && prev.targetDeviceId === entry.targetDeviceId
+        && prev.executionTarget === entry.executionTarget
+        && prev.backend === entry.backend
+        && prev.spaceId === entry.spaceId
+        && prev.cloudState === entry.cloudState
+        && prev.placementEpoch === entry.placementEpoch
+        && prev.rootDigest === entry.rootDigest
+        && prev.presentation === entry.presentation
+        && prev.ownerTag === entry.ownerTag
+        && prev.botId === entry.botId
+        && prev.visibilityState === entry.visibilityState
       ) return prev
       this.entryCache.set(entry.sessionId, entry)
       return entry
@@ -872,11 +893,35 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
           ? { parentSessionId: mutation.summary.parentSessionId } : {}),
         ...(existing.origin === undefined && mutation.summary.origin !== undefined
           ? { origin: mutation.summary.origin } : {}),
+        ...(mutation.summary.targetMode !== undefined ? { targetMode: mutation.summary.targetMode } : {}),
+        ...(mutation.summary.targetDeviceId !== undefined ? { targetDeviceId: mutation.summary.targetDeviceId } : {}),
+        ...(mutation.summary.executionTarget !== undefined ? { executionTarget: mutation.summary.executionTarget } : {}),
+        ...(mutation.summary.backend !== undefined ? { backend: mutation.summary.backend } : {}),
+        ...(mutation.summary.spaceId !== undefined ? { spaceId: mutation.summary.spaceId } : {}),
+        ...(mutation.summary.cloudState !== undefined ? { cloudState: mutation.summary.cloudState } : {}),
+        ...(mutation.summary.placementEpoch !== undefined ? { placementEpoch: mutation.summary.placementEpoch } : {}),
+        ...(mutation.summary.rootDigest !== undefined ? { rootDigest: mutation.summary.rootDigest } : {}),
+        ...(mutation.summary.presentation !== undefined ? { presentation: mutation.summary.presentation } : {}),
+        ...(mutation.summary.ownerTag !== undefined ? { ownerTag: mutation.summary.ownerTag } : {}),
+        ...(mutation.summary.botId !== undefined ? { botId: mutation.summary.botId } : {}),
+        ...(mutation.summary.visibilityState !== undefined ? { visibilityState: mutation.summary.visibilityState } : {}),
       }
       if (filled.cwd === existing.cwd && filled.parentSessionId === existing.parentSessionId
         && filled.origin === existing.origin && filled.blank === existing.blank
         && filled.agentAvailable === existing.agentAvailable && filled.running === existing.running
         && filled.formatStatus === existing.formatStatus
+        && filled.targetMode === existing.targetMode
+        && filled.targetDeviceId === existing.targetDeviceId
+        && filled.executionTarget === existing.executionTarget
+        && filled.backend === existing.backend
+        && filled.spaceId === existing.spaceId
+        && filled.cloudState === existing.cloudState
+        && filled.placementEpoch === existing.placementEpoch
+        && filled.rootDigest === existing.rootDigest
+        && filled.presentation === existing.presentation
+        && filled.ownerTag === existing.ownerTag
+        && filled.botId === existing.botId
+        && filled.visibilityState === existing.visibilityState
       ) return [...summaries]
       return summaries.map(summary => summary.sessionId === mutation.summary.sessionId ? filled : summary)
     }

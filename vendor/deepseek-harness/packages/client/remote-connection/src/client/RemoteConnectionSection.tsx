@@ -69,7 +69,13 @@ function QrLoginCard({ t, useRemoteConnection, create, cancel, reload }: Pick<Re
     <header className={css.cardHeader}>
       <h3 className={css.methodTitle}>{t('qrTitle')}</h3>
       <div className={css.cardActions}>
-        <Button variant="primary" size="sm" disabled={busy} onClick={create}>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={busy}
+          loading={phase === 'creating'}
+          onClick={create}
+        >
           {t(regenerate ? 'regenerate' : 'generate')}
         </Button>
         {(ticket !== null || phase === 'creating') && <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{t('cancel')}</Button>}

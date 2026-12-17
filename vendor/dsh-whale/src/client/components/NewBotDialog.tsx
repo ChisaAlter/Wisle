@@ -52,7 +52,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
-import { Input, ModalDialog, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
+import { Button, Input, ModalDialog, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
 export interface NewBotDialogProps {
   open: boolean;
@@ -841,15 +841,16 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
             <button type="button" className="dsh-bots-btn" disabled={submitting} onClick={() => { if (!submitting) onClose(); }}>
               {tr('bots.new.cancel', 'Cancel')}
             </button>
-            <button
+            <Button
               type="button"
-              className="dsh-bots-btn"
-              data-variant="primary"
+              variant="primary"
               disabled={!name.trim() || submitting}
+              loading={submitting}
+              feedback={submitting ? tr('bots.new.creating', 'Creating…') : undefined}
               onClick={() => void handleSubmit()}
             >
-              {submitting ? tr('bots.new.creating', 'Creating…') : tr('bots.new.create', 'Create')}
-            </button>
+              {tr('bots.new.create', 'Create')}
+            </Button>
           </div>
         </div>
 

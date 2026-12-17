@@ -379,6 +379,79 @@ describe('open-in-app browser half', () => {
     expect(ctx.slots.entries('sidebar.right.tab.files.actions')).toHaveLength(0)
   })
 
+  it('hides the titlebar directory opener and blocks workspace.openLocal for Whale/Bot sessions while keeping ordinary and project sessions', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ apps: ['finder', 'cursor'] }), { status: 200 })))
+    const { ctx, fiber, list, commands } = await bench()
+    try {
+      const normalId = 'normal' as SessionId
+      const botId = 'bot-home' as SessionId
+      const botSubId = 'bot-sub' as SessionId
+      const projectId = 'proj' as SessionId
+      list.set({
+        ...list.getSnapshot(),
+        ids: [normalId, botId, botSubId, projectId],
+        byId: {
+          [normalId]: { id: normalId, displayTitle: 'Normal', cwd: '/workspace', running: false, blank: false, updatedAt: 1, retainedBy: {} },
+          [botId]: {
+            id: botId, displayTitle: '剁椒鱼头', cwd: '/home/user/.whaleisle/bots/bot-1',
+            running: false, blank: false, updatedAt: 2, retainedBy: { mainView: 1 },
+            presentation: { owner: 'dsh-bots:home', title: '剁椒鱼头' },
+          },
+          [botSubId]: {
+            id: botSubId, displayTitle: 'Sub', cwd: '/home/user/.whaleisle/bots/bot-1',
+            origin: 'subagent', parentId: botId, running: false, blank: false, updatedAt: 3, retainedBy: {},
+          },
+          [projectId]: {
+            id: projectId, displayTitle: 'Project', cwd: '/app-data/projects/p1',
+            running: false, blank: false, updatedAt: 4, retainedBy: {},
+            presentation: { owner: 'project', title: 'Project', workingDirectory: '/repo' },
+          },
+        },
+      })
+
+      const entry = ctx.slots.entries('conversation.session.header.utilities')[0]!
+      const face = (entry.inject as unknown as () => OpenInAppActionInjected)()
+      await vi.waitFor(() => { expect(face.hooks.openInAppApps.getSnapshot()).toEqual(['finder', 'cursor']) })
+
+      const renderHeaderOpener = (sessionId: SessionId) => render(createElement(entry.component as never, {
+        sessionId,
+        useSessions: bindSnapshotSelector(list),
+        useWorkspaces: (sel: (state: { scratchCwd: string }) => unknown) => sel({ scratchCwd: '/scratch' }),
+        useOpenInAppApps: bindSnapshotSelector(face.hooks.openInAppApps),
+        useOpenInAppChoice: bindSnapshotSelector(face.hooks.openInAppChoice),
+        useOpenInAppLaunch: bindSnapshotSelector(face.hooks.openInAppLaunch),
+        useShortcuts: bindSnapshotSelector(face.hooks.shortcuts),
+        launch: face.launch,
+        choose: face.choose,
+        report: face.report,
+        iconUrl: face.iconUrl,
+        t: makeTranslate(en),
+      } as never))
+
+      const botView = renderHeaderOpener(botId)
+      expect(botView.container.querySelector('[data-open-target="directory"]')).toBeNull()
+      botView.unmount()
+
+      const botSubView = renderHeaderOpener(botSubId)
+      expect(botSubView.container.querySelector('[data-open-target="directory"]')).toBeNull()
+      botSubView.unmount()
+
+      const command = commands.get('workspace.openLocal')!
+      expect(command.resolve({ region: 'page', modal: null, target: null }).status).toBe('blocked')
+
+      const normalView = renderHeaderOpener(normalId)
+      expect(normalView.container.querySelector('[data-open-target="directory"]')).not.toBeNull()
+      normalView.unmount()
+
+      const projectView = renderHeaderOpener(projectId)
+      expect(projectView.container.querySelector('[data-open-target="directory"]')).not.toBeNull()
+      projectView.unmount()
+    } finally {
+      cleanup()
+      await fiber.dispose()
+    }
+  })
+
   it('injects the controller face: availability sources, launch carrier, choice, and icon URLs', async () => {
     const fetcher = vi.fn(async (input: string | URL, init?: RequestInit) => {
       void init

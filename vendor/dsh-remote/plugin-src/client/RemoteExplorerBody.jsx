@@ -272,7 +272,7 @@ export function RemoteExplorerBody({ useTabInfo, sessionId, useSessions, t }) {
         footer={(
           <React.Fragment>
             <Button variant="ghost" size="sm" shape="pill" onClick={() => setNamePrompt(null)} disabled={!!busy}>{t('form.cancel')}</Button>
-            <Button variant="primary" size="sm" shape="pill" onClick={confirmName} disabled={!!busy || !nameDraft.trim()} loading={busy === 'rename' || busy === 'mkdir'}>{t('form.save')}</Button>
+            <Button variant="primary" size="sm" shape="pill" onClick={confirmName} disabled={!!busy || !nameDraft.trim()} loading={busy === 'rename' || busy === 'mkdir'} feedback={busy === 'rename' || busy === 'mkdir' ? t('form.saving') : undefined}>{t('form.save')}</Button>
           </React.Fragment>
         )}
       >

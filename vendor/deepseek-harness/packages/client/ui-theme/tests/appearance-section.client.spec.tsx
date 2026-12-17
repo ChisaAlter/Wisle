@@ -906,7 +906,7 @@ describe('AppearanceSection', () => {
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffect: 'gradient',
       backgroundEffectPreset: 'aurora',
-      backgroundEffectColors: ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectColors: ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'],
       backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
       backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
       backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
@@ -922,7 +922,7 @@ describe('AppearanceSection', () => {
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffect: 'gradient',
       backgroundEffectPreset: 'aurora',
-      backgroundEffectColors: ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectColors: ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'],
       backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
       backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
       backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
@@ -939,11 +939,11 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.variant'] }))
     fireEvent.click(screen.getByRole('menuitem', { name: COPY['effect.variant.chaos'] }))
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
-    // The draft starts from the shipped aurora scheme; the color edit lands on it.
+    // The draft starts from the install-default aurora scheme; the color edit lands on bloom 2 only.
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffect: 'gradient',
       backgroundEffectPreset: 'custom',
-      backgroundEffectColors: ['', '', '#2dd4bf', '#112233', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectColors: ['', '', '#34d399', '#112233', '#a78bfa', '#4ade80', '#38bdf8'],
       backgroundEffectSpeed: 160,
       backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
       backgroundEffectVariant: 'chaos',

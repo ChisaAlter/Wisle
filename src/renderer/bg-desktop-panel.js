@@ -82,6 +82,7 @@
   /** @type {BgDesktopSnapshot | null} */
   let latest = null;
   let busy = false;
+  let pendingButtonId = '';
   let startupError = '';
   let startupLoading = false;
   let transientError = '';
@@ -229,7 +230,14 @@
     const childEnabled = snap.precheck ? snap.precheck.childSessionsEnabled : true;
     const setDisabled = (/** @type {string} */ id, /** @type {boolean} */ disabled) => {
       const btn = el(id);
-      if (btn instanceof HTMLButtonElement) btn.disabled = disabled;
+      if (btn instanceof HTMLButtonElement) {
+        btn.disabled = disabled;
+        if (busy && pendingButtonId === id) {
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-busy', 'true');
+        } else if (typeof btn.removeAttribute === 'function') {
+          btn.removeAttribute('aria-busy');
+        }
+      }
     };
 
     setDisabled('btn-precheck', busy || !snap.supported);
@@ -326,10 +334,14 @@
     renderControls(snap);
   }
 
-  /** @param {Record<string, unknown>} payload */
-  async function send(payload) {
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {string} [buttonId]
+   */
+  async function send(payload, buttonId = '') {
     if (!bridge || busy) return;
     busy = true;
+    pendingButtonId = buttonId;
     transientError = '';
     if (latest) render(latest);
     try {
@@ -346,12 +358,13 @@
       renderErrorBanner(latest);
     } finally {
       busy = false;
+      pendingButtonId = '';
       if (latest) render(latest);
       else renderErrorBanner(null);
     }
   }
 
-  el('btn-precheck')?.addEventListener('click', () => { void send({ action: 'precheck' }); });
+  el('btn-precheck')?.addEventListener('click', () => { void send({ action: 'precheck' }, 'btn-precheck'); });
   el('btn-enable')?.addEventListener('click', () => {
     const chkMin = el('chk-suppress-min');
     const chkTs = el('chk-allow-ts');
@@ -359,19 +372,19 @@
       action: 'enable',
       suppressMinimized: chkMin instanceof HTMLInputElement ? chkMin.checked : true,
       allowTsConnections: chkTs instanceof HTMLInputElement ? chkTs.checked : false,
-    });
+    }, 'btn-enable');
   });
-  el('btn-restore')?.addEventListener('click', () => { void send({ action: 'restore' }); });
+  el('btn-restore')?.addEventListener('click', () => { void send({ action: 'restore' }, 'btn-restore'); });
   el('btn-start')?.addEventListener('click', () => {
     const sel = el('auth-select');
     const authMode = sel instanceof HTMLSelectElement ? sel.value : 'credui';
-    void send({ action: 'start', authMode, windowMode: 'pip' });
+    void send({ action: 'start', authMode, windowMode: 'pip' }, 'btn-start');
   });
-  el('btn-stop')?.addEventListener('click', () => { void send({ action: 'stop' }); });
-  el('btn-vis-pip')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'pip' }); });
-  el('btn-vis-normal')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'normal' }); });
-  el('btn-vis-hidden')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'hidden' }); });
-  el('btn-focus')?.addEventListener('click', () => { void send({ action: 'focus' }); });
+  el('btn-stop')?.addEventListener('click', () => { void send({ action: 'stop' }, 'btn-stop'); });
+  el('btn-vis-pip')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'pip' }, 'btn-vis-pip'); });
+  el('btn-vis-normal')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'normal' }, 'btn-vis-normal'); });
+  el('btn-vis-hidden')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'hidden' }, 'btn-vis-hidden'); });
+  el('btn-focus')?.addEventListener('click', () => { void send({ action: 'focus' }, 'btn-focus'); });
 
   const initialLoader = resilience && typeof resilience.createInitialLoader === 'function'
     ? resilience.createInitialLoader({

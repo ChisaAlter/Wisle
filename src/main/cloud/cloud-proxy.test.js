@@ -1088,3 +1088,125 @@ test('cloud-proxy enforces per-boot token, strict Host validation, OPTIONS prefl
     });
   }
 });
+
+test('cloud-proxy allowlists /spaces/:spaceId/dsh-bots/rpc and /events with unbuffered SSE and strips spoofed internal headers', async () => {
+  /** @type {Array<{ method: string, url: string, headers: http.IncomingHttpHeaders, body: string }>} */
+  const captured = [];
+  let sseAbortedResolve;
+  const sseAborted = new Promise((resolve) => { sseAbortedResolve = resolve; });
+
+  const upstream = http.createServer(async (req, res) => {
+    const body = req.method === 'POST'
+      ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+      : '';
+    captured.push({ method: req.method || 'GET', url: req.url || '/', headers: req.headers, body });
+
+    if (req.url === '/spaces/sp_bot/dsh-bots/rpc') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-Wisle-Placement-Epoch': '7',
+        'X-Wisle-Snapshot-Revision': '12',
+      });
+      res.end(JSON.stringify({ ok: true, result: { bots: [] } }));
+      return;
+    }
+
+    if (req.url === '/spaces/sp_bot/dsh-bots/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+      });
+      res.write('event: ready\ndata: {"ok":true,"placementEpoch":7}\n\n');
+      req.once('close', () => sseAbortedResolve(true));
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const upstreamOrigin = `http://127.0.0.1:${upAddr.port}`;
+
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: upstreamOrigin, accessToken: 'bot-space-jwt' }),
+    getAllowedOrigin: () => 'http://127.0.0.1:4173',
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+
+    // 1. Allowed Bot RPC route injects Bearer + X-Wisle-Space-Id and strips Cookie/Auth/spoofed internal headers.
+    const rpcRes = await fetch(`${proxyBaseUrl}/sp_bot/spaces/sp_bot/dsh-bots/rpc`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://127.0.0.1:4173',
+        'Content-Type': 'application/json',
+        Cookie: 'session=spoof',
+        Authorization: 'Bearer renderer-spoof',
+        'X-Wisle-Internal-Token': 'spoof-internal',
+        'X-Wisle-Trusted-Actor-Id': 'spoof-actor',
+        'X-Wisle-Trusted-Owner-Id': 'spoof-owner',
+        'X-Wisle-Placement-Epoch': '7',
+        'X-Wisle-Snapshot-Revision': '12',
+      },
+      body: JSON.stringify({ method: 'bots.list', params: {} }),
+    });
+    assert.equal(rpcRes.status, 200);
+    assert.equal(rpcRes.headers.get('x-wisle-placement-epoch'), '7');
+    assert.equal(rpcRes.headers.get('x-wisle-snapshot-revision'), '12');
+    assert.match(rpcRes.headers.get('access-control-expose-headers') || '', /X-Wisle-Placement-Epoch/i);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].url, '/spaces/sp_bot/dsh-bots/rpc');
+    assert.equal(captured[0].headers.authorization, 'Bearer bot-space-jwt');
+    assert.equal(captured[0].headers['x-wisle-space-id'], 'sp_bot');
+    assert.equal(captured[0].headers.cookie, undefined);
+    assert.equal(captured[0].headers['x-wisle-internal-token'], undefined);
+    assert.equal(captured[0].headers['x-wisle-trusted-actor-id'], undefined);
+    assert.equal(captured[0].headers['x-wisle-trusted-owner-id'], undefined);
+    assert.equal(captured[0].headers['x-wisle-placement-epoch'], '7');
+    assert.equal(captured[0].headers['x-wisle-snapshot-revision'], '12');
+
+    // 2. Disallowed bot subpaths and cross-space bot routes are rejected before reaching upstream.
+    const badSubpath = await fetch(`${proxyBaseUrl}/sp_bot/spaces/sp_bot/dsh-bots/admin`, {
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(badSubpath.status, 404);
+
+    const crossSpace = await fetch(`${proxyBaseUrl}/sp_bot/spaces/sp_other/dsh-bots/rpc`, {
+      method: 'POST',
+      headers: { Origin: 'http://127.0.0.1:4173', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method: 'bots.list', params: {} }),
+    });
+    assert.equal(crossSpace.status, 404);
+    assert.equal(captured.length, 1);
+
+    // 3. Allowed SSE route streams immediately with X-Accel-Buffering: no + Cache-Control: no-store and aborts upstream on client close.
+    const sseController = new AbortController();
+    const sseRes = await fetch(`${proxyBaseUrl}/sp_bot/spaces/sp_bot/dsh-bots/events`, {
+      headers: { Origin: 'http://127.0.0.1:4173', Accept: 'text/event-stream' },
+      signal: sseController.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    assert.match(sseRes.headers.get('content-type') || '', /text\/event-stream/i);
+    assert.equal(sseRes.headers.get('x-accel-buffering'), 'no');
+    assert.equal(sseRes.headers.get('cache-control'), 'no-store');
+    const reader = sseRes.body.getReader();
+    const firstChunk = await reader.read();
+    const text = new TextDecoder().decode(firstChunk.value);
+    assert.match(text, /event: ready/);
+    sseController.abort();
+    await reader.cancel().catch(() => { /* Stream already aborted by sseController.abort(). */ });
+
+    const aborted = await Promise.race([
+      sseAborted,
+      new Promise((resolve) => setTimeout(() => resolve(false), 1500)),
+    ]);
+    assert.equal(aborted, true, 'upstream SSE request must abort promptly when client disconnects');
+  } finally {
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
+});

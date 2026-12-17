@@ -813,7 +813,7 @@ export function FilePreview({
             shape="pill"
             disabled={!canSave}
             loading={saving}
-            {...(saved ? { feedback: t('preview.saved') } : {})}
+            feedback={saving ? t('preview.saving') : saved ? t('preview.saved') : undefined}
             onClick={() => { void save() }}
           >
             {t('preview.save')}
@@ -829,7 +829,16 @@ export function FilePreview({
             <>
               <DraftComparison disk={conflict} draft={draft} t={t} />
               <Button variant="outline" size="sm" disabled={saving} onClick={() => { void acceptDisk(conflict) }}>{t('conflict.accept')}</Button>
-              <Button variant="outline" size="sm" disabled={saving || !dirty} onClick={() => { void save(conflict) }}>{t('conflict.replace')}</Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving || !dirty}
+                loading={saving}
+                feedback={saving ? t('preview.saving') : undefined}
+                onClick={() => { void save(conflict) }}
+              >
+                {t('conflict.replace')}
+              </Button>
             </>
           )}
         </div>

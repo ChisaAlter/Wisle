@@ -66,6 +66,7 @@ const { createTunnelDispatcher } = require('./tunnel-dispatch');
  *   getBudgetLimitUsd?: () => number | null | undefined,
  *   isLauncherPackage?: () => boolean,
  *   deepLinkCoordinator?: ReturnType<typeof createDeepLinkCoordinator>,
+ *   whaleCodec?: { sealBotDomainState?: (ctx: Record<string, any>) => Promise<any>, hydrateBotDomainState?: (ctx: Record<string, any>) => Promise<any> },
  *   now?: () => number,
  *   log?: (line: string) => void,
  * }} options
@@ -464,6 +465,7 @@ function createCloudRuntime(options) {
       activeSpaceId = activeSession.activeSpaceId || null;
       await cloudProxy.start();
       await recoveryController.recoverStartupSession(startupEpoch);
+      void phase2Ops.reconcilePendingSwitchesOnBoot().catch(() => undefined);
     }
     await deepLinkCoordinator.flush();
     emitStateChanged();
@@ -688,9 +690,12 @@ function createCloudRuntime(options) {
       return false;
     },
     getDefaultDshHome: () => (typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : tryGetDesktopDshHome()),
+    getDeviceId: () => getCurrentDeviceState().deviceId,
+    whaleCodec: options.whaleCodec,
     getBudgetLimitUsd: options.getBudgetLimitUsd,
     clientVersion,
     now,
+    log,
   });
 
   const workspaceMoveCoordinator = createWorkspaceMoveCoordinator({
@@ -762,7 +767,11 @@ function createCloudRuntime(options) {
     signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,
     handleCloudBilling: phase2Ops.handleCloudBilling, redeemSubscriptionCode: phase2Ops.redeemSubscriptionCode,
     setSpaceSandboxConfig: phase2Ops.setSpaceSandboxConfig, exportSessionToCloud: phase2Ops.exportSessionToCloud,
-    importSessionFromCloud: phase2Ops.importSessionFromCloud, listLinkedServers: linkedServersOps.listLinkedServers,
+    importSessionFromCloud: phase2Ops.importSessionFromCloud,
+    startSwitch: phase2Ops.startSwitch, getSwitch: phase2Ops.getSwitch,
+    listPendingSwitches: phase2Ops.listPendingSwitches,
+    reconcilePendingSwitchesOnBoot: phase2Ops.reconcilePendingSwitchesOnBoot,
+    listLinkedServers: linkedServersOps.listLinkedServers,
     createLinkedServer: linkedServersOps.createLinkedServer, updateLinkedServer: linkedServersOps.updateLinkedServer,
     rotateLinkedServerSecret: linkedServersOps.rotateLinkedServerSecret, deleteLinkedServer: linkedServersOps.deleteLinkedServer,
     switchLinkedServer: linkedServersOps.switchLinkedServer, getDesktopCloudStatus,

@@ -209,11 +209,17 @@ export const BACKGROUND_EFFECT_PRESETS = [
 export type BackgroundEffectPreset = typeof BACKGROUND_EFFECT_PRESETS[number]
 
 /**
- * Install-default backdrop palette: authentic Northern Aurora spectrum
- * (aurora teal, glacial cyan, twilight indigo, borealis emerald, soft amethyst),
- * single-sourced by the `aurora` row in `client/effect-presets.ts`.
+ * Install-default Northern Aurora backdrop palette (mint emerald, glacial cyan,
+ * soft lavender, fresh mint, sky blue), single-sourced by the `aurora` preset
+ * in `client/effect-presets.ts`.
  */
-export const DEFAULT_BACKGROUND_EFFECT_COLORS = ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa']
+export const AURORA_BACKGROUND_EFFECT_COLORS = ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8']
+
+/**
+ * Install-default backdrop palette overrides: restores the signature mint-green
+ * + soft-lavender aurora while keeping base slots (`''`) theme-following.
+ */
+export const DEFAULT_BACKGROUND_EFFECT_COLORS: string[] = [...AURORA_BACKGROUND_EFFECT_COLORS]
 
 /** Install-default backdrop scheme id, matching {@link DEFAULT_BACKGROUND_EFFECT_COLORS}. */
 export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'aurora'
@@ -691,7 +697,12 @@ export function resolveWindowMaterialMode(
  */
 export function resolveThemeSettings(section: ThemeSettings | undefined): ThemeSettings {
   if (section === undefined) {
-    return { ...DEFAULT_THEME_SETTINGS, customThemes: [], backgroundEffect: defaultBackgroundEffect() }
+    return {
+      ...DEFAULT_THEME_SETTINGS,
+      customThemes: [],
+      backgroundEffectColors: [...DEFAULT_THEME_SETTINGS.backgroundEffectColors],
+      backgroundEffect: defaultBackgroundEffect(),
+    }
   }
   const storedEffect: unknown = section.backgroundEffect
   const wallpaperSources = Array.isArray(section.wallpaperSources)

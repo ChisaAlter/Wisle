@@ -579,6 +579,66 @@ function finiteTime(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/**
+ * Normalizes an authoritative bot `hostId` (e.g. `'local'` or `'cloud:<spaceId>'`),
+ * falling back to `'local'` when absent or invalid.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function normalizeBotHostId(raw) {
+  if (typeof raw !== 'string') return 'local';
+  const clean = raw.trim();
+  if (!clean || clean.length > 128 || CONTROL_CHAR_RE.test(clean)) return 'local';
+  return clean;
+}
+
+/**
+ * Normalizes an optional authoritative bot `placement` projection.
+ * @param {unknown} raw
+ * @returns {{
+ *   activeHostKind: string,
+ *   activeHostId: string,
+ *   targetInstanceId: string | null,
+ *   leaseEpoch: number,
+ *   currentRootDigest: string | null,
+ *   hostState: string | null,
+ *   snapshotRevision: number,
+ * } | undefined}
+ */
+export function normalizeBotPlacement(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = /** @type {Record<string, any>} */ (raw);
+  const hasAny = [
+    'activeHostKind', 'activeHostId', 'targetInstanceId', 'leaseEpoch',
+    'currentRootDigest', 'hostState', 'snapshotRevision',
+  ].some((k) => obj[k] !== undefined && obj[k] !== null);
+  if (!hasAny) return undefined;
+  const rawKind = typeof obj.activeHostKind === 'string' && obj.activeHostKind.trim() && !CONTROL_CHAR_RE.test(obj.activeHostKind.trim())
+    ? obj.activeHostKind.trim().slice(0, 64)
+    : 'local';
+  const activeHostId = normalizeBotHostId(obj.activeHostId);
+  const targetInstanceId = typeof obj.targetInstanceId === 'string' && obj.targetInstanceId.trim()
+    ? obj.targetInstanceId.trim().slice(0, 128)
+    : null;
+  const leaseEpoch = Number.isInteger(obj.leaseEpoch) && obj.leaseEpoch >= 1 ? obj.leaseEpoch : 1;
+  const currentRootDigest = typeof obj.currentRootDigest === 'string' && obj.currentRootDigest.trim()
+    ? obj.currentRootDigest.trim().slice(0, 128)
+    : null;
+  const hostState = typeof obj.hostState === 'string' && obj.hostState.trim()
+    ? obj.hostState.trim().slice(0, 64)
+    : null;
+  const snapshotRevision = Number.isInteger(obj.snapshotRevision) && obj.snapshotRevision >= 1 ? obj.snapshotRevision : 1;
+  return {
+    activeHostKind: rawKind,
+    activeHostId,
+    targetInstanceId,
+    leaseEpoch,
+    currentRootDigest,
+    hostState,
+    snapshotRevision,
+  };
+}
+
 /** Validates and normalizes a raw persisted bot record; returns `null` if core identity is invalid. */
 export function normalizeBotRecord(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -593,10 +653,15 @@ export function normalizeBotRecord(raw, now = Date.now()) {
     ? raw.folder
     : botFolderName(nameCheck.name);
   const createdAt = finiteTime(raw.createdAt, now);
+  const placement = normalizeBotPlacement(raw.placement);
+  const hostId = typeof raw.hostId === 'string' && raw.hostId.trim()
+    ? normalizeBotHostId(raw.hostId)
+    : (placement?.activeHostId ?? 'local');
   const record = {
     id,
     name: nameCheck.name,
-    hostId: 'local',
+    hostId,
+    ...(placement ? { placement } : {}),
     folder,
     folderWorkspaceId: typeof raw.folderWorkspaceId === 'string' && raw.folderWorkspaceId
       ? raw.folderWorkspaceId
@@ -642,6 +707,7 @@ export function createDefaultGlobalSettings() {
     skipNewHomeChatConfirm: false,
     botSidebarView: {
       sortBy: 'manual',
+      displayMode: 'list',
       hidePausedBots: false,
       hideSleepingWorkers: false,
     },

@@ -7,6 +7,7 @@
  * Coordinator Plan-Gate approval cards when a plan enters `awaiting_approval`.
  */
 import { resolveRawImOutboundBridge } from './im-needs-you.js';
+import { assertBotLeaseActive } from './fencing-guard.js';
 
 const BOT_GROUP_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-group-bridge');
 const MAX_ORIGIN_ENTRIES = 500;
@@ -295,48 +296,71 @@ export function bindRuntimeImBridges({ skip, ctx, explicitOutboundBridge, getRun
 /**
  * Create a lazy IM outbound bridge facade that dynamically resolves
  * `dsh-im`'s registered bridge via `Symbol.for('whaleisle.dsh-im.bot-outbound-bridge')`
- * (or `ctx`/`options`), adapting `deliverReply` for `sendText`/`deliver` consumers.
- * @param {{ explicitBridge?: any, ctx?: any }} params
+ * (or `ctx`/`options`), adapting `deliverReply` for `sendText`/`deliver` consumers
+ * and enforcing local `assertBotLeaseActive` fencing before any outbound dispatch.
+ * @param {{ explicitBridge?: any, ctx?: any, db?: any, getRuntime?: (() => any) | null }} params
  */
-export function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
+export function createLazyImOutboundBridge({ explicitBridge = null, ctx = null, db = null, getRuntime = null }) {
   const resolveRaw = () => resolveRawImOutboundBridge({ explicitBridge, ctx });
+
+  /** @param {any} payload */
+  const enforceLeaseFence = (payload) => {
+    const activeDb = db ?? (typeof getRuntime === 'function' ? getRuntime()?.db : null);
+    const botId = cleanStr(payload?.botId);
+    if (!activeDb || !botId) return;
+    const expectedEpoch = payload?.leaseEpoch ?? payload?.expectedEpoch;
+    assertBotLeaseActive(activeDb, botId, expectedEpoch);
+  };
 
   /** @param {any} raw */
   const adaptSend = (raw) => {
     if (!raw || typeof raw !== 'object') return undefined;
-    if (typeof raw.sendText === 'function') return (/** @type {any} */ payload) => raw.sendText(payload);
-    if (typeof raw.deliver === 'function') return (/** @type {any} */ payload) => raw.deliver(payload);
+    if (typeof raw.sendText === 'function') {
+      return (/** @type {any} */ payload) => {
+        enforceLeaseFence(payload);
+        return raw.sendText(payload);
+      };
+    }
+    if (typeof raw.deliver === 'function') {
+      return (/** @type {any} */ payload) => {
+        enforceLeaseFence(payload);
+        return raw.deliver(payload);
+      };
+    }
     if (typeof raw.deliverReply === 'function') {
-      return (/** @type {any} */ payload) => raw.deliverReply({
-        botId: payload?.botId,
-        channel: payload?.channel,
-        accountId: payload?.accountId,
-        targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
-        text: payload?.text,
-        card: payload?.card,
-        ...(payload?.leaveThread ? { leaveThread: true } : {}),
-        replyTo: payload?.replyTo ?? payload?.replyToMessageId,
-        signal: payload?.signal,
-      });
+      return (/** @type {any} */ payload) => {
+        enforceLeaseFence(payload);
+        return raw.deliverReply({
+          botId: payload?.botId,
+          channel: payload?.channel,
+          accountId: payload?.accountId,
+          targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
+          text: payload?.text,
+          card: payload?.card,
+          ...(payload?.leaveThread ? { leaveThread: true } : {}),
+          replyTo: payload?.replyTo ?? payload?.replyToMessageId,
+          signal: payload?.signal,
+        });
+      };
     }
     return undefined;
+  };
+
+  /** @param {any} raw @param {'deliverReply' | 'sendNeedsYouCard' | 'sendPlanGateCard'} method */
+  const wrapMethod = (raw, method) => {
+    if (typeof raw?.[method] !== 'function') return undefined;
+    return (/** @type {any} */ payload, /** @type {any[]} */ ...rest) => {
+      enforceLeaseFence(payload);
+      return raw[method](payload, ...rest);
+    };
   };
 
   return {
     get current() { return resolveRaw(); },
     get sendText() { return adaptSend(resolveRaw()); },
     get deliver() { return adaptSend(resolveRaw()); },
-    get deliverReply() {
-      const raw = resolveRaw();
-      return typeof raw?.deliverReply === 'function' ? raw.deliverReply.bind(raw) : undefined;
-    },
-    get sendNeedsYouCard() {
-      const raw = resolveRaw();
-      return typeof raw?.sendNeedsYouCard === 'function' ? raw.sendNeedsYouCard.bind(raw) : undefined;
-    },
-    get sendPlanGateCard() {
-      const raw = resolveRaw();
-      return typeof raw?.sendPlanGateCard === 'function' ? raw.sendPlanGateCard.bind(raw) : undefined;
-    },
+    get deliverReply() { return wrapMethod(resolveRaw(), 'deliverReply'); },
+    get sendNeedsYouCard() { return wrapMethod(resolveRaw(), 'sendNeedsYouCard'); },
+    get sendPlanGateCard() { return wrapMethod(resolveRaw(), 'sendPlanGateCard'); },
   };
 }

@@ -820,10 +820,10 @@ function MachineForm({ open, t, machine, onSaved, onCancel }) {
       className: "dshr-formModal",
       contentClassName: "dshr-formModalContent",
       footer: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshr-modalFooter", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Button, { variant: "outline", size: "sm", shape: "pill", onClick: test, disabled: busy || testing || !form.host.trim(), loading: testing, children: t("machines.test") }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Button, { variant: "outline", size: "sm", shape: "pill", onClick: test, disabled: busy || testing || !form.host.trim(), loading: testing, feedback: testing ? t("machines.testing") : void 0, children: t("machines.test") }),
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshr-modalFooterEnd", children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", shape: "pill", onClick: handleClose, disabled: busy || testing, children: t("form.cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Button, { variant: "primary", size: "sm", shape: "pill", onClick: save, disabled: busy || testing || !form.host.trim(), loading: busy, children: t("form.save") })
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Button, { variant: "primary", size: "sm", shape: "pill", onClick: save, disabled: busy || testing || !form.host.trim(), loading: busy, feedback: busy ? t("form.saving") : void 0, children: t("form.save") })
         ] })
       ] }),
       children: [
@@ -1697,7 +1697,7 @@ function RemoteFlowPane({ open, active, busy, onPicked, onCancel, onError, canOp
       }, disabled: unavailable || !path || !connected, children: t("picker.mkdir") }) : null,
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshr-flowActions", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "outline", shape: "pill", onClick: onCancel, disabled: busy || choosing, children: t("form.cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "primary", shape: "pill", onClick: choose, disabled: unavailable || !path || !connected, loading: choosing, children: t("picker.choose") })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "primary", shape: "pill", onClick: choose, disabled: unavailable || !path || !connected, loading: choosing, feedback: choosing ? t("picker.choosing") : void 0, children: t("picker.choose") })
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
@@ -1711,7 +1711,7 @@ function RemoteFlowPane({ open, active, busy, onPicked, onCancel, onError, canOp
         closeLabel: t("common.close"),
         footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(React4.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "ghost", size: "sm", shape: "pill", onClick: () => setMkdirOpen(false), disabled: creatingDir, children: t("form.cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "primary", size: "sm", shape: "pill", onClick: confirmMkdir, disabled: creatingDir || !mkdirName.trim(), loading: creatingDir, children: t("picker.mkdir") })
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives4.Button, { variant: "primary", size: "sm", shape: "pill", onClick: confirmMkdir, disabled: creatingDir || !mkdirName.trim(), loading: creatingDir, feedback: creatingDir ? t("form.saving") : void 0, children: t("picker.mkdir") })
         ] }),
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(RemoteFeedback, { error: mkdirError, t, actions: [{ label: t("explorer.retry"), disabled: creatingDir || !mkdirName.trim(), onClick: confirmMkdir }] }),
@@ -2032,7 +2032,7 @@ ${mirrorDir}` : root, children: root }),
           closeLabel: t("common.close"),
           footer: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(React5.Fragment, { children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "ghost", size: "sm", shape: "pill", onClick: () => setNamePrompt(null), disabled: !!busy, children: t("form.cancel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "primary", size: "sm", shape: "pill", onClick: confirmName, disabled: !!busy || !nameDraft.trim(), loading: busy === "rename" || busy === "mkdir", children: t("form.save") })
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "primary", size: "sm", shape: "pill", onClick: confirmName, disabled: !!busy || !nameDraft.trim(), loading: busy === "rename" || busy === "mkdir", feedback: busy === "rename" || busy === "mkdir" ? t("form.saving") : void 0, children: t("form.save") })
           ] }),
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(RemoteFeedback, { error: nameError, t, actions: [{ label: t("explorer.retry"), disabled: !!busy || !nameDraft.trim(), onClick: confirmName }] }),
@@ -2191,7 +2191,7 @@ function RemoteFileBody({ useTabInfo, t }) {
       dirty ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_dsh_client_ui_primitives7.Tag, { tone: "outline", children: t("file.dirty") }) : null,
       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dshr-caption", style: { flexShrink: 0 }, children: edit ? t("file.editing") : t("file.readonly") }),
       edit ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(React7.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_dsh_client_ui_primitives7.Button, { variant: "primary", size: "sm", onClick: save, disabled: saving || !dirty, loading: saving, title: t("file.saveHint"), children: t("file.saveToRemote") }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_dsh_client_ui_primitives7.Button, { variant: "primary", size: "sm", onClick: save, disabled: saving || !dirty, loading: saving, feedback: saving ? t("file.saving") : void 0, title: t("file.saveHint"), children: t("file.saveToRemote") }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(import_dsh_client_ui_primitives7.Button, { variant: "ghost", size: "sm", onClick: () => {
           setEdit(false);
           setErr("");

@@ -39,9 +39,14 @@
   outline-offset: 2px;
 }
 
-.button:disabled {
+.button:disabled:not([aria-busy='true']) {
   cursor: not-allowed;
   opacity: 0.4;
+}
+
+.button[aria-busy='true']:disabled {
+  cursor: progress;
+  opacity: 1;
 }
 
 .md {
@@ -53,7 +58,7 @@
   height: 28px;
   font-size: 12px;
   line-height: 18px;
-  padding: 0 10px;
+  padding: 0 12px;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
@@ -63,12 +68,18 @@
 }
 
 .pill.sm {
+  padding: 0 14px;
   border-radius: var(--dsw-radius-button-sm);
   corner-shape: round;
 }
 
 .primary {
   background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.primary[aria-busy='true']:disabled {
+  background: var(--dsw-alias-button-primary-hover);
   color: var(--dsw-alias-label-primary-foreground);
 }
 
@@ -143,6 +154,11 @@
   padding-inline: 4px;
   min-width: 0;
   pointer-events: none;
+  --dsh-state-dot-color: currentColor;
+}
+
+.pill .feedback {
+  padding-inline: 6px;
 }
 
 .busyIcon {
@@ -176,6 +192,7 @@
   .feedbackLabelScrolling { animation: none; }
 }
 
-.feedback > svg {
+.feedback [data-state='ongoing'] {
+  color: currentColor;
   flex-shrink: 0;
 }

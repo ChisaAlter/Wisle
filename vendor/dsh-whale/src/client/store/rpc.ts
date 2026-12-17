@@ -53,8 +53,11 @@ export type BotDotState =
 
 export type BotSidebarSort = 'manual' | 'smart' | 'recent' | 'name';
 
+export type BotSidebarDisplayMode = 'list' | 'icons';
+
 export interface BotSidebarView {
   sortBy: BotSidebarSort;
+  displayMode: BotSidebarDisplayMode;
   hidePausedBots: boolean;
   hideSleepingWorkers: boolean;
 }
@@ -167,6 +170,55 @@ export interface BotChatTree {
   workspaceChats?: Record<string, string>;
 }
 
+export type BotHostKind = 'local' | 'cloud-sandbox' | 'cloud-local-target';
+
+export type BotHostState = 'active' | 'switching' | 'confirming' | 'taken_over' | 'reconcile_pending';
+
+export interface BotHostPlacement {
+  botId: string;
+  hostKind: BotHostKind;
+  spaceId?: string | null;
+  hostId?: string | null;
+  targetInstanceId?: string | null;
+  placementEpoch: number;
+  snapshotRevision?: number;
+  hostState?: BotHostState | string | null;
+  activeRawSessionId?: string | null;
+  homeLogicalChatId?: string | null;
+  currentRootDigest?: string | null;
+}
+
+export interface StaleLeaseEpochInfo {
+  botId?: string;
+  method: string;
+  hostKind: BotHostKind;
+  spaceId: string | null;
+  authoritativeEpoch?: number;
+  authoritativeHostKind?: BotHostKind;
+  authoritativeSpaceId?: string | null;
+  activeRawSessionId?: string | null;
+  hostState?: BotHostState | string | null;
+  message?: string;
+}
+
+export interface OutboundPendingReconcileInfo {
+  botId?: string;
+  method: string;
+  hostKind: BotHostKind;
+  spaceId: string | null;
+  receiptId?: string;
+  businessKey?: string;
+  channel?: string;
+  pendingCount?: number;
+  message?: string;
+}
+
+export interface BotCloudProxyConfig {
+  proxyBaseUrl: string | null;
+  activeSpaceId: string | null;
+  accountKey?: string | null;
+}
+
 export interface BotRecord {
   id: string;
   name: string;
@@ -181,6 +233,20 @@ export interface BotRecord {
   paused?: boolean;
   disconnected?: boolean;
   hostName?: string | null;
+  hostId?: string | null;
+  activeHostKind?: BotHostKind | null;
+  activeHostId?: string | null;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  snapshotRevision?: number;
+  hostState?: BotHostState | string | null;
+  activeRawSessionId?: string | null;
+  homeLogicalChatId?: string | null;
+  currentRootDigest?: string | null;
+  pendingDraftCount?: number;
+  pendingConflictCount?: number;
+  pendingReconcileOutboundCount?: number;
+  lastConfirmedCheckpointAtMs?: number | null;
   sidebarOrder?: number;
   createdAt?: number;
   updatedAt?: number;
@@ -334,6 +400,10 @@ export interface BotChangeScope {
   kinds?: string[];
   kindBots?: Record<string, string[]>;
   needsYou?: BotNeedsYouPayload;
+  hostKind?: BotHostKind;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  snapshotRevision?: number;
   ts?: number;
 }
 
@@ -495,26 +565,256 @@ export interface BotWorkStopParams {
 
 export interface BotRpcOptions {
   signal?: AbortSignal;
+  botId?: string;
+  hostKind?: BotHostKind;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  snapshotRevision?: number;
 }
 
 export class BotRpcError extends Error {
   readonly code: string;
   readonly method: string;
   readonly details?: unknown;
+  readonly status?: number;
 
-  constructor(code: string, message: string, method: string, details?: unknown) {
+  constructor(code: string, message: string, method: string, details?: unknown, status?: number) {
     super(message || code);
     this.name = 'BotRpcError';
     this.code = code;
     this.method = method;
     this.details = details;
+    this.status = status;
   }
 }
 
 interface RpcEnvelope<T> {
   ok: boolean;
   result?: T;
+  placementEpoch?: number;
+  snapshotRevision?: number;
   error?: { code?: string; message?: string; details?: unknown };
+}
+
+interface InflightEntry {
+  controller: AbortController | null;
+  botId: string;
+  hostKey: string;
+  generation: number;
+  aborted: boolean;
+}
+
+let cloudProxyConfig: BotCloudProxyConfig = {
+  proxyBaseUrl: null,
+  activeSpaceId: null,
+  accountKey: null,
+};
+let routingGeneration = 0;
+const botPlacements = new Map<string, BotHostPlacement>();
+const inflightRequests = new Set<InflightEntry>();
+const epochDriftListeners = new Set<(info: {
+  botId?: string;
+  hostKind: BotHostKind;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  snapshotRevision?: number;
+}) => void>();
+const staleLeaseEpochListeners = new Set<(info: StaleLeaseEpochInfo) => void>();
+const outboundPendingListeners = new Set<(info: OutboundPendingReconcileInfo) => void>();
+
+function hostKeyOf(hostKind: BotHostKind, spaceId?: string | null): string {
+  return hostKind === 'local' ? 'local' : `${hostKind}:${spaceId ?? ''}`;
+}
+
+function abortMatchingInflight(predicate: (entry: InflightEntry) => boolean, reason: string): void {
+  for (const entry of [...inflightRequests]) {
+    if (!predicate(entry)) continue;
+    entry.aborted = true;
+    inflightRequests.delete(entry);
+    try {
+      entry.controller?.abort(new BotRpcError('stale_host_request', reason, 'rpc'));
+    } catch {
+      // Ignore abort teardown errors.
+    }
+  }
+}
+
+export function onBotEpochDrift(
+  listener: (info: {
+    botId?: string;
+    hostKind: BotHostKind;
+    spaceId?: string | null;
+    placementEpoch?: number;
+    snapshotRevision?: number;
+  }) => void,
+): () => void {
+  epochDriftListeners.add(listener);
+  return () => {
+    epochDriftListeners.delete(listener);
+  };
+}
+
+function emitEpochDrift(info: {
+  botId?: string;
+  hostKind: BotHostKind;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  snapshotRevision?: number;
+}): void {
+  for (const listener of [...epochDriftListeners]) {
+    try {
+      listener(info);
+    } catch {
+      // Listener isolation.
+    }
+  }
+}
+
+export function onStaleLeaseEpoch(listener: (info: StaleLeaseEpochInfo) => void): () => void {
+  staleLeaseEpochListeners.add(listener);
+  return () => {
+    staleLeaseEpochListeners.delete(listener);
+  };
+}
+
+function emitStaleLeaseEpoch(info: StaleLeaseEpochInfo): void {
+  for (const listener of [...staleLeaseEpochListeners]) {
+    try {
+      listener(info);
+    } catch {
+      // Listener isolation.
+    }
+  }
+}
+
+export function onOutboundPendingReconcile(listener: (info: OutboundPendingReconcileInfo) => void): () => void {
+  outboundPendingListeners.add(listener);
+  return () => {
+    outboundPendingListeners.delete(listener);
+  };
+}
+
+function emitOutboundPendingReconcile(info: OutboundPendingReconcileInfo): void {
+  for (const listener of [...outboundPendingListeners]) {
+    try {
+      listener(info);
+    } catch {
+      // Listener isolation.
+    }
+  }
+}
+
+function parseOptionalHostKind(value: unknown): BotHostKind | undefined {
+  if (value === 'local' || value === 'cloud-sandbox' || value === 'cloud-local-target') {
+    return value;
+  }
+  return undefined;
+}
+
+function parseOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+export function getBotRoutingGeneration(): number {
+  return routingGeneration;
+}
+
+export function getBotCloudProxyConfig(): BotCloudProxyConfig {
+  return { ...cloudProxyConfig };
+}
+
+export function setBotCloudProxyConfig(next: BotCloudProxyConfig): boolean {
+  const normalizedUrl = typeof next.proxyBaseUrl === 'string' && next.proxyBaseUrl.trim()
+    ? next.proxyBaseUrl.trim().replace(/\/+$/, '')
+    : null;
+  const normalizedSpace = typeof next.activeSpaceId === 'string' && next.activeSpaceId.trim()
+    ? next.activeSpaceId.trim()
+    : null;
+  const normalizedAccount = typeof next.accountKey === 'string' && next.accountKey.trim()
+    ? next.accountKey.trim()
+    : null;
+  const changed = normalizedUrl !== cloudProxyConfig.proxyBaseUrl
+    || normalizedSpace !== cloudProxyConfig.activeSpaceId
+    || normalizedAccount !== cloudProxyConfig.accountKey;
+  if (!changed) {
+    return false;
+  }
+  const accountOrSpaceChanged = normalizedAccount !== cloudProxyConfig.accountKey
+    || normalizedSpace !== cloudProxyConfig.activeSpaceId;
+  cloudProxyConfig = {
+    proxyBaseUrl: normalizedUrl,
+    activeSpaceId: normalizedSpace,
+    accountKey: normalizedAccount,
+  };
+  routingGeneration += 1;
+  if (accountOrSpaceChanged) {
+    botPlacements.clear();
+  }
+  abortMatchingInflight(() => true, 'Cloud account or space routing changed');
+  return true;
+}
+
+export function setBotHostPlacement(botId: string, placement: BotHostPlacement | null): void {
+  const cleanId = String(botId || '').trim();
+  if (!cleanId) return;
+  if (!placement) {
+    const prev = botPlacements.get(cleanId);
+    botPlacements.delete(cleanId);
+    if (prev) {
+      abortMatchingInflight((entry) => entry.botId === cleanId, `Placement cleared for ${cleanId}`);
+    }
+    return;
+  }
+  const prev = botPlacements.get(cleanId);
+  const nextEpoch = Number.isFinite(placement.placementEpoch) ? Math.max(0, Math.floor(placement.placementEpoch)) : 0;
+  if (prev && nextEpoch < prev.placementEpoch) {
+    return;
+  }
+  const normalized: BotHostPlacement = {
+    ...placement,
+    botId: cleanId,
+    placementEpoch: nextEpoch,
+    snapshotRevision: typeof placement.snapshotRevision === 'number' && Number.isFinite(placement.snapshotRevision)
+      ? Math.max(0, Math.floor(placement.snapshotRevision))
+      : prev?.snapshotRevision,
+  };
+  const hostChanged = Boolean(
+    prev
+    && (prev.hostKind !== normalized.hostKind
+      || (prev.spaceId ?? null) !== (normalized.spaceId ?? null)
+      || prev.placementEpoch !== normalized.placementEpoch),
+  );
+  botPlacements.set(cleanId, normalized);
+  if (hostChanged) {
+    abortMatchingInflight((entry) => entry.botId === cleanId, `Placement transitioned for ${cleanId}`);
+  }
+}
+
+export function setBotHostPlacements(placements: readonly BotHostPlacement[]): void {
+  for (const item of placements) {
+    if (item?.botId) {
+      setBotHostPlacement(item.botId, item);
+    }
+  }
+}
+
+export function getBotHostPlacement(botId: string): BotHostPlacement | null {
+  return botPlacements.get(String(botId || '').trim()) ?? null;
+}
+
+export function listBotHostPlacements(): BotHostPlacement[] {
+  return [...botPlacements.values()];
+}
+
+export function clearBotHostPlacements(): void {
+  botPlacements.clear();
+  routingGeneration += 1;
+  abortMatchingInflight(() => true, 'Cleared bot host placements');
 }
 
 export function getBotsApiBase(): string {
@@ -525,19 +825,131 @@ export function getBotsApiBase(): string {
   return typeof custom === 'string' ? custom.replace(/\/+$/, '') : '';
 }
 
+export function resolveBotApiBase(opts: {
+  botId?: string;
+  hostKind?: BotHostKind;
+  spaceId?: string | null;
+} = {}): {
+  apiBase: string;
+  hostKind: BotHostKind;
+  spaceId: string | null;
+  placement: BotHostPlacement | null;
+  isCloud: boolean;
+} {
+  const cleanBotId = typeof opts.botId === 'string' ? opts.botId.trim() : '';
+  const placement = cleanBotId ? getBotHostPlacement(cleanBotId) : null;
+  const resolvedHostKind: BotHostKind = opts.hostKind ?? placement?.hostKind ?? 'local';
+  const resolvedSpaceId = (opts.spaceId ?? placement?.spaceId ?? cloudProxyConfig.activeSpaceId ?? null) || null;
+  if (resolvedHostKind !== 'local' && resolvedSpaceId && cloudProxyConfig.proxyBaseUrl) {
+    const encodedSpace = encodeURIComponent(resolvedSpaceId);
+    return {
+      apiBase: `${cloudProxyConfig.proxyBaseUrl}/${encodedSpace}/spaces/${encodedSpace}`,
+      hostKind: resolvedHostKind,
+      spaceId: resolvedSpaceId,
+      placement,
+      isCloud: true,
+    };
+  }
+  return {
+    apiBase: getBotsApiBase(),
+    hostKind: 'local',
+    spaceId: null,
+    placement,
+    isCloud: false,
+  };
+}
+
+function readNumericHeader(headers: Headers | undefined, name: string): number | undefined {
+  if (!headers || typeof headers.get !== 'function') return undefined;
+  const raw = headers.get(name);
+  if (raw === null || raw === '') return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function inferBotIdFromParams(params: Record<string, unknown>, options: BotRpcOptions): string {
+  if (typeof options.botId === 'string' && options.botId.trim()) return options.botId.trim();
+  if (typeof params?.botId === 'string' && params.botId.trim()) return params.botId.trim();
+  return '';
+}
+
 export async function callBotRpc<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
   options: BotRpcOptions = {},
 ): Promise<T> {
-  const url = `${getBotsApiBase()}/dsh-bots/rpc`;
-  const response = await fetch(url, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ method, params }),
-    signal: options.signal,
+  const targetBotId = inferBotIdFromParams(params, options);
+  const route = resolveBotApiBase({
+    botId: targetBotId,
+    hostKind: options.hostKind,
+    spaceId: options.spaceId,
   });
+  const startGen = routingGeneration;
+  const startHostKey = hostKeyOf(route.hostKind, route.spaceId);
+  const expectedEpoch = options.placementEpoch ?? route.placement?.placementEpoch;
+  const expectedRev = options.snapshotRevision ?? route.placement?.snapshotRevision;
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const entry: InflightEntry = {
+    controller,
+    botId: targetBotId,
+    hostKey: startHostKey,
+    generation: startGen,
+    aborted: false,
+  };
+  inflightRequests.add(entry);
+
+  const onExternalAbort = () => {
+    entry.aborted = true;
+    controller?.abort(options.signal?.reason);
+  };
+  if (options.signal) {
+    if (options.signal.aborted) {
+      inflightRequests.delete(entry);
+      throw new BotRpcError('aborted', 'Request aborted', method);
+    }
+    options.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (typeof expectedEpoch === 'number' && Number.isFinite(expectedEpoch)) {
+    headers['x-wisle-placement-epoch'] = String(expectedEpoch);
+  }
+  if (typeof expectedRev === 'number' && Number.isFinite(expectedRev)) {
+    headers['x-wisle-snapshot-revision'] = String(expectedRev);
+  }
+
+  const url = `${route.apiBase}/dsh-bots/rpc`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      credentials: route.isCloud ? 'omit' : 'include',
+      headers,
+      body: JSON.stringify({ method, params }),
+      signal: controller ? controller.signal : options.signal,
+    });
+  } finally {
+    inflightRequests.delete(entry);
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  // Drop late responses if account/space switched or this bot moved to another host/epoch in flight.
+  if (entry.aborted || routingGeneration !== startGen) {
+    throw new BotRpcError('stale_host_response', 'Discarded stale response after host/account switch', method);
+  }
+  if (targetBotId) {
+    const latestPlacement = getBotHostPlacement(targetBotId);
+    if (latestPlacement) {
+      const latestKey = hostKeyOf(latestPlacement.hostKind, latestPlacement.spaceId);
+      if (
+        latestKey !== startHostKey
+        || (typeof expectedEpoch === 'number' && latestPlacement.placementEpoch > expectedEpoch)
+      ) {
+        throw new BotRpcError('stale_host_response', `Discarded stale response for ${targetBotId}`, method);
+      }
+    }
+  }
 
   let payload: RpcEnvelope<T> | null = null;
   try {
@@ -549,48 +961,182 @@ export async function callBotRpc<T = unknown>(
     throw new BotRpcError('invalid_json', 'Malformed JSON response from bots RPC', method, parseErr);
   }
 
+  const respEpoch = readNumericHeader(response.headers, 'x-wisle-placement-epoch')
+    ?? (typeof payload?.placementEpoch === 'number' ? payload.placementEpoch : undefined);
+  const respRev = readNumericHeader(response.headers, 'x-wisle-snapshot-revision')
+    ?? (typeof payload?.snapshotRevision === 'number' ? payload.snapshotRevision : undefined);
+
+  if (
+    (typeof respEpoch === 'number' && typeof expectedEpoch === 'number' && respEpoch > expectedEpoch)
+    || (typeof respRev === 'number' && typeof expectedRev === 'number' && respRev > expectedRev)
+  ) {
+    emitEpochDrift({
+      botId: targetBotId || undefined,
+      hostKind: route.hostKind,
+      spaceId: route.spaceId,
+      placementEpoch: respEpoch,
+      snapshotRevision: respRev,
+    });
+  }
+
   if (!response.ok || !payload || payload.ok !== true) {
-    const code = payload?.error?.code ?? `http_${response.status}`;
-    const message = payload?.error?.message ?? response.statusText ?? 'RPC failed';
-    throw new BotRpcError(code, message, method, payload?.error?.details);
+    const rawPayload = (payload && typeof payload === 'object' ? payload : null) as Record<string, unknown> | null;
+    const errObj = payload?.error;
+    const code = String(
+      errObj?.code
+      ?? rawPayload?.errorCode
+      ?? rawPayload?.code
+      ?? `http_${response.status}`,
+    );
+    const message = String(errObj?.message ?? rawPayload?.message ?? response.statusText ?? 'RPC failed');
+    const detailSource = (errObj?.details && typeof errObj.details === 'object'
+      ? errObj.details
+      : rawPayload) as Record<string, unknown> | undefined;
+
+    if (code === 'STALE_LEASE_EPOCH') {
+      const authoritativeEpoch = parseOptionalNumber(
+        detailSource?.authoritativeEpoch
+        ?? detailSource?.currentEpoch
+        ?? detailSource?.leaseEpoch
+        ?? detailSource?.placementEpoch
+        ?? respEpoch,
+      );
+      const authoritativeHostKind = parseOptionalHostKind(
+        detailSource?.activeHostKind
+        ?? detailSource?.authoritativeHostKind
+        ?? detailSource?.hostKind,
+      );
+      const rawSpace = detailSource?.spaceId ?? detailSource?.authoritativeSpaceId;
+      const authoritativeSpaceId = authoritativeHostKind === 'local'
+        ? null
+        : (typeof rawSpace === 'string' && rawSpace.trim()
+          ? rawSpace.trim()
+          : (route.spaceId ?? cloudProxyConfig.activeSpaceId ?? null));
+      const activeRawSessionId = typeof detailSource?.activeRawSessionId === 'string' && detailSource.activeRawSessionId.trim()
+        ? detailSource.activeRawSessionId.trim()
+        : null;
+      const hostState = typeof detailSource?.hostState === 'string' && detailSource.hostState.trim()
+        ? detailSource.hostState.trim()
+        : undefined;
+
+      if (targetBotId) {
+        if (authoritativeHostKind && typeof authoritativeEpoch === 'number') {
+          setBotHostPlacement(targetBotId, {
+            botId: targetBotId,
+            hostKind: authoritativeHostKind,
+            spaceId: authoritativeSpaceId,
+            placementEpoch: authoritativeEpoch,
+            snapshotRevision: respRev,
+            hostState: hostState ?? null,
+            activeRawSessionId,
+          });
+        } else {
+          abortMatchingInflight(
+            (req) => req.botId === targetBotId && req.hostKey === startHostKey,
+            `Stale lease epoch for ${targetBotId}`,
+          );
+        }
+      } else {
+        abortMatchingInflight(
+          (req) => req.hostKey === startHostKey,
+          'Stale lease epoch on host',
+        );
+      }
+
+      emitStaleLeaseEpoch({
+        botId: targetBotId || undefined,
+        method,
+        hostKind: route.hostKind,
+        spaceId: route.spaceId,
+        authoritativeEpoch,
+        authoritativeHostKind,
+        authoritativeSpaceId,
+        activeRawSessionId,
+        hostState,
+        message,
+      });
+    } else if (code === 'OUTBOUND_PENDING_RECONCILE') {
+      emitOutboundPendingReconcile({
+        botId: targetBotId || (typeof detailSource?.botId === 'string' ? detailSource.botId : undefined),
+        method,
+        hostKind: route.hostKind,
+        spaceId: route.spaceId,
+        receiptId: typeof detailSource?.receiptId === 'string' ? detailSource.receiptId : undefined,
+        businessKey: typeof detailSource?.businessKey === 'string' ? detailSource.businessKey : undefined,
+        channel: typeof detailSource?.channel === 'string' ? detailSource.channel : undefined,
+        pendingCount: parseOptionalNumber(detailSource?.pendingCount ?? detailSource?.pendingReconcileOutboundCount),
+        message,
+      });
+    }
+
+    throw new BotRpcError(code, message, method, errObj?.details ?? detailSource, response.status);
   }
   return payload.result as T;
 }
 
+export interface BotEventsHostTarget {
+  hostKind: BotHostKind;
+  spaceId?: string | null;
+}
+
 export interface BotEventsHandlers {
   onChanged: (scope: BotChangeScope) => void;
-  onReady?: () => void;
-  onReconnect?: () => void;
+  onReady?: (meta?: { hostKind: BotHostKind; spaceId: string | null }) => void;
+  onReconnect?: (meta?: { hostKind: BotHostKind; spaceId: string | null }) => void;
+  onEpochDrift?: (info: {
+    hostKind: BotHostKind;
+    spaceId: string | null;
+    placementEpoch?: number;
+    snapshotRevision?: number;
+  }) => void;
   onError?: (error: unknown) => void;
 }
 
 const SSE_MIN_DELAY_MS = 1000;
 const SSE_MAX_DELAY_MS = 30_000;
 
-function parseEventData(raw: string): BotChangeScope {
+function parseEventData(raw: string, hostKind: BotHostKind, spaceId: string | null): BotChangeScope {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const scope = readBotChangeScope(parsed) as BotChangeScope | undefined;
     const ts = typeof parsed.ts === 'number' ? parsed.ts : Date.now();
-    return scope ? { ...scope, ts } : { ts };
+    const placementEpoch = typeof parsed.placementEpoch === 'number' ? parsed.placementEpoch : undefined;
+    const snapshotRevision = typeof parsed.snapshotRevision === 'number' ? parsed.snapshotRevision : undefined;
+    return {
+      ...(scope ?? {}),
+      hostKind,
+      spaceId,
+      ...(placementEpoch !== undefined ? { placementEpoch } : {}),
+      ...(snapshotRevision !== undefined ? { snapshotRevision } : {}),
+      ts,
+    };
   } catch (err) {
     console.warn('[dsh-bots] Failed to parse SSE bots:changed payload', err);
-    return { ts: Date.now() };
+    return { hostKind, spaceId, ts: Date.now() };
   }
 }
 
-export function subscribeBotEvents(handlers: BotEventsHandlers): () => void {
+function subscribeSingleHostBotEvents(
+  target: BotEventsHostTarget,
+  handlers: BotEventsHandlers,
+): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
     return () => {
       // No-op in non-browser contexts.
     };
   }
 
+  const route = resolveBotApiBase({ hostKind: target.hostKind, spaceId: target.spaceId });
+  const expectedHostKey = hostKeyOf(route.hostKind, route.spaceId);
+  const startGen = routingGeneration;
+
   let source: EventSource | null = null;
   let retryTimer: number | null = null;
   let retryDelay = SSE_MIN_DELAY_MS;
   let hasConnectedOnce = false;
   let closed = false;
+  let lastSeenEpoch: number | null = null;
+  let lastSeenRevision: number | null = null;
 
   const clearRetry = () => {
     if (retryTimer !== null) {
@@ -606,8 +1152,10 @@ export function subscribeBotEvents(handlers: BotEventsHandlers): () => void {
     }
   };
 
+  const isStaleGeneration = () => closed || (route.isCloud && routingGeneration !== startGen);
+
   const scheduleReconnect = () => {
-    if (closed || retryTimer !== null) {
+    if (isStaleGeneration() || retryTimer !== null) {
       return;
     }
     const delay = retryDelay;
@@ -618,56 +1166,122 @@ export function subscribeBotEvents(handlers: BotEventsHandlers): () => void {
     }, delay);
   };
 
+  const checkDrift = (scope: BotChangeScope) => {
+    let drifted = false;
+    if (typeof scope.placementEpoch === 'number') {
+      if (lastSeenEpoch !== null && scope.placementEpoch !== lastSeenEpoch) {
+        drifted = true;
+      }
+      lastSeenEpoch = scope.placementEpoch;
+    }
+    if (typeof scope.snapshotRevision === 'number') {
+      if (lastSeenRevision !== null && scope.snapshotRevision > lastSeenRevision + 1) {
+        drifted = true;
+      }
+      lastSeenRevision = scope.snapshotRevision;
+    }
+    if (drifted) {
+      handlers.onEpochDrift?.({
+        hostKind: route.hostKind,
+        spaceId: route.spaceId,
+        placementEpoch: scope.placementEpoch,
+        snapshotRevision: scope.snapshotRevision,
+      });
+    }
+  };
+
   const connect = () => {
-    if (closed) {
+    if (isStaleGeneration()) {
       return;
     }
     closeSource();
-    const url = `${getBotsApiBase()}/dsh-bots/events`;
-    const es = new EventSource(url, { withCredentials: true });
+    const url = `${route.apiBase}/dsh-bots/events`;
+    const es = new EventSource(url, { withCredentials: !route.isCloud });
     source = es;
 
-    const handleReady = () => {
+    const handleReady = (event?: Event) => {
+      if (isStaleGeneration() || source !== es) return;
       const reconnected = hasConnectedOnce;
       hasConnectedOnce = true;
       retryDelay = SSE_MIN_DELAY_MS;
-      handlers.onReady?.();
-      if (reconnected) {
-        handlers.onReconnect?.();
+      const msg = event as MessageEvent<string> | undefined;
+      if (msg && typeof msg.data === 'string' && msg.data.trim()) {
+        checkDrift(parseEventData(msg.data, route.hostKind, route.spaceId));
       }
+      handlers.onReady?.({ hostKind: route.hostKind, spaceId: route.spaceId });
+      if (reconnected) {
+        handlers.onReconnect?.({ hostKind: route.hostKind, spaceId: route.spaceId });
+      }
+    };
+
+    const handleChangeEvent = (event: Event) => {
+      if (isStaleGeneration() || source !== es) return;
+      const msg = event as MessageEvent<string>;
+      const scope = parseEventData(msg.data, route.hostKind, route.spaceId);
+      checkDrift(scope);
+      handlers.onChanged(scope);
     };
 
     es.addEventListener('ready', handleReady);
     es.addEventListener('open', () => {
+      if (isStaleGeneration() || source !== es) return;
       retryDelay = SSE_MIN_DELAY_MS;
     });
-    es.addEventListener('bots:changed', (event) => {
-      const msg = event as MessageEvent<string>;
-      handlers.onChanged(parseEventData(msg.data));
-    });
+    es.addEventListener('bots:changed', handleChangeEvent);
+    es.addEventListener('placement:changed', handleChangeEvent);
     es.onerror = (err) => {
+      if (source !== es) return;
       handlers.onError?.(err);
       closeSource();
-      scheduleReconnect();
+      if (!isStaleGeneration()) {
+        scheduleReconnect();
+      }
     };
   };
 
   const handleVisibility = () => {
-    if (document.visibilityState === 'visible' && !source && !closed) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !source && !isStaleGeneration()) {
       clearRetry();
       retryDelay = SSE_MIN_DELAY_MS;
       connect();
     }
   };
 
-  document.addEventListener('visibilitychange', handleVisibility);
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
   connect();
 
   return () => {
     closed = true;
     clearRetry();
     closeSource();
-    document.removeEventListener('visibilitychange', handleVisibility);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    abortMatchingInflight((entry) => entry.hostKey === expectedHostKey && route.isCloud, 'SSE host unsubscribed');
+  };
+}
+
+export function subscribeBotEvents(
+  handlers: BotEventsHandlers,
+  options?: { hosts?: readonly BotEventsHostTarget[] },
+): () => void {
+  const hostList = options?.hosts && options.hosts.length > 0
+    ? options.hosts
+    : [{ hostKind: 'local' as BotHostKind, spaceId: null }];
+  const seen = new Set<string>();
+  const disposers: Array<() => void> = [];
+  for (const host of hostList) {
+    const key = hostKeyOf(host.hostKind, host.spaceId);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    disposers.push(subscribeSingleHostBotEvents(host, handlers));
+  }
+  return () => {
+    for (const dispose of disposers.splice(0)) {
+      dispose();
+    }
   };
 }
 

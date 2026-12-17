@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionTitlebarWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { GitActionsInjected } from './GitActionsControl.tsx'
 import { GitActionsControl } from './GitActionsControl.tsx'
@@ -153,7 +153,7 @@ export function apply(ctx: Context): void {
       const syncActiveCwd = (): void => {
         const list = scope.sessions.list.getSnapshot()
         const mainView = Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
-        statusStore.setActiveCwd(sessionWorkingDirectory(mainView))
+        statusStore.setActiveCwd(sessionTitlebarWorkingDirectory(mainView, list.byId))
       }
       const offSessions = scope.sessions.list.subscribe(syncActiveCwd)
       syncActiveCwd()

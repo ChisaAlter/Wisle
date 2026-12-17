@@ -174,6 +174,7 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
           className: 'dshc-btnPrimary',
           disabled: busy || !secretPayload,
           loading: busy,
+          feedback: busy ? t('modelSync.syncingStatus') : undefined,
           onClick: () => { if (secretPayload) onSubmit(secretPayload); },
         },
         t('modelSync.confirmUpload'),

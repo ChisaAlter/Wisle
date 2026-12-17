@@ -597,6 +597,30 @@ function createCloudApiClient(options = {}) {
     );
   }
 
+  /** @param {string} s @param {string} t @param {string} sp @param {string} sid @param {Record<string, any>} [body] */
+  const exportActiveSessionBundle = (s, t, sp, sid, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/${encodeURIComponent(sid)}/export-active`, { method: 'POST', accessToken: t, body, fallbackCode: 'SESSION_ACTIVE_EXPORT_FAILED', timeoutMs: 30_000 });
+  /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any>} body */
+  const createOrReplaySwitch = (s, t, sp, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_CREATE_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} op */
+  const getSwitchOperation = (s, t, sp, op) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches/${encodeURIComponent(op)}`, { method: 'GET', accessToken: t, fallbackCode: 'EXECUTION_SWITCH_GET_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any>} [opts] */
+  function listSwitchOperations(s, t, sp, opts = {}) {
+    const p = new URLSearchParams();
+    for (const k of ['state', 'resourceKind', 'resourceId']) { if (typeof opts[k] === 'string' && opts[k].trim()) p.set(k, opts[k].trim()); }
+    if (opts.pendingOnly === true) p.set('pendingOnly', 'true');
+    if (Number.isInteger(opts.limit) && Number(opts.limit) > 0) p.set('limit', String(opts.limit));
+    const qs = p.toString();
+    return requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches${qs ? `?${qs}` : ''}`, { method: 'GET', accessToken: t, fallbackCode: 'EXECUTION_SWITCH_LIST_FAILED' });
+  }
+  /** @param {string} s @param {string} t @param {string} sp @param {string} op @param {Record<string, any>} body */
+  const sealSwitchOperation = (s, t, sp, op, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches/${encodeURIComponent(op)}/seal`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_SEAL_FAILED', timeoutMs: 30_000 });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} op @param {Record<string, any>} body */
+  const prepareSwitchOperation = (s, t, sp, op, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches/${encodeURIComponent(op)}/prepare`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_PREPARE_FAILED', timeoutMs: 60_000 });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} op @param {Record<string, any>} body */
+  const commitSwitchOperation = (s, t, sp, op, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches/${encodeURIComponent(op)}/commit`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_COMMIT_FAILED', timeoutMs: 30_000 });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} op @param {Record<string, any>} [body] */
+  const abortSwitchOperation = (s, t, sp, op, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/switches/${encodeURIComponent(op)}/abort`, { method: 'POST', accessToken: t, body, fallbackCode: 'EXECUTION_SWITCH_ABORT_FAILED' });
+
   /** @param {{serverOrigin: string, accessToken: string}} session @param {string} spaceId */
   function getSpaceRuntime({ serverOrigin, accessToken }, spaceId) {
     return requestJson(serverOrigin, '/api/v1/spaces/' + encodeURIComponent(spaceId) + '/runtime/status', { accessToken });
@@ -629,7 +653,15 @@ function createCloudApiClient(options = {}) {
     listBillingLedger,
     importSessionBundle,
     exportSessionBundle,
+    exportActiveSessionBundle,
     fetchSessionBundle,
+    createOrReplaySwitch,
+    getSwitchOperation,
+    listSwitchOperations,
+    sealSwitchOperation,
+    prepareSwitchOperation,
+    commitSwitchOperation,
+    abortSwitchOperation,
   };
 }
 

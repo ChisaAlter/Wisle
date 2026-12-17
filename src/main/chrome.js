@@ -424,9 +424,10 @@ function bindChromeIpc() {
       const win = windowFromEvent(event, role);
       if (!win || win.isDestroyed()) return;
       try {
+        const isTransparent = transparentWindows.has(win);
         const applied = applyWindowMaterial(win, material, {
-          transparent: transparentWindows.has(win),
-          restoreColor: chromeBackgroundFor(win),
+          transparent: isTransparent,
+          restoreColor: isTransparent ? currentTheme().bg : chromeBackgroundFor(win),
           crystalFrost: windowsAcrylicSupported(),
           view: getOwnedHarnessView(win),
         });

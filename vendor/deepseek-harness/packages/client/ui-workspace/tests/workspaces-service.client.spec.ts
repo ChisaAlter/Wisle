@@ -1111,6 +1111,33 @@ describe('UiWorkspaceService', () => {
     expect(b.selectPanel).toHaveBeenCalledWith(null)
   })
 
+  it('stays in no-directory when startSession has no explicit Workspace and the current Session is a no-directory task', async () => {
+    const scratchSession = summary('scratch-current', { cwd: '/dsh-home/no-workspace', updatedAt: 5 })
+    const cloudSession = summary('cloud-recent', { cwd: '/cloud/personal', updatedAt: 10 })
+    const b = bench({
+      sessions: sessionState([scratchSession, cloudSession]),
+      workspaces: workspaceState([
+        workspace('cloud:spc_1:ws_space_spc_1', [cloudSession.id]),
+      ]),
+    })
+    b.uiWorkspace.openSession(scratchSession.id)
+    const openNoDir = vi.spyOn(b.uiWorkspace, 'openNoDirectory')
+    const openWs = vi.spyOn(b.uiWorkspace, 'openWorkspace')
+
+    b.uiWorkspace.startSession()
+    await vi.waitFor(() => {
+      expect(b.sessions.create).toHaveBeenCalledWith({ cwd: '/dsh-home/no-workspace' })
+    })
+    expect(openNoDir).toHaveBeenCalledOnce()
+    expect(openWs).not.toHaveBeenCalled()
+
+    // An explicit Workspace target still opens that Workspace even from a no-directory Session.
+    b.uiWorkspace.startSession(wid('cloud:spc_1:ws_space_spc_1'))
+    await vi.waitFor(() => {
+      expect(openWs).toHaveBeenCalledWith(wid('cloud:spc_1:ws_space_spc_1'), undefined, {})
+    })
+  })
+
   describe('startSession draft initialization', () => {
     it('prepares a no-directory draft when no Workspace or Session is selected', async () => {
       const b = bench({ workspaces: workspaceState(), sessions: sessionState() })

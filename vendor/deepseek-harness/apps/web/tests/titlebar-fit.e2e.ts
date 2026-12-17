@@ -136,7 +136,7 @@ describe('web e2e: right-panel titlebar fit', () => {
       readonly topbarHeight: number
       readonly search: RectSnapshot
       readonly toggle: RectSnapshot
-      readonly newSession: RectSnapshot
+      readonly scrollport: RectSnapshot
       readonly sidebarLeft: number
       readonly sidebarWidth: number
       readonly dockTop: number
@@ -180,11 +180,12 @@ describe('web e2e: right-panel titlebar fit', () => {
       const topStripBox = await readBox(topStripLocator)
       const sidebarBox = await readBox(page.locator('[data-dsh-frame-region="sidebar"]'))
       const dockBox = await readBox(page.locator('[data-dsh-sidebar-dock="true"]'))
+      expect(await page.locator('[data-dsh-sidebar-new]:visible').count(), `${mode} hides standalone sidebar new-session button`).toBe(0)
       const currentParity: LayoutParitySnapshot = {
         topbarHeight: topStripBox.height,
         search: await readBox(page.locator('[data-dsh-sidebar-search]:visible')),
         toggle: await readBox(page.locator('[data-dsh-sidebar-toggle]:visible')),
-        newSession: await readBox(page.locator('[data-dsh-sidebar-new]:visible')),
+        scrollport: await readBox(page.locator('[data-sidebar-scrollport]:visible')),
         sidebarLeft: sidebarBox.x,
         sidebarWidth: sidebarBox.width,
         dockTop: dockBox.y,
@@ -196,7 +197,7 @@ describe('web e2e: right-panel titlebar fit', () => {
       expect(Math.abs(currentParity.search.height - 28), `${mode} search height`).toBeLessThanOrEqual(0.5)
       expect(Math.abs(currentParity.toggle.width - 28), `${mode} toggle width`).toBeLessThanOrEqual(0.5)
       expect(Math.abs(currentParity.toggle.height - 28), `${mode} toggle height`).toBeLessThanOrEqual(0.5)
-      expect(currentParity.newSession.y, `${mode} newSession clears 40px top strip`).toBeGreaterThanOrEqual(43.5)
+      expect(currentParity.scrollport.y, `${mode} scrollport clears 40px top strip`).toBeGreaterThanOrEqual(39.5)
 
       if (classicParity === null) {
         classicParity = currentParity
@@ -204,7 +205,7 @@ describe('web e2e: right-panel titlebar fit', () => {
         expect(Math.abs(currentParity.topbarHeight - classicParity.topbarHeight), 'topbarHeight delta').toBeLessThanOrEqual(0.5)
         assertRectClose(currentParity.search, classicParity.search, 'search')
         assertRectClose(currentParity.toggle, classicParity.toggle, 'toggle')
-        assertRectClose(currentParity.newSession, classicParity.newSession, 'newSession')
+        assertRectClose(currentParity.scrollport, classicParity.scrollport, 'scrollport')
         expect(Math.abs(currentParity.sidebarLeft - classicParity.sidebarLeft), 'sidebarLeft delta').toBeLessThanOrEqual(0.5)
         expect(Math.abs(currentParity.sidebarWidth - classicParity.sidebarWidth), 'sidebarWidth delta').toBeLessThanOrEqual(0.5)
         expect(Math.abs(currentParity.dockTop - classicParity.dockTop), 'dockTop delta').toBeLessThanOrEqual(0.5)

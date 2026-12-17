@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const { registerCloudIpc } = require('./cloud-ipc');
 
-test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards state-changed events', async () => {
+test('registerCloudIpc mounts all 37 shell:cloud-* invoke channels and forwards state-changed events', async () => {
   /** @type {Map<string, Function>} */
   const handlers = new Map();
   const emitter = new EventEmitter();
@@ -43,6 +43,9 @@ test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards 
     setSpaceSandboxConfig: async (/** @type {any} */ arg) => { calls.push({ name: 'setSpaceSandboxConfig', arg }); return { ok: 22 }; },
     exportSessionToCloud: async (/** @type {any} */ arg) => { calls.push({ name: 'exportSessionToCloud', arg }); return { ok: 19 }; },
     importSessionFromCloud: async (/** @type {any} */ arg) => { calls.push({ name: 'importSessionFromCloud', arg }); return { ok: 20 }; },
+    startSwitch: async (/** @type {any} */ arg) => { calls.push({ name: 'startSwitch', arg }); return { ok: 31 }; },
+    getSwitch: async (/** @type {any} */ arg) => { calls.push({ name: 'getSwitch', arg }); return { ok: 32 }; },
+    listPendingSwitches: async (/** @type {any} */ arg) => { calls.push({ name: 'listPendingSwitches', arg }); return { ok: 33 }; },
     listLinkedServers: async (/** @type {any} */ arg) => { calls.push({ name: 'listLinkedServers', arg: arg ?? null }); return { ok: 23 }; },
     createLinkedServer: async (/** @type {any} */ arg) => { calls.push({ name: 'createLinkedServer', arg }); return { ok: 24 }; },
     updateLinkedServer: async (/** @type {any} */ arg) => { calls.push({ name: 'updateLinkedServer', arg }); return { ok: 25 }; },
@@ -93,6 +96,9 @@ test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards 
     'shell:cloud-space-sandbox-config',
     'shell:cloud-session-export',
     'shell:cloud-session-import',
+    'shell:cloud-switch-start',
+    'shell:cloud-switch-get',
+    'shell:cloud-switch-list-pending',
     'shell:cloud-linked-servers-list',
     'shell:cloud-linked-server-create',
     'shell:cloud-linked-server-update',
@@ -118,13 +124,16 @@ test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-space-sandbox-config')?.({}, { spaceId: 's', machineSize: 'm_2c4g' });
   await handlers.get('shell:cloud-session-export')?.({}, { sessionId: 'ses_1' });
   await handlers.get('shell:cloud-session-import')?.({}, { sessionId: 'ses_cloud' });
+  await handlers.get('shell:cloud-switch-start')?.({}, { resourceId: 'ses_1', target: 'cloud-sandbox' });
+  await handlers.get('shell:cloud-switch-get')?.({}, { operationId: 'sw_1' });
+  await handlers.get('shell:cloud-switch-list-pending')?.({}, undefined);
   await handlers.get('shell:cloud-linked-servers-list')?.({}, undefined);
   await handlers.get('shell:cloud-linked-server-create')?.({}, { name: 'My VPS', serverOrigin: 'https://vps.example' });
   await handlers.get('shell:cloud-linked-server-update')?.({}, { id: 'ls_1', allowAnyWisleUser: true });
   await handlers.get('shell:cloud-linked-server-rotate-secret')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-delete')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-switch')?.({}, { mode: 'official' });
-  assert.equal(calls.length, 21);
+  assert.equal(calls.length, 24);
   assert.deepEqual(calls.find((c) => c.name === 'reconnect'), { name: 'reconnect', arg: {} });
 
   emitter.emit('state', { signedIn: false });
@@ -145,6 +154,10 @@ test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards 
   );
   await assert.rejects(
     () => handlers.get('shell:cloud-session-import')?.({}, { bundle: { manifest: {} } }),
+    (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+  );
+  await assert.rejects(
+    () => handlers.get('shell:cloud-switch-start')?.({}, { resourceId: 'ses_1', dshHome: '/tmp/evil' }),
     (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
   );
   assert.equal(calls.length, callsBeforeReject, 'rejected session transfer payloads must not reach cloudRuntime');

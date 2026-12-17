@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BotsDisabledError } from '../../src/shared/index.js';
+import { STALE_LEASE_EPOCH, assertBotLeaseActive, getBotPlacementMeta } from './fencing-guard.js';
 
 const MAX_RPC_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_WEBHOOK_BODY_BYTES = 1 * 1024 * 1024;
@@ -24,6 +25,125 @@ const ALLOWED_WHEN_DISABLED = new Set([
   'bots.roster',
   'bots.voice.state',
 ]);
+
+const READ_ONLY_RPC_METHODS = new Set([
+  'bots.list',
+  'bots.get',
+  'bots.writableDirs.validate',
+  'bots.settings.get',
+  'bots.roster',
+  'bots.models',
+  'bots.agentChoices',
+  'bots.workerAgents',
+  'bots.templates.suggest',
+  'bots.templates.list',
+  'bots.projects.list',
+  'bots.projects.history',
+  'bots.permissions.resolved',
+  'bots.avatar.read',
+  'bots.chats',
+  'bots.chats.own',
+  'bots.chats.search',
+  'bots.chatTree',
+  'bots.activity',
+  'bots.request.outcome',
+  'bots.soul.read',
+  'bots.files.list',
+  'bots.files.read',
+  'bots.prompt.inspect',
+  'bots.prompt.diff',
+  'bots.budget.get',
+  'bots.budget.usage',
+  'bots.crew.list',
+  'bots.crew.candidates',
+  'bots.decisions.read',
+  'bots.memory.list',
+  'bots.memory.read',
+  'bots.memory.search',
+  'bots.memory.teamRead',
+  'bots.memory.team.read',
+  'bots.tools.list',
+  'bots.tools.details',
+  'bots.tools.problems',
+  'bots.skillProjects.scan',
+  'bots.items.list',
+  'bots.items.show',
+  'bots.items.get',
+  'bots.items.needsYou',
+  'bots.items.events',
+  'bots.items.links',
+  'bots.items.reviews',
+  'bots.work.list',
+  'bots.work.diff',
+  'bots.upNext.list',
+  'bots.groups.list',
+  'bots.groups.read',
+  'bots.groups.messages',
+  'bots.groups.items',
+  'bots.automations.list',
+  'bots.automations.claims',
+  'bots.connectors',
+  'bots.connectors.list',
+  'bots.connectors.routes',
+  'bots.connectors.webhooks.list',
+  'bots.access.list',
+  'bots.voice.state',
+  'bots.share.prepare',
+  'bots.share.export',
+  'bots.share.review',
+  'bots.import.sources',
+]);
+
+const NON_BOT_ID_PREFIXES = ['bots.groups.', 'bots.automations.', 'bots.items.', 'bots.suggestions.', 'bots.connectors.webhooks.'];
+
+/** @param {unknown} v */
+function trimmedId(v) {
+  return typeof v === 'string' && v.trim() ? v.trim() : '';
+}
+
+/** @param {any} runtime @param {string} method @param {Record<string, any>} p */
+function resolveResourceOwnerBotId(runtime, method, p) {
+  if (method.startsWith('bots.automations.')) {
+    const autoId = trimmedId(p.id);
+    return autoId ? trimmedId(runtime.workStore?.getAutomation?.(autoId)?.botId) : '';
+  }
+  if (method.startsWith('bots.items.') || method.startsWith('bots.work.')) {
+    const uid = trimmedId(p.uid) || trimmedId(p.itemUid) || trimmedId(p.id);
+    const fromItem = uid ? trimmedId(runtime.itemsStore?.get?.(uid)?.ownerBotId) : '';
+    if (fromItem) return fromItem;
+    const dispatchId = trimmedId(p.dispatchId);
+    return dispatchId ? trimmedId(runtime.workStore?.getWorkByDispatch?.(dispatchId)?.botId) : '';
+  }
+  return '';
+}
+
+/** @param {any} runtime @param {string} method @param {any} params */
+function resolveTargetBotIdForRpc(runtime, method, params) {
+  const p = params && typeof params === 'object' ? params : {};
+  const direct = trimmedId(p.botId) || trimmedId(p.ownerBotId);
+  if (direct) return direct;
+  const fromResource = resolveResourceOwnerBotId(runtime, method, p);
+  if (fromResource) return fromResource;
+  const sid = trimmedId(p.sessionId) || trimmedId(p.chatId);
+  const fromChat = sid ? trimmedId(runtime.botsStore?.getChat?.(sid)?.botId) : '';
+  if (fromChat) return fromChat;
+  const candidateId = trimmedId(p.id);
+  if (candidateId && !NON_BOT_ID_PREFIXES.some((prefix) => method.startsWith(prefix)) && runtime.botsStore?.getBot?.(candidateId)) {
+    return candidateId;
+  }
+  return null;
+}
+
+/** @param {any} req @param {any} params */
+function parseExpectedPlacementEpoch(req, params) {
+  const headerRaw = req?.headers?.['x-wisle-placement-epoch'];
+  const raw = headerRaw !== undefined && headerRaw !== null && String(headerRaw).trim() !== ''
+    ? headerRaw
+    : (params?.placementEpoch ?? params?.leaseEpoch);
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : raw;
+}
 
 /** @param {string} filename */
 function mascotContentType(filename) {
@@ -255,8 +375,8 @@ export function buildBotsHttpHandler(runtime, table, options = {}) {
     return undefined;
   };
 
-  /** @param {any} method @param {any} params */
-  async function invokeRpc(method, params) {
+  /** @param {any} method @param {any} params @param {{ placementEpoch?: any }} [requestMeta] */
+  async function invokeRpc(method, params, requestMeta = undefined) {
     if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(table, method)) {
       throw Object.assign(new Error(`Unknown RPC method: ${String(method)}`), { code: 'unknown_method' });
     }
@@ -264,7 +384,17 @@ export function buildBotsHttpHandler(runtime, table, options = {}) {
     if (!enabled && !ALLOWED_WHEN_DISABLED.has(method)) {
       throw new BotsDisabledError();
     }
-    return table[method](params ?? {});
+    const safeParams = params ?? {};
+    if (runtime.db && !READ_ONLY_RPC_METHODS.has(method)) {
+      const targetBotId = resolveTargetBotIdForRpc(runtime, method, safeParams);
+      if (targetBotId) {
+        const expectedEpoch = requestMeta?.placementEpoch !== undefined
+          ? requestMeta.placementEpoch
+          : (safeParams.placementEpoch ?? safeParams.leaseEpoch);
+        assertBotLeaseActive(runtime.db, targetBotId, expectedEpoch);
+      }
+    }
+    return table[method](safeParams);
   }
 
   /** @param {string} filename @param {any} res */
@@ -289,6 +419,44 @@ export function buildBotsHttpHandler(runtime, table, options = {}) {
     res.end(data);
   }
 
+  /** @param {any} res @param {any} method @param {any} params @param {any} result */
+  function sendRpcSuccess(res, method, params, result) {
+    if (runtime.db && typeof method === 'string' && READ_ONLY_RPC_METHODS.has(method)) {
+      const meta = getBotPlacementMeta(runtime.db, resolveTargetBotIdForRpc(runtime, method, params));
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        placementEpoch: meta.placementEpoch,
+        snapshotRevision: meta.snapshotRevision,
+      }, {
+        'x-wisle-placement-epoch': String(meta.placementEpoch),
+        'x-wisle-snapshot-revision': String(meta.snapshotRevision),
+      });
+      return;
+    }
+    sendJson(res, 200, { ok: true, result });
+  }
+
+  /** @param {any} res @param {unknown} error */
+  function sendRpcError(res, error) {
+    const err = /** @type {any} */ (error);
+    const code = String(err?.code ?? 'internal_error');
+    const status = code === STALE_LEASE_EPOCH ? 409 : 200;
+    /** @type {Record<string, string>} */
+    const extraHeaders = {};
+    if (code === STALE_LEASE_EPOCH && err?.data?.currentEpoch !== undefined) {
+      extraHeaders['x-wisle-placement-epoch'] = String(err.data.currentEpoch);
+    }
+    sendJson(res, status, {
+      ok: false,
+      error: {
+        code,
+        message: String(err?.message ?? error),
+        ...(err?.data !== undefined ? { data: err.data } : {}),
+      },
+    }, extraHeaders);
+  }
+
   /** @param {any} req @param {any} res */
   async function handleRpcPost(req, res) {
     const contentType = String(req.headers?.['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
@@ -308,18 +476,11 @@ export function buildBotsHttpHandler(runtime, table, options = {}) {
       return;
     }
     try {
-      const result = await invokeRpc(body?.method, body?.params);
-      sendJson(res, 200, { ok: true, result });
+      const expectedEpoch = parseExpectedPlacementEpoch(req, body?.params);
+      const result = await invokeRpc(body?.method, body?.params, { placementEpoch: expectedEpoch });
+      sendRpcSuccess(res, body?.method, body?.params, result);
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      sendJson(res, 200, {
-        ok: false,
-        error: {
-          code: String(err?.code ?? 'internal_error'),
-          message: String(err?.message ?? error),
-          ...(err?.data !== undefined ? { data: err.data } : {}),
-        },
-      });
+      sendRpcError(res, error);
     }
   }
 

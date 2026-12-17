@@ -27,12 +27,19 @@ app.whenReady().then(async () => {
       const viewport = track?.parentElement;
       const box = button.getBoundingClientRect();
       const style = track && getComputedStyle(track);
+      const buttonStyle = getComputedStyle(button);
+      const spinnerEl = button.querySelector('[data-state="ongoing"]');
+      const spinnerStyle = spinnerEl && getComputedStyle(spinnerEl);
+      const trackBox = track?.getBoundingClientRect();
       return [button.id, { display: button.getAttribute('data-feedback-display'), busy: button.getAttribute('aria-busy'),
         disabled: button.disabled, label: track?.textContent || '', text: button.textContent, ariaLabel: button.getAttribute('aria-label'),
         hidden: !!track && (style.visibility === 'hidden' || !!track.closest('[aria-hidden="true"]')),
         animation: style?.animationName || 'none', transform: style?.transform || 'none', color: style?.color,
+        buttonColor: buttonStyle.color, buttonOpacity: buttonStyle.opacity, spinnerColor: spinnerStyle?.color || null,
+        tertiaryColor: buttonStyle.getPropertyValue('--dsw-alias-label-tertiary').trim(),
+        rightClearance: trackBox ? box.right - trackBox.right : null,
         distance: -(parseFloat(track?.style.getPropertyValue('--button-feedback-distance')) || 0), viewportWidth: viewport?.clientWidth,
-        spinner: !!button.querySelector('[data-state="ongoing"]'), geometry: { left: box.left, width: box.width, height: box.height } }];
+        spinner: !!spinnerEl, geometry: { left: box.left, width: box.width, height: box.height } }];
     }))`);
     const readImReferences = () => js(`Object.fromEntries([...document.querySelectorAll('[data-im-native]')].map(native => {
       const id = native.getAttribute('data-im-native'), shared = document.getElementById('im-ref-' + id + '-shared');
@@ -46,8 +53,8 @@ app.whenReady().then(async () => {
       return [id, { native: read(native), shared: read(shared) }];
     }))`);
     const themes = [];
-    for (const theme of ['light', 'dark']) {
-      await js(`document.body.toggleAttribute('data-ds-dark-theme', ${theme === 'dark'}); feedbackBench.render('idle')`);
+    for (const theme of ['light', 'dark', 'crystal-light']) {
+      await js(`document.body.toggleAttribute('data-ds-dark-theme', ${theme === 'dark'}); document.body.style.setProperty('--dsw-alias-label-tertiary', ${theme === 'crystal-light' ? "'rgba(20, 28, 44, 0.74)'" : "''"}); feedbackBench.render('idle')`);
       const before = await read();
       const imBefore = await readImReferences();
       await js("feedbackBench.render('busy')");

@@ -691,6 +691,7 @@ export function createCloudNotices({ cloudStore = null, useCloudState }) {
               className: 'dshc-btnPrimary dshc-noticeBtn',
               'data-cloud-notice-action': 'primary',
               loading: busy,
+              feedback: t('launcher.working'),
               disabled: busy,
               onClick: onPrimary,
             },

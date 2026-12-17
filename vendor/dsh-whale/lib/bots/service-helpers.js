@@ -17,6 +17,8 @@ import {
   mascotAvatar,
   newBotName,
   normalizeBotAvatarColor,
+  normalizeBotHostId,
+  normalizeBotPlacement,
   patchLookAround,
   planBotFromPackage,
   proposalSoul,
@@ -452,10 +454,15 @@ export function buildNewBotRecord({ params, name, folder, template, existing, no
   const writableDirs = params.writableDirs !== undefined
     ? validateAndNormalizeWritableDirs(params.writableDirs, { dshHome })
     : [];
+  const placement = normalizeBotPlacement(params.placement);
+  const hostId = typeof params.hostId === 'string' && params.hostId.trim()
+    ? normalizeBotHostId(params.hostId)
+    : (placement?.activeHostId ?? 'local');
   return {
     id: crypto.randomUUID(),
     name,
-    hostId: 'local',
+    hostId,
+    ...(placement ? { placement } : {}),
     folder,
     agent: 'deepseek-harness',
     avatar: pickInitialAvatar(params, template, existing),
@@ -530,6 +537,25 @@ function applyStructuredBotPatchFields(existing, patch, next, now, options = {})
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'writableDirs')) {
     next.writableDirs = validateAndNormalizeWritableDirs(patch.writableDirs, { dshHome: options.dshHome ?? '' });
+  }
+  applyBotPlacementPatch(patch, next);
+}
+
+/** @param {any} patch @param {any} next */
+function applyBotPlacementPatch(patch, next) {
+  if (Object.prototype.hasOwnProperty.call(patch, 'placement')) {
+    const placement = normalizeBotPlacement(patch.placement);
+    if (placement) {
+      next.placement = placement;
+      if (!Object.prototype.hasOwnProperty.call(patch, 'hostId')) {
+        next.hostId = placement.activeHostId;
+      }
+    } else {
+      delete next.placement;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'hostId')) {
+    next.hostId = normalizeBotHostId(patch.hostId);
   }
 }
 

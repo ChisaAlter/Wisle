@@ -4,7 +4,7 @@ import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { SESSION_SEARCH_RESULT_LIMIT, type SessionPresentation } from '../../types.ts'
+import { SESSION_SEARCH_RESULT_LIMIT, type SessionExecutionTarget, type SessionPresentation } from '../../types.ts'
 import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import {
   createSnapshotStore, notifySubscribers, type ObservableSnapshot, type SnapshotStore,
@@ -58,6 +58,14 @@ export interface SessionSummary {
    * its control/follow baseline; those are outside the list contract.
    */
   projectionValues?: Readonly<Partial<SessionProjectionSummaryValues>>
+  /** Cloud execution target metadata preserved across list projections. */
+  targetMode?: string
+  targetDeviceId?: string
+  executionTarget?: SessionExecutionTarget
+  backend?: 'local' | 'cloud'
+  spaceId?: string
+  cloudState?: string
+  placementEpoch?: number
 }
 
 export { sessionWorkingDirectory } from '../../types.ts'
@@ -711,7 +719,7 @@ export class ClientSessions implements ISessions {
     const ids: SessionId[] = []
     const byId: Record<SessionId, SessionSummary> = {}
     for (const entry of items) {
-      const presentation = entry.projectionValues?.sessionListMetadata?.presentation
+      const presentation = entry.projectionValues?.sessionListMetadata?.presentation ?? entry.presentation
       ids.push(entry.sessionId)
       byId[entry.sessionId] = {
         id: entry.sessionId,
@@ -729,6 +737,13 @@ export class ClientSessions implements ISessions {
         ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
         ...(entry.parentSessionId !== undefined ? { parentId: entry.parentSessionId } : {}),
         ...(entry.origin !== undefined ? { origin: entry.origin } : {}),
+        ...(entry.targetMode !== undefined ? { targetMode: entry.targetMode } : {}),
+        ...(entry.targetDeviceId !== undefined ? { targetDeviceId: entry.targetDeviceId } : {}),
+        ...(entry.executionTarget !== undefined ? { executionTarget: entry.executionTarget } : {}),
+        ...(entry.backend !== undefined ? { backend: entry.backend } : {}),
+        ...(entry.spaceId !== undefined ? { spaceId: entry.spaceId } : {}),
+        ...(entry.cloudState !== undefined ? { cloudState: entry.cloudState } : {}),
+        ...(entry.placementEpoch !== undefined ? { placementEpoch: entry.placementEpoch } : {}),
       }
     }
     for (const [parentId, projection] of Object.entries(projectionsBySession)) {

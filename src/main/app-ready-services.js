@@ -1,7 +1,10 @@
 'use strict';
 
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { LOCAL_MACHINE } = require('./cloud/space-workers');
+const { tryGetDesktopDshHome } = require('../shared/dsh-home');
+const { resolveProjectSourceDir } = require('./desktop-plugin-installer');
 const { app, powerMonitor } = require('electron');
 const {
   getMainWindow,
@@ -103,6 +106,63 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
 }
 
 /**
+ * Lazily bind desktop `WhaleDomainCodec` (`sealBotDomainState` / `hydrateBotDomainState`)
+ * via dynamic ESM import so Bot switches work in both dev and packaged builds and coordinate
+ * local `bot_placement_fences` durable freeze with `fencing-guard.js`.
+ * @param {import('./dsh').DshManager} [dsh]
+ */
+function createDesktopWhaleCodec(dsh) {
+  /** @type {Promise<{ codec: any, fencing: any, dbMod: any }> | null} */
+  let loaded = null;
+  const loadModules = () => {
+    if (!loaded) {
+      loaded = (async () => {
+        const whaleRoot = resolveProjectSourceDir('vendor', 'dsh-whale')
+          || path.resolve(__dirname, '../../vendor/dsh-whale');
+        const botsDir = path.join(whaleRoot, 'lib', 'bots');
+        const [codec, fencing, dbMod] = await Promise.all([
+          import(pathToFileURL(path.join(botsDir, 'whale-domain-codec.js')).href),
+          import(pathToFileURL(path.join(botsDir, 'fencing-guard.js')).href),
+          import(pathToFileURL(path.join(botsDir, 'db.js')).href),
+        ]);
+        return { codec, fencing, dbMod };
+      })().catch((err) => {
+        loaded = null;
+        throw err;
+      });
+    }
+    return loaded;
+  };
+  /** @param {Record<string, any> | undefined} ctx */
+  const resolveHome = (ctx) => (typeof ctx?.dshHome === 'string' && ctx.dshHome.trim() ? ctx.dshHome.trim() : tryGetDesktopDshHome());
+  return {
+    /** @param {Record<string, any>} ctx */
+    async sealBotDomainState(ctx) {
+      const { codec, fencing, dbMod } = await loadModules();
+      const dshHome = resolveHome(ctx);
+      if (dshHome && ctx?.botId && ctx?.operationId && typeof fencing?.freezeBotForSwitch === 'function') {
+        const opened = dbMod.openBotsDatabase({ dshHome });
+        try {
+          fencing.freezeBotForSwitch(opened.db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
+        } catch (err) {
+          dsh?.log?.(`bot fencing freeze warning: ${err instanceof Error ? err.message : String(err)}`, 'app');
+          throw err;
+        } finally {
+          opened.close();
+        }
+      }
+      return await codec.sealBotDomainState({ ...ctx, ...(dshHome ? { dshHome } : {}) });
+    },
+    /** @param {Record<string, any>} ctx */
+    async hydrateBotDomainState(ctx) {
+      const { codec } = await loadModules();
+      const dshHome = resolveHome(ctx);
+      return await codec.hydrateBotDomainState({ ...ctx, ...(dshHome ? { dshHome } : {}) });
+    },
+  };
+}
+
+/**
  * Create main-package Wisle Cloud runtime and bind graceful shutdown on quit commit.
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
@@ -117,6 +177,7 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     getAllowedProxyOrigin: () => getHarnessOrigin() || null,
     isLauncherPackage,
     deepLinkCoordinator: deepLinks,
+    whaleCodec: createDesktopWhaleCodec(dsh),
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
   const onSystemResume = () => {

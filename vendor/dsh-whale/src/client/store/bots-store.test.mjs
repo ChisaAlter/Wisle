@@ -9,6 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const STORE_ENTRY = path.join(__dirname, 'bots-store.ts');
+const RPC_ENTRY = path.join(__dirname, 'rpc.ts');
 
 const require = createRequire(path.join(REPO_ROOT, 'package.json'));
 const esbuild = require('esbuild');
@@ -28,6 +29,22 @@ async function getStoreBundleText() {
     cachedBundleText = built.outputFiles[0].text;
   }
   return cachedBundleText;
+}
+
+let cachedRpcBundleText = null;
+async function getRpcBundleText() {
+  if (!cachedRpcBundleText) {
+    const built = await esbuild.build({
+      entryPoints: [RPC_ENTRY],
+      bundle: true,
+      format: 'cjs',
+      platform: 'browser',
+      target: ['chrome120', 'es2022'],
+      write: false,
+    });
+    cachedRpcBundleText = built.outputFiles[0].text;
+  }
+  return cachedRpcBundleText;
 }
 
 function depsEqual(prev, next) {
@@ -388,4 +405,534 @@ test('useBotsState caches un-memoized object-allocating selectors while root sta
 
   objHook.unmount();
   undefHook.unmount();
+});
+
+test('multi-host Bot RPC/SSE router routes by placement, aborts stale inflight calls, closes old SSE streams on switch, and deduplicates bots by highest epoch', async () => {
+  const rpcBundle = await getRpcBundleText();
+  const storeBundle = await getStoreBundleText();
+
+  const fetchCalls = [];
+  const pendingResolvers = [];
+  const eventSources = [];
+
+  class FakeEventSource {
+    constructor(url, init) {
+      this.url = url;
+      this.init = init;
+      this.listeners = new Map();
+      this.closed = false;
+      eventSources.push(this);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    close() {
+      this.closed = true;
+    }
+    emit(type, evt = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn(evt);
+    }
+  }
+
+  const fakeFetch = (url, init = {}) => {
+    fetchCalls.push({ url: String(url), init });
+    return new Promise((resolve, reject) => {
+      if (init.signal) {
+        if (init.signal.aborted) {
+          reject(init.signal.reason || new Error('aborted'));
+          return;
+        }
+        init.signal.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')), { once: true });
+      }
+      pendingResolvers.push({ url: String(url), init, resolve });
+    });
+  };
+
+  const windowObj = {
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    EventSource: FakeEventSource,
+    fetch: fakeFetch,
+  };
+  const docObj = {
+    visibilityState: 'visible',
+    documentElement: { dataset: {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const rpcMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${rpcBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: FakeEventSource,
+      fetch: fakeFetch,
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+    },
+    { filename: RPC_ENTRY },
+  )(() => ({}), rpcMod, rpcMod.exports);
+
+  const rpc = rpcMod.exports;
+
+  // 1. Local vs cloud placement routing + X-Wisle-Placement-Epoch / Snapshot-Revision headers
+  rpc.setBotCloudProxyConfig({
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    activeSpaceId: 'spc_alpha',
+    accountKey: 'https://cloud.example|u1',
+  });
+  rpc.setBotHostPlacement('bot_cloud', {
+    botId: 'bot_cloud',
+    hostKind: 'cloud-sandbox',
+    spaceId: 'spc_alpha',
+    placementEpoch: 4,
+    snapshotRevision: 9,
+  });
+  assert.equal(rpc.resolveBotApiBase({ botId: 'bot_local' }).isCloud, false);
+  assert.equal(
+    rpc.resolveBotApiBase({ botId: 'bot_cloud' }).apiBase,
+    'http://127.0.0.1:41999/cloud-proxy/tok/spc_alpha/spaces/spc_alpha',
+  );
+
+  const cloudReq = rpc.callBotRpc('bots.chat.open', { botId: 'bot_cloud' });
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, 'http://127.0.0.1:41999/cloud-proxy/tok/spc_alpha/spaces/spc_alpha/dsh-bots/rpc');
+  assert.equal(fetchCalls[0].init.credentials, 'omit');
+  assert.equal(fetchCalls[0].init.headers['x-wisle-placement-epoch'], '4');
+  assert.equal(fetchCalls[0].init.headers['x-wisle-snapshot-revision'], '9');
+
+  // 2. Host placement transition immediately aborts inflight RPC to old host
+  rpc.setBotHostPlacement('bot_cloud', {
+    botId: 'bot_cloud',
+    hostKind: 'local',
+    spaceId: null,
+    placementEpoch: 5,
+  });
+  await assert.rejects(cloudReq, (err) => err && err.code === 'stale_host_request');
+
+  // 3. Multi-host SSE subscribes both local & cloud, detects epoch drift, and closes old EventSource on dispose
+  const drifts = [];
+  const unsub = rpc.subscribeBotEvents({
+    onChanged() {},
+    onEpochDrift(info) { drifts.push(info); },
+  }, {
+    hosts: [
+      { hostKind: 'local', spaceId: null },
+      { hostKind: 'cloud-sandbox', spaceId: 'spc_alpha' },
+    ],
+  });
+  assert.equal(eventSources.length, 2);
+  assert.equal(eventSources[0].url, '/dsh-bots/events');
+  assert.equal(eventSources[0].init.withCredentials, true);
+  assert.equal(eventSources[1].url, 'http://127.0.0.1:41999/cloud-proxy/tok/spc_alpha/spaces/spc_alpha/dsh-bots/events');
+  assert.equal(eventSources[1].init.withCredentials, false);
+
+  eventSources[1].emit('ready', { data: JSON.stringify({ placementEpoch: 4, snapshotRevision: 9 }) });
+  eventSources[1].emit('bots:changed', { data: JSON.stringify({ botIds: ['bot_cloud'], placementEpoch: 5, snapshotRevision: 10 }) });
+  assert.equal(drifts.length, 1);
+  assert.equal(drifts[0].placementEpoch, 5);
+
+  unsub();
+  assert.equal(eventSources[0].closed, true);
+  assert.equal(eventSources[1].closed, true);
+
+  // 4. mergeHostBotLists keeps exactly one card per botId governed by highest placementEpoch
+  const harness = createReactHarness();
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+    },
+    { filename: STORE_ENTRY },
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const merged = storeMod.exports.mergeHostBotLists([
+    {
+      hostKind: 'local',
+      spaceId: null,
+      payload: {
+        bots: [
+          { id: 'bot-duojiao', name: '剁椒', placementEpoch: 2, chatSessionId: 'loc-home-old' },
+          { id: 'bot-local-only', name: '本地鱼', placementEpoch: 1, chatSessionId: 'loc-only-1' },
+        ],
+        chatsByBot: {
+          'bot-duojiao': { botId: 'bot-duojiao', chats: [{ chatId: 'c1', sessionId: 'loc-home-old', origin: 'home' }] },
+        },
+      },
+    },
+    {
+      hostKind: 'cloud-sandbox',
+      spaceId: 'spc_alpha',
+      payload: {
+        bots: [
+          { id: 'bot-duojiao', name: '剁椒', placementEpoch: 3, chatSessionId: 'cld-home-new', homeSessionId: 'cld-home-new' },
+        ],
+        chatsByBot: {
+          'bot-duojiao': { botId: 'bot-duojiao', chats: [{ chatId: 'c1', sessionId: 'cld-home-new', origin: 'home' }] },
+        },
+      },
+    },
+  ]);
+
+  assert.equal(merged.bots.length, 2, 'duplicate botId across local and cloud must merge into one card');
+  const duojiao = merged.bots.find((b) => b.id === 'bot-duojiao');
+  assert.equal(duojiao.activeHostKind, 'cloud-sandbox');
+  assert.equal(duojiao.placementEpoch, 3);
+  assert.equal(duojiao.chatSessionId, 'cloud:spc_alpha:cld-home-new');
+  assert.equal(merged.chatsByBot['bot-duojiao'].chats[0].sessionId, 'cloud:spc_alpha:cld-home-new');
+  const localOnly = merged.bots.find((b) => b.id === 'bot-local-only');
+  assert.equal(localOnly.activeHostKind, 'local');
+});
+
+test('409 STALE_LEASE_EPOCH & OUTBOUND_PENDING_RECONCILE auto-converge routing, discard late old-host responses, and project Phase 3 reconcile state', async () => {
+  const rpcBundle = await getRpcBundleText();
+  const storeBundle = await getStoreBundleText();
+
+  const fetchCalls = [];
+  const deferredOldHost = [];
+  const switchCalls = [];
+
+  class NoopEventSource {
+    constructor(url) { this.url = url; this.closed = false; }
+    addEventListener() {}
+    close() { this.closed = true; }
+  }
+
+  const fakeFetch = (url, init = {}) => {
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+    fetchCalls.push({ url: String(url), init, body });
+    if (body.method === 'bots.list') {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({
+          ok: true,
+          result: {
+            bots: [
+              {
+                id: 'bot-takeover',
+                name: '接管鱼',
+                activeHostKind: String(url).includes('/spaces/spc_p3/') ? 'cloud-sandbox' : 'local',
+                spaceId: String(url).includes('/spaces/spc_p3/') ? 'spc_p3' : null,
+                placementEpoch: String(url).includes('/spaces/spc_p3/') ? 6 : 2,
+                hostState: String(url).includes('/spaces/spc_p3/') ? 'taken_over' : 'active',
+                pendingDraftCount: String(url).includes('/spaces/spc_p3/') ? 2 : 0,
+                pendingConflictCount: String(url).includes('/spaces/spc_p3/') ? 1 : 0,
+                pendingReconcileOutboundCount: String(url).includes('/spaces/spc_p3/') ? 1 : 0,
+                lastConfirmedCheckpointAtMs: 1_750_000_000_000,
+              },
+            ],
+            chatsByBot: {},
+            groups: [],
+            needsYou: {},
+          },
+        }),
+      });
+    }
+    if (body.method === 'bots.chat.slowOld') {
+      return new Promise((resolve, reject) => {
+        if (init.signal) {
+          init.signal.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')), { once: true });
+        }
+        deferredOldHost.push({ resolve });
+      });
+    }
+    if (body.method === 'bots.chat.staleWrite') {
+      return Promise.resolve({
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        headers: new Headers({ 'x-wisle-placement-epoch': '6' }),
+        json: async () => ({
+          ok: false,
+          error: {
+            code: 'STALE_LEASE_EPOCH',
+            message: 'Stale lease epoch',
+            details: {
+              authoritativeEpoch: 6,
+              activeHostKind: 'cloud-sandbox',
+              spaceId: 'spc_p3',
+              activeRawSessionId: 'ses_cld_6',
+              hostState: 'taken_over',
+            },
+          },
+        }),
+      });
+    }
+    if (body.method === 'bots.im.outbound') {
+      return Promise.resolve({
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        headers: new Headers(),
+        json: async () => ({
+          ok: false,
+          error: {
+            code: 'OUTBOUND_PENDING_RECONCILE',
+            message: 'Outbound pending reconcile',
+            details: {
+              botId: 'bot-takeover',
+              receiptId: 'rcpt_unknown_1',
+              businessKey: 'bk_1',
+              channel: 'telegram',
+              pendingCount: 2,
+            },
+          },
+        }),
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result: { ok: true } }),
+    });
+  };
+
+  const windowObj = {
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    EventSource: NoopEventSource,
+    fetch: fakeFetch,
+    shell: {
+      cloud: {
+        startCloudSwitch: async (payload) => {
+          switchCalls.push(payload);
+          return {
+            ok: true,
+            state: 'COMMITTED',
+            operationId: 'sw_p3_1',
+            spaceId: payload.spaceId,
+            placement: {
+              activeHostKind: payload.target,
+              spaceId: payload.target === 'local' ? null : payload.spaceId,
+              leaseEpoch: 7,
+              activeRawSessionId: 'ses_loc_7',
+            },
+          };
+        },
+      },
+    },
+  };
+  const docObj = {
+    visibilityState: 'visible',
+    documentElement: { dataset: {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  // 1. Standalone rpc.ts verification: 409 STALE_LEASE_EPOCH re-routes and aborts inflight old-host RPC.
+  const rpcMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${rpcBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: NoopEventSource,
+      fetch: fakeFetch,
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+    },
+    { filename: RPC_ENTRY },
+  )(() => ({}), rpcMod, rpcMod.exports);
+
+  const rpc = rpcMod.exports;
+  rpc.setBotCloudProxyConfig({
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    activeSpaceId: 'spc_p3',
+    accountKey: 'https://cloud.example|u1',
+  });
+  rpc.setBotHostPlacement('bot-takeover', {
+    botId: 'bot-takeover',
+    hostKind: 'local',
+    spaceId: null,
+    placementEpoch: 2,
+  });
+
+  const staleEvents = [];
+  const outboundEvents = [];
+  rpc.onStaleLeaseEpoch((info) => staleEvents.push(info));
+  rpc.onOutboundPendingReconcile((info) => outboundEvents.push(info));
+
+  const slowOldReq = rpc.callBotRpc('bots.chat.slowOld', { botId: 'bot-takeover' });
+  await assert.rejects(
+    rpc.callBotRpc('bots.chat.staleWrite', { botId: 'bot-takeover' }),
+    (err) => err && err.code === 'STALE_LEASE_EPOCH' && err.status === 409,
+  );
+  // Concurrent inflight old-host request must be immediately aborted/discarded.
+  await assert.rejects(slowOldReq, (err) => err && err.code === 'stale_host_request');
+
+  assert.equal(staleEvents.length, 1);
+  assert.equal(staleEvents[0].authoritativeHostKind, 'cloud-sandbox');
+  assert.equal(staleEvents[0].authoritativeEpoch, 6);
+  // Next route lookup automatically points to cloud-sandbox epoch 6.
+  const updatedRoute = rpc.resolveBotApiBase({ botId: 'bot-takeover' });
+  assert.equal(updatedRoute.isCloud, true);
+  assert.equal(updatedRoute.hostKind, 'cloud-sandbox');
+  assert.equal(updatedRoute.placement.placementEpoch, 6);
+
+  // 409 OUTBOUND_PENDING_RECONCILE notifies listeners.
+  await assert.rejects(
+    rpc.callBotRpc('bots.im.outbound', { botId: 'bot-takeover' }),
+    (err) => err && err.code === 'OUTBOUND_PENDING_RECONCILE' && err.status === 409,
+  );
+  assert.equal(outboundEvents.length, 1);
+  assert.equal(outboundEvents[0].pendingCount, 2);
+
+  // 2. bots-store.ts verification: applyReconcileSummary, mergeHostBotLists Phase 3 fields, and triggerBotHostSwitch.
+  const harness = createReactHarness();
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: NoopEventSource,
+      fetch: fakeFetch,
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+    },
+    { filename: STORE_ENTRY },
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore, mergeHostBotLists } = storeMod.exports;
+  botsStore.applyCloudRuntimeState({
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    activeSpaceId: 'spc_p3',
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    deviceState: { canConnect: true },
+  });
+  await botsStore.refresh();
+
+  const botAfterRefresh = botsStore.getState().bots.find((b) => b.id === 'bot-takeover');
+  assert.equal(botAfterRefresh.activeHostKind, 'cloud-sandbox');
+  assert.equal(botAfterRefresh.placementEpoch, 6);
+  assert.equal(botAfterRefresh.hostState, 'taken_over');
+  assert.equal(botAfterRefresh.pendingDraftCount, 2);
+  assert.equal(botAfterRefresh.pendingConflictCount, 1);
+  assert.equal(botAfterRefresh.pendingReconcileOutboundCount, 1);
+  assert.equal(botAfterRefresh.lastConfirmedCheckpointAtMs, 1_750_000_000_000);
+
+  const updated = botsStore.applyReconcileSummary({
+    botId: 'bot-takeover',
+    hostState: 'reconcile_pending',
+    pendingDraftCount: 3,
+    pendingConflictCount: 2,
+    pendingReconcileOutboundCount: 4,
+    lastConfirmedCheckpointAtMs: 1_750_000_090_000,
+  });
+  assert.equal(updated.hostState, 'reconcile_pending');
+  assert.equal(updated.pendingDraftCount, 3);
+  assert.equal(updated.pendingConflictCount, 2);
+  assert.equal(updated.pendingReconcileOutboundCount, 4);
+  assert.equal(updated.lastConfirmedCheckpointAtMs, 1_750_000_090_000);
+
+  // mergeHostBotLists preserves Phase 3 metadata from the highest epoch host.
+  const mergedP3 = mergeHostBotLists([
+    {
+      hostKind: 'local',
+      spaceId: null,
+      payload: {
+        bots: [{ id: 'bot-m', name: 'M', placementEpoch: 1, hostState: 'active' }],
+      },
+    },
+    {
+      hostKind: 'cloud-sandbox',
+      spaceId: 'spc_p3',
+      payload: {
+        bots: [{
+          id: 'bot-m',
+          name: 'M',
+          placementEpoch: 5,
+          hostState: 'taken_over',
+          pendingDraftCount: 1,
+          pendingConflictCount: 0,
+          pendingReconcileOutboundCount: 2,
+          lastConfirmedCheckpointAtMs: 1_750_000_123_000,
+        }],
+      },
+    },
+  ]);
+  assert.equal(mergedP3.bots[0].hostState, 'taken_over');
+  assert.equal(mergedP3.bots[0].pendingDraftCount, 1);
+  assert.equal(mergedP3.bots[0].pendingReconcileOutboundCount, 2);
+  assert.equal(mergedP3.bots[0].lastConfirmedCheckpointAtMs, 1_750_000_123_000);
+
+  // triggerBotHostSwitch delegates cleanly to window.shell.cloud.startCloudSwitch.
+  const swRes = await botsStore.triggerBotHostSwitch('bot-takeover', 'local');
+  assert.equal(swRes.ok, true);
+  assert.equal(swRes.state, 'COMMITTED');
+  assert.equal(switchCalls.length, 1);
+  assert.equal(switchCalls[0].resourceKind, 'bot');
+  assert.equal(switchCalls[0].resourceId, 'bot-takeover');
+  assert.equal(switchCalls[0].target, 'local');
+
+  // openBotHome on a cloud-sandbox bot must encode raw CHAT_OPEN sessionId with cloud:<spaceId>: prefix.
+  const openedSessions = [];
+  botsStore.bindHost({
+    openSession: (sid, opts) => { openedSessions.push({ sid, opts }); },
+  });
+  botsStore.setState({
+    bots: [{
+      id: 'bot-cloud-open',
+      name: '云端剁椒鱼',
+      activeHostKind: 'cloud-sandbox',
+      spaceId: 'spc_open_1',
+      placementEpoch: 2,
+      chatSessionId: 'cloud:spc_open_1:ses_raw_home_1',
+      homeSessionId: 'cloud:spc_open_1:ses_raw_home_1',
+    }],
+  });
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (body.method === 'bots/chat/open') {
+      return new Response(JSON.stringify({ ok: true, result: { sessionId: 'ses_raw_home_1' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  await botsStore.openBotHome('bot-cloud-open');
+  assert.equal(openedSessions.length, 1, 'should not re-open with unencoded raw sessionId');
+  assert.equal(openedSessions[0].sid, 'cloud:spc_open_1:ses_raw_home_1');
+  assert.equal(openedSessions[0].opts?.owner, 'dsh-bots:home');
+  assert.equal(openedSessions[0].opts?.spaceId, 'spc_open_1');
 });

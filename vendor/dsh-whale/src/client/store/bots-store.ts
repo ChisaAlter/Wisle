@@ -15,10 +15,18 @@ import {
   adoptBotCrew,
   approveGroupPlan,
   callBotRpc,
+  getBotCloudProxyConfig,
+  getBotHostPlacement,
   getPetVoiceState,
   listBotCrew,
+  onBotEpochDrift,
+  onOutboundPendingReconcile,
+  onStaleLeaseEpoch,
   releaseBotCrew,
   renameBotGroup,
+  setBotCloudProxyConfig,
+  setBotHostPlacement,
+  setBotHostPlacements,
   subscribeBotEvents,
   sweepQuietBotChats,
   togglePetVoice,
@@ -26,16 +34,22 @@ import {
   type BotChatRow,
   type BotChatTree,
   type BotCrewAdoption,
+  type BotEventsHostTarget,
   type BotGlobalSettings,
   type BotGroupRecord,
   type BotGroupReplyMode,
+  type BotHostKind,
+  type BotHostPlacement,
+  type BotHostState,
   type BotListPayload,
   type BotModelCatalog,
   type BotModelOption,
   modelChoices,
   type BotRecord,
   type BotSidebarView,
+  type OutboundPendingReconcileInfo,
   type PetVoiceState,
+  type StaleLeaseEpochInfo,
 } from './rpc';
 import type { HandToBotWorkspace } from '../components/HandToBotDialog';
 
@@ -79,7 +93,14 @@ export interface BotToast {
 }
 
 export interface BotsHostBridge {
-  openSession?: (sessionId: string, options?: { botId?: string }) => void;
+  openSession?: (sessionId: string, options?: {
+    botId?: string;
+    botName?: string;
+    owner?: string;
+    hostKind?: BotHostKind;
+    spaceId?: string | null;
+    cwd?: string | null;
+  }) => void;
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
   openRightPanel?: (botId: string, tab?: BotRightPanelTab) => void;
   openGlobalSettings?: () => void;
@@ -87,6 +108,26 @@ export interface BotsHostBridge {
   getLocale?: () => string;
   subscribeLocale?: (listener: (locale: string) => void) => () => void;
   copyText?: (text: string) => Promise<void> | void;
+}
+
+export interface BotSwitchProgress {
+  state: 'switching' | 'confirming';
+  direction: 'toCloud' | 'toLocal';
+  operationId?: string;
+  spaceId?: string;
+}
+
+export interface BotReconcileSummary {
+  botId: string;
+  hostState?: BotHostState | null;
+  activeHostKind?: BotHostKind;
+  spaceId?: string | null;
+  placementEpoch?: number;
+  activeRawSessionId?: string | null;
+  pendingDraftCount?: number;
+  pendingConflictCount?: number;
+  pendingReconcileOutboundCount?: number;
+  lastConfirmedCheckpointAtMs?: number | null;
 }
 
 export interface BotsState extends BotGlobalSettings {
@@ -113,6 +154,8 @@ export interface BotsState extends BotGlobalSettings {
   modal: BotsModalState | null;
   toasts: BotToast[];
   startingSessionIds: string[];
+  switchingBotIds: Record<string, BotSwitchProgress>;
+  activeCloudSpaceId: string | null;
   voiceState: PetVoiceState | null;
   changeSeq: number;
   lastChangeScope: BotChangeScope | null;
@@ -198,6 +241,283 @@ function extractNeedsYou(payload: BotListPayload) {
   };
 }
 
+function encodeCloudSessionId(spaceId: string | null | undefined, sessionId: string | null | undefined): string | null {
+  const cleanSid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!cleanSid) return null;
+  if (!spaceId || cleanSid.startsWith('cloud:')) return cleanSid;
+  return `cloud:${spaceId}:${cleanSid}`;
+}
+
+function resolveBotUiSessionId(bot: BotRecord | undefined, sessionId: string | null | undefined): string | null {
+  const cleanSid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!cleanSid) return null;
+  if (bot && bot.activeHostKind && bot.activeHostKind !== 'local' && bot.spaceId) {
+    return encodeCloudSessionId(bot.spaceId, cleanSid);
+  }
+  return cleanSid;
+}
+
+function buildOpenSessionOptions(bot: BotRecord | undefined, botId: string, owner = 'dsh-bots:home') {
+  return {
+    botId,
+    ...(bot?.name ? { botName: bot.name } : {}),
+    owner,
+    ...(bot?.activeHostKind ? { hostKind: bot.activeHostKind } : {}),
+    ...(bot?.spaceId ? { spaceId: bot.spaceId } : {}),
+    ...(bot?.homePath ? { cwd: bot.homePath } : {}),
+  };
+}
+
+function stripCloudSessionPrefix(sessionId: string | null | undefined): string {
+  const clean = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!clean.startsWith('cloud:')) return clean;
+  const first = clean.indexOf(':');
+  const second = clean.indexOf(':', first + 1);
+  return second > first ? clean.slice(second + 1) : clean;
+}
+
+function mapChatTreeForHost(tree: BotChatTree | BotChatRow[] | undefined, botId: string, hostKind: BotHostKind, spaceId?: string | null): BotChatTree | undefined {
+  if (!tree) return undefined;
+  const normalized: BotChatTree = Array.isArray(tree) ? { botId, chats: tree } : { ...tree, botId };
+  if (hostKind === 'local' || !spaceId) return normalized;
+  return {
+    ...normalized,
+    chats: normalized.chats.map((row) => ({
+      ...row,
+      sessionId: encodeCloudSessionId(spaceId, row.sessionId) ?? row.sessionId,
+      running: row.running?.map((w) => (w.sessionId ? { ...w, sessionId: encodeCloudSessionId(spaceId, w.sessionId) ?? w.sessionId } : w)),
+      finished: row.finished?.map((w) => (w.sessionId ? { ...w, sessionId: encodeCloudSessionId(spaceId, w.sessionId) ?? w.sessionId } : w)),
+    })),
+  };
+}
+
+function normalizeNonNegativeCount(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(0, Math.floor(value));
+}
+
+function normalizeHostState(value: unknown): BotHostState | null | undefined {
+  if (value === null) return null;
+  if (
+    value === 'active'
+    || value === 'switching'
+    || value === 'confirming'
+    || value === 'taken_over'
+    || value === 'reconcile_pending'
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+export interface HostBotSnapshot {
+  hostKind: BotHostKind;
+  spaceId?: string | null;
+  payload: BotListPayload;
+}
+
+/**
+ * Deduplicate and merge bot snapshots from local + cloud hosts so each `botId` always
+ * resolves to exactly ONE card governed by the highest authoritative `placementEpoch`.
+ */
+export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotListPayload {
+  const base = snapshots[0]?.payload ?? {};
+  const winnerById = new Map<string, {
+    bot: BotRecord;
+    hostKind: BotHostKind;
+    spaceId: string | null;
+    epoch: number;
+    revision: number;
+    updatedAt: number;
+    chats?: BotChatTree;
+    needsYou?: number;
+  }>();
+  const groupById = new Map<string, BotGroupRecord>();
+  const needsYouCounts: Record<string, number> = {};
+  let latestNeedsAt = 0;
+  let minStaleInMs: number | null = null;
+
+  for (const snap of snapshots) {
+    const spaceId = snap.hostKind === 'local' ? null : (snap.spaceId ?? null);
+    const chatsMap = normalizeChatsMap(snap.payload.chatsByBot);
+    const snapNeeds = extractNeedsYou(snap.payload);
+    if (snapNeeds.at > latestNeedsAt) latestNeedsAt = snapNeeds.at;
+    if (snapNeeds.staleInMs !== null) {
+      minStaleInMs = minStaleInMs === null ? snapNeeds.staleInMs : Math.min(minStaleInMs, snapNeeds.staleInMs);
+    }
+
+    for (const group of snap.payload.groups ?? []) {
+      if (group?.id && !groupById.has(group.id)) {
+        groupById.set(group.id, group);
+      }
+    }
+
+    for (const rawBot of snap.payload.bots ?? []) {
+      if (!rawBot?.id) continue;
+      const recordedPlacement = getBotHostPlacement(rawBot.id);
+      const effectiveHostKind: BotHostKind = rawBot.activeHostKind ?? snap.hostKind;
+      const effectiveSpaceId = effectiveHostKind === 'local' ? null : (rawBot.spaceId ?? spaceId);
+      const epoch = typeof rawBot.placementEpoch === 'number' && Number.isFinite(rawBot.placementEpoch)
+        ? rawBot.placementEpoch
+        : (recordedPlacement && recordedPlacement.hostKind === effectiveHostKind ? recordedPlacement.placementEpoch : 0);
+      const revision = typeof rawBot.snapshotRevision === 'number' && Number.isFinite(rawBot.snapshotRevision)
+        ? rawBot.snapshotRevision
+        : 0;
+      const updatedAt = rawBot.lastActiveAt ?? rawBot.updatedAt ?? rawBot.createdAt ?? 0;
+
+      const pendingDraftCount = normalizeNonNegativeCount(rawBot.pendingDraftCount);
+      const pendingConflictCount = normalizeNonNegativeCount(rawBot.pendingConflictCount);
+      const pendingReconcileOutboundCount = normalizeNonNegativeCount(rawBot.pendingReconcileOutboundCount);
+      const lastConfirmedCheckpointAtMs = typeof rawBot.lastConfirmedCheckpointAtMs === 'number'
+        && Number.isFinite(rawBot.lastConfirmedCheckpointAtMs)
+        ? rawBot.lastConfirmedCheckpointAtMs
+        : (rawBot.lastConfirmedCheckpointAtMs === null ? null : undefined);
+      const normalizedHostState = normalizeHostState(rawBot.hostState);
+
+      const projectedBot: BotRecord = {
+        ...rawBot,
+        activeHostKind: effectiveHostKind,
+        spaceId: effectiveSpaceId,
+        placementEpoch: epoch,
+        ...(revision > 0 ? { snapshotRevision: revision } : {}),
+        ...(normalizedHostState !== undefined ? { hostState: normalizedHostState } : {}),
+        ...(pendingDraftCount !== undefined ? { pendingDraftCount } : {}),
+        ...(pendingConflictCount !== undefined ? { pendingConflictCount } : {}),
+        ...(pendingReconcileOutboundCount !== undefined ? { pendingReconcileOutboundCount } : {}),
+        ...(lastConfirmedCheckpointAtMs !== undefined ? { lastConfirmedCheckpointAtMs } : {}),
+        ...(effectiveHostKind !== 'local' && effectiveSpaceId
+          ? {
+            chatSessionId: encodeCloudSessionId(effectiveSpaceId, rawBot.chatSessionId ?? rawBot.activeRawSessionId),
+            homeSessionId: encodeCloudSessionId(effectiveSpaceId, rawBot.homeSessionId ?? rawBot.activeRawSessionId),
+          }
+          : {}),
+      };
+      const projectedTree = mapChatTreeForHost(chatsMap[rawBot.id], rawBot.id, effectiveHostKind, effectiveSpaceId);
+      const botNeeds = snapNeeds.counts[rawBot.id];
+
+      const prev = winnerById.get(rawBot.id);
+      const matchesRecorded = Boolean(
+        recordedPlacement
+        && recordedPlacement.hostKind === effectiveHostKind
+        && (recordedPlacement.spaceId ?? null) === effectiveSpaceId,
+      );
+      const prevMatchesRecorded = Boolean(
+        prev && recordedPlacement
+        && recordedPlacement.hostKind === prev.hostKind
+        && (recordedPlacement.spaceId ?? null) === prev.spaceId,
+      );
+
+      let shouldReplace = !prev;
+      if (prev) {
+        if (epoch !== prev.epoch) {
+          shouldReplace = epoch > prev.epoch;
+        } else if (matchesRecorded !== prevMatchesRecorded) {
+          shouldReplace = matchesRecorded;
+        } else if (revision !== prev.revision) {
+          shouldReplace = revision > prev.revision;
+        } else if (updatedAt !== prev.updatedAt) {
+          shouldReplace = updatedAt > prev.updatedAt;
+        }
+      }
+      if (shouldReplace) {
+        winnerById.set(rawBot.id, {
+          bot: projectedBot,
+          hostKind: effectiveHostKind,
+          spaceId: effectiveSpaceId,
+          epoch,
+          revision,
+          updatedAt,
+          chats: projectedTree,
+          needsYou: botNeeds,
+        });
+      }
+    }
+  }
+
+  const mergedBots: BotRecord[] = [];
+  const mergedChats: Record<string, BotChatTree> = {};
+  for (const [botId, winner] of winnerById.entries()) {
+    mergedBots.push(winner.bot);
+    if (winner.chats) mergedChats[botId] = winner.chats;
+    if (typeof winner.needsYou === 'number') needsYouCounts[botId] = winner.needsYou;
+  }
+
+  return {
+    ...base,
+    bots: mergedBots,
+    groups: [...groupById.values()],
+    chatsByBot: mergedChats,
+    needsYou: {
+      counts: needsYouCounts,
+      at: latestNeedsAt || Date.now(),
+      staleInMs: minStaleInMs,
+    },
+  };
+}
+
+const BOT_SWITCH_ERROR_ZH: Record<string, string> = {
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: '该队友仍关联活跃群组，请先暂停或移出群组后再切换',
+  BOT_SWITCH_BLOCKED_ACTIVE_WORKER: '该队友有进行中的后台任务，请等待完成或停止后再切换',
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: '该队友存在未关闭的支线对话，请先关闭后再切换',
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: '该队友绑定了暂不支持跨端迁移的渠道消费者，请先解绑后再切换',
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: '检测到未加密密钥内容，已阻止本次切换以保护安全',
+  IDEMPOTENCY_DIGEST_MISMATCH: '切换请求摘要冲突，请重试',
+  STALE_LEASE_EPOCH: '运行宿主状态已变化，已自动刷新路由，请稍后重试',
+  VERIFICATION_FAILED: '目标宿主验真未通过，已留在原宿主继续运行',
+  APPROVAL_ALREADY_CONSUMED: '该一次性审批已被消费，无法重复执行',
+  APPROVAL_ACTION_DIGEST_MISMATCH: '待执行动作与审批摘要不一致，已拒绝执行',
+  APPROVAL_EXPIRED: '审批已过期，请重新确认',
+  STANDING_GRANT_REVOKED: '持久授权已撤销，已停止后续写入',
+  GROUP_DELIVERY_DUPLICATE: '重复的群组投递已自动去重',
+  FAILOVER_DISABLED: '未启用云端自动接管',
+  FAILOVER_GRACE_NOT_ELAPSED: '离线宽限期尚未结束，暂不可接管',
+  FAILOVER_POLICY_CONFLICT: '自动接管与断网本机权威执行不可同时开启',
+  CHANNEL_NOT_TAKEOVER_ELIGIBLE: '存在未接入受控网关的长连接渠道，无法启用自动接管',
+  OUTBOUND_PENDING_RECONCILE: '存在结果未知的外部消息发送，已暂停自动重发等待对账',
+};
+
+const BOT_SWITCH_ERROR_EN: Record<string, string> = {
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: 'This teammate belongs to an active group. Pause or remove it from the group before switching.',
+  BOT_SWITCH_BLOCKED_ACTIVE_WORKER: 'This teammate has active background workers. Wait for completion or stop them before switching.',
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: 'This teammate has active side chats. Close them before switching.',
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: 'This teammate has an active channel consumer that cannot migrate yet. Disconnect it before switching.',
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: 'Plaintext secret material was detected. Switch blocked for safety.',
+  IDEMPOTENCY_DIGEST_MISMATCH: 'Switch request digest mismatch. Please retry.',
+  STALE_LEASE_EPOCH: 'Host placement epoch changed. Routing refreshed automatically; please try again.',
+  VERIFICATION_FAILED: 'Target host verification failed. Remaining on the source host.',
+  APPROVAL_ALREADY_CONSUMED: 'This one-time approval was already consumed.',
+  APPROVAL_ACTION_DIGEST_MISMATCH: 'Action digest does not match the approved request.',
+  APPROVAL_EXPIRED: 'Approval expired. Please confirm again.',
+  STANDING_GRANT_REVOKED: 'Standing grant was revoked; further writes were stopped.',
+  GROUP_DELIVERY_DUPLICATE: 'Duplicate group delivery was deduplicated.',
+  FAILOVER_DISABLED: 'Cloud auto-failover is disabled.',
+  FAILOVER_GRACE_NOT_ELAPSED: 'Offline grace period has not elapsed yet.',
+  FAILOVER_POLICY_CONFLICT: 'Auto-failover cannot be enabled alongside offline local authoritative execution.',
+  CHANNEL_NOT_TAKEOVER_ELIGIBLE: 'A persistent channel lacks managed gateway or exclusive consumer support for takeover.',
+  OUTBOUND_PENDING_RECONCILE: 'External send outcome is unknown. Automatic retry is paused pending manual reconciliation.',
+};
+
+interface DesktopCloudBridgeLike {
+  getState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  onStateChanged?: (listener: (next: Record<string, unknown>) => void) => (() => void) | void;
+  startCloudSwitch?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  getCloudSwitch?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  listPendingCloudSwitches?: (opts?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+}
+
+function getDesktopCloudBridge(): DesktopCloudBridgeLike | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    shell?: { cloud?: DesktopCloudBridgeLike };
+    dshDesktop?: { shell?: { cloud?: DesktopCloudBridgeLike } };
+  };
+  return win.shell?.cloud ?? win.dshDesktop?.shell?.cloud ?? null;
+}
+
+export function isBotHostSwitchAvailable(): boolean {
+  return typeof getDesktopCloudBridge()?.startCloudSwitch === 'function';
+}
+
 function buildInitialState(): BotsState {
   const savedCollapsed = readStorageJson<boolean>(STORAGE_KEYS.sectionCollapsed, false);
   const savedBotCollapsed = readStorageJson<string[]>(STORAGE_KEYS.collapsedBots, []);
@@ -215,7 +535,10 @@ function buildInitialState(): BotsState {
     activeBotId: null, activeGroupId: null, activeSessionId: null,
     rightSidebarOpenBeforeBots: null,
     rightPanelTab: 'home', rightPanelItemId: null, settingsRoute: null,
-    modal: null, toasts: [], startingSessionIds: [], voiceState: null, changeSeq: 0, lastChangeScope: null,
+    modal: null, toasts: [], startingSessionIds: [],
+    switchingBotIds: {},
+    activeCloudSpaceId: null,
+    voiceState: null, changeSeq: 0, lastChangeScope: null,
   };
 }
 
@@ -225,10 +548,15 @@ class BotsStore {
   private changeListeners = new Set<(scope: BotChangeScope) => void>();
   private host: BotsHostBridge = {};
   private unsubSse: (() => void) | null = null;
+  private unsubCloudState: (() => void) | null = null;
+  private unsubEpochDrift: (() => void) | null = null;
+  private unsubStaleLeaseEpoch: (() => void) | null = null;
+  private unsubOutboundPending: (() => void) | null = null;
   private refreshTimer: number | null = null;
   private inboxTimer: number | null = null;
   private started = false;
   private editVersion = 0;
+  private refreshGen = 0;
   private toastSeq = 0;
 
   getState = (): BotsState => this.state;
@@ -253,15 +581,78 @@ class BotsStore {
     for (const listener of [...this.listeners]) listener();
   }
 
-  start(): void {
-    if (this.started) return;
-    this.started = true;
-    void this.refresh();
+  private buildSseHostTargets(): BotEventsHostTarget[] {
+    const targets: BotEventsHostTarget[] = [{ hostKind: 'local', spaceId: null }];
+    const cfg = getBotCloudProxyConfig();
+    if (cfg.proxyBaseUrl && cfg.activeSpaceId) {
+      targets.push({ hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId });
+    }
+    return targets;
+  }
+
+  private reconnectSseStreams(): void {
+    this.unsubSse?.();
+    this.unsubSse = null;
+    if (!this.started) return;
     this.unsubSse = subscribeBotEvents({
       onChanged: (scope) => this.handleSseChange(scope),
       onReconnect: () => { void this.refresh(); },
+      onEpochDrift: () => { void this.refresh(); },
       onError: (err) => { console.warn('[dsh-bots] SSE connection error; will retry', err); },
+    }, { hosts: this.buildSseHostTargets() });
+  }
+
+  applyCloudRuntimeState(rawState: Record<string, unknown> | null | undefined): void {
+    const signedIn = Boolean(rawState?.signedIn);
+    const deviceState = rawState?.deviceState as Record<string, unknown> | string | undefined;
+    const blocked = typeof deviceState === 'object' && deviceState !== null && deviceState.canConnect === false;
+    const proxyBaseUrl = signedIn && !blocked && typeof rawState?.proxyBaseUrl === 'string' && rawState.proxyBaseUrl.trim()
+      ? rawState.proxyBaseUrl.trim()
+      : null;
+    const activeSpaceId = signedIn && !blocked && typeof rawState?.activeSpaceId === 'string' && rawState.activeSpaceId.trim()
+      ? rawState.activeSpaceId.trim()
+      : null;
+    const userObj = rawState?.user as Record<string, unknown> | null | undefined;
+    const accountKey = signedIn
+      ? `${String(rawState?.serverOrigin ?? '')}|${String(userObj?.id ?? userObj?.userId ?? userObj?.email ?? '')}`
+      : null;
+    const changed = setBotCloudProxyConfig({ proxyBaseUrl, activeSpaceId, accountKey });
+    if (this.state.activeCloudSpaceId !== activeSpaceId) {
+      this.setState({ activeCloudSpaceId: activeSpaceId });
+    }
+    if (changed && this.started) {
+      // Immediately tear down old EventSource streams and pull fresh authoritative snapshot.
+      this.reconnectSseStreams();
+      void this.refresh();
+    }
+  }
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    const cloudBridge = getDesktopCloudBridge();
+    if (cloudBridge) {
+      if (typeof cloudBridge.onStateChanged === 'function') {
+        const unsub = cloudBridge.onStateChanged((next) => this.applyCloudRuntimeState(next));
+        this.unsubCloudState = typeof unsub === 'function' ? unsub : null;
+      }
+      if (typeof cloudBridge.getState === 'function') {
+        void Promise.resolve(cloudBridge.getState())
+          .then((snap) => this.applyCloudRuntimeState(snap))
+          .catch(() => { /* Keep local bots running when cloud state probe fails. */ });
+      }
+    }
+    this.unsubEpochDrift = onBotEpochDrift(() => {
+      if (this.started) void this.refresh();
     });
+    this.unsubStaleLeaseEpoch = onStaleLeaseEpoch((info) => {
+      this.handleStaleLeaseEpoch(info);
+    });
+    this.unsubOutboundPending = onOutboundPendingReconcile((info) => {
+      this.handleOutboundPendingReconcile(info);
+    });
+    void this.refresh();
+    this.reconnectSseStreams();
   }
 
   stop(): void {
@@ -269,10 +660,145 @@ class BotsStore {
     this.scheduleInboxRefresh(null);
     this.unsubSse?.();
     this.unsubSse = null;
+    this.unsubCloudState?.();
+    this.unsubCloudState = null;
+    this.unsubEpochDrift?.();
+    this.unsubEpochDrift = null;
+    this.unsubStaleLeaseEpoch?.();
+    this.unsubStaleLeaseEpoch = null;
+    this.unsubOutboundPending?.();
+    this.unsubOutboundPending = null;
     if (this.refreshTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
+  }
+
+  private handleStaleLeaseEpoch(info: StaleLeaseEpochInfo): void {
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    if (info.botId && (info.authoritativeHostKind || typeof info.authoritativeEpoch === 'number')) {
+      const nextHostState = normalizeHostState(info.hostState)
+        ?? (info.authoritativeHostKind && info.authoritativeHostKind !== info.hostKind ? 'taken_over' : undefined);
+      this.applyReconcileSummary({
+        botId: info.botId,
+        ...(info.authoritativeHostKind ? { activeHostKind: info.authoritativeHostKind } : {}),
+        ...(info.authoritativeSpaceId !== undefined ? { spaceId: info.authoritativeSpaceId } : {}),
+        ...(typeof info.authoritativeEpoch === 'number' ? { placementEpoch: info.authoritativeEpoch } : {}),
+        ...(info.activeRawSessionId ? { activeRawSessionId: info.activeRawSessionId } : {}),
+        ...(nextHostState ? { hostState: nextHostState } : {}),
+      });
+    }
+    const takenOver = info.hostState === 'taken_over'
+      || (info.authoritativeHostKind === 'cloud-sandbox' && info.hostKind === 'local');
+    this.pushToast({
+      message: takenOver
+        ? (zh ? '本机离线后该队友已由云端接管，已自动切换到最新宿主' : 'Teammate was taken over by cloud while offline; switched to the authoritative host.')
+        : (zh ? '运行宿主代次已更新，已自动收敛到最新宿主' : 'Host placement epoch updated; converged to the authoritative host.'),
+      tone: 'info',
+    }, 5000);
+    if (this.started) {
+      void this.refresh();
+    }
+  }
+
+  private handleOutboundPendingReconcile(info: OutboundPendingReconcileInfo): void {
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    if (info.botId) {
+      const existing = this.state.bots.find((b) => b.id === info.botId);
+      const nextCount = typeof info.pendingCount === 'number'
+        ? Math.max(1, Math.floor(info.pendingCount))
+        : (existing?.pendingReconcileOutboundCount ?? 0) + 1;
+      this.applyReconcileSummary({
+        botId: info.botId,
+        hostState: 'reconcile_pending',
+        pendingReconcileOutboundCount: nextCount,
+      });
+    }
+    this.pushToast({
+      message: zh
+        ? '外部消息发送结果未知，已暂停自动重发，请稍后人工对账'
+        : 'External send outcome is unknown; automatic retry paused pending manual reconciliation.',
+      tone: 'info',
+    }, 6000);
+  }
+
+  applyReconcileSummary(summary: BotReconcileSummary): BotRecord | null {
+    const cleanId = String(summary?.botId || '').trim();
+    if (!cleanId) return null;
+    const prevBot = this.state.bots.find((b) => b.id === cleanId) ?? null;
+
+    const nextHostKind: BotHostKind = summary.activeHostKind
+      ?? prevBot?.activeHostKind
+      ?? getBotHostPlacement(cleanId)?.hostKind
+      ?? 'local';
+    const nextSpaceId = nextHostKind === 'local'
+      ? null
+      : (summary.spaceId !== undefined
+        ? summary.spaceId
+        : (prevBot?.spaceId ?? getBotHostPlacement(cleanId)?.spaceId ?? this.state.activeCloudSpaceId ?? null));
+    const nextEpoch = typeof summary.placementEpoch === 'number' && Number.isFinite(summary.placementEpoch)
+      ? Math.max(0, Math.floor(summary.placementEpoch))
+      : (prevBot?.placementEpoch ?? getBotHostPlacement(cleanId)?.placementEpoch ?? 0);
+
+    const draftCount = normalizeNonNegativeCount(summary.pendingDraftCount) ?? prevBot?.pendingDraftCount ?? 0;
+    const conflictCount = normalizeNonNegativeCount(summary.pendingConflictCount) ?? prevBot?.pendingConflictCount ?? 0;
+    const outboundCount = normalizeNonNegativeCount(summary.pendingReconcileOutboundCount)
+      ?? prevBot?.pendingReconcileOutboundCount
+      ?? 0;
+    const checkpointAt = summary.lastConfirmedCheckpointAtMs !== undefined
+      ? summary.lastConfirmedCheckpointAtMs
+      : (prevBot?.lastConfirmedCheckpointAtMs ?? null);
+
+    let resolvedHostState = normalizeHostState(summary.hostState);
+    if (resolvedHostState === undefined) {
+      if (draftCount > 0 || conflictCount > 0 || outboundCount > 0) {
+        resolvedHostState = 'reconcile_pending';
+      } else {
+        resolvedHostState = normalizeHostState(prevBot?.hostState) ?? 'active';
+      }
+    }
+
+    const nextRawSessionId = typeof summary.activeRawSessionId === 'string' && summary.activeRawSessionId.trim()
+      ? summary.activeRawSessionId.trim()
+      : (prevBot?.activeRawSessionId ?? null);
+    const nextUiSessionId = nextRawSessionId
+      ? (nextHostKind === 'local'
+        ? stripCloudSessionPrefix(nextRawSessionId)
+        : encodeCloudSessionId(nextSpaceId, nextRawSessionId))
+      : null;
+
+    setBotHostPlacement(cleanId, {
+      botId: cleanId,
+      hostKind: nextHostKind,
+      spaceId: nextSpaceId,
+      placementEpoch: nextEpoch,
+      hostState: resolvedHostState ?? 'active',
+      activeRawSessionId: nextRawSessionId,
+    });
+
+    if (!prevBot) {
+      return null;
+    }
+
+    const updatedBot: BotRecord = {
+      ...prevBot,
+      activeHostKind: nextHostKind,
+      spaceId: nextSpaceId,
+      placementEpoch: nextEpoch,
+      hostState: resolvedHostState ?? 'active',
+      pendingDraftCount: draftCount,
+      pendingConflictCount: conflictCount,
+      pendingReconcileOutboundCount: outboundCount,
+      lastConfirmedCheckpointAtMs: checkpointAt,
+      ...(nextRawSessionId ? { activeRawSessionId: nextRawSessionId } : {}),
+      ...(nextUiSessionId ? { chatSessionId: nextUiSessionId, homeSessionId: nextUiSessionId } : {}),
+    };
+
+    this.setState((prev) => ({
+      ...prev,
+      bots: prev.bots.map((item) => (item.id === cleanId ? updatedBot : item)),
+    }));
+    return updatedBot;
   }
 
   // A snooze can expire with no subsequent write or SSE event.
@@ -313,18 +839,70 @@ class BotsStore {
 
   async refresh(): Promise<void> {
     const startVersion = this.editVersion;
+    const gen = ++this.refreshGen;
     this.setState({ loading: true, error: null });
     try {
-      const payload = await callBotRpc<BotListPayload>(RPC_METHODS.LIST);
+      const cfg = getBotCloudProxyConfig();
+      const localPromise = callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'local' });
+      const cloudPromise = cfg.proxyBaseUrl && cfg.activeSpaceId
+        ? callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId })
+          .catch(() => null)
+        : Promise.resolve(null);
+      const [localPayload, cloudPayload] = await Promise.all([localPromise, cloudPromise]);
+      if (gen !== this.refreshGen) return;
       if (startVersion !== this.editVersion) { this.scheduleRefresh(); return; }
-      this.applyListPayload(payload);
+      const snapshots: HostBotSnapshot[] = [{ hostKind: 'local', spaceId: null, payload: localPayload }];
+      if (cloudPayload && cfg.activeSpaceId) {
+        snapshots.push({ hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId, payload: cloudPayload });
+      }
+      const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots) : localPayload;
+      this.applyListPayload(merged);
     } catch (err) {
+      if (gen !== this.refreshGen) return;
       this.setState({ loading: false, loaded: true, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
   private applyListPayload(payload: BotListPayload): void {
-    const sortedBots = sortBotsBySidebarOrder(payload.bots ?? []) as BotRecord[];
+    const prevById = new Map(this.state.bots.map((b) => [b.id, b]));
+    const deduped = new Map<string, BotRecord>();
+    for (const bot of payload.bots ?? []) {
+      if (!bot?.id) continue;
+      const existing = deduped.get(bot.id);
+      if (!existing || (bot.placementEpoch ?? 0) >= (existing.placementEpoch ?? 0)) {
+        const prev = prevById.get(bot.id);
+        const sameEpoch = Boolean(prev && (prev.placementEpoch ?? 0) === (bot.placementEpoch ?? 0));
+        const mergedBot: BotRecord = sameEpoch && prev
+          ? {
+            ...bot,
+            hostState: bot.hostState !== undefined ? bot.hostState : prev.hostState,
+            pendingDraftCount: bot.pendingDraftCount !== undefined ? bot.pendingDraftCount : prev.pendingDraftCount,
+            pendingConflictCount: bot.pendingConflictCount !== undefined ? bot.pendingConflictCount : prev.pendingConflictCount,
+            pendingReconcileOutboundCount: bot.pendingReconcileOutboundCount !== undefined
+              ? bot.pendingReconcileOutboundCount
+              : prev.pendingReconcileOutboundCount,
+            lastConfirmedCheckpointAtMs: bot.lastConfirmedCheckpointAtMs !== undefined
+              ? bot.lastConfirmedCheckpointAtMs
+              : prev.lastConfirmedCheckpointAtMs,
+          }
+          : bot;
+        deduped.set(bot.id, mergedBot);
+      }
+    }
+    const sortedBots = sortBotsBySidebarOrder([...deduped.values()]) as BotRecord[];
+    const placements: BotHostPlacement[] = sortedBots.map((bot) => ({
+      botId: bot.id,
+      hostKind: bot.activeHostKind ?? 'local',
+      spaceId: bot.activeHostKind && bot.activeHostKind !== 'local' ? (bot.spaceId ?? this.state.activeCloudSpaceId) : null,
+      hostId: bot.activeHostId ?? bot.hostId ?? null,
+      placementEpoch: typeof bot.placementEpoch === 'number' ? bot.placementEpoch : 0,
+      snapshotRevision: typeof bot.snapshotRevision === 'number' ? bot.snapshotRevision : undefined,
+      hostState: bot.hostState ?? null,
+      activeRawSessionId: bot.activeRawSessionId ?? null,
+      homeLogicalChatId: bot.homeLogicalChatId ?? null,
+      currentRootDigest: bot.currentRootDigest ?? null,
+    }));
+    setBotHostPlacements(placements);
     const needs = extractNeedsYou(payload);
     this.scheduleInboxRefresh(needs.staleInMs);
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
@@ -346,6 +924,224 @@ class BotsStore {
       sidebarProjectsFirst,
       petBotId: payload.petBotId !== undefined ? payload.petBotId : prev.petBotId,
     }));
+  }
+
+  private formatSwitchErrorMessage(errorCode: string, fallbackMessage: string): string {
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    const map = zh ? BOT_SWITCH_ERROR_ZH : BOT_SWITCH_ERROR_EN;
+    if (errorCode && map[errorCode]) return map[errorCode];
+    for (const [code, text] of Object.entries(map)) {
+      if (fallbackMessage.includes(code)) return text;
+    }
+    if (fallbackMessage) return fallbackMessage;
+    return zh ? '切换失败，请稍后重试' : 'Switch failed. Please try again.';
+  }
+
+  private clearBotSwitchProgress(botId: string): void {
+    this.setState((prev) => {
+      if (!prev.switchingBotIds[botId]) return prev;
+      const next = { ...prev.switchingBotIds };
+      delete next[botId];
+      return { ...prev, switchingBotIds: next };
+    });
+  }
+
+  private async applyBotSwitchOutcome(
+    bot: BotRecord,
+    direction: 'toCloud' | 'toLocal',
+    rawOutcome: Record<string, unknown>,
+  ): Promise<{ ok: boolean; state: string; operationId?: string }> {
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    const state = String(rawOutcome?.state ?? '').trim();
+    const operationId = typeof rawOutcome?.operationId === 'string' ? rawOutcome.operationId.trim() : '';
+    const spaceId = typeof rawOutcome?.spaceId === 'string' && rawOutcome.spaceId.trim()
+      ? rawOutcome.spaceId.trim()
+      : (bot.spaceId ?? this.state.activeCloudSpaceId ?? '');
+
+    if (state === 'UNKNOWN_PENDING_CONFIRMATION' || rawOutcome?.confirmationPending === true) {
+      this.setState((prev) => ({
+        ...prev,
+        switchingBotIds: {
+          ...prev.switchingBotIds,
+          [bot.id]: { state: 'confirming', direction, operationId, spaceId },
+        },
+      }));
+      this.pushToast({
+        message: zh ? '正在确认切换结果…' : 'Confirming switch result…',
+        tone: 'info',
+      }, 6000);
+      return { ok: false, state: 'UNKNOWN_PENDING_CONFIRMATION', operationId };
+    }
+
+    this.clearBotSwitchProgress(bot.id);
+
+    if (state !== 'COMMITTED' && rawOutcome?.ok !== true) {
+      const errorCode = String(rawOutcome?.errorCode ?? '');
+      const errorMessage = String(rawOutcome?.errorMessage ?? rawOutcome?.error ?? '');
+      this.pushToast({
+        message: this.formatSwitchErrorMessage(errorCode, errorMessage),
+        tone: 'error',
+      }, 6000);
+      return { ok: false, state: state || 'ABORTED', operationId };
+    }
+
+    const placementObj = (rawOutcome?.placement && typeof rawOutcome.placement === 'object'
+      ? rawOutcome.placement
+      : {}) as Record<string, unknown>;
+    const nextHostKind: BotHostKind = direction === 'toCloud' ? 'cloud-sandbox' : 'local';
+    const nextSpaceId = nextHostKind === 'local'
+      ? null
+      : (typeof placementObj.spaceId === 'string' && placementObj.spaceId.trim() ? placementObj.spaceId.trim() : spaceId || null);
+    const nextEpoch = typeof placementObj.leaseEpoch === 'number'
+      ? placementObj.leaseEpoch
+      : (typeof placementObj.placementEpoch === 'number'
+        ? placementObj.placementEpoch
+        : (bot.placementEpoch ?? 0) + 1);
+    const nextRawSessionId = String(
+      placementObj.activeRawSessionId
+      ?? (rawOutcome?.verifiedReceipt as Record<string, unknown> | undefined)?.rawSessionId
+      ?? (rawOutcome?.activationResult as Record<string, unknown> | undefined)?.rawSessionId
+      ?? '',
+    ).trim();
+    const nextUiSessionId = nextRawSessionId
+      ? (nextHostKind === 'local' ? stripCloudSessionPrefix(nextRawSessionId) : encodeCloudSessionId(nextSpaceId, nextRawSessionId))
+      : null;
+
+    setBotHostPlacement(bot.id, {
+      botId: bot.id,
+      hostKind: nextHostKind,
+      spaceId: nextSpaceId,
+      placementEpoch: nextEpoch,
+      activeRawSessionId: nextRawSessionId || null,
+      hostState: 'active',
+    });
+
+    this.setState((prev) => ({
+      ...prev,
+      bots: prev.bots.map((item) => (item.id === bot.id
+        ? {
+          ...item,
+          activeHostKind: nextHostKind,
+          spaceId: nextSpaceId,
+          placementEpoch: nextEpoch,
+          hostState: 'active',
+          ...(nextUiSessionId ? { chatSessionId: nextUiSessionId, homeSessionId: nextUiSessionId } : {}),
+        }
+        : item)),
+    }));
+
+    this.pushToast({
+      message: zh
+        ? (direction === 'toCloud' ? `已将「${bot.name}」切换到云端沙箱` : `已将「${bot.name}」切换回本机`)
+        : (direction === 'toCloud' ? `Switched ${bot.name} to cloud sandbox` : `Switched ${bot.name} back to local`),
+      tone: 'success',
+    }, 4000);
+
+    if (nextUiSessionId && this.state.activeBotId === bot.id) {
+      try {
+        this.host.openSession?.(nextUiSessionId, buildOpenSessionOptions({
+          ...bot,
+          activeHostKind: nextHostKind,
+          spaceId: nextSpaceId,
+        }, bot.id, 'dsh-bots:home'));
+      } catch {
+        this.pushToast({
+          message: zh ? '切换已完成，请重新点击队友打开对话' : 'Switch completed; click the teammate to open chat.',
+          tone: 'info',
+        }, 4000);
+      }
+    }
+    void this.refresh();
+    return { ok: true, state: 'COMMITTED', operationId };
+  }
+
+  async triggerBotHostSwitch(
+    botId: string,
+    targetHost: 'cloud-sandbox' | 'local',
+  ): Promise<{ ok: boolean; state: string; operationId?: string }> {
+    return this.switchBotHost(botId, targetHost);
+  }
+
+  async switchBotHost(
+    botId: string,
+    targetHost: 'cloud-sandbox' | 'local',
+  ): Promise<{ ok: boolean; state: string; operationId?: string }> {
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    const bot = this.state.bots.find((item) => item.id === botId);
+    if (!bot) return { ok: false, state: 'ABORTED' };
+    if (this.state.switchingBotIds[botId]) {
+      return { ok: false, state: 'SWITCHING' };
+    }
+    const cloudBridge = getDesktopCloudBridge();
+    if (!cloudBridge || typeof cloudBridge.startCloudSwitch !== 'function') {
+      this.pushToast({
+        message: zh ? '当前桌面环境未启用统一切换通道' : 'Unified switch bridge is unavailable',
+        tone: 'error',
+      });
+      return { ok: false, state: 'ABORTED' };
+    }
+    const direction: 'toCloud' | 'toLocal' = targetHost === 'cloud-sandbox' ? 'toCloud' : 'toLocal';
+    const spaceId = bot.spaceId ?? this.state.activeCloudSpaceId ?? getBotCloudProxyConfig().activeSpaceId ?? '';
+    if (!spaceId) {
+      this.pushToast({
+        message: zh ? '请先在账号设置中登录并选择云端工作空间' : 'Sign in and select a cloud workspace first',
+        tone: 'error',
+      });
+      return { ok: false, state: 'ABORTED' };
+    }
+
+    this.setState((prev) => ({
+      ...prev,
+      switchingBotIds: {
+        ...prev.switchingBotIds,
+        [botId]: { state: 'switching', direction, spaceId },
+      },
+    }));
+
+    const sourceRawSessionId = stripCloudSessionPrefix(bot.activeRawSessionId ?? bot.chatSessionId ?? bot.homeSessionId);
+    const requestId = `botsw_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      const outcome = await cloudBridge.startCloudSwitch({
+        requestId,
+        resourceKind: 'bot',
+        resourceId: bot.id,
+        botId: bot.id,
+        spaceId,
+        direction: direction === 'toCloud' ? 'local-to-cloud' : 'cloud-to-local',
+        source: direction === 'toCloud' ? 'local' : 'cloud-sandbox',
+        target: targetHost,
+        ...(sourceRawSessionId ? { sourceRawSessionId, sessionId: sourceRawSessionId } : {}),
+        ...(typeof bot.placementEpoch === 'number' ? { sourceEpoch: bot.placementEpoch } : {}),
+        title: bot.name,
+      });
+      return await this.applyBotSwitchOutcome(bot, direction, outcome ?? {});
+    } catch (err) {
+      this.clearBotSwitchProgress(botId);
+      const code = err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+        ? String((err as { code: string }).code)
+        : '';
+      const msg = err instanceof Error ? err.message : String(err);
+      this.pushToast({ message: this.formatSwitchErrorMessage(code, msg), tone: 'error' }, 6000);
+      return { ok: false, state: 'ABORTED' };
+    }
+  }
+
+  async reconcileBotSwitch(botId: string): Promise<{ ok: boolean; state: string; operationId?: string }> {
+    const progress = this.state.switchingBotIds[botId];
+    const bot = this.state.bots.find((item) => item.id === botId);
+    const cloudBridge = getDesktopCloudBridge();
+    if (!progress?.operationId || !bot || !cloudBridge?.getCloudSwitch) {
+      return { ok: false, state: 'UNKNOWN_PENDING_CONFIRMATION' };
+    }
+    try {
+      const outcome = await cloudBridge.getCloudSwitch({
+        operationId: progress.operationId,
+        ...(progress.spaceId ? { spaceId: progress.spaceId } : {}),
+      });
+      return await this.applyBotSwitchOutcome(bot, progress.direction, outcome ?? {});
+    } catch {
+      return { ok: false, state: 'UNKNOWN_PENDING_CONFIRMATION', operationId: progress.operationId };
+    }
   }
 
   async refreshModels(): Promise<BotModelOption[]> {
@@ -483,17 +1279,22 @@ class BotsStore {
 
   async openBotHome(botId: string): Promise<void> {
     const bot = this.state.bots.find((entry) => entry.id === botId);
-    const known = resolveKnownBotSession(bot);
+    const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
+    const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
     this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: known });
-    if (known) { this.host.openSession?.(known, { botId }); void this.markChatSeen(botId, known, true); }
+    if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
     if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
     try {
       const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId });
       if (this.state.activeBotId !== botId) return;
-      const sid = res?.sessionId ?? known;
+      const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
+      const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
       if (!sid) { this.setState({ activeBotId: null }); return; }
       this.setState((prev) => applyOpenedBotSession(prev, botId, sid, known));
-      if (sid !== known) { this.host.openSession?.(sid, { botId }); void this.markChatSeen(botId, sid, true); }
+      if (sid !== known) {
+        this.host.openSession?.(sid, buildOpenSessionOptions(latestBot, botId, 'dsh-bots:home'));
+        void this.markChatSeen(botId, sid, true);
+      }
     } catch (err) {
       if (!known && this.state.activeBotId === botId) this.setState({ activeBotId: null });
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
@@ -501,9 +1302,12 @@ class BotsStore {
   }
 
   openBotChat(botId: string, sessionId: string): void {
-    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
-    this.host.openSession?.(sessionId, { botId });
-    void this.markChatSeen(botId, sessionId, true);
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
+    const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
+    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
+    this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
+    void this.markChatSeen(botId, uiSid, true);
   }
 
   openGroup(groupId: string, threadId?: string): void {
@@ -518,19 +1322,22 @@ class BotsStore {
     }
     if (options.dontAskAgain) await this.updateGlobalSettings({ skipNewHomeChatConfirm: true });
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_RESET, { botId });
-    if (res?.sessionId) {
-      this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: res.sessionId });
-      this.host.openSession?.(res.sessionId, { botId });
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const uiSid = resolveBotUiSessionId(bot, res?.sessionId);
+    if (uiSid) {
+      this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
+      this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, 'dsh-bots:home'));
     }
     void this.refresh();
   }
 
   async startSideChat(botId: string, options: { title?: string; prompt?: string } = {}): Promise<string | null> {
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.SESSION_START, { botId, ...options });
-    const sessionId = res?.sessionId ?? null;
+    const bot = this.state.bots.find((entry) => entry.id === botId);
+    const sessionId = resolveBotUiSessionId(bot, res?.sessionId);
     if (sessionId) {
       this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
-      this.host.openSession?.(sessionId, { botId });
+      this.host.openSession?.(sessionId, buildOpenSessionOptions(bot, botId, 'dsh-bots:chat'));
       void this.refreshBotChatTree(botId);
     }
     return sessionId;

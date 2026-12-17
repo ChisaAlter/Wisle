@@ -18,6 +18,7 @@ const {
   normalizeEndpoint,
 } = require('./id-routing.js');
 const { rewriteCloudSessionSummary } = require('./wire-rewriter.js');
+const { createVisibilityTracker } = require('./visibility.js');
 const {
   AsyncQueue,
   collectCloudBackends,
@@ -54,6 +55,7 @@ const SESSION_SCOPED_EMITS = new Set([
  * @property {import('./stream-utils.js').BackendDescriptor | null} [cloud]
  * @property {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor>} [clouds]
  * @property {import('./id-routing.js').IdRouter} [router]
+ * @property {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
  * @property {number} [backoffBaseMs]
  * @property {number} [backoffFactor]
  * @property {number} [backoffMaxMs]
@@ -69,9 +71,10 @@ const SESSION_SCOPED_EMITS = new Set([
  * @param {Record<string, unknown>} frame
  * @param {string} spaceId
  * @param {import('./id-routing.js').IdRouter} router
+ * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
  * @returns {Record<string, unknown> | null}
  */
-function translateCloudEmitFrame(frame, spaceId, router) {
+function translateCloudEmitFrame(frame, spaceId, router, visibility) {
   const eventName = typeof frame.event === 'string' ? frame.event : '';
   if (!SESSION_SCOPED_EMITS.has(eventName)) return null;
   const rawArgs = Array.isArray(frame.args) ? frame.args : [];
@@ -79,6 +82,12 @@ function translateCloudEmitFrame(frame, spaceId, router) {
     const first = isPlainRecord(rawArgs[0])
       ? rewriteCloudSessionSummary(rawArgs[0], spaceId, router, 'connected')
       : rawArgs[0];
+    if (isPlainRecord(first) && typeof first.sessionId === 'string') {
+      visibility?.observeSession(first.sessionId, first);
+      if (visibility?.shouldHide(first.sessionId, first, { includeManagedOwners: false })) {
+        return null;
+      }
+    }
     return { type: 'emit', event: eventName, args: [first, ...rawArgs.slice(1)] };
   }
   if (eventName === 'goal/activation-changed') {
@@ -90,6 +99,11 @@ function translateCloudEmitFrame(frame, spaceId, router) {
   const first = typeof rawArgs[0] === 'string'
     ? router.toVirtualId('session', 'cloud', spaceId, rawArgs[0])
     : rawArgs[0];
+  if (typeof first === 'string' && (eventName === 'api-session/status' || eventName === 'api-session/activity')) {
+    if (visibility?.shouldHide(first, undefined, { includeManagedOwners: false })) {
+      return null;
+    }
+  }
   return { type: 'emit', event: eventName, args: [first, ...rawArgs.slice(1)] };
 }
 
@@ -101,6 +115,7 @@ function translateCloudEmitFrame(frame, spaceId, router) {
  * @param {import('./id-routing.js').IdRouter} router
  * @param {Map<string, PendingCloudEvent>} pendingCloudEvents
  * @param {Set<string>} generationEventIds
+ * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
  * @returns {Record<string, unknown> | null}
  */
 function translateCloudDownlinkFrame(
@@ -110,9 +125,10 @@ function translateCloudDownlinkFrame(
   router,
   pendingCloudEvents,
   generationEventIds,
+  visibility,
 ) {
   if (frame.type === 'emit') {
-    return translateCloudEmitFrame(frame, spaceId, router);
+    return translateCloudEmitFrame(frame, spaceId, router, visibility);
   }
   if (frame.type === 'cancel' && typeof frame.eventId === 'string') {
     const virtualEventId = encodeCloudEventId(spaceId, frame.eventId);
@@ -206,6 +222,7 @@ function extractEventResultArgs(payload) {
 function createEventsMultiplexer(options) {
   const { createIdRouter } = require('./id-routing.js');
   const router = options.router || createIdRouter();
+  const visibility = options.visibility || createVisibilityTracker();
   const localBackend = normalizeBackend('local', options.local);
   /** @type {Map<string, import('./stream-utils.js').NormalizedBackend>} */
   const cloudBackends = collectCloudBackends(options.cloud, options.clouds);
@@ -336,6 +353,7 @@ function createEventsMultiplexer(options) {
           router,
           pendingCloudEvents,
           generationEventIds,
+          visibility,
         );
         if (translated !== null) emit(translated);
       }

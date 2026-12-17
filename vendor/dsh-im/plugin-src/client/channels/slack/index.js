@@ -107,7 +107,9 @@ export function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
         shape: 'pill',
         className: 'ddt-button',
         'data-kind': 'primary',
-        disabled: busy || !botToken.trim() || !appToken.trim(), loading: busy, }, '验证并连接'),
+        disabled: busy || !botToken.trim() || !appToken.trim(),
+        loading: busy,
+        feedback: busy ? '连接中…' : undefined, }, '验证并连接'),
       h(ActionButton, {
         type: 'button',
         variant: 'outline',

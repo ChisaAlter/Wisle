@@ -268,9 +268,9 @@ test('incremental memory FTS: idx_memory_meta_scope_file keeps schema v7, filesW
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  // 1. Verify idx_memory_meta_scope_file is created without bumping BOTS_SCHEMA_VERSION
-  assert.equal(BOTS_SCHEMA_VERSION, 7);
-  assert.equal(Number(runtime.db.prepare('PRAGMA user_version').get().user_version), 7);
+  // 1. Verify idx_memory_meta_scope_file is present at current BOTS_SCHEMA_VERSION
+  assert.equal(BOTS_SCHEMA_VERSION, 8);
+  assert.equal(Number(runtime.db.prepare('PRAGMA user_version').get().user_version), 8);
   const plan = runtime.db.prepare(
     "EXPLAIN QUERY PLAN SELECT entry_id, line_hash FROM memory_index_meta WHERE scope = 'bot' AND scope_id = 'b1' AND source_file = 'NOTES.md'",
   ).all();
@@ -286,7 +286,7 @@ test('incremental memory FTS: idx_memory_meta_scope_file keeps schema v7, filesW
   firstOpen.close();
   const secondOpen = openBotsDatabase({ dshHome: v7Home });
   try {
-    assert.equal(Number(secondOpen.db.prepare('PRAGMA user_version').get().user_version), 7);
+    assert.equal(Number(secondOpen.db.prepare('PRAGMA user_version').get().user_version), BOTS_SCHEMA_VERSION);
     const idxRow = secondOpen.db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_memory_meta_scope_file'",
     ).get();

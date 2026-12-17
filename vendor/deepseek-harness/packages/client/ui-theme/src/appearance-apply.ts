@@ -85,6 +85,12 @@ export interface AppearanceDocumentExtras {
   backgroundEffectCount?: number
   /** Bloom shape variant the gradient paints. */
   backgroundEffectVariant?: string
+  /** Resolved color scheme of the active theme snapshot (eliminates DOM-sync lag on theme/change). */
+  colorScheme?: 'light' | 'dark'
+  /** Active presentation skin of the theme snapshot (eliminates DOM-sync lag on theme/change). */
+  skin?: string
+  /** Active theme's `--dsw-specific-gradient-*` tokens (eliminates DOM-sync lag on theme/change). */
+  themeGradientTokens?: Readonly<Record<string, string>>
   /** Pointer decoration layer switch (指针特效). */
   cursorEffectEnabled?: boolean
   /** Pointer decoration: `trail` or `splash`. */
@@ -202,6 +208,9 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     backgroundEffectSpeed: extras.backgroundEffectSpeed,
     backgroundEffectCount: extras.backgroundEffectCount,
     backgroundEffectVariant: extras.backgroundEffectVariant,
+    colorScheme: extras.colorScheme,
+    skin: extras.skin,
+    themeGradientTokens: extras.themeGradientTokens,
   })
   applyCursorFxLayer({
     cursorEffectEnabled: !minimal && extras.cursorEffectEnabled === true,

@@ -37,6 +37,13 @@ import { deliverExecutionWake, ensureBuiltinEndTurnTool, installBriefAggregatorW
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
+import {
+  ConnectionRevocationRegistry, activateBotPlacement, assertBotLeaseActive, claimFencedCronSlot,
+  exportWakeScheduleIndex, freezeBotForSwitch, getBotPlacementFence, getBotPlacementMeta,
+  listFencedBotIds, retireBotAfterSwitch, unfreezeBotIfAborted, verifyExecutionAuthorization,
+} from './fencing-guard.js';
+import { createWhaleDomainCodec } from './whale-domain-codec.js';
+import { createOfflineReconcileToolkit } from './offline-reconcile.js';
 
 export { evaluateBotToolGuard, createBotSkillsProvider, setActiveBotsRuntime };
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
@@ -257,14 +264,33 @@ export function createBotsRuntime(options) {
   const worktreeRunner = createWorktreeRunner({ metaRoot, workStore });
   const mcpManager = createMcpManager({ dshHome, botsStore, probeServer: options.probeMcpServer });
   const budgetService = createBudgetService({ workStore, botsStore, itemsStore, eventBus });
-  const imOutboundBridge = createLazyImOutboundBridge({ explicitBridge: options.imOutboundBridge, ctx });
+  const imOutboundBridge = createLazyImOutboundBridge({ explicitBridge: options.imOutboundBridge, ctx, db });
   const briefAggregator = createBriefAggregator(options.briefAggregator);
   const desktopBridges = createDesktopCapabilityBridges({ ctx, options });
+
+  const connectionRevocations = new ConnectionRevocationRegistry();
 
   /** @type {any} */
   const runtime = {
     ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
     migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator,
+    whaleDomainCodec: createWhaleDomainCodec({ dshHome, db }),
+    offlineReconcile: createOfflineReconcileToolkit(),
+    connectionRevocations,
+    fencing: {
+      getBotPlacementFence: (/** @type {string} */ botId) => getBotPlacementFence(db, botId),
+      getBotPlacementMeta: (/** @type {string | null} */ botId = null) => getBotPlacementMeta(db, botId),
+      listFencedBotIds: () => listFencedBotIds(db),
+      assertBotLeaseActive: (/** @type {string} */ botId, /** @type {number | null | undefined} */ expectedEpoch) => assertBotLeaseActive(db, botId, expectedEpoch),
+      freezeBotForSwitch: (/** @type {string} */ botId, /** @type {string} */ opId, /** @type {number} */ epoch, /** @type {number} */ now) => freezeBotForSwitch(db, botId, opId, epoch, now),
+      retireBotAfterSwitch: (/** @type {string} */ botId, /** @type {string} */ opId, /** @type {number} */ nextEpoch, /** @type {number} */ now) => retireBotAfterSwitch(db, botId, opId, nextEpoch, now),
+      unfreezeBotIfAborted: (/** @type {string} */ botId, /** @type {string} */ opId, /** @type {number} */ epoch, /** @type {number} */ now) => unfreezeBotIfAborted(db, botId, opId, epoch, now),
+      activateBotPlacement: (/** @type {string} */ botId, /** @type {any} */ placement, /** @type {number} */ now) => activateBotPlacement(db, botId, placement, now),
+      claimFencedCronSlot: (/** @type {any} */ input) => claimFencedCronSlot(db, input),
+      exportWakeScheduleIndex: (/** @type {string | null} */ botId = null) => exportWakeScheduleIndex(db, botId),
+      verifyExecutionAuthorization: (/** @type {any} */ params) => verifyExecutionAuthorization({ db, ...(params ?? {}) }),
+      connectionRevocations,
+    },
     ...resolveMultimachineOptions(options),
     imService: options.imService ?? options.imSender ?? null,
     hadImService: Boolean(options.imService ?? options.imSender),
@@ -336,6 +362,7 @@ export function createBotsRuntime(options) {
 
   runtime.lookAroundService = createLookAroundService({
     dshHome,
+    db,
     botsStore,
     sessionRuntime: runtime.sessionRuntime,
     eventBus,
@@ -347,6 +374,7 @@ export function createBotsRuntime(options) {
 
   runtime.groupsService = createGroupsService({
     ctx,
+    db,
     dshHome,
     botsStore,
     groupsStore,
@@ -356,6 +384,7 @@ export function createBotsRuntime(options) {
   });
 
   runtime.automationsService = createAutomationsService({
+    db,
     botsStore,
     workStore,
     sessionRuntime: runtime.sessionRuntime,
@@ -401,6 +430,7 @@ export function createBotsRuntime(options) {
   }
 
   const rawMailReconciler = createMailReconciler({
+    db,
     itemsStore,
     botsStore,
     sessionRuntime: runtime.sessionRuntime,
@@ -459,6 +489,7 @@ export function createBotsRuntime(options) {
       let wakeOutbox = { ok: true, delivered: 0, failed: 0 };
       const memoryMigrations = { bots: 0, migrated: 0, conflicts: 0 };
       const journal = { bots: 0, scanned: 0, appended: 0, duplicates: 0, skipped: 0 };
+      const fencedBotIds = listFencedBotIds(db);
 
       if (!dbHandle.isReadOnly) {
         orphanedExecutions = await runtime.executionEngine.recoverOrphanedExecutions().catch((/** @type {any} */ err) => ({
@@ -508,6 +539,8 @@ export function createBotsRuntime(options) {
         }));
         const allBots = botsStore.listBots();
         for (const bot of allBots) {
+          // Skip fenced (frozen / retired) old-epoch bots during startup recovery.
+          if (fencedBotIds.has(bot.id)) continue;
           const homeDir = path.join(botsRootDir(dshHome), bot.folder);
           if (!fs.existsSync(homeDir)) continue;
           const migRes = memoryService.migrateLegacyMemory({ botId: bot.id, homeDir });
@@ -524,7 +557,7 @@ export function createBotsRuntime(options) {
         }
       }
 
-      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, memoryMigrations, journal };
+      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, memoryMigrations, journal, skippedFencedBotIds: [...fencedBotIds] };
     });
     recoveryChain = run.catch(() => null);
     return run;

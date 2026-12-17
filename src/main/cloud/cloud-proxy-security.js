@@ -16,8 +16,13 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   'authorization',
   'origin',
   'referer',
+  'x-wisle-internal-token',
+  'x-wisle-trusted-actor-id',
+  'x-wisle-trusted-owner-id',
   PROXY_TOKEN_HEADER,
 ]);
+
+const ALLOWED_BOT_PROXY_SUBPATHS = new Set(['rpc', 'events']);
 
 const STRIPPED_RESPONSE_HEADERS = new Set([
   'set-cookie',
@@ -117,10 +122,38 @@ function parseProxyTarget(rawUrl) {
     }
   }
   const normalizedPath = segments.length > 0 ? `/${segments.join('/')}` : '/';
+  if (!isAllowedBotProxyRoute(normalizedPath, spaceId)) return null;
   return {
     spaceId,
     upstreamPath: `${normalizedPath}${query}`,
   };
+}
+
+/**
+ * Validate `/spaces/:spaceId/dsh-bots/*` paths against the explicit Bot proxy allowlist:
+ * only `/spaces/:spaceId/dsh-bots/rpc` and `/spaces/:spaceId/dsh-bots/events` matching
+ * the outer proxy `:spaceId` are permitted; non-bot paths continue unaffected.
+ * @param {string} normalizedPath
+ * @param {string} expectedSpaceId
+ * @returns {boolean}
+ */
+function isAllowedBotProxyRoute(normalizedPath, expectedSpaceId) {
+  const segs = normalizedPath.split('/').filter(Boolean);
+  if (segs[0] === 'spaces' && segs[2] === 'dsh-bots') {
+    let pathSpaceId;
+    try {
+      pathSpaceId = decodeURIComponent(segs[1] || '');
+    } catch {
+      return false;
+    }
+    if (!pathSpaceId || pathSpaceId !== expectedSpaceId) return false;
+    if (segs.length !== 4) return false;
+    return ALLOWED_BOT_PROXY_SUBPATHS.has(segs[3]);
+  }
+  if (segs[0] === 'dsh-bots') {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -193,7 +226,8 @@ function buildCorsHeaders(corsOrigin) {
   return {
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Request-Id, X-Wisle-Space-Id, X-Wisle-Proxy-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Cache-Control, Last-Event-ID, X-Request-Id, X-Wisle-Space-Id, X-Wisle-Proxy-Token, X-Wisle-Placement-Epoch, X-Wisle-Snapshot-Revision',
+    'Access-Control-Expose-Headers': 'X-Wisle-Placement-Epoch, X-Wisle-Snapshot-Revision',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };

@@ -16,7 +16,7 @@ import {
 } from '../store/bots-store';
 import { BotAvatar } from './BotAvatar';
 import { IconCheck, IconSearch, IconUsers, IconX } from './Icons';
-import { ModalDialog } from './Primitives';
+import { Button, ModalDialog } from './Primitives';
 
 export interface BotGroupDialogProps {
   open: boolean;
@@ -245,22 +245,21 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
                 : (locale === 'zh-CN' ? `已选择 ${orderedIds.length} 位成员` : `${orderedIds.length} selected`)}
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="dsh-bots-btn" onClick={onClose}>
+            <button type="button" className="dsh-bots-btn" disabled={saving} onClick={onClose}>
               {tr('bots.new.cancel', 'Cancel')}
             </button>
-            <button
+            <Button
               type="button"
-              className="dsh-bots-btn"
-              data-variant="primary"
+              variant="primary"
               disabled={!canSubmit}
+              loading={saving}
+              feedback={saving ? tr('settings.bots.saving', 'Saving…') : undefined}
               onClick={() => void handleSubmit()}
             >
-              {saving
-                ? tr('settings.bots.saving', 'Saving…')
-                : editing
-                  ? (locale === 'zh-CN' ? '保存' : 'Save')
-                  : tr('bots.new.create', 'Create')}
-            </button>
+              {editing
+                ? (locale === 'zh-CN' ? '保存' : 'Save')
+                : tr('bots.new.create', 'Create')}
+            </Button>
           </div>
         </div>
         </>

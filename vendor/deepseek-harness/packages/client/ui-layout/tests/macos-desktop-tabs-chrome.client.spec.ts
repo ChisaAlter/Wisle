@@ -33,7 +33,7 @@ function parseRuleBlocks(source: string): CssRuleBlock[] {
 describe('AppFrame.module.css macOS desktopTabs parity', () => {
   const blocks = parseRuleBlocks(rulesText)
 
-  it('unifies .frame L0 chrome and .sidebarCol across Classic and desktopTabs without macOS classic vibrancy drift', () => {
+  it('unifies .frame L0 chrome and .sidebarCol while scoping macOS Classic vibrancy out of desktopTabs', () => {
     const frameBlock = blocks.find(block => block.selector === '.frame')
     expect(frameBlock?.body).toMatch(/background:\s*var\(--dsh-chrome-topbar-bg,\s*var\(--dsw-alias-bg-base\)\);/)
     expect(frameBlock?.body).toMatch(/background-image:\s*var\(--dsh-chrome-topbar-pattern,\s*none\);/)
@@ -44,24 +44,47 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
         && !block.selector.includes('.topbarLeading')
         && !block.selector.includes('data-sidebar-collapsed'),
     )
-    expect(darwinFrameRules).toEqual([])
+    expect(darwinFrameRules.length).toBeGreaterThanOrEqual(2)
+    for (const rule of darwinFrameRules) {
+      expect(rule.selector).toContain(':not([data-desktop-tabs])')
+    }
+    expect(darwinFrameRules.some(rule => /background:\s*transparent;/.test(rule.body))).toBe(true)
+    expect(darwinFrameRules.some(rule => rule.selector.includes('.sidebarCol') && rule.body.includes('--dsw-specific-sidebar-wash-top'))).toBe(true)
+    expect(rulesText).toMatch(/@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*color-mix\(in srgb,\s*var\(--dsw-specific-sidebar-fill\)\s*90%,\s*transparent\)/)
 
     const sidebarCol = blocks.find(block => block.selector === '.sidebarCol')
-    expect(sidebarCol?.body).toMatch(/background-color:\s*var\(--dsh-sidebar-rail-fill,\s*var\(--dsw-specific-sidebar-fill\)\);/)
+    expect(sidebarCol?.body).toMatch(/background-color:\s*transparent;/)
     expect(sidebarCol?.body).toMatch(/background-image:\s*var\(--dsh-sidebar-ambient-wash,\s*none\);/)
 
     const classicSidebarCol = blocks.find(block => block.selector === '.frame:not([data-desktop-tabs]) .sidebarCol')
     expect(classicSidebarCol?.body).not.toContain('--dsh-chrome-topbar-pattern')
     expect(classicSidebarCol?.body).not.toMatch(/background-image\s*:/)
+    expect(classicSidebarCol?.body).toMatch(/box-shadow:\s*inset -0\.5px 0 0 var\(--dsw-alias-border-l1\);/)
 
     const tabsSidebarCol = blocks.find(block => block.selector === '.frame[data-desktop-tabs] .sidebarCol')
     expect(tabsSidebarCol?.body).not.toMatch(/background(?:-color|-image)?\s*:/)
   })
 
-  it('keeps classic workspace regions painted with L2 workspace surface tokens', () => {
+  it('keeps classic solid workspace regions painted with L2 tokens and transparent over effect backdrops', () => {
     const classicCenter = blocks.find(block => block.selector === '.frame:not([data-desktop-tabs]) .centerCol')
     expect(classicCenter?.body).toMatch(/background-color:\s*var\(--dsh-workspace-surface-bg,\s*var\(--dsw-alias-bg-base\)\);/)
     expect(classicCenter?.body).toMatch(/background-image:\s*var\(--dsh-workspace-surface-pattern,\s*none\);/)
+
+    const effectClassicFrame = blocks.find(
+      block => block.selector.includes("[data-dsh-backdrop='gradient']")
+        && block.selector.endsWith('.frame:not([data-desktop-tabs])'),
+    )
+    expect(effectClassicFrame).toBeUndefined()
+
+    const effectClassicRegions = blocks.find(
+      block => block.selector.includes("[data-dsh-backdrop='gradient']")
+        && block.selector.includes('.centerCol')
+        && block.selector.includes('.titlebarBand')
+        && block.selector.includes('.detailsCol')
+        && block.selector.includes('.terminalDrawerCol'),
+    )
+    expect(effectClassicRegions?.body).toMatch(/background-color:\s*transparent;/)
+    expect(effectClassicRegions?.body).toMatch(/background-image:\s*none;/)
   })
 
   it('keeps macOS collapsed leading clearance scoped out of desktopTabs', () => {

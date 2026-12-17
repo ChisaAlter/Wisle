@@ -27,6 +27,7 @@ const {
 } = require('./stream-utils.js');
 const { createEventsMultiplexer } = require('./events-mux.js');
 const { createAggregators } = require('./aggregators.js');
+const { createVisibilityTracker } = require('./visibility.js');
 
 const AGGREGATED_ENDPOINTS = Object.freeze([
   'workspace/follow',
@@ -63,6 +64,7 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
  * @property {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor>} [clouds]
  * @property {(ctx: TargetResolverContext) => TargetResolverChoice | 'local' | 'cloud' | null | undefined | Promise<TargetResolverChoice | 'local' | 'cloud' | null | undefined>} [targetResolver]
  * @property {import('./id-routing.js').IdRouter} [router]
+ * @property {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
  * @property {ReturnType<typeof createEventsMultiplexer>} [eventsMux]
  * @property {number} [cloudListTimeoutMs]
  * @property {number} [backoffBaseMs]
@@ -177,12 +179,14 @@ function createDualBackendTransport(options) {
     throw new TypeError('transport-mux: options.local is required');
   }
   const router = options.router || createIdRouter();
+  const visibility = options.visibility || createVisibilityTracker();
   const local = normalizeBackend('local', options.local);
   const eventsMux = options.eventsMux || createEventsMultiplexer({
     local: options.local,
     cloud: options.cloud,
     clouds: options.clouds,
     router,
+    visibility,
     backoffBaseMs: options.backoffBaseMs,
     backoffFactor: options.backoffFactor,
     backoffMaxMs: options.backoffMaxMs,
@@ -197,6 +201,7 @@ function createDualBackendTransport(options) {
     cloudBackends,
     router,
     eventsMux,
+    visibility,
     cloudListTimeoutMs: options.cloudListTimeoutMs,
     backoffBaseMs: options.backoffBaseMs,
     backoffFactor: options.backoffFactor,
@@ -298,6 +303,7 @@ function createDualBackendTransport(options) {
       for (const sid of value.deletedSessionIds) {
         if (typeof sid !== 'string') continue;
         router.remove('session', sid);
+        visibility.remove(sid);
         aggregators.cloudProjectionsCache.delete(sid);
         if (target.spaceId) aggregators.cloudSessionCache.get(target.spaceId)?.delete(sid);
       }
@@ -441,6 +447,7 @@ function createDualBackendTransport(options) {
       notifyCloudAvailable: (/** @type {string | undefined} */ spaceId) => eventsMux.notifyCloudAvailable(spaceId),
       reconnectCloud: (/** @type {string | undefined} */ spaceId) => eventsMux.reconnectCloud(spaceId),
       router,
+      visibility,
       setCloud: (
         /** @type {import('./stream-utils.js').BackendDescriptor | null | undefined} */ cloud,
         /** @type {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor> | undefined} */ clouds,

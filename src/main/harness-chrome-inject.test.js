@@ -259,7 +259,7 @@ test('healer observes shallow container childList, heals all 4 nodes, ignores de
   );
   assert.deepEqual(
     [...themeObserver.observed[1].opts.attributeFilter],
-    ['data-ds-dark-theme'],
+    ['data-ds-dark-theme', 'style'],
   );
   for (const entry of themeObserver.observed) {
     assert.equal(entry.opts.attributes, true);
@@ -406,6 +406,110 @@ test('native Windows frame skips frame-canvas and frame-ring injection while pre
   assert.equal(context.document.getElementById('dshd-frame-ring'), null);
   const styleNode = context.document.getElementById('dshd-shell-integrated-chrome');
   assert.match(styleNode.textContent, /html\[data-native-window-frame\] body/);
+  for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal']) {
+    assert.ok(
+      styleNode.textContent.includes(`html[data-native-window-frame][data-dsh-backdrop="${backdrop}"] body`),
+      `native Windows frame must keep ${backdrop} backdrop html/body transparent`,
+    );
+  }
+});
+
+test('injected opaqueBg parses modern color(srgb ...), color(srgb-linear ...), oklch(...), and nested var() in color-mix()', () => {
+  const cases = [
+    {
+      label: 'color(srgb r g b / a) on backgroundColor (Amber Light #fbf6ee)',
+      bgColor: 'color(srgb 0.984314 0.964706 0.933333 / 0.42)',
+      props: {},
+      expected: '#fbf6ee',
+    },
+    {
+      label: 'opaque color(srgb r g b) without alpha (Amber Dark #14100b)',
+      bgColor: 'color(srgb 0.078431 0.062745 0.043137)',
+      props: {},
+      expected: '#14100b',
+    },
+    {
+      label: 'zero-alpha color(srgb ... / 0) falls back to --dsw-alias-bg-base color-mix with color(srgb)',
+      bgColor: 'color(srgb 1 0 0 / 0)',
+      props: { '--dsw-alias-bg-base': 'color-mix(in srgb, color(srgb 0.952941 0.980392 0.968627) 42%, transparent)' },
+      expected: '#f3faf7',
+    },
+    {
+      label: 'color-mix() containing var() resolves embedded token instead of falling back to #ffffff',
+      bgColor: 'rgba(0, 0, 0, 0)',
+      props: {
+        '--dsw-alias-bg-base': 'color-mix(in srgb, var(--dsw-static-surface) 40%, transparent)',
+        '--dsw-static-surface': 'rgb(18, 14, 24)',
+      },
+      expected: '#120e18',
+    },
+    {
+      label: 'oklch() token resolves to accurate sRGB hex (pure dark/warm tone)',
+      bgColor: 'rgba(0, 0, 0, 0)',
+      props: { '--dsw-alias-bg-base': 'oklch(0.95 0.02 85)' },
+      expected: '#f5eee0',
+    },
+    {
+      label: 'color(srgb-linear ...) converts linear channels to sRGB hex',
+      bgColor: 'color(srgb-linear 0.215861 0.215861 0.215861 / 0.8)',
+      props: {},
+      expected: '#808080',
+    },
+  ];
+  for (const tc of cases) {
+    const reported = [];
+    const context = vm.createContext(createInjectSandbox({
+      shell: { reportChrome: (sample) => reported.push(sample) },
+      getComputedStyle(target) {
+        if (target?.tagName === 'BODY') {
+          return {
+            backgroundColor: tc.bgColor,
+            getPropertyValue: (prop) => tc.props[prop] || '',
+          };
+        }
+        return { backgroundColor: 'rgba(0, 0, 0, 0)', getPropertyValue: () => '' };
+      },
+    }));
+    vm.runInContext(domSource, context);
+    vm.runInContext(injectSource, context);
+    assert.equal(reported.at(-1)?.bg, tc.expected, tc.label);
+  }
+});
+
+test('body[style] mutations debounce and report changed theme backgrounds while deduplicating unchanged colors', () => {
+  const reported = [];
+  let tokenBg = 'color-mix(in srgb, #fbf6ee 42%, transparent)';
+  const sandbox = createInjectSandbox({
+    shell: { reportChrome: (sample) => reported.push(sample) },
+    getComputedStyle(target) {
+      if (target?.tagName === 'BODY') {
+        return {
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          getPropertyValue: (prop) => (prop === '--dsw-alias-bg-base' ? tokenBg : ''),
+        };
+      }
+      return { backgroundColor: 'rgba(0, 0, 0, 0)', getPropertyValue: () => '' };
+    },
+  });
+  const context = vm.createContext(sandbox);
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0].bg, '#fbf6ee');
+
+  const themeObserver = sandbox.__test.observers[1];
+  // Multiple rapid style mutations with unchanged bg produce zero extra IPC sends.
+  themeObserver.callback([{ attributeName: 'style', target: context.document.body }], themeObserver);
+  themeObserver.callback([{ attributeName: 'style', target: context.document.body }], themeObserver);
+  sandbox.__test.runTimers();
+  assert.equal(reported.length, 1, 'unchanged bg must deduplicate');
+
+  // Changing inline theme token reports the new hex once after debounce.
+  tokenBg = 'color-mix(in srgb, #f3faf7 42%, transparent)';
+  themeObserver.callback([{ attributeName: 'style', target: context.document.body }], themeObserver);
+  sandbox.__test.runTimers();
+  assert.equal(reported.length, 2);
+  assert.equal(reported[1].bg, '#f3faf7');
 });
 
 test('unchanged measure skips redundant DOM/CSS-var writes and defers getComputedStyle until theme change rAF', () => {

@@ -10,6 +10,7 @@ import {
 import { collectDueScheduleSlots, computeNextScheduleAt } from './cron-rrule.js';
 import { createFolderWatcher } from './folder-watcher.js';
 import { ingestWebhookEvent, resolveWebhookDispatchPlan } from './automations-webhook.js';
+import { assertBotLeaseActive, checkFencedAutomationSlot, claimFencedCronSlot, isBotPlacementWritable } from './fencing-guard.js';
 import {
   DEFAULT_LAUNCH_DELIVER_TIMEOUT_MS,
   DEFAULT_LAUNCH_FIRST_PACKET_TIMEOUT_MS,
@@ -55,7 +56,7 @@ export const DEFAULT_MISSED_RUN_GRACE_MS = 15 * 60_000;
 
 /** @param {Record<string, any>} deps */
 export function createAutomationsService(deps) {
-  const { botsStore, workStore, sessionRuntime, eventBus } = deps;
+  const { db = null, botsStore, workStore, sessionRuntime, eventBus } = deps;
   const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
   /** @type {(err: unknown, ctx?: Record<string, any>) => void} */
   const reportError = typeof deps.onError === 'function'
@@ -133,6 +134,7 @@ export function createAutomationsService(deps) {
   /** @param {any} params @param {number} [now] */
   function create(params, now = nowFn()) {
     const bot = requireBot(params?.botId);
+    if (db) assertBotLeaseActive(db, bot.id, params?.leaseEpoch);
     const normalized = normalizeAutomationCreate(params, bot.id, now);
     if (params?.triggers !== undefined) {
       normalized.triggers = normalizeTriggers(params.triggers);
@@ -166,6 +168,7 @@ export function createAutomationsService(deps) {
   function update(id, patch = {}, now = nowFn()) {
     const current = workStore.getAutomation(id);
     if (!current) throw Object.assign(new Error(`Automation not found: ${id}`), { code: 'not_found' });
+    if (db) assertBotLeaseActive(db, current.botId, patch?.leaseEpoch);
     /** @type {Record<string, any>} */
     const nextPatch = { ...patch };
     if (nextPatch.rrule !== undefined && nextPatch.schedule === undefined) {
@@ -191,6 +194,7 @@ export function createAutomationsService(deps) {
   function remove(id) {
     const current = workStore.getAutomation(id);
     if (!current) return { deleted: false };
+    if (db) assertBotLeaseActive(db, current.botId);
     const deleted = workStore.deleteAutomation(id);
     if (deleted) {
       syncFolderWatches();
@@ -368,35 +372,35 @@ export function createAutomationsService(deps) {
 
   /** @param {any} auto @param {any} bot @param {string} runId @param {Record<string, any>} options @param {number} now */
   function acquireAutomationClaim(auto, bot, runId, options, now) {
+    if (db) assertBotLeaseActive(db, bot.id, options.leaseEpoch);
     if (options.preClaimed?.claimId) {
       syncSlotWatermark(options.preClaimed.slotAt);
-      return { claimed: true, claim: options.preClaimed };
+      const dup = Number.isFinite(options.preClaimed.slotAt)
+        ? checkFencedAutomationSlot(db, { botId: bot.id, automationId: auto.id, slotAt: options.preClaimed.slotAt, leaseEpoch: options.leaseEpoch, claimId: String(options.preClaimed.claimId), now })
+        : null;
+      return dup ?? { claimed: true, claim: options.preClaimed };
     }
     if (typeof workStore.claimAutomationSlot !== 'function') {
-      throw Object.assign(
-        new Error('Durable workStore.claimAutomationSlot is required to execute automations'),
-        { code: 'durable_claim_unavailable' },
-      );
+      throw Object.assign(new Error('Durable workStore.claimAutomationSlot is required to execute automations'), { code: 'durable_claim_unavailable' });
     }
-    const triggerKind = options.triggerKind || 'manual';
-    const coalescedCount = Math.max(1, Math.trunc(options.coalescedCount ?? 1));
     const hasExplicitSlot = Number.isFinite(options.slotAt);
     const slotAt = hasExplicitSlot ? Math.trunc(options.slotAt) : nextUniqueSlotAt(now);
-    const res = workStore.claimAutomationSlot(
-      {
-        automationId: auto.id,
-        botId: bot.id,
-        slotAt,
-        autoSlot: !hasExplicitSlot,
-        triggerKind,
-        coalescedCount,
-        runId,
-        triggerContext: options.triggerContext ?? null,
-        bootEpoch,
-      },
-      now,
-    );
-    if (res?.claim?.slotAt !== undefined) syncSlotWatermark(res.claim.slotAt);
+    const claimId = crypto.randomUUID();
+    const dup = hasExplicitSlot
+      ? checkFencedAutomationSlot(db, { botId: bot.id, automationId: auto.id, slotAt, leaseEpoch: options.leaseEpoch, claimId, now })
+      : null;
+    if (dup) return dup;
+    const res = workStore.claimAutomationSlot({
+      claimId, automationId: auto.id, botId: bot.id, slotAt, autoSlot: !hasExplicitSlot,
+      triggerKind: options.triggerKind || 'manual', coalescedCount: Math.max(1, Math.trunc(options.coalescedCount ?? 1)),
+      runId, triggerContext: options.triggerContext ?? null, bootEpoch,
+    }, now);
+    if (res?.claim?.slotAt !== undefined) {
+      syncSlotWatermark(res.claim.slotAt);
+      if (db && !hasExplicitSlot && res.claimed) {
+        claimFencedCronSlot(db, { botId: bot.id, automationId: auto.id, slotAt: res.claim.slotAt, leaseEpoch: options.leaseEpoch, claimId: String(res.claim.claimId), now });
+      }
+    }
     return res;
   }
 
@@ -456,19 +460,22 @@ export function createAutomationsService(deps) {
     })();
   }
 
+  /** @param {string} id @param {Record<string, any>} options */
+  function loadRunnableAutomation(id, options) {
+    const auto = workStore.getAutomation(id);
+    if (!auto) throw Object.assign(new Error(`Automation not found: ${id}`), { code: 'not_found' });
+    const bot = requireBot(auto.botId);
+    if (db) assertBotLeaseActive(db, bot.id, options.leaseEpoch);
+    return { auto, bot };
+  }
   /** @param {string} id @param {Record<string, any>} [options] */
   async function runNow(id, options = {}) {
     const now = Number.isFinite(options.now) ? options.now : nowFn();
     const triggerKind = options.triggerKind || 'manual';
     const coalescedCount = Math.max(1, Math.trunc(options.coalescedCount ?? 1));
-    const auto = workStore.getAutomation(id);
-    if (!auto) throw Object.assign(new Error(`Automation not found: ${id}`), { code: 'not_found' });
-    const bot = requireBot(auto.botId);
+    const { auto, bot } = loadRunnableAutomation(id, options);
     const isPreClaimed = Boolean(options.preClaimed?.claimId);
-    if (!isPreClaimed && (runningIds.has(auto.id) || inFlightByAuto.has(auto.id))) {
-      return { ok: true, alreadyRunning: true, automationId: auto.id };
-    }
-
+    if (!isPreClaimed && (runningIds.has(auto.id) || inFlightByAuto.has(auto.id))) return { ok: true, alreadyRunning: true, automationId: auto.id };
     const { prevTail, slotDone, releaseSlot } = reserveAutoSlot(auto.id, isPreClaimed);
     let activeClaimId = isPreClaimed ? String(options.preClaimed.claimId) : null;
     if (activeClaimId) activeClaimIds.add(activeClaimId);
@@ -478,27 +485,19 @@ export function createAutomationsService(deps) {
       if (closed) return { ok: false, closed: true, claimId: activeClaimId, automationId: auto.id };
       const runId = resolveRunId(options);
       const claimRes = acquireAutomationClaim(auto, bot, runId, options, now);
-      if (!claimRes.claimed) {
-        return { ok: true, deduplicated: true, alreadyClaimed: true, claimId: claimRes.claim.claimId, claim: claimRes.claim, automationId: auto.id };
-      }
+      if (!claimRes.claimed) return { ok: true, deduplicated: true, alreadyClaimed: true, claimId: claimRes.claim.claimId, claim: claimRes.claim, automationId: auto.id };
       activeClaimId = String(claimRes.claim.claimId);
       activeClaimIds.add(activeClaimId);
-
-      const budgetCheck = deps.budgetGuard
-        ? await evaluateBudgetGuard(deps.budgetGuard, { botId: bot.id, automation: auto, triggerKind, now })
-        : { allowed: true };
+      const budgetCheck = deps.budgetGuard ? await evaluateBudgetGuard(deps.budgetGuard, { botId: bot.id, automation: auto, triggerKind, now }) : { allowed: true };
       if (closed) return { ok: false, closed: true, runId, claimId: activeClaimId, automationId: auto.id };
       if (!budgetCheck.allowed) return recordBudgetSkip(auto, bot, claimRes.claim, budgetCheck, options, now);
-
       const executionPromise = launchReservedExecution(
         auto, bot, claimRes.claim,
         { now, runId, triggerKind, coalescedCount, nextRunAtOverride: options.nextRunAtOverride, triggerContext: options.triggerContext },
         { slotDone, releaseSlot, claimId: activeClaimId },
       );
       handedOff = true;
-      return options.background === true
-        ? attachBackgroundExecution(executionPromise, { auto, bot, runId, claimId: activeClaimId })
-        : executionPromise;
+      return options.background === true ? attachBackgroundExecution(executionPromise, { auto, bot, runId, claimId: activeClaimId }) : executionPromise;
     } finally {
       if (!handedOff) releaseAutoSlot(auto.id, slotDone, releaseSlot, activeClaimId);
     }
@@ -591,6 +590,7 @@ export function createAutomationsService(deps) {
       if (!auto.nextRunAt || auto.nextRunAt > now || runningIds.has(auto.id)) continue;
       const bot = botsStore.getBot(auto.botId);
       if (!bot || bot.paused) continue;
+      if (db && !isBotPlacementWritable(db, bot.id).allowed) continue;
 
       const lateMs = now - auto.nextRunAt;
       if (missedRunGraceMs !== null && lateMs > missedRunGraceMs) {
@@ -621,6 +621,7 @@ export function createAutomationsService(deps) {
     if (!auto || !auto.enabled) return { ok: false, skipped: true, reason: 'automation_inactive' };
     const bot = botsStore.getBot(auto.botId);
     if (!bot || bot.paused) return { ok: false, skipped: true, reason: 'bot_paused' };
+    if (db && !isBotPlacementWritable(db, bot.id).allowed) return { ok: false, skipped: true, reason: 'bot_fenced' };
     return runNow(auto.id, {
       now: event.detectedAt ?? nowFn(),
       triggerKind: 'folder',
@@ -670,6 +671,7 @@ export function createAutomationsService(deps) {
   /** @param {string} botId @param {string} waitId @param {number} [now] */
   function cancelWait(botId, waitId, now = nowFn()) {
     const bot = requireBot(botId);
+    if (db) assertBotLeaseActive(db, bot.id);
     const wait = workStore.getAutomation(waitId);
     if (!wait || wait.botId !== bot.id) {
       throw Object.assign(new Error(`Wait not found: ${waitId}`), { code: 'not_found' });

@@ -21,7 +21,7 @@
   const NATIVE_MAC_CONTROLS = document.documentElement.dataset.platform === 'darwin';
   const isNativeWindowFrame = () => document.documentElement.hasAttribute('data-native-window-frame');
   const ROOT_THEME_ATTRS = ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'];
-  const BODY_THEME_ATTRS = ['data-ds-dark-theme'];
+  const BODY_THEME_ATTRS = ['data-ds-dark-theme', 'style'];
 
   const iconMin = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
     h('line', { x1: '2', y1: '6', x2: '10', y2: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }));
@@ -80,16 +80,10 @@
 
   /** @param {string | undefined} token */
   function parseAlpha(token) {
-    if (token === undefined) {
-      return 1;
-    }
+    if (token === undefined) return 1;
     const clean = token.trim();
-    if (clean.endsWith('%')) {
-      const pct = Number.parseFloat(clean.slice(0, -1));
-      return Number.isFinite(pct) ? pct / 100 : 1;
-    }
-    const num = Number.parseFloat(clean);
-    return Number.isFinite(num) ? num : 1;
+    const num = Number.parseFloat(clean.endsWith('%') ? clean.slice(0, -1) : clean);
+    return Number.isFinite(num) ? (clean.endsWith('%') ? num / 100 : num) : 1;
   }
 
   /**
@@ -101,64 +95,90 @@
     const c = (1 - Math.abs(2 * l - 1)) * s;
     const hp = (((h % 360) + 360) % 360) / 60;
     const x = c * (1 - Math.abs((hp % 2) - 1));
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (hp < 1) { r = c; g = x; }
-    else if (hp < 2) { r = x; g = c; }
-    else if (hp < 3) { g = c; b = x; }
-    else if (hp < 4) { g = x; b = c; }
-    else if (hp < 5) { r = x; b = c; }
-    else { r = c; b = x; }
+    let [r, g, b] = [0, 0, 0];
+    if (hp < 1) [r, g] = [c, x];
+    else if (hp < 2) [r, g] = [x, c];
+    else if (hp < 3) [g, b] = [c, x];
+    else if (hp < 4) [g, b] = [x, c];
+    else if (hp < 5) [r, b] = [x, c];
+    else [r, b] = [c, x];
     const m = l - c / 2;
     return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
   }
 
   /** @param {string} raw */
   function parseHexColor(raw) {
-    if (raw.length === 3 || raw.length === 4) {
-      if ((raw.length === 4 && raw[3] === '0') || !/^[0-9a-f]{3,4}$/.test(raw)) {
-        return '';
-      }
+    if ((raw.length === 3 || raw.length === 4) && /^[0-9a-f]{3,4}$/.test(raw) && !(raw.length === 4 && raw[3] === '0')) {
       return `#${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`;
     }
-    if (raw.length === 6 || raw.length === 8) {
-      if ((raw.length === 8 && raw.slice(6, 8) === '00') || !/^[0-9a-f]{6,8}$/.test(raw)) {
-        return '';
-      }
+    if ((raw.length === 6 || raw.length === 8) && /^[0-9a-f]{6,8}$/.test(raw) && !(raw.length === 8 && raw.slice(6, 8) === '00')) {
       return `#${raw.slice(0, 6)}`;
     }
     return '';
   }
 
+  /** @param {number} linear */
+  function linearSrgbToByte(linear) {
+    const c = Math.max(0, Math.min(1, linear));
+    return hexByte((c <= 0.0031308 ? 12.92 * c : 1.055 * (c ** (1 / 2.4)) - 0.055) * 255);
+  }
+
   /** @param {string} value */
   function parseRgbColor(value) {
-    const match = value.match(/^rgba?\(\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (!match || parseAlpha(match[4]) <= 0) {
-      return '';
-    }
-    const chan = (/** @type {string} */ token) => (token.endsWith('%') ? (Number.parseFloat(token) / 100) * 255 : Number.parseFloat(token));
-    const r = chan(match[1]);
-    const g = chan(match[2]);
-    const b = chan(match[3]);
-    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
-      return '';
-    }
-    return `#${hexByte(r)}${hexByte(g)}${hexByte(b)}`;
+    const m = value.match(/^rgba?\(\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+    if (!m || parseAlpha(m[4]) <= 0) return '';
+    const ch = (/** @type {string} */ t) => (t.endsWith('%') ? (Number.parseFloat(t) / 100) * 255 : Number.parseFloat(t));
+    const [r, g, b] = [ch(m[1]), ch(m[2]), ch(m[3])];
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? '' : `#${hexByte(r)}${hexByte(g)}${hexByte(b)}`;
   }
 
   /** @param {string} value */
   function parseHslColor(value) {
-    const match = value.match(/^hsla?\(\s*(-?[\d.]+)(?:deg)?\s*[, ]\s*([\d.]+)%\s*[, ]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (!match || parseAlpha(match[4]) <= 0) {
-      return '';
-    }
+    const m = value.match(/^hsla?\(\s*(-?[\d.]+)(?:deg)?\s*[, ]\s*([\d.]+)%\s*[, ]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+    if (!m || parseAlpha(m[4]) <= 0) return '';
     const [r, g, b] = hslToRgb(
-      Number.parseFloat(match[1]),
-      Math.max(0, Math.min(1, Number.parseFloat(match[2]) / 100)),
-      Math.max(0, Math.min(1, Number.parseFloat(match[3]) / 100)),
+      Number.parseFloat(m[1]),
+      Math.max(0, Math.min(1, Number.parseFloat(m[2]) / 100)),
+      Math.max(0, Math.min(1, Number.parseFloat(m[3]) / 100)),
     );
     return `#${hexByte(r)}${hexByte(g)}${hexByte(b)}`;
+  }
+
+  /** @param {string} value */
+  function parseColorSrgb(value) {
+    const m = value.match(/^color\(\s*(srgb|srgb-linear)\s+(-?[\d.]+%?)\s+(-?[\d.]+%?)\s+(-?[\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+    if (!m || parseAlpha(m[5]) <= 0) return '';
+    const ch = (/** @type {string} */ t) => (t.endsWith('%') ? Number.parseFloat(t) / 100 : Number.parseFloat(t));
+    const [r, g, b] = [ch(m[2]), ch(m[3]), ch(m[4])];
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '';
+    return m[1] === 'srgb-linear'
+      ? `#${linearSrgbToByte(r)}${linearSrgbToByte(g)}${linearSrgbToByte(b)}`
+      : `#${hexByte(r * 255)}${hexByte(g * 255)}${hexByte(b * 255)}`;
+  }
+
+  /** @param {string} value */
+  function parseOklchColor(value) {
+    const m = value.match(/^oklch\(\s*(-?[\d.]+%?)\s+(-?[\d.]+%?)\s+(-?[\d.]+(?:deg|rad|grad|turn)?|none)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+    if (!m || parseAlpha(m[4]) <= 0) return '';
+    const L = m[1].endsWith('%') ? Number.parseFloat(m[1]) / 100 : Number.parseFloat(m[1]);
+    const C = m[2].endsWith('%') ? (Number.parseFloat(m[2]) / 100) * 0.4 : Number.parseFloat(m[2]);
+    const hTok = m[3];
+    const H = hTok === 'none' ? 0
+      : hTok.endsWith('rad') ? (Number.parseFloat(hTok) * 180) / Math.PI
+      : hTok.endsWith('turn') ? Number.parseFloat(hTok) * 360
+      : hTok.endsWith('grad') ? Number.parseFloat(hTok) * 0.9
+      : Number.parseFloat(hTok);
+    if (Number.isNaN(L) || Number.isNaN(C) || Number.isNaN(H)) return '';
+    const rad = (H * Math.PI) / 180;
+    const [a, b, cL] = [Math.max(0, C) * Math.cos(rad), Math.max(0, C) * Math.sin(rad), Math.max(0, Math.min(1, L))];
+    const [l_, m_, s_] = [cL + 0.3963377774 * a + 0.2158037573 * b, cL - 0.1055613458 * a - 0.0638541728 * b, cL - 0.0894841775 * a - 1.2914855480 * b];
+    const [l, mn, s] = [l_ ** 3, m_ ** 3, s_ ** 3];
+    return `#${linearSrgbToByte(+4.0767416621 * l - 3.3077115913 * mn + 0.2309699292 * s)}${linearSrgbToByte(-1.2684380046 * l + 2.6097574011 * mn - 0.3413193965 * s)}${linearSrgbToByte(-0.0041960863 * l - 0.7034186147 * mn + 1.7076147010 * s)}`;
+  }
+
+  /** @param {string} value */
+  function parseColorFn(value) {
+    return parseRgbColor(value) || parseHslColor(value) || parseColorSrgb(value) || parseOklchColor(value);
   }
 
   /**
@@ -166,33 +186,19 @@
    * @param {unknown} input
    */
   function toHex(input) {
-    if (!input) {
-      return '';
-    }
+    if (!input) return '';
     const value = String(input).trim().toLowerCase();
-    if (!value || value === 'transparent' || value === 'none') {
-      return '';
-    }
-    if (value === 'white') {
-      return '#ffffff';
-    }
-    if (value === 'black') {
-      return '#000000';
-    }
-    if (value.startsWith('#')) {
-      return parseHexColor(value.slice(1));
-    }
+    if (!value || value === 'transparent' || value === 'none') return '';
+    if (value === 'white') return '#ffffff';
+    if (value === 'black') return '#000000';
+    if (value.startsWith('#')) return parseHexColor(value.slice(1));
     if (value.startsWith('color-mix(')) {
       const hexMatch = value.match(/#[0-9a-f]{3,8}\b/);
-      if (hexMatch) {
-        return parseHexColor(hexMatch[0].slice(1));
-      }
-      const fnMatch = value.match(/(?:rgb|hsl)a?\([^)]+\)/);
-      if (fnMatch) {
-        return parseRgbColor(fnMatch[0]) || parseHslColor(fnMatch[0]);
-      }
+      if (hexMatch) return parseHexColor(hexMatch[0].slice(1));
+      const fnMatch = value.match(/(?:rgb|hsl)a?\([^)]+\)|color\([^)]+\)|oklch\([^)]+\)/);
+      if (fnMatch) return parseColorFn(fnMatch[0]);
     }
-    return parseRgbColor(value) || parseHslColor(value);
+    return parseColorFn(value);
   }
 
   /**
@@ -200,31 +206,29 @@
    * @param {string} tokenName
    */
   function resolveTokenHex(style, tokenName) {
-    if (!style || typeof style.getPropertyValue !== 'function') {
-      return '';
-    }
+    if (!style || typeof style.getPropertyValue !== 'function') return '';
     let current = String(style.getPropertyValue(tokenName) || '').trim();
     for (let hop = 0; hop < 4; hop += 1) {
-      const inner = /^var\(\s*(--[\w-]+)\s*(?:,[^)]+)?\)$/.exec(current)?.[1];
-      if (!inner) {
-        break;
+      const exact = /^var\(\s*(--[\w-]+)\s*(?:,[^)]+)?\)$/.exec(current)?.[1];
+      if (exact) {
+        current = String(style.getPropertyValue(exact) || '').trim();
+        continue;
       }
-      current = String(style.getPropertyValue(inner) || '').trim();
+      const embedded = /var\(\s*(--[\w-]+)\s*(?:,[^)]+)?\)/.exec(current);
+      if (!embedded) break;
+      const resolved = String(style.getPropertyValue(embedded[1]) || '').trim();
+      if (!resolved) break;
+      current = current.replace(embedded[0], resolved);
     }
     return toHex(current);
   }
 
   /** @param {Element | null} target */
   function readElementOrTokenBg(target) {
-    if (!target) {
-      return '';
-    }
+    if (!target) return '';
     const style = getComputedStyle(target);
-    const direct = toHex(style?.backgroundColor);
-    if (direct) {
-      return direct;
-    }
-    return resolveTokenHex(style, '--dsw-alias-bg-base')
+    return toHex(style?.backgroundColor)
+      || resolveTokenHex(style, '--dsw-alias-bg-base')
       || resolveTokenHex(style, '--dsh-panel-elevated-bg')
       || resolveTokenHex(style, '--dsw-alias-bg-layer-1');
   }
@@ -428,11 +432,17 @@
         display: none;
       }
       /* Opaque native Win11 DWM frame: let DWM own the single anti-aliased corner
-         pass and keep html/body opaque in solid/gradient/wallpaper modes for DirectFlip. */
+         pass and keep html/body opaque in solid mode for flicker-free DirectFlip.
+         Effect backdrops (gradient/wallpaper/acrylic/crystal) clear html/body to
+         transparent so wallpaper.css / native DWM materials own the canvas cleanly. */
       html[data-native-window-frame],
       html[data-native-window-frame] body {
         background: var(--dsw-alias-bg-base) !important;
       }
+      html[data-native-window-frame][data-dsh-backdrop="gradient"],
+      html[data-native-window-frame][data-dsh-backdrop="gradient"] body,
+      html[data-native-window-frame][data-dsh-backdrop="wallpaper"],
+      html[data-native-window-frame][data-dsh-backdrop="wallpaper"] body,
       html[data-native-window-frame][data-dsh-backdrop="acrylic"],
       html[data-native-window-frame][data-dsh-backdrop="acrylic"] body,
       html[data-native-window-frame][data-dsh-backdrop="crystal"],

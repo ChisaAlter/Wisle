@@ -6,7 +6,7 @@
  * tokens, so presets keep adapting to light/dark through the base wash.
  */
 
-import { DEFAULT_BACKGROUND_EFFECT_COLORS, type ThemeSettings } from '../theme-settings.ts'
+import { AURORA_BACKGROUND_EFFECT_COLORS, type ThemeSettings } from '../theme-settings.ts'
 
 /** Tunables the dialog draft carries (and the runtime consumes). */
 export interface EffectScheme {
@@ -37,13 +37,13 @@ export const DEFAULT_EFFECT_PRESET: EffectPreset = {
 /**
  * Built-in high-aesthetic fluid palettes. `default` follows the active theme's
  * calibrated `--dsw-specific-gradient-*` tokens; `aurora` shares its single
- * source of truth with `DEFAULT_BACKGROUND_EFFECT_COLORS` in `theme-settings.ts`.
+ * source of truth with `AURORA_BACKGROUND_EFFECT_COLORS` in `theme-settings.ts`.
  */
 export const EFFECT_PRESETS: readonly EffectPreset[] = [
   DEFAULT_EFFECT_PRESET,
   {
     id: 'aurora',
-    colors: DEFAULT_BACKGROUND_EFFECT_COLORS,
+    colors: AURORA_BACKGROUND_EFFECT_COLORS,
   },
   {
     id: 'sunset',

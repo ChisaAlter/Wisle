@@ -7,7 +7,7 @@ import {
   Button, IconEllipsisOutlineMedium, Menu, MenuSurface, Tooltip, useAnchoredPosition,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionTitlebarWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
   LayoutChromeSnapshot, ShellModeSnapshot, UseLayoutChrome, UseShellMode,
 } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -314,7 +314,7 @@ export function ConversationSessionHeader({
   const selectedId = useStore(s => s.view)
   const active = resolveActiveView(tabs, selectedId)
   const ancestry = useSessions(s => deriveAncestry(s, sessionId), equalBreadcrumbs)
-  const cwd = useSessions(s => sessionWorkingDirectory(s.byId[sessionId]))
+  const cwd = useSessions(s => sessionTitlebarWorkingDirectory(s.byId[sessionId], s.byId))
   const scratch = useWorkspaces(s => s.scratchCwd)
   const hasWorkingDir = cwd !== undefined && cwd !== scratch
   const managed = ancestry.at(-1)?.managed === true

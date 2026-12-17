@@ -157,9 +157,21 @@ describe('SettingsLayout primitives', () => {
       />,
     )
     expect(screen.getByRole('button', { name: '放弃' })).toHaveProperty('disabled', true)
-    const saveButton = screen.getByRole('button', { name: '保存更改' })
+    const saveButton = screen.getByRole('button', { name: '保存中…' })
     expect(saveButton).toHaveProperty('disabled', true)
     expect(saveButton.getAttribute('aria-busy')).toBe('true')
+    expect(saveButton.querySelector('[data-state="ongoing"]')).toBeTruthy()
+
+    view.rerender(
+      <SettingsDirtyBar
+        dirty
+        busy
+        saveLabel="Save changes"
+        onDiscard={onDiscard}
+        onSave={onSave}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Saving…' }).getAttribute('aria-busy')).toBe('true')
   })
 
   it('uses official theme tokens and elevation rules in SettingsLayout.module.css', () => {

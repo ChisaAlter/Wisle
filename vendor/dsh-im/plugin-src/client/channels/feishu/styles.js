@@ -216,7 +216,7 @@ const CSS = String.raw`
   outline-offset: 2px;
 }
 
-.bxf-button:disabled { cursor: not-allowed; opacity: .55; }
+.bxf-button:disabled:not([aria-busy="true"]) { cursor: not-allowed; opacity: .55; }
 
 .bxf-button[data-kind="primary"] {
   border: none;

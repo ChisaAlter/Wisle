@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { botsStore, useBotsLocale } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotRecord } from '../store/rpc';
 import { IconFileText, IconFolder, IconRefresh } from './Icons';
-import { SettingsDirtyBar, SettingsTextarea } from './Primitives';
+import { Button, SettingsDirtyBar, SettingsTextarea } from './Primitives';
 
 export interface BotFilesTabProps {
   bot: BotRecord;
@@ -238,13 +238,17 @@ export function BotFilesTab({ bot }: BotFilesTabProps) {
                 >
                   {zh ? '加载磁盘版本' : 'Reload disk'}
                 </button>
-                <button
+                <Button
                   type="button"
-                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+                  variant="primary"
+                  size="sm"
+                  disabled={saving}
+                  loading={saving}
+                  feedback={saving ? tr('settings.bots.saving', 'Saving…') : undefined}
                   onClick={() => void handleSave()}
                 >
                   {zh ? '覆盖保存' : 'Overwrite'}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -272,7 +276,8 @@ export function BotFilesTab({ bot }: BotFilesTabProps) {
             saveDisabled={loadingFile}
             message={zh ? `${selectedPath} 有未保存更改` : `Unsaved changes in ${selectedPath}`}
             discardLabel={zh ? '放弃' : 'Discard'}
-            saveLabel={saving ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
+            saveLabel={zh ? '保存' : 'Save'}
+            savingLabel={tr('settings.bots.saving', 'Saving…')}
             onDiscard={() => setDraft(diskContent)}
             onSave={() => void handleSave()}
           />

@@ -39,8 +39,8 @@
   align-items: center;
   justify-content: center;
   font-size: 26px;
-  line-height: 34px;
-  font-weight: 600;
+  line-height: 32px;
+  font-weight: 500;
   text-wrap: balance;
   color: var(--dsw-alias-label-primary);
 }
@@ -65,7 +65,7 @@
   align-self: flex-start;
   margin-top: 2px;
   padding: 0 7px;
-  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 26%, transparent);
+  border: 0.5px solid var(--dsw-alias-interactive-bg-hover);
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-state-business-tertiary);
@@ -160,24 +160,22 @@
   padding: 0 10px;
   border: none;
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsh-hero-chip-bg, transparent);
-  box-shadow: var(--dsh-hero-chip-shadow, none);
+  background: transparent;
+  box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 .workspace:active:not(:disabled) {
-  background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-active));
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .workspace[aria-expanded='true'] {
-  background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .workspace[aria-expanded='true'] .chevron {
@@ -186,7 +184,7 @@
 
 @media (hover: hover) {
   .workspace:not(:disabled):hover {
-    background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 

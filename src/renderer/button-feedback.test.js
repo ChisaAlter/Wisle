@@ -76,6 +76,17 @@ test('real Electron: shared and IM button feedback scrolls complete labels witho
     }
     assert.equal(theme.busy.wide.display, 'label');
     assert.equal(theme.busy.wide.animation, 'none');
+    for (const id of ['primary-sm', 'primary-pill-sm']) {
+      const item = theme.busy[id];
+      assert.equal(item.busy, 'true', `${id} is busy in ${theme.theme}`);
+      assert.equal(item.spinner, true, `${id} renders ongoing spinner in ${theme.theme}`);
+      assert.equal(item.buttonOpacity, '1', `${id} stays opaque while busy in ${theme.theme}`);
+      assert.equal(item.spinnerColor, item.buttonColor, `${id} spinner inherits primary foreground in ${theme.theme}`);
+      assert.notEqual(item.spinnerColor, item.tertiaryColor, `${id} spinner does not fall back to tertiary in ${theme.theme}`);
+      assert.equal(item.display, 'label', `${id} does not clip or force marquee in ${theme.theme}`);
+      assert.ok(item.rightClearance >= 3, `${id} keeps right padding clearance in ${theme.theme} (got ${item.rightClearance})`);
+      assert.equal(item.geometry.width, theme.before[id].geometry.width, `${id} preserves button width in ${theme.theme}`);
+    }
     assert.equal(theme.busy.compound.label, 'Opening settings');
     assert.equal(theme.busy.compound.hidden, false);
     assert.equal(theme.busy.icon.display, 'indicator');

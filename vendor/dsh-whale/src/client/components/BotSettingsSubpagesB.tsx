@@ -293,6 +293,7 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
   const zh = locale === 'zh-CN';
   const members = ((bot as BotRecord & { members?: MemberItem[] }).members ?? []);
   const [requests, setRequests] = useState<Array<{ id: string; requesterId: string; requesterName?: string; source?: string; status: string }>>([]);
+  const [decidingReq, setDecidingReq] = useState<string | null>(null);
   const [newId, setNewId] = useState('');
   const [newName, setNewName] = useState('');
   const [newSource, setNewSource] = useState('feishu');
@@ -343,9 +344,18 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                   variant="primary"
                   size="sm"
                   shape="pill"
+                  disabled={decidingReq !== null}
+                  loading={decidingReq === `${req.id}:granted`}
+                  feedback={decidingReq === `${req.id}:granted` ? (zh ? '处理中…' : 'Working…') : undefined}
                   onClick={async () => {
-                    await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'granted' });
-                    await Promise.all([loadRequests(), botsStore.refresh()]);
+                    if (decidingReq !== null) return;
+                    setDecidingReq(`${req.id}:granted`);
+                    try {
+                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'granted' });
+                      await Promise.all([loadRequests(), botsStore.refresh()]);
+                    } finally {
+                      setDecidingReq(null);
+                    }
                   }}
                 >
                   {zh ? '批准加入白名单' : 'Approve'}
@@ -354,9 +364,18 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                   variant="outline"
                   size="sm"
                   shape="pill"
+                  disabled={decidingReq !== null}
+                  loading={decidingReq === `${req.id}:declined`}
+                  feedback={decidingReq === `${req.id}:declined` ? (zh ? '处理中…' : 'Working…') : undefined}
                   onClick={async () => {
-                    await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'declined' });
-                    void loadRequests();
+                    if (decidingReq !== null) return;
+                    setDecidingReq(`${req.id}:declined`);
+                    try {
+                      await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'declined' });
+                      await loadRequests();
+                    } finally {
+                      setDecidingReq(null);
+                    }
                   }}
                 >
                   {zh ? '拒绝' : 'Decline'}

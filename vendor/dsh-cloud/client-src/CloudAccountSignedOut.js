@@ -160,6 +160,7 @@ function ServerOriginField({
             size: 'sm',
             'data-cloud-action': 'test-server',
             loading: testingServer,
+            feedback: testingServer ? t('account.connectingServer') : undefined,
             disabled: testingServer || !trimmedOrigin,
             onClick: () => void onApplyServer(),
           },
@@ -302,6 +303,7 @@ function ServerDialogFooter({
           size: 'sm',
           className: 'dshc-btnPrimary',
           loading: submittingPassword,
+          feedback: submittingPassword ? t(register ? 'account.submittingRegister' : 'account.submittingSignIn') : undefined,
           disabled: submitDisabled,
           onClick: (e) => {
             if (!e?.currentTarget?.form) void onPasswordSubmit(e);

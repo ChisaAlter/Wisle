@@ -10,6 +10,11 @@
 const { isPlainRecord } = require('./id-routing.js');
 const { rewriteValueToVirtual } = require('./wire-rewriter.js');
 const {
+  createVisibilityTracker,
+  requestIncludesManagedOwners,
+  shouldHideSessionRecord,
+} = require('./visibility.js');
+const {
   AsyncQueue,
   combineSignals,
 } = require('./stream-utils.js');
@@ -143,21 +148,77 @@ function markWorkspaceStateCloudStatus(state, spaceId, cloudState) {
 }
 
 /**
- * Build merged workspace baseline across local and all cloud spaces.
+ * Filter hidden (`staging` or managed bot) workspaces and session references out of a workspace view.
+ * @param {Record<string, unknown>} workspace
+ * @param {ReturnType<typeof createVisibilityTracker>} visibility
+ * @param {boolean} includeManagedOwners
+ * @returns {Record<string, unknown> | null}
+ */
+function filterWorkspaceView(workspace, visibility, includeManagedOwners) {
+  if (shouldHideSessionRecord(workspace, { includeManagedOwners })) return null;
+  if (!Array.isArray(workspace.sessionIds)) return workspace;
+  const filteredIds = workspace.sessionIds.filter(
+    (sid) => typeof sid !== 'string' || !visibility.shouldHide(sid, undefined, { includeManagedOwners }),
+  );
+  if (filteredIds.length === workspace.sessionIds.length) return workspace;
+  return { ...workspace, sessionIds: filteredIds };
+}
+
+/**
+ * Filter hidden session IDs out of an array.
+ * @param {unknown} list
+ * @param {ReturnType<typeof createVisibilityTracker>} visibility
+ * @param {boolean} includeManagedOwners
+ * @returns {string[]}
+ */
+function filterSessionIdList(list, visibility, includeManagedOwners) {
+  if (!Array.isArray(list)) return [];
+  /** @type {string[]} */
+  const out = [];
+  for (const sid of list) {
+    if (typeof sid === 'string' && !visibility.shouldHide(sid, undefined, { includeManagedOwners })) {
+      out.push(sid);
+    }
+  }
+  return out;
+}
+
+/**
+ * Build merged workspace baseline across local and all cloud spaces, applying visibility projection.
  * @param {Record<string, unknown>} localState
  * @param {Map<string, Record<string, unknown>>} cloudStates
+ * @param {ReturnType<typeof createVisibilityTracker>} visibility
+ * @param {boolean} includeManagedOwners
  * @returns {Record<string, unknown>}
  */
-function buildMergedWorkspaceBaseline(localState, cloudStates) {
+function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners) {
   const cloudItems = [];
-  const archivedLists = [localState.archivedSessionIds];
-  const pinnedLists = [localState.pinnedSessionIds];
+  const archivedLists = [filterSessionIdList(localState.archivedSessionIds, visibility, includeManagedOwners)];
+  const pinnedLists = [filterSessionIdList(localState.pinnedSessionIds, visibility, includeManagedOwners)];
   for (const cs of cloudStates.values()) {
-    if (Array.isArray(cs.items)) cloudItems.push(...cs.items);
-    archivedLists.push(cs.archivedSessionIds);
-    pinnedLists.push(cs.pinnedSessionIds);
+    if (Array.isArray(cs.items)) {
+      for (const item of cs.items) {
+        if (!isPlainRecord(item)) {
+          cloudItems.push(item);
+          continue;
+        }
+        const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
+        if (filtered) cloudItems.push(filtered);
+      }
+    }
+    archivedLists.push(filterSessionIdList(cs.archivedSessionIds, visibility, includeManagedOwners));
+    pinnedLists.push(filterSessionIdList(cs.pinnedSessionIds, visibility, includeManagedOwners));
   }
-  const localItems = Array.isArray(localState.items) ? localState.items : [];
+  const rawLocalItems = Array.isArray(localState.items) ? localState.items : [];
+  const localItems = [];
+  for (const item of rawLocalItems) {
+    if (!isPlainRecord(item)) {
+      localItems.push(item);
+      continue;
+    }
+    const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
+    if (filtered) localItems.push(filtered);
+  }
   return {
     items: [...localItems, ...cloudItems],
     archivedSessionIds: mergeUniqueStrings(archivedLists),
@@ -171,11 +232,13 @@ function buildMergedWorkspaceBaseline(localState, cloudStates) {
  * @param {object} deps
  * @param {import('./stream-utils.js').NormalizedBackend} deps.local
  * @param {import('./id-routing.js').IdRouter} deps.router
+ * @param {ReturnType<typeof createVisibilityTracker>} [deps.visibility]
  * @param {(endpoint: string, payload: unknown, signal: AbortSignal, accept: (spaceId: string, frame: Record<string, unknown>) => void,
  *   remove: (spaceId: string) => void, onRetry: (spaceId: string, available: boolean) => void) => void} deps.followCloudSpaces
  */
 function createWorkspaceFollowOpener(deps) {
   const { local, router, followCloudSpaces } = deps;
+  const visibility = deps.visibility || createVisibilityTracker();
 
   /**
    * @param {unknown} payload
@@ -186,6 +249,7 @@ function createWorkspaceFollowOpener(deps) {
     if (typeof local.rpc.open !== 'function') {
       throw new Error('aggregators: local backend has no open() for workspace/follow');
     }
+    const includeManagedOwners = requestIncludesManagedOwners(payload);
     const localOpen = local.rpc.open;
     const queue = new AsyncQueue();
     const cleanup = combineSignals([signal]);
@@ -197,8 +261,10 @@ function createWorkspaceFollowOpener(deps) {
     const cloudStates = new Map();
     let baselineEmitted = false;
 
+    const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners);
+
     const emitMergedOrder = () => {
-      const baseline = buildMergedWorkspaceBaseline(localState, cloudStates);
+      const baseline = mergedBaseline();
       const ids = /** @type {unknown[]} */ (baseline.items)
         .filter(isPlainRecord)
         .map((w) => w.workspaceId)
@@ -212,27 +278,34 @@ function createWorkspaceFollowOpener(deps) {
       if (frame.type === 'baseline') {
         if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
         baselineEmitted = true;
-        queue.push({ type: 'baseline', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+        queue.push({ type: 'baseline', value: mergedBaseline() });
         return;
       }
       if (!baselineEmitted) return;
       if (frame.type === 'replace') {
         if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
-        queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+        queue.push({ type: 'replace', value: mergedBaseline() });
         return;
       }
       if (frame.type === 'order') { emitMergedOrder(); return; }
       if (frame.type === 'archived') {
-        queue.push({ type: 'archived', archivedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).archivedSessionIds });
+        queue.push({ type: 'archived', archivedSessionIds: mergedBaseline().archivedSessionIds });
         return;
       }
       if (frame.type === 'pinned') {
-        queue.push({ type: 'pinned', pinnedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).pinnedSessionIds });
+        queue.push({ type: 'pinned', pinnedSessionIds: mergedBaseline().pinnedSessionIds });
         return;
       }
-      if (frame.type === 'upsert' && isPlainRecord(frame.workspace) && typeof frame.workspace.workspaceId === 'string') {
-        router.registerLocal('workspace', frame.workspace.workspaceId);
-      } else if (frame.type === 'remove' && typeof frame.workspaceId === 'string') {
+      if (frame.type === 'upsert' && isPlainRecord(frame.workspace)) {
+        if (typeof frame.workspace.workspaceId === 'string') {
+          router.registerLocal('workspace', frame.workspace.workspaceId);
+        }
+        const filtered = filterWorkspaceView(frame.workspace, visibility, includeManagedOwners);
+        if (!filtered) return;
+        queue.push({ ...frame, workspace: filtered });
+        return;
+      }
+      if (frame.type === 'remove' && typeof frame.workspaceId === 'string') {
         router.remove('workspace', frame.workspaceId);
       }
       queue.push(frame);
@@ -248,16 +321,22 @@ function createWorkspaceFollowOpener(deps) {
       applyWorkspaceIncrementToState(cs, rewritten);
       if (!baselineEmitted) return;
       if (rewritten.type === 'baseline' || rewritten.type === 'replace') {
-        queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+        queue.push({ type: 'replace', value: mergedBaseline() });
         return;
       }
       if (rewritten.type === 'order') { emitMergedOrder(); return; }
       if (rewritten.type === 'archived') {
-        queue.push({ type: 'archived', archivedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).archivedSessionIds });
+        queue.push({ type: 'archived', archivedSessionIds: mergedBaseline().archivedSessionIds });
         return;
       }
       if (rewritten.type === 'pinned') {
-        queue.push({ type: 'pinned', pinnedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).pinnedSessionIds });
+        queue.push({ type: 'pinned', pinnedSessionIds: mergedBaseline().pinnedSessionIds });
+        return;
+      }
+      if (rewritten.type === 'upsert' && isPlainRecord(rewritten.workspace)) {
+        const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners);
+        if (!filtered) return;
+        queue.push({ ...rewritten, workspace: filtered });
         return;
       }
       if (rewritten.type === 'remove' && typeof rewritten.workspaceId === 'string') {
@@ -273,13 +352,13 @@ function createWorkspaceFollowOpener(deps) {
       handleCloudFrame(spaceId, rewritten);
     }, spaceId => {
       if (cloudStates.delete(spaceId) && baselineEmitted) {
-        queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+        queue.push({ type: 'replace', value: mergedBaseline() });
       }
     }, (spaceId, available) => {
       const current = cloudStates.get(spaceId);
       if (!current || !baselineEmitted) return;
       cloudStates.set(spaceId, markWorkspaceStateCloudStatus(current, spaceId, available ? 'reconnecting' : 'disconnected'));
-      queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+      queue.push({ type: 'replace', value: mergedBaseline() });
     });
 
     void (async () => {

@@ -131,7 +131,7 @@ html[data-dsh-skin='codex'] [data-dsh-frame][data-phone] [data-dsh-sidebar] {
 
 html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] .dshcx-row-on {
   background: var(--dsh-sidebar-row-selected-bg);
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l1));
+  box-shadow: none;
 }
 
 html[data-dsh-skin='codex'] [data-dsh-sidebar-new] {

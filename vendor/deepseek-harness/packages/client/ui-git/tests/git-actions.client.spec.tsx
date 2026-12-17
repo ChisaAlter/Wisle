@@ -260,6 +260,47 @@ describe('GitActionsControl', () => {
     expect(await screen.findByRole('button', { name: 'Git actions' })).toBeTruthy()
   })
 
+  it.each([
+    'dsh-bots:home',
+    'dsh-bots:chat',
+    'dsh-bots:group-member',
+    'dsh-bots:work',
+    'dsh-bots:automation',
+    'dsh-whale:assistant',
+  ])('hides Git controls and skips gitStatus polling for multi-project Whale/Bot owner %s', async (owner) => {
+    const state = sessionList('/home/user/.whaleisle/bots/bot-1')
+    state.byId[SID] = { ...state.byId[SID]!, presentation: { owner, title: '剁椒鱼头' } }
+    const b = mount({ sessionState: state, git: status({ isRepo: false }) })
+    expect(screen.queryByRole('button', { name: 'Initialize Git' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Git actions' })).toBeNull()
+    expect(b.gitStatus).not.toHaveBeenCalled()
+  })
+
+  it('hides Git controls for subagents spawned under a Whale/Bot session', () => {
+    const botId = 'bot-home' as SessionId
+    const state = sessionList('/home/user/.whaleisle/bots/bot-1')
+    state.ids.unshift(botId)
+    state.byId[botId] = {
+      id: botId,
+      displayTitle: '剁椒鱼头',
+      running: false,
+      blank: false,
+      updatedAt: 1,
+      cwd: '/home/user/.whaleisle/bots/bot-1',
+      retainedBy: {},
+      presentation: { owner: 'dsh-bots:home', title: '剁椒鱼头' },
+    }
+    state.byId[SID] = {
+      ...state.byId[SID]!,
+      origin: 'subagent',
+      parentId: botId,
+    }
+    const b = mount({ sessionState: state, git: status({ isRepo: false }) })
+    expect(screen.queryByRole('button', { name: 'Initialize Git' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Git actions' })).toBeNull()
+    expect(b.gitStatus).not.toHaveBeenCalled()
+  })
+
   it('hides the entire Git group when status is null', async () => {
     mount({ cwd: '/work', git: null })
     await waitFor(() => {

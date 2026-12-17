@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Main-process IPC bridge mounting the 33 `shell:cloud-*` invoke
+ * Main-process IPC bridge mounting the 37 `shell:cloud-*` invoke
  * channels via `registerChannel` and pushing `shell:cloud-state-changed`
  * events to the primary Harness renderer.
  */
@@ -165,6 +165,21 @@ function registerCloudIpc(options) {
       assertSafeSessionTransferPayload(payload, { rejectInlineBundle: true });
       return requireRuntime(cloudRuntime).importSessionFromCloud(payload);
     },
+  });
+  registerChannel({
+    channel: 'shell:cloud-switch-start',
+    handler: async (_event, payload) => {
+      assertSafeSessionTransferPayload(payload);
+      return requireRuntime(cloudRuntime).startSwitch(payload);
+    },
+  });
+  registerChannel({
+    channel: 'shell:cloud-switch-get',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).getSwitch(payload),
+  });
+  registerChannel({
+    channel: 'shell:cloud-switch-list-pending',
+    handler: async (_event, opts) => requireRuntime(cloudRuntime).listPendingSwitches(opts || {}),
   });
   registerChannel({
     channel: 'shell:cloud-linked-servers-list',

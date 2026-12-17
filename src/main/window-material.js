@@ -70,21 +70,83 @@ function isValidChromeColor(value) {
   return !/^#(?:0{4}|0{8})$/iu.test(trimmed);
 }
 
-/** @param {string | undefined} hex */
-function isDarkHexColor(hex) {
-  if (typeof hex !== 'string') return null;
-  const trimmed = hex.trim();
-  const match = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/iu.exec(trimmed);
-  if (!match) return null;
-  const raw = match[1];
-  const r = Number.parseInt(raw.slice(0, 2), 16) / 255;
-  const g = Number.parseInt(raw.slice(2, 4), 16) / 255;
-  const b = Number.parseInt(raw.slice(4, 6), 16) / 255;
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.35;
+/**
+ * Parse a `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb(r, g, b)` color into `[r, g, b]` bytes.
+ * @param {unknown} value
+ * @returns {[number, number, number] | null}
+ */
+function parseRgbBytes(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/iu.exec(trimmed);
+  if (hexMatch) {
+    const raw = hexMatch[1];
+    if (raw.length === 8 && raw.slice(6, 8).toLowerCase() === '00') return null;
+    const full = raw.length === 3
+      ? `${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`
+      : raw.slice(0, 6);
+    return [
+      Number.parseInt(full.slice(0, 2), 16),
+      Number.parseInt(full.slice(2, 4), 16),
+      Number.parseInt(full.slice(4, 6), 16),
+    ];
+  }
+  const rgbMatch = /^rgba?\(\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)\s*[, ]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/iu.exec(trimmed);
+  if (!rgbMatch) return null;
+  if (rgbMatch[4] !== undefined) {
+    const rawAlpha = rgbMatch[4].trim();
+    const alpha = rawAlpha.endsWith('%') ? Number.parseFloat(rawAlpha) / 100 : Number.parseFloat(rawAlpha);
+    if (!Number.isFinite(alpha) || alpha <= 0) return null;
+  }
+  const chan = (/** @type {string} */ token) => (token.endsWith('%') ? (Number.parseFloat(token) / 100) * 255 : Number.parseFloat(token));
+  const r = chan(rgbMatch[1]);
+  const g = chan(rgbMatch[2]);
+  const b = chan(rgbMatch[3]);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+  return [
+    Math.max(0, Math.min(255, Math.round(r))),
+    Math.max(0, Math.min(255, Math.round(g))),
+    Math.max(0, Math.min(255, Math.round(b))),
+  ];
 }
 
 /**
- * Choose a subtle DirectComposition luminosity veil matching light or dark chrome.
+ * Derive a low-saturation, hue-preserving DirectComposition ARGB luminosity veil
+ * from a theme's base chrome color. Preserves the veil alpha of the fallback
+ * preset while keeping dark tints anchored in `[14..34]` and light tints in
+ * `[236..252]` so vivid custom themes never wash out or muddy the glass.
+ * @param {unknown} color
+ * @param {number} lightFallback
+ * @param {number} darkFallback
+ * @returns {number | null}
+ */
+function deriveThemeTintArgb(color, lightFallback, darkFallback) {
+  const rgb = parseRgbBytes(color);
+  if (!rgb) return null;
+  const [r, g, b] = rgb;
+  const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const isDark = (gray / 255) < 0.35;
+  const fallback = isDark ? darkFallback : lightFallback;
+  const alpha = (fallback >>> 24) & 0xff;
+  const targetLuma = isDark
+    ? Math.max(14, Math.min(34, gray))
+    : Math.max(236, Math.min(252, gray));
+  const dr = r - gray;
+  const dg = g - gray;
+  const db = b - gray;
+  const maxOffset = Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db));
+  const chromaCap = isDark ? 24 : 28;
+  const scale = maxOffset > chromaCap ? chromaCap / maxOffset : 1;
+  const outR = Math.max(0, Math.min(255, Math.round(targetLuma + dr * scale)));
+  const outG = Math.max(0, Math.min(255, Math.round(targetLuma + dg * scale)));
+  const outB = Math.max(0, Math.min(255, Math.round(targetLuma + db * scale)));
+  return (((alpha << 24) | (outR << 16) | (outG << 8) | outB) >>> 0);
+}
+
+/**
+ * Choose a subtle DirectComposition luminosity veil matching the active theme's
+ * hue and luminance, falling back to neutral light/dark defaults when no theme
+ * chrome color is known.
  * @param {object} win
  * @param {WindowMaterialOptions} [options]
  * @param {number} [lightTint]
@@ -94,13 +156,13 @@ function resolveTintForMode(win, options = {}, lightTint = LIGHT_ACRYLIC_LUMINOS
   if (typeof options.tintArgb === 'number' && Number.isFinite(options.tintArgb)) {
     return options.tintArgb >>> 0;
   }
-  const darkFromCached = isDarkHexColor(restoreColors.get(win));
-  if (darkFromCached !== null) {
-    return darkFromCached ? darkTint : lightTint;
+  const fromCached = deriveThemeTintArgb(restoreColors.get(win), lightTint, darkTint);
+  if (fromCached !== null) {
+    return fromCached;
   }
-  const darkFromRestore = isDarkHexColor(options.restoreColor);
-  if (darkFromRestore !== null) {
-    return darkFromRestore ? darkTint : lightTint;
+  const fromRestore = deriveThemeTintArgb(options.restoreColor, lightTint, darkTint);
+  if (fromRestore !== null) {
+    return fromRestore;
   }
   try {
     const { nativeTheme } = require('electron');
@@ -196,7 +258,9 @@ function hasCrystalMaterial(win) {
  */
 function rememberChromeColor(win, color) {
   if (!win || !isValidChromeColor(color)) return;
-  restoreColors.set(win, color.trim());
+  const trimmed = color.trim();
+  if (restoreColors.get(win) === trimmed) return;
+  restoreColors.set(win, trimmed);
   if (!transparentMaterialWindows.has(win)) return;
   if (hasAcrylicMaterial(win)) {
     setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
@@ -429,6 +493,7 @@ module.exports = {
   DARK_ACRYLIC_LUMINOSITY_TINT,
   LIGHT_CRYSTAL_FROST_TINT,
   DARK_CRYSTAL_FROST_TINT,
+  deriveThemeTintArgb,
   windowsAcrylicSupported,
   windowsCrystalSupported,
   isValidWindowMaterial,

@@ -7958,15 +7958,14 @@
         "Parameter 'activeSshMachine' implicitly has an 'any' type.": 1,
         "Parameter 'activeTarget' implicitly has an 'any' type.": 1,
         "Parameter 'dev' implicitly has an 'any' type.": 2,
-        "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'err' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'fallback' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'itemId' implicitly has an 'any' type.": 2,
+        "Parameter 'itemId' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'machine' implicitly has an 'any' type.": 1,
-        "Parameter 'prev' implicitly has an 'any' type.": 3,
+        "Parameter 'prev' implicitly has an 'any' type.": 2,
         "Parameter 'remoteStatus' implicitly has an 'any' type.": 1,
         "Parameter 'seq' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
@@ -8000,9 +7999,7 @@
         "Binding element 'remoteStatus' implicitly has an 'any' type.": 2,
         "Binding element 'selectionSeqRef' implicitly has an 'any' type.": 2,
         "Binding element 'seq' implicitly has an 'any' type.": 3,
-        "Binding element 'sessionController' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionCwd' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionId' implicitly has an 'any' type.": 2,
+        "Binding element 'sessionId' implicitly has an 'any' type.": 1,
         "Binding element 'sessionsSnap' implicitly has an 'any' type.": 1,
         "Binding element 'sessionsSvc' implicitly has an 'any' type.": 1,
         "Binding element 'setRemoteCurrentId' implicitly has an 'any' type.": 1,
@@ -8315,7 +8312,7 @@
       },
       "TS7006": {
         "Parameter 'activeSpaceId' implicitly has an 'any' type.": 1,
-        "Parameter 'cloudStore' implicitly has an 'any' type.": 5,
+        "Parameter 'cloudStore' implicitly has an 'any' type.": 4,
         "Parameter 'decoded' implicitly has an 'any' type.": 1,
         "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'getUiWorkspace' implicitly has an 'any' type.": 1,
@@ -8326,26 +8323,23 @@
         "Parameter 'modal' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 1,
         "Parameter 'nextMode' implicitly has an 'any' type.": 1,
-        "Parameter 'opts' implicitly has an 'any' type.": 2,
+        "Parameter 'opts' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 3,
         "Parameter 'prev' implicitly has an 'any' type.": 2,
         "Parameter 'res' implicitly has an 'any' type.": 1,
         "Parameter 's' implicitly has an 'any' type.": 2,
         "Parameter 'sessionController' implicitly has an 'any' type.": 1,
-        "Parameter 'snapshot' implicitly has an 'any' type.": 2,
+        "Parameter 'snapshot' implicitly has an 'any' type.": 1,
         "Parameter 't' implicitly has an 'any' type.": 1,
         "Parameter 'trimmedPath' implicitly has an 'any' type.": 1,
         "Parameter 'useCloudState' implicitly has an 'any' type.": 1,
         "Parameter 'v' implicitly has an 'any' type.": 5
       },
       "TS7031": {
-        "Binding element 'controller' implicitly has an 'any' type.": 2,
-        "Binding element 'cwd' implicitly has an 'any' type.": 5,
-        "Binding element 'decoded' implicitly has an 'any' type.": 1,
-        "Binding element 'direction' implicitly has an 'any' type.": 1,
+        "Binding element 'controller' implicitly has an 'any' type.": 1,
+        "Binding element 'cwd' implicitly has an 'any' type.": 3,
         "Binding element 'mode' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionId' implicitly has an 'any' type.": 6,
-        "Binding element 't' implicitly has an 'any' type.": 1
+        "Binding element 'sessionId' implicitly has an 'any' type.": 4
       }
     },
     "vendor/dsh-cloud/client-src/index.js": {
@@ -8376,9 +8370,6 @@
       }
     },
     "vendor/dsh-cloud/client-src/multiplexer-boot.js": {
-      "TS2339": {
-        "Property 'sessionId' does not exist on type '{}'.": 3
-      },
       "TS7005": {
         "Variable 'activeCloudBackends' implicitly has an 'any[]' type.": 2,
         "Variable 'activeLocalBackend' implicitly has an 'any' type.": 4,

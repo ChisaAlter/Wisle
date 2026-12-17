@@ -1118,3 +1118,172 @@ test('cloud-store normalizes tunnelState/tunnelError/tunnelReconnectAttempt and 
   assert.equal(legacyStore.getSnapshot().tunnelState, 'connected');
   legacyStore.dispose();
 });
+
+test('multiplexer-boot syncs cloud execution target metadata from session/list and $events api-session/added into cloudStore', async () => {
+  const fakeWin = {};
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-meta' },
+    activeSpaceId: 'sp-meta',
+    spaces: [{ spaceId: 'sp-meta', name: 'Meta Space' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-pc', reason: null },
+    proxyBaseUrl: 'http://127.0.0.1:41990/cloud-proxy',
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: mock.api,
+    windowObj: fakeWin,
+    createLocalBackend: () => ({
+      isAvailable: () => true,
+      fetch: async () => new Response('ok'),
+      rpc: {
+        call: async (_ch, ep) => (ep === 'session/list' ? { ok: true, value: { items: [] } } : { ok: true, value: {} }),
+        open: async function* (_ch, ep) {
+          if (ep === '$events') {
+            yield { type: 'ready', clientId: 'local-1', host: {} };
+            await new Promise((r) => setTimeout(r, 30));
+          }
+        },
+      },
+    }),
+    createCloudBackend: (spaceId) => ({
+      spaceId,
+      isAvailable: () => true,
+      fetch: async () => new Response('ok'),
+      rpc: {
+        call: async (_ch, ep) => {
+          if (ep === 'session/list') {
+            return {
+              ok: true,
+              value: {
+                items: [
+                  { sessionId: 'ses-box-1', updatedAt: 200, running: false, blank: false, targetMode: 'cloud-sandbox', executionTarget: { kind: 'sandbox' } },
+                  { sessionId: 'ses-dev-1', updatedAt: 100, running: false, blank: false, targetMode: 'cloud-local-target', targetDeviceId: 'dev-pc', executionTarget: { kind: 'local-daemon', deviceId: 'dev-pc' } },
+                ],
+              },
+            };
+          }
+          return { ok: true, value: {} };
+        },
+        open: async function* (_ch, ep) {
+          if (ep === '$events') {
+            yield { type: 'ready', clientId: 'cloud-1', host: {} };
+            yield {
+              type: 'emit',
+              event: 'api-session/added',
+              args: [{ sessionId: 'ses-added-1', updatedAt: 300, running: false, blank: false, targetMode: 'cloud-sandbox', executionTarget: { kind: 'sandbox' } }],
+            };
+            await new Promise((r) => setTimeout(r, 30));
+          }
+        },
+      },
+    }),
+  });
+
+  await store.start();
+  await boot.sync();
+
+  const listRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/list', { args: {} });
+  assert.equal(listRes.ok, true);
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-meta:ses-box-1'], 'cloud-sandbox');
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-meta:ses-dev-1'], 'cloud-local-target');
+  assert.equal(store.getSnapshot().sessionTargetMeta['cloud:sp-meta:ses-dev-1']?.deviceId, 'dev-pc');
+
+  const controller = new AbortController();
+  for await (const frame of fakeWin.__DSH_TRANSPORT__.rpc.open('/api', '$events', {}, controller.signal)) {
+    if (frame?.type === 'emit' && frame.event === 'api-session/added') {
+      controller.abort();
+      break;
+    }
+  }
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-meta:ses-added-1'], 'cloud-sandbox');
+
+  boot.dispose();
+  store.dispose();
+});
+
+test('multiplexer-boot routes session/create inside a cloud workspace parent even while global executionTarget is local', async () => {
+  const cloudCalls = [];
+  const localCalls = [];
+  const mock = createMockCloudApi({
+    signedIn: true,
+    serverMode: 'official',
+    serverOrigin: 'https://wisle.test',
+    user: { id: 'u-cloud-parent' },
+    activeSpaceId: 'sp-alpha',
+    spaces: [{ spaceId: 'sp-alpha', name: 'Ayase Personal', role: 'owner' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-local', reason: null },
+    serverDevices: [
+      { deviceId: 'dev-local', isCurrent: true, online: true },
+      { deviceId: 'dev-remote', isCurrent: false, online: true },
+    ],
+    tunnelConnected: true,
+    proxyBaseUrl: 'http://127.0.0.1:43120/cloud-proxy',
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  await store.start();
+  const fakeWin = {
+    __DSH_TRANSPORT__: { loadBundle: () => {}, rpc: { call: async () => ({ ok: true }), open: () => (async function* () {})() } },
+  };
+  const boot = bootstrapCloudMultiplexer({
+    cloudApi: mock.api,
+    cloudStore: store,
+    windowObj: fakeWin,
+    createLocalBackend: () => createFakeStreamBackend(null, (ep, payload) => {
+      localCalls.push({ ep, payload });
+      return { ok: true, value: { sessionId: 'loc-ses' } };
+    }),
+    createCloudBackend: (spaceId) => createFakeStreamBackend(spaceId, (ep, payload) => {
+      cloudCalls.push({ spaceId, ep, payload });
+      return { ok: true, value: { sessionId: 'cld-in-ws' } };
+    }),
+  });
+  await boot.sync();
+
+  // 1) Default global executionTarget is 'local'; creating inside a cloud parent workspace must route to that cloud space without Target mismatch.
+  assert.equal(store.getSnapshot().executionTarget, 'local');
+  const fromLocalTarget = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', {
+    args: { request: { workspaceId: 'cloud:sp-alpha:ws_space_sp-alpha' } },
+  });
+  assert.equal(fromLocalTarget.ok, true);
+  assert.equal(fromLocalTarget.value.sessionId, 'cloud:sp-alpha:cld-in-ws');
+  assert.equal(localCalls.length, 0);
+  assert.equal(cloudCalls.length, 1);
+  assert.equal(cloudCalls[0].spaceId, 'sp-alpha');
+  assert.equal(cloudCalls[0].payload.args.request.workspaceId, 'ws_space_sp-alpha');
+  assert.equal(cloudCalls[0].payload.args.request.executionTarget, undefined);
+  assert.equal(store.getSnapshot().executionTarget, 'local');
+
+  // 2) Active cloud-local-target still propagates executionTarget when creating inside the matching active space's cloud workspace.
+  store.setExecutionTarget('cloud-local-target', { targetDeviceId: 'dev-remote' });
+  const fromHybridTarget = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', {
+    args: { request: { workspaceId: 'cloud:sp-alpha:ws_space_sp-alpha' } },
+  });
+  assert.equal(fromHybridTarget.ok, true);
+  assert.deepEqual(cloudCalls[1].payload.args.request.executionTarget, {
+    kind: 'local-daemon',
+    deviceId: 'dev-remote',
+  });
+
+  // 3) Stale cloud workspace from an inactive space fails cleanly as carrier-lost (unavailable space) without leaking active space's deviceId or raising Target mismatch.
+  const otherSpaceRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', {
+    args: { request: { workspaceId: 'cloud:sp-stale:ws_space_sp-stale' } },
+  });
+  assert.equal(otherSpaceRes.ok, false);
+  assert.equal(otherSpaceRes.error.code, 'gateway/carrier-lost');
+  assert.match(otherSpaceRes.error.message, /sp-stale/);
+
+  // 4) Readonly / unavailable cloud sandbox still rejects with localized unavailability rather than bypassing checks or raising Target mismatch.
+  store.setExecutionTarget('local');
+  mock.emit({ spaces: [{ spaceId: 'sp-alpha', name: 'Ayase Personal', role: 'viewer' }] });
+  const viewerRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', {
+    args: { request: { workspaceId: 'cloud:sp-alpha:ws_space_sp-alpha' } },
+  });
+  assert.equal(viewerRes.ok, false);
+  assert.equal(viewerRes.error.code, 'gateway/carrier-lost');
+  assert.doesNotMatch(viewerRes.error.message, /Target mismatch/i);
+
+  boot.dispose();
+  store.dispose();
+});

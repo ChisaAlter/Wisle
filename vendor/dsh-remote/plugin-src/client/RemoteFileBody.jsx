@@ -91,7 +91,7 @@ export function RemoteFileBody({ useTabInfo, t }) {
         <span className="dshr-caption" style={{ flexShrink: 0 }}>{edit ? t('file.editing') : t('file.readonly')}</span>
         {edit ? (
           <React.Fragment>
-            <Button variant="primary" size="sm" onClick={save} disabled={saving || !dirty} loading={saving} title={t('file.saveHint')}>
+            <Button variant="primary" size="sm" onClick={save} disabled={saving || !dirty} loading={saving} feedback={saving ? t('file.saving') : undefined} title={t('file.saveHint')}>
               {t('file.saveToRemote')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => { setEdit(false); setErr('') }} disabled={saving}>{t('file.cancel')}</Button>

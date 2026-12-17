@@ -323,8 +323,14 @@ export const BOT_SIDEBAR_SORT_CHOICES = Object.freeze([
   { id: 'name', label: 'Name' },
 ]);
 
+export const BOT_SIDEBAR_DISPLAY_CHOICES = Object.freeze([
+  { id: 'list', label: 'List' },
+  { id: 'icons', label: 'Icons' },
+]);
+
 export const DEFAULT_BOT_SIDEBAR_VIEW = Object.freeze({
   sortBy: 'manual',
+  displayMode: 'list',
   hidePausedBots: false,
   hideSleepingWorkers: false,
 });
@@ -332,8 +338,10 @@ export const DEFAULT_BOT_SIDEBAR_VIEW = Object.freeze({
 export function normalizeBotSidebarView(value) {
   const saved = typeof value === 'object' && value !== null ? value : {};
   const sortBy = BOT_SIDEBAR_SORT_CHOICES.find((choice) => choice.id === saved.sortBy)?.id;
+  const displayMode = BOT_SIDEBAR_DISPLAY_CHOICES.find((choice) => choice.id === saved.displayMode)?.id;
   return {
     sortBy: sortBy ?? DEFAULT_BOT_SIDEBAR_VIEW.sortBy,
+    displayMode: displayMode ?? DEFAULT_BOT_SIDEBAR_VIEW.displayMode,
     hidePausedBots: saved.hidePausedBots === true,
     hideSleepingWorkers: saved.hideSleepingWorkers === true,
   };

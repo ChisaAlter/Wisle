@@ -114,6 +114,7 @@ interface SessionsServiceLike {
     subscribe?: (listener: () => void) => () => void;
   };
   open?: (sessionId: string) => Promise<void> | void;
+  handleSessionAdded?: (summary: Record<string, unknown>) => void;
   binding?: (sessionId: string) => {
     eventSource?: {
       getSnapshot?: () => { entries?: readonly FocusSessionEventEntry[] };
@@ -375,10 +376,50 @@ function openSessionViaHost(
   ctx: HarnessClientContext,
   sessions: SessionsServiceLike | undefined,
   sessionId: string,
+  options?: {
+    botId?: string;
+    botName?: string;
+    owner?: string;
+    hostKind?: string;
+    spaceId?: string | null;
+    cwd?: string | null;
+  },
 ): void {
   const id = String(sessionId ?? '').trim();
   if (!id) {
     return;
+  }
+  // Managed Whale bot sessions are intentionally filtered from ordinary `session/list`
+  // surfaces (7-surface zero-leak invariant). Register a managed presentation-owned summary
+  // on demand so `SessionManager.resolveTarget` can retain and route the session directly
+  // without leaking it into ordinary sidebar/tab/workspace lists.
+  const existingRow = sessions?.list?.getSnapshot?.()?.byId?.[id];
+  if (!existingRow && typeof sessions?.handleSessionAdded === 'function') {
+    const isCloud = id.startsWith('cloud:') || (options?.hostKind && options.hostKind !== 'local');
+    const decodedSpaceId = id.startsWith('cloud:')
+      ? id.slice('cloud:'.length).split(':')[0] || options?.spaceId || undefined
+      : options?.spaceId || undefined;
+    sessions.handleSessionAdded({
+      sessionId: id,
+      ...(options?.cwd ? { cwd: options.cwd } : {}),
+      updatedAt: Date.now(),
+      running: false,
+      blank: false,
+      agentAvailable: true,
+      presentation: {
+        owner: options?.owner || 'dsh-bots:home',
+        title: options?.botName || id,
+      },
+      ...(options?.botId ? { botId: options.botId } : {}),
+      ...(isCloud
+        ? {
+          backend: 'cloud',
+          ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+          targetMode: 'sandbox',
+          executionTarget: { kind: 'sandbox' },
+        }
+        : {}),
+    });
   }
   const uiWorkspace = readOptionalService<{ openSession?: (sid: string) => Promise<void> | void }>(ctx, 'uiWorkspace');
   const tryOpen = () => Promise.resolve().then(() => {
@@ -846,7 +887,7 @@ export function apply(ctx: HarnessClientContext): void {
   };
 
   botsStore.bindHost({
-    openSession: (sessionId) => openSessionViaHost(ctx, sessions, sessionId),
+    openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
     selectPanel: (panelId) => {
       try {
         ctx.layout?.selectPanel?.(panelId || null);

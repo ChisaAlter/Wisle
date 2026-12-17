@@ -123,3 +123,21 @@ it('withdraws both registrations and their observers on unload and reinstalls wi
   expect(b.resolve().source.getSnapshot()).toHaveLength(1)
   expect(b.resolve('sessionHeader').source.getSnapshot()).toHaveLength(1)
 })
+
+it('omits Open in menu entries for Whale/Bot sessions on both session and sessionHeader targets', async () => {
+  const b = bench()
+  await b.fiber.await()
+  b.list.set({
+    ...b.list.getSnapshot(),
+    byId: {
+      ...b.list.getSnapshot().byId,
+      [b.sessionId]: {
+        ...b.row,
+        cwd: '/home/user/.whaleisle/bots/bot-1',
+        presentation: { owner: 'dsh-bots:home', title: '剁椒鱼头' },
+      },
+    },
+  })
+  expect(b.resolve('session').source.getSnapshot()).toEqual([])
+  expect(b.resolve('sessionHeader').source.getSnapshot()).toEqual([])
+})

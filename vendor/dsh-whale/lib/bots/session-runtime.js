@@ -19,6 +19,7 @@ import {
   trimTo,
 } from '../shared.js';
 import { botsRootDir, readSoul } from './fs-home.js';
+import { assertBotLeaseActive, getBotPlacementFence } from './fencing-guard.js';
 import { resolveBotLaunchRoute } from './launch-route.js';
 import { applySessionPermissionPreset, installAgentPermissionSync, resolveHarnessPermissionPreset, syncBotSessionsPermissionMode, syncHomeChatPresentation } from './permission-sync.js';
 import { BOT_PRESET_ID } from './prompt-engine.js';
@@ -162,7 +163,7 @@ async function resolveRouteToApply(ctrl, launch, fallbackDefault, strictRequire)
  * }} deps
  */
 export function createSessionRuntime(deps) {
-  const { ctx, dshHome, botsStore, itemsStore, workStore, eventBus } = deps;
+  const { ctx, db = null, dshHome, botsStore, itemsStore, workStore, eventBus } = deps;
   const controllerOf = () => (typeof deps.getController === 'function' ? deps.getController() : controllerFrom(ctx));
   const budgetOf = () => (typeof deps.getBudgetService === 'function' ? deps.getBudgetService() : (deps.budgetService ?? null));
 
@@ -286,8 +287,9 @@ export function createSessionRuntime(deps) {
     return { ok: true, sessionId, created: false };
   }
 
-  async function openHomeChat(botId, { createIfMissing = true } = {}) {
+  async function openHomeChat(botId, { createIfMissing = true, leaseEpoch = undefined } = {}) {
     const bot = requireBot(botId);
+    if (db) assertBotLeaseActive(db, bot.id, leaseEpoch);
     const existingId = String(bot.chatSessionId ?? '').trim();
     if (!existingId && !createIfMissing) {
       return { ok: false, botId: bot.id, sessionId: null };
@@ -320,6 +322,8 @@ export function createSessionRuntime(deps) {
       kind: 'home',
       origin: 'home',
       title: 'Home Chat',
+      logicalChatId: `home:${bot.id}`,
+      hostRawSessionId: sessionId,
       createdAt: now,
       updatedAt: now,
     }, now);
@@ -330,9 +334,53 @@ export function createSessionRuntime(deps) {
     return { ok: true, botId: bot.id, sessionId, created: ensured.created };
   }
 
+  /**
+   * Dedicated recovery entry for cross-host hydration: binds the target host's raw
+   * `rawSessionId` + `logicalChatId`, preserves initialized state (`firstRun: false`),
+   * clears any pending kickoff state, and NEVER triggers a duplicate kickoff turn.
+   *
+   * @param {string} botId
+   * @param {{ rawSessionId: string, logicalChatId?: string | null, leaseEpoch?: number, now?: number }} params
+   */
+  function restoreHomeChatSession(botId, { rawSessionId, logicalChatId = null, leaseEpoch = undefined, now = Date.now() }) {
+    const bot = requireBot(botId);
+    if (db) assertBotLeaseActive(db, bot.id, leaseEpoch);
+    const sessionId = String(rawSessionId ?? '').trim();
+    if (!sessionId) {
+      throw Object.assign(new Error('rawSessionId is required for restoreHomeChatSession'), { code: 'invalid_argument' });
+    }
+    const resolvedLogicalId = typeof logicalChatId === 'string' && logicalChatId.trim()
+      ? logicalChatId.trim()
+      : `home:${bot.id}`;
+    botsStore.upsertChat({
+      sessionId,
+      botId: bot.id,
+      kind: 'home',
+      origin: 'home',
+      title: 'Home Chat',
+      logicalChatId: resolvedLogicalId,
+      hostRawSessionId: sessionId,
+      closedAt: null,
+      createdAt: bot.createdAt ?? now,
+      updatedAt: now,
+    }, now);
+    botsStore.updateBot(bot.id, { chatSessionId: sessionId, firstRun: false }, now);
+    kickoffService.clear(bot.id);
+    eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'bot'] });
+    return {
+      ok: true,
+      botId: bot.id,
+      sessionId,
+      logicalChatId: resolvedLogicalId,
+      firstRun: false,
+      kickoffTriggered: false,
+    };
+  }
+
   /** @param {string} botId @param {Record<string, any>} [options] */
   async function startSideChat(botId, options = {}) {
     const bot = requireBot(botId);
+    if (db) assertBotLeaseActive(db, bot.id, options.leaseEpoch);
     const isBackground = options.isBackground === true || options.owner === BOT_OWNER_AUTOMATION;
     const gate = checkBudgetGate(bot.id, { isBackground });
     if (!gate.allowed) {
@@ -363,8 +411,9 @@ export function createSessionRuntime(deps) {
     return { ok: true, botId: bot.id, sessionId, chat };
   }
 
-  async function takeOverWorkspace(botId, { cwd, title = null, chat = 'home', prompt = null }) {
+  async function takeOverWorkspace(botId, { cwd, title = null, chat = 'home', prompt = null, leaseEpoch = undefined }) {
     const bot = requireBot(botId);
+    if (db) assertBotLeaseActive(db, bot.id, leaseEpoch);
     if (!cwd || typeof cwd !== 'string') {
       throw Object.assign(new Error('cwd is required for takeOver'), { code: 'invalid_argument' });
     }
@@ -468,11 +517,12 @@ export function createSessionRuntime(deps) {
   /**
    * @param {string} sessionId
    * @param {string} promptText
-   * @param {{ timeoutMs?: number, botId?: string | null, isBackground?: boolean, images?: any[], sourceKind?: string | null, source?: Record<string, any> | null }} [opts]
+   * @param {{ timeoutMs?: number, botId?: string | null, isBackground?: boolean, images?: any[], sourceKind?: string | null, source?: Record<string, any> | null, leaseEpoch?: number }} [opts]
    */
-  function runSingleTurn(sessionId, promptText, { timeoutMs = TURN_TIMEOUT_DEFAULT_MS, botId = null, isBackground = false, images = undefined, sourceKind = null, source = null } = {}) {
+  function runSingleTurn(sessionId, promptText, { timeoutMs = TURN_TIMEOUT_DEFAULT_MS, botId = null, isBackground = false, images = undefined, sourceKind = null, source = null, leaseEpoch = undefined } = {}) {
     const resolvedBotId = botId || botsStore.getChat(String(sessionId))?.botId || null;
     if (resolvedBotId) {
+      if (db) assertBotLeaseActive(db, resolvedBotId, leaseEpoch);
       const gate = checkBudgetGate(resolvedBotId, { isBackground });
       if (!gate.allowed) {
         return Promise.resolve({
@@ -496,7 +546,7 @@ export function createSessionRuntime(deps) {
     });
   }
 
-  const mailDrainer = createOwedMailDrainer({ ctx, itemsStore, botsStore, controllerOf, openHomeChat, buildControllerUnavailableRefusal });
+  const mailDrainer = createOwedMailDrainer({ ctx, db, itemsStore, botsStore, controllerOf, openHomeChat, buildControllerUnavailableRefusal });
   /** @type {(() => Promise<any>) | null} */
   let customMailReconciler = null;
   /** @param {(() => Promise<any>) | null} fn */
@@ -546,7 +596,7 @@ export function createSessionRuntime(deps) {
     getLookAroundUpNext: deps.getLookAroundUpNext,
   });
 
-  const resetHomeChat = createResetHomeChatHelper({
+  const rawResetHomeChat = createResetHomeChatHelper({
     botsStore,
     workStore,
     eventBus,
@@ -559,6 +609,12 @@ export function createSessionRuntime(deps) {
     handOverBotChatToHome,
     botOwnerHome: BOT_OWNER_HOME,
   });
+
+  /** @param {string} botId @param {Record<string, any>} [opts] */
+  async function resetHomeChat(botId, opts = {}) {
+    if (db) assertBotLeaseActive(db, botId, opts?.leaseEpoch);
+    return rawResetHomeChat(botId, opts);
+  }
 
   async function listModels() {
     const controller = controllerOf();
@@ -603,8 +659,21 @@ export function createSessionRuntime(deps) {
     const unread = chats.some((c) => c.unread);
     const lastActiveAt = Math.max(bot.updatedAt ?? 0, ...chats.map((c) => c.lastActiveAt ?? 0));
     const kickoff = kickoffService.view(bot);
+    const fence = db ? getBotPlacementFence(db, bot.id) : null;
+    const placement = fence
+      ? {
+        activeHostKind: fence.activeHostKind,
+        activeHostId: fence.activeHostId,
+        targetInstanceId: fence.targetInstanceId,
+        leaseEpoch: fence.leaseEpoch,
+        currentRootDigest: fence.currentRootDigest,
+        hostState: fence.hostState,
+        snapshotRevision: fence.snapshotRevision,
+      }
+      : bot.placement;
     return {
       ...bot,
+      ...(placement ? { placement, hostId: placement.activeHostId } : {}),
       writableDirs: Array.isArray(bot.writableDirs) ? [...bot.writableDirs] : [],
       homePath,
       description,
@@ -661,6 +730,7 @@ export function createSessionRuntime(deps) {
     controllerOf,
     homeDirFor,
     openHomeChat,
+    restoreHomeChatSession,
     resetHomeChat,
     startSideChat,
     sendKickoff: kickoffService.sendKickoff,

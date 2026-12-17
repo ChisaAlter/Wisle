@@ -414,9 +414,16 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
           onClick={() => { if (actionHold) return; reset(); if (task === undefined) onClose?.() }}>{t('rule.cancel')}</Button>
-        <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
-          || task !== undefined && (!props.authoritative || executionActive)}
-        onClick={() => { void save() }}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
+        <Button
+          variant="primary"
+          disabled={busy || !dirty || !valid || failure === 'host.conflict'
+            || task !== undefined && (!props.authoritative || executionActive)}
+          loading={saving}
+          feedback={saving ? t(task === undefined ? 'host.creating' : 'rule.saving') : undefined}
+          onClick={() => { void save() }}
+        >
+          {t(task === undefined ? 'host.create' : 'rule.save')}
+        </Button>
       </footer>}
     </aside>
     {task !== undefined && <Modal open={confirmId === task.id}

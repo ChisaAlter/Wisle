@@ -316,6 +316,8 @@ export interface SettingsDirtyBarProps {
   message?: ReactNode;
   discardLabel?: string;
   saveLabel?: string;
+  savingLabel?: string;
+  feedback?: string;
   onDiscard?: () => void;
   onSave: () => void;
   busy?: boolean;

@@ -79,6 +79,11 @@
   outline-offset: -1px;
 }
 
+:root[data-dsh-minimal] [data-dsh-sidebar] [role='treeitem'][aria-selected='true'] {
+  outline: 1px solid var(--dsw-alias-border-l2, var(--dsh-sidebar-row-selected-border));
+  outline-offset: -1px;
+}
+
 :root[data-dsh-minimal] body {
   --dsw-alias-glass-opacity: 100% !important;
 }

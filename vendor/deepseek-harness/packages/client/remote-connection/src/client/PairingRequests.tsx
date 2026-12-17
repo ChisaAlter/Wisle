@@ -31,6 +31,7 @@ type Face = InjectFace<PairingInjected> & PropsLocale<'remoteConnection'>
 export function PairingRequests({ useResource, useApproval, decide, t }: Pick<RemoteConnectionContentProps, 'useResource'> & Face) {
   const title = useId()
   const [retry, setRetry] = useState(0)
+  const [activeDecision, setActiveDecision] = useState<string | null>(null)
   const requests = useResource<'device-pairing'>(`dsh-resource://device-pairing/requests?retry=${String(retry)}`)
   const busy = useApproval(value => value.busy)
   const readFailed = requests.status === 'failed' || requests.status === 'none'
@@ -76,10 +77,10 @@ export function PairingRequests({ useResource, useApproval, decide, t }: Pick<Re
         </p>
       </div>
       <div className={`${card.cardActions} ${css.actions}`}>
-        <Button variant="primary" size="sm" disabled={busy}
-          onClick={() => { void decide(request.id, 'allow') }}>{t('pairing.approve')}</Button>
-        <Button variant="outline" size="sm" disabled={busy}
-          onClick={() => { void decide(request.id, 'deny') }}>{t('pairing.deny')}</Button>
+        <Button variant="primary" size="sm" disabled={busy} loading={busy && activeDecision === `${request.id}:allow`}
+          onClick={() => { setActiveDecision(`${request.id}:allow`); void decide(request.id, 'allow').finally(() => { setActiveDecision(null) }) }}>{t('pairing.approve')}</Button>
+        <Button variant="outline" size="sm" disabled={busy} loading={busy && activeDecision === `${request.id}:deny`}
+          onClick={() => { setActiveDecision(`${request.id}:deny`); void decide(request.id, 'deny').finally(() => { setActiveDecision(null) }) }}>{t('pairing.deny')}</Button>
       </div>
     </div>)}
   </section>

@@ -626,6 +626,13 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const currentWorkspaceId = current === undefined
       ? undefined
       : workspace.items.find(item => item.sessionIds.includes(current))?.workspaceId
+    const currentSummary = current === undefined ? undefined : sessions.byId[current]
+    const currentIsNoDirectory = workspaceId === undefined
+      && currentSummary !== undefined
+      && currentWorkspaceId === undefined
+      && currentSummary.presentation === undefined
+      && workspace.scratchCwd !== undefined
+      && currentSummary.cwd === workspace.scratchCwd
     const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
       ? recentWorkspace(workspace.items, sessions.byId)
       : undefined
@@ -638,6 +645,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       }
       draftOptions?.beforeOpen?.(id)
     } : undefined
+    if (currentIsNoDirectory) {
+      void this.openNoDirectory(prepare, agentPreset === undefined ? {} : { agentPreset }).catch(
+        (reason: unknown) => { console.warn('new no-directory session failed:', reason) },
+      )
+      return
+    }
     if (target === undefined) {
       if (prepare === undefined && agentPreset === undefined) this.clearMain()
       else void this.openNoDirectory(prepare, agentPreset === undefined ? {} : { agentPreset }).catch(

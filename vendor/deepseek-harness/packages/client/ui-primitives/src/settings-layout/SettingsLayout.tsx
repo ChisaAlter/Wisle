@@ -198,6 +198,8 @@ export interface SettingsDirtyBarProps {
   message?: ReactNode | undefined
   discardLabel?: string | undefined
   saveLabel?: string | undefined
+  savingLabel?: string | undefined
+  feedback?: string | undefined
   saveAriaLabel?: string | undefined
   onDiscard?: (() => void) | undefined
   onSave: () => void
@@ -205,6 +207,10 @@ export interface SettingsDirtyBarProps {
   disabled?: boolean | undefined
   saveDisabled?: boolean | undefined
   className?: string | undefined
+}
+
+function defaultSavingLabel(saveLabel: string): string {
+  return /[\u4e00-\u9fff]/.test(saveLabel) ? '保存中…' : 'Saving…'
 }
 
 /**
@@ -218,6 +224,8 @@ export function SettingsDirtyBar({
   message = '有未保存的更改',
   discardLabel = '放弃',
   saveLabel = '保存更改',
+  savingLabel,
+  feedback,
   saveAriaLabel,
   onDiscard,
   onSave,
@@ -228,6 +236,7 @@ export function SettingsDirtyBar({
 }: SettingsDirtyBarProps): ReactElement | null {
   const shown = visible ?? dirty ?? false
   if (!shown) return null
+  const busyFeedback = feedback ?? (busy ? (savingLabel ?? (saveAriaLabel !== undefined && saveAriaLabel !== saveLabel ? saveAriaLabel : defaultSavingLabel(saveLabel))) : undefined)
   return (
     <div className={clsx(css.dirtyBar, className)} role="region" aria-label={typeof message === 'string' ? message : saveLabel}>
       <div className={css.dirtyBarStatus}>
@@ -246,6 +255,7 @@ export function SettingsDirtyBar({
           shape="pill"
           aria-label={saveAriaLabel}
           loading={busy}
+          feedback={busyFeedback}
           disabled={disabled || saveDisabled}
           onClick={onSave}
         >

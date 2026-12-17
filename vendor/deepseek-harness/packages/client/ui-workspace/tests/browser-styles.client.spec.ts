@@ -143,7 +143,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(rowDeclarations('.searchResultRow')?.get('min-height')).toBe('48px')
     expect(rowDeclarations('.searchResultTitle')?.get('margin')).toBe('0 var(--dsh-sidebar-label-gap)')
     expect(rowDeclarations('.sessionRow.selected')?.get('background-color'))
-      .toBe('var(--dsw-alias-interactive-bg-hover)')
+      .toBe('var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover))')
   })
 
   it('shares action spacing and inset margins without moving the title column or detaching outer shadows', () => {
@@ -226,5 +226,23 @@ describe('WorkspaceBrowser.module.css list', () => {
 
     expect(declarationsFrom(tabOrdinary, '.overflowBtn')?.get('transition')).not.toContain('transform')
     expect(declarationsFrom(tabOrdinary, '.overflowBtn:active')?.get('transform')).toBeUndefined()
+  })
+
+  it('uses flat borderless shadow-free selected sidebar rows with clean active feedback and inset keyboard focus', () => {
+    expect(rowDeclarations('.sessionRow')?.get('box-shadow')).toBeUndefined()
+    expect(rowDeclarations('.sessionRow')?.get('transition')).not.toContain('box-shadow')
+    expect(rowDeclarations('.searchResultRow')?.get('box-shadow')).toBeUndefined()
+    expect(rowDeclarations('.searchResultRow')?.get('transition')).not.toContain('box-shadow')
+
+    const selected = rowDeclarations(':global([data-dsh-sidebar]) .sessionRow.sessionCard.selected')
+    expect(selected?.get('background-color')).toBe('var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover))')
+    expect(selected?.get('box-shadow')).toBe('none')
+    expect(selected?.get('position')).toBeUndefined()
+    expect(selected?.get('z-index')).toBeUndefined()
+
+    expect(rowDeclarations('.sessionRow:not(.selected):active')?.get('background-color'))
+      .toBe('var(--dsw-alias-interactive-bg-active)')
+    expect(rowDeclarations('.sessionRow:not(.selected):active')?.get('transform')).toBeUndefined()
+    expect(rowDeclarations('.sessionRow:focus-visible')?.get('outline-offset')).toBe('-2px')
   })
 })

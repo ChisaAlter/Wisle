@@ -28,6 +28,7 @@ export const zh = {
   'unsaved.discard': '放弃更改',
   'unsaved.keep': '继续编辑',
   'unsaved.save': '保存',
+  'unsaved.saving': '保存中…',
   'unsaved.close': '关闭',
 } satisfies Record<string, string>
 
@@ -62,6 +63,7 @@ export const en = {
   'unsaved.discard': 'Discard changes',
   'unsaved.keep': 'Keep editing',
   'unsaved.save': 'Save',
+  'unsaved.saving': 'Saving…',
   'unsaved.close': 'Close',
 } satisfies Record<SurfacesKey, string>
 

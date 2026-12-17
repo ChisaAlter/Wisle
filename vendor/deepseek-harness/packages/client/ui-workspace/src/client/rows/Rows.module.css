@@ -14,12 +14,20 @@
   color: var(--dsw-alias-label-primary);
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.projectRow:focus-visible,
+.sessionRow:focus-visible,
+.searchResultRow:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
   .projectRow:hover {
     background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    transition-duration: var(--ds-duration-micro, 140ms);
   }
 
   :global([data-dsh-sidebar]) .projectRow:hover,
@@ -28,11 +36,20 @@
   :global([data-desktop-tabs]) .sessionRow:not(.selected):hover,
   :global([data-dsh-sidebar]) .searchResultRow:not(.selected):hover {
     background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    transition-duration: var(--ds-duration-micro, 140ms);
   }
 }
 
+.projectRow:active,
+.sessionRow:not(.selected):active,
+.searchResultRow:not(.selected):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+  transition-duration: var(--ds-duration-instant, 80ms);
+}
+
 .sessionRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 :global([data-dsh-sidebar]) .sessionRow.selected,
@@ -41,8 +58,8 @@
 :global([data-desktop-tabs]) .sessionRow.sessionCard.selected,
 :global([data-dsh-sidebar]) .searchResultRow.selected,
 :global([data-desktop-tabs]) .searchResultRow.selected {
-  background-color: var(--dsh-sidebar-row-selected-bg);
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .dragPreview {
@@ -66,7 +83,7 @@
   color: var(--dsw-alias-label-primary);
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
@@ -76,7 +93,8 @@
 }
 
 .searchResultRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .searchResultHeading {
@@ -470,6 +488,7 @@
 .sessionRow.dropBefore,
 .sessionRow.dropAfter {
   position: relative;
+  z-index: 2;
 }
 
 .sessionRow.dropBefore::before,
@@ -638,6 +657,25 @@
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
+  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.sessionRow.sessionCard:not(.archived):not(.selected) .title {
+  color: color-mix(in srgb, var(--dsw-alias-label-primary) 86%, var(--dsw-alias-label-secondary));
+}
+
+@media (hover: hover) {
+  .sessionRow.sessionCard:not(.archived):hover .title {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.sessionRow.sessionCard.selected:not(.archived) .title {
+  color: var(--dsw-alias-label-primary);
+}
+
+.sessionRow.sessionCard.selected:not(.archived) .cardWorkspaceName {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .sessionRow.sessionCard .rowResting {

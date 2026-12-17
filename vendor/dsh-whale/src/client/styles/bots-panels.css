@@ -482,8 +482,10 @@
 }
 
 .dsh-bots-conv-pill-botname {
+  display: inline-block;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
+  transform: translateY(0.5px);
 }
 
 .dsh-bots-conv-pill-dot {
@@ -501,8 +503,10 @@
 }
 
 .dsh-bots-conv-pill-chatname {
+  display: inline-block;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
+  transform: translateY(0.5px);
 }
 
 .dsh-bots-conv-pill-arrow {

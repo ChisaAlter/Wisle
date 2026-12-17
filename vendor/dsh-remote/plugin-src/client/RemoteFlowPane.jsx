@@ -280,7 +280,7 @@ export function RemoteFlowPane({ open, active, busy, onPicked, onCancel, onError
         ) : null}
         <div className="dshr-flowActions">
           <Button variant="outline" shape="pill" onClick={onCancel} disabled={busy || choosing}>{t('form.cancel')}</Button>
-          <Button variant="primary" shape="pill" onClick={choose} disabled={unavailable || !path || !connected} loading={choosing}>
+          <Button variant="primary" shape="pill" onClick={choose} disabled={unavailable || !path || !connected} loading={choosing} feedback={choosing ? t('picker.choosing') : undefined}>
             {t('picker.choose')}
           </Button>
         </div>
@@ -292,7 +292,7 @@ export function RemoteFlowPane({ open, active, busy, onPicked, onCancel, onError
         footer={(
           <React.Fragment>
             <Button variant="ghost" size="sm" shape="pill" onClick={() => setMkdirOpen(false)} disabled={creatingDir}>{t('form.cancel')}</Button>
-            <Button variant="primary" size="sm" shape="pill" onClick={confirmMkdir} disabled={creatingDir || !mkdirName.trim()} loading={creatingDir}>{t('picker.mkdir')}</Button>
+            <Button variant="primary" size="sm" shape="pill" onClick={confirmMkdir} disabled={creatingDir || !mkdirName.trim()} loading={creatingDir} feedback={creatingDir ? t('form.saving') : undefined}>{t('picker.mkdir')}</Button>
           </React.Fragment>
         )}
       >

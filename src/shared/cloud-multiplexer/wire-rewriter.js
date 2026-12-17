@@ -120,6 +120,36 @@ function rewriteProjectionValuesToVirtual(values, spaceId, router) {
 }
 
 /**
+ * @param {Record<string, unknown>} source
+ * @param {Record<string, unknown>} target
+ * @returns {Record<string, unknown>}
+ */
+function preservePlacementAndPresentation(source, target) {
+  if (!isPlainRecord(source)) return target;
+  if (isPlainRecord(source.presentation)) {
+    target.presentation = { ...source.presentation };
+  }
+  if (isPlainRecord(source.executionTarget)) {
+    target.executionTarget = { ...source.executionTarget };
+  }
+  for (const field of [
+    'targetMode',
+    'targetDeviceId',
+    'placementEpoch',
+    'rootDigest',
+    'ownerTag',
+    'botId',
+    'logicalChatId',
+    'visibilityState',
+    'cloudSessionId',
+    'materialized',
+  ]) {
+    if (source[field] !== undefined) target[field] = source[field];
+  }
+  return target;
+}
+
+/**
  * Rewrite a `SessionSummary` object returned from cloud into a virtual-ID summary with `backend: 'cloud'`.
  * @param {Record<string, unknown>} summary
  * @param {string} spaceId
@@ -129,7 +159,7 @@ function rewriteProjectionValuesToVirtual(values, spaceId, router) {
  */
 function rewriteCloudSessionSummary(summary, spaceId, router, cloudState = 'connected') {
   /** @type {Record<string, unknown>} */
-  const out = { ...summary, backend: 'cloud', spaceId, cloudState };
+  const out = preservePlacementAndPresentation(summary, { ...summary, backend: 'cloud', spaceId, cloudState });
   if (typeof summary.sessionId === 'string') {
     out.sessionId = router.toVirtualId('session', 'cloud', spaceId, summary.sessionId);
   }
@@ -232,13 +262,13 @@ function rewriteSessionSearchToVirtual(value, spaceId, router, cloudState) {
     ...value,
     items: value.items.map((item) => {
       if (!isPlainRecord(item) || typeof item.sessionId !== 'string') return item;
-      return {
+      return preservePlacementAndPresentation(item, {
         ...item,
         sessionId: router.toVirtualId('session', 'cloud', spaceId, item.sessionId),
         backend: 'cloud',
         spaceId,
         cloudState,
-      };
+      });
     }),
   };
 }

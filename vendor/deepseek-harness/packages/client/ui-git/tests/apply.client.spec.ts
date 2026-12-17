@@ -243,4 +243,32 @@ describe('ui-git apply', () => {
     expect(screen.getByRole('button', { name: 'branch.open' }).textContent).toContain('feature/updated')
     await b.fiber.dispose()
   })
+
+  it('does not preload gitStatus when the active mainView session is a Whale/Bot session', async () => {
+    const gitStatus = vi.fn(async () => null)
+    Object.assign(window, { shell: { gitStatus } })
+    const b = await bench()
+    const botSid = 's-bot-home' as SessionId
+    const sessionsList = createSnapshotStore<SessionListState>({
+      ids: [botSid],
+      byId: {
+        [botSid]: {
+          id: botSid,
+          displayTitle: '剁椒鱼头',
+          running: false,
+          blank: false,
+          updatedAt: 1,
+          retainedBy: { mainView: 1 },
+          cwd: '/home/user/.whaleisle/bots/bot-1',
+          presentation: { owner: 'dsh-bots:home', title: '剁椒鱼头' },
+        },
+      },
+      phase: 'ready',
+      projectionsBySession: {},
+    })
+    b.ctx.provide('sessions', { list: sessionsList } as never)
+    await Promise.resolve()
+    expect(gitStatus).not.toHaveBeenCalled()
+    await b.fiber.dispose()
+  })
 })

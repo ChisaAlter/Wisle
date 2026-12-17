@@ -20,6 +20,9 @@ import {
 } from '../../src/shared/bot-quiet-result.js';
 import { isStoppedAt } from './groups-store.js';
 import { BOT_OWNER_GROUP_MEMBER } from './session-runtime.js';
+import { listCrossHostGroupDeliveries, submitCrossHostGroupDelivery } from './resident-fencing.js';
+
+export { listCrossHostGroupDeliveries, submitCrossHostGroupDelivery };
 import {
   DEAD_TURN_STATUSES,
   HANDOFF_EXCERPT_AFTER,
@@ -98,10 +101,10 @@ function createSafeGroupOpQueue() {
 
 /**
  * Create the multi-bot groups runtime service.
- * @param {{ ctx?: any, dshHome?: string, botsStore: any, groupsStore: any, sessionRuntime: any, executionEngine?: any, eventBus: any, logger?: any }} deps
+ * @param {{ ctx?: any, db?: any, dshHome?: string, botsStore: any, groupsStore: any, sessionRuntime: any, executionEngine?: any, eventBus: any, logger?: any }} deps
  */
 export function createGroupsService(deps) {
-  const { ctx = null, dshHome = '', botsStore, groupsStore, sessionRuntime, eventBus, executionEngine = null, logger = console } = deps;
+  const { ctx = null, db = null, dshHome = '', botsStore, groupsStore, sessionRuntime, eventBus, executionEngine = null, logger = console } = deps;
 
   const enqueueGroupOp = createSafeGroupOpQueue();
   /** @type {Map<string, { operationId: string, groupId: string, botId: string, sessionId: string, messageId: string, rootSequence: number, startedAt?: number }>} */
@@ -752,5 +755,9 @@ export function createGroupsService(deps) {
     list, create, update, renameGroup, delete: remove, reorder, read, newThread, send,
     approveGroupPlan, approvePlan: approveGroupPlan, stop, resumePending, inspectActiveWork,
     postAutomationResult, runAutomationInGroup,
+    /** @param {{ groupId: string, deliveryId: string, senderBotId: string, targetBotId: string, targetEpoch: number, payload?: any, payloadDigest?: string }} cmd @param {number} [now] */
+    submitCrossHostDelivery: (cmd, now) => submitCrossHostGroupDelivery(db, cmd, now),
+    /** @param {string} groupId */
+    listCrossHostDeliveries: (groupId) => listCrossHostGroupDeliveries(db, groupId),
   };
 }

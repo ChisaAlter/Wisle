@@ -332,7 +332,7 @@ describe('GatewaySettingsTab', () => {
     expect(save.disabled).toBe(true)
     expect(discard.disabled).toBe(true)
     expect(save.getAttribute('aria-busy')).toBe('true')
-    expect(screen.getByRole('button', { name: en.saveChanges })).toBe(save)
+    expect(screen.getByRole('button', { name: en.saving })).toBe(save)
     expect(token.disabled).toBe(true)
     expect(token.value).toBe(draft)
     fireEvent.click(save)

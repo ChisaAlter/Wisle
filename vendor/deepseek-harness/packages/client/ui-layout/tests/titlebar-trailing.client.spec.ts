@@ -89,9 +89,10 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(declarations('.frame[data-phone] .titlebarTrailing')?.get('max-width')).toBe('calc(100% - 64px)')
     expect(declarations('.frame[data-phone-sidebar] .titlebarTrailing')?.get('visibility')).toBe('hidden')
     expect(declarations('.frame[data-phone-sidebar] .titlebarTrailing')?.get('pointer-events')).toBe('none')
-    // Desktop layout keeps the theme's translucent rail fill and ambient wash unified across modes.
+    // Desktop layout lets .frame own the sole L0 tint so Tabs topbar (y=0..40px)
+    // and sidebar (y=40px..) never double-paint a horizontal seam.
     const desktop = declarations('.sidebarCol')
-    expect(desktop?.get('background-color')).toBe('var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill))')
+    expect(desktop?.get('background-color')).toBe('transparent')
     expect(desktop?.get('background-image')).toBe('var(--dsh-sidebar-ambient-wash, none)')
     expect(desktop?.get('background')).toBeUndefined()
   })

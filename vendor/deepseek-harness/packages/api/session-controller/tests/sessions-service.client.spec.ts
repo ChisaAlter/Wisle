@@ -1220,4 +1220,45 @@ describe('coverage tails (branch duals)', () => {
     expect(b.svc.binding(sid('ghost'))).toBeUndefined()
     expect(b.svc.binding(sid('s1'))).toBe(reference.binding)
   })
+
+  it('preserves cloud execution target metadata across list projection and session-added events', async ({ bench }) => {
+    const b = bench()
+    b.svc.handleSessionAdded({
+      agentAvailable: true,
+      sessionId: sid('cloud:sp-1:ses-box'),
+      updatedAt: 5,
+      running: false,
+      blank: false,
+      cwd: '/workspace/app',
+      targetMode: 'cloud-sandbox',
+      executionTarget: { kind: 'sandbox' },
+      backend: 'cloud',
+      spaceId: 'sp-1',
+      cloudState: 'connected',
+    })
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[sid('cloud:sp-1:ses-box')]).toMatchObject({
+      targetMode: 'cloud-sandbox',
+      executionTarget: { kind: 'sandbox' },
+      backend: 'cloud',
+      spaceId: 'sp-1',
+      cloudState: 'connected',
+    })
+    b.svc.handleSessionAdded({
+      agentAvailable: true,
+      sessionId: sid('cloud:sp-1:ses-box'),
+      updatedAt: 6,
+      running: false,
+      blank: false,
+      targetMode: 'cloud-local-target',
+      targetDeviceId: 'dev-1',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-1' },
+    })
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[sid('cloud:sp-1:ses-box')]).toMatchObject({
+      targetMode: 'cloud-local-target',
+      targetDeviceId: 'dev-1',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-1' },
+    })
+  })
 })

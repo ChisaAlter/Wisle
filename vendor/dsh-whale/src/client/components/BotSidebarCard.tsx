@@ -25,6 +25,7 @@ import {
 import {
   botsStore,
   formatRelativeTime,
+  isBotHostSwitchAvailable,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -39,10 +40,12 @@ import {
   IconBellOff,
   IconChevronDown,
   IconChevronUp,
+  IconCloud,
   IconCopy,
   IconEdit,
   IconEye,
   IconEyeOff,
+  IconLaptop,
   IconMoreHorizontal,
   IconPause,
   IconPlay,
@@ -80,7 +83,7 @@ export interface BotSidebarCardProps {
   onDragEnd?: () => void;
 }
 
-function HighlightedSegments({ segments }: { segments: SearchTextSegment[] }) {
+export function HighlightedSegments({ segments }: { segments: SearchTextSegment[] }) {
   return (
     <>
       {segments.map((seg, idx) =>
@@ -121,14 +124,25 @@ export function BotContextMenu({
 }) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
+  const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
+  const canSwitchHost = isBotHostSwitchAvailable();
+  const isCloudBot = bot.activeHostKind === 'cloud-sandbox' || bot.activeHostKind === 'cloud-local-target';
 
   if (typeof document === 'undefined') {
     return null;
   }
 
   const left = Math.max(8, Math.min(position.x, window.innerWidth - 210));
-  const top = Math.max(8, Math.min(position.y, window.innerHeight - (manualSort ? 340 : 280)));
+  const top = Math.max(8, Math.min(position.y, window.innerHeight - (manualSort ? 376 : 316)));
   const hasUnreadSignal = Boolean(bot.unread) || bot.dotState === 'failed' || (bot.upNextCount ?? 0) > 0;
+  const switchTarget: 'local' | 'cloud-sandbox' = isCloudBot ? 'local' : 'cloud-sandbox';
+  const switchLabel = switchProgress?.state === 'confirming'
+    ? (zh ? '正在确认切换结果…' : 'Confirming switch…')
+    : switchProgress?.state === 'switching'
+      ? (zh ? '正在切换运行环境…' : 'Switching host…')
+      : isCloudBot
+        ? (zh ? '切换回本机' : 'Switch back to local')
+        : (zh ? '切换到云端沙箱' : 'Switch to cloud sandbox');
 
   return (
     <AccessibleMenu
@@ -192,6 +206,28 @@ export function BotContextMenu({
         {bot.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
         <span>{bot.muted ? tr('bots.row.unmute', 'Unmute notifications') : tr('bots.row.mute', 'Mute notifications')}</span>
       </button>
+      {canSwitchHost && (
+        <button
+          type="button"
+          role="menuitem"
+          className="dsh-bots-menu-item"
+          data-bot-action="switch-host"
+          data-target-host={switchTarget}
+          disabled={Boolean(switchProgress)}
+          aria-busy={Boolean(switchProgress) || undefined}
+          onClick={() => {
+            onClose();
+            if (switchProgress?.state === 'confirming') {
+              void botsStore.reconcileBotSwitch(bot.id);
+              return;
+            }
+            void botsStore.triggerBotHostSwitch(bot.id, switchTarget);
+          }}
+        >
+          {isCloudBot ? <IconLaptop size={14} /> : <IconCloud size={14} />}
+          <span>{switchLabel}</span>
+        </button>
+      )}
       {manualSort && (
         <>
           <div className="dsh-bots-menu-sep" role="separator" />
@@ -306,7 +342,63 @@ export function BotSidebarCard({
   const chatFolds = useBotsState((state) => state.chatFolds);
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
+  const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
+  const isCloudBot = bot.activeHostKind === 'cloud-sandbox' || bot.activeHostKind === 'cloud-local-target';
+  const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
+  const pendingDraftCount = bot.pendingDraftCount ?? 0;
+  const pendingConflictCount = bot.pendingConflictCount ?? 0;
+  const pendingReconcileOutboundCount = bot.pendingReconcileOutboundCount ?? 0;
+  const isTakenOver = bot.hostState === 'taken_over';
+  const isReconcilePending = bot.hostState === 'reconcile_pending'
+    || pendingDraftCount > 0
+    || pendingConflictCount > 0
+    || pendingReconcileOutboundCount > 0;
+  const reconcileStatusHint = useMemo(() => {
+    if (!isTakenOver && !isReconcilePending) return null;
+    if (pendingReconcileOutboundCount > 0) {
+      return {
+        text: zh
+          ? `${pendingReconcileOutboundCount} 条外发结果待对账（已暂停重发）`
+          : `${pendingReconcileOutboundCount} outbound send(s) pending reconcile (retry paused)`,
+        tone: 'attention' as const,
+      };
+    }
+    if (pendingDraftCount > 0 && pendingConflictCount > 0) {
+      return {
+        text: zh
+          ? `${pendingDraftCount} 条草稿待同步 · ${pendingConflictCount} 处冲突待和解`
+          : `${pendingDraftCount} draft(s) · ${pendingConflictCount} conflict(s) to reconcile`,
+        tone: 'attention' as const,
+      };
+    }
+    if (pendingConflictCount > 0) {
+      return {
+        text: zh
+          ? `${pendingConflictCount} 处内容冲突待和解`
+          : `${pendingConflictCount} conflict(s) to reconcile`,
+        tone: 'attention' as const,
+      };
+    }
+    if (pendingDraftCount > 0) {
+      return {
+        text: zh
+          ? `${pendingDraftCount} 条离线草稿待同步`
+          : `${pendingDraftCount} offline draft(s) to sync`,
+        tone: 'default' as const,
+      };
+    }
+    if (isReconcilePending) {
+      return {
+        text: zh ? '离线改动待和解' : 'Offline changes pending reconcile',
+        tone: 'attention' as const,
+      };
+    }
+    return {
+      text: zh ? '离线后已由云端接管' : 'Taken over by cloud',
+      tone: 'default' as const,
+    };
+  }, [isReconcilePending, isTakenOver, pendingConflictCount, pendingDraftCount, pendingReconcileOutboundCount, zh]);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -368,6 +460,18 @@ export function BotSidebarCard({
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
       return { lineText: kickoffFailedTitle, lineTone: 'error' as const };
     }
+    if (
+      reconcileStatusHint
+      && !bot.paused
+      && !bot.disconnected
+      && needsYouCount === 0
+      && bot.dotState !== 'working'
+      && bot.dotState !== 'failed'
+      && bot.dotState !== 'permission'
+      && !(typeof bot.activityLine === 'string' && bot.activityLine.trim())
+    ) {
+      return { lineText: reconcileStatusHint.text, lineTone: reconcileStatusHint.tone };
+    }
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
       const tone = needsYouCount > 0 || bot.dotState === 'permission'
         ? 'attention'
@@ -406,7 +510,7 @@ export function BotSidebarCard({
         ? 'working'
         : 'default';
     return { lineText: text, lineTone: tone };
-  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, startingSessionIds, tr]);
+  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
 
   const foldSignal = useMemo(() => {
     if (!collapsed) {
@@ -572,38 +676,6 @@ export function BotSidebarCard({
                 {bot.upNextCount}
               </button>
             )}
-            {manualSort && (
-              <span className="dsh-bots-card-reorder-group">
-                <button
-                  type="button"
-                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
-                  data-dsh-bots-reorder="up"
-                  disabled={!canMoveUp}
-                  aria-label={zh ? `将 ${bot.name} 上移` : `Move ${bot.name} up`}
-                  title={zh ? '上移（Alt+↑）' : 'Move up (Alt+Up)'}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMoveUp?.();
-                  }}
-                >
-                  <IconChevronUp size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
-                  data-dsh-bots-reorder="down"
-                  disabled={!canMoveDown}
-                  aria-label={zh ? `将 ${bot.name} 下移` : `Move ${bot.name} down`}
-                  title={zh ? '下移（Alt+↓）' : 'Move down (Alt+Down)'}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMoveDown?.();
-                  }}
-                >
-                  <IconChevronDown size={12} />
-                </button>
-              </span>
-            )}
             <button
               ref={moreBtnRef}
               type="button"
@@ -693,6 +765,45 @@ export function BotSidebarCard({
                   bot.name
                 )}
               </span>
+            )}
+            {!renaming && isSwitching && (
+              <span
+                className="dsh-bots-switch-dot dsh-bots-pulse"
+                data-switch-state={switchProgress?.state ?? bot.hostState ?? 'switching'}
+                title={
+                  switchProgress?.state === 'confirming' || bot.hostState === 'confirming'
+                    ? (zh ? '正在确认切换结果…' : 'Confirming switch result…')
+                    : (zh ? '正在切换运行环境…' : 'Switching execution host…')
+                }
+                aria-label={
+                  switchProgress?.state === 'confirming' || bot.hostState === 'confirming'
+                    ? (zh ? '正在确认切换结果' : 'Confirming switch result')
+                    : (zh ? '切换中' : 'Switching')
+                }
+              />
+            )}
+            {!renaming && !isSwitching && isCloudBot && (
+              <span
+                className="dsh-bots-cloud-badge"
+                data-host-badge="cloud"
+                data-host-state={isTakenOver ? 'taken_over' : undefined}
+                title={
+                  isTakenOver
+                    ? (zh ? '本机离线后已由云端接管运行' : 'Taken over by cloud while local was offline')
+                    : (zh ? '运行在云端沙箱' : 'Running in cloud sandbox')
+                }
+                aria-label={isTakenOver ? (zh ? '云端接管' : 'Cloud takeover') : (zh ? '云端沙箱' : 'Cloud sandbox')}
+              >
+                <IconCloud size={11} />
+              </span>
+            )}
+            {!renaming && !isSwitching && (isReconcilePending || isTakenOver) && reconcileStatusHint && (
+              <span
+                className="dsh-bots-reconcile-dot"
+                data-reconcile-state={isReconcilePending ? 'reconcile_pending' : 'taken_over'}
+                title={reconcileStatusHint.text}
+                aria-label={reconcileStatusHint.text}
+              />
             )}
             {!renaming && bot.muted && (
               <span

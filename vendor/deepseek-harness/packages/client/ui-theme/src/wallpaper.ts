@@ -23,6 +23,7 @@ import {
 export {
   BACKGROUND_EFFECT_COLOR_SLOTS,
   BACKGROUND_EFFECT_VARIANTS,
+  DEEPSEEK_GRADIENT_TOKENS,
   DEFAULT_BACKGROUND_EFFECT_COUNT,
   DEFAULT_BACKGROUND_EFFECT_SPEED,
   DEFAULT_BACKGROUND_EFFECT_VARIANT,
@@ -37,6 +38,7 @@ export {
   GRADIENT_MAX_PIXELS,
   GRADIENT_PREVIEW_MAX_PIXELS,
   GRADIENT_STEP_MS,
+  GRADIENT_THEME_TOKENS,
   MAX_BACKGROUND_EFFECT_COUNT,
   MAX_BACKGROUND_EFFECT_SPEED,
   MIN_BACKGROUND_EFFECT_COUNT,
@@ -978,6 +980,9 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined
+  colorScheme?: 'light' | 'dark' | undefined
+  skin?: string | undefined
+  themeGradientTokens?: Readonly<Record<string, string>> | undefined
 }): GradientConfigState {
   const rawVariant = extras.backgroundEffectVariant ?? ''
   const variant: GradientVariant = (BACKGROUND_EFFECT_VARIANTS as readonly string[]).includes(rawVariant)
@@ -1003,6 +1008,9 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
     count,
     speed: speedPercent / 100,
     customColors: colors,
+    ...(extras.colorScheme !== undefined ? { isDark: extras.colorScheme === 'dark' } : {}),
+    ...(extras.skin !== undefined ? { skin: extras.skin } : {}),
+    ...(extras.themeGradientTokens !== undefined ? { themeTokens: extras.themeGradientTokens } : {}),
   }
 }
 
@@ -1041,6 +1049,9 @@ export function applyWallpaperLayer(extras: {
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined
+  colorScheme?: 'light' | 'dark' | undefined
+  skin?: string | undefined
+  themeGradientTokens?: Readonly<Record<string, string>> | undefined
 }): void {
   if (typeof document === 'undefined') return
   const image = isWallpaperDataUrl(extras.wallpaperImage) ? extras.wallpaperImage : ''

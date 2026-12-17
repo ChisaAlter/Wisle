@@ -213,12 +213,12 @@ export function MachineForm({ open, t, machine, onSaved, onCancel }) {
       contentClassName="dshr-formModalContent"
       footer={(
         <div className="dshr-modalFooter">
-          <Button variant="outline" size="sm" shape="pill" onClick={test} disabled={busy || testing || !form.host.trim()} loading={testing}>
+          <Button variant="outline" size="sm" shape="pill" onClick={test} disabled={busy || testing || !form.host.trim()} loading={testing} feedback={testing ? t('machines.testing') : undefined}>
             {t('machines.test')}
           </Button>
           <div className="dshr-modalFooterEnd">
             <Button variant="ghost" size="sm" shape="pill" onClick={handleClose} disabled={busy || testing}>{t('form.cancel')}</Button>
-            <Button variant="primary" size="sm" shape="pill" onClick={save} disabled={busy || testing || !form.host.trim()} loading={busy}>
+            <Button variant="primary" size="sm" shape="pill" onClick={save} disabled={busy || testing || !form.host.trim()} loading={busy} feedback={busy ? t('form.saving') : undefined}>
               {t('form.save')}
             </Button>
           </div>

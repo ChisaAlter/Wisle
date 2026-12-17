@@ -9,6 +9,7 @@ import path from 'node:path';
 import { internalSecret } from 'dsh-shared/internal-secret';
 import { authorizeWorkspaceAccess } from 'dsh-shared/workspace-access';
 import { isManagedBotHomeRelPath } from './bot-managed-files.js';
+import { verifyWorkerReceiptLeaseEpoch } from './resident-fencing.js';
 import {
   MACHINE_KINDS,
   VALID_INTO_MODES,
@@ -25,6 +26,7 @@ export {
   mapSealConstraintsToDevicePolicy,
   resolveMachineTarget,
   resolveStructuredVerifyArgv,
+  verifyWorkerReceiptLeaseEpoch,
 };
 
 export const CLOUD_CONTROL_TOKEN_KEY = 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN';

@@ -38,9 +38,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../src/shared/cloud-multiplexer/device-status.js
+// src/shared/cloud-multiplexer/device-status.js
 var require_device_status = __commonJS({
-  "../../src/shared/cloud-multiplexer/device-status.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/device-status.js"(exports, module2) {
     "use strict";
     var DEVICE_PRESENCE_STATUSES = Object.freeze(["online_idle", "busy", "offline", "revoked"]);
     var OFFLINE_STATUSES = /* @__PURE__ */ new Set(["paired_offline", "offline"]);
@@ -129,9 +129,9 @@ var require_device_status = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/id-routing.js
+// src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
-  "../../src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
     "use strict";
     var CLOUD_ID_PREFIX = "cloud:";
     var CLOUD_EVENT_ID_PREFIX = "cloud::";
@@ -264,12 +264,12 @@ var require_id_routing = __commonJS({
         throw new TypeError(`id-routing: invalid ${label} ${JSON.stringify(rawId)}`);
       }
     }
-    function encodeCloudId(spaceId, rawId) {
+    function encodeCloudId3(spaceId, rawId) {
       assertValidSpaceId(spaceId);
       assertValidRawId(rawId, "rawId");
       return `${CLOUD_ID_PREFIX}${spaceId}:${rawId}`;
     }
-    function decodeCloudId6(virtualId) {
+    function decodeCloudId7(virtualId) {
       if (typeof virtualId !== "string" || !virtualId.startsWith(CLOUD_ID_PREFIX)) return null;
       const sep = virtualId.indexOf(":", CLOUD_ID_PREFIX.length);
       if (sep <= CLOUD_ID_PREFIX.length || sep >= virtualId.length - 1) return null;
@@ -352,7 +352,7 @@ var require_id_routing = __commonJS({
           const existing = this.byVirtual.get(`${kind}:${existingVirtual}`);
           if (existing) return existing;
         }
-        const virtualId = encodeCloudId(spaceId, rawId);
+        const virtualId = encodeCloudId3(spaceId, rawId);
         const entry = { kind, backend: "cloud", spaceId, rawId, virtualId };
         this.cloudByRaw.set(rawKey, virtualId);
         this.byVirtual.set(`${kind}:${virtualId}`, entry);
@@ -368,7 +368,7 @@ var require_id_routing = __commonJS({
         assertValidRawId(id, "id");
         const registered = this.byVirtual.get(`${kind}:${id}`);
         if (registered !== void 0) return registered;
-        const decoded = decodeCloudId6(id);
+        const decoded = decodeCloudId7(id);
         if (decoded !== null) {
           return {
             kind,
@@ -598,9 +598,9 @@ var require_id_routing = __commonJS({
       IdRouter,
       createIdRouter,
       decodeCloudEventId,
-      decodeCloudId: decodeCloudId6,
+      decodeCloudId: decodeCloudId7,
       encodeCloudEventId,
-      encodeCloudId,
+      encodeCloudId: encodeCloudId3,
       extractTargetFromCall,
       isHostGlobalEndpoint,
       isPlainRecord,
@@ -610,9 +610,9 @@ var require_id_routing = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/wire-rewriter.js
+// src/shared/cloud-multiplexer/wire-rewriter.js
 var require_wire_rewriter = __commonJS({
-  "../../src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
       isPlainRecord,
@@ -684,8 +684,32 @@ var require_wire_rewriter = __commonJS({
         })
       };
     }
+    function preservePlacementAndPresentation(source, target) {
+      if (!isPlainRecord(source)) return target;
+      if (isPlainRecord(source.presentation)) {
+        target.presentation = { ...source.presentation };
+      }
+      if (isPlainRecord(source.executionTarget)) {
+        target.executionTarget = { ...source.executionTarget };
+      }
+      for (const field of [
+        "targetMode",
+        "targetDeviceId",
+        "placementEpoch",
+        "rootDigest",
+        "ownerTag",
+        "botId",
+        "logicalChatId",
+        "visibilityState",
+        "cloudSessionId",
+        "materialized"
+      ]) {
+        if (source[field] !== void 0) target[field] = source[field];
+      }
+      return target;
+    }
     function rewriteCloudSessionSummary(summary, spaceId, router, cloudState = "connected") {
-      const out = { ...summary, backend: "cloud", spaceId, cloudState };
+      const out = preservePlacementAndPresentation(summary, { ...summary, backend: "cloud", spaceId, cloudState });
       if (typeof summary.sessionId === "string") {
         out.sessionId = router.toVirtualId("session", "cloud", spaceId, summary.sessionId);
       }
@@ -736,13 +760,13 @@ var require_wire_rewriter = __commonJS({
         ...value,
         items: value.items.map((item) => {
           if (!isPlainRecord(item) || typeof item.sessionId !== "string") return item;
-          return {
+          return preservePlacementAndPresentation(item, {
             ...item,
             sessionId: router.toVirtualId("session", "cloud", spaceId, item.sessionId),
             backend: "cloud",
             spaceId,
             cloudState
-          };
+          });
         })
       };
     }
@@ -841,9 +865,158 @@ var require_wire_rewriter = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/stream-utils.js
+// src/shared/cloud-multiplexer/visibility.js
+var require_visibility = __commonJS({
+  "src/shared/cloud-multiplexer/visibility.js"(exports, module2) {
+    "use strict";
+    var { decodeCloudId: decodeCloudId7, isPlainRecord } = require_id_routing();
+    var MANAGED_OWNER_PREFIXES = Object.freeze(["dsh-bots:", "dsh-whale:"]);
+    var MANAGED_OWNER_EXACT = /* @__PURE__ */ new Set(["dsh-bots", "dsh-whale"]);
+    function isManagedBotOwnerTag2(owner) {
+      if (typeof owner !== "string") return false;
+      const clean = owner.trim();
+      if (!clean) return false;
+      if (MANAGED_OWNER_EXACT.has(clean)) return true;
+      return MANAGED_OWNER_PREFIXES.some((prefix) => clean.startsWith(prefix));
+    }
+    function readOwnerTagFromRecord(record) {
+      if (!isPlainRecord(record)) return "";
+      const candidates = [
+        isPlainRecord(record.presentation) ? record.presentation.owner : void 0,
+        record.ownerTag,
+        record.owner_tag,
+        record.owner,
+        isPlainRecord(record.projections) && isPlainRecord(record.projections.values) && isPlainRecord(record.projections.values.presentation) ? record.projections.values.presentation.owner : void 0,
+        isPlainRecord(record.values) && isPlainRecord(record.values.presentation) ? record.values.presentation.owner : void 0
+      ];
+      for (const cand of candidates) {
+        if (typeof cand === "string" && cand.trim()) return cand.trim();
+      }
+      return "";
+    }
+    function isStagingVisibility(record) {
+      if (!isPlainRecord(record)) return false;
+      const candidates = [
+        record.visibilityState,
+        record.visibility_state,
+        isPlainRecord(record.presentation) ? record.presentation.visibilityState : void 0,
+        isPlainRecord(record.projections) && isPlainRecord(record.projections.values) ? record.projections.values.visibilityState : void 0,
+        isPlainRecord(record.values) ? record.values.visibilityState : void 0
+      ];
+      for (const cand of candidates) {
+        if (typeof cand === "string" && cand.trim().toLowerCase() === "staging") {
+          return true;
+        }
+      }
+      return false;
+    }
+    function isManagedBotRecord(record) {
+      if (!isPlainRecord(record)) return false;
+      if (isManagedBotOwnerTag2(readOwnerTagFromRecord(record))) return true;
+      if (typeof record.botId === "string" && record.botId.trim().length > 0) return true;
+      if (typeof record.bot_id === "string" && record.bot_id.trim().length > 0) return true;
+      if (isPlainRecord(record.projections) && isPlainRecord(record.projections.values) && typeof record.projections.values.botId === "string" && record.projections.values.botId.trim().length > 0) {
+        return true;
+      }
+      if (isPlainRecord(record.values) && typeof record.values.botId === "string" && record.values.botId.trim().length > 0) {
+        return true;
+      }
+      return false;
+    }
+    function requestIncludesManagedOwners(payload) {
+      if (!isPlainRecord(payload)) return false;
+      const containers = [payload];
+      if (isPlainRecord(payload.args)) containers.push(payload.args);
+      if (isPlainRecord(payload.options)) containers.push(payload.options);
+      if (isPlainRecord(payload.args) && isPlainRecord(payload.args.options)) {
+        containers.push(payload.args.options);
+      }
+      for (const obj of containers) {
+        if (obj.includeManagedOwners === true || obj.includeManaged === true) return true;
+        if (typeof obj.scope === "string" && obj.scope.trim().toLowerCase() === "managed") return true;
+      }
+      return false;
+    }
+    function shouldHideSessionRecord(record, opts = {}) {
+      if (isStagingVisibility(record)) return true;
+      if (isManagedBotRecord(record)) return opts.includeManagedOwners !== true;
+      return false;
+    }
+    function createVisibilityTracker() {
+      const hiddenById = /* @__PURE__ */ new Map();
+      function observeSession(sessionId, record) {
+        if (typeof sessionId !== "string" || !sessionId) return;
+        if (isStagingVisibility(record)) {
+          hiddenById.set(sessionId, "staging");
+          return;
+        }
+        if (isManagedBotRecord(record)) {
+          hiddenById.set(sessionId, "managed");
+          return;
+        }
+        if (isPlainRecord(record)) {
+          const vis = typeof record.visibilityState === "string" ? record.visibilityState.trim().toLowerCase() : typeof record.visibility_state === "string" ? record.visibility_state.trim().toLowerCase() : "";
+          if (vis === "active" && hiddenById.get(sessionId) === "staging") {
+            hiddenById.delete(sessionId);
+          }
+        }
+      }
+      function observeControlChanges(sessionId, changes) {
+        if (!sessionId || !Array.isArray(changes)) return;
+        for (const change of changes) {
+          if (!isPlainRecord(change) || typeof change.key !== "string") continue;
+          if (change.key === "visibilityState" && typeof change.val === "string") {
+            const lower = change.val.trim().toLowerCase();
+            if (lower === "staging") hiddenById.set(sessionId, "staging");
+            else if (lower === "active" && hiddenById.get(sessionId) === "staging") hiddenById.delete(sessionId);
+          } else if (change.key === "presentation" && isPlainRecord(change.val)) {
+            if (isManagedBotOwnerTag2(change.val.owner)) hiddenById.set(sessionId, "managed");
+          } else if ((change.key === "ownerTag" || change.key === "owner") && isManagedBotOwnerTag2(change.val)) {
+            hiddenById.set(sessionId, "managed");
+          } else if (change.key === "botId" && typeof change.val === "string" && change.val.trim()) {
+            hiddenById.set(sessionId, "managed");
+          }
+        }
+      }
+      function shouldHide(sessionId, record, opts = {}) {
+        if (sessionId && record !== void 0) observeSession(sessionId, record);
+        if (isStagingVisibility(record)) return true;
+        const tracked = sessionId ? hiddenById.get(sessionId) : void 0;
+        if (tracked === "staging") return true;
+        if (isManagedBotRecord(record) || tracked === "managed") {
+          return opts.includeManagedOwners !== true;
+        }
+        return false;
+      }
+      function remove(sessionId) {
+        hiddenById.delete(sessionId);
+      }
+      function clearCloudSpace(spaceId) {
+        for (const sid of [...hiddenById.keys()]) {
+          if (decodeCloudId7(sid)?.spaceId === spaceId) hiddenById.delete(sid);
+        }
+      }
+      return {
+        observeSession,
+        observeControlChanges,
+        shouldHide,
+        remove,
+        clearCloudSpace
+      };
+    }
+    module2.exports = {
+      createVisibilityTracker,
+      isManagedBotOwnerTag: isManagedBotOwnerTag2,
+      isStagingVisibility,
+      requestIncludesManagedOwners,
+      shouldHideSessionRecord
+    };
+  }
+});
+
+// src/shared/cloud-multiplexer/stream-utils.js
 var require_stream_utils = __commonJS({
-  "../../src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     function rpcError(code, message, details = {}) {
@@ -1097,9 +1270,9 @@ var require_stream_utils = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/events-mux.js
+// src/shared/cloud-multiplexer/events-mux.js
 var require_events_mux = __commonJS({
-  "../../src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudEventId,
@@ -1108,6 +1281,7 @@ var require_events_mux = __commonJS({
       normalizeEndpoint
     } = require_id_routing();
     var { rewriteCloudSessionSummary } = require_wire_rewriter();
+    var { createVisibilityTracker } = require_visibility();
     var {
       AsyncQueue,
       collectCloudBackends,
@@ -1127,12 +1301,18 @@ var require_events_mux = __commonJS({
       "agent-preset/selected",
       "goal/activation-changed"
     ]);
-    function translateCloudEmitFrame(frame, spaceId, router) {
+    function translateCloudEmitFrame(frame, spaceId, router, visibility) {
       const eventName = typeof frame.event === "string" ? frame.event : "";
       if (!SESSION_SCOPED_EMITS.has(eventName)) return null;
       const rawArgs = Array.isArray(frame.args) ? frame.args : [];
       if (eventName === "api-session/added") {
         const first2 = isPlainRecord(rawArgs[0]) ? rewriteCloudSessionSummary(rawArgs[0], spaceId, router, "connected") : rawArgs[0];
+        if (isPlainRecord(first2) && typeof first2.sessionId === "string") {
+          visibility?.observeSession(first2.sessionId, first2);
+          if (visibility?.shouldHide(first2.sessionId, first2, { includeManagedOwners: false })) {
+            return null;
+          }
+        }
         return { type: "emit", event: eventName, args: [first2, ...rawArgs.slice(1)] };
       }
       if (eventName === "goal/activation-changed") {
@@ -1140,11 +1320,16 @@ var require_events_mux = __commonJS({
         return { type: "emit", event: eventName, args: [first2, ...rawArgs.slice(1)] };
       }
       const first = typeof rawArgs[0] === "string" ? router.toVirtualId("session", "cloud", spaceId, rawArgs[0]) : rawArgs[0];
+      if (typeof first === "string" && (eventName === "api-session/status" || eventName === "api-session/activity")) {
+        if (visibility?.shouldHide(first, void 0, { includeManagedOwners: false })) {
+          return null;
+        }
+      }
       return { type: "emit", event: eventName, args: [first, ...rawArgs.slice(1)] };
     }
-    function translateCloudDownlinkFrame(frame, spaceId, cloudClientId, router, pendingCloudEvents, generationEventIds) {
+    function translateCloudDownlinkFrame(frame, spaceId, cloudClientId, router, pendingCloudEvents, generationEventIds, visibility) {
       if (frame.type === "emit") {
-        return translateCloudEmitFrame(frame, spaceId, router);
+        return translateCloudEmitFrame(frame, spaceId, router, visibility);
       }
       if (frame.type === "cancel" && typeof frame.eventId === "string") {
         const virtualEventId = encodeCloudEventId(spaceId, frame.eventId);
@@ -1209,6 +1394,7 @@ var require_events_mux = __commonJS({
     function createEventsMultiplexer(options) {
       const { createIdRouter } = require_id_routing();
       const router = options.router || createIdRouter();
+      const visibility = options.visibility || createVisibilityTracker();
       const localBackend = normalizeBackend("local", options.local);
       const cloudBackends = collectCloudBackends(options.cloud, options.clouds);
       const activeCloudClientIds = /* @__PURE__ */ new Map();
@@ -1304,7 +1490,8 @@ var require_events_mux = __commonJS({
               generationClientId,
               router,
               pendingCloudEvents,
-              generationEventIds
+              generationEventIds,
+              visibility
             );
             if (translated !== null) emit(translated);
           }
@@ -1563,12 +1750,17 @@ var require_events_mux = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/workspace-aggregator.js
+// src/shared/cloud-multiplexer/workspace-aggregator.js
 var require_workspace_aggregator = __commonJS({
-  "../../src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     var { rewriteValueToVirtual } = require_wire_rewriter();
+    var {
+      createVisibilityTracker,
+      requestIncludesManagedOwners,
+      shouldHideSessionRecord
+    } = require_visibility();
     var {
       AsyncQueue,
       combineSignals
@@ -1659,16 +1851,53 @@ var require_workspace_aggregator = __commonJS({
       const items = Array.isArray(state.items) ? state.items.map((item) => isPlainRecord(item) ? { ...item, backend: "cloud", spaceId, cloudState } : item) : [];
       return { ...state, items };
     }
-    function buildMergedWorkspaceBaseline(localState, cloudStates) {
-      const cloudItems = [];
-      const archivedLists = [localState.archivedSessionIds];
-      const pinnedLists = [localState.pinnedSessionIds];
-      for (const cs of cloudStates.values()) {
-        if (Array.isArray(cs.items)) cloudItems.push(...cs.items);
-        archivedLists.push(cs.archivedSessionIds);
-        pinnedLists.push(cs.pinnedSessionIds);
+    function filterWorkspaceView(workspace, visibility, includeManagedOwners) {
+      if (shouldHideSessionRecord(workspace, { includeManagedOwners })) return null;
+      if (!Array.isArray(workspace.sessionIds)) return workspace;
+      const filteredIds = workspace.sessionIds.filter(
+        (sid) => typeof sid !== "string" || !visibility.shouldHide(sid, void 0, { includeManagedOwners })
+      );
+      if (filteredIds.length === workspace.sessionIds.length) return workspace;
+      return { ...workspace, sessionIds: filteredIds };
+    }
+    function filterSessionIdList(list, visibility, includeManagedOwners) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      for (const sid of list) {
+        if (typeof sid === "string" && !visibility.shouldHide(sid, void 0, { includeManagedOwners })) {
+          out.push(sid);
+        }
       }
-      const localItems = Array.isArray(localState.items) ? localState.items : [];
+      return out;
+    }
+    function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners) {
+      const cloudItems = [];
+      const archivedLists = [filterSessionIdList(localState.archivedSessionIds, visibility, includeManagedOwners)];
+      const pinnedLists = [filterSessionIdList(localState.pinnedSessionIds, visibility, includeManagedOwners)];
+      for (const cs of cloudStates.values()) {
+        if (Array.isArray(cs.items)) {
+          for (const item of cs.items) {
+            if (!isPlainRecord(item)) {
+              cloudItems.push(item);
+              continue;
+            }
+            const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
+            if (filtered) cloudItems.push(filtered);
+          }
+        }
+        archivedLists.push(filterSessionIdList(cs.archivedSessionIds, visibility, includeManagedOwners));
+        pinnedLists.push(filterSessionIdList(cs.pinnedSessionIds, visibility, includeManagedOwners));
+      }
+      const rawLocalItems = Array.isArray(localState.items) ? localState.items : [];
+      const localItems = [];
+      for (const item of rawLocalItems) {
+        if (!isPlainRecord(item)) {
+          localItems.push(item);
+          continue;
+        }
+        const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
+        if (filtered) localItems.push(filtered);
+      }
       return {
         items: [...localItems, ...cloudItems],
         archivedSessionIds: mergeUniqueStrings(archivedLists),
@@ -1678,10 +1907,12 @@ var require_workspace_aggregator = __commonJS({
     }
     function createWorkspaceFollowOpener(deps) {
       const { local, router, followCloudSpaces } = deps;
+      const visibility = deps.visibility || createVisibilityTracker();
       return function openWorkspaceFollow(payload, signal) {
         if (typeof local.rpc.open !== "function") {
           throw new Error("aggregators: local backend has no open() for workspace/follow");
         }
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
         const localOpen = local.rpc.open;
         const queue = new AsyncQueue();
         const cleanup = combineSignals([signal]);
@@ -1689,8 +1920,9 @@ var require_workspace_aggregator = __commonJS({
         const localState = { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: "" };
         const cloudStates = /* @__PURE__ */ new Map();
         let baselineEmitted = false;
+        const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners);
         const emitMergedOrder = () => {
-          const baseline = buildMergedWorkspaceBaseline(localState, cloudStates);
+          const baseline = mergedBaseline();
           const ids = (
             /** @type {unknown[]} */
             baseline.items.filter(isPlainRecord).map((w) => w.workspaceId).filter((id) => typeof id === "string")
@@ -1702,13 +1934,13 @@ var require_workspace_aggregator = __commonJS({
           if (frame.type === "baseline") {
             if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
             baselineEmitted = true;
-            queue.push({ type: "baseline", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+            queue.push({ type: "baseline", value: mergedBaseline() });
             return;
           }
           if (!baselineEmitted) return;
           if (frame.type === "replace") {
             if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
-            queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+            queue.push({ type: "replace", value: mergedBaseline() });
             return;
           }
           if (frame.type === "order") {
@@ -1716,16 +1948,23 @@ var require_workspace_aggregator = __commonJS({
             return;
           }
           if (frame.type === "archived") {
-            queue.push({ type: "archived", archivedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).archivedSessionIds });
+            queue.push({ type: "archived", archivedSessionIds: mergedBaseline().archivedSessionIds });
             return;
           }
           if (frame.type === "pinned") {
-            queue.push({ type: "pinned", pinnedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).pinnedSessionIds });
+            queue.push({ type: "pinned", pinnedSessionIds: mergedBaseline().pinnedSessionIds });
             return;
           }
-          if (frame.type === "upsert" && isPlainRecord(frame.workspace) && typeof frame.workspace.workspaceId === "string") {
-            router.registerLocal("workspace", frame.workspace.workspaceId);
-          } else if (frame.type === "remove" && typeof frame.workspaceId === "string") {
+          if (frame.type === "upsert" && isPlainRecord(frame.workspace)) {
+            if (typeof frame.workspace.workspaceId === "string") {
+              router.registerLocal("workspace", frame.workspace.workspaceId);
+            }
+            const filtered = filterWorkspaceView(frame.workspace, visibility, includeManagedOwners);
+            if (!filtered) return;
+            queue.push({ ...frame, workspace: filtered });
+            return;
+          }
+          if (frame.type === "remove" && typeof frame.workspaceId === "string") {
             router.remove("workspace", frame.workspaceId);
           }
           queue.push(frame);
@@ -1739,7 +1978,7 @@ var require_workspace_aggregator = __commonJS({
           applyWorkspaceIncrementToState(cs, rewritten);
           if (!baselineEmitted) return;
           if (rewritten.type === "baseline" || rewritten.type === "replace") {
-            queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+            queue.push({ type: "replace", value: mergedBaseline() });
             return;
           }
           if (rewritten.type === "order") {
@@ -1747,11 +1986,17 @@ var require_workspace_aggregator = __commonJS({
             return;
           }
           if (rewritten.type === "archived") {
-            queue.push({ type: "archived", archivedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).archivedSessionIds });
+            queue.push({ type: "archived", archivedSessionIds: mergedBaseline().archivedSessionIds });
             return;
           }
           if (rewritten.type === "pinned") {
-            queue.push({ type: "pinned", pinnedSessionIds: buildMergedWorkspaceBaseline(localState, cloudStates).pinnedSessionIds });
+            queue.push({ type: "pinned", pinnedSessionIds: mergedBaseline().pinnedSessionIds });
+            return;
+          }
+          if (rewritten.type === "upsert" && isPlainRecord(rewritten.workspace)) {
+            const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners);
+            if (!filtered) return;
+            queue.push({ ...rewritten, workspace: filtered });
             return;
           }
           if (rewritten.type === "remove" && typeof rewritten.workspaceId === "string") {
@@ -1767,13 +2012,13 @@ var require_workspace_aggregator = __commonJS({
           handleCloudFrame(spaceId, rewritten);
         }, (spaceId) => {
           if (cloudStates.delete(spaceId) && baselineEmitted) {
-            queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+            queue.push({ type: "replace", value: mergedBaseline() });
           }
         }, (spaceId, available) => {
           const current = cloudStates.get(spaceId);
           if (!current || !baselineEmitted) return;
           cloudStates.set(spaceId, markWorkspaceStateCloudStatus(current, spaceId, available ? "reconnecting" : "disconnected"));
-          queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+          queue.push({ type: "replace", value: mergedBaseline() });
         });
         void (async () => {
           try {
@@ -1801,12 +2046,12 @@ var require_workspace_aggregator = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/aggregators.js
+// src/shared/cloud-multiplexer/aggregators.js
 var require_aggregators = __commonJS({
-  "../../src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
-      decodeCloudId: decodeCloudId6,
+      decodeCloudId: decodeCloudId7,
       extractTargetFromCall,
       isPlainRecord
     } = require_id_routing();
@@ -1827,8 +2072,13 @@ var require_aggregators = __commonJS({
     var {
       createWorkspaceFollowOpener
     } = require_workspace_aggregator();
+    var {
+      createVisibilityTracker,
+      requestIncludesManagedOwners
+    } = require_visibility();
     function createAggregators(deps) {
       const { local, cloudBackends, router, eventsMux } = deps;
+      const visibility = deps.visibility || createVisibilityTracker();
       const cloudListTimeoutMs = deps.cloudListTimeoutMs ?? 5e3;
       const cloudSessionCache = /* @__PURE__ */ new Map();
       const cloudProjectionsCache = /* @__PURE__ */ new Map();
@@ -1846,6 +2096,7 @@ var require_aggregators = __commonJS({
         const next = /* @__PURE__ */ new Map();
         for (const summary of summaries) {
           if (typeof summary.sessionId !== "string") continue;
+          visibility.observeSession(summary.sessionId, summary);
           next.set(summary.sessionId, summary);
           if (isPlainRecord(summary.projections) && isPlainRecord(summary.projections.values)) {
             const seq = typeof summary.projections.asOfSeq === "number" ? summary.projections.asOfSeq : void 0;
@@ -1872,6 +2123,12 @@ var require_aggregators = __commonJS({
             s.sessionId
           )));
           for (const summary of rewritten) {
+            if (typeof summary.sessionId === "string") {
+              visibility.observeSession(summary.sessionId, summary);
+            }
+            if (visibility.shouldHide(typeof summary.sessionId === "string" ? summary.sessionId : void 0, summary, { includeManagedOwners: false })) {
+              continue;
+            }
             eventsMux.pushSyntheticFrame({
               type: "emit",
               event: "api-session/added",
@@ -1882,6 +2139,7 @@ var require_aggregators = __commonJS({
             if (!nextIds.has(oldId)) {
               router.remove("session", oldId);
               cloudProjectionsCache.delete(oldId);
+              visibility.remove(oldId);
               eventsMux.pushSyntheticFrame({
                 type: "emit",
                 event: "api-session/removed",
@@ -1920,6 +2178,7 @@ var require_aggregators = __commonJS({
       eventsMux.onStateChange(({ spaceId, state }) => {
         if (state === "unconfigured") {
           cloudSessionCache.delete(spaceId);
+          visibility.clearCloudSpace(spaceId);
           for (const [sid, projection] of cloudProjectionsCache) {
             if (projection.spaceId === spaceId) cloudProjectionsCache.delete(sid);
           }
@@ -1984,12 +2243,14 @@ var require_aggregators = __commonJS({
       const openWorkspaceFollow = createWorkspaceFollowOpener({
         local,
         router,
+        visibility,
         followCloudSpaces
       });
       function openSessionControl(payload, signal) {
         if (typeof local.rpc.open !== "function") {
           throw new Error("aggregators: local backend has no open() for session/control");
         }
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
         const localOpen = local.rpc.open;
         const queue = new AsyncQueue();
         const cleanup = combineSignals([signal]);
@@ -2003,7 +2264,11 @@ var require_aggregators = __commonJS({
             const asOfSeq = typeof rawBlock.asOfSeq === "number" ? rawBlock.asOfSeq : -1;
             const rawValues = isPlainRecord(rawBlock.values) ? rawBlock.values : {};
             const values = rewriteProjectionValuesToVirtual(rawValues, spaceId, router);
+            visibility.observeSession(virtualSid, { ...rawBlock, values });
             recordCloudProjections(virtualSid, spaceId, values, asOfSeq);
+            if (visibility.shouldHide(virtualSid, { ...rawBlock, values }, { includeManagedOwners })) {
+              continue;
+            }
             if (!baselineEmitted) {
               bufferedCloudProjections[virtualSid] = { ...rawBlock, asOfSeq, values };
               continue;
@@ -2037,7 +2302,12 @@ var require_aggregators = __commonJS({
           for (const c of changes) {
             if (isPlainRecord(c) && typeof c.key === "string") deltaValues[c.key] = c.val;
           }
+          visibility.observeControlChanges(virtualSid, changes);
+          visibility.observeSession(virtualSid, { ...frame, values: deltaValues });
           recordCloudProjections(virtualSid, spaceId, deltaValues, seq);
+          if (visibility.shouldHide(virtualSid, { ...frame, values: deltaValues }, { includeManagedOwners })) {
+            return;
+          }
           if (baselineEmitted) {
             queue.push({
               ...frame,
@@ -2060,7 +2330,7 @@ var require_aggregators = __commonJS({
         };
         followCloudSpaces("session/control", payload, streamSignal, handleCloudControlFrame, (spaceId) => {
           for (const sid of Object.keys(bufferedCloudProjections)) {
-            if (decodeCloudId6(sid)?.spaceId === spaceId) delete bufferedCloudProjections[sid];
+            if (decodeCloudId7(sid)?.spaceId === spaceId) delete bufferedCloudProjections[sid];
           }
         });
         void (async () => {
@@ -2068,9 +2338,14 @@ var require_aggregators = __commonJS({
             for await (const rawFrame of localOpen("/api", "session/control", payload, streamSignal)) {
               if (!isPlainRecord(rawFrame)) continue;
               if (rawFrame.type === "baseline" && isPlainRecord(rawFrame.value)) {
-                const localProjections = isPlainRecord(rawFrame.value.projections) ? rawFrame.value.projections : {};
-                for (const sid of Object.keys(localProjections)) {
+                const rawLocalProjections = isPlainRecord(rawFrame.value.projections) ? rawFrame.value.projections : {};
+                const localProjections = {};
+                for (const [sid, block] of Object.entries(rawLocalProjections)) {
                   router.registerLocal("session", sid);
+                  visibility.observeSession(sid, block);
+                  if (!visibility.shouldHide(sid, block, { includeManagedOwners })) {
+                    localProjections[sid] = block;
+                  }
                 }
                 baselineEmitted = true;
                 queue.push({
@@ -2084,6 +2359,12 @@ var require_aggregators = __commonJS({
               }
               if (rawFrame.type === "projection" && typeof rawFrame.sessionId === "string") {
                 router.registerLocal("session", rawFrame.sessionId);
+                if (Array.isArray(rawFrame.changes)) {
+                  visibility.observeControlChanges(rawFrame.sessionId, rawFrame.changes);
+                }
+                if (visibility.shouldHide(rawFrame.sessionId, rawFrame, { includeManagedOwners })) {
+                  continue;
+                }
               }
               if (baselineEmitted) queue.push(rawFrame);
             }
@@ -2124,15 +2405,23 @@ var require_aggregators = __commonJS({
             return cachedSummariesWithState(spaceId, "reconnecting");
           }
         })());
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
         const localResult = await localPromise;
         if (!localResult.ok) return localResult;
         const localValue = isPlainRecord(localResult.value) ? localResult.value : {};
         const localItems = Array.isArray(localValue.items) ? localValue.items.filter(isPlainRecord) : [];
         for (const item of localItems) {
-          if (typeof item.sessionId === "string") router.registerLocal("session", item.sessionId);
+          if (typeof item.sessionId === "string") {
+            router.registerLocal("session", item.sessionId);
+            visibility.observeSession(item.sessionId, item);
+          }
         }
         const cloudGroups = await Promise.all(cloudEntries);
-        const merged = [...localItems, ...cloudGroups.flat()].sort((a, b) => {
+        const merged = [...localItems, ...cloudGroups.flat()].filter((item) => !visibility.shouldHide(
+          typeof item.sessionId === "string" ? item.sessionId : void 0,
+          item,
+          { includeManagedOwners }
+        )).sort((a, b) => {
           const aTime = typeof a.updatedAt === "number" ? a.updatedAt : 0;
           const bTime = typeof b.updatedAt === "number" ? b.updatedAt : 0;
           return bTime - aTime;
@@ -2167,32 +2456,34 @@ var require_aggregators = __commonJS({
             return { items: [], hasMore: false };
           }
         });
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
         const localResult = await localPromise;
         if (!localResult.ok) return localResult;
         const localValue = isPlainRecord(localResult.value) ? localResult.value : {};
         const localItems = Array.isArray(localValue.items) ? localValue.items : [];
         for (const item of localItems) {
-          if (isPlainRecord(item) && typeof item.sessionId === "string") router.registerLocal("session", item.sessionId);
+          if (isPlainRecord(item) && typeof item.sessionId === "string") {
+            router.registerLocal("session", item.sessionId);
+            visibility.observeSession(item.sessionId, item);
+          }
         }
         const cloudResults = await Promise.all(cloudSearches);
-        const mergedItems = [...localItems, ...cloudResults.flatMap((r) => r.items)];
+        const mergedItems = [...localItems, ...cloudResults.flatMap((r) => r.items)].filter((item) => {
+          if (!isPlainRecord(item)) return true;
+          const sid = typeof item.sessionId === "string" ? item.sessionId : void 0;
+          return !visibility.shouldHide(sid, item, { includeManagedOwners });
+        });
         const hasMore = Boolean(localValue.hasMore) || cloudResults.some((r) => r.hasMore);
         return { ok: true, value: { items: mergedItems, hasMore } };
       }
-      async function callSessionProjections(payload, signal) {
-        const target = extractTargetFromCall("session/projections", payload, router);
-        if (target.kind === "conflict" || target.kind === "missing-target") {
-          return rpcError("gateway/bad-request", target.error || "session/projections requires a sessionId");
-        }
-        if (target.backend !== "cloud" || !target.spaceId || !target.virtualId) {
-          return local.rpc.call("/api", "session/projections", payload, signal);
-        }
-        const spaceId = target.spaceId;
-        const virtualId = target.virtualId;
+      async function fetchCloudProjections({ spaceId, virtualId, payload, includeManagedOwners, signal }) {
         const backend = cloudBackends.get(spaceId);
         const cachedFallback = () => {
           const cached = cloudProjectionsCache.get(virtualId);
           if (!cached) return null;
+          if (visibility.shouldHide(virtualId, { values: cached.values }, { includeManagedOwners })) {
+            return { ok: true, value: null };
+          }
           return {
             ok: true,
             value: {
@@ -2211,25 +2502,55 @@ var require_aggregators = __commonJS({
         const rawPayload = rewritePayloadToRaw("session/projections", payload, "cloud", spaceId, router);
         try {
           const res = await backend.rpc.call("/api", "session/projections", rawPayload, signal);
-          if (!res.ok) {
-            return cachedFallback() ?? res;
-          }
+          if (!res.ok) return cachedFallback() ?? res;
           if (cloudBackends.get(spaceId) !== backend) return rpcError("gateway/carrier-lost", "Cloud space changed");
           if (res.value === null) return res;
           const rewritten = rewriteValueToVirtual("session/projections", res.value, spaceId, router, "connected");
-          if (isPlainRecord(rewritten) && isPlainRecord(rewritten.values)) {
-            const seq = typeof rewritten.asOfSeq === "number" ? rewritten.asOfSeq : void 0;
-            recordCloudProjections(virtualId, spaceId, rewritten.values, seq);
+          if (isPlainRecord(rewritten)) {
+            visibility.observeSession(virtualId, rewritten);
+            if (isPlainRecord(rewritten.values)) {
+              const seq = typeof rewritten.asOfSeq === "number" ? rewritten.asOfSeq : void 0;
+              recordCloudProjections(virtualId, spaceId, rewritten.values, seq);
+            }
+            if (visibility.shouldHide(virtualId, rewritten, { includeManagedOwners })) {
+              return { ok: true, value: null };
+            }
           }
           return { ok: true, value: rewritten };
         } catch (error) {
           return cachedFallback() ?? errorToRpcFailure(error, "gateway/carrier-lost");
         }
       }
+      async function callSessionProjections(payload, signal) {
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
+        const target = extractTargetFromCall("session/projections", payload, router);
+        if (target.kind === "conflict" || target.kind === "missing-target") {
+          return rpcError("gateway/bad-request", target.error || "session/projections requires a sessionId");
+        }
+        const targetSessionId = typeof target.virtualId === "string" ? target.virtualId : void 0;
+        if (targetSessionId && visibility.shouldHide(targetSessionId, void 0, { includeManagedOwners })) {
+          return { ok: true, value: null };
+        }
+        if (target.backend !== "cloud" || !target.spaceId || !targetSessionId) {
+          const localRes = await local.rpc.call("/api", "session/projections", payload, signal);
+          if (localRes.ok && isPlainRecord(localRes.value) && visibility.shouldHide(targetSessionId, localRes.value, { includeManagedOwners })) {
+            return { ok: true, value: null };
+          }
+          return localRes;
+        }
+        return fetchCloudProjections({
+          spaceId: target.spaceId,
+          virtualId: targetSessionId,
+          payload,
+          includeManagedOwners,
+          signal
+        });
+      }
       function openSessionStatusFollow(payload, signal) {
         if (typeof local.rpc.open !== "function") {
           throw new Error("aggregators: local backend has no open() for sessionStatus/follow");
         }
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
         const localOpen = local.rpc.open;
         const queue = new AsyncQueue();
         const cleanup = combineSignals([signal]);
@@ -2238,7 +2559,11 @@ var require_aggregators = __commonJS({
         const preBaselineCloudItems = [];
         const handleCloudStatus = (spaceId, rawFrame) => {
           if (rawFrame.type === "baseline" && Array.isArray(rawFrame.items)) {
-            const items = rawFrame.items.map((item) => isPlainRecord(item) && typeof item.sessionId === "string" ? { ...item, sessionId: router.toVirtualId("session", "cloud", spaceId, item.sessionId), backend: "cloud", spaceId } : item);
+            const items = rawFrame.items.map((item) => isPlainRecord(item) && typeof item.sessionId === "string" ? { ...item, sessionId: router.toVirtualId("session", "cloud", spaceId, item.sessionId), backend: "cloud", spaceId } : item).filter((item) => {
+              if (!isPlainRecord(item)) return true;
+              const sid = typeof item.sessionId === "string" ? item.sessionId : void 0;
+              return !visibility.shouldHide(sid, item, { includeManagedOwners });
+            });
             if (!baselineEmitted) {
               preBaselineCloudItems.push(...items);
             } else {
@@ -2253,6 +2578,7 @@ var require_aggregators = __commonJS({
               backend: "cloud",
               spaceId
             };
+            if (visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
             if (baselineEmitted) queue.push({ type: "changed", state });
           }
         };
@@ -2266,8 +2592,18 @@ var require_aggregators = __commonJS({
             for await (const frame of localOpen("/api", "sessionStatus/follow", payload, streamSignal)) {
               if (!isPlainRecord(frame)) continue;
               if (frame.type === "baseline" && Array.isArray(frame.items)) {
+                const localItems = frame.items.filter((item) => {
+                  if (!isPlainRecord(item)) return true;
+                  const sid = typeof item.sessionId === "string" ? item.sessionId : void 0;
+                  return !visibility.shouldHide(sid, item, { includeManagedOwners });
+                });
                 baselineEmitted = true;
-                queue.push({ type: "baseline", items: [...frame.items, ...preBaselineCloudItems] });
+                queue.push({ type: "baseline", items: [...localItems, ...preBaselineCloudItems] });
+              } else if (frame.type === "changed" && isPlainRecord(frame.state)) {
+                const sid = typeof frame.state.sessionId === "string" ? frame.state.sessionId : void 0;
+                if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) {
+                  queue.push(frame);
+                }
               } else {
                 queue.push(frame);
               }
@@ -2296,7 +2632,8 @@ var require_aggregators = __commonJS({
         openSessionControl,
         openSessionStatusFollow,
         openWorkspaceFollow,
-        syncCloudSessionsOnReconnect
+        syncCloudSessionsOnReconnect,
+        visibility
       };
     }
     module2.exports = {
@@ -2305,9 +2642,9 @@ var require_aggregators = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/transport-mux.js
+// src/shared/cloud-multiplexer/transport-mux.js
 var require_transport_mux = __commonJS({
-  "../../src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
     "use strict";
     var {
       createIdRouter,
@@ -2327,6 +2664,7 @@ var require_transport_mux = __commonJS({
     } = require_stream_utils();
     var { createEventsMultiplexer } = require_events_mux();
     var { createAggregators } = require_aggregators();
+    var { createVisibilityTracker } = require_visibility();
     var AGGREGATED_ENDPOINTS = Object.freeze([
       "workspace/follow",
       "session/control",
@@ -2405,12 +2743,14 @@ var require_transport_mux = __commonJS({
         throw new TypeError("transport-mux: options.local is required");
       }
       const router = options.router || createIdRouter();
+      const visibility = options.visibility || createVisibilityTracker();
       const local = normalizeBackend("local", options.local);
       const eventsMux = options.eventsMux || createEventsMultiplexer({
         local: options.local,
         cloud: options.cloud,
         clouds: options.clouds,
         router,
+        visibility,
         backoffBaseMs: options.backoffBaseMs,
         backoffFactor: options.backoffFactor,
         backoffMaxMs: options.backoffMaxMs,
@@ -2425,6 +2765,7 @@ var require_transport_mux = __commonJS({
         cloudBackends,
         router,
         eventsMux,
+        visibility,
         cloudListTimeoutMs: options.cloudListTimeoutMs,
         backoffBaseMs: options.backoffBaseMs,
         backoffFactor: options.backoffFactor,
@@ -2490,6 +2831,7 @@ var require_transport_mux = __commonJS({
           for (const sid of value.deletedSessionIds) {
             if (typeof sid !== "string") continue;
             router.remove("session", sid);
+            visibility.remove(sid);
             aggregators.cloudProjectionsCache.delete(sid);
             if (target.spaceId) aggregators.cloudSessionCache.get(target.spaceId)?.delete(sid);
           }
@@ -2603,6 +2945,7 @@ var require_transport_mux = __commonJS({
           notifyCloudAvailable: (spaceId) => eventsMux.notifyCloudAvailable(spaceId),
           reconnectCloud: (spaceId) => eventsMux.reconnectCloud(spaceId),
           router,
+          visibility,
           setCloud: (cloud, clouds) => {
             eventsMux.setCloud(cloud, clouds);
             aggregators.syncSubscriptions();
@@ -2616,9 +2959,9 @@ var require_transport_mux = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/upload-mux.js
+// src/shared/cloud-multiplexer/upload-mux.js
 var require_upload_mux = __commonJS({
-  "../../src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
     "use strict";
     var { createIdRouter } = require_id_routing();
     var RELATIVE_DUMMY_ORIGIN = "http://wisle-upload.invalid";
@@ -2726,17 +3069,17 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// ../../src/shared/cloud-multiplexer/index.js
+// src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
-  "../../src/shared/cloud-multiplexer/index.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/index.js"(exports, module2) {
     "use strict";
     var {
       HOST_GLOBAL_NAMESPACES,
       createIdRouter,
       decodeCloudEventId,
-      decodeCloudId: decodeCloudId6,
+      decodeCloudId: decodeCloudId7,
       encodeCloudEventId,
-      encodeCloudId,
+      encodeCloudId: encodeCloudId3,
       extractTargetFromCall,
       isHostGlobalEndpoint
     } = require_id_routing();
@@ -2748,6 +3091,10 @@ var require_cloud_multiplexer = __commonJS({
     var { createDualBackendTransport } = require_transport_mux();
     var { createDualFileUpload } = require_upload_mux();
     var { AsyncQueue } = require_stream_utils();
+    var {
+      isManagedBotOwnerTag: isManagedBotOwnerTag2,
+      isStagingVisibility
+    } = require_visibility();
     function createWisleCloudMultiplexer2(options) {
       const router = options.router || createIdRouter();
       const transport = createDualBackendTransport({
@@ -2818,18 +3165,20 @@ var require_cloud_multiplexer = __commonJS({
       createIdRouter,
       createWisleCloudMultiplexer: createWisleCloudMultiplexer2,
       decodeCloudEventId,
-      decodeCloudId: decodeCloudId6,
+      decodeCloudId: decodeCloudId7,
       encodeCloudEventId,
-      encodeCloudId,
+      encodeCloudId: encodeCloudId3,
       extractTargetFromCall,
       isHostGlobalEndpoint,
+      isManagedBotOwnerTag: isManagedBotOwnerTag2,
+      isStagingVisibility,
       rewritePayloadToRaw,
       rewriteValueToVirtual
     };
   }
 });
 
-// client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var index_exports = {};
 __export(index_exports, {
   NS: () => NS,
@@ -2856,7 +3205,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React15 = __toESM(require("react"), 1);
 
-// client-src/transfer-locales.js
+// vendor/dsh-cloud/client-src/transfer-locales.js
 var transferZh = {
   "handoff.toLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
   "handoff.toLocalShort": "\u53D6\u56DE\u5FEB\u7167\u2026",
@@ -2910,18 +3259,73 @@ var transferZh = {
   "transfer.advancedCopyToCloudHint": "\u4FDD\u5B58\u81F3\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u4E0D\u542B\u4ED3\u5E93\u6587\u4EF6",
   "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
   "handoff.restore": "\u6062\u590D\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.restoring": "\u6062\u590D\u4E2D\u2026",
   "handoff.stage": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.staging": "\u4FDD\u5B58\u4E2D\u2026",
   "handoff.applied": "\u5FEB\u7167\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u5F53\u524D\u5BF9\u8BDD\u4FDD\u6301\u539F\u4F4D\u3002",
   "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u5B58\u5728\u672C\u5730\u4FEE\u6539\u6216\u57FA\u7EBF\u4E0D\u540C\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002",
   "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u672A\u901A\u8FC7\u3002",
   "transfer.changed": "\u8D26\u53F7\u6216\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F20\u8F93\u7A97\u53E3\u3002",
+  "bundle.exporting": "\u590D\u5236\u4E2D\u2026",
+  "bundle.importing": "\u53D6\u56DE\u4E2D\u2026",
   "bundle.unconfirmed": "\u672A\u80FD\u786E\u8BA4\u4F1A\u8BDD\u526F\u672C\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u524D\u5F80\u76EE\u6807\u4F4D\u7F6E\u6838\u5BF9\u3002",
   "bundle.saved": "\u5386\u53F2\u8BB0\u5F55\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u5176\u4ED6\u8BBE\u5907\u53D6\u56DE\u4F1A\u8BDD\u3002",
   "bundle.sessionId": "\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
   "bundle.copyId": "\u4F1A\u8BDD\u526F\u672C\u7F16\u53F7",
   "bundle.chooseId": "\u586B\u5199\u4F1A\u8BDD\u7F16\u53F7\u6216\u526F\u672C\u7F16\u53F7",
   "bundle.pasteSession": "\u7C98\u8D34\u590D\u5236\u65F6\u6536\u5230\u7684\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
-  "transfer.confirm": "\u5F00\u59CB\u4F20\u8F93"
+  "transfer.confirm": "\u5F00\u59CB\u4F20\u8F93",
+  "transfer.moreOptions": "\u66F4\u591A\u4F20\u8F93\u9009\u9879\u2026",
+  "transfer.switchingToCloud": "\u6B63\u5728\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1\u2026",
+  "transfer.switchedToCloud": "\u5DF2\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u53EF\u7EE7\u7EED\u5BF9\u8BDD",
+  "transfer.switchingToLocal": "\u6B63\u5728\u5207\u6362\u56DE\u672C\u673A\u2026",
+  "transfer.switchedToLocal": "\u5DF2\u5207\u6362\u56DE\u672C\u673A\uFF0C\u53EF\u7EE7\u7EED\u5BF9\u8BDD",
+  "transfer.switchConfirming": "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026",
+  "transfer.switchCommittedOpenFailed": "\u5207\u6362\u5DF2\u5B8C\u6210\uFF0C\u4F46\u81EA\u52A8\u6253\u5F00\u4F1A\u8BDD\u5931\u8D25\uFF0C\u8BF7\u4ECE\u5217\u8868\u6253\u5F00",
+  "transfer.switchBridgeUnavailable": "\u5F53\u524D\u73AF\u5883\u672A\u542F\u7528\u7EDF\u4E00\u5207\u6362\u901A\u9053",
+  "transfer.switchFailed": "\u5207\u6362\u5931\u8D25\uFF1A{error}",
+  "transfer.switchBlockedActiveGroup": "\u8BE5\u961F\u53CB\u4ECD\u5173\u8054\u6D3B\u8DC3\u7FA4\u7EC4\uFF0C\u8BF7\u5148\u6682\u505C\u6216\u79FB\u51FA\u7FA4\u7EC4\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedActiveWorker": "\u8BE5\u961F\u53CB\u6709\u8FDB\u884C\u4E2D\u7684\u540E\u53F0\u4EFB\u52A1\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u6216\u505C\u6B62\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedActiveSideChat": "\u8BE5\u961F\u53CB\u5B58\u5728\u672A\u5173\u95ED\u7684\u652F\u7EBF\u5BF9\u8BDD\uFF0C\u8BF7\u5148\u5173\u95ED\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedUnsupportedConsumer": "\u8BE5\u961F\u53CB\u7ED1\u5B9A\u4E86\u6682\u4E0D\u652F\u6301\u8DE8\u7AEF\u8FC1\u79FB\u7684\u6E20\u9053\u6D88\u8D39\u8005\uFF0C\u8BF7\u5148\u89E3\u7ED1\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedPlaintextSecret": "\u68C0\u6D4B\u5230\u672A\u52A0\u5BC6\u5BC6\u94A5\u5185\u5BB9\uFF0C\u5DF2\u963B\u6B62\u672C\u6B21\u5207\u6362\u4EE5\u4FDD\u62A4\u5B89\u5168",
+  "transfer.switchDigestMismatch": "\u5207\u6362\u8BF7\u6C42\u6458\u8981\u51B2\u7A81\uFF0C\u8BF7\u91CD\u8BD5",
+  "transfer.switchStaleEpoch": "\u8FD0\u884C\u5BBF\u4E3B\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u5DF2\u81EA\u52A8\u5237\u65B0\u8DEF\u7531\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  "transfer.switchVerificationFailed": "\u76EE\u6807\u5BBF\u4E3B\u9A8C\u771F\u672A\u901A\u8FC7\uFF0C\u5DF2\u7559\u5728\u539F\u5BBF\u4E3B\u7EE7\u7EED\u8FD0\u884C",
+  "transfer.switchApprovalAlreadyConsumed": "\u8BE5\u4E00\u6B21\u6027\u5BA1\u6279\u5DF2\u88AB\u6D88\u8D39\uFF0C\u65E0\u6CD5\u91CD\u590D\u6267\u884C",
+  "transfer.switchApprovalDigestMismatch": "\u5F85\u6267\u884C\u52A8\u4F5C\u4E0E\u5BA1\u6279\u6458\u8981\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u62D2\u7EDD\u6267\u884C",
+  "transfer.switchApprovalExpired": "\u5BA1\u6279\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4",
+  "transfer.switchStandingGrantRevoked": "\u6301\u4E45\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u5DF2\u505C\u6B62\u540E\u7EED\u5199\u5165",
+  "transfer.switchGroupDeliveryDuplicate": "\u91CD\u590D\u7684\u7FA4\u7EC4\u6295\u9012\u5DF2\u81EA\u52A8\u53BB\u91CD",
+  "transfer.switchFailoverDisabled": "\u672A\u542F\u7528\u4E91\u7AEF\u81EA\u52A8\u63A5\u7BA1",
+  "transfer.switchFailoverGraceNotElapsed": "\u79BB\u7EBF\u5BBD\u9650\u671F\u5C1A\u672A\u7ED3\u675F\uFF0C\u6682\u4E0D\u53EF\u63A5\u7BA1",
+  "transfer.switchFailoverPolicyConflict": "\u81EA\u52A8\u63A5\u7BA1\u4E0E\u65AD\u7F51\u672C\u673A\u6743\u5A01\u6267\u884C\u4E0D\u53EF\u540C\u65F6\u5F00\u542F",
+  "transfer.switchChannelNotTakeoverEligible": "\u5B58\u5728\u672A\u63A5\u5165\u53D7\u63A7\u7F51\u5173\u7684\u957F\u8FDE\u63A5\u6E20\u9053\uFF0C\u65E0\u6CD5\u542F\u7528\u81EA\u52A8\u63A5\u7BA1",
+  "transfer.switchOutboundPendingReconcile": "\u5B58\u5728\u7ED3\u679C\u672A\u77E5\u7684\u5916\u90E8\u6D88\u606F\u53D1\u9001\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\uFF0C\u8BF7\u5148\u4EBA\u5DE5\u5BF9\u8D26",
+  "failover.takenOver": "\u672C\u673A\u79BB\u7EBF\u540E\u5DF2\u7531\u4E91\u7AEF\u63A5\u7BA1\u8FD0\u884C",
+  "failover.staleEpochReconverged": "\u8FD0\u884C\u5BBF\u4E3B\u4EE3\u6B21\u5DF2\u66F4\u65B0\uFF0C\u5DF2\u81EA\u52A8\u6536\u655B\u5230\u6700\u65B0\u6743\u5A01\u5BBF\u4E3B",
+  "failover.reconcilePending": "\u79BB\u7EBF\u671F\u95F4\u6709\u5F85\u540C\u6B65\u4E0E\u548C\u89E3\u7684\u6539\u52A8",
+  "failover.pendingDrafts": "{count} \u6761\u79BB\u7EBF\u8349\u7A3F\u5F85\u540C\u6B65",
+  "failover.pendingConflicts": "{count} \u5904\u5185\u5BB9\u51B2\u7A81\u5F85\u548C\u89E3",
+  "failover.outboundPendingReconcile": "\u6709 {count} \u6761\u5916\u90E8\u6D88\u606F\u7ED3\u679C\u672A\u77E5\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\u7B49\u5F85\u5BF9\u8D26",
+  "transfer.managedBotUnsupported": "\u5927\u80A5\u9C7C\u961F\u53CB\u5F53\u524D\u5728\u672C\u5730\u8FD0\u884C\uFF0C\u6682\u4E0D\u652F\u6301\u76F4\u63A5\u5207\u6362\u4E91\u7AEF",
+  "sessionEnv.switchToCloud": "\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1",
+  "sessionEnv.switchingToCloud": "\u6B63\u5728\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1\u2026",
+  "sessionEnv.switchToLocal": "\u5207\u6362\u56DE\u672C\u673A",
+  "sessionEnv.switchingToLocal": "\u6B63\u5728\u5207\u6362\u56DE\u672C\u673A\u2026",
+  "sessionEnv.confirmingSwitch": "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026",
+  "sessionEnv.managedBotLocalOnly": "\u5927\u80A5\u9C7C\u961F\u53CB\u5F53\u524D\u5728\u672C\u5730\u8FD0\u884C",
+  "sessionEnv.comingSoon": "\u5373\u5C06\u652F\u6301",
+  "account.signingIn": "\u767B\u5F55\u4E2D\u2026",
+  "account.signingOut": "\u9000\u51FA\u4E2D\u2026",
+  "account.connectingServer": "\u8FDE\u63A5\u4E2D\u2026",
+  "account.submittingSignIn": "\u767B\u5F55\u4E2D\u2026",
+  "account.submittingRegister": "\u6CE8\u518C\u4E2D\u2026",
+  "account.subRedeeming": "\u6FC0\u6D3B\u4E2D\u2026",
+  "account.foreignReplacing": "\u5207\u6362\u4E2D\u2026",
+  "account.repairingDevice": "\u4FEE\u590D\u4E2D\u2026",
+  "account.linkedAdding": "\u767B\u8BB0\u4E2D\u2026",
+  "launcher.working": "\u5904\u7406\u4E2D\u2026"
 };
 var transferEn = {
   "handoff.toLocal": "Retrieve repository snapshot",
@@ -2976,21 +3380,76 @@ var transferEn = {
   "transfer.advancedCopyToCloudHint": "Saved to this workspace without repo files",
   "transfer.noSpaceWarning": "Select a cloud workspace in Account settings first",
   "handoff.restore": "Restore snapshot",
+  "handoff.restoring": "Restoring\u2026",
   "handoff.stage": "Save snapshot",
+  "handoff.staging": "Saving\u2026",
   "handoff.applied": "Snapshot restored to {path}. Your conversation stays where it is.",
   "handoff.conflict": "The repository has local changes or a different base. No files were changed.",
   "handoff.buildFailed": "Files restored to {path}, but the build failed.",
   "transfer.changed": "The account or workspace changed. Reopen the transfer dialog.",
+  "bundle.exporting": "Copying\u2026",
+  "bundle.importing": "Retrieving\u2026",
   "bundle.unconfirmed": "Could not confirm the session copy. Check the destination.",
   "bundle.saved": "History and attachments saved. Use this ID to retrieve the conversation on another computer.",
   "bundle.sessionId": "Cloud session ID",
   "bundle.copyId": "Session copy ID",
   "bundle.chooseId": "Enter a session ID or a copy ID",
   "bundle.pasteSession": "Paste the cloud session ID from the receipt",
-  "transfer.confirm": "Start transfer"
+  "transfer.confirm": "Start transfer",
+  "transfer.moreOptions": "More transfer options\u2026",
+  "transfer.switchingToCloud": "Switching to cloud sandbox\u2026",
+  "transfer.switchedToCloud": "Switched to cloud sandbox",
+  "transfer.switchingToLocal": "Switching back to local\u2026",
+  "transfer.switchedToLocal": "Switched back to local",
+  "transfer.switchConfirming": "Confirming switch result\u2026",
+  "transfer.switchCommittedOpenFailed": "Switch completed, but opening the session failed. Open it from the list.",
+  "transfer.switchBridgeUnavailable": "Unified switch bridge is unavailable in this environment",
+  "transfer.switchFailed": "Switch failed: {error}",
+  "transfer.switchBlockedActiveGroup": "This teammate belongs to an active group. Pause or remove it from the group before switching.",
+  "transfer.switchBlockedActiveWorker": "This teammate has active background workers. Wait for completion or stop them before switching.",
+  "transfer.switchBlockedActiveSideChat": "This teammate has active side chats. Close them before switching.",
+  "transfer.switchBlockedUnsupportedConsumer": "This teammate has an active channel consumer that cannot migrate yet. Disconnect it before switching.",
+  "transfer.switchBlockedPlaintextSecret": "Plaintext secret material was detected. Switch blocked for safety.",
+  "transfer.switchDigestMismatch": "Switch request digest mismatch. Please retry.",
+  "transfer.switchStaleEpoch": "Host placement epoch changed. Routing refreshed automatically; please try again.",
+  "transfer.switchVerificationFailed": "Target host verification failed. Remaining on the source host.",
+  "transfer.switchApprovalAlreadyConsumed": "This one-time approval was already consumed.",
+  "transfer.switchApprovalDigestMismatch": "Action digest does not match the approved request.",
+  "transfer.switchApprovalExpired": "Approval expired. Please confirm again.",
+  "transfer.switchStandingGrantRevoked": "Standing grant was revoked; further writes were stopped.",
+  "transfer.switchGroupDeliveryDuplicate": "Duplicate group delivery was deduplicated.",
+  "transfer.switchFailoverDisabled": "Cloud auto-failover is disabled.",
+  "transfer.switchFailoverGraceNotElapsed": "Offline grace period has not elapsed yet.",
+  "transfer.switchFailoverPolicyConflict": "Auto-failover cannot be enabled alongside offline local authoritative execution.",
+  "transfer.switchChannelNotTakeoverEligible": "A persistent channel lacks managed gateway or exclusive consumer support for takeover.",
+  "transfer.switchOutboundPendingReconcile": "External send outcome is unknown. Automatic retry is paused pending manual reconciliation.",
+  "failover.takenOver": "Taken over by cloud while local was offline",
+  "failover.staleEpochReconverged": "Host placement epoch changed; automatically converged to the authoritative host",
+  "failover.reconcilePending": "Offline changes are pending sync and reconciliation",
+  "failover.pendingDrafts": "{count} offline draft(s) waiting to sync",
+  "failover.pendingConflicts": "{count} content conflict(s) pending reconciliation",
+  "failover.outboundPendingReconcile": "{count} external send(s) have unknown outcome; automatic retry paused pending reconciliation",
+  "transfer.managedBotUnsupported": "Teammate conversations currently run locally and cannot switch to cloud directly",
+  "sessionEnv.switchToCloud": "Switch to cloud sandbox",
+  "sessionEnv.switchingToCloud": "Switching to cloud sandbox\u2026",
+  "sessionEnv.switchToLocal": "Switch back to local",
+  "sessionEnv.switchingToLocal": "Switching back to local\u2026",
+  "sessionEnv.confirmingSwitch": "Confirming switch result\u2026",
+  "sessionEnv.managedBotLocalOnly": "Teammate runs locally",
+  "sessionEnv.comingSoon": "Coming soon",
+  "account.signingIn": "Signing in\u2026",
+  "account.signingOut": "Signing out\u2026",
+  "account.connectingServer": "Connecting\u2026",
+  "account.submittingSignIn": "Signing in\u2026",
+  "account.submittingRegister": "Creating account\u2026",
+  "account.subRedeeming": "Redeeming\u2026",
+  "account.foreignReplacing": "Switching\u2026",
+  "account.repairingDevice": "Repairing\u2026",
+  "account.linkedAdding": "Registering\u2026",
+  "launcher.working": "Working\u2026"
 };
 
-// client-src/locales.js
+// vendor/dsh-cloud/client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
@@ -3736,7 +4195,7 @@ function translateCloud(locale, key, vars = {}) {
   return String(raw).replace(/\{(\w+)\}/g, (_m, k) => vars[k] !== void 0 ? String(vars[k]) : `{${k}}`);
 }
 
-// client-src/styles.js
+// vendor/dsh-cloud/client-src/styles.js
 var STYLE_ID = "dsh-cloud";
 var CSS = `
 .dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: auto; min-width: 0; }
@@ -4117,6 +4576,14 @@ var CSS = `
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
+.dshc-machineTrigger[aria-busy='true'] {
+  cursor: progress;
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-machineTrigger[aria-busy='true'] [data-state='ongoing'] {
+  color: currentColor;
+  flex-shrink: 0;
+}
 .dshc-machineName {
   min-width: 0;
   flex: 0 1 auto;
@@ -4288,8 +4755,9 @@ var CSS = `
   background: var(--dsw-alias-button-primary-hover);
   color: var(--dsw-alias-label-primary-foreground);
 }
-.dshc-btnPrimary[aria-busy='true']:disabled svg[data-state='ongoing'] {
+.dshc-btnPrimary[aria-busy='true']:disabled [data-state='ongoing'] {
   color: currentColor;
+  flex-shrink: 0;
 }
 .dshc-btnPrimary:disabled:not([aria-busy='true']) {
   opacity: 1;
@@ -4433,7 +4901,7 @@ function installCloudStyles() {
   return () => style.remove();
 }
 
-// client-src/cloud-store-normalize.js
+// vendor/dsh-cloud/client-src/cloud-store-normalize.js
 var import_device_status = __toESM(require_device_status(), 1);
 var EXECUTION_TARGETS = Object.freeze([
   "local",
@@ -5078,7 +5546,7 @@ function mergeCloudState(prev, raw) {
   return next;
 }
 
-// client-src/cloud-store-oauth.js
+// vendor/dsh-cloud/client-src/cloud-store-oauth.js
 function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || translateCloud(getActiveCloudLocale(), "error.operationFailed");
   return formatCloudErrorMessage(rawMsg);
@@ -5212,7 +5680,7 @@ function createCloudOAuthController(ctx) {
   };
 }
 
-// client-src/cloud-store-sync.js
+// vendor/dsh-cloud/client-src/cloud-store-sync.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
 function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
   let updated = base;
@@ -5553,7 +6021,7 @@ function createCloudSyncController(ctx) {
   };
 }
 
-// client-src/cloud-store.js
+// vendor/dsh-cloud/client-src/cloud-store.js
 var DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 1e4;
 function openExternalUrlSafe(rawUrl) {
   if (typeof rawUrl !== "string") return;
@@ -5768,18 +6236,45 @@ function createCloudStore(options = {}) {
   };
   const recordSessionTarget = (sessionId, mode, meta = {}) => {
     if (!sessionId) return;
-    setState((prev) => ({
-      ...prev,
-      sessionTargets: { ...prev.sessionTargets, [sessionId]: mode },
-      sessionTargetMeta: {
-        ...prev.sessionTargetMeta || {},
-        [sessionId]: {
-          mode,
-          spaceId: String(meta?.spaceId || "").trim(),
-          deviceId: String(meta?.deviceId || "").trim()
-        }
+    const spaceId = String(meta?.spaceId || "").trim();
+    const deviceId = String(meta?.deviceId || "").trim();
+    setState((prev) => {
+      const prevMeta = prev.sessionTargetMeta?.[sessionId];
+      if (prev.sessionTargets?.[sessionId] === mode && prevMeta?.mode === mode && prevMeta?.spaceId === spaceId && prevMeta?.deviceId === deviceId) {
+        return prev;
       }
-    }));
+      return {
+        ...prev,
+        sessionTargets: { ...prev.sessionTargets, [sessionId]: mode },
+        sessionTargetMeta: {
+          ...prev.sessionTargetMeta || {},
+          [sessionId]: { mode, spaceId, deviceId }
+        }
+      };
+    });
+  };
+  const syncSessionTargets = (entries) => {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    setState((prev) => {
+      let nextTargets = prev.sessionTargets;
+      let nextMeta = prev.sessionTargetMeta || {};
+      let changed = false;
+      for (const item of entries) {
+        if (!item?.sessionId || !item.mode) continue;
+        const spaceId = String(item.spaceId || "").trim();
+        const deviceId = String(item.deviceId || "").trim();
+        const prevMeta = nextMeta[item.sessionId];
+        if (nextTargets?.[item.sessionId] === item.mode && prevMeta?.mode === item.mode && prevMeta?.spaceId === spaceId && prevMeta?.deviceId === deviceId) continue;
+        if (!changed) {
+          nextTargets = { ...prev.sessionTargets || {} };
+          nextMeta = { ...prev.sessionTargetMeta || {} };
+          changed = true;
+        }
+        nextTargets[item.sessionId] = item.mode;
+        nextMeta[item.sessionId] = { mode: item.mode, spaceId, deviceId };
+      }
+      return changed ? { ...prev, sessionTargets: nextTargets, sessionTargetMeta: nextMeta } : prev;
+    });
   };
   const runWithCreateTarget = async (target, fn) => {
     const entry = { target };
@@ -5842,6 +6337,7 @@ function createCloudStore(options = {}) {
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,
+    syncSessionTargets,
     runWithCreateTarget,
     matchCreateTargetOverride,
     setServer: (payload) => runBridgeCall("setServer", [payload], (res) => {
@@ -5994,11 +6490,64 @@ function createCloudStore(options = {}) {
         ...prev,
         lastBundleMigration: { direction: "import", ok: false, error }
       }));
-    }, { requireSameSession: true, requireSameSpace: true })
+    }, { requireSameSession: true, requireSameSpace: true }),
+    startCloudSwitch: async (payload) => {
+      if (disposed || !bridge || typeof bridge.startCloudSwitch !== "function") {
+        return { ok: false, unavailable: true, errorCode: "SWITCH_BRIDGE_UNAVAILABLE" };
+      }
+      try {
+        return await bridge.startCloudSwitch(payload);
+      } catch (err) {
+        return {
+          ok: false,
+          state: "ABORTED",
+          errorCode: err && typeof err === "object" && typeof /** @type {any} */
+          err.code === "string" ? (
+            /** @type {any} */
+            err.code
+          ) : "SWITCH_FAILED",
+          errorMessage: err instanceof Error ? err.message : String(err)
+        };
+      }
+    },
+    getCloudSwitch: async (payload) => {
+      if (disposed || !bridge || typeof bridge.getCloudSwitch !== "function") {
+        return { ok: false, unavailable: true, errorCode: "SWITCH_BRIDGE_UNAVAILABLE" };
+      }
+      try {
+        return await bridge.getCloudSwitch(payload);
+      } catch (err) {
+        return {
+          ok: false,
+          state: "UNKNOWN_PENDING_CONFIRMATION",
+          confirmationPending: true,
+          errorCode: err && typeof err === "object" && typeof /** @type {any} */
+          err.code === "string" ? (
+            /** @type {any} */
+            err.code
+          ) : "SWITCH_QUERY_FAILED",
+          errorMessage: err instanceof Error ? err.message : String(err)
+        };
+      }
+    },
+    listPendingCloudSwitches: async (opts) => {
+      if (disposed || !bridge || typeof bridge.listPendingCloudSwitches !== "function") {
+        return { ok: false, unavailable: true, switches: [] };
+      }
+      try {
+        return await bridge.listPendingCloudSwitches(opts);
+      } catch (err) {
+        return {
+          ok: false,
+          switches: [],
+          errorMessage: err instanceof Error ? err.message : String(err)
+        };
+      }
+    }
   };
 }
 
-// client-src/deepseek-account-store.js
+// vendor/dsh-cloud/client-src/deepseek-account-store.js
 var ACTIVE_ATTEMPT_PHASES = /* @__PURE__ */ new Set(["initializing", "waiting-browser", "exchanging", "committing"]);
 function createEmptyDeepSeekState() {
   return {
@@ -6423,7 +6972,7 @@ function createDeepSeekAccountStore(options = {}) {
   };
 }
 
-// client-src/execution-location.js
+// vendor/dsh-cloud/client-src/execution-location.js
 var import_device_status2 = __toESM(require_device_status(), 1);
 function reportedTarget(record) {
   const kind = record?.executionTarget?.kind;
@@ -6465,10 +7014,10 @@ function sandboxUnavailable(state) {
   return "";
 }
 
-// client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 
-// client-src/harness-rpc-backend.js
+// vendor/dsh-cloud/client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
 function trimTrailingSlashes(url) {
   return String(url || "").replace(/\/+$/, "");
@@ -7011,7 +7560,7 @@ function createHarnessRpcBackend({
   };
 }
 
-// client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId } = import_cloud_multiplexer.default;
 function canMountMux(state, alreadyMounted) {
   return Boolean(
@@ -7031,6 +7580,28 @@ function pickLocalDeviceId(state) {
   const localDev = Array.isArray(state.devices) ? state.devices.find((d) => Boolean(d?.isCurrent || d?.current)) : null;
   return localDev?.deviceId || localDev?.id || "local-desktop";
 }
+function resolveCloudCreateChoice(state, target, spaceId, locale) {
+  const sameActiveSpace = !state.activeSpaceId || !spaceId || spaceId === state.activeSpaceId;
+  const effectiveTarget = sameActiveSpace && target === "cloud-local-target" ? "cloud-local-target" : "cloud-sandbox";
+  if (sameActiveSpace) {
+    const reason = targetUnavailable(state, effectiveTarget, effectiveTarget === "cloud-local-target" ? state.targetDeviceId : "");
+    if (reason) {
+      return { backend: "cloud", spaceId, unavailableReason: translateCloud(locale, reason) };
+    }
+  }
+  if (effectiveTarget === "cloud-local-target") {
+    return {
+      backend: "cloud",
+      spaceId,
+      mode: "local-target",
+      executionTarget: {
+        kind: "local-daemon",
+        deviceId: pickLocalDeviceId(state)
+      }
+    };
+  }
+  return { backend: "cloud", spaceId, mode: "sandbox" };
+}
 function createTargetResolver(getState, getCreateOverride) {
   return (ctx) => {
     const override = typeof getCreateOverride === "function" ? getCreateOverride(ctx) : null;
@@ -7042,24 +7613,13 @@ function createTargetResolver(getState, getCreateOverride) {
     }
     const state = getState();
     const target = state.executionTarget;
+    const locale = getActiveCloudLocale() || globalThis.navigator?.language || "en";
+    if (ctx?.inferredTarget?.backend === "cloud") {
+      const spaceId = ctx.inferredTarget.spaceId || pickSpaceId(state);
+      return resolveCloudCreateChoice(state, target, spaceId, locale);
+    }
     if (!target || target === "local") return { backend: "local", mode: "local" };
-    const spaceId = pickSpaceId(state);
-    const reason = targetUnavailable(state, target, state.targetDeviceId);
-    if (reason) {
-      return { backend: "cloud", spaceId, unavailableReason: translateCloud(getActiveCloudLocale() || globalThis.navigator?.language || "en", reason) };
-    }
-    if (target === "cloud-local-target") {
-      return {
-        backend: "cloud",
-        spaceId,
-        mode: "local-target",
-        executionTarget: {
-          kind: "local-daemon",
-          deviceId: pickLocalDeviceId(state)
-        }
-      };
-    }
-    return { backend: "cloud", spaceId, mode: "sandbox" };
+    return resolveCloudCreateChoice(state, target, pickSpaceId(state), locale);
   };
 }
 function buildLocalBackend(originalTransport, originalFileUpload, fetchImpl, wsFactory, locationObj) {
@@ -7103,6 +7663,70 @@ function buildCloudBackends(state, readState, customFactory, opts = {}) {
       return Boolean(cur.proxyBaseUrl && !isDeviceBlocked(cur) && sameAuthContext(context, authContextOf(cur)));
     }
   })];
+}
+function syncCloudSummaryTargets(summaries, store) {
+  if (!store || !Array.isArray(summaries) || summaries.length === 0) return;
+  const entries = [];
+  for (const summary of summaries) {
+    if (!summary || typeof summary !== "object" || typeof summary.sessionId !== "string") continue;
+    const parsed = decodeCloudId(summary.sessionId);
+    if (!parsed) continue;
+    const reported = reportedTarget(summary);
+    if (reported.mode === "cloud-unconfirmed") continue;
+    entries.push({
+      sessionId: summary.sessionId,
+      mode: (
+        /** @type {'cloud-local-target' | 'cloud-sandbox'} */
+        reported.mode
+      ),
+      spaceId: parsed.spaceId,
+      deviceId: reported.deviceId
+    });
+  }
+  if (entries.length === 0) return;
+  if (typeof store.syncSessionTargets === "function") {
+    store.syncSessionTargets(entries);
+    return;
+  }
+  for (const entry of entries) {
+    store.recordSessionTarget?.(entry.sessionId, entry.mode, { spaceId: entry.spaceId, deviceId: entry.deviceId });
+  }
+}
+async function* tapCloudEventTargets(source, store) {
+  for await (const frame of source) {
+    if (frame?.type === "emit" && frame.event === "api-session/added" && Array.isArray(frame.args) && frame.args[0]) {
+      syncCloudSummaryTargets([frame.args[0]], store);
+    }
+    yield frame;
+  }
+}
+async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store }) {
+  const currentCtx = authContextOf(getEffectiveState());
+  if (!sameAuthContext(context, currentCtx)) {
+    if (sameAuthContext(context, currentCtx, { checkSpace: false })) {
+      const retried = await muxRpc.call(channel, endpoint, payload, callOpts);
+      if (retried?.ok && Array.isArray(retried.value?.items)) syncCloudSummaryTargets(retried.value.items, store);
+      return retried;
+    }
+    return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud account changed" } };
+  }
+  if (response?.ok && Array.isArray(response.value?.items)) {
+    syncCloudSummaryTargets(response.value.items, store);
+  }
+  return response;
+}
+function settleSessionCreateCall({ context, response, getEffectiveState, store }) {
+  if (!response?.ok || !response?.value?.sessionId || !store) return response;
+  const parsed = decodeCloudId(response.value.sessionId);
+  if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+    return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud context changed during session creation" } };
+  }
+  const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: "local", deviceId: "" };
+  store.recordSessionTarget(response.value.sessionId, mode, {
+    spaceId: parsed?.spaceId || "",
+    deviceId
+  });
+  return response;
 }
 function restoreWindowGlobals(win, snapshot) {
   if (!win) return;
@@ -7193,26 +7817,22 @@ function bootstrapCloudMultiplexer(options = {}) {
           call: async (channel, endpoint, payload, callOpts) => {
             const context = authContextOf(getEffectiveState());
             const response = await muxRpc.call(channel, endpoint, payload, callOpts);
-            if (endpoint === "session/list" && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
-              if (sameAuthContext(context, authContextOf(getEffectiveState()), { checkSpace: false })) {
-                return muxRpc.call(channel, endpoint, payload, callOpts);
-              }
-              return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud account changed" } };
+            if (endpoint === "session/list") {
+              return settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store });
             }
-            if (endpoint === "session/create" && response?.ok && response?.value?.sessionId && store) {
-              const parsed = decodeCloudId(response.value.sessionId);
-              if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
-                return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud context changed during session creation" } };
-              }
-              const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: "local", deviceId: "" };
-              store.recordSessionTarget(response.value.sessionId, mode, {
-                spaceId: parsed?.spaceId || "",
-                deviceId
-              });
+            if (endpoint === "session/create") {
+              return settleSessionCreateCall({ context, response, getEffectiveState, store });
             }
             return response;
           },
-          open: (channel, endpoint, payload, signal, uplink) => muxRpc.open(channel, endpoint, payload, signal, uplink),
+          open: (channel, endpoint, payload, signal, uplink) => {
+            const stream = muxRpc.open(channel, endpoint, payload, signal, uplink);
+            const cleanEp = String(endpoint || "").replace(/^\/+/, "");
+            if (store && (cleanEp === "$events" || cleanEp === "api/$events")) {
+              return tapCloudEventTargets(stream, store);
+            }
+            return stream;
+          },
           resetStreams: (reason) => {
             const backendReset = typeof activeLocalBackend?.resetStreams === "function" ? activeLocalBackend.resetStreams : null;
             const rpcReset = typeof activeLocalBackend?.rpc?.resetStreams === "function" ? activeLocalBackend.rpc.resetStreams : null;
@@ -7306,7 +7926,7 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
 }
 
-// client-src/CloudLauncher.js
+// vendor/dsh-cloud/client-src/CloudLauncher.js
 var React = __toESM(require("react"), 1);
 var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -7859,6 +8479,7 @@ function createCloudNotices({ cloudStore = null, useCloudState }) {
             className: "dshc-btnPrimary dshc-noticeBtn",
             "data-cloud-notice-action": "primary",
             loading: busy,
+            feedback: t("launcher.working"),
             disabled: busy,
             onClick: onPrimary
           },
@@ -7881,11 +8502,11 @@ function createCloudNotices({ cloudStore = null, useCloudState }) {
   };
 }
 
-// client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var React8 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
-// client-src/CloudAccountSignedOut.js
+// vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React2 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -8017,6 +8638,7 @@ function ServerOriginField({
           size: "sm",
           "data-cloud-action": "test-server",
           loading: testingServer,
+          feedback: testingServer ? t("account.connectingServer") : void 0,
           disabled: testingServer || !trimmedOrigin,
           onClick: () => void onApplyServer()
         },
@@ -8151,6 +8773,7 @@ function ServerDialogFooter({
         size: "sm",
         className: "dshc-btnPrimary",
         loading: submittingPassword,
+        feedback: submittingPassword ? t(register ? "account.submittingRegister" : "account.submittingSignIn") : void 0,
         disabled: submitDisabled,
         onClick: (e) => {
           if (!e?.currentTarget?.form) void onPasswordSubmit(e);
@@ -8405,17 +9028,17 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
   return h2(CloudServerDialog, { open, onClose, state, cloudStore, t });
 }
 
-// client-src/CloudAccountCards.js
+// vendor/dsh-cloud/client-src/CloudAccountCards.js
 var React7 = __toESM(require("react"), 1);
 var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// client-src/CloudLinkedServersPanel.js
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var React4 = __toESM(require("react"), 1);
 var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// client-src/SafeToast.js
+// vendor/dsh-cloud/client-src/SafeToast.js
 var React3 = __toESM(require("react"), 1);
 var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h3 = React3.createElement;
@@ -8438,7 +9061,7 @@ function SafeToast({ text, tone, holdMs = 4500, onDone }) {
   );
 }
 
-// client-src/CloudLinkedServersPanel.js
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var h4 = React4.createElement;
 var isComponentType3 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function copySnippetText(rawText) {
@@ -8637,6 +9260,7 @@ function CreateLinkedServerForm({ name: name2, serverOrigin, allowAny, submittin
           size: "sm",
           "data-linked-action": "create",
           loading: submitting === true,
+          feedback: submitting === true ? t("account.linkedAdding") : void 0,
           disabled: disabled || submitting === true || !safeName.trim() || !safeOrigin.trim(),
           onClick: onSubmit
         },
@@ -8804,7 +9428,7 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
   );
 }
 
-// client-src/CloudDevicePanels.js
+// vendor/dsh-cloud/client-src/CloudDevicePanels.js
 var React5 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -8906,6 +9530,8 @@ function ForeignDeviceBanner({ spaceId, busy, cloudStore, t }) {
           variant: "primary",
           size: "sm",
           className: "dshc-btnPrimary",
+          loading: Boolean(busy),
+          feedback: busy ? t("account.foreignReplacing") : void 0,
           disabled: busy,
           onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: "replace" })
         },
@@ -8992,6 +9618,7 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
           className: "dshc-btnPrimary",
           "data-cloud-action": "repair-device",
           loading: state.busy,
+          feedback: state.busy ? t("account.repairingDevice") : void 0,
           disabled: state.busy || !canRepair,
           onClick: () => void cloudStore.repairDevice({ spaceId, confirmed: true })
         },
@@ -9318,7 +9945,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
   );
 }
 
-// client-src/CloudBillingPanel.js
+// vendor/dsh-cloud/client-src/CloudBillingPanel.js
 var React6 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
 var h6 = React6.createElement;
@@ -9502,6 +10129,7 @@ function SubscriptionRedeemRow({
           className: "dshc-btnPrimary",
           "data-cloud-action": "redeem-code",
           loading: redeeming,
+          feedback: redeeming ? t("account.subRedeeming") : void 0,
           disabled: Boolean(busy || redeeming || !redeemCode.trim()),
           onClick: onRedeem
         },
@@ -9884,7 +10512,7 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
   );
 }
 
-// client-src/CloudAccountCards.js
+// vendor/dsh-cloud/client-src/CloudAccountCards.js
 var h7 = React7.createElement;
 var isComponentType5 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CardAvatar({ brand = false, avatarUrl = "", fallbackGlyph = "", fallbackIcon = null, onError }) {
@@ -10028,6 +10656,7 @@ function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisa
           size: "sm",
           "data-wisle-action": "signout",
           loading: state.busy,
+          feedback: state.busy ? t("account.signingOut") : void 0,
           disabled: state.busy,
           onClick: () => void cloudStore.signOut()
         },
@@ -10074,10 +10703,31 @@ function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisa
       className: "dshc-btnPrimary",
       "data-wisle-action": oauthDisabled ? "open-server-modal" : "signin",
       loading: Boolean(state.busy),
+      feedback: state.busy ? t("account.signingIn") : void 0,
       disabled: !cloudStore.isAvailable() || Boolean(state.busy),
       onClick: onPrimarySignIn
     },
     oauthDisabled ? t("account.wislePasswordSignIn") : t("account.wisleSignIn")
+  );
+}
+function WisleReconnectAction({ state, meta, cloudStore, t }) {
+  if (!state.signedIn || meta.hasDeviceAlert || state.tunnelConnected || typeof cloudStore?.reconnect !== "function") {
+    return null;
+  }
+  const reconnecting = Boolean(state.busy || meta.tunnelReconnecting);
+  return h7(
+    import_dsh_client_ui_primitives6.Button,
+    {
+      type: "button",
+      variant: "outline",
+      size: "sm",
+      "data-wisle-action": "reconnect",
+      loading: reconnecting,
+      feedback: reconnecting ? t("account.tunnelReconnecting") : void 0,
+      disabled: Boolean(state.busy),
+      onClick: () => void cloudStore.reconnect()
+    },
+    meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
   );
 }
 function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
@@ -10109,19 +10759,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             { className: "dshc-cardTitle" },
             h7("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
             h7(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
-            state.signedIn && !meta.hasDeviceAlert && !state.tunnelConnected && typeof cloudStore?.reconnect === "function" ? h7(
-              import_dsh_client_ui_primitives6.Button,
-              {
-                type: "button",
-                variant: "outline",
-                size: "sm",
-                "data-wisle-action": "reconnect",
-                loading: Boolean(state.busy || meta.tunnelReconnecting),
-                disabled: Boolean(state.busy),
-                onClick: () => void cloudStore.reconnect()
-              },
-              meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
-            ) : null,
+            h7(WisleReconnectAction, { state, meta, cloudStore, t }),
             state.signedIn && state.billingSummary?.subscription?.planName ? h7("span", { "data-cloud-subscription": "header-plan" }, h7(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
           meta.subtitle ? h7("div", { className: "dshc-cardSub" }, meta.subtitle) : null
@@ -10184,6 +10822,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
         size: "sm",
         "data-deepseek-action": "signout",
         loading: Boolean(state.busy),
+        feedback: state.busy ? t("account.signingOut") : void 0,
         disabled: Boolean(state.busy),
         onClick: () => void deepseekStore?.signOut?.()
       },
@@ -10228,6 +10867,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
       className: "dshc-btnPrimary",
       "data-deepseek-action": "signin",
       loading: Boolean(state.busy),
+      feedback: state.busy ? t("account.signingIn") : void 0,
       disabled: !state.available || Boolean(state.busy),
       onClick: () => void deepseekStore?.signIn?.()
     },
@@ -10349,7 +10989,7 @@ function DeepSeekAccountCard({ state, deepseekStore, t }) {
   );
 }
 
-// client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var h8 = React8.createElement;
 var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var NOTICE_LOCALE_KEYS = Object.freeze({
@@ -10481,7 +11121,7 @@ function createCloudAccountSection({
   };
 }
 
-// client-src/ModelSyncExtras.js
+// vendor/dsh-cloud/client-src/ModelSyncExtras.js
 var React9 = __toESM(require("react"), 1);
 var Primitives8 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -10616,6 +11256,7 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
           className: "dshc-btnPrimary",
           disabled: busy || !secretPayload,
           loading: busy,
+          feedback: busy ? t("modelSync.syncingStatus") : void 0,
           onClick: () => {
             if (secretPayload) onSubmit(secretPayload);
           }
@@ -10883,7 +11524,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
   };
 }
 
-// client-src/HybridIcons.js
+// vendor/dsh-cloud/client-src/HybridIcons.js
 var React10 = __toESM(require("react"), 1);
 var Primitives9 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h10 = React10.createElement;
@@ -10978,15 +11619,457 @@ function CheckIcon() {
   );
 }
 
-// client-src/HeroTargetSelector.js
+// vendor/dsh-cloud/client-src/HeroTargetSelector.js
 var React14 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives10 = require("@deepseek-ai/dsh-client-ui-primitives");
+var Primitives11 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
-// client-src/hybrid-environment.js
-var React11 = __toESM(require("react"), 1);
+// vendor/dsh-cloud/client-src/cloud-session-switch.js
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId2, encodeCloudId, isManagedBotOwnerTag } = import_cloud_multiplexer2.default;
+var LIST_SYNC_TIMEOUT_MS = 2500;
+var UNKNOWN_PENDING_STATE = "UNKNOWN_PENDING_CONFIRMATION";
+var IN_PROGRESS_STATES = /* @__PURE__ */ new Set(["REQUESTED", "FREEZING", "SEALED", "PREPARED"]);
+var SWITCH_ERROR_CODE_KEYS = Object.freeze({
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: "transfer.switchBlockedActiveGroup",
+  BOT_SWITCH_BLOCKED_ACTIVE_WORKER: "transfer.switchBlockedActiveWorker",
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: "transfer.switchBlockedActiveSideChat",
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: "transfer.switchBlockedUnsupportedConsumer",
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: "transfer.switchBlockedPlaintextSecret",
+  IDEMPOTENCY_DIGEST_MISMATCH: "transfer.switchDigestMismatch",
+  STALE_LEASE_EPOCH: "transfer.switchStaleEpoch",
+  VERIFICATION_FAILED: "transfer.switchVerificationFailed",
+  SWITCH_BRIDGE_UNAVAILABLE: "transfer.switchBridgeUnavailable",
+  APPROVAL_ALREADY_CONSUMED: "transfer.switchApprovalAlreadyConsumed",
+  APPROVAL_ACTION_DIGEST_MISMATCH: "transfer.switchApprovalDigestMismatch",
+  APPROVAL_EXPIRED: "transfer.switchApprovalExpired",
+  STANDING_GRANT_REVOKED: "transfer.switchStandingGrantRevoked",
+  GROUP_DELIVERY_DUPLICATE: "transfer.switchGroupDeliveryDuplicate",
+  FAILOVER_DISABLED: "transfer.switchFailoverDisabled",
+  FAILOVER_GRACE_NOT_ELAPSED: "transfer.switchFailoverGraceNotElapsed",
+  FAILOVER_POLICY_CONFLICT: "transfer.switchFailoverPolicyConflict",
+  CHANNEL_NOT_TAKEOVER_ELIGIBLE: "transfer.switchChannelNotTakeoverEligible",
+  OUTBOUND_PENDING_RECONCILE: "transfer.switchOutboundPendingReconcile"
+});
+function isManagedBotSession(sessionMeta) {
+  if (!sessionMeta || typeof sessionMeta !== "object") return false;
+  if (typeof sessionMeta.botId === "string" && sessionMeta.botId.trim()) return true;
+  const owner = typeof sessionMeta.presentation?.owner === "string" ? sessionMeta.presentation.owner.trim() : typeof sessionMeta.ownerTag === "string" ? sessionMeta.ownerTag.trim() : "";
+  return isManagedBotOwnerTag(owner);
+}
+function resolveManagedBotId(sessionMeta, explicitBotId = "") {
+  const candidates = [
+    explicitBotId,
+    sessionMeta?.botId,
+    sessionMeta?.bot_id,
+    sessionMeta?.presentation?.botId,
+    sessionMeta?.placement?.botId
+  ];
+  for (const cand of candidates) {
+    if (typeof cand === "string" && cand.trim()) return cand.trim();
+  }
+  return "";
+}
+function readSessionTitle(sessionsSvc, sessionId) {
+  const row = sessionId ? sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId] : null;
+  const candidate = row?.presentation?.title || row?.title || row?.displayTitle || "";
+  return typeof candidate === "string" ? candidate.trim() : "";
+}
+function readSessionMeta(sessionsSvc, sessionId) {
+  return sessionId ? sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId] || null : null;
+}
+function projectAuthoritativeTarget(record) {
+  if (!record || typeof record !== "object") return null;
+  const hostKind = typeof record.activeHostKind === "string" ? record.activeHostKind.trim() : typeof record.hostKind === "string" ? record.hostKind.trim() : "";
+  if (hostKind === "local") {
+    return { mode: "local", deviceId: "" };
+  }
+  if (hostKind === "cloud-sandbox") {
+    return { mode: "cloud-sandbox", deviceId: "" };
+  }
+  if (hostKind === "cloud-local-target") {
+    const devId = String(record.targetDeviceId || record.activeHostId || record.deviceId || "").trim();
+    return devId ? { mode: "cloud-local-target", deviceId: devId } : null;
+  }
+  const reported = reportedTarget(record);
+  if (reported.mode === "cloud-local-target" && reported.deviceId) {
+    return { mode: "cloud-local-target", deviceId: reported.deviceId };
+  }
+  if (reported.mode === "cloud-sandbox") {
+    return { mode: "cloud-sandbox", deviceId: "" };
+  }
+  const rawMode = typeof record.targetMode === "string" ? record.targetMode.trim() : "";
+  if (rawMode === "local") {
+    return { mode: "local", deviceId: "" };
+  }
+  return null;
+}
+function resolveExportTargetMeta(data, spaceId) {
+  const cleanSpaceId = String(
+    data?.placement?.spaceId || data?.spaceId || spaceId || ""
+  ).trim();
+  const sources = [
+    data?.placement,
+    data?.verifiedReceipt,
+    data,
+    data?.session
+  ];
+  for (const src of sources) {
+    const projected = projectAuthoritativeTarget(src);
+    if (!projected) continue;
+    if (projected.mode === "local") {
+      return { mode: "local", spaceId: "", deviceId: "" };
+    }
+    if (projected.mode === "cloud-local-target") {
+      return { mode: "cloud-local-target", spaceId: cleanSpaceId, deviceId: projected.deviceId };
+    }
+    if (projected.mode === "cloud-sandbox") {
+      return { mode: "cloud-sandbox", spaceId: cleanSpaceId, deviceId: "" };
+    }
+  }
+  return { mode: "cloud-unconfirmed", spaceId: cleanSpaceId, deviceId: "" };
+}
+async function waitForSessionInList(sessionsSvc, targetSessionId, timeoutMs = LIST_SYNC_TIMEOUT_MS) {
+  if (!sessionsSvc || !targetSessionId) return false;
+  const hasRow = () => Boolean(sessionsSvc?.list?.getSnapshot?.()?.byId?.[targetSessionId]);
+  if (typeof sessionsSvc.refresh === "function") {
+    try {
+      await sessionsSvc.refresh();
+    } catch {
+    }
+  }
+  if (hasRow()) return true;
+  if (typeof sessionsSvc?.list?.subscribe !== "function") return false;
+  return new Promise((resolve) => {
+    let settled = false;
+    let unsub = null;
+    const done = (found) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub?.();
+      resolve(found);
+    };
+    const timer = setTimeout(() => done(hasRow()), timeoutMs);
+    unsub = sessionsSvc.list.subscribe(() => {
+      if (hasRow()) done(true);
+    });
+    if (hasRow()) done(true);
+  });
+}
+function resolveVirtualCloudId(spaceId, rawId) {
+  const trimmed = String(rawId || "").trim();
+  if (!trimmed) return "";
+  return decodeCloudId2(trimmed) ? trimmed : encodeCloudId(spaceId, trimmed);
+}
+function firstNonEmpty(candidates) {
+  for (const cand of candidates) {
+    if (typeof cand === "string" && cand.trim()) return cand.trim();
+  }
+  return "";
+}
+function matchSwitchErrorLocaleKey(code, rawMessage) {
+  const table = (
+    /** @type {Record<string, string>} */
+    SWITCH_ERROR_CODE_KEYS
+  );
+  if (code && Object.prototype.hasOwnProperty.call(table, code)) return table[code];
+  if (!rawMessage) return "";
+  for (const [knownCode, localeKey] of Object.entries(table)) {
+    if (rawMessage.includes(knownCode)) return localeKey;
+  }
+  return "";
+}
+function formatSwitchError(res, t) {
+  if (res?.stale || res?.uiStale || res?.authMatchesCurrentSession === false) {
+    return t("transfer.changed");
+  }
+  const code = firstNonEmpty([res?.errorCode, res?.code, res?.error?.code]);
+  const rawMessage = firstNonEmpty([res?.errorMessage, res?.error?.message, typeof res?.error === "string" ? res.error : ""]);
+  const localeKey = matchSwitchErrorLocaleKey(code, rawMessage);
+  if (localeKey) return t(localeKey);
+  return rawMessage ? t("transfer.switchFailed", { error: rawMessage }) : t("bundle.unconfirmed");
+}
+function resolveSwitchBridgeFn(cloudStore, method) {
+  if (typeof cloudStore?.[method] === "function") {
+    return (payload) => cloudStore[method](payload);
+  }
+  const winCloud = (
+    /** @type {any} */
+    globalThis?.window?.shell?.cloud
+  );
+  if (typeof winCloud?.[method] === "function") {
+    return (payload) => winCloud[method](payload);
+  }
+  return null;
+}
+function unwrapSwitchOutcome(res) {
+  if (!res || typeof res !== "object") return {};
+  if (res.result && typeof res.result === "object") return res.result;
+  if (res.raw && typeof res.raw === "object") return res.raw;
+  return res;
+}
+function extractCommittedSessionId(outcome, direction, spaceId) {
+  const rawId = firstNonEmpty([
+    outcome?.placement?.activeRawSessionId,
+    outcome?.activationResult?.rawSessionId,
+    outcome?.activationResult?.sessionId,
+    outcome?.verifiedReceipt?.rawSessionId,
+    outcome?.rawSessionId,
+    outcome?.cloudSessionId,
+    outcome?.localSessionId,
+    outcome?.sessionId
+  ]);
+  if (!rawId) return "";
+  if (direction === "toLocal") {
+    const decoded = decodeCloudId2(rawId);
+    return decoded ? decoded.rawId : rawId;
+  }
+  const resolvedSpaceId = firstNonEmpty([outcome?.placement?.spaceId, outcome?.spaceId, spaceId]);
+  return resolvedSpaceId ? resolveVirtualCloudId(resolvedSpaceId, rawId) : rawId;
+}
+async function tryOpenCommittedSession(uiWorkspaceSvc, sessionId) {
+  if (!sessionId || typeof uiWorkspaceSvc?.openSession !== "function") {
+    return { ok: true };
+  }
+  try {
+    await uiWorkspaceSvc.openSession(sessionId);
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+function validateSwitchReady(state, direction, explicitSpaceId, t) {
+  const spaceId = String(explicitSpaceId || state?.activeSpaceId || "").trim();
+  if (!spaceId) return { ok: false, error: t("transfer.noSpaceWarning"), spaceId: "" };
+  if (direction === "toCloud") {
+    const unavailable = targetUnavailable(state, "cloud-sandbox", "");
+    if (unavailable) return { ok: false, error: t(unavailable), spaceId };
+  }
+  return { ok: true, error: "", spaceId };
+}
+function resolveSwitchEpochField(meta) {
+  const raw = typeof meta?.placementEpoch === "number" ? meta.placementEpoch : meta?.leaseEpoch;
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? { sourceEpoch: raw } : {};
+}
+function resolveSwitchCwdFields(cleanCwd, direction) {
+  if (!cleanCwd) return {};
+  if (direction === "toCloud") return { cwd: cleanCwd };
+  if (cleanCwd.startsWith("/home/wisle/") || cleanCwd.startsWith("/workspace")) return {};
+  return { targetCwd: cleanCwd };
+}
+function buildSwitchStartPayload({ direction, sessionId, spaceId, cwd, title, meta, botId, sessionsSvc }) {
+  const decoded = decodeCloudId2(sessionId);
+  const sourceRawSessionId = decoded ? decoded.rawId : sessionId;
+  const isBot = Boolean(botId) || isManagedBotSession(meta);
+  const resolvedBotId = isBot ? resolveManagedBotId(meta, botId) : "";
+  const resourceKind = isBot ? "bot" : "session";
+  const resourceId = isBot ? resolvedBotId || sourceRawSessionId : sourceRawSessionId;
+  const cleanCwd = String(cwd || "").trim();
+  const cleanTitle = String(title || readSessionTitle(sessionsSvc, sessionId) || "").trim();
+  const requestId = `swreq_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    requestId,
+    resourceKind,
+    resourceId,
+    ...isBot && resolvedBotId ? { botId: resolvedBotId } : {},
+    sessionId: sourceRawSessionId,
+    sourceRawSessionId,
+    spaceId,
+    direction: direction === "toCloud" ? "local-to-cloud" : "cloud-to-local",
+    source: direction === "toCloud" ? "local" : "cloud-sandbox",
+    target: direction === "toCloud" ? "cloud-sandbox" : "local",
+    ...resolveSwitchCwdFields(cleanCwd, direction),
+    ...cleanTitle ? { title: cleanTitle } : {},
+    ...resolveSwitchEpochField(meta)
+  };
+}
+function isPendingSwitchState(outcome, state) {
+  return state === UNKNOWN_PENDING_STATE || outcome?.confirmationPending === true || IN_PROGRESS_STATES.has(state);
+}
+async function handleCommittedOutcome({
+  outcome,
+  operationId,
+  direction,
+  spaceId,
+  startCtx,
+  cloudStore,
+  sessionsSvc,
+  uiWorkspaceSvc,
+  finishDirect,
+  t
+}) {
+  const currentCtx = authContextOf(cloudStore.getSnapshot());
+  if (outcome?.uiStale === true || outcome?.authMatchesCurrentSession === false || !sameAuthContext(startCtx, currentCtx)) {
+    finishDirect(t("transfer.changed"), { operationId, phase: "committed", uiStale: true });
+    return { ok: true, state: "COMMITTED", operationId, uiStale: true };
+  }
+  const resolvedSpaceId = firstNonEmpty([outcome?.spaceId, spaceId]);
+  const targetSessionId = extractCommittedSessionId(outcome, direction, resolvedSpaceId);
+  if (direction === "toCloud" && targetSessionId) {
+    const target = resolveExportTargetMeta(outcome, resolvedSpaceId);
+    cloudStore.recordSessionTarget?.(targetSessionId, target.mode, {
+      spaceId: target.spaceId,
+      deviceId: target.deviceId
+    });
+  }
+  if (targetSessionId) await waitForSessionInList(sessionsSvc, targetSessionId);
+  const opened = await tryOpenCommittedSession(uiWorkspaceSvc, targetSessionId);
+  const doneText = opened.ok ? t(direction === "toCloud" ? "transfer.switchedToCloud" : "transfer.switchedToLocal") : t("transfer.switchCommittedOpenFailed");
+  finishDirect(doneText, { operationId, phase: "committed", sessionId: targetSessionId, openFailed: !opened.ok });
+  return { ok: true, state: "COMMITTED", operationId, sessionId: targetSessionId, openFailed: !opened.ok };
+}
+async function settleSwitchOutcome(opts) {
+  const { outcome, direction, spaceId, sessionId, resourceKind, resourceId, markConfirming, failDirect, t } = opts;
+  const state = firstNonEmpty([outcome?.state]);
+  const operationId = firstNonEmpty([outcome?.operationId]);
+  const resolvedSpaceId = firstNonEmpty([outcome?.spaceId, spaceId]);
+  if (outcome?.unavailable || outcome?.errorCode === "SWITCH_BRIDGE_UNAVAILABLE") {
+    failDirect(formatSwitchError(outcome, t), { operationId, errorCode: "SWITCH_BRIDGE_UNAVAILABLE", phase: "aborted" });
+    return { ok: false, state: "ABORTED", errorCode: "SWITCH_BRIDGE_UNAVAILABLE" };
+  }
+  if (isPendingSwitchState(outcome, state)) {
+    markConfirming?.({ operationId, spaceId: resolvedSpaceId, sessionId, direction, resourceKind, resourceId, text: t("transfer.switchConfirming") });
+    return { ok: false, pendingConfirmation: true, state: UNKNOWN_PENDING_STATE, operationId, spaceId: resolvedSpaceId };
+  }
+  if (state !== "COMMITTED" && outcome?.ok !== true) {
+    const errorCode = firstNonEmpty([outcome?.errorCode]);
+    failDirect(formatSwitchError(outcome, t), { operationId, errorCode, phase: "aborted" });
+    return { ok: false, state: state || "ABORTED", operationId, errorCode };
+  }
+  return handleCommittedOutcome({ ...opts, operationId, spaceId: resolvedSpaceId });
+}
+async function performUnifiedSwitch(opts) {
+  const {
+    direction,
+    cloudStore,
+    sessionId,
+    botId = "",
+    cwd = "",
+    title = "",
+    sessionMeta,
+    sessionsSvc,
+    uiWorkspaceSvc,
+    beginDirect,
+    markConfirming,
+    finishDirect,
+    failDirect,
+    t
+  } = opts;
+  const decoded = decodeCloudId2(sessionId);
+  const meta = sessionMeta ?? readSessionMeta(sessionsSvc, sessionId);
+  const state = cloudStore.getSnapshot();
+  const ready = validateSwitchReady(state, direction, decoded?.spaceId || "", t);
+  if (!ready.ok) {
+    failDirect(ready.error);
+    return { ok: false, state: "ABORTED" };
+  }
+  const startFn = resolveSwitchBridgeFn(cloudStore, "startCloudSwitch");
+  if (!startFn) {
+    failDirect(t("transfer.switchBridgeUnavailable"), { errorCode: "SWITCH_BRIDGE_UNAVAILABLE", phase: "aborted" });
+    return { ok: false, state: "ABORTED", errorCode: "SWITCH_BRIDGE_UNAVAILABLE" };
+  }
+  const startCtx = authContextOf(state);
+  if (!beginDirect(ready.spaceId, sessionId, direction)) return { ok: false };
+  const payload = buildSwitchStartPayload({
+    direction,
+    sessionId,
+    spaceId: ready.spaceId,
+    cwd,
+    title,
+    meta,
+    botId,
+    sessionsSvc
+  });
+  let rawRes;
+  try {
+    rawRes = await startFn(payload);
+  } catch (err) {
+    rawRes = {
+      ok: false,
+      state: "ABORTED",
+      errorCode: err && typeof err === "object" && typeof /** @type {any} */
+      err.code === "string" ? (
+        /** @type {any} */
+        err.code
+      ) : "SWITCH_FAILED",
+      errorMessage: err instanceof Error ? err.message : String(err)
+    };
+  }
+  const outcome = unwrapSwitchOutcome(rawRes);
+  return settleSwitchOutcome({
+    outcome,
+    direction,
+    spaceId: ready.spaceId,
+    sessionId,
+    resourceKind: payload.resourceKind,
+    resourceId: payload.resourceId,
+    startCtx,
+    cloudStore,
+    sessionsSvc,
+    uiWorkspaceSvc,
+    markConfirming,
+    finishDirect,
+    failDirect,
+    t
+  });
+}
+async function reconcileCloudSwitch(opts) {
+  const {
+    operationId,
+    spaceId,
+    direction,
+    sessionId,
+    resourceKind = "session",
+    resourceId = sessionId,
+    cloudStore,
+    sessionsSvc,
+    uiWorkspaceSvc,
+    markConfirming,
+    finishDirect,
+    failDirect,
+    t
+  } = opts;
+  const getFn = resolveSwitchBridgeFn(cloudStore, "getCloudSwitch");
+  if (!getFn || !operationId) {
+    return { ok: false, pendingConfirmation: true, state: UNKNOWN_PENDING_STATE, operationId };
+  }
+  const startCtx = authContextOf(cloudStore.getSnapshot());
+  let rawRes;
+  try {
+    rawRes = await getFn({ operationId, ...spaceId ? { spaceId } : {} });
+  } catch {
+    rawRes = { ok: false, state: UNKNOWN_PENDING_STATE, confirmationPending: true, operationId, spaceId };
+  }
+  const outcome = unwrapSwitchOutcome(rawRes);
+  return settleSwitchOutcome({
+    outcome,
+    direction,
+    spaceId,
+    sessionId,
+    resourceKind,
+    resourceId,
+    startCtx,
+    cloudStore,
+    sessionsSvc,
+    uiWorkspaceSvc,
+    markConfirming,
+    finishDirect,
+    failDirect,
+    t
+  });
+}
+async function performDirectSwitchToCloud(opts) {
+  return performUnifiedSwitch({ ...opts, direction: "toCloud" });
+}
+async function performDirectSwitchToLocal(opts) {
+  return performUnifiedSwitch({ ...opts, direction: "toLocal" });
+}
+
+// vendor/dsh-cloud/client-src/hybrid-environment.js
+var React11 = __toESM(require("react"), 1);
+var import_cloud_multiplexer3 = __toESM(require_cloud_multiplexer(), 1);
 var import_device_status4 = __toESM(require_device_status(), 1);
-var { decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
+var { decodeCloudId: decodeCloudId3 } = import_cloud_multiplexer3.default;
 var h11 = React11.createElement;
 function firstTruthyString(values) {
   for (const val of values) {
@@ -11168,9 +12251,51 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     selectedTopId
   };
 }
+function buildLocalSwitchEntry({ state, switching, confirming = false, t }) {
+  if (!state.signedIn) {
+    return {
+      id: "session:signin-to-cloud",
+      icon: h11(CloudOutlineIcon, { size: 16 }),
+      label: h11(
+        "span",
+        { className: "dshc-menuRow" },
+        h11("span", { className: "dshc-menuRowTitle" }, t("sessionEnv.switchToCloud")),
+        h11("span", { className: "dshc-menuMeta" }, t("machine.signedOut"))
+      )
+    };
+  }
+  const unavailableReason = targetUnavailable(state, "cloud-sandbox", "");
+  const titleText = t(
+    confirming ? "sessionEnv.confirmingSwitch" : switching ? "sessionEnv.switchingToCloud" : "sessionEnv.switchToCloud"
+  );
+  return {
+    id: "session:transfer-to-cloud",
+    disabled: Boolean(switching || confirming || unavailableReason),
+    icon: h11(CloudOutlineIcon, { size: 16 }),
+    label: unavailableReason ? h11(
+      "span",
+      { className: "dshc-menuRow" },
+      h11("span", { className: "dshc-menuRowTitle" }, titleText),
+      h11("span", { className: "dshc-menuMeta" }, t(unavailableReason))
+    ) : titleText
+  };
+}
+function buildCloudToLocalSwitchEntry({ switching, confirming = false, t }) {
+  const labelText = t(
+    confirming ? "sessionEnv.confirmingSwitch" : switching ? "sessionEnv.switchingToLocal" : "sessionEnv.switchToLocal"
+  );
+  return {
+    id: "session:transfer-to-local",
+    disabled: Boolean(switching || confirming),
+    icon: h11(LaptopIcon, { size: 16 }),
+    label: labelText
+  };
+}
 function buildConversationMenuItems({
   state,
   activeSessionDecoded,
+  switching = false,
+  confirming = false,
   triggerLabel,
   envSubtitle,
   locationHint = "",
@@ -11194,23 +12319,7 @@ function buildConversationMenuItems({
     )
   };
   const sepEntry = { type: "separator", id: "session-env-sep" };
-  if (!state.signedIn) {
-    return [
-      headerEntry,
-      sepEntry,
-      {
-        id: "session:signin-to-cloud",
-        icon: h11(CloudOutlineIcon, { size: 16 }),
-        label: h11(
-          "span",
-          { className: "dshc-menuRow" },
-          h11("span", { className: "dshc-menuRowTitle" }, t("sessionEnv.moveToCloud")),
-          h11("span", { className: "dshc-menuMeta" }, t("machine.signedOut"))
-        )
-      }
-    ];
-  }
-  const transferEntry = activeSessionDecoded ? { id: "session:transfer-to-local", icon: h11(LaptopIcon, { size: 16 }), label: t("sessionEnv.moveToLocal") } : { id: "session:transfer-to-cloud", icon: h11(CloudOutlineIcon, { size: 16 }), label: t("sessionEnv.moveToCloud") };
+  const transferEntry = activeSessionDecoded ? state.signedIn ? buildCloudToLocalSwitchEntry({ switching, confirming, t }) : buildLocalSwitchEntry({ state, switching, confirming, t }) : buildLocalSwitchEntry({ state, switching, confirming, t });
   return [headerEntry, sepEntry, transferEntry];
 }
 function getWindowRef() {
@@ -11293,7 +12402,7 @@ async function requestSshSelection(machineId, fallbackError) {
 function resolveLocalWorkspaceId(workspacesSvc) {
   const snap = workspacesSvc?.list?.getSnapshot?.();
   const items = Array.isArray(snap?.items) ? snap.items : [];
-  const localItem = items.find((item) => item && typeof item.workspaceId === "string" && !decodeCloudId2(item.workspaceId));
+  const localItem = items.find((item) => item && typeof item.workspaceId === "string" && !decodeCloudId3(item.workspaceId));
   return localItem ? localItem.workspaceId : "";
 }
 function pickExpectedSpaceId(state) {
@@ -11350,7 +12459,7 @@ function extractActualSessionMeta(createdId, raw, cloudState, sessionsSvc) {
   const { resObj, listed } = resolveSessionMetaSource(raw, sessionsSvc, createdId);
   const storeMeta = createdId ? cloudState?.sessionTargetMeta?.[createdId] || null : null;
   const inStoreMode = createdId ? String(cloudState?.sessionTargets?.[createdId] || "") : "";
-  const parsed = createdId ? decodeCloudId2(createdId) : null;
+  const parsed = createdId ? decodeCloudId3(createdId) : null;
   const { mode, spaceId } = collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed);
   const deviceId = collectMetaDeviceId(resObj, storeMeta, listed);
   const pending = parsed && (!mode || mode === "cloud-local-target" && !deviceId);
@@ -11366,7 +12475,7 @@ function needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDe
   return state?.sessionTargets?.[sessionId] !== "cloud-local-target" || nextDeviceId !== knownDeviceId;
 }
 function needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state }) {
-  const parsed = sessionId ? decodeCloudId2(sessionId) : null;
+  const parsed = sessionId ? decodeCloudId3(sessionId) : null;
   if (nextTarget === "cloud-sandbox" || nextTarget === "cloud-local-target") {
     return needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDeviceId, sessionId, parsed, state });
   }
@@ -11391,7 +12500,7 @@ function matchesCloudLocalTarget({ nextDeviceId, actualMeta }) {
 }
 function matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, createdId, actualMeta }) {
   if (!createdId) return nextTarget === "local";
-  const parsedCloud = decodeCloudId2(createdId);
+  const parsedCloud = decodeCloudId3(createdId);
   if (nextTarget === "local") {
     return !parsedCloud && (!actualMeta.mode || actualMeta.mode === "local");
   }
@@ -11443,7 +12552,7 @@ async function pickDirectoryPath(uiWorkspaceSvc) {
 async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc }) {
   const invokeCreate = () => workspacesSvc.create({ path: chosenPath });
   const created = typeof cloudStore?.runWithCreateTarget === "function" ? await cloudStore.runWithCreateTarget({ backend: "local", mode: "local", endpoint: "workspace/create", path: chosenPath }, invokeCreate) : await invokeCreate();
-  if (!created?.workspaceId || decodeCloudId2(created.workspaceId)) {
+  if (!created?.workspaceId || decodeCloudId3(created.workspaceId)) {
     throw new Error(translateCloud(getActiveCloudLocale(), "machine.localCreateFailed"));
   }
   if (typeof uiWorkspaceSvc?.openWorkspace === "function") {
@@ -11456,16 +12565,16 @@ async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspace
   return { workspaceId: created.workspaceId, committed: true };
 }
 
-// client-src/hybrid-session-controller.js
+// vendor/dsh-cloud/client-src/hybrid-session-controller.js
 var React13 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// client-src/HybridModals.js
+// vendor/dsh-cloud/client-src/HybridModals.js
 var React12 = __toESM(require("react"), 1);
 var Primitives10 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_cloud_multiplexer3 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId3 } = import_cloud_multiplexer3.default;
+var import_cloud_multiplexer4 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId4 } = import_cloud_multiplexer4.default;
 var h12 = React12.createElement;
 var isComponentType9 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function invokeBundleBridge(cloudStore, method, payload) {
@@ -11486,7 +12595,7 @@ async function invokeBundleBridge(cloudStore, method, payload) {
 }
 function buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleIdInput, workspaceInput, cwd }) {
   const trimmedSession = cloudSessionInput.trim();
-  const explicitDecoded = trimmedSession ? decodeCloudId3(trimmedSession) : null;
+  const explicitDecoded = trimmedSession ? decodeCloudId4(trimmedSession) : null;
   const targetSpaceId = explicitDecoded?.spaceId || decoded?.spaceId || activeSpaceId;
   const targetCloudId = explicitDecoded?.rawId || trimmedSession || (decoded ? decoded.rawId : "");
   const trimmedBundleId = bundleIdInput.trim();
@@ -11661,6 +12770,42 @@ function hasTransferSource({ mode, isToLocal, repoPath, snapshotId, needsSourceI
   if (mode === "live") return Boolean(repoPath.trim() && (!isToLocal || snapshotId.trim()));
   return !needsSourceId || Boolean(cloudSessionInput.trim() || bundleIdInput.trim());
 }
+function resolveTransferSubmitCopy(mode, isToLocal) {
+  if (mode === "copy") {
+    return {
+      labelKey: isToLocal ? "bundle.import" : "bundle.export",
+      busyKey: isToLocal ? "bundle.importing" : "bundle.exporting"
+    };
+  }
+  return {
+    labelKey: isToLocal ? "handoff.restore" : "handoff.stage",
+    busyKey: isToLocal ? "handoff.restoring" : "handoff.staging"
+  };
+}
+function renderTransferModalFooter({ receipt, busy, submitDisabled, submitLabel, submitBusyLabel, onClose, onConfirm, t }) {
+  if (receipt) {
+    return h12(import_dsh_client_ui_primitives8.Button, { variant: "primary", size: "sm", onClick: onClose }, t("common.close"));
+  }
+  return h12(
+    React12.Fragment,
+    null,
+    h12(import_dsh_client_ui_primitives8.Button, { variant: "ghost", size: "sm", disabled: busy, onClick: onClose }, t("handoff.cancel")),
+    h12(
+      import_dsh_client_ui_primitives8.Button,
+      {
+        variant: "primary",
+        size: "sm",
+        className: "dshc-btnPrimary",
+        "data-transfer-submit": "true",
+        disabled: submitDisabled,
+        loading: busy,
+        feedback: busy ? submitBusyLabel : void 0,
+        onClick: () => onConfirm()
+      },
+      submitLabel
+    )
+  );
+}
 function SessionTransferModal({
   open,
   direction,
@@ -11693,6 +12838,7 @@ function SessionTransferModal({
   const missingSpace = !activeSpaceId;
   const needsSourceId = mode === "copy" && isToLocal && !isCloudSession;
   const repoLabel = mode === "copy" ? t("bundle.targetWorkspace") : t("transfer.repoFolderLabel");
+  const { labelKey, busyKey } = resolveTransferSubmitCopy(mode, isToLocal);
   const submitDisabled = busy || missingSpace || !hasTransferSource({
     mode,
     isToLocal,
@@ -11713,24 +12859,16 @@ function SessionTransferModal({
       },
       title: isToLocal ? t("transfer.titleToLocal") : t("transfer.titleToCloud"),
       closeLabel: t("common.close"),
-      footer: receipt ? h12(import_dsh_client_ui_primitives8.Button, { variant: "primary", size: "sm", onClick: onClose }, t("common.close")) : h12(
-        React12.Fragment,
-        null,
-        h12(import_dsh_client_ui_primitives8.Button, { variant: "ghost", size: "sm", disabled: busy, onClick: onClose }, t("handoff.cancel")),
-        h12(
-          import_dsh_client_ui_primitives8.Button,
-          {
-            variant: "primary",
-            size: "sm",
-            className: "dshc-btnPrimary",
-            "data-transfer-submit": "true",
-            disabled: submitDisabled,
-            loading: busy,
-            onClick: () => onConfirm()
-          },
-          mode === "copy" ? t(isToLocal ? "bundle.import" : "bundle.export") : t(isToLocal ? "handoff.restore" : "handoff.stage")
-        )
-      )
+      footer: renderTransferModalFooter({
+        receipt,
+        busy,
+        submitDisabled,
+        submitLabel: t(labelKey),
+        submitBusyLabel: t(busyKey),
+        onClose,
+        onConfirm,
+        t
+      })
     },
     receipt ? h12(TransferReceipt, { receipt }) : h12(
       "div",
@@ -11797,7 +12935,7 @@ function SessionTransferModal({
           )
         )
       ),
-      h12(
+      isToLocal ? h12(
         SafeDisclosureRow2,
         {
           title: t(needsSourceId ? "bundle.chooseId" : "transfer.advancedOptions"),
@@ -11817,17 +12955,21 @@ function SessionTransferModal({
           setBundleIdInput,
           t
         })
+      ) : h12(
+        "div",
+        { className: "dshc-caption", "data-transfer-hint": mode },
+        t(mode === "live" ? "transfer.advancedLiveToCloudHint" : "transfer.advancedCopyToCloudHint")
       )
     )
   );
 }
 
-// client-src/hybrid-session-controller.js
-var import_cloud_multiplexer4 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId4 } = import_cloud_multiplexer4.default;
+// vendor/dsh-cloud/client-src/hybrid-session-controller.js
+var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId5, encodeCloudId: encodeCloudId2 } = import_cloud_multiplexer5.default;
 var h13 = React13.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
-  const decoded = decodeCloudId4(sessionId);
+  const decoded = decodeCloudId5(sessionId);
   if (!decoded) return null;
   const reported = reportedTarget(sessionMeta);
   const mode = reported.mode === "cloud-unconfirmed" ? state.sessionTargets?.[sessionId] : reported.mode;
@@ -11891,20 +13033,23 @@ function handoffReceipt(data, local, path, t) {
   if (typeof data.handoffId !== "string" || !data.handoffId.trim()) return null;
   return { text: t("handoff.success"), id: data.handoffId, label: t("handoff.snapshotId") };
 }
-function resolveExportRequest(cloudStore, snapshot, opts) {
+function resolveExportRequest(cloudStore, snapshot, opts, getSessions) {
   const modal = opts.sessionId ? null : snapshot.transfer;
   const sessionId = opts.sessionId ?? modal?.sessionId ?? "";
-  const decoded = sessionId ? decodeCloudId4(sessionId) : modal?.decoded;
+  const decoded = sessionId ? decodeCloudId5(sessionId) : modal?.decoded;
   const activeSpaceId = resolveSpaceIdFor(cloudStore, decoded, modal?.spaceId);
   if (!activeSpaceId || !sessionId) return null;
+  const sessionsSvc = opts.sessionsSvc || (typeof getSessions === "function" ? getSessions() : null);
   const cwdPath = typeof opts.cwd === "string" ? opts.cwd : "";
   const workspacePath = String(opts.workspacePath ?? modal?.repoPath ?? cwdPath).trim();
-  return { sessionId, activeSpaceId, workspacePath };
+  const title = String(opts.title ?? modal?.title ?? readSessionTitle(sessionsSvc, sessionId)).trim();
+  const sessionMeta = opts.sessionMeta ?? readSessionMeta(sessionsSvc, sessionId);
+  return { sessionId, activeSpaceId, workspacePath, title, sessionMeta };
 }
 function resolveImportRequest(cloudStore, snapshot, opts) {
   const modal = opts.sessionId ? null : snapshot.transfer;
   const sessionId = opts.sessionId ?? modal?.sessionId ?? "";
-  const decoded = sessionId ? decodeCloudId4(sessionId) : modal?.decoded;
+  const decoded = sessionId ? decodeCloudId5(sessionId) : modal?.decoded;
   const activeSpaceId = resolveSpaceIdFor(cloudStore, decoded, modal?.spaceId);
   const defaultCloudId = decoded ? decoded.rawId : "";
   const cloudSessionInput = String(opts.cloudSessionInput ?? modal?.cloudSessionInput ?? defaultCloudId);
@@ -11915,18 +13060,30 @@ function resolveImportRequest(cloudStore, snapshot, opts) {
 function unwrapBridgeData(res) {
   return res?.result && typeof res.result === "object" ? res.result : res || {};
 }
-function createCloudSessionController({ cloudStore, translate }) {
+function createCloudSessionController({ cloudStore, translate, getSessions, getUiWorkspace }) {
   const tFn = typeof translate === "function" ? translate : (k) => k;
   let seq = 0;
   let snapshot = {
     transfer: (
-      /** @type {{ direction: 'toLocal' | 'toCloud', mode: 'live' | 'copy', context: ReturnType<typeof authContextOf>, sessionId: string, decoded: any, spaceId: string, repoPath: string, snapshotId: string, buildCmd: string, cloudSessionInput: string, bundleIdInput: string, advancedOpen: boolean } | null} */
+      /** @type {{ direction: 'toLocal' | 'toCloud', mode: 'live' | 'copy', context: ReturnType<typeof authContextOf>, sessionId: string, decoded: any, spaceId: string, repoPath: string, title: string, snapshotId: string, buildCmd: string, cloudSessionInput: string, bundleIdInput: string, advancedOpen: boolean } | null} */
       null
     ),
     busy: false,
+    switchingSessionId: (
+      /** @type {string | null} */
+      null
+    ),
+    switchingDirection: (
+      /** @type {'toCloud' | 'toLocal' | null} */
+      null
+    ),
+    pendingSwitch: (
+      /** @type {{ operationId: string, spaceId: string, sessionId: string, direction: 'toCloud' | 'toLocal', resourceKind: 'session' | 'bot', resourceId: string } | null} */
+      null
+    ),
     receipt: null,
     toast: (
-      /** @type {{ id: number, kind: 'ok' | 'error', text: string, source: 'bundle' | 'handoff' } | null} */
+      /** @type {{ id: number, kind: 'ok' | 'warning' | 'error', text: string, source: 'bundle' | 'handoff' } | null} */
       null
     )
   };
@@ -11943,9 +13100,9 @@ function createCloudSessionController({ cloudStore, translate }) {
     snapshot = typeof patch === "function" ? patch(snapshot) : { ...snapshot, ...patch };
     emit();
   };
-  const openTransfer = ({ direction, mode = "copy", sessionId, cwd }) => {
+  const openTransfer = ({ direction, mode = "copy", sessionId, cwd, title = "" }) => {
     if (snapshot.busy) return;
-    const decoded = decodeCloudId4(sessionId);
+    const decoded = decodeCloudId5(sessionId);
     const resolvedDirection = direction || (decoded ? "toLocal" : "toCloud");
     setSnapshot({
       receipt: null,
@@ -11958,6 +13115,7 @@ function createCloudSessionController({ cloudStore, translate }) {
         decoded,
         spaceId: resolveSpaceIdFor(cloudStore, decoded),
         repoPath: !decoded && typeof cwd === "string" ? cwd : "",
+        title: typeof title === "string" ? title : "",
         snapshotId: "",
         buildCmd: "",
         cloudSessionInput: decoded ? decoded.rawId : "",
@@ -11973,7 +13131,13 @@ function createCloudSessionController({ cloudStore, translate }) {
     if (!snapshot.busy) setSnapshot({ transfer: null, receipt: null });
   };
   const fail = (source, text) => {
-    setSnapshot({ busy: false, toast: { id: ++seq, kind: "error", text, source } });
+    setSnapshot({
+      busy: false,
+      switchingSessionId: null,
+      switchingDirection: null,
+      pendingSwitch: null,
+      toast: { id: ++seq, kind: "error", text, source }
+    });
   };
   const begin = (spaceId, source) => {
     if (snapshot.busy || snapshot.receipt) return false;
@@ -11985,6 +13149,105 @@ function createCloudSessionController({ cloudStore, translate }) {
     }
     setSnapshot({ busy: true, toast: null });
     return true;
+  };
+  const beginDirect = (spaceId, sessionId, direction = "toCloud") => {
+    if (snapshot.busy || snapshot.pendingSwitch) return false;
+    const current = authContextOf(cloudStore.getSnapshot());
+    if (current.activeSpaceId && current.activeSpaceId !== spaceId) {
+      fail("bundle", tFn("transfer.changed"));
+      return false;
+    }
+    setSnapshot({
+      busy: true,
+      switchingSessionId: sessionId,
+      switchingDirection: direction,
+      pendingSwitch: null,
+      toast: null
+    });
+    return true;
+  };
+  const markConfirming = (info) => {
+    setSnapshot({
+      busy: false,
+      switchingSessionId: null,
+      switchingDirection: info.direction,
+      pendingSwitch: {
+        operationId: info.operationId,
+        spaceId: info.spaceId,
+        sessionId: info.sessionId,
+        direction: info.direction,
+        resourceKind: info.resourceKind,
+        resourceId: info.resourceId
+      },
+      toast: { id: ++seq, kind: "warning", text: info.text, source: "bundle" }
+    });
+  };
+  const finishDirect = (text, meta = {}) => {
+    setSnapshot({
+      busy: false,
+      switchingSessionId: null,
+      switchingDirection: null,
+      pendingSwitch: null,
+      toast: { id: ++seq, kind: meta.openFailed ? "warning" : "ok", text, source: "bundle" }
+    });
+  };
+  const switchToCloud = async (opts = {}) => performDirectSwitchToCloud({
+    cloudStore,
+    sessionId: String(opts.sessionId || "").trim(),
+    botId: typeof opts.botId === "string" ? opts.botId : "",
+    cwd: typeof opts.cwd === "string" ? opts.cwd : "",
+    title: typeof opts.title === "string" ? opts.title : "",
+    sessionMeta: opts.sessionMeta,
+    sessionsSvc: opts.sessionsSvc || (typeof getSessions === "function" ? getSessions() : null),
+    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === "function" ? getUiWorkspace() : null),
+    beginDirect,
+    markConfirming,
+    finishDirect,
+    failDirect: (text) => fail("bundle", text),
+    t: tFn
+  });
+  const switchToLocal = async (opts = {}) => performDirectSwitchToLocal({
+    cloudStore,
+    sessionId: String(opts.sessionId || "").trim(),
+    botId: typeof opts.botId === "string" ? opts.botId : "",
+    cwd: typeof opts.cwd === "string" ? opts.cwd : "",
+    title: typeof opts.title === "string" ? opts.title : "",
+    sessionMeta: opts.sessionMeta,
+    sessionsSvc: opts.sessionsSvc || (typeof getSessions === "function" ? getSessions() : null),
+    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === "function" ? getUiWorkspace() : null),
+    beginDirect,
+    markConfirming,
+    finishDirect,
+    failDirect: (text) => fail("bundle", text),
+    t: tFn
+  });
+  const resolveActiveServices = (opts = {}) => ({
+    sessionsSvc: opts.sessionsSvc || (typeof getSessions === "function" ? getSessions() : null),
+    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === "function" ? getUiWorkspace() : null)
+  });
+  const reconcilePendingSwitch = async (opts = {}) => {
+    const pending = (
+      /** @type {Record<string, any>} */
+      snapshot.pendingSwitch || {}
+    );
+    const operationId = String(opts.operationId || pending.operationId || "").trim();
+    if (!operationId) return { ok: false };
+    const spaceId = String(opts.spaceId || pending.spaceId || cloudStore.getSnapshot()?.activeSpaceId || "");
+    const sessionId = pending.sessionId || "";
+    return reconcileCloudSwitch({
+      operationId,
+      spaceId,
+      direction: pending.direction || "toCloud",
+      sessionId,
+      resourceKind: pending.resourceKind || "session",
+      resourceId: pending.resourceId || sessionId,
+      cloudStore,
+      ...resolveActiveServices(opts),
+      markConfirming,
+      finishDirect,
+      failDirect: (text) => fail("bundle", text),
+      t: tFn
+    });
   };
   const submitHandoff = async () => {
     const modal = snapshot.transfer;
@@ -12003,17 +13266,32 @@ function createCloudSessionController({ cloudStore, translate }) {
       fail("handoff", handoffError(err, tFn));
     }
   };
+  function recordExportedSessionTarget(cloudStore2, spaceId, sessionId, data) {
+    if (typeof sessionId !== "string" || !sessionId.trim() || !spaceId) return;
+    const virtualId = decodeCloudId5(sessionId) ? sessionId : encodeCloudId2(spaceId, sessionId.trim());
+    const target = resolveExportTargetMeta(data, spaceId);
+    cloudStore2.recordSessionTarget?.(virtualId, target.mode, { spaceId: target.spaceId, deviceId: target.deviceId });
+  }
+  function formatBundleError(res, tFn2) {
+    if (res.stale) return tFn2("transfer.changed");
+    return res.error ? tFn2("bundle.failed", { error: res.error }) : tFn2("bundle.unconfirmed");
+  }
+  function resolveCopyResultId(exporting, data) {
+    const sessionId = exporting ? data.cloudSessionId || data.sessionId : data.localSessionId || data.sessionId;
+    const id = sessionId || exporting && data.bundleId;
+    return { sessionId, id };
+  }
   async function copySession(method, payload) {
     if (!begin(payload.spaceId, "bundle")) return;
     const res = await invokeBundleBridge(cloudStore, method, payload);
     const data = unwrapBridgeData(res);
     const exporting = method === "exportSessionToCloud";
-    const sessionId = exporting ? data.cloudSessionId || data.sessionId : data.localSessionId || data.sessionId;
-    const id = sessionId || exporting && data.bundleId;
+    const { sessionId, id } = resolveCopyResultId(exporting, data);
     if (res.ok === false || data.ok === false || typeof id !== "string" || !id.trim() || id === payload.sessionId) {
-      fail("bundle", res.stale ? tFn("transfer.changed") : res.error ? tFn("bundle.failed", { error: res.error }) : tFn("bundle.unconfirmed"));
+      fail("bundle", formatBundleError(res, tFn));
       return;
     }
+    if (exporting) recordExportedSessionTarget(cloudStore, payload.spaceId, sessionId, data);
     const text = tFn(exporting ? "bundle.exportSuccess" : "bundle.importSuccess", { id });
     setSnapshot({
       busy: false,
@@ -12022,13 +13300,14 @@ function createCloudSessionController({ cloudStore, translate }) {
     });
   }
   const runExportBundle = async (opts = {}) => {
-    const req = resolveExportRequest(cloudStore, snapshot, opts);
+    const req = resolveExportRequest(cloudStore, snapshot, opts, getSessions);
     if (!req) return;
     await copySession("exportSessionToCloud", {
       localSessionId: req.sessionId,
       sessionId: req.sessionId,
       spaceId: req.activeSpaceId,
-      ...req.workspacePath ? { workspacePath: req.workspacePath } : {}
+      ...req.workspacePath ? { cwd: req.workspacePath, workspacePath: req.workspacePath } : {},
+      ...req.title ? { title: req.title } : {}
     });
   };
   const runImportBundle = async (opts = {}) => {
@@ -12060,13 +13339,16 @@ function createCloudSessionController({ cloudStore, translate }) {
     patchTransfer,
     closeTransfer,
     submitTransfer,
+    switchToCloud,
+    switchToLocal,
+    reconcilePendingSwitch,
     openHandoff({ mode, sessionId, cwd }) {
       openTransfer({ direction: mode, mode: "live", sessionId, cwd });
     },
     patchHandoff: patchTransfer,
     closeHandoff: closeTransfer,
     openBundlePanel({ sessionId, cwd }) {
-      const decoded = decodeCloudId4(sessionId);
+      const decoded = decodeCloudId5(sessionId);
       openTransfer({ direction: decoded ? "toLocal" : "toCloud", mode: "copy", sessionId, cwd });
     },
     patchBundle(patch) {
@@ -12137,7 +13419,7 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
       ui.toast ? h13(SafeToast, {
         key: `cloud-session-toast:${ui.toast.id}`,
         text: ui.toast.text,
-        tone: ui.toast.kind === "error" ? "error" : "success",
+        tone: ui.toast.kind === "error" ? "error" : ui.toast.kind === "warning" ? "warning" : "success",
         holdMs: ui.toast.kind === "error" ? 5500 : 4e3,
         onDone: () => sessionController.dismissToast()
       }) : null,
@@ -12155,21 +13437,43 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
     );
   };
 }
-function buildContextMenuChildren({ decoded, sessionId, cwd, controller, t }) {
+function buildContextMenuChildren({ decoded, sessionId, cwd, title, sessionMeta, sessionsSvc, uiWorkspaceSvc, controller, t }) {
   if (decoded) {
     return [
       {
+        id: "switch-to-local",
+        label: t("sessionEnv.switchToLocal"),
+        run: () => {
+          if (typeof controller.switchToLocal === "function") {
+            void controller.switchToLocal({ sessionId, cwd, title, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+            return;
+          }
+          controller.openTransfer({ direction: "toLocal", sessionId, cwd });
+        }
+      },
+      {
         id: "transfer-to-local",
-        label: t("sessionEnv.moveToLocal"),
+        label: t("transfer.moreOptions"),
         run: () => controller.openTransfer({ direction: "toLocal", sessionId, cwd })
       }
     ];
   }
   return [
     {
+      id: "switch-to-cloud",
+      label: t("sessionEnv.switchToCloud"),
+      run: () => {
+        if (typeof controller.switchToCloud === "function") {
+          void controller.switchToCloud({ sessionId, cwd, title, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+          return;
+        }
+        controller.openTransfer({ direction: "toCloud", sessionId, cwd, title });
+      }
+    },
+    {
       id: "transfer-to-cloud",
-      label: t("sessionEnv.moveToCloud"),
-      run: () => controller.openTransfer({ direction: "toCloud", sessionId, cwd })
+      label: t("transfer.moreOptions"),
+      run: () => controller.openTransfer({ direction: "toCloud", sessionId, cwd, title })
     },
     {
       id: "transfer-from-cloud",
@@ -12178,7 +13482,7 @@ function buildContextMenuChildren({ decoded, sessionId, cwd, controller, t }) {
     }
   ];
 }
-function createCloudSessionMenuContribution({ target, cloudStore, controller, getSessions, observeLocale, t }) {
+function createCloudSessionMenuContribution({ target, cloudStore, controller, getSessions, getUiWorkspace, observeLocale, t }) {
   return {
     id: "dsh-cloud.session-actions",
     target,
@@ -12190,21 +13494,32 @@ function createCloudSessionMenuContribution({ target, cloudStore, controller, ge
     resolve: ({ sessionId }) => {
       const state = cloudStore.getSnapshot();
       if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return [];
-      const decoded = decodeCloudId4(sessionId);
-      const cwd = readSessionDirectory(typeof getSessions === "function" ? getSessions() : null, sessionId);
+      const sessionsSvc = typeof getSessions === "function" ? getSessions() : null;
+      const sessionMeta = readSessionMeta(sessionsSvc, sessionId);
+      const decoded = decodeCloudId5(sessionId);
+      const cwd = readSessionDirectory(sessionsSvc, sessionId);
+      const title = readSessionTitle(sessionsSvc, sessionId);
+      const uiWorkspaceSvc = typeof getUiWorkspace === "function" ? getUiWorkspace() : null;
       return [
         {
           id: "cloud-group",
           label: t("contextMenu.cloudGroup"),
           icon: { key: "dsh-cloud.cloud" },
           ...target === "sessionHeader" ? { separatorBefore: true } : {},
-          children: buildContextMenuChildren({ decoded, sessionId, cwd, controller, t })
+          children: buildContextMenuChildren({ decoded, sessionId, cwd, title, sessionMeta, sessionsSvc, uiWorkspaceSvc, controller, t })
         }
       ];
     }
   };
 }
 function dispatchHeaderMenuAction(itemId, { controller, sessionId, cwd }) {
+  if (itemId === "switch-to-local") {
+    if (typeof controller.switchToLocal === "function") {
+      void controller.switchToLocal({ sessionId, cwd });
+      return void 0;
+    }
+    controller.openTransfer({ direction: "toLocal", sessionId, cwd });
+  }
   if (itemId === "transfer-to-local") {
     controller.openTransfer({ direction: "toLocal", sessionId, cwd });
   }
@@ -12231,7 +13546,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
     const uiSnap = React13.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const [menuOpen, setMenuOpen] = React13.useState(false);
     if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
-    const decoded = decodeCloudId4(sessionId);
+    const decoded = decodeCloudId5(sessionId);
     if (!decoded) return null;
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
@@ -12244,7 +13559,8 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
     const triggerLabel = t(label);
     const ariaLabel = t(action);
     const menuItems = [
-      { id: "transfer-to-local", label: t("sessionEnv.moveToLocal"), disabled: isBusy }
+      { id: "switch-to-local", label: t("sessionEnv.switchToLocal"), disabled: isBusy },
+      { id: "transfer-to-local", label: t("transfer.moreOptions"), disabled: isBusy }
     ];
     const trigger = h13(
       "button",
@@ -12288,10 +13604,11 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
   };
 }
 
-// client-src/HeroTargetSelector.js
-var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
+// vendor/dsh-cloud/client-src/HeroTargetSelector.js
+var import_cloud_multiplexer6 = __toESM(require_cloud_multiplexer(), 1);
 var import_device_status5 = __toESM(require_device_status(), 1);
-var { decodeCloudId: decodeCloudId5 } = import_cloud_multiplexer5.default;
+var { Menu: Menu3 } = Primitives11;
+var { decodeCloudId: decodeCloudId6 } = import_cloud_multiplexer6.default;
 var h14 = React14.createElement;
 var noopSub = () => () => {
 };
@@ -12447,17 +13764,25 @@ function buildHeroMenuItems({
     }
   ];
 }
-function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd }) {
+function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd, sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc }) {
   if (itemId === "session:signin-to-cloud") {
     openSettingsSection("account");
     return true;
   }
   if (itemId === "session:transfer-to-local") {
-    sessionController?.openTransfer({ direction: "toLocal", sessionId, cwd: sessionCwd });
+    if (typeof sessionController?.switchToLocal === "function") {
+      void sessionController.switchToLocal({ sessionId, cwd: sessionCwd, title: sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+    } else {
+      sessionController?.openTransfer({ direction: "toLocal", sessionId, cwd: sessionCwd });
+    }
     return true;
   }
   if (itemId === "session:transfer-to-cloud") {
-    sessionController?.openTransfer({ direction: "toCloud", sessionId, cwd: sessionCwd });
+    if (typeof sessionController?.switchToCloud === "function") {
+      void sessionController.switchToCloud({ sessionId, cwd: sessionCwd, title: sessionTitle, sessionMeta, sessionsSvc, uiWorkspaceSvc });
+    } else {
+      sessionController?.openTransfer({ direction: "toCloud", sessionId, cwd: sessionCwd, title: sessionTitle });
+    }
     return true;
   }
   return false;
@@ -12673,6 +13998,79 @@ function resolveSelectorContext({
     envSubtitle: ""
   };
 }
+function deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap) {
+  const matched = isActiveConversation && Boolean(sessionId);
+  return {
+    isSwitchingThisSession: matched && controllerSnap?.switchingSessionId === sessionId,
+    isConfirmingThisSession: matched && controllerSnap?.pendingSwitch?.sessionId === sessionId,
+    switchingDirection: controllerSnap?.switchingDirection || null
+  };
+}
+async function dispatchTargetMenuItem(itemId, ctx) {
+  const { cloudStore, activeTarget, state, seq, clearActiveSsh, rebindTargetSession } = ctx;
+  const prevTarget = activeTarget;
+  const prevDeviceId = String(state.targetDeviceId || "");
+  if (itemId === "cloud-sandbox") {
+    if (!state.signedIn) {
+      openSettingsSection("account");
+      return;
+    }
+    cloudStore.setExecutionTarget("cloud-sandbox");
+    await rebindTargetSession({ nextTarget: "cloud-sandbox", nextDeviceId: "", prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId === "local") {
+    if (!await clearActiveSsh(seq)) return;
+    cloudStore.setExecutionTarget("local");
+    await rebindTargetSession({ nextTarget: "local", nextDeviceId: "", prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId === "cloud-this-pc" || itemId.startsWith("cloud-dev:")) {
+    const devId = itemId === "cloud-this-pc" ? "" : itemId.slice("cloud-dev:".length);
+    cloudStore.setExecutionTarget("cloud-local-target", { targetDeviceId: devId });
+    await rebindTargetSession({ nextTarget: "cloud-local-target", nextDeviceId: devId, prevTarget, prevDeviceId, seq });
+    return;
+  }
+  if (itemId.startsWith("ssh:")) {
+    await performSshMachineSelect(
+      /** @type {any} */
+      { ...ctx, machineId: itemId.slice("ssh:".length) }
+    );
+    return;
+  }
+  if (itemId === "manage-remote") openSettingsSection("remote-workspace");
+}
+function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSession, switchingDirection, env, envSubtitle, open, setOpen, t }) {
+  const StateDotComp = Primitives11.StateDot;
+  const isStateDot = typeof StateDotComp === "function" || typeof StateDotComp === "object" && StateDotComp !== null && "$$typeof" in StateDotComp;
+  const busyForSwitch = isSwitchingThisSession || isConfirmingThisSession;
+  const triggerIconNode = busyForSwitch ? isStateDot ? h14(StateDotComp, { state: "ongoing", size: 12 }) : h14(CloudOutlineIcon, { size: 16 }) : env.triggerIcon;
+  const triggerDisplayLabel = isConfirmingThisSession ? t("sessionEnv.confirmingSwitch") : isSwitchingThisSession ? t(switchingDirection === "toLocal" ? "sessionEnv.switchingToLocal" : "sessionEnv.switchingToCloud") : env.triggerLabel;
+  return h14(
+    "button",
+    {
+      type: "button",
+      className: "dshc-machineTrigger",
+      "data-cloud-target-selector": "true",
+      "aria-haspopup": "menu",
+      "aria-expanded": open,
+      "aria-busy": busyForSwitch || void 0,
+      disabled: busyForSwitch,
+      "aria-label": t("target.label"),
+      title: [triggerDisplayLabel, env.locationHint || envSubtitle].filter(Boolean).join(" \xB7 "),
+      onPointerDown: (e) => {
+        e?.stopPropagation?.();
+      },
+      onClick: () => {
+        if (!busyForSwitch) setOpen((prev) => !prev);
+      }
+    },
+    triggerIconNode,
+    h14("span", { className: "dshc-machineName" }, triggerDisplayLabel),
+    busyForSwitch ? null : h14("span", { className: env.triggerDotClass, "aria-hidden": "true" }),
+    h14(ChevronUpIcon)
+  );
+}
 function createHeroTargetSelector({
   cloudStore,
   useCloudState,
@@ -12694,8 +14092,19 @@ function createHeroTargetSelector({
       () => sessionsSvc?.list?.getSnapshot?.() || null,
       () => null
     );
+    const controllerSnap = React14.useSyncExternalStore(
+      (listener) => typeof sessionController?.subscribe === "function" ? sessionController.subscribe(listener) : noopSub(),
+      () => typeof sessionController?.getSnapshot === "function" ? sessionController.getSnapshot() : null,
+      () => null
+    );
     const isActiveConversation = variant === "composer" && Boolean(sessionId);
-    const activeSessionDecoded = sessionId ? decodeCloudId5(sessionId) : null;
+    const activeSessionDecoded = sessionId ? decodeCloudId6(sessionId) : null;
+    const {
+      isSwitchingThisSession,
+      isConfirmingThisSession,
+      switchingDirection
+    } = deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap);
+    const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : void 0;
     const canFetch = typeof fetch === "function" && Boolean(getWindowRef());
     const shouldFetchRemote = canFetch && (!isActiveConversation || !activeSessionDecoded);
     const {
@@ -12798,9 +14207,12 @@ function createHeroTargetSelector({
       });
     };
     const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
+    const sessionTitle = readSessionTitle(sessionsSvc, sessionId);
     const menuItems = isActiveConversation ? buildConversationMenuItems({
       state,
       activeSessionDecoded,
+      switching: isSwitchingThisSession,
+      confirming: isConfirmingThisSession,
       triggerLabel: env.triggerLabel,
       envSubtitle,
       locationHint: env.locationHint,
@@ -12822,75 +14234,47 @@ function createHeroTargetSelector({
         return;
       }
       const seq = ++selectionSeqRef.current;
-      const prevTarget = activeTarget;
-      const prevDeviceId = String(state.targetDeviceId || "");
       setOpen(false);
       if (typeof itemId === "string" && itemId.startsWith("session:")) {
-        dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd });
-        return;
-      }
-      if (itemId === "cloud-sandbox") {
-        if (!state.signedIn) {
-          openSettingsSection("account");
-          return;
-        }
-        cloudStore.setExecutionTarget("cloud-sandbox");
-        await rebindTargetSession({ nextTarget: "cloud-sandbox", nextDeviceId: "", prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (itemId === "local") {
-        if (!await clearActiveSsh(seq)) return;
-        cloudStore.setExecutionTarget("local");
-        await rebindTargetSession({ nextTarget: "local", nextDeviceId: "", prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (typeof itemId === "string" && (itemId === "cloud-this-pc" || itemId.startsWith("cloud-dev:"))) {
-        const devId = itemId === "cloud-this-pc" ? "" : itemId.slice("cloud-dev:".length);
-        cloudStore.setExecutionTarget("cloud-local-target", { targetDeviceId: devId });
-        await rebindTargetSession({ nextTarget: "cloud-local-target", nextDeviceId: devId, prevTarget, prevDeviceId, seq });
-        return;
-      }
-      if (typeof itemId === "string" && itemId.startsWith("ssh:")) {
-        await performSshMachineSelect({
-          machineId: itemId.slice("ssh:".length),
-          seq,
-          selectionSeqRef,
-          state,
-          canFetch,
-          cloudStore,
-          setSshError,
-          setRemoteCurrentId,
-          setRemoteStatus,
-          refreshRemoteMachines,
-          onOpenWorkspacePicker,
-          t
+        dispatchSessionMenuItem(itemId, {
+          sessionController,
+          sessionId,
+          sessionCwd,
+          sessionTitle,
+          sessionMeta,
+          sessionsSvc,
+          uiWorkspaceSvc: getUiWorkspace?.()
         });
         return;
       }
-      if (itemId === "manage-remote") {
-        openSettingsSection("remote-workspace");
-      }
+      if (typeof itemId !== "string") return;
+      await dispatchTargetMenuItem(itemId, {
+        cloudStore,
+        activeTarget,
+        state,
+        seq,
+        canFetch,
+        selectionSeqRef,
+        clearActiveSsh,
+        rebindTargetSession,
+        setSshError,
+        setRemoteCurrentId,
+        setRemoteStatus,
+        refreshRemoteMachines,
+        onOpenWorkspacePicker,
+        t
+      });
     };
-    const triggerButton = h14(
-      "button",
-      {
-        type: "button",
-        className: "dshc-machineTrigger",
-        "data-cloud-target-selector": "true",
-        "aria-haspopup": "menu",
-        "aria-expanded": open,
-        "aria-label": t("target.label"),
-        title: [env.triggerLabel, env.locationHint || envSubtitle].filter(Boolean).join(" \xB7 "),
-        onPointerDown: (e) => {
-          e?.stopPropagation?.();
-        },
-        onClick: () => setOpen((prev) => !prev)
-      },
-      env.triggerIcon,
-      h14("span", { className: "dshc-machineName" }, env.triggerLabel),
-      h14("span", { className: env.triggerDotClass, "aria-hidden": "true" }),
-      h14(ChevronUpIcon)
-    );
+    const triggerButton = renderMachineTriggerButton({
+      isSwitchingThisSession,
+      isConfirmingThisSession,
+      switchingDirection,
+      env,
+      envSubtitle,
+      open,
+      setOpen,
+      t
+    });
     return h14(
       "div",
       { className: "dshc-heroTarget" },
@@ -12901,7 +14285,7 @@ function createHeroTargetSelector({
         holdMs: 4e3,
         onDone: () => setSshError("")
       }) : null,
-      h14(import_dsh_client_ui_primitives10.Menu, {
+      h14(Menu3, {
         open,
         side: "top",
         align: "start",
@@ -12921,7 +14305,7 @@ function createHeroTargetSelector({
   };
 }
 
-// client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var name = "dsh-cloud";
 var inject = ["slots", "locale"];
 function hasSlotSpec(slots, key) {
@@ -13002,7 +14386,8 @@ function apply(ctx) {
     }
   };
   const t = ctx.locale.bind(NS);
-  const sessionController = createCloudSessionController({ cloudStore, translate: t });
+  const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, "uiWorkspace");
+  const sessionController = createCloudSessionController({ cloudStore, translate: t, getSessions, getUiWorkspace });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, "connection"),
@@ -13063,6 +14448,7 @@ function apply(ctx) {
           cloudStore,
           controller: sessionController,
           getSessions,
+          getUiWorkspace,
           observeLocale: ctx.locale,
           t
         })), `dsh-cloud: ${target} context menu`);
@@ -13105,7 +14491,6 @@ function apply(ctx) {
   const ModelSyncExtras = createModelSyncExtras({ cloudStore, useCloudState });
   const CloudModelRoutingFooter = createCloudModelRoutingFooter({ cloudStore, useCloudState });
   const CloudSessionRowBadge = createSessionRowBadge({ useCloudState });
-  const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, "uiWorkspace");
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,

@@ -674,3 +674,115 @@ test('asarUnpack ships the whole portable-bundle worker import chain', () => {
     assert.ok(unpacked.has(rel), `${rel} is imported by portable-bundle-worker but missing from build.asarUnpack`);
   }
 });
+
+test('portable-bundle preserves presentation title fallback, restores no-cwd bundles into dshHome/no-workspace, and forwards workspacePath/materialize/target metadata in exportSessionToCloud', async () => {
+  await withOwnedTempDir('wisle-bundle-switch-contract-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const workspaceDir = path.join(tmpDir, 'my-project');
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    const srcSessionId = 'ses_presentation_1';
+    const srcDir = path.join(dshHome, 'sessions', projectKey(workspaceDir), encodeSegment(srcSessionId));
+    fs.mkdirSync(srcDir, { recursive: true });
+
+    const headerLine = JSON.stringify({
+      type: 'session',
+      version: 4,
+      id: srcSessionId,
+      createdAt: 1700005000000,
+      cwd: workspaceDir,
+      isSeeded: false,
+      delegationDepth: 0,
+    });
+    const eventsText = [
+      JSON.stringify({
+        type: 'session/presentation',
+        seq: 0,
+        time: 1700005001000,
+        data: { owner: 'dsh-bots:chaojiao', title: '剁椒大肥鱼' },
+      }),
+      JSON.stringify({
+        type: 'user/message',
+        seq: 1,
+        time: 1700005002000,
+        data: { text: '准备切换到云端' },
+      }),
+    ].join('\n') + '\n';
+    fs.writeFileSync(path.join(srcDir, 'session.v4.jsonl'), `${headerLine}\n${eventsText}`, 'utf8');
+
+    // 1) presentation.title fallback without mutating ManifestSchema
+    const packed = packLocalSessionToBundle({
+      dshHome,
+      sessionId: srcSessionId,
+      spaceId: 'spc_switch',
+      cwd: workspaceDir,
+    });
+    assert.equal(packed.manifest.title, '剁椒大肥鱼');
+    assert.equal(packed.bundleSha256, computeBundleSha256(packed.manifest));
+
+    // 2) restoreBundleToLocalSession without targetCwd uses <dshHome>/no-workspace (valid non-empty header.cwd)
+    const dstHome = path.join(tmpDir, 'dst-home');
+    const restored = restoreBundleToLocalSession(packed, {
+      dshHome: dstHome,
+      localSessionId: 'ses_restored_scratch',
+    });
+    const expectedScratchCwd = path.join(dstHome, 'no-workspace');
+    assert.equal(restored.cwd, expectedScratchCwd);
+    assert.equal(fs.existsSync(expectedScratchCwd), true);
+    assert.equal(restored.sessionPath.includes(projectKey(expectedScratchCwd)), true);
+    const restoredHeader = JSON.parse(
+      decodeSessionLogBytes(fs.readFileSync(restored.sessionPath), true).toString('utf8').split('\n')[0],
+    );
+    assert.equal(restoredHeader.cwd, expectedScratchCwd);
+
+    // 3) exportSessionToCloud accepts workspacePath fallback, forwards materialize: true outside manifest, and normalizes target metadata
+    const { createPhase2CloudOps } = require('./cloud-phase2-ops');
+    let capturedUploadJson = null;
+    const ops = createPhase2CloudOps(/** @type {any} */ ({
+      getActiveSession: () => ({ userId: 'u_1', accessToken: 'tok_1', serverOrigin: 'https://cloud.example' }),
+      getDefaultDshHome: () => dshHome,
+      getActiveSpaceId: () => 'spc_switch',
+      now: () => 1700005010000,
+      clientVersion: '0.4.0',
+      apiClient: {
+        async importSessionBundle(_origin, _token, _spaceId, bodyBytes) {
+          capturedUploadJson = JSON.parse(Buffer.from(bodyBytes).toString('utf8'));
+          return {
+            sessionId: 'ses_cloud_new_1',
+            spaceId: 'spc_switch',
+            bundleId: 'bnd_1',
+            bundleSha256: capturedUploadJson.bundleSha256,
+            materialized: true,
+            targetMode: 'cloud-sandbox',
+            executionTarget: { kind: 'sandbox' },
+            session: {
+              sessionId: 'ses_cloud_new_1',
+              spaceId: 'spc_switch',
+              title: capturedUploadJson.manifest.title,
+              targetMode: 'cloud-sandbox',
+              executionTarget: { kind: 'sandbox' },
+            },
+          };
+        },
+      },
+    }));
+    try {
+      const exported = await ops.exportSessionToCloud({
+        sessionId: srcSessionId,
+        workspacePath: workspaceDir,
+      });
+      assert.ok(capturedUploadJson);
+      assert.equal(capturedUploadJson.materialize, true);
+      assert.equal('materialize' in capturedUploadJson.manifest, false);
+      assert.equal(capturedUploadJson.bundleSha256, computeBundleSha256(capturedUploadJson.manifest));
+      assert.equal(capturedUploadJson.manifest.title, '剁椒大肥鱼');
+      assert.equal(exported.ok, true);
+      assert.equal(exported.sessionId, 'ses_cloud_new_1');
+      assert.equal(exported.cloudSessionId, 'ses_cloud_new_1');
+      assert.equal(exported.materialized, true);
+      assert.equal(exported.targetMode, 'cloud-sandbox');
+      assert.deepEqual(exported.executionTarget, { kind: 'sandbox' });
+    } finally {
+      ops.closeLedger();
+    }
+  });
+});

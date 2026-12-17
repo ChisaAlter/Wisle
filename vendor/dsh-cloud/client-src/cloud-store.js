@@ -302,18 +302,57 @@ export function createCloudStore(options = {}) {
   /** @param {string} sessionId @param {'cloud-local-target' | 'cloud-sandbox' | 'cloud-unconfirmed' | 'local'} mode @param {{ spaceId?: string, deviceId?: string }} [meta] */
   const recordSessionTarget = (sessionId, mode, meta = {}) => {
     if (!sessionId) return;
-    setState((prev) => ({
-      ...prev,
-      sessionTargets: { ...prev.sessionTargets, [sessionId]: mode },
-      sessionTargetMeta: {
-        ...(prev.sessionTargetMeta || {}),
-        [sessionId]: {
-          mode,
-          spaceId: String(meta?.spaceId || '').trim(),
-          deviceId: String(meta?.deviceId || '').trim(),
+    const spaceId = String(meta?.spaceId || '').trim();
+    const deviceId = String(meta?.deviceId || '').trim();
+    setState((prev) => {
+      const prevMeta = prev.sessionTargetMeta?.[sessionId];
+      if (
+        prev.sessionTargets?.[sessionId] === mode
+        && prevMeta?.mode === mode
+        && prevMeta?.spaceId === spaceId
+        && prevMeta?.deviceId === deviceId
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        sessionTargets: { ...prev.sessionTargets, [sessionId]: mode },
+        sessionTargetMeta: {
+          ...(prev.sessionTargetMeta || {}),
+          [sessionId]: { mode, spaceId, deviceId },
         },
-      },
-    }));
+      };
+    });
+  };
+
+  /** @param {Array<{ sessionId: string, mode: 'cloud-local-target' | 'cloud-sandbox' | 'cloud-unconfirmed' | 'local', spaceId?: string, deviceId?: string }>} entries */
+  const syncSessionTargets = (entries) => {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    setState((prev) => {
+      let nextTargets = prev.sessionTargets;
+      let nextMeta = prev.sessionTargetMeta || {};
+      let changed = false;
+      for (const item of entries) {
+        if (!item?.sessionId || !item.mode) continue;
+        const spaceId = String(item.spaceId || '').trim();
+        const deviceId = String(item.deviceId || '').trim();
+        const prevMeta = nextMeta[item.sessionId];
+        if (
+          nextTargets?.[item.sessionId] === item.mode
+          && prevMeta?.mode === item.mode
+          && prevMeta?.spaceId === spaceId
+          && prevMeta?.deviceId === deviceId
+        ) continue;
+        if (!changed) {
+          nextTargets = { ...(prev.sessionTargets || {}) };
+          nextMeta = { ...(prev.sessionTargetMeta || {}) };
+          changed = true;
+        }
+        nextTargets[item.sessionId] = item.mode;
+        nextMeta[item.sessionId] = { mode: item.mode, spaceId, deviceId };
+      }
+      return changed ? { ...prev, sessionTargets: nextTargets, sessionTargetMeta: nextMeta } : prev;
+    });
   };
 
   /**
@@ -396,6 +435,7 @@ export function createCloudStore(options = {}) {
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,
+    syncSessionTargets,
     runWithCreateTarget,
     matchCreateTargetOverride,
     setServer: (payload) => runBridgeCall('setServer', [payload], (res) => {
@@ -551,5 +591,54 @@ export function createCloudStore(options = {}) {
         lastBundleMigration: { direction: 'import', ok: false, error },
       }));
     }, { requireSameSession: true, requireSameSpace: true }),
+    startCloudSwitch: async (/** @type {Record<string, any>} */ payload) => {
+      if (disposed || !bridge || typeof bridge.startCloudSwitch !== 'function') {
+        return { ok: false, unavailable: true, errorCode: 'SWITCH_BRIDGE_UNAVAILABLE' };
+      }
+      try {
+        return await bridge.startCloudSwitch(payload);
+      } catch (err) {
+        return {
+          ok: false,
+          state: 'ABORTED',
+          errorCode: err && typeof err === 'object' && typeof /** @type {any} */ (err).code === 'string'
+            ? /** @type {any} */ (err).code
+            : 'SWITCH_FAILED',
+          errorMessage: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    getCloudSwitch: async (/** @type {Record<string, any>} */ payload) => {
+      if (disposed || !bridge || typeof bridge.getCloudSwitch !== 'function') {
+        return { ok: false, unavailable: true, errorCode: 'SWITCH_BRIDGE_UNAVAILABLE' };
+      }
+      try {
+        return await bridge.getCloudSwitch(payload);
+      } catch (err) {
+        return {
+          ok: false,
+          state: 'UNKNOWN_PENDING_CONFIRMATION',
+          confirmationPending: true,
+          errorCode: err && typeof err === 'object' && typeof /** @type {any} */ (err).code === 'string'
+            ? /** @type {any} */ (err).code
+            : 'SWITCH_QUERY_FAILED',
+          errorMessage: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    listPendingCloudSwitches: async (/** @type {Record<string, any> | undefined} */ opts) => {
+      if (disposed || !bridge || typeof bridge.listPendingCloudSwitches !== 'function') {
+        return { ok: false, unavailable: true, switches: [] };
+      }
+      try {
+        return await bridge.listPendingCloudSwitches(opts);
+      } catch (err) {
+        return {
+          ok: false,
+          switches: [],
+          errorMessage: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
   };
 }

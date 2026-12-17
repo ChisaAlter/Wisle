@@ -537,6 +537,7 @@ export function RemoteSection({
                                   type="submit"
                                   disabled={busy || !renameDraft.trim()}
                                   loading={pending?.kind === 'rename' && pending.id === device.id}
+                                  feedback={pending?.kind === 'rename' && pending.id === device.id ? t('saving') : undefined}
                                 >
                                   {t('save')}
                                 </Button>
