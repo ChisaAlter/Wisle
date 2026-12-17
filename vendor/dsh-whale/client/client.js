@@ -68,7 +68,7 @@ if (typeof document !== "undefined") {
   __style2 = __existing2 || (typeof document.createElement === "function" ? document.createElement("style") : null);
   if (__style2) {
     if (typeof __style2.setAttribute === "function") __style2.setAttribute("data-dsh-whale-style", __id2);
-    __style2.textContent = "/* WhaleIsle Bots Panels, Conversation Chrome, Group Room & Settings Styles.\r\n * Strictly driven by DSHD design-language & motion tokens \u2014 zero theme branches,\r\n * zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals. */\r\n\r\n.dsh-bots-panel-root,\r\n.dsh-bots-group-room,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions,\r\n.dsh-bots-conv-frame,\r\n.dsh-bots-global-settings {\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--dsw-font-family);\r\n  box-sizing: border-box;\r\n}\r\n\r\n/* ---- Shared Panel Controls ---- */\r\n.dsh-bots-pbtn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 6px;\r\n  height: 28px;\r\n  padding: 0 12px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: scale(0.975);\r\n  transition:\r\n    background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn[aria-haspopup],\r\n.dsh-bots-pmenu-wrap > .dsh-bots-pbtn {\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn[aria-haspopup]:active:not(:disabled),\r\n.dsh-bots-pmenu-wrap > .dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: none;\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  transition: background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-pbtn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-border-l3);\r\n  outline-offset: 1px;\r\n}\r\n\r\n.dsh-bots-pbtn-xs {\r\n  height: 26px;\r\n  padding: 0 11px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-pbtn-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  padding: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pbtn-xs.dsh-bots-pbtn-icon {\r\n  width: 24px;\r\n  height: 24px;\r\n  border-radius: var(--dsw-radius-sm);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-icon:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-icon[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-pbtn-primary {\r\n  background: var(--dsw-alias-button-primary-fill);\r\n  color: var(--dsw-alias-label-primary-foreground);\r\n  border-color: transparent;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-primary:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-primary-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-ghost {\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-ghost:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pinput,\r\n.dsh-bots-pselect,\r\n.dsh-bots-ptextarea {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  padding: 6px 10px;\r\n  outline: none;\r\n  transition: border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pinput:focus,\r\n.dsh-bots-pselect:focus,\r\n.dsh-bots-ptextarea:focus {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  box-shadow: 0 0 0 2px var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pselect option {\r\n  background: var(--dsw-alias-bg-panel-solid);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-select-inline {\r\n  flex: 0 0 auto;\r\n  min-width: 96px;\r\n}\r\n\r\n.dsh-bots-pselect.dsh-bots-select-inline {\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-who-add-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-who-channel-select {\r\n  flex: 0 0 auto;\r\n  min-width: 104px;\r\n}\r\n\r\n.dsh-bots-who-input {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-row > .dsh-bots-pinput {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-ptextarea {\r\n  resize: vertical;\r\n  min-height: 76px;\r\n}\r\n\r\n.dsh-bots-ptextarea-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 19px;\r\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\r\n}\r\n\r\n.dsh-bots-badge {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  min-width: 16px;\r\n  height: 18px;\r\n  padding: 0 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  font-size: 11px;\r\n  line-height: 14px;\r\n  font-weight: 500;\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-badge-warn {\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 48%, var(--dsw-alias-label-primary));\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-badge-accent {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-badge-success {\r\n  background: var(--dsw-alias-state-success-tertiary);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 48%, var(--dsw-alias-label-primary));\r\n}\r\n\r\n.dsh-bots-badge-danger {\r\n  background: var(--dsw-alias-interactive-bg-hover-danger);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, var(--dsw-alias-label-primary));\r\n}\r\n\r\n/* ---- Dropdown Menu inside Panels / Header ---- */\r\n.dsh-bots-pmenu-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n}\r\n\r\n.dsh-bots-pmenu {\r\n  position: absolute;\r\n  top: calc(100% + 4px);\r\n  right: 0;\r\n  z-index: 120;\r\n  min-width: 192px;\r\n  max-width: 268px;\r\n  padding: 4px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pmenu-left {\r\n  right: auto;\r\n  left: 0;\r\n}\r\n\r\n.dsh-bots-pmenu-item {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  width: 100%;\r\n  min-height: 30px;\r\n  padding: 5px 8px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: var(--dsh-popover-item-radius, var(--dsh-ctrl-radius, var(--dsw-radius-sm)));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-item[aria-selected='true'],\r\n.dsh-bots-pmenu-item[aria-checked='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pmenu-item-label {\r\n  flex: 1 1 auto;\r\n  min-width: 0;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-pmenu-check {\r\n  flex: none;\r\n  margin-left: auto;\r\n  color: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-pmenu-item-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-sep {\r\n  height: 0.5px;\r\n  background: var(--dsw-alias-border-l1);\r\n  margin: 4px 8px;\r\n}\r\n\r\n/* ---- Switch (matches ui-primitives Switch.module.css) ---- */\r\n.dsh-bots-switch {\r\n  box-sizing: border-box;\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: 36px;\r\n  height: 20px;\r\n  padding: 2px;\r\n  border: 0;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-border-l3);\r\n  cursor: pointer;\r\n  flex: none;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] {\r\n  background: var(--dsw-alias-switch-track-checked);\r\n}\r\n\r\n.dsh-bots-switch:active:not(:disabled) {\r\n  transform: scale(0.96);\r\n}\r\n\r\n.dsh-bots-switch:disabled {\r\n  opacity: 0.45;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-switch:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: 2px;\r\n}\r\n\r\n.dsh-bots-switch-thumb {\r\n  display: block;\r\n  width: 16px;\r\n  height: 16px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-switch-thumb);\r\n  transition:\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] .dsh-bots-switch-thumb {\r\n  background: var(--dsw-alias-switch-thumb-checked);\r\n  transform: translateX(16px);\r\n}\r\n\r\n/* ---- Conversation Header Chrome (Scheme A frameless typographic L1) ---- */\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  flex: none;\r\n  min-width: 0;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-actions-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 4px 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n  pointer-events: none;\r\n}\r\n\r\n.dsh-bots-conv-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  gap: 0;\r\n  padding: 0 8px 0 5px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-pill[aria-expanded='true'] {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-pill:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-pill:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-pill-icon {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  margin-left: 6px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-botname {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-pill-dot {\r\n  display: inline-block;\r\n  flex: none;\r\n  width: 2px;\r\n  height: 2px;\r\n  margin: 0 5px;\r\n  border-radius: 50%;\r\n  background: var(--dsw-alias-label-tertiary);\r\n  font-size: 0;\r\n  line-height: 0;\r\n  color: transparent;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-conv-pill-chatname {\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-arrow {\r\n  flex: none;\r\n  margin-left: 5px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  padding: 0;\r\n  gap: 2px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  overflow: visible;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  height: 30px;\r\n  min-width: 30px;\r\n  padding: 0 9px;\r\n  box-sizing: border-box;\r\n  border: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-toolbar-icon-btn {\r\n  width: 30px;\r\n  padding: 0;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary {\r\n  overflow: visible;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-toolbar-btn:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:active {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  transform: scale(0.94);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-icon-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-conv-icon-badge {\r\n  position: absolute;\r\n  top: -5px;\r\n  right: -6px;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  min-width: 14px;\r\n  height: 14px;\r\n  padding: 0 3px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-size: 10px;\r\n  font-weight: 600;\r\n  line-height: 12px;\r\n  text-align: center;\r\n  font-variant-numeric: tabular-nums;\r\n  box-sizing: border-box;\r\n  pointer-events: none;\r\n}\r\n\r\n/* Desktop wide row shows frameless labels & ghost actions directly; narrow containers\r\n   collapse smoothly to 0fr and reveal on hover/focus without overlapping sibling controls. */\r\n.dsh-bots-reveal-label,\r\n.dsh-bots-reveal-slot {\r\n  display: grid;\r\n  min-width: 0;\r\n  grid-template-columns: 1fr;\r\n  opacity: 1;\r\n  transform: translateX(0);\r\n  pointer-events: auto;\r\n  transition:\r\n    grid-template-columns var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    opacity var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-reveal-clip,\r\n.dsh-bots-reveal-slot-clip {\r\n  min-width: 0;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-reveal-text {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  box-sizing: border-box;\r\n  width: max-content;\r\n  max-width: var(--bot-label-room, 220px);\r\n  padding: 0 0 0 7px;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary .dsh-bots-reveal-text {\r\n  padding-left: 5px;\r\n  font-size: 13px;\r\n}\r\n\r\n.dsh-bots-reveal-slot-inner {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: max-content;\r\n  gap: 2px;\r\n}\r\n\r\n@container (max-width: 560px) {\r\n  .dsh-bots-conv-lead,\r\n  .dsh-bots-conv-actions {\r\n    --bot-label-room: 112px;\r\n  }\r\n\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot {\r\n    grid-template-columns: 0fr;\r\n    opacity: 0;\r\n    transform: translateX(-4px);\r\n  }\r\n\r\n  .dsh-bots-reveal-slot {\r\n    pointer-events: none;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar-primary {\r\n    padding: 0;\r\n    width: 30px;\r\n  }\r\n\r\n  .dsh-bots-conv-pill[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-pill:focus-visible .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-label {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-conv-toolbar-primary {\r\n    width: auto;\r\n    padding: 0 9px;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-slot {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n    pointer-events: auto;\r\n  }\r\n}\r\n\r\n@media (hover: hover) {\r\n  @container (max-width: 560px) {\r\n    .dsh-bots-conv-pill:hover .dsh-bots-reveal-label,\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-label {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-conv-toolbar-primary {\r\n      width: auto;\r\n      padding: 0 9px;\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-slot {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n      pointer-events: auto;\r\n    }\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-frame {\r\n  position: relative;\r\n  display: flex;\r\n  flex-direction: column;\r\n  flex: 1;\r\n  min-width: 0;\r\n  min-height: 0;\r\n  color: inherit;\r\n}\r\n\r\n.dsh-bots-paused-banner {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 8px 16px;\r\n  border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: var(--dsw-alias-state-warn-label);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-paused-banner-left {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-overlay {\r\n  position: absolute;\r\n  inset: 0;\r\n  z-index: 25;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  padding: 20px;\r\n  background: var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1));\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n}\r\n\r\n.dsh-bots-first-card {\r\n  margin: 12px 16px;\r\n  padding: 14px 16px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-2));\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-family: var(--dsw-font-family);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n/* ---- Right Panel Shell & Header (transparent root reveals AppFrame material) ---- */\r\n.dsh-bots-panel-root {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  min-width: 0;\r\n  background: transparent;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n}\r\n\r\n.dsh-bots-panel-header {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 10px;\r\n  padding: 10px 12px 6px;\r\n}\r\n\r\n.dsh-bots-panel-avatar-trigger {\r\n  position: relative;\r\n  padding: 0;\r\n  border: none;\r\n  background: transparent;\r\n  cursor: pointer;\r\n  border-radius: var(--dsw-radius-inset);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-panel-meta {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-panel-name {\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-sub {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  flex: none;\r\n}\r\n\r\n/* Lightweight underline navigation bar */\r\n.dsh-bots-panel-tabs-wrap {\r\n  flex: none;\r\n  padding: 0 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-panel-tabs {\r\n  display: flex;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n  padding: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-panel-tab {\r\n  position: relative;\r\n  flex: 1 1 0;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  height: 32px;\r\n  box-sizing: border-box;\r\n  padding: 0 6px;\r\n  min-width: 0;\r\n  border: none;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)) var(--dsh-ctrl-radius, var(--dsw-radius-sm)) 0 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 400;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-panel-tab:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true'] {\r\n  background: transparent;\r\n  box-shadow: none;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true']::after {\r\n  content: '';\r\n  position: absolute;\r\n  left: 10px;\r\n  right: 10px;\r\n  bottom: 0;\r\n  height: 2px;\r\n  border-radius: 1px;\r\n  background: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-panel-scroll {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 12px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n/* ---- Activity / Overview Tab & Work Items ---- */\r\n.dsh-bots-filter-bar {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 26px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-chip[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border-color: var(--dsw-alias-border-l3);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-psection {\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 8px;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-section-head {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-section-title {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pcard {\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  padding: 10px 12px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  text-align: left;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-pcard-warn {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-row-left {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-ellipsis {\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-muted {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n/* Restrained empty state \u2014 no dashed borders */\r\n.dsh-bots-empty {\r\n  padding: 20px 12px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-item-group-btn {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  width: 100%;\r\n  padding: 4px 2px;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-item-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-inset);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-item-row:hover {\r\n    border-color: var(--dsw-alias-border-l2);\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-item-row-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 2px;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-bulk-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border: 0.5px solid var(--dsw-alias-border-l3);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ask-option {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  cursor: pointer;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  color: var(--dsw-alias-label-primary);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-ask-option:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-ask-option[data-selected='true'] {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-timeline-entry {\r\n  padding: 8px 10px;\r\n  border-left: 2px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n/* ---- Chats & Files Tabs ---- */\r\n.dsh-bots-tree-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 6px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  cursor: pointer;\r\n  border: none;\r\n  background: transparent;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-tree-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-tree-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-pworker-list {\r\n  margin-left: 18px;\r\n  padding-left: 8px;\r\n  border-left: 0.5px solid var(--dsw-alias-border-l1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-files-split {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  flex: 1;\r\n  min-height: 0;\r\n}\r\n\r\n.dsh-bots-file-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  max-height: 196px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-file-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  -webkit-appearance: none;\r\n  appearance: none;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-file-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-file-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-file-editor {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  flex: 1;\r\n  min-height: 200px;\r\n}\r\n\r\n/* ---- Multi-Bot Group Room View (aligned with WhaleIsle Canvas & InputBar) ---- */\r\n.dsh-bots-group-room {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-group-header {\r\n  flex: none;\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 12px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-group-threads {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 8px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-group-feed {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 20px 24px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-group-msg {\r\n  max-width: min(760px, 100%);\r\n  width: 100%;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n}\r\n\r\n.dsh-bots-group-user-bubble {\r\n  align-self: flex-end;\r\n  max-width: 82%;\r\n  padding: 10px 15px;\r\n  border-radius: var(--dsh-bubble-radius, var(--dsw-radius-lg));\r\n  background: var(--dsh-bubble-user-bg, var(--dsw-specific-bubble));\r\n  border: 0.5px solid var(--dsh-bubble-user-border, var(--dsw-alias-border-l2));\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-bot-bubble {\r\n  align-self: flex-start;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 14px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l1));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-bot-body {\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-mention {\r\n  display: inline;\r\n  padding: 0 4px;\r\n  border-radius: var(--dsw-radius-xs);\r\n  background: var(--dsw-alias-state-business-tertiary);\r\n  color: var(--dsw-alias-state-business-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-group-composer-wrap {\r\n  flex: none;\r\n  padding: 8px 20px 16px;\r\n  position: relative;\r\n}\r\n\r\n.dsh-bots-group-composer {\r\n  max-width: 760px;\r\n  margin: 0 auto;\r\n  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));\r\n  corner-shape: round;\r\n  background: var(--dsh-composer-bg, var(--dsw-specific-input-major));\r\n  border: 0;\r\n  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));\r\n  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);\r\n  box-shadow: var(--dsh-composer-shadow, var(--dsw-elevation-stroke));\r\n  padding: 12px 14px 10px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  transition: box-shadow var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-composer:hover {\r\n    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, var(--dsw-elevation-stroke)));\r\n  }\r\n}\r\n\r\n.dsh-bots-group-composer:focus-within {\r\n  box-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));\r\n}\r\n\r\n.dsh-bots-group-composer-input {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  outline: none;\r\n  padding: 0 2px;\r\n  min-height: 44px;\r\n  resize: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n}\r\n\r\n.dsh-bots-group-composer-input::placeholder {\r\n  color: var(--dsw-alias-label-placeholder);\r\n}\r\n\r\n.dsh-bots-group-send-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  width: 32px;\r\n  height: 32px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-button-info-fill);\r\n  color: var(--dsw-alias-label-on-color);\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-send-btn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-info-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-group-send-btn:active:not(:disabled) {\r\n  transform: scale(0.95);\r\n}\r\n\r\n.dsh-bots-group-send-btn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-mention-popup {\r\n  position: absolute;\r\n  bottom: calc(100% + 4px);\r\n  left: 50%;\r\n  transform: translateX(-50%);\r\n  width: min(360px, calc(100% - 32px));\r\n  max-height: 220px;\r\n  overflow-y: auto;\r\n  padding: 4px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsw-shadow-lv3);\r\n  z-index: 60;\r\n}\r\n\r\n/* ---- BotSettingsView (Dual Host: panel | page) & GlobalBotsSettings ---- */\r\n.dsh-bots-settings-page {\r\n  height: 100%;\r\n  overflow-y: auto;\r\n  padding: 20px 24px 40px;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-page-inner {\r\n  max-width: 680px;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-settings-panel {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-crumb {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 10px 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-settings-crumb-link {\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  padding: 2px 6px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-crumb-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-crumb-current {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-settings-body {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 16px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n}\r\n\r\n.dsh-bots-settings-hero {\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  padding: 14px 16px;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-settings-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 10px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n}\r\n\r\nbutton.dsh-bots-settings-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  color: inherit;\r\n  font: inherit;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  button.dsh-bots-settings-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-settings-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-settings-nav-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 16px;\r\n  border-radius: 0;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-nav-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-nav-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n/* Fallback layout classes matching ui-primitives SettingsLayout for test/headless environments */\r\n.dsh-bots-ui-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-header {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 0 2px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-title {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-action {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-group-desc {\r\n  margin: 0;\r\n  padding: 0 2px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  min-width: 0;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-ui-card > * + * {\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-ui-row {\r\n  box-sizing: border-box;\r\n  display: flex;\r\n  flex-direction: column;\r\n  justify-content: center;\r\n  gap: 10px;\r\n  min-height: 52px;\r\n  min-width: 0;\r\n  padding: 14px 16px;\r\n}\r\n\r\n.dsh-bots-ui-row-main {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 16px;\r\n  width: 100%;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-top .dsh-bots-ui-row-main {\r\n  align-items: flex-start;\r\n}\r\n\r\n.dsh-bots-ui-row-text {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-ui-row-title-line {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-row-badge {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-row-control {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-ui-empty {\r\n  padding: 20px 16px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar {\r\n  position: sticky;\r\n  bottom: 0;\r\n  z-index: 5;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  flex-wrap: wrap;\r\n  gap: 12px;\r\n  padding: 10px 14px;\r\n  border: 0;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));\r\n  box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2), var(--dsw-shadow-lv2);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-status {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-dot {\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-msg {\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-actions {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  margin-left: auto;\r\n}\r\n\r\n.dsh-bots-settings-grid {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-soul-read {\r\n  padding: 14px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  white-space: pre-wrap;\r\n  font-size: 13px;\r\n  line-height: 22px;\r\n  min-height: 180px;\r\n  cursor: text;\r\n}\r\n\r\n.dsh-bots-undo-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-undo-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 24px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-toast-label) 32%, transparent);\r\n  background: transparent;\r\n  color: var(--dsw-alias-toast-label);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-undo-btn:hover {\r\n    background: color-mix(in srgb, var(--dsw-alias-toast-label) 12%, transparent);\r\n}\r\n}\r\n\r\n.dsh-bots-global-settings {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n  width: 100%;\r\n  max-width: 880px;\r\n}\r\n\r\n.dsh-bots-global-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 14px 16px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-global-row-text {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-global-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-global-row-title-inline {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-global-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-global-select {\r\n  width: auto;\r\n  min-width: 160px;\r\n}\r\n\r\n.dsh-bots-global-bots-block {\r\n  padding: 14px 16px 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-global-bot-meta {\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-global-bot-name {\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-global-chevron {\r\n  opacity: 0.6;\r\n}\r\n\r\n.dsh-bots-diff-add {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-diff-del {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Ketchup Rolling Digest, Evidence Links & Today Cost Strip ---- */\r\n.dsh-bots-digest {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-digest-strip {\r\n  display: grid;\r\n  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-digest-stat {\r\n  cursor: pointer;\r\n  color: var(--dsw-alias-label-primary);\r\n  font: inherit;\r\n  text-align: start;\r\n  overflow-wrap: anywhere;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-digest-stat[aria-pressed='true'] {\r\n  outline: 1px solid var(--dsw-alias-label-primary);\r\n  outline-offset: -1px;\r\n}\r\n\r\n.dsh-bots-digest-stat strong {\r\n  font-size: 16px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-digest-stat[data-warn='true'] {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-digest-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-empty {\r\n  padding: 4px 8px 6px 20px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-digest-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-item {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 6px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-digest-item:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-card-title-btn {\r\n  border: none;\r\n  background: transparent;\r\n  padding: 0;\r\n  font: inherit;\r\n  font-weight: 600;\r\n  color: inherit;\r\n  cursor: pointer;\r\n  text-align: left;\r\n  min-width: 0;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-card-title-btn:hover {\r\n    text-decoration: underline;\r\n}\r\n}\r\n\r\n.dsh-bots-decision-meta {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-links {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-link {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  max-width: 100%;\r\n  padding: 2px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-link);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-decoration: none;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-evidence-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-budget-strip {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  margin-top: auto;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-budget-strip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-num {\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n/* ---- Decisions TSV Table, Code Previews, Inspector & Budget Subpages ---- */\r\n.dsh-bots-tsv-wrap {\r\n  width: 100%;\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-tsv-table {\r\n  width: 100%;\r\n  border-collapse: collapse;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-tsv-table th,\r\n.dsh-bots-tsv-table td {\r\n  padding: 6px 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  text-align: left;\r\n  vertical-align: top;\r\n}\r\n\r\n.dsh-bots-tsv-table th {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-tsv-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n}\r\n\r\n.dsh-bots-code-pre {\r\n  margin: 0;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-markdown-code-block);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  max-height: 180px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-code-pre-tall {\r\n  max-height: 320px;\r\n}\r\n\r\n.dsh-bots-tool-pills {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n  margin-top: 6px;\r\n}\r\n\r\n.dsh-bots-tool-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 4px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-grid {\r\n  display: grid;\r\n  grid-template-columns: repeat(2, minmax(0, 1fr));\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-budget-metric {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-metric strong {\r\n  font-size: 15px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-field {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-crew-choice {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  font-size: 13px;\r\n  font-weight: 500;\r\n  min-height: 26px;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-route-select {\r\n  width: 236px;\r\n  min-width: 180px;\r\n  max-width: 248px;\r\n  height: 28px;\r\n  padding: 0 8px;\r\n  font-size: 12px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n/* ---- Unified IM Connectors (v2 Group Routing + Capability + Plan-Gate Preview) ---- */\r\n.dsh-bots-connectors-layout {\r\n  display: grid;\r\n  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);\r\n  gap: 16px;\r\n  align-items: start;\r\n}\r\n\r\n@media (max-width: 960px) {\r\n  .dsh-bots-connectors-layout {\r\n    grid-template-columns: minmax(0, 1fr);\r\n  }\r\n}\r\n\r\n.dsh-bots-connectors-main {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-channel-row {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px 12px;\r\n  padding: 10px 12px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-channel-row:first-of-type {\r\n  border-top: none;\r\n}\r\n\r\n.dsh-bots-channel-row:hover {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n.dsh-bots-channel-meta {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 148px;\r\n  flex: 0 1 auto;\r\n}\r\n\r\n.dsh-bots-channel-controls {\r\n  display: flex;\r\n  align-items: center;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  flex: 1 1 auto;\r\n  justify-content: flex-end;\r\n}\r\n\r\n.dsh-bots-segmented {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  padding: 2px;\r\n  border-radius: 8px;\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  gap: 2px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-segmented-btn {\r\n  border: 1px solid transparent;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  padding: 3px 8px;\r\n  border-radius: 6px;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-segmented-btn:hover {\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-segmented-btn.is-active {\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  border-color: var(--dsw-alias-border-l2);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-task-toggle {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-preview {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 10px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-plangate-preview-head {\r\n  padding: 10px 14px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  font-size: 13px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-preview-body {\r\n  padding: 14px;\r\n}\r\n\r\n.dsh-bots-plangate-card {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 8px;\r\n  padding: 14px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-plangate-card-title {\r\n  font-size: 15px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-steps {\r\n  margin: 0;\r\n  padding: 0;\r\n  list-style: none;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  font-size: 13px;\r\n  line-height: 19px;\r\n}\r\n\r\n.dsh-bots-plangate-step {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-step-num {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-weight: 500;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-actions {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-feedback {\r\n  margin: 0;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n/* ---- Group Room Image Attachments & Fleet Ready Card ---- */\r\n.dsh-bots-group-attachments,\r\n.dsh-bots-group-msg-images {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  margin-top: 4px;\r\n}\r\n\r\n.dsh-bots-group-attach-item,\r\n.dsh-bots-group-img-chip {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-group-img-thumb {\r\n  display: block;\r\n  width: 56px;\r\n  height: 56px;\r\n  object-fit: cover;\r\n}\r\n\r\n.dsh-bots-group-attach-remove {\r\n  position: absolute;\r\n  top: 2px;\r\n  right: 2px;\r\n  width: 18px;\r\n  height: 18px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-fleet-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-fleet-body {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  margin-top: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-fleet-roster {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n@media (prefers-reduced-motion: reduce) {\r\n  .dsh-bots-pmenu {\r\n    animation: none;\r\n  }\r\n\r\n  .dsh-bots-pbtn,\r\n  .dsh-bots-pbtn[aria-haspopup],\r\n  .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,\r\n  .dsh-bots-pinput,\r\n  .dsh-bots-pselect,\r\n  .dsh-bots-ptextarea,\r\n  .dsh-bots-pmenu-item,\r\n  .dsh-bots-switch,\r\n  .dsh-bots-switch-thumb,\r\n  .dsh-bots-conv-pill,\r\n  .dsh-bots-conv-toolbar-btn,\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot,\r\n  .dsh-bots-panel-tab,\r\n  .dsh-bots-chip,\r\n  .dsh-bots-item-row,\r\n  .dsh-bots-ask-option,\r\n  .dsh-bots-tree-row,\r\n  .dsh-bots-group-composer,\r\n  .dsh-bots-group-send-btn,\r\n  .dsh-bots-settings-crumb-link,\r\n  .dsh-bots-settings-nav-row,\r\n  .dsh-bots-digest-item,\r\n  .dsh-bots-evidence-link,\r\n  .dsh-bots-budget-strip {\r\n    transition: none;\r\n  }\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pmenu {\r\n  animation: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-pbtn[aria-haspopup],\r\n:root[data-dsh-minimal] .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-conv-pill,\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-label,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-slot,\r\n:root[data-dsh-minimal] .dsh-bots-switch,\r\n:root[data-dsh-minimal] .dsh-bots-switch-thumb,\r\n:root[data-dsh-minimal] .dsh-bots-digest-item,\r\n:root[data-dsh-minimal] .dsh-bots-group-composer,\r\n:root[data-dsh-minimal] .dsh-bots-evidence-link,\r\n:root[data-dsh-minimal] .dsh-bots-budget-strip {\r\n  transition: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-group-composer {\r\n  outline: 1px solid var(--dsh-composer-border, var(--dsw-alias-border-l3));\r\n  outline-offset: -1px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-group-composer:focus-within {\r\n  outline: 1.5px solid var(--dsh-composer-border-hover, var(--dsw-alias-border-l4));\r\n  outline-offset: -1.5px;\r\n}\r\n\r\n/* ---- P0-7 Narrow Container Wrap + P1-1 Project Chip + P1-2 Waiting Badge ---- */\r\n.dsh-bots-panel-root,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-settings-panel,\r\n.dsh-bots-global-settings {\r\n  container-type: inline-size;\r\n}\r\n\r\n.dsh-bots-project-control {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  flex-wrap: wrap;\r\n}\r\n\r\n@container (max-width: 420px) {\r\n  .dsh-bots-settings-row {\r\n    flex-direction: column;\r\n    align-items: stretch;\r\n    gap: 8px;\r\n  }\r\n\r\n  .dsh-bots-settings-row > :last-child {\r\n    align-self: flex-start;\r\n    max-width: 100%;\r\n  }\r\n}\r\n\r\n.dsh-bots-project-chip-row {\r\n  display: flex;\r\n  align-items: center;\r\n  padding: 2px 0;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-project-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 5px;\r\n  max-width: 100%;\r\n  padding: 3px 9px;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-bg-module-platform);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 11.5px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-project-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-waiting-ring {\r\n  display: inline-block;\r\n  width: 8px;\r\n  height: 8px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\r\n  background: transparent;\r\n  box-sizing: border-box;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-badge-waiting {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  color: var(--dsw-alias-label-secondary);\r\n  background: var(--dsw-alias-bg-module-platform);\r\n}\r\n\r\n.dsh-bots-wait-banner {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 7px 9px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-size: 12px;\r\n  line-height: 17px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn:active {\r\n  transform: none;\r\n}\r\n";
+    __style2.textContent = "/* WhaleIsle Bots Panels, Conversation Chrome, Group Room & Settings Styles.\r\n * Strictly driven by DSHD design-language & motion tokens \u2014 zero theme branches,\r\n * zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals. */\r\n\r\n.dsh-bots-panel-root,\r\n.dsh-bots-group-room,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions,\r\n.dsh-bots-conv-frame,\r\n.dsh-bots-global-settings {\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--dsw-font-family);\r\n  box-sizing: border-box;\r\n}\r\n\r\n/* ---- Shared Panel Controls ---- */\r\n.dsh-bots-pbtn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 6px;\r\n  height: 28px;\r\n  padding: 0 12px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: scale(0.975);\r\n  transition:\r\n    background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn[aria-haspopup],\r\n.dsh-bots-pmenu-wrap > .dsh-bots-pbtn {\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn[aria-haspopup]:active:not(:disabled),\r\n.dsh-bots-pmenu-wrap > .dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: none;\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  transition: background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn:disabled:not([aria-busy='true']) {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-pbtn[aria-busy='true']:disabled {\r\n  opacity: 1;\r\n  cursor: progress;\r\n}\r\n\r\n.dsh-bots-pbtn-primary[aria-busy='true']:disabled {\r\n  background: var(--dsw-alias-button-primary-hover);\r\n  color: var(--dsw-alias-label-primary-foreground);\r\n}\r\n\r\n.dsh-bots-pbtn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-border-l3);\r\n  outline-offset: 1px;\r\n}\r\n\r\n.dsh-bots-pbtn-xs {\r\n  height: 26px;\r\n  padding: 0 11px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-pbtn-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  padding: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pbtn-xs.dsh-bots-pbtn-icon {\r\n  width: 24px;\r\n  height: 24px;\r\n  border-radius: var(--dsw-radius-sm);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-icon:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-icon[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-pbtn-primary {\r\n  background: var(--dsw-alias-button-primary-fill);\r\n  color: var(--dsw-alias-label-primary-foreground);\r\n  border-color: transparent;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-primary:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-primary-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-ghost {\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-ghost:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pinput,\r\n.dsh-bots-pselect,\r\n.dsh-bots-ptextarea {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  padding: 6px 10px;\r\n  outline: none;\r\n  transition: border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pinput:focus,\r\n.dsh-bots-pselect:focus,\r\n.dsh-bots-ptextarea:focus {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  box-shadow: 0 0 0 2px var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pselect option {\r\n  background: var(--dsw-alias-bg-panel-solid);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-select-inline {\r\n  flex: 0 0 auto;\r\n  min-width: 96px;\r\n}\r\n\r\n.dsh-bots-pselect.dsh-bots-select-inline {\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-who-add-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-who-channel-select {\r\n  flex: 0 0 auto;\r\n  min-width: 104px;\r\n}\r\n\r\n.dsh-bots-who-input {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-row > .dsh-bots-pinput {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-ptextarea {\r\n  resize: vertical;\r\n  min-height: 76px;\r\n}\r\n\r\n.dsh-bots-ptextarea-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 19px;\r\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\r\n}\r\n\r\n.dsh-bots-badge {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  min-width: 16px;\r\n  height: 18px;\r\n  padding: 0 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  font-size: 11px;\r\n  line-height: 14px;\r\n  font-weight: 500;\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-badge-warn {\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 48%, var(--dsw-alias-label-primary));\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-badge-accent {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-badge-success {\r\n  background: var(--dsw-alias-state-success-tertiary);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 48%, var(--dsw-alias-label-primary));\r\n}\r\n\r\n.dsh-bots-badge-danger {\r\n  background: var(--dsw-alias-interactive-bg-hover-danger);\r\n  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, var(--dsw-alias-label-primary));\r\n}\r\n\r\n/* ---- Dropdown Menu inside Panels / Header ---- */\r\n.dsh-bots-pmenu-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n}\r\n\r\n.dsh-bots-pmenu {\r\n  position: absolute;\r\n  top: calc(100% + 4px);\r\n  right: 0;\r\n  z-index: 120;\r\n  min-width: 192px;\r\n  max-width: 268px;\r\n  padding: 4px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pmenu-left {\r\n  right: auto;\r\n  left: 0;\r\n}\r\n\r\n.dsh-bots-pmenu-item {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  width: 100%;\r\n  min-height: 30px;\r\n  padding: 5px 8px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: var(--dsh-popover-item-radius, var(--dsh-ctrl-radius, var(--dsw-radius-sm)));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-item[aria-selected='true'],\r\n.dsh-bots-pmenu-item[aria-checked='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pmenu-item-label {\r\n  flex: 1 1 auto;\r\n  min-width: 0;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-pmenu-check {\r\n  flex: none;\r\n  margin-left: auto;\r\n  color: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-pmenu-item-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-sep {\r\n  height: 0.5px;\r\n  background: var(--dsw-alias-border-l1);\r\n  margin: 4px 8px;\r\n}\r\n\r\n/* ---- Switch (matches ui-primitives Switch.module.css) ---- */\r\n.dsh-bots-switch {\r\n  box-sizing: border-box;\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: 36px;\r\n  height: 20px;\r\n  padding: 2px;\r\n  border: 0;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-border-l3);\r\n  cursor: pointer;\r\n  flex: none;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] {\r\n  background: var(--dsw-alias-switch-track-checked);\r\n}\r\n\r\n.dsh-bots-switch:active:not(:disabled) {\r\n  transform: scale(0.96);\r\n}\r\n\r\n.dsh-bots-switch:disabled {\r\n  opacity: 0.45;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-switch:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: 2px;\r\n}\r\n\r\n.dsh-bots-switch-thumb {\r\n  display: block;\r\n  width: 16px;\r\n  height: 16px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-switch-thumb);\r\n  transition:\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] .dsh-bots-switch-thumb {\r\n  background: var(--dsw-alias-switch-thumb-checked);\r\n  transform: translateX(16px);\r\n}\r\n\r\n/* ---- Conversation Header Chrome (Scheme A frameless typographic L1) ---- */\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  flex: none;\r\n  min-width: 0;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-actions-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 4px 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n  pointer-events: none;\r\n}\r\n\r\n.dsh-bots-conv-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  gap: 0;\r\n  padding: 0 8px 0 5px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-pill[aria-expanded='true'] {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-pill:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-pill:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-pill-icon {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  margin-left: 6px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-botname {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-pill-dot {\r\n  display: inline-block;\r\n  flex: none;\r\n  width: 2px;\r\n  height: 2px;\r\n  margin: 0 5px;\r\n  border-radius: 50%;\r\n  background: var(--dsw-alias-label-tertiary);\r\n  font-size: 0;\r\n  line-height: 0;\r\n  color: transparent;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-conv-pill-chatname {\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-arrow {\r\n  flex: none;\r\n  margin-left: 5px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  padding: 0;\r\n  gap: 2px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  overflow: visible;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  height: 30px;\r\n  min-width: 30px;\r\n  padding: 0 9px;\r\n  box-sizing: border-box;\r\n  border: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-toolbar-icon-btn {\r\n  width: 30px;\r\n  padding: 0;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary {\r\n  overflow: visible;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-toolbar-btn:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:active {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  transform: scale(0.94);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-icon-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-conv-icon-badge {\r\n  position: absolute;\r\n  top: -5px;\r\n  right: -6px;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  min-width: 14px;\r\n  height: 14px;\r\n  padding: 0 3px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-size: 10px;\r\n  font-weight: 600;\r\n  line-height: 12px;\r\n  text-align: center;\r\n  font-variant-numeric: tabular-nums;\r\n  box-sizing: border-box;\r\n  pointer-events: none;\r\n}\r\n\r\n/* Desktop wide row shows frameless labels & ghost actions directly; narrow containers\r\n   collapse smoothly to 0fr and reveal on hover/focus without overlapping sibling controls. */\r\n.dsh-bots-reveal-label,\r\n.dsh-bots-reveal-slot {\r\n  display: grid;\r\n  min-width: 0;\r\n  grid-template-columns: 1fr;\r\n  opacity: 1;\r\n  transform: translateX(0);\r\n  pointer-events: auto;\r\n  transition:\r\n    grid-template-columns var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    opacity var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-reveal-clip,\r\n.dsh-bots-reveal-slot-clip {\r\n  min-width: 0;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-reveal-text {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  box-sizing: border-box;\r\n  width: max-content;\r\n  max-width: var(--bot-label-room, 220px);\r\n  padding: 0 0 0 7px;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  font-size: 13px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary .dsh-bots-reveal-text {\r\n  padding-left: 5px;\r\n  font-size: 13px;\r\n}\r\n\r\n.dsh-bots-reveal-slot-inner {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: max-content;\r\n  gap: 2px;\r\n}\r\n\r\n@container (max-width: 560px) {\r\n  .dsh-bots-conv-lead,\r\n  .dsh-bots-conv-actions {\r\n    --bot-label-room: 112px;\r\n  }\r\n\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot {\r\n    grid-template-columns: 0fr;\r\n    opacity: 0;\r\n    transform: translateX(-4px);\r\n  }\r\n\r\n  .dsh-bots-reveal-slot {\r\n    pointer-events: none;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar-primary {\r\n    padding: 0;\r\n    width: 30px;\r\n  }\r\n\r\n  .dsh-bots-conv-pill[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-pill:focus-visible .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-label {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-conv-toolbar-primary {\r\n    width: auto;\r\n    padding: 0 9px;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-slot {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n    pointer-events: auto;\r\n  }\r\n}\r\n\r\n@media (hover: hover) {\r\n  @container (max-width: 560px) {\r\n    .dsh-bots-conv-pill:hover .dsh-bots-reveal-label,\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-label {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-conv-toolbar-primary {\r\n      width: auto;\r\n      padding: 0 9px;\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-slot {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n      pointer-events: auto;\r\n    }\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-frame {\r\n  position: relative;\r\n  display: flex;\r\n  flex-direction: column;\r\n  flex: 1;\r\n  min-width: 0;\r\n  min-height: 0;\r\n  color: inherit;\r\n}\r\n\r\n.dsh-bots-paused-banner {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 8px 16px;\r\n  border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: var(--dsw-alias-state-warn-label);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-paused-banner-left {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-card-line[data-tone='error'] {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n.dsh-bots-first-dock {\r\n  flex: none;\r\n  display: flex;\r\n  justify-content: center;\r\n  width: 100%;\r\n  padding: 10px 16px 2px;\r\n  box-sizing: border-box;\r\n}\r\n\r\n.dsh-bots-first-dock > div {\r\n  width: 100%;\r\n  max-width: 680px !important;\r\n}\r\n\r\n.dsh-bots-first-overlay {\r\n  position: absolute;\r\n  inset: 0;\r\n  z-index: 25;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  padding: 20px;\r\n  background: color-mix(in srgb, var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1)) 82%, transparent);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n}\r\n\r\n.dsh-bots-first-card {\r\n  margin: 12px 16px;\r\n  padding: 14px 16px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-2));\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-family: var(--dsw-font-family);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-first-card[data-surface='dock'],\r\n.dsh-bots-first-card[data-surface='overlay'] {\r\n  margin: 0;\r\n  width: 100%;\r\n}\r\n\r\n.dsh-bots-first-card[data-surface='dock'] {\r\n  padding: 12px 14px;\r\n  box-shadow: var(--dsw-shadow-lv1, none);\r\n}\r\n\r\n.dsh-bots-first-card[data-collapsed='true'] {\r\n  padding: 8px 12px;\r\n}\r\n\r\n.dsh-bots-first-header {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 10px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-header-left {\r\n  gap: 10px;\r\n}\r\n\r\n.dsh-bots-first-meta {\r\n  flex: 1 1 auto;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-ready-title,\r\n.dsh-bots-first-title-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-title-icon {\r\n  color: var(--dsw-alias-state-error-primary);\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-first-title {\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-first-subtitle {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-first-header-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-first-quick-row {\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-first-body {\r\n  margin-top: 10px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-first-steps {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-first-steps[data-layout='inline'] {\r\n  flex-direction: row;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px 14px;\r\n}\r\n\r\n.dsh-bots-first-step {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12.5px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-first-step[data-state='pending'] {\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-first-step-icon {\r\n  width: 15px;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-first-step-done-icon {\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-first-step-error-icon {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n.dsh-bots-first-step-active-icon {\r\n  color: var(--dsw-alias-state-warn-primary);\r\n}\r\n\r\n.dsh-bots-first-step-dot {\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 999px;\r\n  background: var(--dsw-alias-border-l3);\r\n}\r\n\r\n.dsh-bots-first-scan-list {\r\n  margin-top: 2px;\r\n  padding-left: 22px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-first-scan-item {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-first-scan-detail {\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-first-failure {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-first-error-box {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 6px;\r\n  padding: 9px 11px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 26%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);\r\n}\r\n\r\n.dsh-bots-first-error-main {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 5px;\r\n}\r\n\r\n.dsh-bots-first-error-summary {\r\n  font-size: 12.5px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-primary);\r\n  word-break: break-word;\r\n}\r\n\r\n.dsh-bots-first-error-meta {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-first-code-pill,\r\n.dsh-bots-first-reset-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  padding: 1px 6px;\r\n  border-radius: var(--dsw-radius-xs, 4px);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-first-code-pill {\r\n  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n.dsh-bots-first-reset-pill {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-first-detail-wrap {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-first-detail-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-first-detail-toggle,\r\n.dsh-bots-first-detail-copy {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  padding: 2px 6px;\r\n  border: 0;\r\n  border-radius: var(--dsw-radius-xs, 4px);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 11.5px;\r\n  line-height: 16px;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-first-detail-toggle:hover,\r\n  .dsh-bots-first-detail-copy:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-first-detail-toggle:focus-visible,\r\n.dsh-bots-first-detail-copy:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: 1px;\r\n}\r\n\r\n.dsh-bots-first-detail-pre {\r\n  margin: 0;\r\n  padding: 8px 10px;\r\n  max-height: 120px;\r\n  overflow: auto;\r\n  border-radius: var(--dsw-radius-xs, 4px);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  user-select: text;\r\n}\r\n\r\n.dsh-bots-first-hint {\r\n  font-size: 12.5px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-first-actions {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 8px;\r\n}\r\n\r\n/* ---- Right Panel Shell & Header (transparent root reveals AppFrame material) ---- */\r\n.dsh-bots-panel-root {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  min-width: 0;\r\n  background: transparent;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n}\r\n\r\n.dsh-bots-panel-header {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 10px;\r\n  padding: 10px 12px 6px;\r\n}\r\n\r\n.dsh-bots-panel-avatar-trigger {\r\n  position: relative;\r\n  padding: 0;\r\n  border: none;\r\n  background: transparent;\r\n  cursor: pointer;\r\n  border-radius: var(--dsw-radius-inset);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-panel-meta {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-panel-name {\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-sub {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  flex: none;\r\n}\r\n\r\n/* Lightweight underline navigation bar */\r\n.dsh-bots-panel-tabs-wrap {\r\n  flex: none;\r\n  padding: 0 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-panel-tabs {\r\n  display: flex;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n  padding: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-panel-tab {\r\n  position: relative;\r\n  flex: 1 1 0;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  height: 32px;\r\n  box-sizing: border-box;\r\n  padding: 0 6px;\r\n  min-width: 0;\r\n  border: none;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)) var(--dsh-ctrl-radius, var(--dsw-radius-sm)) 0 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 400;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-panel-tab:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true'] {\r\n  background: transparent;\r\n  box-shadow: none;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true']::after {\r\n  content: '';\r\n  position: absolute;\r\n  left: 10px;\r\n  right: 10px;\r\n  bottom: 0;\r\n  height: 2px;\r\n  border-radius: 1px;\r\n  background: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-panel-scroll {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 12px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n/* ---- Activity / Overview Tab & Work Items ---- */\r\n.dsh-bots-filter-bar {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 26px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-chip[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border-color: var(--dsw-alias-border-l3);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-psection {\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 8px;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-section-head {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-section-title {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pcard {\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  padding: 10px 12px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  text-align: left;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-pcard-warn {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-row-left {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-ellipsis {\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-muted {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n/* Restrained empty state \u2014 no dashed borders */\r\n.dsh-bots-empty {\r\n  padding: 20px 12px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-item-group-btn {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  width: 100%;\r\n  padding: 4px 2px;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-item-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-inset);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-item-row:hover {\r\n    border-color: var(--dsw-alias-border-l2);\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-item-row-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 2px;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-bulk-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border: 0.5px solid var(--dsw-alias-border-l3);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ask-option {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  cursor: pointer;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  color: var(--dsw-alias-label-primary);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-ask-option:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-ask-option[data-selected='true'] {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-timeline-entry {\r\n  padding: 8px 10px;\r\n  border-left: 2px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n/* ---- Chats & Files Tabs ---- */\r\n.dsh-bots-tree-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 6px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  cursor: pointer;\r\n  border: none;\r\n  background: transparent;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-tree-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-tree-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-pworker-list {\r\n  margin-left: 18px;\r\n  padding-left: 8px;\r\n  border-left: 0.5px solid var(--dsw-alias-border-l1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-files-split {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  flex: 1;\r\n  min-height: 0;\r\n}\r\n\r\n.dsh-bots-file-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  max-height: 196px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-file-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  -webkit-appearance: none;\r\n  appearance: none;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-file-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-file-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-file-editor {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  flex: 1;\r\n  min-height: 200px;\r\n}\r\n\r\n/* ---- Multi-Bot Group Room View (aligned with WhaleIsle Canvas & InputBar) ---- */\r\n.dsh-bots-group-room {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-group-header {\r\n  flex: none;\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 12px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-group-threads {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 8px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-group-feed {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 20px 24px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-group-msg {\r\n  max-width: min(760px, 100%);\r\n  width: 100%;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n}\r\n\r\n.dsh-bots-group-user-bubble {\r\n  align-self: flex-end;\r\n  max-width: 82%;\r\n  padding: 10px 15px;\r\n  border-radius: var(--dsh-bubble-radius, var(--dsw-radius-lg));\r\n  background: var(--dsh-bubble-user-bg, var(--dsw-specific-bubble));\r\n  border: 0.5px solid var(--dsh-bubble-user-border, var(--dsw-alias-border-l2));\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-bot-bubble {\r\n  align-self: flex-start;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 14px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l1));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-bot-body {\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-mention {\r\n  display: inline;\r\n  padding: 0 4px;\r\n  border-radius: var(--dsw-radius-xs);\r\n  background: var(--dsw-alias-state-business-tertiary);\r\n  color: var(--dsw-alias-state-business-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-group-composer-wrap {\r\n  flex: none;\r\n  padding: 8px 20px 16px;\r\n  position: relative;\r\n}\r\n\r\n.dsh-bots-group-composer {\r\n  max-width: 760px;\r\n  margin: 0 auto;\r\n  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));\r\n  corner-shape: round;\r\n  background: var(--dsh-composer-bg, var(--dsw-specific-input-major));\r\n  border: 0;\r\n  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));\r\n  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);\r\n  box-shadow: var(--dsh-composer-shadow, var(--dsw-elevation-stroke));\r\n  padding: 12px 14px 10px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  transition: box-shadow var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-composer:hover {\r\n    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, var(--dsw-elevation-stroke)));\r\n  }\r\n}\r\n\r\n.dsh-bots-group-composer:focus-within {\r\n  box-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));\r\n}\r\n\r\n.dsh-bots-group-composer-input {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  outline: none;\r\n  padding: 0 2px;\r\n  min-height: 44px;\r\n  resize: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n}\r\n\r\n.dsh-bots-group-composer-input::placeholder {\r\n  color: var(--dsw-alias-label-placeholder);\r\n}\r\n\r\n.dsh-bots-group-send-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  width: 32px;\r\n  height: 32px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-button-info-fill);\r\n  color: var(--dsw-alias-label-on-color);\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-send-btn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-info-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-group-send-btn:active:not(:disabled) {\r\n  transform: scale(0.95);\r\n}\r\n\r\n.dsh-bots-group-send-btn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-mention-popup {\r\n  position: absolute;\r\n  bottom: calc(100% + 4px);\r\n  left: 50%;\r\n  transform: translateX(-50%);\r\n  width: min(360px, calc(100% - 32px));\r\n  max-height: 220px;\r\n  overflow-y: auto;\r\n  padding: 4px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsw-shadow-lv3);\r\n  z-index: 60;\r\n}\r\n\r\n/* ---- BotSettingsView (Dual Host: panel | page) & GlobalBotsSettings ---- */\r\n.dsh-bots-settings-page {\r\n  height: 100%;\r\n  overflow-y: auto;\r\n  padding: 20px 24px 40px;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-page-inner {\r\n  max-width: 680px;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-settings-panel {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-crumb {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 10px 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-settings-crumb-link {\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  padding: 2px 6px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-crumb-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-crumb-current {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-settings-body {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 16px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n}\r\n\r\n.dsh-bots-settings-hero {\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  padding: 14px 16px;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-settings-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 10px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n}\r\n\r\nbutton.dsh-bots-settings-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  color: inherit;\r\n  font: inherit;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  button.dsh-bots-settings-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-settings-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-settings-nav-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 16px;\r\n  border-radius: 0;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-nav-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-nav-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n/* Fallback layout classes matching ui-primitives SettingsLayout for test/headless environments */\r\n.dsh-bots-ui-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-header {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 0 2px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-title {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-action {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-group-desc {\r\n  margin: 0;\r\n  padding: 0 2px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  min-width: 0;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-ui-card > * + * {\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-ui-row {\r\n  box-sizing: border-box;\r\n  display: flex;\r\n  flex-direction: column;\r\n  justify-content: center;\r\n  gap: 10px;\r\n  min-height: 52px;\r\n  min-width: 0;\r\n  padding: 14px 16px;\r\n}\r\n\r\n.dsh-bots-ui-row-main {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 16px;\r\n  width: 100%;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-top .dsh-bots-ui-row-main {\r\n  align-items: flex-start;\r\n}\r\n\r\n.dsh-bots-ui-row-text {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-ui-row-title-line {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-row-badge {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-row-control {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-ui-empty {\r\n  padding: 20px 16px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar {\r\n  position: sticky;\r\n  bottom: 0;\r\n  z-index: 5;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  flex-wrap: wrap;\r\n  gap: 12px;\r\n  padding: 10px 14px;\r\n  border: 0;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));\r\n  box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2), var(--dsw-shadow-lv2);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-status {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-dot {\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-msg {\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-actions {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  margin-left: auto;\r\n}\r\n\r\n.dsh-bots-settings-grid {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-soul-read {\r\n  padding: 14px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  white-space: pre-wrap;\r\n  font-size: 13px;\r\n  line-height: 22px;\r\n  min-height: 180px;\r\n  cursor: text;\r\n}\r\n\r\n.dsh-bots-undo-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-undo-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 24px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-toast-label) 32%, transparent);\r\n  background: transparent;\r\n  color: var(--dsw-alias-toast-label);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-undo-btn:hover {\r\n    background: color-mix(in srgb, var(--dsw-alias-toast-label) 12%, transparent);\r\n}\r\n}\r\n\r\n.dsh-bots-global-settings {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n  width: 100%;\r\n  max-width: 880px;\r\n}\r\n\r\n.dsh-bots-global-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 14px 16px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-global-row-text {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-global-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-global-row-title-inline {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-global-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-global-select {\r\n  width: auto;\r\n  min-width: 160px;\r\n}\r\n\r\n.dsh-bots-global-bots-block {\r\n  padding: 14px 16px 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-global-bot-meta {\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-global-bot-name {\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-global-chevron {\r\n  opacity: 0.6;\r\n}\r\n\r\n.dsh-bots-diff-add {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-diff-del {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Ketchup Rolling Digest, Evidence Links & Today Cost Strip ---- */\r\n.dsh-bots-digest {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-digest-strip {\r\n  display: grid;\r\n  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-digest-stat {\r\n  cursor: pointer;\r\n  color: var(--dsw-alias-label-primary);\r\n  font: inherit;\r\n  text-align: start;\r\n  overflow-wrap: anywhere;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-digest-stat[aria-pressed='true'] {\r\n  outline: 1px solid var(--dsw-alias-label-primary);\r\n  outline-offset: -1px;\r\n}\r\n\r\n.dsh-bots-digest-stat strong {\r\n  font-size: 16px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-digest-stat[data-warn='true'] {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-digest-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-empty {\r\n  padding: 4px 8px 6px 20px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-digest-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-item {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 6px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-digest-item:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-card-title-btn {\r\n  border: none;\r\n  background: transparent;\r\n  padding: 0;\r\n  font: inherit;\r\n  font-weight: 600;\r\n  color: inherit;\r\n  cursor: pointer;\r\n  text-align: left;\r\n  min-width: 0;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-card-title-btn:hover {\r\n    text-decoration: underline;\r\n}\r\n}\r\n\r\n.dsh-bots-decision-meta {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-links {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-link {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  max-width: 100%;\r\n  padding: 2px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-link);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-decoration: none;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-evidence-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-budget-strip {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  margin-top: auto;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-budget-strip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-num {\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n/* ---- Decisions TSV Table, Code Previews, Inspector & Budget Subpages ---- */\r\n.dsh-bots-tsv-wrap {\r\n  width: 100%;\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-tsv-table {\r\n  width: 100%;\r\n  border-collapse: collapse;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-tsv-table th,\r\n.dsh-bots-tsv-table td {\r\n  padding: 6px 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  text-align: left;\r\n  vertical-align: top;\r\n}\r\n\r\n.dsh-bots-tsv-table th {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-tsv-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n}\r\n\r\n.dsh-bots-code-pre {\r\n  margin: 0;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-markdown-code-block);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  max-height: 180px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-code-pre-tall {\r\n  max-height: 320px;\r\n}\r\n\r\n.dsh-bots-tool-pills {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n  margin-top: 6px;\r\n}\r\n\r\n.dsh-bots-tool-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 4px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-grid {\r\n  display: grid;\r\n  grid-template-columns: repeat(2, minmax(0, 1fr));\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-budget-metric {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-metric strong {\r\n  font-size: 15px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-field {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-crew-choice {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  font-size: 13px;\r\n  font-weight: 500;\r\n  min-height: 26px;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-route-select {\r\n  width: 236px;\r\n  min-width: 180px;\r\n  max-width: 248px;\r\n  height: 28px;\r\n  padding: 0 8px;\r\n  font-size: 12px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n/* ---- Unified IM Connectors (v2 Group Routing + Capability + Plan-Gate Preview) ---- */\r\n.dsh-bots-connectors-layout {\r\n  display: grid;\r\n  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);\r\n  gap: 16px;\r\n  align-items: start;\r\n}\r\n\r\n@media (max-width: 960px) {\r\n  .dsh-bots-connectors-layout {\r\n    grid-template-columns: minmax(0, 1fr);\r\n  }\r\n}\r\n\r\n.dsh-bots-connectors-main {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-channel-row {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px 12px;\r\n  padding: 10px 12px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-channel-row:first-of-type {\r\n  border-top: none;\r\n}\r\n\r\n.dsh-bots-channel-row:hover {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n.dsh-bots-channel-meta {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 148px;\r\n  flex: 0 1 auto;\r\n}\r\n\r\n.dsh-bots-channel-controls {\r\n  display: flex;\r\n  align-items: center;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  flex: 1 1 auto;\r\n  justify-content: flex-end;\r\n}\r\n\r\n.dsh-bots-segmented {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  padding: 2px;\r\n  border-radius: 8px;\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  gap: 2px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-segmented-btn {\r\n  border: 1px solid transparent;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  padding: 3px 8px;\r\n  border-radius: 6px;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-segmented-btn:hover {\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-segmented-btn.is-active {\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  border-color: var(--dsw-alias-border-l2);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-task-toggle {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-preview {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 10px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-plangate-preview-head {\r\n  padding: 10px 14px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  font-size: 13px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-preview-body {\r\n  padding: 14px;\r\n}\r\n\r\n.dsh-bots-plangate-card {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 8px;\r\n  padding: 14px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-plangate-card-title {\r\n  font-size: 15px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-steps {\r\n  margin: 0;\r\n  padding: 0;\r\n  list-style: none;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  font-size: 13px;\r\n  line-height: 19px;\r\n}\r\n\r\n.dsh-bots-plangate-step {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-step-num {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-weight: 500;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-actions {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-feedback {\r\n  margin: 0;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n/* ---- Group Room Image Attachments & Fleet Ready Card ---- */\r\n.dsh-bots-group-attachments,\r\n.dsh-bots-group-msg-images {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  margin-top: 4px;\r\n}\r\n\r\n.dsh-bots-group-attach-item,\r\n.dsh-bots-group-img-chip {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-group-img-thumb {\r\n  display: block;\r\n  width: 56px;\r\n  height: 56px;\r\n  object-fit: cover;\r\n}\r\n\r\n.dsh-bots-group-attach-remove {\r\n  position: absolute;\r\n  top: 2px;\r\n  right: 2px;\r\n  width: 18px;\r\n  height: 18px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-fleet-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-fleet-body {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  margin-top: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-fleet-roster {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n@media (prefers-reduced-motion: reduce) {\r\n  .dsh-bots-pmenu {\r\n    animation: none;\r\n  }\r\n\r\n  .dsh-bots-pbtn,\r\n  .dsh-bots-pbtn[aria-haspopup],\r\n  .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,\r\n  .dsh-bots-pinput,\r\n  .dsh-bots-pselect,\r\n  .dsh-bots-ptextarea,\r\n  .dsh-bots-pmenu-item,\r\n  .dsh-bots-switch,\r\n  .dsh-bots-switch-thumb,\r\n  .dsh-bots-conv-pill,\r\n  .dsh-bots-conv-toolbar-btn,\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot,\r\n  .dsh-bots-panel-tab,\r\n  .dsh-bots-chip,\r\n  .dsh-bots-item-row,\r\n  .dsh-bots-ask-option,\r\n  .dsh-bots-tree-row,\r\n  .dsh-bots-group-composer,\r\n  .dsh-bots-group-send-btn,\r\n  .dsh-bots-settings-crumb-link,\r\n  .dsh-bots-settings-nav-row,\r\n  .dsh-bots-digest-item,\r\n  .dsh-bots-evidence-link,\r\n  .dsh-bots-budget-strip,\r\n  .dsh-bots-first-detail-toggle,\r\n  .dsh-bots-first-detail-copy {\r\n    transition: none;\r\n  }\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pmenu {\r\n  animation: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-first-overlay {\r\n  backdrop-filter: none;\r\n  background: var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1));\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-first-card {\r\n  box-shadow: none;\r\n  border-width: 1px;\r\n  border-color: var(--dsw-alias-border-l3);\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-pbtn[aria-haspopup],\r\n:root[data-dsh-minimal] .dsh-bots-pmenu-wrap > .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-conv-pill,\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-label,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-slot,\r\n:root[data-dsh-minimal] .dsh-bots-switch,\r\n:root[data-dsh-minimal] .dsh-bots-switch-thumb,\r\n:root[data-dsh-minimal] .dsh-bots-digest-item,\r\n:root[data-dsh-minimal] .dsh-bots-group-composer,\r\n:root[data-dsh-minimal] .dsh-bots-evidence-link,\r\n:root[data-dsh-minimal] .dsh-bots-budget-strip,\r\n:root[data-dsh-minimal] .dsh-bots-first-detail-toggle,\r\n:root[data-dsh-minimal] .dsh-bots-first-detail-copy {\r\n  transition: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-group-composer {\r\n  outline: 1px solid var(--dsh-composer-border, var(--dsw-alias-border-l3));\r\n  outline-offset: -1px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-group-composer:focus-within {\r\n  outline: 1.5px solid var(--dsh-composer-border-hover, var(--dsw-alias-border-l4));\r\n  outline-offset: -1.5px;\r\n}\r\n\r\n/* ---- P0-7 Narrow Container Wrap + P1-1 Project Chip + P1-2 Waiting Badge ---- */\r\n.dsh-bots-panel-root,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-settings-panel,\r\n.dsh-bots-global-settings {\r\n  container-type: inline-size;\r\n}\r\n\r\n.dsh-bots-project-control {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  flex-wrap: wrap;\r\n}\r\n\r\n@container (max-width: 420px) {\r\n  .dsh-bots-settings-row {\r\n    flex-direction: column;\r\n    align-items: stretch;\r\n    gap: 8px;\r\n  }\r\n\r\n  .dsh-bots-settings-row > :last-child {\r\n    align-self: flex-start;\r\n    max-width: 100%;\r\n  }\r\n}\r\n\r\n.dsh-bots-project-chip-row {\r\n  display: flex;\r\n  align-items: center;\r\n  padding: 2px 0;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-project-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 5px;\r\n  max-width: 100%;\r\n  padding: 3px 9px;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-bg-module-platform);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 11.5px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-project-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-waiting-ring {\r\n  display: inline-block;\r\n  width: 8px;\r\n  height: 8px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\r\n  background: transparent;\r\n  box-sizing: border-box;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-badge-waiting {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  color: var(--dsw-alias-label-secondary);\r\n  background: var(--dsw-alias-bg-module-platform);\r\n}\r\n\r\n.dsh-bots-wait-banner {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 7px 9px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-size: 12px;\r\n  line-height: 17px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn:active {\r\n  transform: none;\r\n}\r\n";
     if (!__existing2 && __head2 && typeof __head2.appendChild === "function") __head2.appendChild(__style2);
   }
 }
@@ -1085,6 +1085,51 @@ var EN_US = Object.freeze({
   "bots.firstScreen.stepStart": "Start {{agent}}",
   "bots.firstScreen.stepFirstMessage": "First message",
   "bots.firstScreen.retry": "Retry",
+  "bots.firstScreen.retrying": "Retrying\u2026",
+  "bots.firstScreen.switchAndRetry": "Switch model & retry",
+  "bots.firstScreen.continueRequest": "Continue request",
+  "bots.firstScreen.configureModels": "Configure models",
+  "bots.firstScreen.editAndResend": "Edit & resend",
+  "bots.firstScreen.viewLatest": "View latest messages",
+  "bots.firstScreen.titleFailed": "First message incomplete",
+  "bots.firstScreen.titleModel": "Connect a model to continue",
+  "bots.firstScreen.titleQuota": "Model quota reached",
+  "bots.firstScreen.hintModel": "Your teammate is saved. Sign in, add a connection, or switch models to continue.",
+  "bots.firstScreen.hintQuota": "Your teammate and request are saved. Switch to another model or wait for the quota to reset.",
+  "bots.firstScreen.hintBusy": "This conversation has newer activity. Close this notice to check the latest messages.",
+  "bots.firstScreen.hintService": "Your teammate is saved. The session service is not ready yet; retry once connected.",
+  "bots.firstScreen.hintInterrupted": "The first request was interrupted. Retry or continue in this conversation.",
+  "bots.firstScreen.hintRequest": "Your teammate and request are saved. Retry here or switch to another model.",
+  "bots.firstScreen.retryAfter": "Resets in {{duration}}",
+  "bots.firstScreen.retryAfterSoon": "Resets shortly",
+  "bots.firstScreen.modelSelectLabel": "Model for this conversation",
+  "bots.firstScreen.keepModel": "Keep current model",
+  "bots.firstScreen.switchModelToggle": "Switch model",
+  "bots.firstScreen.detailsShow": "Technical details",
+  "bots.firstScreen.detailsHide": "Hide details",
+  "bots.firstScreen.copyDetails": "Copy",
+  "bots.firstScreen.copiedDetails": "Copied",
+  "bots.firstScreen.errorChanged": "The home conversation changed. Return to the current one.",
+  "bots.firstScreen.errorUnreachable": "Unable to reach this teammate. Please try again.",
+  "bots.firstScreen.expand": "Expand",
+  "bots.firstScreen.collapse": "Collapse",
+  "bots.firstScreen.close": "Close",
+  "bots.firstScreen.teamReady": "Team ready",
+  "bots.firstScreen.overview": "Overview",
+  "bots.firstScreen.expandTeam": "Expand team status",
+  "bots.firstScreen.collapseTeam": "Collapse team status",
+  "bots.firstScreen.quickPlaceholder": "Describe a role to create a teammate\u2026",
+  "bots.firstScreen.creating": "Creating\u2026",
+  "bots.firstScreen.buildTeammate": "Build teammate",
+  "bots.firstScreen.newGroup": "New bot group",
+  "bots.firstScreen.newFromTemplate": "New bot from template",
+  "bots.firstScreen.proposalCreated": "Teammate proposal created",
+  "bots.avatar.status.failed": "Action failed",
+  "bots.avatar.status.working": "Working",
+  "bots.avatar.status.unread": "Unread updates",
+  "bots.avatar.status.paused": "Paused",
+  "bots.avatar.status.disconnected": "Disconnected",
+  "bots.avatar.status.usageLimit": "Usage limit reached",
   "bots.quiet.nothingToReport": "All quiet",
   // Panel tabs, header, needs you, items & snooze
   "bots.panel.tabTitle": "Whale",
@@ -1413,6 +1458,51 @@ var ZH_CN = Object.freeze({
   "bots.firstScreen.stepStart": "\u542F\u52A8 {{agent}}",
   "bots.firstScreen.stepFirstMessage": "\u53D1\u9001\u9996\u6761\u6D88\u606F",
   "bots.firstScreen.retry": "\u91CD\u8BD5",
+  "bots.firstScreen.retrying": "\u91CD\u8BD5\u4E2D\u2026",
+  "bots.firstScreen.switchAndRetry": "\u5207\u6362\u6A21\u578B\u5E76\u91CD\u8BD5",
+  "bots.firstScreen.continueRequest": "\u7EE7\u7EED\u539F\u8BF7\u6C42",
+  "bots.firstScreen.configureModels": "\u914D\u7F6E\u6A21\u578B",
+  "bots.firstScreen.editAndResend": "\u7F16\u8F91\u540E\u518D\u53D1",
+  "bots.firstScreen.viewLatest": "\u67E5\u770B\u6700\u65B0\u6D88\u606F",
+  "bots.firstScreen.titleFailed": "\u9996\u6761\u6D88\u606F\u672A\u5B8C\u6210",
+  "bots.firstScreen.titleModel": "\u5148\u8FDE\u63A5\u4E00\u4E2A\u53EF\u7528\u6A21\u578B",
+  "bots.firstScreen.titleQuota": "\u5F53\u524D\u6A21\u578B\u989D\u5EA6\u5DF2\u7528\u5C3D",
+  "bots.firstScreen.hintModel": "\u961F\u53CB\u5DF2\u521B\u5EFA\u3002\u53EF\u5728\u6A21\u578B\u8BBE\u7F6E\u4E2D\u767B\u5F55\u6216\u6DFB\u52A0\u8FDE\u63A5\uFF0C\u6216\u5207\u6362\u5176\u4ED6\u6A21\u578B\u540E\u7EE7\u7EED\u539F\u8BF7\u6C42\u3002",
+  "bots.firstScreen.hintQuota": "\u5DF2\u4FDD\u7559\u961F\u53CB\u548C\u539F\u8BF7\u6C42\u3002\u53EF\u5207\u6362\u5176\u4ED6\u53EF\u7528\u6A21\u578B\u7ACB\u5373\u7EE7\u7EED\uFF0C\u6216\u7B49\u5F85\u989D\u5EA6\u91CD\u7F6E\u540E\u518D\u8BD5\u3002",
+  "bots.firstScreen.hintBusy": "\u4F1A\u8BDD\u5DF2\u6709\u65B0\u7684\u6D3B\u52A8\u3002\u5173\u95ED\u63D0\u793A\u5373\u53EF\u67E5\u770B\u6700\u65B0\u6D88\u606F\u3002",
+  "bots.firstScreen.hintService": "\u961F\u53CB\u5DF2\u4FDD\u5B58\u3002\u4F1A\u8BDD\u670D\u52A1\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8FDE\u63A5\u540E\u53EF\u91CD\u8BD5\u3002",
+  "bots.firstScreen.hintInterrupted": "\u9996\u6761\u8BF7\u6C42\u5DF2\u4E2D\u65AD\u3002\u53EF\u91CD\u8BD5\uFF0C\u6216\u5728\u4E0B\u65B9\u4F1A\u8BDD\u4E2D\u7EE7\u7EED\u3002",
+  "bots.firstScreen.hintRequest": "\u5DF2\u4FDD\u7559\u961F\u53CB\u548C\u539F\u8BF7\u6C42\u3002\u53EF\u4EE5\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\u91CD\u8BD5\uFF0C\u6216\u5207\u6362\u5176\u4ED6\u6A21\u578B\u3002",
+  "bots.firstScreen.retryAfter": "\u7EA6 {{duration}}\u540E\u91CD\u7F6E",
+  "bots.firstScreen.retryAfterSoon": "\u5373\u5C06\u91CD\u7F6E",
+  "bots.firstScreen.modelSelectLabel": "\u7EE7\u7EED\u4F7F\u7528\u7684\u6A21\u578B",
+  "bots.firstScreen.keepModel": "\u6CBF\u7528\u5F53\u524D\u6A21\u578B",
+  "bots.firstScreen.switchModelToggle": "\u5207\u6362\u6A21\u578B",
+  "bots.firstScreen.detailsShow": "\u6280\u672F\u8BE6\u60C5",
+  "bots.firstScreen.detailsHide": "\u6536\u8D77\u8BE6\u60C5",
+  "bots.firstScreen.copyDetails": "\u590D\u5236",
+  "bots.firstScreen.copiedDetails": "\u5DF2\u590D\u5236",
+  "bots.firstScreen.errorChanged": "\u4E3B\u4F1A\u8BDD\u5DF2\u6539\u53D8\uFF0C\u8BF7\u56DE\u5230\u5F53\u524D\u4E3B\u4F1A\u8BDD\u3002",
+  "bots.firstScreen.errorUnreachable": "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u961F\u53CB\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002",
+  "bots.firstScreen.expand": "\u5C55\u5F00",
+  "bots.firstScreen.collapse": "\u6536\u8D77",
+  "bots.firstScreen.close": "\u5173\u95ED",
+  "bots.firstScreen.teamReady": "\u56E2\u961F\u5DF2\u5C31\u7EEA",
+  "bots.firstScreen.overview": "\u67E5\u770B\u6982\u89C8",
+  "bots.firstScreen.expandTeam": "\u5C55\u5F00\u56E2\u961F\u72B6\u6001",
+  "bots.firstScreen.collapseTeam": "\u6536\u8D77\u56E2\u961F\u72B6\u6001",
+  "bots.firstScreen.quickPlaceholder": "\u8F93\u5165\u89D2\u8272\u63CF\u8FF0\uFF0C\u5FEB\u901F\u521B\u5EFA\u961F\u53CB\u2026",
+  "bots.firstScreen.creating": "\u7EC4\u5EFA\u4E2D\u2026",
+  "bots.firstScreen.buildTeammate": "\u5BF9\u8BDD\u5EFA\u961F\u53CB",
+  "bots.firstScreen.newGroup": "\u65B0\u5EFA\u534F\u4F5C\u7FA4\u7EC4",
+  "bots.firstScreen.newFromTemplate": "\u4ECE\u6A21\u677F\u65B0\u5EFA\u961F\u53CB",
+  "bots.firstScreen.proposalCreated": "\u5DF2\u53D1\u8D77\u65B0\u961F\u53CB\u7EC4\u5EFA\u63D0\u6848",
+  "bots.avatar.status.failed": "\u8FD0\u884C\u5931\u8D25",
+  "bots.avatar.status.working": "\u8FD0\u884C\u4E2D",
+  "bots.avatar.status.unread": "\u6709\u672A\u8BFB\u66F4\u65B0",
+  "bots.avatar.status.paused": "\u5DF2\u6682\u505C",
+  "bots.avatar.status.disconnected": "\u5DF2\u65AD\u5F00\u8FDE\u63A5",
+  "bots.avatar.status.usageLimit": "\u5DF2\u8FBE\u7528\u91CF\u4E0A\u9650",
   "bots.quiet.nothingToReport": "\u6682\u65E0\u52A8\u6001",
   // Panel tabs, header, needs you, items & snooze
   "bots.panel.tabTitle": "\u5927\u80A5\u9C7C",
@@ -1953,7 +2043,8 @@ var RPC_METHODS2 = Object.freeze({
   WORK_STOP: sharedMethods.WORK_STOP ?? "bots.work.stop",
   WORK_DIFF: sharedMethods.WORK_DIFF ?? "bots.work.diff",
   WORK_MERGE: sharedMethods.WORK_MERGE ?? "bots.work.merge",
-  WORK_DISCARD: sharedMethods.WORK_DISCARD ?? "bots.work.discard"
+  WORK_DISCARD: sharedMethods.WORK_DISCARD ?? "bots.work.discard",
+  KICKOFF_DISMISS: sharedMethods.KICKOFF_DISMISS ?? "bots.kickoff.dismiss"
 });
 function modelChoices(catalog) {
   if (Array.isArray(catalog)) return catalog;
@@ -3715,20 +3806,42 @@ function getAvatarMaskStyle(size, hasDot) {
     maskImage: mask
   };
 }
+function defaultStatusLabel(status, tr) {
+  switch (status) {
+    case "failed":
+      return tr("bots.avatar.status.failed", "Action failed");
+    case "working":
+    case "monitoring":
+      return tr("bots.avatar.status.working", "Working");
+    case "unread":
+      return tr("bots.avatar.status.unread", "Unread updates");
+    case "paused":
+      return tr("bots.avatar.status.paused", "Paused");
+    case "disconnected":
+      return tr("bots.avatar.status.disconnected", "Disconnected");
+    case "usage-limit":
+      return tr("bots.avatar.status.usageLimit", "Usage limit reached");
+    default:
+      return void 0;
+  }
+}
 function AvatarCutoutDot({
   size,
-  status
+  status,
+  label
 }) {
   if (!status || status === "attention") {
     return null;
   }
   const dotSize = size <= 24 ? 6 : size <= 44 ? 8 : 10;
+  const a11yProps = label ? { role: "img", "aria-label": label, title: label } : { "aria-hidden": true };
   if (status === "usage-limit") {
     return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       "span",
       {
         className: "dsh-bots-avatar-dot",
         "data-state": "usage-limit",
+        ...a11yProps,
         style: {
           width: dotSize + 4,
           height: dotSize + 4
@@ -3743,6 +3856,7 @@ function AvatarCutoutDot({
       {
         className: "dsh-bots-avatar-dot",
         "data-state": "paused",
+        ...a11yProps,
         style: {
           width: dotSize + 3,
           height: dotSize + 3
@@ -3756,6 +3870,7 @@ function AvatarCutoutDot({
     {
       className: `dsh-bots-avatar-dot ${status === "working" ? "dsh-bots-pulse" : ""}`.trim(),
       "data-state": status,
+      ...a11yProps,
       style: { width: dotSize, height: dotSize }
     }
   );
@@ -3806,13 +3921,16 @@ function BotAvatar({
   radius,
   dataUrlOverride,
   status,
+  statusLabel: statusLabel2,
   unread,
   usageLimit,
   paused,
   className,
   style
 }) {
+  const { tr } = useBotsLocale();
   const effectiveStatus = resolveAvatarStatus({ status, unread, usageLimit, paused });
+  const resolvedStatusLabel = statusLabel2 ?? defaultStatusLabel(effectiveStatus, tr);
   const borderRadius = radius ?? defaultRadiusForSize(size);
   const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride);
   const fallbackChar = botFallback({ avatar: avatar ?? null, name: name2 ?? "" });
@@ -3827,6 +3945,7 @@ function BotAvatar({
     {
       className: `dsh-bots-avatar-wrap ${className ?? ""}`.trim(),
       "data-ring": showWarningRing ? "warning" : void 0,
+      title: resolvedStatusLabel,
       style: { width: size, height: size, borderRadius, ...style },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
@@ -3877,7 +3996,7 @@ function BotAvatar({
             )
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(AvatarCutoutDot, { size, status: effectiveStatus })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(AvatarCutoutDot, { size, status: effectiveStatus, label: resolvedStatusLabel })
       ]
     }
   );
@@ -13569,6 +13688,7 @@ function useDropdownDismiss(open, onClose) {
     };
     const handleKey = (event) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         onClose();
       }
     };
@@ -13639,6 +13759,7 @@ function BotConversationLeading({ sessionId }) {
   const activeIsHome = activeChat ? isHomeChat(activeChat, homeSessionId) : true;
   const activeLabel = activeChat ? chatLabel(activeChat) : tr("bots.chats.home", "Home Chat");
   const pillTooltip = `${bot.name} \xB7 ${activeLabel}`;
+  const kickoffStatusLabel = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "dsh-bots-conv-lead", "data-dsh-bots-conv-leading": bot.id, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     "div",
     {
@@ -13677,6 +13798,7 @@ function BotConversationLeading({ sessionId }) {
                   size: 20,
                   radius: 5,
                   status: bot.dotState ?? void 0,
+                  statusLabel: !bot.usageLimit && !bot.paused && bot.dotState === "failed" ? kickoffStatusLabel : void 0,
                   paused: bot.paused,
                   usageLimit: Boolean(bot.usageLimit)
                 }
@@ -13840,6 +13962,33 @@ function BotConversationActions({ sessionId }) {
     )
   ] });
 }
+var BotFirstScreenSurfaceContext = (0, import_react16.createContext)(null);
+function isEditableTarget(target) {
+  if (!target || typeof target !== "object") {
+    return false;
+  }
+  const el = target;
+  const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  return Boolean(el.isContentEditable || el.closest?.('[contenteditable="true"]'));
+}
+var FOREGROUND_OVERLAY_SELECTOR = [
+  '[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  '[role="alertdialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  ".dsh-bots-pmenu",
+  ".dsh-bots-modal",
+  ".dsh-bots-popover",
+  '[role="menu"]:not([aria-hidden="true"])',
+  '[role="listbox"]:not([aria-hidden="true"])'
+].join(", ");
+function hasForegroundOverlayOpen() {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  return Boolean(document.querySelector(FOREGROUND_OVERLAY_SELECTOR));
+}
 function BotConversationFrame({
   children,
   useSessions,
@@ -13852,7 +14001,8 @@ function BotConversationFrame({
   }) ?? null;
   const fallbackSessionId = useBotsState((state) => state.activeSessionId);
   const bot = useBotBySessionId(mainSessionId ?? fallbackSessionId);
-  const [dismissedIds, setDismissedIds] = (0, import_react16.useState)({});
+  const [dismissedKeys, setDismissedKeys] = (0, import_react16.useState)({});
+  const [collapsedKeys, setCollapsedKeys] = (0, import_react16.useState)({});
   (0, import_react16.useEffect)(() => {
     if (mainSessionId) {
       botsStore.setActiveSelection({
@@ -13862,18 +14012,81 @@ function BotConversationFrame({
       });
     }
   }, [mainSessionId, bot]);
+  const kickoff = bot?.kickoff ?? null;
+  const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== "ready");
+  const isFirstRun = Boolean(bot && bot.firstRun && hasActiveKickoff);
+  const isHome = Boolean(bot) && (mainSessionId ?? fallbackSessionId) === (bot?.chatSessionId ?? bot?.homeSessionId);
+  const kickoffKey = bot && hasActiveKickoff ? `${bot.id}:${kickoff?.attemptId ?? kickoff?.updatedAt ?? ""}` : null;
+  const showFirstScreen = Boolean(
+    bot && isHome && isFirstRun && kickoffKey && !dismissedKeys[kickoffKey] && renderFirstScreen
+  );
+  const isFailed = kickoff?.status === "failed";
+  const isCollapsed = Boolean(kickoffKey && collapsedKeys[kickoffKey]);
+  const isDocked = isFailed || isCollapsed;
+  const setCollapsed = (0, import_react16.useCallback)(
+    (next) => {
+      if (!kickoffKey) {
+        return;
+      }
+      setCollapsedKeys((prev) => {
+        const cur = Boolean(prev[kickoffKey]);
+        const value = typeof next === "function" ? next(cur) : next;
+        if (value === cur) {
+          return prev;
+        }
+        return { ...prev, [kickoffKey]: value };
+      });
+    },
+    [kickoffKey]
+  );
+  const handleDismiss = (0, import_react16.useCallback)(() => {
+    if (!bot || !kickoffKey) {
+      return;
+    }
+    setDismissedKeys((prev) => ({ ...prev, [kickoffKey]: true }));
+    if (kickoff?.status === "failed") {
+      void callBotRpc(RPC_METHODS2.KICKOFF_DISMISS, {
+        botId: bot.id,
+        ...kickoff.attemptId ? { attemptId: kickoff.attemptId } : {}
+      }).then(() => botsStore.refresh()).catch(() => {
+      });
+    }
+  }, [bot, kickoff?.attemptId, kickoff?.status, kickoffKey]);
+  (0, import_react16.useEffect)(() => {
+    if (!showFirstScreen) {
+      return void 0;
+    }
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      if (hasForegroundOverlayOpen()) {
+        return;
+      }
+      if (isDocked && isEditableTarget(event.target)) {
+        return;
+      }
+      handleDismiss();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [handleDismiss, isDocked, showFirstScreen]);
+  const surfaceValue = (0, import_react16.useMemo)(
+    () => ({
+      mode: isDocked ? "dock" : "overlay",
+      collapsed: isCollapsed,
+      setCollapsed
+    }),
+    [isCollapsed, isDocked, setCollapsed]
+  );
   if (!bot) {
     return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_jsx_runtime16.Fragment, { children });
   }
-  const kickoff = bot.kickoff;
-  const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== "ready");
-  const isFirstRun = Boolean(bot.firstRun && hasActiveKickoff);
-  const isHome = (mainSessionId ?? fallbackSessionId) === (bot.chatSessionId ?? bot.homeSessionId);
-  const showFirstScreen = isHome && isFirstRun && !dismissedIds[bot.id] && Boolean(renderFirstScreen);
   const showPausedBanner = Boolean(bot.paused);
   if (!showPausedBanner && !showFirstScreen) {
     return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_jsx_runtime16.Fragment, { children });
   }
+  const firstScreenNode = showFirstScreen && renderFirstScreen ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(BotFirstScreenSurfaceContext.Provider, { value: surfaceValue, children: renderFirstScreen(bot, handleDismiss) }) : null;
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-conv-frame", "data-dsh-bots-conv-frame": bot.id, children: [
     showPausedBanner && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-paused-banner", role: "status", children: [
       /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsh-bots-paused-banner-left", children: [
@@ -13893,14 +14106,24 @@ function BotConversationFrame({
         }
       )
     ] }),
+    firstScreenNode && isDocked && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+      "div",
+      {
+        className: "dsh-bots-first-dock",
+        "data-dsh-bots-first-surface": "dock",
+        "data-collapsed": isCollapsed ? "true" : "false",
+        children: firstScreenNode
+      }
+    ),
     children,
-    showFirstScreen && renderFirstScreen && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "dsh-bots-first-overlay", children: renderFirstScreen(bot, () => setDismissedIds((prev) => ({ ...prev, [bot.id]: true }))) })
+    firstScreenNode && !isDocked && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "dsh-bots-first-overlay", "data-dsh-bots-first-surface": "overlay", children: firstScreenNode })
   ] });
 }
 
 // vendor/dsh-whale/src/client/components/BotFirstScreen.tsx
 var import_react17 = require("react");
 var import_jsx_runtime17 = require("react/jsx-runtime");
+var PREFILL_CHAT_DRAFT_EVENT = "dsh-bots:prefill-chat-draft";
 var STEP_ORDER = ["create", "start", "first-message", "done"];
 function stepStateOf(currentStep, targetStep, status) {
   const curIdx = STEP_ORDER.indexOf(currentStep);
@@ -13916,23 +14139,77 @@ function stepStateOf(currentStep, targetStep, status) {
   }
   return "pending";
 }
+function formatRetryAfterLabel(ms, zh, tr) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    return null;
+  }
+  if (ms < 6e4) {
+    return tr("bots.firstScreen.retryAfterSoon", "Resets shortly");
+  }
+  let duration;
+  if (ms < 36e5) {
+    const mins = Math.max(1, Math.round(ms / 6e4));
+    duration = zh ? `${mins} \u5206\u949F` : `${mins}m`;
+  } else if (ms < 864e5) {
+    const hours = Math.max(1, Math.round(ms / 36e5));
+    duration = zh ? `${hours} \u5C0F\u65F6` : `${hours}h`;
+  } else {
+    const days = Math.max(1, Math.round(ms / 864e5));
+    duration = zh ? `${days} \u5929` : `${days}d`;
+  }
+  return tr("bots.firstScreen.retryAfter", "Resets in {{duration}}", { duration });
+}
+function focusMainChatComposer() {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const el = document.querySelector(
+    '[data-dsh-composer] [data-lexical-editor="true"], [data-dsh-composer] textarea, [data-dsh-composer] [contenteditable="true"]'
+  );
+  el?.focus?.();
+}
 function BotFirstScreen({ bot, className, onDismiss }) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === "zh-CN";
   const bots = useBotsState((state) => state.bots);
   const needsYouMap = useBotsState((state) => state.needsYou);
-  const [collapsed, setCollapsed] = (0, import_react17.useState)(false);
+  const models = useBotsState((state) => state.models);
+  const surface = (0, import_react17.useContext)(BotFirstScreenSurfaceContext);
+  const [localCollapsed, setLocalCollapsed] = (0, import_react17.useState)(false);
   const [retrying, setRetrying] = (0, import_react17.useState)(false);
   const [selectedModel, setSelectedModel] = (0, import_react17.useState)("");
   const [settingsVisited, setSettingsVisited] = (0, import_react17.useState)(false);
   const [retryError, setRetryError] = (0, import_react17.useState)("");
-  const models = useBotsState((state) => state.models);
+  const [detailsOpen, setDetailsOpen] = (0, import_react17.useState)(false);
+  const [copiedDetail, setCopiedDetail] = (0, import_react17.useState)(false);
+  const [showModelPicker, setShowModelPicker] = (0, import_react17.useState)(false);
   const [offerPrompt, setOfferPrompt] = (0, import_react17.useState)("");
   const [creatingOffer, setCreatingOffer] = (0, import_react17.useState)(false);
+  const retryingRef = (0, import_react17.useRef)(false);
+  const copyTimerRef = (0, import_react17.useRef)(null);
   const kickoff = bot.kickoff;
+  const attemptKey = `${bot.id}:${kickoff?.attemptId ?? kickoff?.updatedAt ?? ""}`;
+  (0, import_react17.useEffect)(() => {
+    setRetryError("");
+    setSelectedModel("");
+    setDetailsOpen(false);
+    setCopiedDetail(false);
+    setShowModelPicker(false);
+    setLocalCollapsed(false);
+    retryingRef.current = false;
+    setRetrying(false);
+  }, [attemptKey]);
+  (0, import_react17.useEffect)(() => () => {
+    if (copyTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
   if (!kickoff) {
     return null;
   }
+  const collapsed = surface ? surface.collapsed : localCollapsed;
+  const setCollapsed = surface ? surface.setCollapsed : setLocalCollapsed;
   if (kickoff.status === "ready") {
     const fleetBots = bots.length > 0 ? bots : [bot];
     const activeCount = fleetBots.filter((b) => !b.paused).length;
@@ -13948,7 +14225,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
         await botsStore.submitCreateOffer({ purpose, fromBotId: bot.id });
         setOfferPrompt("");
         botsStore.pushToast({
-          message: zh ? "\u5DF2\u53D1\u8D77\u65B0\u961F\u53CB\u7EC4\u5EFA\u63D0\u6848" : "Teammate proposal created",
+          message: tr("bots.firstScreen.proposalCreated", "Teammate proposal created"),
           tone: "success"
         });
       } catch {
@@ -13964,7 +14241,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
         "data-dsh-bots-fleet-card": "ready",
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row-left", style: { gap: 10 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row-left dsh-bots-first-header-left", children: [
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
                 BotAvatar,
                 {
@@ -13978,22 +14255,22 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                   paused: bot.paused
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { minWidth: 0 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { fontSize: 14, lineHeight: "20px", fontWeight: 600 }, children: bot.name }),
-                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", children: zh ? "\u56E2\u961F\u5DF2\u5C31\u7EEA" : "Team ready" })
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-meta", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-ready-title", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-title", children: bot.name }),
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", children: tr("bots.firstScreen.teamReady", "Team ready") })
                 ] }),
                 /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-muted", children: zh ? `${activeCount}/${fleetBots.length} \u4F4D\u961F\u53CB\u5728\u7EBF${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} \u9879\u5F85\u786E\u8BA4` : ""}` : `${activeCount}/${fleetBots.length} bots active${totalNeedsYou > 0 ? ` \xB7 ${totalNeedsYou} needs you` : ""}` })
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-header-actions", children: [
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
                 "button",
                 {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
                   onClick: () => botsStore.setRightPanelTab("home", bot.id),
-                  children: zh ? "\u67E5\u770B\u6982\u89C8" : "Overview"
+                  children: tr("bots.firstScreen.overview", "Overview")
                 }
               ),
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
@@ -14001,7 +14278,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-icon-btn",
-                  "aria-label": collapsed ? zh ? "\u5C55\u5F00\u56E2\u961F\u72B6\u6001" : "Expand team status" : zh ? "\u6536\u8D77\u56E2\u961F\u72B6\u6001" : "Collapse team status",
+                  "aria-label": collapsed ? tr("bots.firstScreen.expandTeam", "Expand team status") : tr("bots.firstScreen.collapseTeam", "Collapse team status"),
                   onClick: () => setCollapsed((prev) => !prev),
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotChevron, { open: !collapsed, size: 14 })
                 }
@@ -14011,7 +14288,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-icon-btn",
-                  "aria-label": zh ? "\u5173\u95ED" : "Close",
+                  "aria-label": tr("bots.firstScreen.close", "Close"),
                   onClick: onDismiss,
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconX, { size: 14 })
                 }
@@ -14048,13 +14325,13 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 member.id
               );
             }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", style: { gap: 6 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row dsh-bots-first-quick-row", children: [
               /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
                 "input",
                 {
                   type: "text",
                   className: "dsh-bots-pinput",
-                  placeholder: zh ? "\u8F93\u5165\u89D2\u8272\u63CF\u8FF0\uFF0C\u5FEB\u901F\u521B\u5EFA\u961F\u53CB\u2026" : "Describe a role to create a teammate\u2026",
+                  placeholder: tr("bots.firstScreen.quickPlaceholder", "Describe a role to create a teammate\u2026"),
                   value: offerPrompt,
                   onChange: (e) => setOfferPrompt(e.target.value),
                   onKeyDown: (e) => {
@@ -14075,7 +14352,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                   onClick: () => void handleQuickCreateTeammate(),
                   children: [
                     /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSparkles, { size: 12 }),
-                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: creatingOffer ? zh ? "\u7EC4\u5EFA\u4E2D\u2026" : "Creating\u2026" : zh ? "\u5BF9\u8BDD\u5EFA\u961F\u53CB" : "Build teammate" })
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: creatingOffer ? tr("bots.firstScreen.creating", "Creating\u2026") : tr("bots.firstScreen.buildTeammate", "Build teammate") })
                   ]
                 }
               ),
@@ -14084,8 +14361,8 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-icon",
-                  title: zh ? "\u65B0\u5EFA\u534F\u4F5C\u7FA4\u7EC4" : "New bot group",
-                  "aria-label": zh ? "\u65B0\u5EFA\u534F\u4F5C\u7FA4\u7EC4" : "New bot group",
+                  title: tr("bots.firstScreen.newGroup", "New bot group"),
+                  "aria-label": tr("bots.firstScreen.newGroup", "New bot group"),
                   onClick: () => botsStore.openModal({ kind: "group" }),
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconUsers, { size: 13 })
                 }
@@ -14095,8 +14372,8 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                 {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-icon",
-                  title: zh ? "\u4ECE\u6A21\u677F\u65B0\u5EFA\u961F\u53CB" : "New bot from template",
-                  "aria-label": zh ? "\u4ECE\u6A21\u677F\u65B0\u5EFA\u961F\u53CB" : "New bot from template",
+                  title: tr("bots.firstScreen.newFromTemplate", "New bot from template"),
+                  "aria-label": tr("bots.firstScreen.newFromTemplate", "New bot from template"),
                   onClick: () => botsStore.openModal({ kind: "templates" }),
                   children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconPlus, { size: 13 })
                 }
@@ -14109,21 +14386,51 @@ function BotFirstScreen({ bot, className, onDismiss }) {
   }
   const status = kickoff.status ?? "running";
   const currentStep = kickoff.step ?? "start";
+  const failure = kickoff.failure ?? null;
+  const failed = status === "failed";
+  const isBusy = retrying || status === "running";
+  const needsModel = failure === "model";
+  const isQuota = failure === "quota";
+  const isBusyFailure = failure === "busy";
+  const isServiceFailure = failure === "service";
+  const isInterrupted = failure === "interrupted";
   const rawAgent = bot.agent || bot.model || "";
   const agentName = !rawAgent || rawAgent === "deepseek-harness" ? tr("bots.runtime.local", zh ? "Wisle \u5185\u6838" : "Wisle Core") : rawAgent;
   const subtitle = bot.purpose || bot.description || "";
-  const failed = status === "failed";
-  const needsModel = kickoff.failure === "model";
-  const selected = models.find((m) => m.id === selectedModel) ?? models.find((m) => m.default);
-  const title = !failed ? tr("bots.firstScreen.gettingSetUp", "Getting set up") : needsModel ? zh ? "\u5148\u8FDE\u63A5\u4E00\u4E2A\u53EF\u7528\u6A21\u578B" : "Connect a model to continue" : zh ? "\u9996\u6761\u6D88\u606F\u672A\u5B8C\u6210" : "First message incomplete";
-  const hint = needsModel ? zh ? "\u961F\u53CB\u5DF2\u521B\u5EFA\u3002\u8BF7\u5728\u6A21\u578B\u8BBE\u7F6E\u4E2D\u767B\u5F55\u6216\u6DFB\u52A0\u8FDE\u63A5\uFF0C\u8FD4\u56DE\u540E\u5728\u8FD9\u91CC\u7EE7\u7EED\u539F\u8BF7\u6C42\u3002" : "Your teammate is saved. Sign in or add a connection in Models, then return here to continue." : kickoff.failure === "busy" ? zh ? "\u4F1A\u8BDD\u5DF2\u6709\u65B0\u7684\u6D3B\u52A8\u3002\u8BF7\u5173\u95ED\u8FD9\u5F20\u5361\u7247\uFF0C\u67E5\u770B\u6700\u65B0\u6D88\u606F\u3002" : "This conversation has changed. Close this card to check the latest messages." : kickoff.failure === "service" ? zh ? "\u961F\u53CB\u5DF2\u4FDD\u5B58\u3002\u4F1A\u8BDD\u670D\u52A1\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8FDE\u63A5\u540E\u53EF\u91CD\u8BD5\u3002" : "Your teammate is saved. Retry when the session service is available." : zh ? "\u5DF2\u4FDD\u7559\u961F\u53CB\u548C\u539F\u8BF7\u6C42\u3002\u53EF\u4EE5\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\u91CD\u8BD5\u3002" : "Your teammate and request are saved. Retry in this conversation.";
+  const errorCode = typeof kickoff.errorCode === "string" && kickoff.errorCode.trim() ? kickoff.errorCode.trim() : null;
+  const errorMessage = typeof kickoff.errorMessage === "string" && kickoff.errorMessage.trim() ? kickoff.errorMessage.trim() : null;
+  const errorDetail = typeof kickoff.errorDetail === "string" && kickoff.errorDetail.trim() ? kickoff.errorDetail.trim() : null;
+  const retryAfterLabel = formatRetryAfterLabel(kickoff.retryAfterMs, zh, tr);
+  const kickoffPrompt = typeof kickoff.prompt === "string" && kickoff.prompt.trim() ? kickoff.prompt.trim() : null;
+  const hasDetailSection = Boolean(
+    failed && (errorDetail && errorDetail !== errorMessage || errorCode && !errorMessage)
+  );
+  const detailPayload = errorDetail || [errorCode, errorMessage].filter(Boolean).join(": ");
+  const explicitSelected = selectedModel ? models.find((m) => m.id === selectedModel) : void 0;
+  const defaultModel = models.find((m) => m.default);
+  const modelForRetry = explicitSelected ?? (needsModel ? defaultModel : void 0);
+  const selectValue = needsModel ? explicitSelected?.id ?? defaultModel?.id ?? "" : explicitSelected?.id ?? "";
+  const switchingModel = Boolean(explicitSelected);
+  const shouldRenderModelSelect = Boolean(
+    failed && !isBusyFailure && models.length > 0 && (needsModel || isQuota || showModelPicker)
+  );
+  const canRevealModelSwitch = Boolean(
+    failed && !isBusyFailure && !needsModel && !isQuota && !showModelPicker && models.length > 1
+  );
+  const title = !failed ? tr("bots.firstScreen.gettingSetUp", "Setting up") : needsModel ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : isQuota ? tr("bots.firstScreen.titleQuota", "Model quota reached") : tr("bots.firstScreen.titleFailed", "First message incomplete");
+  const hint = needsModel ? tr("bots.firstScreen.hintModel", "Your teammate is saved. Sign in, add a connection, or switch models to continue.") : isQuota ? tr("bots.firstScreen.hintQuota", "Your teammate and request are saved. Switch to another model or wait for the quota to reset.") : isBusyFailure ? tr("bots.firstScreen.hintBusy", "This conversation has newer activity. Close this notice to check the latest messages.") : isServiceFailure ? tr("bots.firstScreen.hintService", "Your teammate is saved. The session service is not ready yet; retry once connected.") : isInterrupted ? tr("bots.firstScreen.hintInterrupted", "The first request was interrupted. Retry or continue in this conversation.") : tr("bots.firstScreen.hintRequest", "Your teammate and request are saved. Retry here or switch to another model.");
   const steps = [
-    { id: "create", label: tr("bots.firstScreen.stepCreate", "Create bot") },
+    { id: "create", label: tr("bots.firstScreen.stepCreate", "Create teammate") },
     { id: "start", label: tr("bots.firstScreen.stepStart", "Start {{agent}}", { agent: agentName }) },
     { id: "first-message", label: tr("bots.firstScreen.stepFirstMessage", "First message") }
   ];
+  const surfaceMode = surface?.mode ?? (failed ? "dock" : "overlay");
+  const retryButtonLabel = isBusy ? tr("bots.firstScreen.retrying", "Retrying\u2026") : switchingModel ? tr("bots.firstScreen.switchAndRetry", "Switch model & retry") : needsModel ? tr("bots.firstScreen.continueRequest", "Continue request") : tr("bots.firstScreen.retry", "Retry");
   const handleRetry = async () => {
-    if (retrying) return;
+    if (retryingRef.current || status === "running") {
+      return;
+    }
+    retryingRef.current = true;
     setRetrying(true);
     setRetryError("");
     try {
@@ -14131,131 +14438,339 @@ function BotFirstScreen({ bot, className, onDismiss }) {
         botId: bot.id,
         sessionId: bot.chatSessionId ?? bot.homeSessionId,
         attemptId: kickoff.attemptId,
-        ...needsModel && selected && (selected.provider || selected.id.includes("/")) ? { model: modelRoute(selected) } : {}
+        ...modelForRetry && (modelForRetry.provider || modelForRetry.id.includes("/")) ? { model: modelRoute(modelForRetry) } : {}
       });
-      if (result?.error === "kickoff_changed") {
-        setRetryError(zh ? "\u4E3B\u4F1A\u8BDD\u5DF2\u6539\u53D8\uFF0C\u8BF7\u56DE\u5230\u5F53\u524D\u4E3B\u4F1A\u8BDD\u3002" : "The home conversation changed. Return to the current one.");
+      if (result && result.ok === false) {
+        if (result.error === "kickoff_changed") {
+          setRetryError(
+            tr("bots.firstScreen.errorChanged", "The home conversation changed. Return to the current one.")
+          );
+        } else {
+          const fallbackMsg = tr(
+            "bots.firstScreen.errorUnreachable",
+            "Unable to reach this teammate. Please try again."
+          );
+          const msg = typeof result.errorMessage === "string" && result.errorMessage.trim() || (typeof result.error === "string" && result.error.trim() && result.error !== "request" ? result.error.trim() : "") || fallbackMsg;
+          setRetryError(msg);
+        }
       }
       await botsStore.refresh();
-    } catch {
-      setRetryError(zh ? "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u961F\u53CB\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002" : "Unable to reach this teammate. Please try again.");
+    } catch (err) {
+      const msg = err instanceof Error && err.message.trim() ? err.message.trim() : tr("bots.firstScreen.errorUnreachable", "Unable to reach this teammate. Please try again.");
+      setRetryError(msg);
     } finally {
+      retryingRef.current = false;
       setRetrying(false);
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: `dsh-bots-first-card ${className ?? ""}`.trim(), "data-dsh-bots-first": status, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 10 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-        BotAvatar,
-        {
+  const handleEditAndResend = () => {
+    if (!kickoffPrompt) {
+      return;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage?.setItem(`dsh-bots.prefillDraft:${bot.id}`, kickoffPrompt);
+      } catch {
+      }
+      window.dispatchEvent(new CustomEvent(PREFILL_CHAT_DRAFT_EVENT, {
+        detail: {
           botId: bot.id,
-          avatar: bot.avatar,
-          avatarColor: bot.avatarColor,
-          name: bot.name,
-          size: 36,
-          radius: 10,
-          status: status === "failed" ? "failed" : "working"
+          sessionId: bot.chatSessionId ?? bot.homeSessionId ?? null,
+          text: kickoffPrompt
         }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { flex: "1 1 auto", minWidth: 0 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { fontSize: 14, lineHeight: "22px", fontWeight: 600 }, children: title }),
-        subtitle && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: subtitle })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "dsh-bots-icon-btn",
-            "aria-label": collapsed ? zh ? "\u5C55\u5F00" : "Expand" : zh ? "\u6536\u8D77" : "Collapse",
-            onClick: () => setCollapsed((prev) => !prev),
-            children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotChevron, { open: !collapsed, size: 15 })
-          }
-        ),
-        onDismiss && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "dsh-bots-icon-btn",
-            "aria-label": zh ? "\u5173\u95ED" : "Close",
-            title: zh ? "\u5173\u95ED" : "Close",
-            onClick: onDismiss,
-            children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconX, { size: 14 })
-          }
-        )
-      ] })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotDisclosure, { open: !collapsed, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { marginTop: 10, paddingTop: 10, borderTop: "0.5px solid var(--dsw-alias-border-l1)", display: "flex", flexDirection: "column", gap: 8 }, children: [
-      steps.map((step) => {
-        const state = stepStateOf(currentStep, step.id, status);
-        return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, lineHeight: "20px" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { width: 16, display: "inline-flex", justifyContent: "center" }, children: state === "done" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 14, style: { color: "var(--dsw-alias-state-success-primary)" } }) : state === "error" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconAlertTriangle, { size: 14, style: { color: "var(--dsw-alias-state-error-primary)" } }) : state === "active" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSpinner, { size: 13, style: { color: "var(--dsw-alias-state-warn-primary)" } }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { width: 6, height: 6, borderRadius: 999, background: "var(--dsw-alias-border-l3)" } }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { color: state === "pending" ? "var(--dsw-alias-label-tertiary)" : "var(--dsw-alias-label-primary)" }, children: step.label })
-        ] }, step.id);
-      }),
-      (kickoff.scanItems?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { marginTop: 4, paddingLeft: 24, display: "flex", flexDirection: "column", gap: 4 }, children: kickoff.scanItems?.map((item, idx) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" }, children: [
-        item.done ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 12, style: { color: "var(--dsw-alias-state-success-primary)" } }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSpinner, { size: 11 }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: item.label }),
-        item.detail && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { style: { color: "var(--dsw-alias-label-tertiary)" }, children: [
-          "\xB7 ",
-          item.detail
-        ] })
-      ] }, item.id ?? idx)) }),
-      failed && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { role: "alert", style: { fontSize: 13, lineHeight: "20px" }, children: hint }),
-        needsModel && models.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-          SettingsSelect,
-          {
-            "aria-label": zh ? "\u7EE7\u7EED\u4F7F\u7528\u7684\u6A21\u578B" : "Model for this conversation",
-            variant: "block",
-            size: "md",
-            align: "start",
-            fallbackClassName: "dsh-bots-select",
-            value: selected?.id ?? "",
-            options: [
-              { id: "", label: zh ? "\u6CBF\u7528\u4F1A\u8BDD\u6A21\u578B" : "Keep the conversation model" },
-              ...models.map((m) => ({ id: m.id, label: m.label }))
-            ],
-            onChange: setSelectedModel
-          }
-        ),
-        retryError && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-error-text", role: "alert", children: retryError }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 }, children: [
-          needsModel && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-            "button",
+      }));
+      window.setTimeout(focusMainChatComposer, 0);
+    }
+    if (onDismiss) {
+      onDismiss();
+    } else {
+      setCollapsed(true);
+    }
+  };
+  const handleCopyDetail = () => {
+    if (!detailPayload || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      return;
+    }
+    void navigator.clipboard.writeText(detailPayload).then(() => {
+      setCopiedDetail(true);
+      if (typeof window !== "undefined") {
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopiedDetail(false);
+        }, 2e3);
+      }
+    }).catch(() => {
+    });
+  };
+  const headerSubtitle = collapsed ? errorMessage || retryAfterLabel || subtitle : subtitle;
+  const isPrimaryConfigure = needsModel && !settingsVisited && !switchingModel || isQuota && !switchingModel && !settingsVisited;
+  const retryVariant = isPrimaryConfigure ? void 0 : "primary";
+  const configureVariant = isPrimaryConfigure ? "primary" : void 0;
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+    "div",
+    {
+      className: `dsh-bots-first-card ${className ?? ""}`.trim(),
+      "data-dsh-bots-first": status,
+      "data-dsh-bots-first-failure": failure ?? void 0,
+      "data-surface": surfaceMode,
+      "data-collapsed": collapsed ? "true" : "false",
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-header", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+            BotAvatar,
             {
-              type: "button",
-              className: "dsh-bots-btn",
-              "data-size": "sm",
-              "data-variant": settingsVisited ? void 0 : "primary",
-              disabled: retrying,
-              onClick: () => {
-                setSelectedModel("");
-                setSettingsVisited(true);
-                botsStore.getHost().openModelSettings?.();
-              },
-              children: zh ? "\u914D\u7F6E\u6A21\u578B" : "Configure models"
+              botId: bot.id,
+              avatar: bot.avatar,
+              avatarColor: bot.avatarColor,
+              name: bot.name,
+              size: collapsed ? 24 : 32,
+              radius: collapsed ? 7 : 9
             }
           ),
-          kickoff.failure !== "busy" && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
-            "button",
-            {
-              type: "button",
-              className: "dsh-bots-btn",
-              "data-size": "sm",
-              "data-variant": !needsModel || settingsVisited ? "primary" : void 0,
-              disabled: retrying,
-              onClick: () => void handleRetry(),
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconRefresh, { size: 12, className: retrying ? "dsh-bots-spin" : void 0 }),
-                needsModel ? zh ? "\u7EE7\u7EED\u539F\u8BF7\u6C42" : "Continue request" : tr("bots.firstScreen.retry", "Retry")
-              ]
-            }
-          )
-        ] })
-      ] })
-    ] }) })
-  ] });
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-meta", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-title-row", children: [
+              failed && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                IconAlertTriangle,
+                {
+                  size: 14,
+                  className: "dsh-bots-first-title-icon",
+                  "aria-hidden": "true"
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-title", children: title }),
+              failed && errorCode && collapsed && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-code-pill", children: errorCode })
+            ] }),
+            headerSubtitle && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-subtitle", title: headerSubtitle, children: headerSubtitle })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-header-actions", children: [
+            collapsed && failed && !isBusyFailure && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-btn",
+                "data-size": "sm",
+                "data-variant": "primary",
+                "data-dsh-bots-first-quick-retry": "",
+                disabled: isBusy,
+                "aria-busy": isBusy || void 0,
+                onClick: () => void handleRetry(),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconRefresh, { size: 12, className: isBusy ? "dsh-bots-spin" : void 0 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: retryButtonLabel })
+                ]
+              }
+            ),
+            collapsed && failed && isBusyFailure && onDismiss && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-btn",
+                "data-size": "sm",
+                "data-variant": "primary",
+                onClick: onDismiss,
+                children: tr("bots.firstScreen.viewLatest", "View latest messages")
+              }
+            ),
+            collapsed && !failed && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSpinner, { size: 13, className: "dsh-bots-first-step-active-icon", "aria-hidden": "true" }),
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-icon-btn",
+                "aria-expanded": !collapsed,
+                "aria-label": collapsed ? tr("bots.firstScreen.expand", "Expand") : tr("bots.firstScreen.collapse", "Collapse"),
+                title: collapsed ? tr("bots.firstScreen.expand", "Expand") : tr("bots.firstScreen.collapse", "Collapse"),
+                onClick: () => setCollapsed((prev) => !prev),
+                children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotChevron, { open: !collapsed, size: 15 })
+              }
+            ),
+            onDismiss && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-icon-btn",
+                "aria-label": tr("bots.firstScreen.close", "Close"),
+                title: tr("bots.firstScreen.close", "Close"),
+                onClick: onDismiss,
+                children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconX, { size: 14 })
+              }
+            )
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotDisclosure, { open: !collapsed, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-body", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-steps", "data-layout": surfaceMode === "dock" ? "inline" : "stack", children: steps.map((step) => {
+            const state = stepStateOf(currentStep, step.id, status);
+            return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-step", "data-state": state, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-step-icon", "aria-hidden": "true", children: state === "done" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 14, className: "dsh-bots-first-step-done-icon" }) : state === "error" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-first-step-error-icon" }) : state === "active" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSpinner, { size: 13, className: "dsh-bots-first-step-active-icon" }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-step-dot" }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-step-label", children: step.label })
+            ] }, step.id);
+          }) }),
+          (kickoff.scanItems?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-scan-list", children: kickoff.scanItems?.map((item, idx) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-scan-item", children: [
+            item.done ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 12, className: "dsh-bots-first-step-done-icon" }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconSpinner, { size: 11 }),
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: item.label }),
+            item.detail && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-first-scan-detail", children: [
+              "\xB7 ",
+              item.detail
+            ] })
+          ] }, item.id ?? idx)) }),
+          failed && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-failure", children: [
+            errorMessage || errorCode || retryAfterLabel ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-error-box", role: "alert", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-error-main", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-error-summary", children: errorMessage || hint }),
+                (errorCode || retryAfterLabel) && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-error-meta", children: [
+                  errorCode && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-code-pill", "data-dsh-bots-first-error-code": "", children: errorCode }),
+                  retryAfterLabel && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-first-reset-pill", "data-dsh-bots-first-retry-after": "", children: retryAfterLabel })
+                ] })
+              ] }),
+              hasDetailSection && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-detail-wrap", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-first-detail-bar", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dsh-bots-first-detail-toggle",
+                      "aria-expanded": detailsOpen,
+                      "data-dsh-bots-first-details-toggle": "",
+                      onClick: () => setDetailsOpen((prev) => !prev),
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotChevron, { open: detailsOpen, size: 12 }),
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: detailsOpen ? tr("bots.firstScreen.detailsHide", "Hide details") : tr("bots.firstScreen.detailsShow", "Technical details") })
+                      ]
+                    }
+                  ),
+                  detailsOpen && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dsh-bots-first-detail-copy",
+                      "data-dsh-bots-first-copy-detail": "",
+                      onClick: handleCopyDetail,
+                      children: [
+                        copiedDetail ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 11 }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCopy, { size: 11 }),
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: copiedDetail ? tr("bots.firstScreen.copiedDetails", "Copied") : tr("bots.firstScreen.copyDetails", "Copy") })
+                      ]
+                    }
+                  )
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(BotDisclosure, { open: detailsOpen, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("pre", { className: "dsh-bots-first-detail-pre", "data-dsh-bots-first-detail-pre": "", children: detailPayload }) })
+              ] })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-hint", role: "alert", children: hint }),
+            errorMessage && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-hint", children: hint }),
+            shouldRenderModelSelect && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              SettingsSelect,
+              {
+                "aria-label": tr("bots.firstScreen.modelSelectLabel", "Model for this conversation"),
+                variant: "block",
+                size: "md",
+                align: "start",
+                fallbackClassName: "dsh-bots-select",
+                value: selectValue,
+                options: [
+                  { id: "", label: tr("bots.firstScreen.keepModel", "Keep current model") },
+                  ...models.map((m) => ({ id: m.id, label: m.label }))
+                ],
+                onChange: setSelectedModel
+              }
+            ),
+            retryError && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-error-text", role: "alert", "data-dsh-bots-first-retry-error": "", children: retryError }),
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-first-actions", children: isBusyFailure ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
+              onDismiss && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-variant": "primary",
+                  "data-dsh-bots-first-view-latest": "",
+                  onClick: onDismiss,
+                  children: tr("bots.firstScreen.viewLatest", "View latest messages")
+                }
+              ),
+              kickoffPrompt && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-dsh-bots-first-edit": "",
+                  onClick: handleEditAndResend,
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconEdit, { size: 12 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: tr("bots.firstScreen.editAndResend", "Edit & resend") })
+                  ]
+                }
+              )
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
+              (needsModel || isQuota) && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-variant": configureVariant,
+                  "data-dsh-bots-first-configure": "",
+                  disabled: isBusy,
+                  onClick: () => {
+                    setSelectedModel("");
+                    setSettingsVisited(true);
+                    botsStore.getHost().openModelSettings?.();
+                  },
+                  children: tr("bots.firstScreen.configureModels", "Configure models")
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-variant": retryVariant,
+                  "data-dsh-bots-first-retry": "",
+                  disabled: isBusy,
+                  "aria-busy": isBusy || void 0,
+                  onClick: () => void handleRetry(),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconRefresh, { size: 12, className: isBusy ? "dsh-bots-spin" : void 0 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: retryButtonLabel })
+                  ]
+                }
+              ),
+              canRevealModelSwitch && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-dsh-bots-first-switch-model": "",
+                  disabled: isBusy,
+                  onClick: () => setShowModelPicker(true),
+                  children: tr("bots.firstScreen.switchModelToggle", "Switch model")
+                }
+              ),
+              kickoffPrompt && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-btn",
+                  "data-size": "sm",
+                  "data-dsh-bots-first-edit": "",
+                  disabled: isBusy,
+                  onClick: handleEditAndResend,
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconEdit, { size: 12 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: tr("bots.firstScreen.editAndResend", "Edit & resend") })
+                  ]
+                }
+              )
+            ] }) })
+          ] })
+        ] }) })
+      ]
+    }
+  );
 }
 
 // vendor/dsh-whale/src/client/components/BotGroupRoomView.tsx
@@ -17347,7 +17862,7 @@ function buildCombinedPayload(shape, picksByIdx, otherTexts) {
     decisions
   };
 }
-function isEditableTarget(target) {
+function isEditableTarget2(target) {
   if (!target || !(target instanceof HTMLElement)) {
     return false;
   }
@@ -17455,7 +17970,7 @@ function BotItemQuestionStep({
       }
       return;
     }
-    if (total === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditableTarget(event.target)) {
+    if (total === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditableTarget2(event.target)) {
       if (/^[1-9]$/.test(event.key)) {
         const displayIdx = Number(event.key) - 1;
         const row = sortedByQuestion[0]?.[displayIdx];
@@ -27443,9 +27958,13 @@ function BotSidebarCard({
       setHoverRect(null);
     }, 120);
   };
+  const kickoffFailedTitle = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
   const { lineText, lineTone } = (0, import_react40.useMemo)(() => {
+    if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
+      return { lineText: kickoffFailedTitle, lineTone: "error" };
+    }
     if (typeof bot.activityLine === "string" && bot.activityLine.trim()) {
-      const tone2 = needsYouCount > 0 || bot.dotState === "permission" ? "attention" : bot.dotState === "working" ? "working" : "default";
+      const tone2 = needsYouCount > 0 || bot.dotState === "permission" ? "attention" : bot.dotState === "working" ? "working" : bot.dotState === "failed" ? "error" : "default";
       return { lineText: bot.activityLine, lineTone: tone2 };
     }
     const resolved = bot.activityLine && typeof bot.activityLine === "object" ? bot.activityLine : resolveBotRowActivityLine({
@@ -27469,7 +27988,7 @@ function BotSidebarCard({
     const kind = resolved?.kind ?? "";
     const tone = kind === "needYouElsewhere" || kind === "usageLimit" || needsYouCount > 0 ? "attention" : kind === "workingElsewhere" || kind === "replying" || kind === "reading" ? "working" : "default";
     return { lineText: text, lineTone: tone };
-  }, [bot, locale, needsYouCount, now, startingSessionIds, tr]);
+  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, startingSessionIds, tr]);
   const foldSignal = (0, import_react40.useMemo)(() => {
     if (!collapsed) {
       return null;
@@ -27719,6 +28238,7 @@ function BotSidebarCard({
                   size: 28,
                   radius: 8,
                   status: avatarStatus,
+                  statusLabel: !bot.usageLimit && !bot.paused && avatarStatus === "failed" ? kickoffFailedTitle : void 0,
                   unread: bot.unread,
                   paused: bot.paused,
                   usageLimit: Boolean(bot.usageLimit)
@@ -28840,7 +29360,7 @@ var BOTS_RIGHT_TAB_KIND = "dsh-bots";
 var GROUP_PANEL_ID = "dsh-bots:group";
 var SETTINGS_PANEL_ID = "dsh-bots:settings";
 var LEGACY_WHALE_PANEL_ID = "whale";
-var PREFILL_CHAT_DRAFT_EVENT = "dsh-bots:prefill-chat-draft";
+var PREFILL_CHAT_DRAFT_EVENT2 = "dsh-bots:prefill-chat-draft";
 var FLASH_CHAT_PANE_EVENT2 = "dsh-bots:flash-chat-pane";
 var HAND_TO_BOT_EVENT = "dsh-bots:hand-to-bot";
 var WHALE_STYLE_SELECTOR = "style[data-dsh-whale-style]";
@@ -29872,7 +30392,7 @@ function apply(ctx) {
     if (typeof previousDraftHook !== "function") {
       win.__DSH_BOTS_HAS_UNSAVED_DRAFT__ = defaultUnsavedDraftCheck;
     }
-    win.addEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
+    win.addEventListener?.(PREFILL_CHAT_DRAFT_EVENT2, handlePrefillDraft);
     win.addEventListener?.(FLASH_CHAT_PANE_EVENT2, handleFlashChatPane);
     win.addEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
     return () => {
@@ -29880,7 +30400,7 @@ function apply(ctx) {
         clearTrackedTimer(tid);
       }
       pendingDrafts.clear();
-      win.removeEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
+      win.removeEventListener?.(PREFILL_CHAT_DRAFT_EVENT2, handlePrefillDraft);
       win.removeEventListener?.(FLASH_CHAT_PANE_EVENT2, handleFlashChatPane);
       win.removeEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
       if (win.__dshWhaleOpen === openDefaultBot) {

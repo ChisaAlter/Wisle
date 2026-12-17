@@ -2,7 +2,7 @@
 // header actions for Home/Chats/Files/Settings/Pause) and HOC frame wrapper for paused banner
 // and first-run kickoff overlay.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { orderBotChats } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
@@ -10,7 +10,7 @@ import {
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
-import type { BotChatRow, BotRecord } from '../store/rpc';
+import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import {
   IconAlertTriangle,
@@ -41,6 +41,7 @@ function useDropdownDismiss(open: boolean, onClose: () => void) {
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
       }
     };
@@ -124,6 +125,13 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   const activeIsHome = activeChat ? isHomeChat(activeChat, homeSessionId) : true;
   const activeLabel = activeChat ? chatLabel(activeChat) : tr('bots.chats.home', 'Home Chat');
   const pillTooltip = `${bot.name} · ${activeLabel}`;
+  const kickoffStatusLabel = bot.kickoff?.status === 'failed'
+    ? (bot.kickoff.failure === 'quota'
+      ? tr('bots.firstScreen.titleQuota', 'Model quota reached')
+      : bot.kickoff.failure === 'model'
+        ? tr('bots.firstScreen.titleModel', 'Connect a model to continue')
+        : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
+    : undefined;
 
   return (
     <div className="dsh-bots-conv-lead" data-dsh-bots-conv-leading={bot.id}>
@@ -159,6 +167,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
             size={20}
             radius={5}
             status={bot.dotState ?? undefined}
+            statusLabel={!bot.usageLimit && !bot.paused && bot.dotState === 'failed' ? kickoffStatusLabel : undefined}
             paused={bot.paused}
             usageLimit={Boolean(bot.usageLimit)}
           />
@@ -332,12 +341,49 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
   );
 }
 
+export interface BotFirstScreenSurfaceValue {
+  mode: 'dock' | 'overlay';
+  collapsed: boolean;
+  setCollapsed: (next: boolean | ((prev: boolean) => boolean)) => void;
+}
+
+export const BotFirstScreenSurfaceContext = createContext<BotFirstScreenSurfaceValue | null>(null);
+
 export interface BotConversationFrameProps {
   children: ReactNode;
   useSessions?: <T>(
     selector: (state: { byId?: Record<string, { id?: string; retainedBy?: { mainView?: number } }> }) => T,
   ) => T;
   renderFirstScreen?: (bot: BotRecord, onDismiss: () => void) => ReactNode;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') {
+    return false;
+  }
+  const el = target as HTMLElement;
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  return Boolean(el.isContentEditable || el.closest?.('[contenteditable="true"]'));
+}
+
+const FOREGROUND_OVERLAY_SELECTOR = [
+  '[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  '[role="alertdialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  '.dsh-bots-pmenu',
+  '.dsh-bots-modal',
+  '.dsh-bots-popover',
+  '[role="menu"]:not([aria-hidden="true"])',
+  '[role="listbox"]:not([aria-hidden="true"])',
+].join(', ');
+
+function hasForegroundOverlayOpen(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  return Boolean(document.querySelector(FOREGROUND_OVERLAY_SELECTOR));
 }
 
 export function BotConversationFrame({
@@ -352,7 +398,8 @@ export function BotConversationFrame({
   }) ?? null;
   const fallbackSessionId = useBotsState((state) => state.activeSessionId);
   const bot = useBotBySessionId(mainSessionId ?? fallbackSessionId);
-  const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
+  const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
+  const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (mainSessionId) {
@@ -364,20 +411,96 @@ export function BotConversationFrame({
     }
   }, [mainSessionId, bot]);
 
+  const kickoff = bot?.kickoff ?? null;
+  const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== 'ready');
+  const isFirstRun = Boolean(bot && (bot as BotRecord & { firstRun?: boolean }).firstRun && hasActiveKickoff);
+  const isHome = Boolean(bot) && (mainSessionId ?? fallbackSessionId) === (bot?.chatSessionId ?? bot?.homeSessionId);
+  const kickoffKey = bot && hasActiveKickoff
+    ? `${bot.id}:${kickoff?.attemptId ?? kickoff?.updatedAt ?? ''}`
+    : null;
+  const showFirstScreen = Boolean(
+    bot && isHome && isFirstRun && kickoffKey && !dismissedKeys[kickoffKey] && renderFirstScreen,
+  );
+  const isFailed = kickoff?.status === 'failed';
+  const isCollapsed = Boolean(kickoffKey && collapsedKeys[kickoffKey]);
+  const isDocked = isFailed || isCollapsed;
+
+  const setCollapsed = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      if (!kickoffKey) {
+        return;
+      }
+      setCollapsedKeys((prev) => {
+        const cur = Boolean(prev[kickoffKey]);
+        const value = typeof next === 'function' ? next(cur) : next;
+        if (value === cur) {
+          return prev;
+        }
+        return { ...prev, [kickoffKey]: value };
+      });
+    },
+    [kickoffKey],
+  );
+
+  const handleDismiss = useCallback(() => {
+    if (!bot || !kickoffKey) {
+      return;
+    }
+    setDismissedKeys((prev) => ({ ...prev, [kickoffKey]: true }));
+    if (kickoff?.status === 'failed') {
+      void callBotRpc(RPC_METHODS.KICKOFF_DISMISS, {
+        botId: bot.id,
+        ...(kickoff.attemptId ? { attemptId: kickoff.attemptId } : {}),
+      })
+        .then(() => botsStore.refresh())
+        .catch(() => {});
+    }
+  }, [bot, kickoff?.attemptId, kickoff?.status, kickoffKey]);
+
+  useEffect(() => {
+    if (!showFirstScreen) {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) {
+        return;
+      }
+      if (hasForegroundOverlayOpen()) {
+        return;
+      }
+      if (isDocked && isEditableTarget(event.target)) {
+        return;
+      }
+      handleDismiss();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [handleDismiss, isDocked, showFirstScreen]);
+
+  const surfaceValue = useMemo<BotFirstScreenSurfaceValue>(
+    () => ({
+      mode: isDocked ? 'dock' : 'overlay',
+      collapsed: isCollapsed,
+      setCollapsed,
+    }),
+    [isCollapsed, isDocked, setCollapsed],
+  );
+
   if (!bot) {
     return <>{children}</>;
   }
 
-  const kickoff = bot.kickoff;
-  const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== 'ready');
-  const isFirstRun = Boolean((bot as BotRecord & { firstRun?: boolean }).firstRun && hasActiveKickoff);
-  const isHome = (mainSessionId ?? fallbackSessionId) === (bot.chatSessionId ?? bot.homeSessionId);
-  const showFirstScreen = isHome && isFirstRun && !dismissedIds[bot.id] && Boolean(renderFirstScreen);
   const showPausedBanner = Boolean(bot.paused);
 
   if (!showPausedBanner && !showFirstScreen) {
     return <>{children}</>;
   }
+
+  const firstScreenNode = showFirstScreen && renderFirstScreen ? (
+    <BotFirstScreenSurfaceContext.Provider value={surfaceValue}>
+      {renderFirstScreen(bot, handleDismiss)}
+    </BotFirstScreenSurfaceContext.Provider>
+  ) : null;
 
   return (
     <div className="dsh-bots-conv-frame" data-dsh-bots-conv-frame={bot.id}>
@@ -399,10 +522,19 @@ export function BotConversationFrame({
           </button>
         </div>
       )}
+      {firstScreenNode && isDocked && (
+        <div
+          className="dsh-bots-first-dock"
+          data-dsh-bots-first-surface="dock"
+          data-collapsed={isCollapsed ? 'true' : 'false'}
+        >
+          {firstScreenNode}
+        </div>
+      )}
       {children}
-      {showFirstScreen && renderFirstScreen && (
-        <div className="dsh-bots-first-overlay">
-          {renderFirstScreen(bot, () => setDismissedIds((prev) => ({ ...prev, [bot.id]: true })))}
+      {firstScreenNode && !isDocked && (
+        <div className="dsh-bots-first-overlay" data-dsh-bots-first-surface="overlay">
+          {firstScreenNode}
         </div>
       )}
     </div>

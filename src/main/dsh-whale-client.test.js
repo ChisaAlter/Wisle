@@ -4287,4 +4287,375 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-2"]'), null, 'discarded item leaves review state after reload');
 });
 
+domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry, edit & resend, dismiss & sidebar semantics', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main><div data-dsh-composer="true"><textarea id="composer-input"></textarea></div></body></html>', {
+    url: 'http://localhost:3123/',
+    pretendToBeVisual: true,
+  });
+
+  const eventSources = [];
+  const rpcCalls = [];
+  const prefillEvents = [];
+  let openedSettingsTab = null;
+  let retryDeferred = null;
+  let nextRetryResponse = { ok: false, error: 'request', errorMessage: '上游连接超时' };
+
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const botKickoffFailed = {
+    id: 'bot-dep-fish',
+    name: '依赖升级鱼',
+    avatar: 'mascot:W1',
+    avatarColor: '#c7f0db',
+    purpose: '扫描过时与存在漏洞的依赖包，按优先级分批建议升级',
+    firstRun: true,
+    chatSessionId: 'sess-dep-home',
+    homeSessionId: 'sess-dep-home',
+    dotState: 'failed',
+    unread: true,
+    kickoff: {
+      status: 'failed',
+      step: 'first-message',
+      failure: 'quota',
+      error: 'quota',
+      errorCode: 'RATE_LIMIT',
+      errorMessage: 'openKodo 7 天额度已用尽',
+      errorDetail: 'HTTP 429 weekly_credit_limit: refills at Dec 23 01:10 UTC',
+      retryAfterMs: 510333000,
+      prompt: '扫描过时与存在漏洞的依赖包，按优先级分批建议升级',
+      attemptId: 'bot-kickoff-attempt-1',
+      sessionId: 'sess-dep-home',
+      updatedAt: 1734405885000,
+    },
+  };
+
+  const fixtures = {
+    bots: [botKickoffFailed],
+    groups: [],
+    needsYou: {},
+    chatsByBot: {
+      'bot-dep-fish': {
+        chats: [{ chatId: 'sess-dep-home', sessionId: 'sess-dep-home', origin: 'home', title: 'Home Chat' }],
+      },
+    },
+    models: [
+      { id: 'magpie/openkodo-flash', provider: 'magpie', model: 'openkodo-flash', label: 'openKodo Flash', default: true },
+      { id: 'deepseek/deepseek-chat', provider: 'deepseek', model: 'deepseek-chat', label: 'DeepSeek Chat', default: false },
+    ],
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    let result = { ok: true };
+    if (body.method === 'bots.list') {
+      result = {
+        ...fixtures,
+        bots: fixtures.bots.map((b) => ({ ...b, kickoff: b.kickoff ? { ...b.kickoff } : null })),
+      };
+    } else if (body.method === 'bots.kickoff.retry') {
+      if (retryDeferred) {
+        result = await retryDeferred.promise;
+        retryDeferred = null;
+      } else {
+        result = nextRetryResponse;
+      }
+    } else if (body.method === 'bots.kickoff.dismiss') {
+      result = { ok: true };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+
+  const globalValues = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    sessionStorage: dom.window.sessionStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    CustomEvent: dom.window.CustomEvent,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const savedGlobals = Object.fromEntries(
+    Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, v] of Object.entries(globalValues)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
+
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+  dom.window.addEventListener('dsh-bots:prefill-chat-draft', (ev) => {
+    prefillEvents.push(ev.detail);
+  });
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      localStorage: dom.window.localStorage,
+      sessionStorage: dom.window.sessionStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      Event: dom.window.Event,
+      CustomEvent: dom.window.CustomEvent,
+      HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      HTMLInputElement: dom.window.HTMLInputElement,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const registrations = [];
+  const declared = new Set(ALL_SLOT_SPECS);
+  const useSessions = (selector) => selector({
+    byId: {
+      'sess-dep-home': { id: 'sess-dep-home', retainedBy: { mainView: 1 } },
+    },
+  });
+  const ctx = {
+    locale: { register: () => () => {}, getLocale: () => ({ active: 'zh-CN' }), subscribe: () => () => {} },
+    layout: {
+      selectPanel: () => {},
+      panelInfo: { getSnapshot: () => ({ activePanelId: null }), subscribe: () => () => {} },
+    },
+    settingsNavigation: { open: (tab) => { openedSettingsTab = tab; }, close: () => {} },
+    sessions: {
+      list: {
+        getSnapshot: () => ({ byId: { 'sess-dep-home': { id: 'sess-dep-home', retainedBy: { mainView: 1 } } } }),
+        subscribe: () => () => {},
+      },
+      open: () => {},
+    },
+    uiWorkspace: { openSession: () => {} },
+    sidebarRight: { openTab: () => {}, openTabIn: () => true, isExpanded: () => true, toggleExpanded: () => {} },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      spec: (n) => (declared.has(n) ? {} : undefined),
+      subscribe: () => () => {},
+      inject: (_n, fn) => fn(),
+      register: (decl, component) => { registrations.push({ decl, component }); return () => {}; },
+    },
+    inject: (_d, cb) => { cb(ctx); return () => {}; },
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => d?.(); },
+  };
+
+  pluginExports.apply(ctx);
+  const SidebarComp = registrations.find((r) => r.decl.name === 'sidebar.sections.before')?.component;
+  const FrameComp = registrations.find((r) => r.decl.name === 'conversation.hero.frame')?.component;
+  assert.ok(SidebarComp && FrameComp, 'sidebar and conversation.hero.frame slots must be registered');
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => { root.unmount(); });
+    for (const d of disposers) d();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+    dom.window.close();
+  });
+
+  const h = React.createElement;
+  const flush = (ms = 60) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  const renderTree = () => h('div', null,
+    h(SidebarComp, { wide: true }),
+    h(FrameComp, { useSessions }, h('div', { id: 'underlying-chat-log' }, '真实会话内容与红字报错')),
+  );
+
+  await act(async () => { root.render(renderTree()); });
+  await flush();
+
+  const doc = dom.window.document;
+
+  // 1. Failed state renders non-blocking dock above underlying chat, NOT fullscreen overlay, with quota error details.
+  assert.ok(doc.querySelector('.dsh-bots-first-dock[data-dsh-bots-first-surface="dock"]'), 'failed kickoff must render in non-blocking top dock');
+  assert.equal(doc.querySelector('.dsh-bots-first-overlay'), null, 'failed kickoff must NOT render fullscreen blur overlay');
+  assert.ok(doc.querySelector('#underlying-chat-log'), 'underlying chat messages must remain visible');
+  const firstCard = doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first="failed"]');
+  assert.ok(firstCard, 'failed kickoff card must render');
+  assert.equal(firstCard.querySelector('.dsh-bots-avatar-dot[data-state="failed"]'), null, 'card avatar must not hardcode duplicate failed red dot');
+  assert.match(firstCard.textContent || '', /当前模型额度已用尽/, 'quota failure must show quota title');
+  assert.match(firstCard.textContent || '', /openKodo 7 天额度已用尽/, 'errorMessage must be displayed');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-error-code]')?.textContent, 'RATE_LIMIT');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-retry-after]')?.textContent, '约 6 天后重置', 'retryAfterMs must format cleanly without extra space');
+
+  // Toggle technical details disclosure.
+  const detailsToggle = firstCard.querySelector('[data-dsh-bots-first-details-toggle]');
+  assert.ok(detailsToggle, 'errorDetail must expose collapsible technical details toggle');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-detail-pre]'), null, 'technical details must be collapsed by default');
+  await act(async () => { detailsToggle.click(); });
+  await flush();
+  assert.match(firstCard.querySelector('[data-dsh-bots-first-detail-pre]')?.textContent || '', /HTTP 429 weekly_credit_limit/, 'expanded details must show errorDetail');
+
+  // 2. Sidebar card shows error tone subtitle and accessible red dot semantics.
+  const sidebarLine = doc.querySelector('.dsh-bots-card-line[data-tone="error"]');
+  assert.ok(sidebarLine, 'sidebar card must show error tone subtitle when kickoff failed');
+  assert.match(sidebarLine.textContent || '', /当前模型额度已用尽/, 'sidebar subtitle must describe kickoff failure');
+  const sidebarDot = doc.querySelector('.dsh-bots-card .dsh-bots-avatar-dot[data-state="failed"]');
+  assert.ok(sidebarDot, 'sidebar avatar must show failed dot');
+  assert.ok(sidebarDot.getAttribute('aria-label') && sidebarDot.getAttribute('title'), 'avatar failed dot must carry aria-label and title');
+
+  // 3. Select alternate model, verify aria-busy + double-click guard + error feedback on ok:false.
+  const modelSelect = firstCard.querySelector('select.dsh-bots-select');
+  assert.ok(modelSelect, 'quota failure must render model selector when models are available');
+  await act(async () => {
+    const desc = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value');
+    desc.set.call(modelSelect, 'deepseek/deepseek-chat');
+    modelSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  await flush();
+
+  const retryBtn = firstCard.querySelector('[data-dsh-bots-first-retry]');
+  assert.match(retryBtn.textContent || '', /切换模型并重试/, 'selecting alternate model must switch CTA to switch & retry');
+
+  rpcCalls.length = 0;
+  let resolveRetry;
+  retryDeferred = { promise: new Promise((resolve) => { resolveRetry = resolve; }) };
+  await act(async () => {
+    retryBtn.click();
+    retryBtn.click(); // re-entrancy attempt
+  });
+  assert.equal(retryBtn.disabled, true, 'retry button must be disabled while in flight');
+  assert.equal(retryBtn.getAttribute('aria-busy'), 'true', 'retry button must set aria-busy="true" while retrying');
+  assert.match(retryBtn.textContent || '', /重试中/, 'retry button label must indicate retrying state');
+
+  await act(async () => {
+    resolveRetry(nextRetryResponse);
+  });
+  await flush();
+  const retryRpcs = rpcCalls.filter((c) => c.method === 'bots.kickoff.retry');
+  assert.equal(retryRpcs.length, 1, 're-entrancy guard must block duplicate concurrent retry RPCs');
+  assert.deepEqual(retryRpcs[0].params.model, { provider: 'deepseek', model: 'deepseek-chat' }, 'retry RPC must include switched model route');
+  assert.match(
+    doc.querySelector('[data-dsh-bots-first-retry-error]')?.textContent || '',
+    /上游连接超时/,
+    'ok:false retry response must surface errorMessage in alert banner',
+  );
+
+  // 4. Collapse into compact single-line recovery bar with quick retry button.
+  const collapseBtn = firstCard.querySelector('button[aria-label="收起"]');
+  assert.ok(collapseBtn, 'card must render collapse button');
+  await act(async () => { collapseBtn.click(); });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-card')?.getAttribute('data-collapsed'), 'true', 'clicking collapse must switch card to compact bar');
+  assert.ok(doc.querySelector('[data-dsh-bots-first-quick-retry]'), 'collapsed recovery bar must keep quick retry action');
+
+  // Expand back and test Edit & resend -> dispatches prefill event + calls bots.kickoff.dismiss.
+  await act(async () => { doc.querySelector('button[aria-label="展开"]').click(); });
+  await flush();
+  rpcCalls.length = 0;
+  const editBtn = doc.querySelector('[data-dsh-bots-first-edit]');
+  assert.ok(editBtn, 'card with prompt must render Edit & resend button');
+  await act(async () => { editBtn.click(); });
+  await flush();
+  assert.equal(prefillEvents.length, 1, 'Edit & resend must dispatch dsh-bots:prefill-chat-draft');
+  assert.equal(prefillEvents[0].text, botKickoffFailed.kickoff.prompt, 'prefill event must carry original kickoff prompt');
+  assert.equal(doc.querySelector('#composer-input')?.value, botKickoffFailed.kickoff.prompt, 'main composer textarea must receive prefilled kickoff prompt');
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.kickoff.dismiss' && c.params?.botId === 'bot-dep-fish' && c.params?.attemptId === 'bot-kickoff-attempt-1'),
+    'dismissing failed card must call bots.kickoff.dismiss with botId and attemptId',
+  );
+  assert.equal(doc.querySelector('.dsh-bots-first-card'), null, 'dismissed kickoff attempt must hide card');
+
+  // 5. New attemptId on same bot must reappear; busy failure renders View latest CTA; Escape dismisses.
+  fixtures.bots[0] = {
+    ...botKickoffFailed,
+    kickoff: {
+      ...botKickoffFailed.kickoff,
+      failure: 'busy',
+      error: 'busy',
+      errorCode: 'EDIT_STALE',
+      errorMessage: '会话已有新消息',
+      attemptId: 'bot-kickoff-attempt-2',
+    },
+  };
+  await act(async () => {
+    eventSources[eventSources.length - 1].emit('bots:changed', { data: JSON.stringify({ botIds: ['bot-dep-fish'], kinds: ['bot', 'status'] }) });
+  });
+  await flush(250);
+  const busyCard = doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]');
+  assert.ok(busyCard, 'new attemptId must render even after earlier attempt was dismissed');
+  assert.ok(busyCard.querySelector('[data-dsh-bots-first-view-latest]'), 'busy failure must expose View latest messages primary button');
+
+  // Escape must NOT dismiss the kickoff card when a foreground dialog or menu is open.
+  rpcCalls.length = 0;
+  const fakeModal = doc.createElement('div');
+  fakeModal.setAttribute('role', 'dialog');
+  fakeModal.setAttribute('aria-modal', 'true');
+  doc.body.appendChild(fakeModal);
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.ok(doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]'), 'Escape while modal dialog is open must not dismiss kickoff card');
+  assert.equal(rpcCalls.filter((c) => c.method === 'bots.kickoff.dismiss').length, 0, 'Escape while modal dialog is open must not call bots.kickoff.dismiss');
+  fakeModal.remove();
+
+  const fakeMenu = doc.createElement('div');
+  fakeMenu.className = 'dsh-bots-pmenu';
+  fakeMenu.setAttribute('role', 'menu');
+  doc.body.appendChild(fakeMenu);
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.ok(doc.querySelector('.dsh-bots-first-card[data-dsh-bots-first-failure="busy"]'), 'Escape while dropdown menu is open must not dismiss kickoff card');
+  assert.equal(rpcCalls.filter((c) => c.method === 'bots.kickoff.dismiss').length, 0, 'Escape while dropdown menu is open must not call bots.kickoff.dismiss');
+  fakeMenu.remove();
+
+  rpcCalls.length = 0;
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-card'), null, 'Escape key must dismiss failed card');
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.kickoff.dismiss' && c.params?.attemptId === 'bot-kickoff-attempt-2'));
+
+  // 6. Running kickoff starts in overlay, and clicking collapse immediately moves it to non-blocking dock (removes overlay).
+  fixtures.bots[0] = {
+    ...botKickoffFailed,
+    kickoff: {
+      status: 'running',
+      step: 'first-message',
+      attemptId: 'bot-kickoff-attempt-3',
+      sessionId: 'sess-dep-home',
+    },
+  };
+  await act(async () => {
+    eventSources[eventSources.length - 1].emit('bots:changed', { data: JSON.stringify({ botIds: ['bot-dep-fish'], kinds: ['bot', 'status'] }) });
+  });
+  await flush(250);
+  assert.ok(doc.querySelector('.dsh-bots-first-overlay[data-dsh-bots-first-surface="overlay"]'), 'running kickoff starts in overlay');
+  await act(async () => { doc.querySelector('.dsh-bots-first-card button[aria-label="收起"]').click(); });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-first-overlay'), null, 'collapsing running kickoff must remove fullscreen overlay');
+  assert.ok(doc.querySelector('.dsh-bots-first-dock[data-dsh-bots-first-surface="dock"]'), 'collapsing running kickoff must dock compact bar at top');
+  assert.equal(openedSettingsTab, null);
+});
+
 
