@@ -75,7 +75,7 @@
   --dsh-popover-radius: 12px;
   --dsh-popover-item-radius: 8px;
   --dsh-panel-card-radius: 12px;
-  --dsh-tab-radius: 10px;
+  --dsh-tab-radius: var(--dsh-workspace-radius);
   --dsh-row-radius: 8px;
   --dsh-sidebar-row-radius: var(--dsw-radius-inset);
   --dsh-ctrl-radius: 8px;
@@ -83,12 +83,12 @@
   --dsh-badge-radius: 4px;
 }
 
-/* Windows native DWM frame (8px outer corner): 8px - 4px inset = 4px concentric workspace card. */
+/* Windows native DWM frame (8px outer corner): 8px workspace & tab radius aligned with Win11 chrome. */
 html[data-platform='win32'],
 html[data-native-window-frame] {
   --dsh-window-corner-radius: 8px;
   --dsh-workspace-inset: 4px;
-  --dsh-workspace-radius: 4px;
+  --dsh-workspace-radius: 8px;
 }
 
 /* Maximized / fullscreen windows drop outer corners to 0px; tighten workspace card corners. */
@@ -102,7 +102,7 @@ html[data-platform='win32'][data-window-maximized],
 html[data-platform='win32'][data-fullscreen],
 html[data-native-window-frame][data-window-maximized],
 html[data-native-window-frame][data-fullscreen] {
-  --dsh-workspace-radius: 4px;
+  --dsh-workspace-radius: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
