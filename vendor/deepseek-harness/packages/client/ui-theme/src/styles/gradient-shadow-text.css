@@ -36,7 +36,7 @@ html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='sol
 
 html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='gradient'] body,
 html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='wallpaper'] body {
-  --dsw-menu-backdrop-filter: blur(22px) saturate(155%);
+  --dsw-menu-backdrop-filter: blur(40px) saturate(150%);
 }
 
 html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='acrylic'] body,
