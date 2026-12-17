@@ -5,10 +5,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   SettingsDirtyBar, SettingsFieldRow, SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow, SettingsTextarea,
-} from '../src/index.ts'
-import css from '../src/settings-layout/SettingsLayout.module.css'
+} from '../src/client/index.ts'
+import css from '../src/client/settings-layout/SettingsLayout.module.css'
 
-const layoutCss = readFileSync(resolve(import.meta.dirname, '../src/settings-layout/SettingsLayout.module.css'), 'utf8')
+const layoutCss = readFileSync(resolve(import.meta.dirname, '../src/client/settings-layout/SettingsLayout.module.css'), 'utf8')
 
 afterEach(cleanup)
 

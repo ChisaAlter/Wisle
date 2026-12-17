@@ -23,10 +23,10 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { minimalModeActive } from '@deepseek-ai/dsh-client-ui-primitives'
+import { minimalModeActive } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
-} from '@deepseek-ai/dsh-client-ui-slots'
+  HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   computeColumns, PHONE_DRAWER, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_MIN,
@@ -36,8 +36,13 @@ import type { createLayoutStore } from './stores.ts'
 import { resolveTitlebarDensity, titlebarConversationReserve, TITLEBAR_PENDING_ROOM_ATTR } from './titlebar-density.ts'
 import css from './AppFrame.module.css'
 
-/** Root-injected actions wired by ui-layout's apply(). */
+/** Root-injected actions and browser posture wired by ui-layout's apply(). */
 export interface AppFrameInjected {
+  hooks: {
+    foldedLandscape: HostObservable<boolean>
+    /** Whether a plugin occupies the `sidebar` slot; an unoccupied frame reserves no sidebar column. */
+    sidebarOccupied: HostObservable<boolean>
+  }
   /** Toggle the sole right panel owner (ui-sidebar-right). */
   toggleRightbar?: (() => void) | undefined
   /** Render titlebar entries in the active conversation's header. */
@@ -51,6 +56,15 @@ export type AppFrameProps =
   & PropsStore<ReturnType<typeof createLayoutStore>>
   & PropsLocale<'layout'>
   & InjectFace<AppFrameInjected>
+
+/**
+ * Inert attribute props. React 18 forwards `inert` only as a string, and React 19 treats an empty
+ * string as false; a non-empty string sets the attribute under both. Typed `object` because React 18's
+ * DOM types omit `inert` and React 19's declare it boolean.
+ */
+function inertProps(inert: boolean): object {
+  return inert ? { inert: 'inert' } : {}
+}
 
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode }) {
@@ -271,12 +285,15 @@ function useShellMotion(params: {
 
 /**
  * One drag handle: pointer capture, rAF-throttled dx reports against the drag-start origin.
+ * A press that never leaves its origin reports nothing, so it cannot replace a
+ * width preference with the rendered drag base.
  * `side` keys the hover-reveal CSS to the owning column.
  */
 function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: number; right?: number; onStart: () => void; onDrag: (dx: number) => void; onEnd: () => void }) {
   const [dragging, setDragging] = useState(false)
   const origin = useRef(0)
   const latest = useRef(0)
+  const moved = useRef(false)
   const frame = useRef<number | null>(null)
   const capture = useRef<{ element: HTMLDivElement; id: number } | null>(null)
   const callbacks = useRef({ onStart: props.onStart, onDrag: props.onDrag, onEnd: props.onEnd })
@@ -300,12 +317,15 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: n
     capture.current = { element: e.currentTarget, id: e.pointerId }
     origin.current = e.clientX
     latest.current = e.clientX
+    moved.current = false
     callbacks.current.onStart()
     setDragging(true)
   }, [])
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
     latest.current = e.clientX
+    if (e.clientX !== origin.current) moved.current = true
+    if (!moved.current) return
     frame.current ??= requestAnimationFrame(() => {
       frame.current = null
       callbacks.current.onDrag(latest.current - origin.current)
@@ -313,7 +333,7 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: n
   }, [])
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
-    callbacks.current.onDrag(e.clientX - origin.current)
+    if (moved.current || e.clientX !== origin.current) callbacks.current.onDrag(e.clientX - origin.current)
     endDrag()
   }, [endDrag])
   const onPointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -409,6 +429,8 @@ export function AppFrame({
   useStore,
   useSessions,
   usePanelInfo,
+  useFoldedLandscape,
+  useSidebarOccupied,
   actions,
   renderSlot,
   t,
@@ -640,13 +662,15 @@ export function AppFrame({
   // Width reports also update the store's fallback reading, even when the
   // device orientation keeps this frame's narrow reading unchanged.
   useEffect(() => { actions.setNarrow(narrow) }, [actions, narrow, viewport])
-  const sidebarCollapsed = narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0
+  void useFoldedLandscape
+  const sidebarOccupied = useSidebarOccupied(occupied => occupied)
+  const sidebarCollapsed = !sidebarOccupied || (narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0)
   const sidebarPreference = sidebarCollapsed
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
   // Desktop reopen controls occupy the top tabbar, macOS session header, or Windows caption row.
-  const collapsedWidth = desktopTabs
+  const collapsedWidth = !sidebarOccupied || desktopTabs
     || document.documentElement.dataset.platform === 'darwin'
     || document.documentElement.hasAttribute('data-windows-titlebar') ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must

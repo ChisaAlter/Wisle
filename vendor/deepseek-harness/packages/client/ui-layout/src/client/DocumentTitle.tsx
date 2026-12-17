@@ -4,7 +4,7 @@
  * edits stay off AppFrame's render path.
  */
 import { useEffect } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 type DocumentTitleProps =
   Pick<PropsRuntime<'root'>, 'useSessions' | 'usePanelInfo'>

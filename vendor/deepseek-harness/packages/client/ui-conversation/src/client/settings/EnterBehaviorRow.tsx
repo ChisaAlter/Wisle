@@ -1,7 +1,8 @@
 /** General Settings row for the Composer's busy-state Enter preference. */
+import { useCallback } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BusyEnterBehavior } from '../contract/composer-submission.ts'
 import type { ConversationKey } from '../locales.ts'
 import css from './EnterBehaviorRow.module.css'
@@ -37,6 +38,9 @@ const OPTIONS: readonly {
  */
 export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehaviorRowProps) {
   const behavior = useBusyEnter(value => value)
+  const selectBehavior = useCallback((id: string): void => {
+    setBusyEnter(id as BusyEnterBehavior)
+  }, [setBusyEnter])
   const selectedLabel = behavior === 'queue' ? 'settings.enter.queue' : 'settings.enter.steer'
 
   return (
@@ -50,7 +54,7 @@ export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehavio
         aria-label={t(selectedLabel)}
         value={behavior}
         options={OPTIONS.map(option => ({ id: option.id, label: t(option.label) }))}
-        onChange={(id) => { setBusyEnter(id as BusyEnterBehavior) }}
+        onChange={selectBehavior}
       />
     </div>
   )

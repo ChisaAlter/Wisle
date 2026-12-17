@@ -4,7 +4,7 @@ import { createHighlighterCoreSync, createCssVariablesTheme } from 'shiki/core'
 import langTs from '@shikijs/langs/typescript'
 import langBash from '@shikijs/langs/shellscript'
 import langJson from '@shikijs/langs/json'
-import { HIGHLIGHT_PATTERN_TABLE } from '../src/markdown/highlight-pattern-table.generated.ts'
+import { HIGHLIGHT_PATTERN_TABLE } from '../src/client/markdown/highlight-pattern-table.generated.ts'
 
 /**
  * The precompiled pattern table is a build artifact: it mirrors what shiki's

@@ -41,8 +41,6 @@ Loader 行与预设行可以携带可选的 `meta`，其中包含标题、描述
 
 该清单是供展示与诊断的快照：客户端可以渲染名单、标出失败条目，并通过比较快照检测变化。它不能启用、停用、添加或移除插件，也不携带历史——已经失败并被移除的 fiber 缺席。由于服务每次调用都读取 Loader，答案总是反映当前组合，而不是缓存视图。
 
-`readPluginEntries` 先采集 Loader 条目，再分批读取包的展示元信息，批次之间允许 Host 处理其他请求。管理器通过此函数只读取 Loader 条目，不加载预设组合。公开的清单接口仍在每次调用时读取 Loader 条目和可用的预设组合。
-
 失败条目包含从 Cordis fiber 读取的当前启动诊断。恢复后移除该诊断；清单查询不等待仍在加载的条目，也不另存错误缓存。
 
 -----
@@ -83,7 +81,7 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 
 - [Remote 组合](../../api/remotes/README.zh.md)——客户端如何在不导入 Host 实现的情况下消费 `pluginInventory/list`。
 - [Cordis 插件 loader](../../../vendor/loader/README.md)——本包所投影条目的那个 Loader。
-- [插件管理页](../../client/ui-plugin-manager/README.zh.md)——Web 插件页面，在管理请求失败时通过清单判断 Host 是否管理着 profile。
+- [插件管理页](../../client/ui-plugin-manager/README.zh.md)——Web 插件页面，在 `pluginManager` 读取失败后向该清单询问 Host 是否管理着 profile。
 
 -----
 

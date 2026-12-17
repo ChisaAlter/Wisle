@@ -1,7 +1,7 @@
 /** Catalog query states shared by the task list, the detail, and the task tab. */
-import { useEffect, useState, type ReactNode } from 'react'
-import { Button, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './TaskManagerPage.module.css'
 
 /** Props of the catalog states: query state, shown content, and the retry action. */
@@ -31,6 +31,8 @@ export type CatalogFeedbackProps = PropsLocale<'schedule.manager'> & {
 export function CatalogFeedback({ status, populated, onRetry, t }: CatalogFeedbackProps): ReactNode {
   const [dismissed, setDismissed] = useState(false)
   useEffect(() => { setDismissed(false) }, [status])
+  const retry = useCallback((): void => { void onRetry() }, [onRetry])
+  const dismiss = useCallback((): void => { setDismissed(true) }, [])
   return <>
     {status === 'loading' && !populated && <div className={css.empty} role="status" aria-label={t('list.loading')}>
       <StateDot state="ongoing" />
@@ -38,14 +40,14 @@ export function CatalogFeedback({ status, populated, onRetry, t }: CatalogFeedba
     {status === 'error' && (dismissed
       ? <div className={populated ? css.notice : css.empty} role="status">
         <p>{t('list.retryAvailable')}</p>
-        <Button variant="outline" size="sm" onClick={() => { void onRetry() }}>{t('list.retry')}</Button>
+        <Button variant="outline" size="sm" onClick={retry}>{t('list.retry')}</Button>
       </div>
       : <Toast
         tone="error"
         text={t('list.error')}
         holdMs={null}
-        actions={[{ label: t('list.retry'), onClick: () => { void onRetry() } }]}
-        onDone={() => { setDismissed(true) }}
+        actions={[{ label: t('list.retry'), onClick: retry }]}
+        onDone={dismiss}
       />)}
   </>
 }

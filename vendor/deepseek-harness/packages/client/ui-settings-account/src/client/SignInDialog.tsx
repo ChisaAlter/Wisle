@@ -1,6 +1,6 @@
 /** Account authorization dialog; errors allow retry after cancelling any active attempt. */
-import { useEffect, useState } from 'react'
-import { Button, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useState } from 'react'
+import { Button, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountKey } from './locales.ts'
@@ -43,20 +43,20 @@ export function SignInDialog({ account, colorScheme, start, cancel, close, useAp
   const waiting = active && !error
   const committing = phase === 'committing'
   useEffect(() => { if (account.view?.status === 'credential-stored') close() }, [account.view?.status, close])
-  const run = async (action: () => Promise<void>, kind: 'sign-in' | 'cancel' = 'sign-in') => {
+  const run = useCallback(async (action: () => Promise<void>, kind: 'sign-in' | 'cancel' = 'sign-in'): Promise<void> => {
     setOperation(kind)
     setFailed(false)
     try { await action() } catch { setFailed(true) } finally { setOperation(null) }
-  }
-  const dismiss = () => {
+  }, [])
+  const dismiss = useCallback((): void => {
     if (committing || busy) return
     if (active && attempt) void run(async () => { await cancel(attempt.id); close() }, 'cancel')
     else close()
-  }
-  const retry = async () => {
+  }, [active, attempt, busy, cancel, close, committing, run])
+  const retry = useCallback(async (): Promise<void> => {
     if (active && attempt) await cancel(attempt.id)
     await start()
-  }
+  }, [active, attempt, cancel, start])
   const copyLink = async (authorizeUrl: string) => {
     if (copying) return
     setCopying(true)
@@ -66,6 +66,7 @@ export function SignInDialog({ account, colorScheme, start, cancel, close, useAp
     } catch { setCopyResult({ messageKey: 'copyFailed' }) }
     finally { setCopying(false) }
   }
+  const startSignIn = useCallback((): void => { void run(retry) }, [retry, run])
   const title = error ? t('failureTitle') : active ? t('browserTitle') : expired ? t('timeoutTitle') : t('loginTitle')
   return <Modal open headless title={title} onClose={dismiss} className={css.dialog as string}>
     <div className={css.content}>
@@ -98,7 +99,7 @@ export function SignInDialog({ account, colorScheme, start, cancel, close, useAp
       <Button variant="outline" className={css.secondaryButton} disabled={committing || busy} loading={operation === 'cancel'}
         onClick={active ? dismiss : useApiKey}>{t(active ? 'cancel' : 'addApiKey')}</Button>
       <Button variant="primary" className={css.primaryButton} disabled={busy || committing || waiting || account.view === undefined}
-        loading={waiting && operation !== 'cancel'} aria-label={waiting ? t('waiting') : undefined} onClick={() => { void run(retry) }}>
+        loading={waiting && operation !== 'cancel'} aria-label={waiting ? t('waiting') : undefined} onClick={startSignIn}>
         {waiting ? <span aria-hidden /> : t(expired || error ? 'retry' : 'signIn')}
       </Button>
     </div>

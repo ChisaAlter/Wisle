@@ -9,7 +9,41 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(fileURLToPath(new URL('../src/StateDot.module.css', import.meta.url)), 'utf8')
+const css = readFileSync(fileURLToPath(new URL('../src/client/StateDot.module.css', import.meta.url)), 'utf8')
+
+/**
+ * The declarations of the first rule that uses a selector verbatim.
+ * @param selector - selector text as the stylesheet writes it.
+ * @returns the text between that rule's braces.
+ */
+function ruleBody(selector: string): string {
+  const start = css.indexOf(`${selector} {`)
+  return css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
+}
+
+/**
+ * Every `@keyframes` body in the stylesheet, nested step blocks included.
+ * @returns the text between each `@keyframes` name and its closing brace.
+ */
+function keyframeBodies(): string[] {
+  const bodies: string[] = []
+  let index = css.indexOf('@keyframes')
+  while (index !== -1) {
+    const open = css.indexOf('{', index)
+    let depth = 0
+    let cursor = open
+    for (; cursor < css.length; cursor += 1) {
+      if (css[cursor] === '{') depth += 1
+      else if (css[cursor] === '}') {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    bodies.push(css.slice(open + 1, cursor))
+    index = css.indexOf('@keyframes', cursor)
+  }
+  return bodies
+}
 
 /**
  * The declarations of the first rule that uses a selector verbatim.

@@ -64,7 +64,8 @@ html[data-platform='darwin'] body {
    manifest is the list of rows that must carry the mark. Electron composes
    app-regions from geometry, not hit testing, so covering overlays must subtract
    their boxes after the row in document order. Body portals sit after #root;
-   their root boxes are excluded below. */
+   their root boxes are excluded below, including the children of a box-less
+   `[data-document-portal]` wrapper. */
 html[data-platform='darwin'] [data-window-drag] {
   -webkit-app-region: drag;
 }
@@ -82,7 +83,8 @@ html[data-platform]:not([data-windows-titlebar]) [data-window-drag-recall] {
 }
 
 /* Noninteractive shell decorations must not subtract the whole caption band. */
-html[data-platform]:not([data-windows-titlebar]) body > :not(#root, [data-window-decoration]) {
+html[data-platform]:not([data-windows-titlebar]) body > :not(#root, [data-window-decoration]),
+html[data-platform]:not([data-windows-titlebar]) body > [data-document-portal] > * {
   -webkit-app-region: no-drag;
 }
 

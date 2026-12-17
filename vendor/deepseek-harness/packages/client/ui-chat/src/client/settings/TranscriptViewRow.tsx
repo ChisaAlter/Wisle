@@ -1,7 +1,8 @@
 /** General Settings row for work-details presentation. */
 
+import { useCallback } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TRANSCRIPT_VIEW_MODES, type TranscriptViewMode } from '../../chat-settings.ts'
 import type { ChatKey } from '../locale.ts'
 import { COLLAPSE_TIMINGS, FOLDED_REPLIES, type CollapseTiming, type FoldedReplies } from '../presentation-policy.ts'
@@ -60,6 +61,12 @@ export function TranscriptViewRow({
   const mode = useTranscriptView(value => value)
   const timing = useCollapseTiming(value => value)
   const replies = useFoldedReplies(value => value)
+  const selectMode = useCallback((value: string) => { setTranscriptView(value as TranscriptViewMode) },
+    [setTranscriptView])
+  const selectTiming = useCallback((value: string) => { setCollapseTiming(value as CollapseTiming) },
+    [setCollapseTiming])
+  const selectReplies = useCallback((value: string) => { setFoldedReplies(value as FoldedReplies) },
+    [setFoldedReplies])
   return (
     <>
       <PreferenceRow
@@ -67,14 +74,14 @@ export function TranscriptViewRow({
         description={t('settings.transcript.description')}
         value={mode}
         options={TRANSCRIPT_VIEW_MODES.map(id => ({ id, label: t(LABELS[id]) }))}
-        onSelect={(value) => { setTranscriptView(value as TranscriptViewMode) }}
+        onSelect={selectMode}
       />
       <PreferenceRow
         title={t('settings.collapse.title')}
         description={t('settings.collapse.description')}
         value={timing}
         options={COLLAPSE_TIMINGS.map(id => ({ id, label: t(COLLAPSE_LABELS[id]) }))}
-        onSelect={(value) => { setCollapseTiming(value as CollapseTiming) }}
+        onSelect={selectTiming}
       />
       {mode !== 'verbose' && (
         <PreferenceRow
@@ -82,7 +89,7 @@ export function TranscriptViewRow({
           description={t('settings.foldedReplies.description')}
           value={replies}
           options={FOLDED_REPLIES.map(id => ({ id, label: t(FOLDED_REPLY_LABELS[id]) }))}
-          onSelect={(value) => { setFoldedReplies(value as FoldedReplies) }}
+          onSelect={selectReplies}
         />
       )}
     </>

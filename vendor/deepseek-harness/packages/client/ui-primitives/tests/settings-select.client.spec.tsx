@@ -2,8 +2,8 @@
 /** SettingsSelect: Menu-backed Setting-Cell Selector. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SettingsSelect } from '../src/SettingsSelect.tsx'
-import css from '../src/SettingsSelect.module.css'
+import { SettingsSelect } from '../src/client/SettingsSelect.tsx'
+import css from '../src/client/SettingsSelect.module.css'
 
 afterEach(cleanup)
 

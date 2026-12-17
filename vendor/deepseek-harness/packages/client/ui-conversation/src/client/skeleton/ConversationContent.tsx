@@ -648,6 +648,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const handleOpenWorkspacePicker = useCallback(() => {
     setPickerOpen(true)
   }, [])
+  const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
 
   // Building the row eagerly would still fire the workspace-picker slot for a
   // presentation-owned session, so the JSX only exists while the hero shows.
@@ -657,7 +658,7 @@ export function ConversationContent(props: ConversationContentProps) {
         buttonRef={pickerAnchor}
         label={chipTitle}
         menuOpen={pickerOpen}
-        onClick={() => { setPickerOpen(open => !open) }}
+        onClick={toggleWorkspacePicker}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {

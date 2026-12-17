@@ -7,7 +7,6 @@ import type { IConversation } from '@deepseek-ai/dsh-client-ui-conversation/clie
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { compactionRows } from './compaction-preview.ts'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
-import type { ChatPresentationPolicy } from '../presentation-policy.ts'
 import { NS } from '../locale.ts'
 import { AssistantNodeView, type AssistantNodeInjected } from './AssistantNodeView.tsx'
 import { sessionFilePath } from '../file-path.ts'
@@ -36,16 +35,12 @@ import { WhaleUiSurfaceView, WhaleUiSidebarTab, WhaleUiSidebarTitle } from './Wh
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
- * Renderers whose output depends on the work-details mode receive the policy
- * through their own registration; the seat and the other renderers do not.
  * @param ctx - owning UI Conversation context.
  * @param performanceUsage - live statistics detail preference.
- * @param presentation - live presentation policy.
  */
 export function registerChatNodeRenderers(
   ctx: Context,
   performanceUsage: ObservableSnapshot<PerformanceUsageMode>,
-  presentation: ObservableSnapshot<ChatPresentationPolicy>,
 ): void {
   const injectCompaction = compactionRows(ctx)
   ctx.effect(() => ctx.slots.registerFactory({

@@ -14,8 +14,6 @@ import type { SessionLiveEventEntry, SessionReference } from '@deepseek-ai/dsh-a
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { DEFAULT_FONT_SIZES, DEFAULT_THEME_SETTINGS } from '@deepseek-ai/dsh-client-ui-theme/src/theme-settings.ts'
 import {
   apply as applyConversation, inject as injectConversation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -54,20 +52,12 @@ const storedView: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' },
 }
-const theme: ThemeSnapshot = {
-  ...DEFAULT_THEME_SETTINGS,
-  fontSizes: DEFAULT_FONT_SIZES,
-  fontFamilies: { text: '', code: '', terminal: '' },
-  preference: 'light',
-  active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 0, families: [],
-}
 
 /** The account settings commands, trimmed to what this composition renders. */
 function sectionOperations(account: AccountSnapshot, pages: PlatformPages): AccountSectionInjected {
   return {
     hooks: {
       account: { getSnapshot: () => account, subscribe: () => () => {} },
-      theme: { getSnapshot: () => theme, subscribe: () => () => {} },
       launcherActions: { getSnapshot: () => [], subscribe: () => () => {} },
     },
     openPlatformPage: pages.open,
@@ -114,7 +104,7 @@ async function bench() {
     openWorkspace: async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => { beforeOpen(SID) },
     openSession: () => {},
   } as never)
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath: async () => ({ ok: true, value: { opened: true } }) } })
+  runtime.remote.provideNamespaces({ session: {} })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
   runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })

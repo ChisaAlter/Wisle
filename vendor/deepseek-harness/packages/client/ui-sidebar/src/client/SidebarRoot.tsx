@@ -26,9 +26,9 @@ import {
   IconPanelLeftOutlineMedium, IconPinFillRegular, IconSearchOutlineMedium, IconSearchOutlineRegular,
   focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MainPanelId, ShellModeSnapshot, UseShellMode } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionHookContext,
   SidebarSectionOwnerProps,
@@ -160,7 +160,7 @@ type PanelMoreMenuProps =
 /** The panel list's More launcher: a panel-row or dock button whose menu rows come from `sidebar.panellist.actions`. */
 function PanelMoreMenu({ wide, label, compact = false, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false)
-  const onDismiss = (): void => { setOpen(false) }
+  const onDismiss = useCallback((): void => { setOpen(false) }, [])
   return (
     <Menu
       open={open}
@@ -204,6 +204,7 @@ export function SidebarRoot({
   collapsed,
   width,
   drawer = false,
+  animating,
   startSession,
   toggleSidebar,
   selectPanel,
@@ -403,6 +404,13 @@ export function SidebarRoot({
   // document-level outside-click listeners see it.
   // Each successful copy bumps the key so a repeated copy replays the toast.
   const [copiedToast, setCopiedToast] = useState<number | null>(null)
+  const clearCopiedToast = useCallback((): void => { setCopiedToast(null) }, [])
+  const openPanel = useCallback((id: string): void => {
+    const entry = officialEntry(id)
+    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+    const panel = panels.find(candidate => candidate.id === id)
+    if (panel !== undefined) selectPanel(panel.id)
+  }, [panels, selectPanel, trackEntryClick])
   const copyVersion = (version: string) => (): void => {
     void writeClipboard(version).then((ok) => {
       if (ok) setCopiedToast(seq => (seq ?? 0) + 1)
@@ -506,6 +514,7 @@ export function SidebarRoot({
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-dsh-sidebar
       data-desktop-tabs-active={desktopTabs || undefined}
+      data-sidebar-animating={animating || undefined}
       onPointerEnter={() => { setPointerInside(true) }}
       onPointerLeave={() => { setPointerInside(false) }}
     >
@@ -694,12 +703,7 @@ export function SidebarRoot({
                   label={t('panels.more')}
                   entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
                     .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                  onOpen={(id) => {
-                    const entry = officialEntry(id)
-                    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                    const panel = panels.find(candidate => candidate.id === id)
-                    if (panel !== undefined) selectPanel(panel.id)
-                  }}
+                  onOpen={openPanel}
                   onPinnedChange={setPinned}
                   trackEntryClick={trackEntryClick}
                   renderSlot={renderSlot}
@@ -735,7 +739,7 @@ export function SidebarRoot({
       </div>
 
       {copiedToast !== null && (
-        <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={() => { setCopiedToast(null) }} />
+        <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={clearCopiedToast} />
       )}
 
       {/* Expanded mode collapses footer navigation into the 48px Capy horizontal dock:

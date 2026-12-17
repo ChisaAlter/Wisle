@@ -13,8 +13,9 @@
  * key does.
  *
  * The three fields a hand-declared route cannot default — endpoint, protocol,
- * and at least one model — are required here rather than at load, so the
- * failure names the field while the user is still looking at it.
+ * and at least one model — are required here rather than at load. Create
+ * checks the card: each unmet requirement is marked on its own field, the
+ * keyboard moves to the first one, and nothing is written.
  *
  * There is deliberately no provider-scoped reasoning-effort control, here or
  * on the editor card: effort is a per-MODEL capability, and the models under
@@ -24,10 +25,10 @@
  * model those levels.
  */
 
-import { useEffect, useId, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { Input, SettingsSelect, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { apiKeyFailure } from './apiKey.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { CompatEditor, filterCompatForProtocol } from './CompatEditor.tsx'
@@ -38,6 +39,7 @@ import { ModelListEditor } from './ModelListEditor.tsx'
 import type { ModelDraft } from './ModelListEditor.tsx'
 import { validateDeclaredModels } from './ModelReasoningEfforts.tsx'
 import { deriveKeyRef } from './store.ts'
+import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import type { ModelsOperations } from './operations.ts'
@@ -76,6 +78,9 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+/** A requirement of the card that no field reports until a create is refused for it. */
+type Requirement = 'route' | 'baseURL' | 'models' | 'key'
+
 /** Props of {@link CustomProviderCard}. */
 export interface CustomProviderCardProps {
   /** Route ids already declared, so the card refuses to shadow one. */
@@ -111,7 +116,7 @@ export interface CustomProviderCardProps {
  * @returns the creation card.
  */
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
-  const { taken, protocols, reasoningLevels, operations, t, onBusyChange } = props
+  const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose } = props
   // The write is checked against the revision on which this draft was opened.
   const [openedAt] = useState(() => props.revision)
   const [route, setRoute] = useState('')
@@ -128,14 +133,15 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [listBusy, setListBusy] = useState(false)
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
-  const [failureDismissed, setFailureDismissed] = useState(false)
-  const [failureSequence, setFailureSequence] = useState(0)
   /**
    * The profile write landed. Only the key write can still be outstanding, so
    * the fields that describe the provider are settled and the retry path is
    * the credential alone.
    */
   const [committed, setCommitted] = useState(false)
+  /** Refused creates so far, and the requirements the last one found unmet. */
+  const [refused, setRefused] = useState<{ attempt: number; unmet: ReadonlySet<Requirement> }>({ attempt: 0, unmet: new Set() })
+  const card = useInvalidFocus(refused.attempt)
   const disabled = props.readOnly || busy
   /** Everything but the key stops being editable once the provider exists. */
   const profileDisabled = disabled || committed
@@ -157,26 +163,17 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   // string, which the create path reads as "no key supplied" — a route may
   // legitimately authenticate through the provider's own ambient discovery.
   const keyValue = keyDraft.trim()
-  const ready = route.length > 0 && !routeInvalid && !routeTaken
-    && normalizedBaseURL.length > 0 && !baseUrlInvalid && models.length > 0 && modelFailure === undefined
-    && keyFailure === undefined && headersError === undefined
-  // The first unmet gate explains the disabled commit action in its tooltip.
-  const hint = failure !== undefined || ready
-    // The key field prints its own failure directly beneath itself, so a card
-    // blocked only by the key stays silent here rather than answering with the
-    // next unmet gate — which is satisfied, and reads as a second, false fault.
-    || keyFailure !== undefined
-    || headersError !== undefined
-    // Same for the route id, and it must be tested rather than assumed: the
-    // fallback arm below reads "no models yet", so an unmet route gate would
-    // fall through to it and contradict the filled-in list right above.
-    || route.length === 0 || routeInvalid || routeTaken || baseUrlInvalid
-    ? undefined
-    : normalizedBaseURL.length === 0
-      ? t('customNeedsBaseUrl')
-      : modelFailure !== undefined
-        ? `${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}`
-        : t('customNeedsModels')
+  /** The requirements a blank or untouched field leaves unmet, which only a refused create reports. */
+  const unmet = new Set<Requirement>([
+    ...route.length === 0 ? ['route' as const] : [],
+    ...normalizedBaseURL.length === 0 ? ['baseURL' as const] : [],
+    ...models.length === 0 ? ['models' as const] : [],
+    ...keyMissing ? ['key' as const] : [],
+  ])
+  const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
+    && modelFailure === undefined && keyFailure === undefined && headersError === undefined
+  /** Whether the last refused create found this requirement unmet and it still is. */
+  const reported = (requirement: Requirement): boolean => refused.unmet.has(requirement) && unmet.has(requirement)
 
   /** Perform the create, returning a failure message or undefined. */
   const createOnce = async (): Promise<string | undefined> => {
@@ -226,15 +223,13 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const create = async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
-    setFailureDismissed(false)
-    setFailureSequence(sequence => sequence + 1)
     try {
       const outcome = await createOnce()
       if (outcome !== undefined) {
         setFailure(outcome)
         return
       }
-      props.onClose(true)
+      onClose(true)
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -242,24 +237,43 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     }
   }
 
+  const onKeyChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setKeyDraft(event.target.value)
+  }, [])
+
+  const cancel = useCallback((): void => { onClose(committed) }, [committed, onClose])
+
+  const submit = useCallback((): void => {
+    if (ready) void create()
+    else setRefused({ attempt: refused.attempt + 1, unmet })
+  }, [create, ready, refused.attempt, unmet])
+
   return (
-    <div className={styles['editor']}>
-      <div className={styles['fieldGrid2']}>
+    <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
+      {/* The two names of the route sit side by side, as do the protocol and
+          the endpoint whose example it decides; a narrow card stacks each pair. */}
+      <div className={styles['fieldPair']}>
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customRoute')}</span>
-          <Tooltip label={t(routeInvalid ? 'customRouteInvalid' : 'customRouteTaken')} disabled={!routeInvalid && !routeTaken} portal side="bottom">
+          <Tooltip label={t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')} disabled={!routeInvalid && !routeTaken && !reported('route')} portal side="bottom">
             <Input variant="form"
               className={styles['input']}
               type="text"
               value={route}
               placeholder="acme-gateway"
               aria-label={t('customRoute')}
-              aria-invalid={routeInvalid || routeTaken}
-              aria-describedby={routeInvalid || routeTaken ? `${errorId}-route` : undefined}
+              aria-invalid={routeInvalid || routeTaken || reported('route')}
+              aria-describedby={routeInvalid || routeTaken || reported('route') ? `${errorId}-route` : undefined}
               disabled={profileDisabled}
               onChange={(event) => { setRoute(event.target.value) }}
             />
           </Tooltip>
+          {/* A rejected id reads as a fault, not as guidance — the same split the
+              key field below already makes between its failure and its hint. A
+              blank id is no valid id, so a refused create reports it in the same words. */}
+          {routeInvalid || routeTaken || reported('route')
+            ? <p id={`${errorId}-route`} className={styles['error']}>{t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')}</p>
+            : <p className={styles['advancedHint']}>{t('customRouteHint')}</p>}
         </div>
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>
@@ -274,27 +288,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           />
         </div>
       </div>
-      {/* A rejected id reads as a fault, not as guidance — the same split the
-          key field below already makes between its failure and its hint. */}
-      <p className={styles['advancedHint']}>{t('customRouteHint')}</p>
-      {routeInvalid || routeTaken ? <span className={styles['visuallyHidden']} id={`${errorId}-route`}>{t(routeInvalid ? 'customRouteInvalid' : 'customRouteTaken')}</span> : null}
-      <div className={styles['endpointProtocolGrid']}>
-        <div className={styles['field']}>
-          <span className={styles['fieldLabel']}>{t('baseUrl')}</span>
-          <Tooltip label={t('customBaseUrlInvalid')} disabled={!baseUrlInvalid} portal side="bottom">
-            <Input variant="form"
-              className={styles['input']}
-              type="text"
-              value={baseURL}
-              placeholder={t(BASE_URL_PLACEHOLDERS[protocol] ?? 'customBaseUrlPlaceholder')}
-              aria-label={t('baseUrl')}
-              aria-invalid={baseUrlInvalid}
-              aria-describedby={baseUrlInvalid ? `${errorId}-baseUrl` : undefined}
-              disabled={profileDisabled}
-              onChange={(event) => { setBaseURL(event.target.value) }}
-            />
-          </Tooltip>
-        </div>
+      <div className={styles['fieldPair']}>
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customApi')}</span>
           <SettingsSelect
@@ -306,8 +300,26 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             options={protocols.map(choice => ({ id: choice, label: protocolLabel(t, choice) }))}
           />
         </div>
+        <div className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('baseUrl')}</span>
+          <Tooltip label={t(baseUrlInvalid ? 'customBaseUrlInvalid' : 'customNeedsBaseUrl')} disabled={!baseUrlInvalid && !reported('baseURL')} portal side="bottom">
+            <Input variant="form"
+              className={styles['input']}
+              type="text"
+              value={baseURL}
+              placeholder={t(BASE_URL_PLACEHOLDERS[protocol] ?? 'customBaseUrlPlaceholder')}
+              aria-label={t('baseUrl')}
+              aria-invalid={baseUrlInvalid || reported('baseURL')}
+              aria-describedby={baseUrlInvalid || reported('baseURL') ? `${errorId}-baseUrl` : undefined}
+              disabled={profileDisabled}
+              onChange={(event) => { setBaseURL(event.target.value) }}
+            />
+          </Tooltip>
+          {baseUrlInvalid ? <p id={`${errorId}-baseUrl`} className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}
+          {/* An address of spaces alone is already reported as no valid URL. */}
+          {reported('baseURL') && !baseUrlInvalid ? <p id={`${errorId}-baseUrl`} className={styles['error']}>{t('customNeedsBaseUrl')}</p> : null}
+        </div>
       </div>
-      {baseUrlInvalid ? <span className={styles['visuallyHidden']} id={`${errorId}-baseUrl`}>{t('customBaseUrlInvalid')}</span> : null}
       <div className={styles['field']}>
         <span className={styles['fieldLabel']}>{t('keyInput')}</span>
         <ConnectionTestControl
@@ -332,11 +344,11 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
                 value={keyDraft}
                 placeholder={t('keyPlaceholder')}
                 aria-label={t('keyInput')}
-                aria-invalid={keyFailure !== undefined}
+                invalid={keyFailure !== undefined && (!keyMissing || reported('key'))}
                 aria-describedby={keyFailure === undefined ? undefined : `${errorId}-key`}
                 required={protocolNeedsKey(protocol)}
                 disabled={disabled}
-                onChange={(event) => { setKeyDraft(event.target.value) }}
+                onChange={onKeyChange}
               />
             </Tooltip>
           )}
@@ -344,14 +356,18 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         {/* A create card has no stored key to keep, so the blank case says
             what a blank field means here instead: this route may authenticate
             through the provider's own ambient discovery or OAuth. A key the
-            protocol requires is a requirement still to meet, not a fault. */}
+            protocol requires is a requirement still to meet, and a fault once
+            a create was refused for it. */}
         {keyFailure === undefined
           ? null
-          : <span className={styles['visuallyHidden']} id={`${errorId}-key`}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</span>}
+          : <p id={`${errorId}-key`} className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
       </div>
       <ModelListEditor
         models={models}
         onChange={setModels}
+        collapsible={false}
+        attempt={refused.attempt}
+        listFailure={reported('models') ? t('customNeedsModels') : undefined}
         reasoningLevels={reasoning.levels}
         reasoningLevelsOnly={reasoning.levelsOnly}
         probe={{
@@ -387,24 +403,19 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           onChange={setCompat}
         />
       </div>
-      {failure !== undefined && !failureDismissed
-        ? <Toast key={failureSequence} tone="error" text={failure} holdMs={9000} onDone={() => { setFailureDismissed(true) }} />
-        : null}
-      {/* Only the gates with something to say render; the route-id gate has its
-          own field-level hint, so its blocked state would print an empty line. */}
       <EditorFooter
         t={t}
         busy={busy}
-        submitDisabled={disabled || !ready}
+        sticky
+        submitDisabled={disabled || headersError !== undefined}
         submitLabelKey="create"
         submitBusyLabelKey="creating"
-        submitHint={failure ?? (routeInvalid || routeTaken ? t(routeInvalid ? 'customRouteInvalid' : 'customRouteTaken')
-          : baseUrlInvalid ? t('customBaseUrlInvalid')
-            : keyFailure !== undefined ? t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)
-              : headersError ?? hint)}
-        onCancel={() => { props.onClose(committed) }}
-        onSubmit={() => { void create() }}
-      />
+        submitHint={failure ?? headersError}
+        onCancel={cancel}
+        onSubmit={submit}
+      >
+        {failure !== undefined ? <p role="alert" className={styles['error']}>{failure}</p> : null}
+      </EditorFooter>
     </div>
   )
 }

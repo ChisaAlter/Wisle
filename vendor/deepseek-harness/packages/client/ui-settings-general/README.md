@@ -11,8 +11,6 @@ English | [中文](README.zh.md)
 
 Use this package to give the dsh web client a Settings panel, connection-recovery control, feature-contributed navigation, and sequential first-run onboarding. Users can open it from the sidebar, retry a failed connection immediately, and access a local configuration file when the Host makes one available on a loopback browser. Feature packages supply their own settings rows, sections, and onboarding steps; this package supplies their shared presentation and the Coding Tools switch without adding onboarding copy.
 
-The browser service `ctx.settingsNavigation` opens this existing shell from ordinary client plugins. `open(sectionId?)` opens it at a registered section, while an omitted, empty, or unknown id falls back to the first section; `close()` uses the same state consumed by the shell, so sidebar, mask, Escape, and header-close paths stay synchronized. Requests made before the shell mounts remain pending in the service snapshot and take effect when the shell appears.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -24,7 +22,7 @@ The browser service `ctx.settingsNavigation` opens this existing shell from ordi
 
 -----
 
-The Settings panel uses a shared 800 × 800 layout, bounded by the viewport. Longer sections scroll inside the content column; the Account entry uses the account icon. Selected navigation uses the neutral interactive active fill, primary text and medium weight, without a shadow. The panel portals beside `#root` rather than inside it, so a macOS window drag region a chrome row declares later in document order cannot swallow its controls.
+The Settings panel uses a shared 824 × 800 layout, bounded by the viewport, with a 212px navigation column that fits the built-in English section names. Longer sections scroll inside the content column; the Account entry uses the account icon. The panel portals beside `#root` rather than inside it, so a macOS window drag region a chrome row declares later in document order cannot swallow its controls.
 
 In browsers below 768px viewport width, the panel fills the viewport and navigation becomes a horizontal strip: the title shares the first row with the header's action and close seats, the registered section cells scroll sideways on the second, and the active section fills the rest. Cells grow into spare width and hold a minimum width, and the strip scrolls instead of truncating, so a registrant's label length or a longer section roster cannot wrap or clip a name; the selected cell carries initial focus, which brings it into the strip's view. Section content keeps a 16px inline padding at that width, and the 48px gutter separating a preference label from its control narrows with it.
 
@@ -39,27 +37,69 @@ Windows and macOS desktop windows at every width, and wider browser windows, use
 
 When the page reconnects to a Host running another release, a **Service version changed** dialog draws two lines: **Service** from the Host's previous release (gray) to its current release, joined by a thin solid green arrow because the Host already switched, and **Page** from the release this page booted from to the Host's release (gray), joined by an equally thin dashed gray arrow because only a reload completes it. A line shows versions when its two versions differ and commits otherwise. The page applies no plugin update from that release. **Reload to load the new version** loads it; **Not now**, the close control, a mask click, and Escape keep the page at its own release and stop asking about that Host release. When the Host returns to the page's release, the dialog closes and live updates resume.
 
-In Wisle, this reload uses the desktop's existing active-work confirmation and waits for PTY and preview cleanup. It refreshes the page without restarting a ready Host or entering the application updater. A browser without the desktop shell reloads normally.
+When the section navigation exceeds the panel's available height, the list scrolls independently of the settings content and keeps the Settings title fixed; in browsers below 768px the strip scrolls along its own axis the same way.
 
-When the section navigation exceeds the panel's available height, the list scrolls independently of the settings content and keeps the Settings title fixed; in browsers below 768px the strip scrolls along its own axis the same way. Search mounts each section with `indexOnly: true` to read its labels; sections with expensive data can render searchable headings and preference rows without fetching their business data.
+In Desktop, the account-row update control shows availability, progress, verification, readiness, and persistent retry feedback. It shares the connection indicator’s 28px height, 8px corners, 14px icon slot, 4px icon gap, and 12px medium text with an 18px line height; update-state border, fill, and text colors remain independently defined. Retry text and its dot use the same brand blue as other update labels; numeric download progress has no ellipsis and uses tabular digits with space for three digits and the percent sign to keep its width stable. The preload carries semantic phase, version, progress, and classified failures; the component resolves every visible and accessible string from the active `settings` locale, including after an in-application language change. Selecting the download percentage opens the shell’s download-status dialog; closing it leaves the download running. Selecting an available update starts downloading; installation requires a separate shell-owned confirmation. A collapsed sidebar shows the same status as a brand-blue dot on its top expand button, including failures. Connection feedback takes priority except during shell-reported installation, when the expected backend disconnect must not hide update status. Failure restores connection feedback. Both controls share one carrier subscription; browser code cannot choose packages or authorize installation. [Desktop updates](../../../apps/desktop/README.md) owns the release workflow. Checking, verifying, and preparing-to-restart tooltips show only the supplied version; without a version, they retain the state label. Desktop update tooltips preserve the complete version and prerelease suffix without adding v or V; their error summaries match the shell update dialogs, including guidance to exit fullscreen and retry after a fullscreen-transition timeout.
 
-In Desktop, one 36px update icon shares the account or Settings entry's fixed 44px footer row. Connection feedback occupies the same status position, except during shell-reported installation, when update status takes priority. When no status action is rendered, the expanded account or More entry fills the row with matching left and right spacing. The collapsed rail keeps its reserved status position above the account entry, so availability, progress, and errors never move the account avatar. The icon remains actionable in both sidebar widths; its tooltip carries the complete phase, version, progress, or classified failure, and its accessible name follows the active settings locale. One Desktop preload subscription feeds both the footer action and the non-interactive notification dot on the collapsed sidebar expand button. Selecting the action opens the shell-owned check, confirmation, and install flow; the About section delegates its available-update action to this same flow. Browser code cannot choose packages or authorize installation. Ordinary browsers show no update control. [Desktop updates](../../../apps/desktop/README.md) owns the release workflow.
+Settings visibility and section selection live in the shell owner store. The shell supplies the effective Settings binding to the contributed launcher for menu keycaps and `aria-keyshortcuts`; the fallback button uses the same binding for hover and keyboard-focus hints and `aria-keyshortcuts`. The Settings command (Desktop: `Mod+,`; Windows/macOS Web: `Mod+Alt+,`) toggles the dialog when Settings is in front or no modal is open; the sidebar control opens the same dialog. The command cannot open or close Settings while the shortcut reference or another modal is in front. Held-key repeats do nothing. The account menu opens General settings; closing the dialog clears the section selection. Opened without a requested section, the dialog shows the first section and keeps showing it while it stays open, also when another section registers ahead of it, as the account section does once a sign-in completes. Onboarding can open a specified section. Initial focus lands on the selected section in the navigation, or on the title when no sections are available, without drawing a focus outline. The section buttons precede header actions and Close in the Tab order. Tab and directional navigation retain their visible focus indicators. `Mod+/` can open the shortcut reference above Settings; `Escape` closes the top dialog and restores focus to its invoking control. Return focus omits outlines after shortcut, Escape, or pointer dismissal.
 
-The close control exposes `data-dsh-settings-close` for desktop menu navigation that leaves Settings for another page. Settings visibility and section selection live in the shell owner store. The shell supplies the effective Settings binding to the contributed launcher for menu keycaps and `aria-keyshortcuts`; the fallback button uses the same binding for hover and keyboard-focus hints and `aria-keyshortcuts`. The Settings command (Desktop: `Mod+,`; Windows/macOS Web: `Mod+Alt+,`) toggles the dialog when Settings is in front or no modal is open; the sidebar control opens the same dialog. The command cannot open or close Settings while the shortcut reference or another modal is in front. Held-key repeats do nothing. The account menu opens General settings; closing the dialog clears the section selection. Onboarding can open a specified section. Initial focus lands on the selected section in the navigation, or on the title when no sections are available, without drawing a focus outline. The section buttons precede header actions and Close in the Tab order. Tab and directional navigation retain their visible focus indicators. `Mod+/` can open the shortcut reference above Settings; `Escape` closes the top dialog and restores focus to its invoking control. Return focus omits outlines after shortcut, Escape, or pointer dismissal.
-
-In Wisle, Built-in features includes Message channels (IM). It is enabled by default. Changing it restarts Harness through the desktop task confirmation flow; declining restores the switch. Existing channel data is kept while disabled.
-
+<a id="the-general-section"></a>
 ### The General section
 
-The current release version appears at the bottom of General Settings in Web and Desktop, using the build’s `DSH_CLIENT_VERSION` metadata and the active language. Partial builds without version metadata omit the row.
+The current release version appears at the bottom of General Settings in Web and Desktop, using the build’s `DSH_CLIENT_VERSION` metadata and the active language; partial builds without version metadata omit the row. In Desktop, while Nightly is locked, clicking **Current version** five times opens a warning confirmation dialog (with initial focus on **Cancel**) that unlocks the **Nightly** option and switches immediately to `nightly`.
 
 The Coding Tools switch controls the shared `ui-settings.enabled` preference described by [ui-settings](../ui-settings/README.md#use-this-package). It is available in both Web and desktop, follows accepted changes immediately, and disables duplicate input while a write settles. A failed write displays localized retry guidance. On Desktop, a change made with this switch reports `code_work_view_toggle` with the new value through the optional [product analytics](../product-analytics/README.md) service, timestamped at the click. Only a write that changes a known value and leaves the preference at the requested value reports; requesting the current value, an unknown previous value, a failed write, and preference updates made elsewhere report nothing.
 
-The General section holds the built-in Coding Tools and Current version rows alongside rows registered into `settings.general.item` by feature packages. Each registrant owns its row copy and behavior. The Appearance row, for example, lives in ui-theme.
+The General page renders the `settings.general.group` list with shared headings, theme-aware cards, and spacing. Group registrations supply a unique `id`, localized `label` (a string or locale-following function), and ascending `order`. Empty group outlets and empty child item outlets hide their cards without preventing later contributions; conditional rows leave no empty separators. Each feature owns its row copy, controls, and settings writes.
 
-### Opening a section from a client plugin
+For a group component that directly renders its child item outlet, the page draws a divider on each item registration’s final DOM root and removes it from the last non-empty registration. A `null` registration adds no divider. Plugins own the layout and separators inside a registration, including multiple Fragment roots; use element roots for automatic dividers, not plain text or portal-only output.
 
-Client code can use `ctx.settingsNavigation.open('skills')` to open the existing Settings modal on the Skills section, or call `ctx.settingsNavigation.open()` to open the shell on its first registered section. The service does not create a second modal and does not require a sidebar click. Calling `ctx.settingsNavigation.close()` closes the same shell used by the sidebar trigger; the shell's mask, Escape key, and header close button publish the same closed state.
+Register into an existing group’s item slot to choose its location:
+
+| Group ID | Order | Item slot |
+|---|---|---|
+| `general` | 10 | `settings.general.item` |
+| `display` | 20 | `settings.general.group.display.item` |
+| `interaction` | 30 | `settings.general.group.interaction.item` |
+| `notifications` | 40 | `settings.general.group.notifications.item` |
+| `data` | 50 | `settings.general.group.data.item` |
+| `updates` | 60 | `settings.general.group.updates.item` |
+
+The default Preferences group retains language, appearance, fonts, and additive `settings.general.item` contributions. Chat experience contains Default session permission, the three work-details preferences (Work details, When to collapse work details, and Replies after collapse), Personalized recommendations, Show coding view, and performance/usage, in that order; Interaction contains busy-session sending, link opening, and shortcuts. Data management contains Session log preferences. Notifications stays hidden until a plugin supplies rows. Item `id` and `order` apply within the chosen slot; no `groupId` option is needed.
+
+A custom group declaration-merges its exact item key into `SlotMap`, registers its own component, and declares that item slot at runtime in `children`. The component renders the child outlet through `PropsRenderSlots`; the page supplies the surrounding header and card. Given `ctx` in your plugin’s `apply`, a namespace-bound `t`, and your module-level `AcmeRow` component, register:
+
+```tsx ignore-check
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SettingsGeneralItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    'settings.general.group.acme.item': {
+      kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps
+    }
+  }
+}
+
+type AcmeItemSlot = 'settings.general.group.acme.item'
+
+function AcmeGroup({ renderSlot }:
+  PropsRuntime<'settings.general.group'> & PropsRenderSlots<AcmeItemSlot>) {
+  return renderSlot('settings.general.group.acme.item', {})
+}
+
+ctx.slots.inject('settings.general.group', () => ctx.slots.register({
+  name: 'settings.general.group', id: 'acme', order: 45,
+  label: () => t('settings.groupTitle'),
+  children: { 'settings.general.group.acme.item': { kind: 'list', scope: 'root' } },
+}, AcmeGroup))
+
+ctx.slots.inject('settings.general.group.acme.item', () => ctx.slots.register({
+  name: 'settings.general.group.acme.item', id: 'acme-preference', order: 0,
+}, AcmeRow))
+```
+
+`ctx.slots.inject` waits for each declaration, removes its contributions when that declaration collapses, and restores them after redeclaration. Unloading a group removes its child declaration and rows together; unloading a contributing plugin removes its own registrations.
 
 ### Opening the configuration file
 
@@ -73,7 +113,7 @@ Access: the settings shell and the `settings.open` shortcut are registered only 
 
 -----
 
-Desktop also contributes an **Update channel** row to General when the preload exposes the channel API. Selecting the current healthy channel leaves downloads and prepared updates intact without a save or notification. Selecting another channel calls Electron directly and temporarily displays that choice with a spinner. The reply settles the selection against actual shell state; failure rolls it back. A shell-owned toast reports success or a short save failure, including after Settings closes. Startup settings errors use a ten-second toast with a details action; dismissing it does not clear the error. Persistent updater suspensions remain in the update indicator; a failed save does not create one. Ordinary browsers omit this row. File ownership and restart rules are documented in [local desktop settings](../../../apps/desktop/README.md#local-desktop-settings).
+Desktop also contributes an **Update channel** row to General when the preload exposes the channel API, always offering **Stable** (`stable`) and **Development** (`develop`), plus **Nightly** (`nightly`) when `unlocked` is `true`. Public channel changes preserve valid unlock eligibility; only the separate warning confirmation grants it. Selecting the current healthy channel leaves downloads and prepared updates intact without a save or notification. Selecting another channel calls Electron directly and temporarily displays that choice with a spinner. The reply settles the selection against actual shell state; failure rolls it back. A shell-owned toast reports success or a short save failure, including after Settings closes. Startup settings errors use a ten-second toast with a details action; dismissing it does not clear the error. Persistent updater suspensions remain in the update indicator; a failed save does not create one. Ordinary browsers omit this row. File ownership and restart rules are documented in [local desktop settings](../../../apps/desktop/README.md#local-desktop-settings).
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -89,7 +129,7 @@ The shell owns the chrome and the projections; it contributes the Coding Tools a
 
 The navigation is a projection of the `settings.section` ledger; nav labels may be locale-following thunks, resolved through `resolveSlotLabel` and re-rendered on the section ledger bump or the locale revision (an optional `ctx.get('locale')` read; no hard locale dependency). Each row renders its matching `settings.section.icon` contribution; without one, known built-in sections use their own glyph and other ids use the settings gear. The onboarding ledger projects in ascending order; the active registrant receives its id, `complete()`, and an `openSection(id)` callback, and completing or skipping transfers ownership to the next entry.
 
-Settings visibility and the requested section are held by `ctx.settingsNavigation`, an observable service provided by this package. `SettingsRoot` consumes that same snapshot; it resolves missing section ids against the current ledger at render time, so early, empty, and unknown requests use the existing first-section fallback without changing the modal implementation.
+The General page projects the winning `settings.general.group` entries in registration `order`, resolving their labels on group-ledger or locale changes. Group components own their child outlets; the page does not classify item IDs or import feature controls.
 
 ### Connection recovery
 
@@ -120,7 +160,7 @@ These pages cover the settings surface family and the composition model.
 - [ui-sidebar](../ui-sidebar/README.md) — the sidebar shell hosting the `sidebar.settings` seat.
 - [ui-settings-models](../ui-settings-models/README.md) — the feature package contributing the DeepSeek onboarding step.
 - [settings](../../settings/README.md) — the durable user-settings seam and its file provider.
-- [Slot system standard](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the composition model behind the ledgers.
+- [Web Client Slots](../../../docs/subsystems/slots.md) — the composition model behind the ledgers.
 
 -----
 

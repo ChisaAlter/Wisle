@@ -11,12 +11,13 @@
  * null; the overlay slot stays mounted. The card height clamps to the space
  * above the composer.
  */
-import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
-import { IconCheckOutlineRegular, isMobileDevice, RiskConfirmation, StateDot, Toast, useAnchoredMaxHeight, usePresence } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import {
+  IconCheckOutlineRegular, isMobileDevice, MenuGroup, MenuSurface, observeStickyMenuGroups,
+  RiskConfirmation, StateDot, Toast, useAnchoredMaxHeight, usePresence,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { filterOptions } from './popup.ts'
 import type { SelectOption } from './contract.ts'
 import { groupOptions } from './option-groups.ts'
@@ -94,7 +95,6 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     searchRef.current?.focus()
   }, [mounted, state.open, state.confirming])
 
-
   // Dismissing an error only hides the notice; the controller retains its
   // failure and the draft until a retry succeeds or the popup closes.
   const [dismissedError, setDismissedError] = useState<string | null>(null)
@@ -102,14 +102,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     setDismissedError(null)
   }, [state.error, state.open])
 
-  if (!mounted) return null
-
-  const confirmation = view.confirming?.confirmation
-  const emptyLabel = view.searchLabels === null
-    ? t('status.empty')
-    : view.options.length === 0 ? view.searchLabels.empty : view.searchLabels.noResults
-
-  const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>): void => {
+  const onKeyDown = useCallback((ev: React.KeyboardEvent<HTMLDivElement>): void => {
     // ArrowLeft/ArrowRight fall through on purpose: the search input keeps
     // its native caret movement.
     if (ev.nativeEvent.isComposing) return
@@ -145,7 +138,17 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         return
       default:
     }
-  }
+  }, [popup, rows.length, state.active, state.status])
+  const acknowledgeRisk = useCallback((value: boolean) => { popup.acknowledge(value) }, [popup])
+  const cancelRisk = useCallback(() => { popup.cancelConfirmation() }, [popup])
+  const confirmRisk = useCallback(() => { void popup.confirm() }, [popup])
+
+  if (!mounted) return null
+
+  const confirmation = view.confirming?.confirmation
+  const emptyLabel = view.searchLabels === null
+    ? t('status.empty')
+    : view.options.length === 0 ? view.searchLabels.empty : view.searchLabels.noResults
 
   const renderOption = (option: SelectOption, index: number) => (
     <div
@@ -222,9 +225,9 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           closeLabel={t('close')}
           confirmLabel={confirmation.confirmLabel}
           acknowledged={view.acknowledged}
-          onAcknowledgedChange={(value) => { popup.acknowledge(value) }}
-          onCancel={() => { popup.cancelConfirmation() }}
-          onConfirm={() => { void popup.confirm() }}
+          onAcknowledgedChange={acknowledgeRisk}
+          onCancel={cancelRisk}
+          onConfirm={confirmRisk}
         />
       )}
     </>

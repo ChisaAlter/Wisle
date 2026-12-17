@@ -1,11 +1,11 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
   Button, IconEllipsisOutlineMedium, Menu, MenuSurface, Tooltip, useAnchoredPosition,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
@@ -39,13 +39,14 @@ type ViewsMoreMenuProps =
 /** The View tab row's More launcher; its menu rows come from `conversation.session.header.views.actions`. */
 function ViewsMoreMenu({ label, current, entries, onOpen, onPinnedChange, renderSlot }: ViewsMoreMenuProps) {
   const [open, setOpen] = useState(false)
-  const onDismiss = (): void => { setOpen(false) }
+  const onDismiss = useCallback((): void => { setOpen(false) }, [])
+  const toggleMenu = useCallback((): void => { setOpen(value => !value) }, [])
   return (
     <Menu open={open} onClose={onDismiss} portal autoFocus className={css.viewsMoreAnchor} listClassName={css.viewsMoreMenu}
       anchor={(
         <Tooltip label={label} portal>
           <Button size="sm" className={clsx(css.viewsMore, current && css.viewsMoreActive)} aria-label={label} aria-haspopup="menu" aria-expanded={open}
-            onClick={() => { setOpen(value => !value) }}>
+            onClick={toggleMenu}>
             <IconEllipsisOutlineMedium size={16} />
           </Button>
         </Tooltip>
@@ -100,7 +101,8 @@ function deriveAncestry(list: SessionListState, id: SessionId): readonly Breadcr
       subagent: summary.origin === 'subagent',
       managed: summary.presentation?.composer === 'managed',
     })
-    if (summary.origin !== 'subagent') break
+    // Subagents and side conversations are not listed in the sidebar; their crumbs lead back to a listed ancestor.
+    if (summary.origin !== 'subagent' && summary.origin !== 'side') break
     cursor = summary.parentId
   }
   return chain
@@ -629,6 +631,13 @@ export function ConversationSessionHeader({
                   {renderSlot('conversation.session.header.actions', {})}
                 </div>
               )}
+            </div>
+            <div className={css.headerUtilities}>
+              {renderSlot('conversation.session.header.utilities', {})}
+              {renderFactorySlot('contextMenu.button', {
+                target: { kind: 'sessionHeader', value: { sessionId } },
+                label: t('header.more'), size: 'sm',
+              })}
             </div>
             {workspaceTools}
           </>

@@ -1,8 +1,8 @@
 /** File navigation feedback belongs to the individual inline reference that requested it. */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, Modal, ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, Modal, ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { NS } from './locales.ts'
 import type { PathPresence } from './path-presence.ts'
 import type {} from './user-text-rules.ts'
@@ -44,18 +44,20 @@ export function FileReference({
   const { path, label } = node.data
   const request = useRef(0)
   const presence = usePathPresence(path)
-  if (presence !== 'present') return <UserTextRun text={raw} />
-  const close = () => { request.current += 1; setFailedPath(null) }
-  const open = async () => {
+  const close = useCallback((): void => { request.current += 1; setFailedPath(null) }, [])
+  const open = useCallback((): void => {
     const id = ++request.current
-    try {
-      await openFile(path)
-    } catch {
-      if (id === request.current) setFailedPath(path)
-      return
-    }
-    if (id === request.current) setFailedPath(null)
-  }
+    void (async () => {
+      try {
+        await openFile(path)
+      } catch {
+        if (id === request.current) setFailedPath(path)
+        return
+      }
+      if (id === request.current) setFailedPath(null)
+    })()
+  }, [openFile, path])
+  if (presence !== 'present') return <UserTextRun text={raw} />
   return <>
     <ReferenceChip
       appearance="file"

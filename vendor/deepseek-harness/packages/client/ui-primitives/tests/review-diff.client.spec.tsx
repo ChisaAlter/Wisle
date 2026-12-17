@@ -5,8 +5,8 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import {
   DEFAULT_PROGRESSIVE_CHUNK_LINES, HIGHLIGHT_TOTAL_MAX_LINES, hunkLineCount, hunkRows,
   MAX_DISPLAY_LINE_CHARS, MAX_RENDERED_LINES, renderedHunks, ReviewDiff, splitRows,
-} from '../src/ReviewDiff.tsx'
-import type { ReviewHunk, ReviewLineCommentTarget } from '../src/ReviewDiff.tsx'
+} from '../src/client/ReviewDiff.tsx'
+import type { ReviewHunk, ReviewLineCommentTarget } from '../src/client/ReviewDiff.tsx'
 
 afterEach(cleanup)
 

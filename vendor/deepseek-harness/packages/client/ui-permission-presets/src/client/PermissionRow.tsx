@@ -4,10 +4,10 @@
  * control.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { RiskConfirmation, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { RiskConfirmation, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PermissionSettingsState } from './settings-store.ts'
 import type { PermissionSettingsKey } from './locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
@@ -53,6 +53,25 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
     setConfirmingFullAccess(false)
   }, [state.status, state.writable])
 
+  const selectPreset = useCallback((id: string): void => {
+    if (id === state.currentValue) return
+    if (id === FULL_ACCESS_PRESET) {
+      setAcknowledged(false)
+      setConfirmingFullAccess(true)
+      return
+    }
+    void select(id)
+  }, [select, state.currentValue])
+  const cancelFullAccess = useCallback((): void => {
+    setAcknowledged(false)
+    setConfirmingFullAccess(false)
+  }, [])
+  const confirmFullAccess = useCallback((): void => {
+    setAcknowledged(false)
+    setConfirmingFullAccess(false)
+    void select(FULL_ACCESS_PRESET)
+  }, [select])
+
   if (state.status === 'unavailable') return null
   const selected = state.options.find(option => option.id === state.currentValue)
   const busy = state.status === 'loading' || state.status === 'saving' || confirmingFullAccess
@@ -74,15 +93,7 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
           loading={state.status === 'loading' || state.status === 'saving'}
           value={state.currentValue}
           options={state.options.map(option => ({ id: option.id, label: optionLabel(option) }))}
-          onChange={(id) => {
-            if (id === state.currentValue) return
-            if (id === FULL_ACCESS_PRESET) {
-              setAcknowledged(false)
-              setConfirmingFullAccess(true)
-              return
-            }
-            void select(id)
-          }}
+          onChange={selectPreset}
         />
       </div>
       {state.error !== null && state.error !== dismissedError ? <Toast key={state.error}
@@ -99,21 +110,14 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
         acknowledged={acknowledged}
         disabled={!state.writable || state.status === 'saving'}
         onAcknowledgedChange={setAcknowledged}
-        onCancel={() => {
-          setAcknowledged(false)
-          setConfirmingFullAccess(false)
-        }}
-        onConfirm={() => {
-          setAcknowledged(false)
-          setConfirmingFullAccess(false)
-          void select(FULL_ACCESS_PRESET)
-        }}
+        onCancel={cancelFullAccess}
+        onConfirm={confirmFullAccess}
       />
     </>
   )
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Permission row copy. */
     'settings.permission': PermissionSettingsKey

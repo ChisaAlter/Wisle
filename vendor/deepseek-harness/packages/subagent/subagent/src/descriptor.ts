@@ -1,9 +1,12 @@
 /**
  * The durable subagent-child descriptor: the versioned, model-hidden
  * `subagent/descriptor` session event that identifies every session-backed
- * subagent and records whether it is one-shot or continuable. Continuable
- * descriptors additionally preserve the declared composition required for
- * cold resume. Providers append it turn-enclosed in the child's initial turn.
+ * subagent and records whether it is one-shot or continuable. The manager
+ * appends each continuable child's descriptor during unpublished setup. Current
+ * records contain identity (and optional managed environment) fields; model
+ * choices belong to the child's own `model/selection` events. Historical
+ * continuable records may also carry an initial route, persona, and tool
+ * restriction that cold resume reapplies.
  *
  * The descriptor deliberately snapshots explicit fields rather than the
  * merge-extensible `AgentOptions` object: an unrelated extension value cannot
@@ -14,14 +17,12 @@
  * to one activation's result contract rather than durable child composition.
  * Per-activation knobs such as `maxTokens` are omitted for the same reason as
  * `outputSchema`: they budget one activation. Cold resume requires the exact
- * live subagent tree root for authorization but reconstructs child options only from the
- * durable descriptor, so it neither restores the prior budget nor inherits
- * the parent's current one; the resumed route's defaults apply instead.
+ * live subagent tree root for authorization. It neither restores the prior budget
+ * nor inherits the parent's current one; the resumed route's defaults apply instead.
  *
  * @module @deepseek-ai/dsh-subagent/descriptor
  */
 
-import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
@@ -30,9 +31,9 @@ declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
      * Durable identity and lifecycle mode of a session-backed subagent child,
-     * appended once by the establishing provider inside the child's initial
-     * turn, before its first request. Continuable records also carry their
-     * resumable composition. Log-only: it carries no `surfaceOp`, never enters
+     * appended once when the child is established, before its first
+     * request. Historical continuable records may also carry their initial
+     * composition. Log-only: it carries no `surfaceOp`, never enters
      * model history, and survives compaction.
      */
     'subagent/descriptor': SubagentDescriptorData
@@ -70,7 +71,11 @@ export interface OneShotSubagentDescriptorData extends SubagentDescriptorBase {
   readonly label?: string
 }
 
-/** A session-backed subagent whose declared composition supports cold resume. */
+/**
+ * A session-backed subagent that supports cold resume. Current writers record
+ * only the identity fields; the optional composition fields come from
+ * historical records and are reapplied on resume.
+ */
 export interface ContinuableSubagentDescriptorData extends SubagentDescriptorBase {
   /** Host-selected role composition; absence preserves ordinary parent inheritance. */
   readonly agentPreset?: string
@@ -111,7 +116,7 @@ export interface OneShotSubagentDescriptorInput extends SubagentDescriptorInputB
   readonly label?: string
 }
 
-/** Input for a continuable child's durable identity and resumable composition. */
+/** Input for a continuable child's durable identity and optional managed/historical fields. */
 export interface ContinuableSubagentDescriptorInput extends SubagentDescriptorInputBase {
   readonly agentPreset?: string
   readonly admissionPolicy?: string
@@ -289,7 +294,7 @@ export function snapshotSubagentDescriptor(
 ): OneShotSubagentDescriptorData
 /**
  * Validate and detach a continuable descriptor input.
- * @param input - the caller-collected continuable composition fields.
+ * @param input - the caller-collected continuable identity or managed composition fields.
  * @returns the versioned, detached continuable descriptor payload.
  * @throws when a field is not losslessly JSON-serializable.
  */
@@ -299,7 +304,7 @@ export function snapshotSubagentDescriptor(
 export function snapshotSubagentDescriptor(input: SubagentDescriptorInput): SubagentDescriptorData {
   const candidate: SubagentDescriptorData = input.mode === 'one-shot'
     ? {
-      version: 3,
+      version: SUBAGENT_DESCRIPTOR_VERSION,
       mode: input.mode,
       provider: input.provider,
       ...input.label !== undefined ? { label: input.label } : {},
