@@ -13807,7 +13807,9 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
     );
   }
   return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
-    if (!sessionId || !decodeCloudId5(sessionId) || !cloudStore.isAvailable()) return null;
+    const decoded = sessionId ? decodeCloudId5(sessionId) : null;
+    if (!decoded) return null;
+    if (!cloudStore.isAvailable()) return null;
     return h13(CloudSessionHeaderActionsInner, { sessionId, useSessions, t });
   };
 }

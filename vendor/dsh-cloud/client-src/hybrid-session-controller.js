@@ -749,7 +749,9 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
 
   /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
   return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
-    if (!sessionId || !decodeCloudId(sessionId) || !cloudStore.isAvailable()) return null;
+    const decoded = sessionId ? decodeCloudId(sessionId) : null;
+    if (!decoded) return null;
+    if (!cloudStore.isAvailable()) return null;
     return h(CloudSessionHeaderActionsInner, { sessionId, useSessions, t });
   };
 }
