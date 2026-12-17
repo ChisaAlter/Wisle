@@ -12,14 +12,8 @@
   -webkit-user-select: none;
   user-select: none;
   color: var(--dsw-alias-label-primary);
-  box-shadow:
-    0 0 0 0.5px transparent,
-    0 1px 2px -0.5px transparent,
-    0 4px 10px -4px transparent,
-    inset 0 1px 0 transparent;
   transition:
-    background-color var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
@@ -54,7 +48,8 @@
 }
 
 .sessionRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 :global([data-dsh-sidebar]) .sessionRow.selected,
@@ -63,17 +58,8 @@
 :global([data-desktop-tabs]) .sessionRow.sessionCard.selected,
 :global([data-dsh-sidebar]) .searchResultRow.selected,
 :global([data-desktop-tabs]) .searchResultRow.selected {
-  position: relative;
-  z-index: 1;
-  background-color: var(--dsh-sidebar-row-selected-bg);
-  box-shadow:
-    0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent),
-    var(--dsh-sidebar-row-selected-shadow, 0 1px 2px -0.5px transparent, 0 4px 10px -4px transparent, inset 0 1px 0 transparent);
-}
-
-:global(html[data-input-modality='keyboard']) .sessionRow.selected:focus-visible,
-:global(html[data-input-modality='keyboard']) .searchResultRow.selected:focus-visible {
-  --dsh-sidebar-row-selected-border: transparent;
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .dragPreview {
@@ -95,14 +81,8 @@
   cursor: pointer;
   text-align: left;
   color: var(--dsw-alias-label-primary);
-  box-shadow:
-    0 0 0 0.5px transparent,
-    0 1px 2px -0.5px transparent,
-    0 4px 10px -4px transparent,
-    inset 0 1px 0 transparent;
   transition:
-    background-color var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
@@ -113,7 +93,8 @@
 }
 
 .searchResultRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .searchResultHeading {

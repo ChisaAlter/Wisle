@@ -21,7 +21,6 @@ import {
   WINDOW_MATERIAL_SUPPORTED_ATTR,
   WINDOW_TRANSPARENCY_DISABLED_ATTR,
 } from '../src/theme-settings.ts'
-import { effectPreset } from '../src/client/effect-presets.ts'
 
 function section(overrides: Partial<ThemeSettings> = {}): ThemeSettings {
   return { ...DEFAULT_THEME_SETTINGS, customThemes: [], ...overrides }
@@ -81,11 +80,11 @@ describe('ThemeRuntime', () => {
     expect(snapshot.activeLightThemeId).toBe('deepseek')
     expect(snapshot.activeDarkThemeId).toBe('deepseek')
     expect(snapshot.themes.map(t => t.id)).toEqual(['light', 'dark'])
-    // Shipped backdrop defaults: theme-following gradient at 190% and an unmasked rail.
+    // Shipped backdrop defaults: Northern Aurora gradient at 190% and an unmasked rail.
     expect(snapshot.sidebarMaskHidden).toBe(true)
     expect(snapshot.backgroundEffect).toBe('gradient')
-    expect(snapshot.backgroundEffectPreset).toBe('default')
-    expect(snapshot.backgroundEffectColors).toEqual([])
+    expect(snapshot.backgroundEffectPreset).toBe('aurora')
+    expect(snapshot.backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
     expect(snapshot.backgroundEffectSpeed).toBe(190)
     expect(snapshot.backgroundEffectCount).toBe(5)
     expect(snapshot.backgroundEffectVariant).toBe('orbs')
@@ -646,15 +645,15 @@ describe('ThemeRuntime', () => {
       // Over a live backdrop, the full 0–100 slider scales L2/L3 translucency monotonically.
       theme.setWallpaper({ backgroundEffect: 'gradient' })
       theme.setGlassOpacity(0)
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 14%, transparent)`)
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 4%, transparent)`)
       expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe(theme.getTheme().active.tokens['--dsh-workspace-surface-bg'])
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 34%, transparent)`)
       theme.setGlassOpacity(40)
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 46%, transparent)`)
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 15%, transparent)`)
       expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe(theme.getTheme().active.tokens['--dsh-workspace-surface-bg'])
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 59%, transparent)`)
       theme.setGlassOpacity(70)
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 70%, transparent)`)
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 33%, transparent)`)
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 77%, transparent)`)
       theme.setWallpaper({ backgroundEffect: 'none' })
       theme.setGlassOpacity(100)
@@ -669,28 +668,28 @@ describe('ThemeRuntime', () => {
     expect(theme.getTheme().wallpaperImage).toBe(png)
     expect(theme.getTheme().wallpaperBlur).toBe(25)
     expect(theme.getTheme().wallpaperPixelate).toBe(40)
-    // L0 outer chrome carries calibrated translucent theme tinting over wallpaper while L2/terminal scale independently.
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 46%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe('color-mix(in srgb, #ffffff 46%, transparent)')
+    // L0 outer chrome carries airy translucent theme tinting over wallpaper while L2/terminal scale independently.
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #ffffff 75%, transparent)')
     // The pane keeps its own default (75%), not the 40% glass slider.
     theme.setTerminalOpacity(50)
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #ffffff 50%, transparent)')
     theme.setTheme('dark')
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #181a1f 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 46%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe('color-mix(in srgb, #181a1f 46%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #181a1f 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe('color-mix(in srgb, #181a1f 15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #181a1f 50%, transparent)')
     theme.setTheme('light')
     theme.setThemeHalf('light', 'celadon')
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #f3faf7 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toContain('42%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #f3faf7 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toContain('15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).not.toContain('#f0f2f5')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toContain('#f3faf7')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('46%')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('15%')
     expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe(theme.getTheme().active.tokens['--dsh-workspace-surface-bg'])
     flushWrites()
     expect(host.set).toHaveBeenCalledWith('wallpaperImage', png)
@@ -705,10 +704,10 @@ describe('ThemeRuntime', () => {
 
   it('persists the ambient backdrop effect and projects unified optical fills like a wallpaper', () => {
     const { theme, host } = make()
-    // Shipped default: the gradient is already on, L0 carries calibrated theme tint, and L2 mixes.
+    // Shipped default: the gradient is already on, L0 carries airy theme tint, and L2 mixes.
     expect(theme.getTheme().backgroundEffect).toBe('gradient')
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 42%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('color-mix')
     theme.setWallpaper({ backgroundEffect: 'none' })
     expect(theme.getTheme().backgroundEffect).toBe('none')
@@ -825,8 +824,8 @@ describe('ThemeRuntime', () => {
     expect(theme.getTheme().transparentTheme).toBe(true)
     // The gradient is not a wallpaper: the glass slider stays effective.
     expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('40%')
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 42%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('46%')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('15%')
     expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe(theme.getTheme().active.tokens['--dsh-workspace-surface-bg'])
   })
 
@@ -970,7 +969,7 @@ describe('ThemeRuntime', () => {
     document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
     theme.setWindowAcrylic(true)
     expect(theme.getTheme().windowAcrylic).toBe(true)
-    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 42%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
 
     document.documentElement.removeAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR)
     await vi.waitFor(() => {
@@ -979,7 +978,7 @@ describe('ThemeRuntime', () => {
 
     document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
     await vi.waitFor(() => {
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 42%, transparent)')
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
     })
   })
 
@@ -991,7 +990,7 @@ describe('ThemeRuntime', () => {
     // frame canvas shows through; L0 sidebar fill carries calibrated theme tint
     // over wallpaper while L2 workspace card carries its calibrated optical mix.
     expect(theme.getTheme().active.tokens['--dsh-sidebar-rail-fill']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #f0f2f5 42%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #f0f2f5 15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('color-mix')
     // Off restores whatever fill the theme and mix produce.
     theme.setSidebarMask(false)
@@ -1137,18 +1136,18 @@ describe('ThemeRuntime', () => {
     expect(host.set).toHaveBeenCalledWith('wallpaperFavorites', [favorite])
   })
 
-  it('keeps background effect palette theme-following across toggles and preserves theme tokens on switch', () => {
+  it('preserves default aurora palette across toggles and distinct theme tokens on switch', () => {
     const { theme } = make()
-    // Default state: theme-following gradient with no hardcoded aurora colors.
+    // Default state: Northern Aurora preset with empty base slots that follow the active theme.
     expect(theme.getTheme().backgroundEffect).toBe('gradient')
-    expect(theme.getTheme().backgroundEffectPreset).toBe('default')
-    expect(theme.getTheme().backgroundEffectColors).toEqual([])
+    expect(theme.getTheme().backgroundEffectPreset).toBe('aurora')
+    expect(theme.getTheme().backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
 
-    // Turning effect off and back on must not inject aurora colors.
+    // Turning effect off and back on preserves the active preset and colors.
     theme.setWallpaper({ backgroundEffect: 'none' })
     theme.setWallpaper({ backgroundEffect: 'gradient' })
-    expect(theme.getTheme().backgroundEffectPreset).toBe('default')
-    expect(theme.getTheme().backgroundEffectColors).toEqual([])
+    expect(theme.getTheme().backgroundEffectPreset).toBe('aurora')
+    expect(theme.getTheme().backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
 
     // Switching themes under active gradient produces distinct surface, link, and gradient tokens.
     theme.setThemeHalf('light', 'amber')
@@ -1182,9 +1181,9 @@ describe('resolveThemeSettings background effect', () => {
     const omitted = { ...DEFAULT_THEME_SETTINGS, backgroundEffect: undefined as never } as ThemeSettings
     expect(resolveThemeSettings(omitted).backgroundEffect).toBe('gradient')
     expect(resolveThemeSettings(undefined).backgroundEffect).toBe('gradient')
-    expect(resolveThemeSettings(undefined).backgroundEffectPreset).toBe('default')
-    expect(resolveThemeSettings(undefined).backgroundEffectColors).toEqual([])
-    expect(resolveThemeSettings({ ...DEFAULT_THEME_SETTINGS, backgroundEffectPreset: 'aurora', backgroundEffectColors: [...effectPreset('aurora')!.colors] }).backgroundEffectPreset).toBe('aurora')
+    expect(resolveThemeSettings(undefined).backgroundEffectPreset).toBe('aurora')
+    expect(resolveThemeSettings(undefined).backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
+    expect(resolveThemeSettings({ ...DEFAULT_THEME_SETTINGS, backgroundEffectPreset: 'default', backgroundEffectColors: [] }).backgroundEffectPreset).toBe('default')
     desktop(true)
     expect(resolveThemeSettings(omitted).backgroundEffect).toBe('none')
     expect(resolveThemeSettings(undefined).backgroundEffect).toBe('none')

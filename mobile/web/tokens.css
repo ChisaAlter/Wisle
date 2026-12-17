@@ -47,9 +47,9 @@
   --dsw-alias-toast-action: rgb(94, 155, 255);
   --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.24);
   --dsw-alias-bg-module-platform: rgb(244, 246, 249);
-  --dsw-alias-border-l1: rgba(17, 20, 26, 0.055);
-  --dsw-alias-border-l2: rgba(17, 20, 26, 0.095);
-  --dsw-alias-border-l2-darkmode-thin: rgba(17, 20, 26, 0.095);
+  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
+  --dsw-alias-border-l2-darkmode-thin: rgba(0, 0, 0, 0.1);
   --dsw-alias-border-inverted: rgba(0, 0, 0, 0);
   --dsw-alias-brand-primary: rgb(20, 22, 26);
   --dsw-alias-button-primary-fill: rgb(20, 22, 26);
@@ -59,8 +59,8 @@
   --dsw-alias-button-elevated-fill: rgb(255, 255, 255);
   --dsw-alias-button-floating-fill: rgb(255, 255, 255);
   --dsw-alias-button-floating-hover: rgb(239, 241, 245);
-  --dsw-alias-interactive-bg-hover: rgba(17, 20, 26, 0.048);
-  --dsw-alias-interactive-bg-active: rgba(17, 20, 26, 0.085);
+  --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06);
+  --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
   --dsw-alias-label-primary: rgb(20, 22, 26);
   --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
   --dsw-alias-label-on-color: rgb(255, 255, 255);
@@ -142,8 +142,8 @@ body[data-ds-dark-theme] {
   --dsw-alias-toast-action: rgb(94, 155, 255);
   --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.5);
   --dsw-alias-bg-module-platform: rgb(28, 31, 38);
-  --dsw-alias-border-l1: rgba(255, 255, 255, 0.055);
-  --dsw-alias-border-l2: rgba(255, 255, 255, 0.095);
+  --dsw-alias-border-l1: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
   --dsw-alias-border-l2-darkmode-thin: rgba(255, 255, 255, 0.06);
   --dsw-alias-border-inverted: rgba(255, 255, 255, 0.06);
   --dsw-alias-brand-primary: rgb(244, 246, 250);
@@ -154,8 +154,8 @@ body[data-ds-dark-theme] {
   --dsw-alias-button-elevated-fill: rgb(34, 37, 45);
   --dsw-alias-button-floating-fill: rgb(31, 34, 41);
   --dsw-alias-button-floating-hover: rgb(39, 43, 52);
-  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.06);
-  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.105);
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
   --dsw-alias-label-primary: rgb(244, 246, 250);
   --dsw-alias-label-primary-foreground: rgb(17, 18, 21);
   --dsw-alias-label-on-color: rgb(255, 255, 255);

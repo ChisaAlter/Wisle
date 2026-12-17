@@ -218,9 +218,9 @@
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
   padding-top: 8px;
-  /* Input stroke: crisp hairline token without milky white inner glow. */
+  /* Input stroke and floating shadow come from ui-theme --dsh-composer-* tokens. */
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
+  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l1));
   border-radius: var(--dsh-composer-radius, var(--dsw-radius-panel));
   background: var(--dsh-composer-bg, var(--dsw-specific-input-major));
   font-family: var(--dsw-font-family-composer, var(--dsw-font-family));

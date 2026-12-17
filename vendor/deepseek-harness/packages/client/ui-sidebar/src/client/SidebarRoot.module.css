@@ -493,11 +493,13 @@
   margin: 0;
   box-sizing: border-box;
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
   corner-shape: round;
   background: var(--dsw-specific-input-major);
-  box-shadow: var(--dsw-elevation-stroke);
+  box-shadow:
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.25),
+    var(--dsw-elevation-stroke);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   font-weight: 500;
@@ -508,7 +510,14 @@
   transition: transform 180ms var(--ds-ease-spring-snappy);
 }
 
-/* Hover/active wash pseudo-element without nested backdrop-filter. */
+:global(body[data-ds-dark-theme]) .newSession {
+  box-shadow:
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.08),
+    var(--dsw-elevation-stroke);
+}
+
+/* Scoped frosted backdrop and hover/active wash on ::before (inherits auto-off
+   in solid/acrylic/blurred states via --dsh-composer-backdrop-filter). */
 .newSession::before {
   content: '';
   position: absolute;
@@ -516,12 +525,13 @@
   z-index: 0;
   border-radius: inherit;
   corner-shape: inherit;
+  backdrop-filter: var(--dsh-composer-backdrop-filter, none);
   pointer-events: none;
 }
 
 @media (hover: hover) {
   .newSession:hover {
-    --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+    --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   }
 
   .newSession:hover::before {
@@ -530,7 +540,7 @@
 }
 
 .newSession:active {
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   transform: scale(0.985);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press);
@@ -793,6 +803,7 @@
   container-type: scroll-state;
   scrollbar-width: none;
   grid-template-rows: 2px max-content;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
 }
 
 .root:not(.collapsed) .regionArea {
@@ -855,14 +866,7 @@
   display: flex;
   margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
-  box-shadow:
-    0 0 0 0.5px transparent,
-    0 1px 2px -0.5px transparent,
-    0 4px 10px -4px transparent,
-    inset 0 1px 0 transparent;
-  transition:
-    background-color var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth);
+  transition: background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .panelEntryWide > *:first-child {
@@ -879,11 +883,13 @@
 }
 
 .panelEntryActive {
-  z-index: 1;
   background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
-  box-shadow:
-    0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent),
-    var(--dsh-sidebar-row-selected-shadow, 0 1px 2px -0.5px transparent, 0 4px 10px -4px transparent, inset 0 1px 0 transparent);
+  box-shadow: none;
+}
+
+.panelEntry:not(.panelEntryActive):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+  transition-duration: var(--ds-duration-instant, 80ms);
 }
 
 .panelEntry:has(:focus-visible) {
@@ -1144,6 +1150,11 @@
   margin-top: 2px;
   border-top: 0.5px solid var(--dsh-sidebar-dock-divider, var(--dsw-alias-border-l1));
   box-sizing: border-box;
+}
+
+/* Effect backdrops omit the hard dock divider so scrolled list rows fade softly into the footer. */
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] {
+  border-top-color: transparent;
 }
 
 .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] .settingsArea {

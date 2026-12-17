@@ -98,6 +98,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   let codeblockBg: string
   let codeblockHeaderBg: string
   let rowSelectedBg: string
+  let darkCardBg: string
   let elevatedBg: string
   let composerBg: string
   let popoverBg: string
@@ -141,14 +142,15 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     sidebarBg = oklchToHex({ L: sidebarL, C: frameC, H: surfaceHue })
     codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.85, H: surfaceHue })
     codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: raisedC * 0.8, H: surfaceHue })
-    rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    darkCardBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    rowSelectedBg = mixOklch(sidebarBg, seeds.foreground, 0.095)
     elevatedBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     popoverBg = oklchToHex({ L: popoverL, C: raisedC * 0.9, H: surfaceHue })
     panelBg = oklchToHex({ L: panelL, C: cardC, H: surfaceHue })
     panelRailBg = oklchToHex({ L: panelRailL, C: frameC, H: surfaceHue })
     viewpillTrackBg = oklchToHex({ L: trackL, C: cardC * 0.85, H: surfaceHue })
-    cardFill = rowSelectedBg
+    cardFill = darkCardBg
     cardFillHover = mixOklch(cardFill, seeds.foreground, 0.055)
     docPreviewBg = surfaceBg
   } else {
@@ -177,7 +179,8 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     sidebarBg = frameBg
     codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.95, H: surfaceHue })
     codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: frameC * 0.9, H: surfaceHue })
-    rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    darkCardBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    rowSelectedBg = mixOklch(sidebarBg, seeds.foreground, 0.075)
     elevatedBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
     popoverBg = oklchToHex({ L: elevatedL, C: raisedC * 0.85, H: surfaceHue })
@@ -205,7 +208,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
 
   // Raised compatibility layers aligned smoothly with the unified elevation ladder.
   const layer1 = surfaceBg
-  const layer2 = isDark ? rowSelectedBg : panelBg
+  const layer2 = isDark ? darkCardBg : panelBg
   const overlay = popoverBg
 
   // Perceptual typography ladder with WCAG contrast clamping.
@@ -476,15 +479,11 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
 
     '--dsh-sidebar-bg': sidebarBg,
     '--dsh-sidebar-row-selected-bg': rowSelectedBg,
-    '--dsh-sidebar-row-selected-border': isDark ? borderL2 : borderL1,
-    '--dsh-sidebar-row-selected-shadow': isDark
-      ? '0 1px 2px -0.5px rgb(0 0 0 / 0.24), 0 5px 12px -4px rgb(0 0 0 / 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.085)'
-      : `0 1px 2px -0.5px rgb(${shadowRgb} / 0.05), 0 4px 10px -4px rgb(${shadowRgb} / 0.095), inset 0 1px 0 rgba(255, 255, 255, 0.88)`,
+    '--dsh-sidebar-row-selected-border': 'transparent',
+    '--dsh-sidebar-row-selected-shadow': 'none',
 
     '--dsh-workspace-surface-bg': surfaceBg,
-    '--dsh-workspace-surface-shadow': isDark
-      ? '0 2px 10px rgb(0 0 0 / 0.28)'
-      : `0 1px 3px rgb(${shadowRgb} / 0.05)`,
+    '--dsh-workspace-surface-shadow': 'none',
     '--dsh-viewpill-track-bg': viewpillTrackBg,
     '--dsh-viewpill-active-bg': elevatedBg,
     '--dsh-viewpill-active-shadow': isDark
@@ -495,20 +494,20 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-bubble-user-border': bubbleBorder,
     '--dsh-composer-bg': composerBg,
     '--dsh-composer-shadow': isDark
-      ? `0 0 0 0.5px ${borderL2}, 0 1px 3px -1px rgb(0 0 0 / 0.24), 0 4px 18px -2px rgb(0 0 0 / 0.32), 0 12px 30px -12px rgb(0 0 0 / 0), inset 0 1px 0 ${frameRingHighlight}`
-      : `0 0 0 0.5px ${borderL2}, 0 1px 2px rgb(${shadowRgb} / 0.04), 0 2px 10px rgb(${shadowRgb} / 0.05), 0 10px 24px -12px rgb(${shadowRgb} / 0)`,
+      ? `0 0 0 0.5px ${borderL2}, 0 1px 3px -1px rgb(0 0 0 / 0.22), 0 4px 16px -2px rgb(0 0 0 / 0.28), 0 12px 30px -12px rgb(0 0 0 / 0), inset 0 1px 0 ${frameRingHighlight}`
+      : `0 0 0 0.5px ${borderL1}, 0 1px 2px -0.5px rgb(${shadowRgb} / 0.03), 0 3px 10px -4px rgb(${shadowRgb} / 0.04), 0 10px 24px -12px rgb(${shadowRgb} / 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`,
     '--dsh-composer-hover-shadow': isDark
-      ? `0 0 0 0.5px ${borderL3}, 0 3px 7px -2px rgb(0 0 0 / 0.30), 0 10px 24px -6px rgb(0 0 0 / 0.42), 0 16px 38px -14px rgb(0 0 0 / 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.09)`
-      : `0 0 0 0.5px ${borderL3}, 0 2px 5px -1px rgb(${shadowRgb} / 0.05), 0 7px 20px -4px rgb(${shadowRgb} / 0.08), 0 14px 32px -12px rgb(${shadowRgb} / 0.05)`,
+      ? `0 0 0 0.5px ${borderL3}, 0 3px 7px -2px rgb(0 0 0 / 0.28), 0 10px 24px -6px rgb(0 0 0 / 0.38), 0 16px 38px -14px rgb(0 0 0 / 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.09)`
+      : `0 0 0 0.5px ${borderL2}, 0 2px 4px -1px rgb(${shadowRgb} / 0.04), 0 6px 16px -4px rgb(${shadowRgb} / 0.06), 0 14px 30px -12px rgb(${shadowRgb} / 0.035), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`,
     '--dsh-composer-focus-shadow': isDark
-      ? `0 0 0 1px ${borderL3}, 0 4px 10px -2px rgb(0 0 0 / 0.34), 0 14px 32px -8px rgb(0 0 0 / 0.50), 0 22px 48px -14px rgb(0 0 0 / 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.13)`
-      : `0 0 0 1px ${borderL3}, 0 3px 8px -2px rgb(${shadowRgb} / 0.06), 0 12px 28px -6px rgb(${shadowRgb} / 0.105), 0 22px 46px -12px rgb(${shadowRgb} / 0.11)`,
+      ? `0 0 0 1px ${borderL3}, 0 4px 10px -2px rgb(0 0 0 / 0.34), 0 14px 32px -8px rgb(0 0 0 / 0.48), 0 22px 48px -14px rgb(0 0 0 / 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.13)`
+      : `0 0 0 1px ${borderL3}, 0 3px 8px -2px rgb(${shadowRgb} / 0.05), 0 12px 26px -6px rgb(${shadowRgb} / 0.08), 0 22px 46px -12px rgb(${shadowRgb} / 0.075), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`,
     '--dsh-codeblock-bg': codeblockBg,
     '--dsh-codeblock-header-bg': codeblockHeaderBg,
 
     '--dsh-panel-bg': panelBg,
     '--dsh-panel-rail-bg': panelRailBg,
-    '--dsh-panel-card-bg': isDark ? rowSelectedBg : elevatedBg,
+    '--dsh-panel-card-bg': isDark ? darkCardBg : elevatedBg,
     '--dsh-panel-elevated-bg': popoverBg,
     '--dsh-panel-elevated-surface-bg': popoverBg,
 

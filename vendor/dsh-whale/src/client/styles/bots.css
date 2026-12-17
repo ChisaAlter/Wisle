@@ -707,9 +707,7 @@
   cursor: pointer;
   min-width: 0;
   overflow: hidden;
-  transition:
-    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
-    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -718,9 +716,13 @@
   }
 }
 
+.dsh-bots-card:not([data-active='true']):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+
 .dsh-bots-card[data-active='true'] {
-  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-active));
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l2));
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .dsh-bots-card[data-dimmed='true'] {
@@ -939,7 +941,6 @@
   min-width: 0;
   transition:
     background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
-    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
     color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
@@ -950,9 +951,13 @@
   }
 }
 
+.dsh-bots-subrow:not([data-active='true']):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+
 .dsh-bots-subrow[data-active='true'] {
-  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-active));
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l2));
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
@@ -1073,7 +1078,6 @@
   min-width: 0;
   transition:
     background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
-    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
     color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
@@ -1089,9 +1093,13 @@
   }
 }
 
+.dsh-bots-worker-row:not([data-active='true']):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+
 .dsh-bots-worker-row[data-active='true'] {
-  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-active));
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l2));
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
@@ -2232,9 +2240,7 @@
   box-sizing: border-box;
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   background-color: transparent;
-  transition:
-    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
-    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -2243,9 +2249,13 @@
   }
 }
 
+.dsh-bots-icon-tile:not([data-active='true']):active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+
 .dsh-bots-icon-tile[data-active='true'] {
-  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-active));
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, var(--dsw-alias-border-l2));
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: none;
 }
 
 .dsh-bots-icon-tile[data-dimmed='true'] {

@@ -72,6 +72,12 @@
   background: transparent;
 }
 
+/* macOS Classic desktop lets native window vibrancy reach the sidebar while
+   leaving desktopTabs on the unified L0 chrome canvas. */
+:global([data-platform='darwin']) .frame:where(:not([data-desktop-tabs])) {
+  background: transparent;
+}
+
 /* The constant step below the window's top strip (traffic lights, sidebar
    toggle, shell.leading controls), the same in both sidebar states. Entry
    pages in the main panel (plugin manager, settings-like pages — not the
@@ -113,6 +119,32 @@
   border-radius: 0;
 }
 
+:global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  /* A blue wash over the top of the translucent tint, gone by a third of the
+     column, and a faint blue-grey-violet rising through the bottom third.
+     Every layer stays transparent so vibrancy shows; ui-theme sets each
+     palette's wash strength and tint. */
+  background:
+    linear-gradient(
+      to bottom,
+      var(--dsw-specific-sidebar-wash-top),
+      var(--dsw-specific-sidebar-wash-top-clear) 35%,
+      var(--dsw-specific-sidebar-wash-bottom-clear) 68%,
+      var(--dsw-specific-sidebar-wash-bottom)
+    ),
+    var(--dsw-specific-sidebar-tint);
+  border-right: none;
+}
+
+/* macOS Reduce Transparency: the OS flattens the window's vibrancy layer to a
+   solid grey, so the thin tint and washes read washed-out over it. Replace
+   them with a 90%-opaque fill of the same token in both themes. */
+@media (prefers-reduced-transparency: reduce) {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+    background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
+  }
+}
+
 /* Fullscreen covers the frame while its underlying columns enter or exit. */
 .frame[data-rightbar-fullscreen],
 .frame[data-rightbar-fullscreen] .handle,
@@ -132,10 +164,11 @@
   grid-row: 1 / 4;
   min-width: 0;
   overflow: hidden;
-  /* Shared L0 sidebar surface across Classic and desktopTabs: ui-theme rebinds
-     --dsh-sidebar-rail-fill to transparent while the sidebar mask is hidden so
-     the unified full-window .frame L0 canvas shows through identically. */
-  background-color: var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill));
+  /* Desktop L0 chrome (.frame) owns the single unified tint across both the 40px
+     topbar and the sidebar rail in Classic and desktopTabs modes. Keeping the
+     desktop column background transparent prevents double-stacking a second
+     translucent veil below y=40px in Tabs mode or diverging from Classic. */
+  background-color: transparent;
   background-image: var(--dsh-sidebar-ambient-wash, none);
   border-right: none;
 }
@@ -787,12 +820,24 @@
   background-size: var(--dsh-workspace-surface-pattern-size, auto);
   background-repeat: var(--dsh-workspace-surface-pattern-repeat, no-repeat);
   background-position: var(--dsh-workspace-surface-pattern-position, 0 0);
-  border: 0.5px solid var(--dsh-workspace-surface-border);
+  border: 0.5px solid var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1));
   border-radius: var(--dsh-workspace-radius, var(--dsw-radius-button-sm));
   corner-shape: round;
   box-shadow: var(--dsh-workspace-surface-shadow, none);
   backdrop-filter: var(--dsh-workspace-surface-blur, none);
   overflow: hidden;
+}
+
+/* Effect backdrops (gradient / wallpaper / acrylic / crystal): keep the Tabs
+   workspace card feather-light without a heavy box shadow or full-screen live blur. */
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'])) .workspaceSurface {
+  border-color: var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1));
+  box-shadow: var(--dsh-workspace-surface-shadow, none);
+}
+
+:global(html[data-dsh-transparent]) .workspaceSurface {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .terminalMotionInner {
@@ -897,10 +942,10 @@
 
 /* Classic mode: prevent sidebar border-right from shifting content width by 1px during new/classic switch.
    The outer .frame owns --dsh-chrome-topbar-pattern across the full viewport so classic and desktopTabs
-   sample the exact same coordinate space on the sidebar. */
+   sample the exact same coordinate space on the sidebar, while keeping the seam whisper-thin. */
 .frame:not([data-desktop-tabs]) .sidebarCol {
   border-right: none;
-  box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l2);
+  box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l1);
 }
 
 .frame:not([data-desktop-tabs]) .centerCol {
@@ -915,6 +960,17 @@
 .frame:not([data-desktop-tabs]) .detailsCol,
 .frame:not([data-desktop-tabs]) .terminalDrawerCol {
   background-color: var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base));
+}
+
+/* Effect backdrops (gradient / wallpaper / acrylic / crystal / transparent): keep Classic
+   workspace regions transparent so the shared L0 .frame backdrop flows uninterrupted across
+   the whole window while keeping 1:1 sidebar pixel parity with desktopTabs. */
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .centerCol,
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .titlebarBand,
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .detailsCol,
+:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .terminalDrawerCol {
+  background-color: transparent;
+  background-image: none;
 }
 
 .frame[data-desktop-tabs] .bottomRow {

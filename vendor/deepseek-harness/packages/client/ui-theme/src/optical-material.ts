@@ -127,7 +127,7 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-chrome-topbar-bg': '#f0f2f5',
     '--dsh-sidebar-bg': '#f0f2f5',
     '--dsh-chrome-tab-active-bg': '#ffffff',
-    '--dsh-sidebar-row-selected-bg': '#ffffff',
+    '--dsh-sidebar-row-selected-bg': '#e4e8ef',
     '--dsh-workspace-surface-bg': '#ffffff',
     '--dsh-composer-bg': '#ffffff',
     '--dsh-panel-bg': '#f8f9fb',
@@ -191,7 +191,7 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-chrome-topbar-bg': '#111215',
     '--dsh-sidebar-bg': '#111215',
     '--dsh-chrome-tab-active-bg': '#181a1f',
-    '--dsh-sidebar-row-selected-bg': '#1f2229',
+    '--dsh-sidebar-row-selected-bg': '#23262e',
     '--dsh-workspace-surface-bg': '#181a1f',
     '--dsh-composer-bg': '#22252d',
     '--dsh-panel-bg': '#16181d',
@@ -419,7 +419,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
         : (isDark ? Math.round(20 + 68 * s) : Math.round(30 + 62 * s))
     const l1TabAlpha = isDark ? Math.round(22 + 78 * s) : Math.round(52 + 48 * s)
     const l1RowAlpha = isDark ? Math.round(18 + 82 * s) : Math.round(44 + 56 * s)
-    const l3ComposerAlpha = isDark ? Math.round(36 + 64 * s) : Math.round(52 + 48 * s)
+    const l3ComposerAlpha = isDark ? Math.round(52 + 48 * s) : Math.round(78 + 22 * s)
     const l3MenuAlpha = Math.round(56 + 30 * s)
     const l3PanelAlpha = isDark ? Math.round(32 + 68 * s) : Math.round(46 + 54 * s)
     const l3PanelCardAlpha = isDark ? Math.round(38 + 62 * s) : Math.round(52 + 48 * s)
@@ -462,17 +462,21 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       l3PanelCardAlpha: 16,
       l3ModalPanelAlpha: input.mode === 'dark' ? 18 : 26,
       terminalAlpha,
-      composerBackdropFilter: lowPower ? 'none' : 'blur(12px) saturate(125%)',
+      composerBackdropFilter: lowPower ? 'none' : 'blur(20px) saturate(140%)',
       modalBackdropFilter: lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)',
       highTranslucency: true,
     }
   }
 
-  const l0TintPercent = s >= 1 ? 88 : Math.round(18 + 60 * s)
+  const l0TintPercent = s >= 1
+    ? 88
+    : Math.round(5 + 10 * s + 38 * s * s)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
-  const l2SurfaceAlpha = Math.round(14 + 80 * s)
-  const l3ComposerAlpha = Math.round(32 + 64 * s)
+  const l2SurfaceAlpha = s >= 1 ? 94 : Math.round(4 + 10 * s + 44 * s * s)
+  const l3ComposerAlpha = input.mode === 'dark'
+    ? Math.round(28 + 64 * s)
+    : Math.round(78 + 20 * s)
   const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
@@ -492,7 +496,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     l3PanelCardAlpha,
     l3ModalPanelAlpha,
     terminalAlpha,
-    composerBackdropFilter: s < 0.96 && !lowPower ? 'blur(12px) saturate(125%)' : 'none',
+    composerBackdropFilter: s < 0.96 && !lowPower ? 'blur(20px) saturate(140%)' : 'none',
     modalBackdropFilter: s < 0.98
       ? (lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)')
       : 'none',
@@ -537,12 +541,12 @@ const VIBRANCY_LABEL_ALPHAS: Record<'dark' | 'light', Record<VibrancyTier, Vibra
   dark: {
     acrylic: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.82, tertiary: 0.66, caption: 0.52, dimmed: 0.42, menuIcon: 0.74 },
     crystal: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.90, tertiary: 0.80, caption: 0.68, dimmed: 0.56, menuIcon: 0.74 },
-    ambient: { primary: 0.97, primaryDimmed: 0.92, secondary: 0.92, tertiary: 0.87, caption: 0.83, dimmed: 0.66, menuIcon: 0.84 },
+    ambient: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.84, tertiary: 0.68, caption: 0.54, dimmed: 0.42, menuIcon: 0.76 },
   },
   light: {
     acrylic: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.74, tertiary: 0.58, caption: 0.46, dimmed: 0.36, menuIcon: 0.68 },
     crystal: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.86, tertiary: 0.74, caption: 0.62, dimmed: 0.50, menuIcon: 0.68 },
-    ambient: { primary: 0.94, primaryDimmed: 0.88, secondary: 0.88, tertiary: 0.80, caption: 0.72, dimmed: 0.56, menuIcon: 0.76 },
+    ambient: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.68, tertiary: 0.55, caption: 0.42, dimmed: 0.34, menuIcon: 0.68 },
   },
 }
 
@@ -569,14 +573,14 @@ const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, Vib
       errorPrimary: '#ffa1a1',
     },
     ambient: {
-      // Dark ambient fluid shader caps canvas luminance at Y <= 0.125 and keeps L0 sidebar transparent.
-      primary: 'rgba(255, 255, 255, 0.97)',
-      primaryDimmed: 'rgba(255, 255, 255, 0.92)',
-      secondary: 'rgba(255, 255, 255, 0.92)',
-      tertiary: 'rgba(255, 255, 255, 0.87)',
-      caption: 'rgba(255, 255, 255, 0.83)',
-      dimmed: 'rgba(255, 255, 255, 0.66)',
-      menuIcon: 'rgba(255, 255, 255, 0.84)',
+      // Dark ambient fluid shader caps canvas luminance at Y <= 0.125 and keeps L0 sidebar translucent.
+      primary: 'rgba(255, 255, 255, 0.96)',
+      primaryDimmed: 'rgba(255, 255, 255, 0.88)',
+      secondary: 'rgba(255, 255, 255, 0.84)',
+      tertiary: 'rgba(255, 255, 255, 0.68)',
+      caption: 'rgba(255, 255, 255, 0.54)',
+      dimmed: 'rgba(255, 255, 255, 0.42)',
+      menuIcon: 'rgba(255, 255, 255, 0.76)',
       errorPrimary: '#ffc0c0',
     },
   },
@@ -602,14 +606,14 @@ const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, Vib
       errorPrimary: '#c81e1e',
     },
     ambient: {
-      // Light ambient fluid shader keeps canvas luminance at Y >= 0.68 across L0/L2 layers.
-      primary: 'rgba(12, 16, 24, 0.94)',
-      primaryDimmed: 'rgba(12, 16, 24, 0.88)',
-      secondary: 'rgba(16, 22, 34, 0.88)',
-      tertiary: 'rgba(20, 28, 44, 0.80)',
-      caption: 'rgba(20, 28, 44, 0.72)',
-      dimmed: 'rgba(20, 28, 44, 0.56)',
-      menuIcon: 'rgba(16, 22, 34, 0.76)',
+      // Light ambient fluid shader keeps velvety misty aurora luminance with clear typographic hierarchy.
+      primary: 'rgba(12, 16, 24, 0.92)',
+      primaryDimmed: 'rgba(12, 16, 24, 0.86)',
+      secondary: 'rgba(16, 22, 34, 0.68)',
+      tertiary: 'rgba(20, 28, 44, 0.55)',
+      caption: 'rgba(20, 28, 44, 0.42)',
+      dimmed: 'rgba(20, 28, 44, 0.34)',
+      menuIcon: 'rgba(16, 22, 34, 0.68)',
       errorPrimary: '#b01818',
     },
   },
@@ -792,30 +796,15 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-chrome-tab-active-bg'] = workspaceSurfaceBg
   if (s < 0.96) {
     tokens['--dsh-chrome-tab-active-shadow'] = mode === 'dark'
-      ? '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(0, 0, 0, 0.10)'
-      : `0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(${lightShadowTriplet}, 0.05)`
+      ? '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(0, 0, 0, 0.08)'
+      : `0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(${lightShadowTriplet}, 0.025)`
   }
-  tokens['--dsh-sidebar-row-selected-bg'] = mode === 'dark' && s < 0.96
-    ? (transparentLive
-        ? 'rgba(255, 255, 255, 0.125)'
-        : hasThemeBase
-          ? translucentSurface(
-              rowSolid,
-              Math.max(m.l1RowAlpha, Math.round(42 + 54 * s)),
-              'dark',
-              Math.min(0.26, darkCardLift + 0.06),
-            )
-          : nativeWindowMaterial
-            ? `rgba(255, 255, 255, ${(0.105 + 0.075 * s).toFixed(3)})`
-            : `rgba(255, 255, 255, ${(0.10 + 0.07 * s).toFixed(3)})`)
-    : (mode === 'light' && transparentLive
-        ? 'rgba(255, 255, 255, 0.56)'
-        : mixAlpha(
-            rowSolid,
-            mode === 'light' && s < 0.96
-              ? Math.max(m.l1RowAlpha, nativeWindowMaterial ? Math.round(62 + 36 * s) : Math.round(58 + 38 * s))
-              : m.l1RowAlpha,
-          ))
+  // Restrained flat translucent tint for sidebar selection aligned with v0.3.17 (zero white-card elevation or shadow).
+  tokens['--dsh-sidebar-row-selected-bg'] = s < 0.96
+    ? (hasThemeBase
+        ? rgba(themeBorderRgb, isDark ? 0.095 : 0.075)
+        : (isDark ? 'rgba(255, 255, 255, 0.085)' : 'rgba(38, 49, 72, 0.065)'))
+    : rowSolid
   tokens['--dsh-composer-bg'] = mixAlpha(composerSolid, m.l3ComposerAlpha)
   tokens['--dsh-panel-bg'] = mixAlpha(panelSolid, m.l3PanelAlpha)
   tokens['--dsh-modal-panel-bg'] = translucentSurface(panelSolid, m.l3ModalPanelAlpha, mode, darkOverlayLift)
@@ -981,7 +970,6 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       }
       const primary = rgba(inkRgb, alphas.primary)
       tokens['--dsw-alias-label-primary'] = primary
-      tokens['--dsw-alias-label-primary-bluish'] = primary
       tokens['--dsw-alias-label-primary-dimmed'] = rgba(inkRgb, alphas.primaryDimmed)
       tokens['--dsw-alias-label-secondary'] = rgba(inkRgb, alphas.secondary)
       tokens['--dsw-alias-label-tertiary'] = rgba(inkRgb, alphas.tertiary)
@@ -999,7 +987,6 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-state-error-secondary'] = errorPrimary
     } else {
       tokens['--dsw-alias-label-primary'] = fallbackPalette.primary
-      tokens['--dsw-alias-label-primary-bluish'] = fallbackPalette.primary
       tokens['--dsw-alias-label-primary-dimmed'] = fallbackPalette.primaryDimmed
       tokens['--dsw-alias-label-secondary'] = fallbackPalette.secondary
       tokens['--dsw-alias-label-tertiary'] = fallbackPalette.tertiary
@@ -1019,48 +1006,48 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
 
     if (mode === 'dark') {
       tokens['--dsw-alias-markdown-inline-code'] = rgba(themeBorderRgb, 0.13)
-      tokens['--dsw-alias-border-l1'] = rgba(themeBorderRgb, 0.09)
-      tokens['--dsw-alias-border-l2'] = rgba(themeBorderRgb, 0.14)
-      tokens['--dsw-alias-border-l3'] = rgba(themeBorderRgb, 0.2)
-      tokens['--dsw-alias-interactive-bg-hover'] = rgba(themeBorderRgb, 0.09)
-      tokens['--dsw-alias-interactive-bg-active'] = rgba(themeBorderRgb, 0.15)
-      tokens['--dsh-sidebar-row-hover-bg'] = rgba(themeBorderRgb, 0.065)
-      tokens['--dsh-sidebar-row-selected-border'] = rgba(themeBorderRgb, 0.125)
-      tokens['--dsh-sidebar-row-selected-shadow'] =
-        `0 1px 2px -0.5px rgba(0, 0, 0, 0.22), 0 5px 12px -4px rgba(0, 0, 0, 0.30), inset 0 1px 0 ${rgba(themeBorderRgb, 0.13)}`
-      tokens['--dsh-workspace-surface-border'] = rgba(themeBorderRgb, 0.14)
-      tokens['--dsh-workspace-surface-shadow'] = `0 8px 28px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 ${rgba(themeBorderRgb, 0.14)}`
-      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.16)
+      tokens['--dsw-alias-border-l1'] = rgba(themeBorderRgb, 0.06)
+      tokens['--dsw-alias-border-l2'] = rgba(themeBorderRgb, 0.12)
+      tokens['--dsw-alias-border-l3'] = rgba(themeBorderRgb, 0.16)
+      tokens['--dsw-alias-interactive-bg-hover'] = rgba(themeBorderRgb, 0.08)
+      tokens['--dsw-alias-interactive-bg-active'] = rgba(themeBorderRgb, 0.14)
+      tokens['--dsh-sidebar-row-hover-bg'] = rgba(themeBorderRgb, 0.06)
+      tokens['--dsh-sidebar-row-selected-border'] = 'transparent'
+      tokens['--dsh-sidebar-row-selected-shadow'] = 'none'
+      tokens['--dsh-workspace-surface-border'] = rgba(themeBorderRgb, 0.065)
+      tokens['--dsh-workspace-surface-shadow'] = 'none'
+      tokens['--dsh-chrome-tab-active-border'] = rgba(themeBorderRgb, 0.08)
+      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.12)
       tokens['--dsh-composer-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.16)}, 0 2px 6px -1px rgba(0, 0, 0, 0.16), 0 10px 28px -4px rgba(0, 0, 0, 0.22), 0 16px 36px -12px rgba(0, 0, 0, 0), inset 0 1px 0 ${rgba(themeBorderRgb, 0.16)}`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 1px 3px -1px rgba(0, 0, 0, 0.08), 0 4px 14px -4px rgba(0, 0, 0, 0.10), 0 14px 32px -12px rgba(0, 0, 0, 0), inset 0 1px 0 ${rgba(themeBorderRgb, 0.12)}`
       tokens['--dsh-composer-hover-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.2)}, 0 3px 8px -2px rgba(0, 0, 0, 0.20), 0 12px 30px -6px rgba(0, 0, 0, 0.28), 0 20px 44px -12px rgba(0, 0, 0, 0.18), inset 0 1px 0 ${rgba(themeBorderRgb, 0.2)}`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.16)}, 0 3px 8px -2px rgba(0, 0, 0, 0.14), 0 10px 26px -6px rgba(0, 0, 0, 0.20), 0 18px 40px -12px rgba(0, 0, 0, 0.12), inset 0 1px 0 ${rgba(themeBorderRgb, 0.16)}`
       tokens['--dsh-composer-focus-shadow'] =
-        `0 0 0 1px ${rgba(themeBorderRgb, 0.24)}, 0 4px 10px -2px rgba(0, 0, 0, 0.24), 0 14px 34px -6px rgba(0, 0, 0, 0.36), 0 24px 52px -12px rgba(0, 0, 0, 0.30), inset 0 1px 0 ${rgba(themeBorderRgb, 0.24)}`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.20)}, 0 4px 10px -2px rgba(0, 0, 0, 0.18), 0 14px 34px -6px rgba(0, 0, 0, 0.28), 0 24px 52px -12px rgba(0, 0, 0, 0.22), inset 0 1px 0 ${rgba(themeBorderRgb, 0.20)}`
       if (base?.['--dsh-bubble-user-bg'] === undefined) {
         tokens['--dsh-bubble-user-bg'] = 'linear-gradient(135deg, rgba(44, 88, 168, 0.78), rgba(29, 58, 118, 0.84))'
         tokens['--dsh-bubble-user-border'] = 'rgba(147, 197, 255, 0.34)'
       }
     } else {
       tokens['--dsw-alias-markdown-inline-code'] = rgba(themeBorderRgb, 0.08)
-      tokens['--dsw-alias-border-l1'] = rgba(themeBorderRgb, 0.07)
-      tokens['--dsw-alias-border-l2'] = rgba(themeBorderRgb, 0.11)
-      tokens['--dsw-alias-border-l3'] = rgba(themeBorderRgb, 0.16)
-      tokens['--dsw-alias-interactive-bg-hover'] = rgba(themeBorderRgb, 0.06)
-      tokens['--dsw-alias-interactive-bg-active'] = rgba(themeBorderRgb, 0.11)
-      tokens['--dsh-sidebar-row-hover-bg'] = rgba(themeBorderRgb, 0.05)
-      tokens['--dsh-sidebar-row-selected-border'] = rgba(themeBorderRgb, 0.085)
-      tokens['--dsh-sidebar-row-selected-shadow'] =
-        `0 1px 2px -0.5px rgba(${lightShadowTriplet}, 0.055), 0 4px 10px -4px rgba(${lightShadowTriplet}, 0.095), inset 0 1px 0 rgba(255, 255, 255, 0.86)`
-      tokens['--dsh-workspace-surface-border'] = rgba(themeBorderRgb, 0.11)
-      tokens['--dsh-workspace-surface-shadow'] = `0 6px 22px rgba(${lightShadowTriplet}, 0.08), inset 0 0.5px 0 rgba(255, 255, 255, 0.90)`
-      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.12)
+      tokens['--dsw-alias-border-l1'] = rgba(themeBorderRgb, 0.045)
+      tokens['--dsw-alias-border-l2'] = rgba(themeBorderRgb, 0.095)
+      tokens['--dsw-alias-border-l3'] = rgba(themeBorderRgb, 0.125)
+      tokens['--dsw-alias-interactive-bg-hover'] = !hasThemeBase ? 'rgba(38, 49, 72, 0.06)' : rgba(themeBorderRgb, 0.055)
+      tokens['--dsw-alias-interactive-bg-active'] = !hasThemeBase ? 'rgba(38, 49, 72, 0.1)' : rgba(themeBorderRgb, 0.1)
+      tokens['--dsh-sidebar-row-hover-bg'] = !hasThemeBase ? 'rgba(38, 49, 72, 0.048)' : rgba(themeBorderRgb, 0.048)
+      tokens['--dsh-sidebar-row-selected-border'] = 'transparent'
+      tokens['--dsh-sidebar-row-selected-shadow'] = 'none'
+      tokens['--dsh-workspace-surface-border'] = rgba(themeBorderRgb, 0.045)
+      tokens['--dsh-workspace-surface-shadow'] = 'none'
+      tokens['--dsh-chrome-tab-active-border'] = rgba(themeBorderRgb, 0.06)
+      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.095)
       tokens['--dsh-composer-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 1px 4px -1px rgba(${lightComposerShadowTriplet}, 0.045), 0 8px 24px -4px rgba(${lightComposerShadowTriplet}, 0.08), 0 14px 32px -12px rgba(${lightComposerShadowTriplet}, 0), inset 0 1px 0 rgba(255, 255, 255, 0.92)`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.095)}, 0 1px 2px -0.5px rgba(${lightComposerShadowTriplet}, 0.015), 0 3px 10px -4px rgba(${lightComposerShadowTriplet}, 0.02), 0 12px 28px -12px rgba(${lightComposerShadowTriplet}, 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`
       tokens['--dsh-composer-hover-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.16)}, 0 2px 6px -1px rgba(${lightComposerShadowTriplet}, 0.055), 0 10px 26px -5px rgba(${lightComposerShadowTriplet}, 0.095), 0 18px 38px -12px rgba(${lightComposerShadowTriplet}, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.94)`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 2px 5px -1px rgba(${lightComposerShadowTriplet}, 0.03), 0 8px 20px -5px rgba(${lightComposerShadowTriplet}, 0.045), 0 16px 34px -12px rgba(${lightComposerShadowTriplet}, 0.03), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`
       tokens['--dsh-composer-focus-shadow'] =
-        `0 0 0 1px ${rgba(themeBorderRgb, 0.18)}, 0 3px 8px -2px rgba(${lightComposerShadowTriplet}, 0.06), 0 12px 28px -6px rgba(${lightComposerShadowTriplet}, 0.11), 0 22px 46px -12px rgba(${lightComposerShadowTriplet}, 0.105), inset 0 1px 0 rgba(255, 255, 255, 0.96)`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.14)}, 0 3px 8px -2px rgba(${lightComposerShadowTriplet}, 0.04), 0 12px 26px -6px rgba(${lightComposerShadowTriplet}, 0.065), 0 22px 46px -12px rgba(${lightComposerShadowTriplet}, 0.06), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`
       if (base?.['--dsh-bubble-user-bg'] === undefined) {
         tokens['--dsh-bubble-user-bg'] = 'rgba(230, 240, 255, 0.88)'
         tokens['--dsh-bubble-user-border'] = 'rgba(21, 87, 240, 0.22)'

@@ -28,16 +28,30 @@ describe('conversation header geometry', () => {
     expect(headerTsx).toContain("data-window-drag={desktopTabs ? undefined : ''}")
   })
 
-  it('keeps hero workspace selector free of press-scale jumps and chevron overshoot while preserving vertical symmetry', () => {
+  it('keeps hero workspace selector free of press-scale jumps, resting pill fills, and chevron overshoot while preserving vertical symmetry', () => {
+    const headlineRule = heroCss.match(/(?:^|\n)\.headline\s*\{([^}]*)\}/)?.[1] ?? ''
+    const previewBadgeRule = heroCss.match(/(?:^|\n)\.previewBadge\s*\{([^}]*)\}/)?.[1] ?? ''
     const workspaceRule = heroCss.match(/(?:^|\n)\.workspace\s*\{([^}]*)\}/)?.[1] ?? ''
     const workspaceActiveRule = heroCss.match(/(?:^|\n)\.workspace:active:not\(:disabled\)\s*\{([^}]*)\}/)?.[1] ?? ''
     const chevronRule = heroCss.match(/(?:^|\n)\.chevron\s*\{([^}]*)\}/)?.[1] ?? ''
+    const heroOptionsBtnRule = css.match(/\.heroOptions\s+:global\(button\)\s*\{([^}]*)\}/)?.[1] ?? ''
+
+    expect(headlineRule).toContain('font-weight: 500;')
+    expect(previewBadgeRule).toContain('border: 0.5px solid var(--dsw-alias-interactive-bg-hover);')
+    expect(previewBadgeRule).not.toContain('26%')
 
     expect(workspaceRule).toContain('min-height: 28px;')
     expect(workspaceRule).toContain('padding: 0 10px;')
     expect(workspaceRule).toContain('line-height: 20px;')
     expect(workspaceRule).toContain('align-items: center;')
+    expect(workspaceRule).toContain('background: transparent;')
+    expect(workspaceRule).toContain('box-shadow: none;')
+    expect(workspaceRule).not.toContain('--dsh-hero-chip-')
     expect(workspaceRule).not.toMatch(/\btransform\b/)
+
+    expect(heroOptionsBtnRule).toContain('background: transparent;')
+    expect(heroOptionsBtnRule).toContain('box-shadow: none;')
+    expect(heroOptionsBtnRule).not.toContain('--dsh-hero-chip-')
 
     expect(workspaceActiveRule).not.toMatch(/\btransform\b/)
     expect(workspaceActiveRule).not.toContain('scale(')

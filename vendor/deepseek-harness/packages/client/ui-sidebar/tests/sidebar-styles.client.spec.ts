@@ -271,14 +271,14 @@ describe('SidebarRoot.module.css', () => {
     expect(collapsed?.get('top')).toBe('5px')
   })
 
-  it('uses clean hairline stroke without white inner glow or nested backdrop-filter on expanded New Session', () => {
+  it('restores soft white inner rim, hairline stroke, and scoped optical backdrop on expanded New Session', () => {
     const button = declarations('.newSession')
     expect(button?.get('border')).toBe('0')
-    expect(button?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l2)')
+    expect(button?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l1)')
     expect(button?.get('border-radius')).toBe('var(--dsw-radius-md)')
     expect(button?.get('corner-shape')).toBe('round')
     expect(button?.get('background')).toBe('var(--dsw-specific-input-major)')
-    expect(button?.get('box-shadow')).toBe('var(--dsw-elevation-stroke)')
+    expect(button?.get('box-shadow')).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke)')
     expect(button?.get('-webkit-app-region')).toBe('no-drag')
     expect(button?.has('backdrop-filter')).toBe(false)
     expect(button?.has('opacity')).toBe(false)
@@ -290,7 +290,7 @@ describe('SidebarRoot.module.css', () => {
     expect(backdrop?.get('z-index')).toBe('0')
     expect(backdrop?.get('border-radius')).toBe('inherit')
     expect(backdrop?.get('corner-shape')).toBe('inherit')
-    expect(backdrop?.has('backdrop-filter')).toBe(false)
+    expect(backdrop?.get('backdrop-filter')).toBe('var(--dsh-composer-backdrop-filter, none)')
     expect(backdrop?.get('pointer-events')).toBe('none')
 
     for (const foreground of ['.newSessionLabelMask', '.newSessionShortcut']) {
@@ -300,9 +300,9 @@ describe('SidebarRoot.module.css', () => {
   })
 
   it('layers translucent hover/active washes on the backdrop pseudo-element and resets the glass card when collapsed or in Codex skin', () => {
-    expect(declarations('.newSession:hover')?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l3)')
+    expect(declarations('.newSession:hover')?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l2)')
     expect(declarations('.newSession:hover::before')?.get('background')).toBe('var(--dsw-alias-interactive-bg-hover)')
-    expect(declarations('.newSession:active')?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l3)')
+    expect(declarations('.newSession:active')?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l2)')
     expect(declarations('.newSession:active::before')?.get('background')).toBe('var(--dsw-alias-interactive-bg-active)')
     expect(css.indexOf('.newSession:hover::before')).toBeLessThan(css.indexOf('.newSession:active::before'))
     expect(declarations('.newSession:focus-visible')?.get('outline')).toBe(
@@ -364,18 +364,17 @@ describe('SidebarRoot.module.css', () => {
     expect(dock?.get('padding')).toBe('0 0 0 4px')
   })
 
-  it('uses margin-inline on panel entries and restrained neutral elevation on unified search focus', () => {
+  it('uses margin-inline with flat shadow-free panel entries and restrained neutral elevation on unified search focus', () => {
     const entry = declarations('.panelEntry')
     expect(entry?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
     expect(entry?.get('border-inline')).toBeUndefined()
     expect(entry?.get('background-clip')).toBeUndefined()
-    expect(entry?.get('box-shadow')).toBe(
-      '0 0 0 0.5px transparent, 0 1px 2px -0.5px transparent, 0 4px 10px -4px transparent, inset 0 1px 0 transparent',
-    )
+    expect(entry?.get('box-shadow')).toBeUndefined()
+    expect(entry?.get('transition')).not.toContain('box-shadow')
     const entryActive = declarations('.panelEntryActive')
-    expect(entryActive?.get('z-index')).toBe('1')
-    expect(entryActive?.get('box-shadow')).toContain('0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent)')
-    expect(entryActive?.get('box-shadow')).not.toContain('inset 0 0 0 0.5px')
+    expect(entryActive?.get('z-index')).toBeUndefined()
+    expect(entryActive?.get('background-color')).toBe('var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover))')
+    expect(entryActive?.get('box-shadow')).toBe('none')
     expect(declarations('.collapsed .panelEntry')?.get('margin-inline')).toBe('0')
 
     const row = declarations('.panelRow')

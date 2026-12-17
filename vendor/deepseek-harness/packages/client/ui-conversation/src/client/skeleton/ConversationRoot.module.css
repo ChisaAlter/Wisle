@@ -1435,14 +1435,18 @@
 }
 
 .heroOptions :global(button) {
-  background: var(--dsh-hero-chip-bg, transparent);
-  box-shadow: var(--dsh-hero-chip-shadow, none);
+  background: transparent;
+  box-shadow: none;
 }
 
 @media (hover: hover) {
   .heroOptions :global(button:hover:not(:disabled)) {
-    background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.heroOptions :global(button:active:not(:disabled)) {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .heroOptions:empty {

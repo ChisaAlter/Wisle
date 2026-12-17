@@ -209,21 +209,20 @@ export const BACKGROUND_EFFECT_PRESETS = [
 export type BackgroundEffectPreset = typeof BACKGROUND_EFFECT_PRESETS[number]
 
 /**
- * Named Northern Aurora backdrop palette (aurora teal, glacial cyan, twilight
- * indigo, borealis emerald, soft amethyst), single-sourced by the `aurora`
- * preset in `client/effect-presets.ts`.
+ * Install-default Northern Aurora backdrop palette (mint emerald, glacial cyan,
+ * soft lavender, fresh mint, sky blue), single-sourced by the `aurora` preset
+ * in `client/effect-presets.ts`.
  */
-export const AURORA_BACKGROUND_EFFECT_COLORS = ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa']
+export const AURORA_BACKGROUND_EFFECT_COLORS = ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8']
 
 /**
- * Install-default backdrop palette overrides: empty so ambient gradients follow
- * the active theme family's calibrated `--dsw-specific-gradient-*` tokens until
- * the user explicitly picks a named preset or custom colors.
+ * Install-default backdrop palette overrides: restores the signature mint-green
+ * + soft-lavender aurora while keeping base slots (`''`) theme-following.
  */
-export const DEFAULT_BACKGROUND_EFFECT_COLORS: string[] = []
+export const DEFAULT_BACKGROUND_EFFECT_COLORS: string[] = [...AURORA_BACKGROUND_EFFECT_COLORS]
 
-/** Install-default backdrop scheme id: follow the active theme palette. */
-export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'default'
+/** Install-default backdrop scheme id, matching {@link DEFAULT_BACKGROUND_EFFECT_COLORS}. */
+export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'aurora'
 
 /** Bloom shape the ambient gradient paints. */
 export type BackgroundEffectVariant = typeof BACKGROUND_EFFECT_VARIANTS[number]
@@ -528,7 +527,7 @@ export const ThemeSettingsFields = {
   // No schema default: an omitted value must stay detectable so the render
   // default (defaultBackgroundEffect) applies only to users who never chose.
   [THEME_BACKGROUND_EFFECT_FIELD]: z.union([...BACKGROUND_EFFECTS]),
-  [THEME_BACKGROUND_EFFECT_COLORS_FIELD]: z.array(z.string()).default([]),
+  [THEME_BACKGROUND_EFFECT_COLORS_FIELD]: z.array(z.string()).default(DEFAULT_BACKGROUND_EFFECT_COLORS),
   [THEME_BACKGROUND_EFFECT_SPEED_FIELD]: z.number()
     .min(MIN_BACKGROUND_EFFECT_SPEED).max(MAX_BACKGROUND_EFFECT_SPEED)
     .default(DEFAULT_BACKGROUND_EFFECT_SPEED),
