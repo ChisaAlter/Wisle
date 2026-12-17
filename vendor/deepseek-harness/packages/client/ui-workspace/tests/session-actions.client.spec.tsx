@@ -777,7 +777,7 @@ describe('RowActionToast', () => {
   })
 
   it('forwards error tone through WorkspaceToast', async () => {
-    render(<WorkspaceToast seq={1} text="Workspace error" tone="error" onDone={vi.fn()} />)
+    render(<WorkspaceToast seq={1} text="Workspace error" tone="error" onDone={vi.fn()} renderFactorySlot={() => null} />)
     await act(async () => { await Promise.resolve() })
     const alert = screen.getByRole('alert')
     expect(alert.getAttribute('data-tone')).toBe('error')

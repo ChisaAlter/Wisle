@@ -305,7 +305,6 @@ module.exports = {
   clipText,
   stripStackFrames,
   shortenModuleSpecifier,
-  extractStartupPluginSummary,
   summarizeErrorText,
   capDiagnosticDetail,
   isVerboseErrorText,

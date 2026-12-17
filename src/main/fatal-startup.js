@@ -212,6 +212,5 @@ function createFatalStartupHandler(deps) {
 module.exports = {
   DEFAULT_FATAL_STARTUP_TIMEOUT_MS,
   formatFailureSummary,
-  formatFailureDetail,
   createFatalStartupHandler,
 };
