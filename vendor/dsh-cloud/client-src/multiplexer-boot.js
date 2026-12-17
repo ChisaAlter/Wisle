@@ -324,6 +324,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
     return {
       isActive: () => false,
       getMux: () => null,
+      applyState: () => false,
       sync: async () => false,
       dispose: () => undefined,
     };
@@ -501,7 +502,9 @@ export function bootstrapCloudMultiplexer(options = {}) {
 
   const sync = () => {
     if (syncInFlight) return syncInFlight;
-    const req = (async () => {
+    /** @type {Promise<boolean> | null} */
+    let req = null;
+    req = (async () => {
       try {
         const raw = await cloudApi.getState();
         return applyState(raw);

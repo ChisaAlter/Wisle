@@ -10,7 +10,7 @@
 
 import { getWindowRef, readDesktopHostname } from './hybrid-environment.js';
 
-export const REMOTE_HOST_TTL_MS = 30_000;
+const REMOTE_HOST_TTL_MS = 30_000;
 
 const INITIAL_SNAPSHOT = Object.freeze({
   presentHostName: '',
@@ -20,6 +20,7 @@ const INITIAL_SNAPSHOT = Object.freeze({
   fetchedAt: 0,
 });
 
+/** @param {typeof fetch | undefined} fetchImpl */
 function resolveFetch(fetchImpl) {
   if (typeof fetchImpl === 'function') return fetchImpl;
   return typeof fetch === 'function' ? fetch : null;
@@ -53,6 +54,7 @@ export function createRemoteHostRegistry(options = {}) {
     }
   };
 
+  /** @param {typeof snapshot} next */
   const commit = (next) => {
     snapshot = next;
     emit();
@@ -102,7 +104,9 @@ export function createRemoteHostRegistry(options = {}) {
     }
     if (inFlight) return inFlight;
 
-    const request = (async () => {
+    /** @type {Promise<typeof snapshot> | null} */
+    let request = null;
+    request = (async () => {
       try {
         const res = await fn('/api/dsh-remote/status');
         const data = res && res.ok && typeof res.json === 'function' ? await res.json() : null;

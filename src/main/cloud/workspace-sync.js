@@ -697,11 +697,6 @@ function recordCommittedWorkspaceBinding(store, localRecord, updatedBase, remote
 
 module.exports = {
   WORKSPACE_SNAPSHOT_SPEC_VERSION,
-  DEFAULT_EXCLUDED_RULES,
-  MAX_FILE_COUNT,
-  MAX_SINGLE_FILE_BYTES,
-  MAX_TOTAL_BYTES,
-  MAX_ARCHIVE_BYTES,
   buildWorkspaceSlug,
   validateWorkspaceRelPath,
   isSecretEnvFileName,

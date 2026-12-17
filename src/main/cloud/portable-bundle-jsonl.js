@@ -246,14 +246,6 @@ function lstatIfExists(targetPath) {
 }
 
 /**
- * Walk every path segment under `rootDir` up to `targetPath` using `lstatSync`
- * (never `existsSync`, so dangling symlinks are caught too) and verify realpath containment.
- * @param {string} rootDir
- * @param {string} targetPath
- * @param {{ forbidTargetDirectory?: boolean }} [opts]
- * @returns {{ safePath: string, targetStat: import('node:fs').Stats | null }}
- */
-/**
  * @param {string} cursor
  * @param {string | null} rootReal
  * @returns {import('node:fs').Stats | null}
@@ -270,6 +262,14 @@ function verifyPathSegmentNoSymlink(cursor, rootReal) {
   return st;
 }
 
+/**
+ * Walk every path segment under `rootDir` up to `targetPath` using `lstatSync`
+ * (never `existsSync`, so dangling symlinks are caught too) and verify realpath containment.
+ * @param {string} rootDir
+ * @param {string} targetPath
+ * @param {{ forbidTargetDirectory?: boolean, verifiedDirs?: Set<string> }} [opts]
+ * @returns {{ safePath: string, targetStat: import('node:fs').Stats | null }}
+ */
 function assertNoSymlinkSegmentsUnder(rootDir, targetPath, opts = {}) {
   const absRoot = path.resolve(rootDir);
   const absTarget = assertContainedPath(absRoot, targetPath);

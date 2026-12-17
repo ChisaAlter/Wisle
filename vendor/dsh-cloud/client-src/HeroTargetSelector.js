@@ -295,6 +295,7 @@ async function applyRebindOutcome({
   else uiWorkspaceSvc?.openSession?.(outcome.sessionId);
 }
 
+/** @param {{ machineId: string, seq: number, selectionSeqRef: { current: number }, state: Record<string, any>, canFetch: boolean, cloudStore: any, setSshError: (msg: string) => void, registry: typeof remoteHostRegistry, onOpenWorkspacePicker?: () => void, t: Function }} opts */
 async function performSshMachineSelect({
   machineId,
   seq,
@@ -352,6 +353,7 @@ function useSessionMetaSlice(sessionsSvc, sessionId) {
   return React.useSyncExternalStore(subscribeRow, readRow, () => undefined);
 }
 
+/** @param {{ isActiveConversation: boolean, sessionId?: string, activeSessionDecoded: any, sessionMeta: any, state: Record<string, any>, localHostname: string, remoteMachines: readonly Record<string, any>[], remoteCurrentId: string, remoteStatus: Record<string, any> | null, t: Function }} opts */
 function resolveSelectorContext({
   isActiveConversation,
   sessionId,
@@ -366,7 +368,7 @@ function resolveSelectorContext({
 }) {
   const otherCloudDevices = isActiveConversation ? [] : getRoutableRemoteDevices(state);
   if (isActiveConversation) {
-    const badgeKind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+    const badgeKind = resolveSessionBadgeKind(sessionId || '', state, sessionMeta);
     const convEnv = resolveConversationEnvironment({
       sessionId,
       activeSessionDecoded,
@@ -491,6 +493,7 @@ function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSe
  *   cloudStore: any,
  *   useCloudState: () => Record<string, any>,
  *   sessionController?: any,
+ *   remoteRegistry?: typeof remoteHostRegistry,
  *   getConnection?: () => any,
  *   getSessions?: () => any,
  *   getUiWorkspace?: () => any,
