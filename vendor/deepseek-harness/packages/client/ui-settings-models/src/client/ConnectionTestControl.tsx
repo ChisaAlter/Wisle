@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmModelDiscoveryRequest } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsOperations } from './operations.ts'
 import type { en, ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'

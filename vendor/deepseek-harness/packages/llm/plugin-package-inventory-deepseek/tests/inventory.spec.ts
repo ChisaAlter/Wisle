@@ -158,7 +158,7 @@ describe('DeepSeek plugin package inventory', () => {
     await mkdir(join(root, 'loose'), { recursive: true })
     await writeFile(join(root, 'loose/plugin.mjs'), 'export default () => {}\n')
     await ctx.loader.create({ name: './loose/plugin.mjs' })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -209,7 +209,7 @@ describe('DeepSeek plugin package inventory', () => {
       name: 'private-package', version: '1.2.3', private: true,
     })
     await ctx.loader.create({ name: priv })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages)
       .toEqual([{ name: 'private-package', version: '1.2.3' }])
   })

@@ -229,15 +229,16 @@ describe('ModelSelect reasoning effort', () => {
         failures: [],
       },
     })
-    const catalog = new ModelCatalogDirectory({ remote: { session: { modelCatalog } } } as never)
+    const catalog = new ModelCatalogDirectory({ remote: { models: { catalog: modelCatalog } } } as never)
     await catalog.load()
     const selectModel = vi.fn()
     const mount = () => {
       const directory = new ModelDirectory(
-        { selectModel }, 'saved-session' as SessionId, () => true, catalog, projected, () => false,
+        selectModel, 'saved-session' as SessionId, () => undefined, catalog, projected, () => false,
       )
       const load = vi.fn(() => { void directory.load() })
       const props = {
+        ...responsiveHooks({ portal: Portal }),
         locked: false, available: true, directory: directory.store,
         load, resolveText, select: vi.fn().mockResolvedValue({ ok: true, value: undefined }), t, renderSlot: renderLabel,
       }
@@ -492,6 +493,7 @@ describe('ModelSelect reasoning effort', () => {
       return new Promise<{ ok: true; value: undefined }>((resolve) => { release = resolve })
     })
     render(<ModelSelect
+      {...responsiveHooks({ portal: Portal })}
       renderSlot={renderLabel}
       locked={false}
       available
@@ -1379,6 +1381,7 @@ it('closes in capture phase when clicking another trigger and handles document-l
         onClick={() => { openAtSiblingClick = screen.queryByRole('menu') !== null }}
       >+</button>
       <ModelSelect
+        {...responsiveHooks({ portal: Portal })}
         renderSlot={renderLabel}
         locked={false}
         available

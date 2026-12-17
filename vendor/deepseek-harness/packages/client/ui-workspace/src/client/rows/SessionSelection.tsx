@@ -3,7 +3,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   Button, IconArchiveOutlineRegular, IconChecklistOutlineRegular,
   IconTrashOutlineRegular, Modal, Toast, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
 import css from './SessionSelection.module.css'
 

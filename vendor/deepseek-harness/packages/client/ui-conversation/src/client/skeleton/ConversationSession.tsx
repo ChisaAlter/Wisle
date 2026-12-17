@@ -7,7 +7,7 @@ import {
   Button, IconEllipsisOutlineMedium, Menu, MenuSurface, Tooltip, useAnchoredPosition,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type {
   LayoutChromeSnapshot, ShellModeSnapshot, UseLayoutChrome, UseShellMode,
 } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -226,7 +226,7 @@ function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDe
       {renderSlot('conversation.session.header.utilities', {})}
       {showContextMenu && renderFactorySlot('contextMenu.button', {
         target: { kind: 'sessionHeader', value: { sessionId } },
-        label: t('header.more'), className: css.headerMenuButton, size: 'sm',
+        label: t('header.more'), size: 'sm',
       })}
     </>
   ) : null

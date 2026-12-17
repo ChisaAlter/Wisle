@@ -510,7 +510,7 @@ describe('SessionProjectionCache write policy', () => {
     const id = brandString<SessionId>('retry-dirty')
     await mkdir(recordPath(root, id), { recursive: true })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const session = ctx.sessions.create(id)
+    const session = await createLiveSession(ctx, { id })
     mark(session, ['retried'])
     // The blocked replacement exhausts its Windows retry budget before the
     // failure surfaces, so this waits on the warning rather than on a duration.
@@ -532,9 +532,9 @@ describe('SessionProjectionCache write policy', () => {
     const id = brandString<SessionId>('retire-dirty')
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const created = whenWritten(ctx, id)
-    let session: Session | undefined
-    const owner = await ctx.plugin(Object.assign((inner: Context) => {
-      session = inner.sessions.create(id)
+    let session: SessionInterface | undefined
+    const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+      session = await createLiveSession(inner, { id })
     }, { inject: ['sessions'] }))
     if (session === undefined) throw new Error('session was not created')
     await created

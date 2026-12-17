@@ -6,8 +6,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import { ExecHostController } from './controller.ts'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { RemoteError, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { ExecHostController, type ExecHostFace, type ExecHostSnapshot } from './controller.ts'
 import { ExecHostOption } from './ExecHostOption.tsx'
 import { ExecHostRow } from './ExecHostRow.tsx'
 import { de, en, es, fr, ja, pt, ru, NS, zh } from './locales.ts'
@@ -40,11 +41,18 @@ function registerUi(ctx: Context): void {
     }
     return found
   }
+  const emptyExecHostFace: ExecHostFace = {
+    hooks: { execHost: createSnapshotStore<ExecHostSnapshot>({ status: 'unavailable' }) },
+    ensure: () => {},
+    listDirectories: async () => ({ ok: false, error: new RemoteError('gateway/bad-request', 'No active session', {}) }),
+    select: async () => ({ ok: false, error: new RemoteError('gateway/bad-request', 'No active session', {}) }),
+    clear: async () => ({ ok: false, error: new RemoteError('gateway/bad-request', 'No active session', {}) }),
+  }
   ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
     name: 'conversation.hero.options',
     id: ID,
     locale: NS,
-    inject: (sessionId: SessionId) => controllerOf(sessionId).face(),
+    inject: (sessionId: SessionId | undefined) => sessionId === undefined ? emptyExecHostFace : controllerOf(sessionId).face(),
   }, ExecHostOption))
   // After the working folder row (0) and before the checkout rows (20): where the folder's tool calls run.
   ctx.slots.inject('conversation.session.panel.environment.row', () => ctx.slots.register({

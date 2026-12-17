@@ -59,8 +59,8 @@ export abstract class FileReferenceService extends TypertRemoteService {
     query: string,
     signal: AbortSignal,
   ): Promise<FileReferenceCandidate[]> {
-    const presentation = agent.session.snapshotEvents().findLast(event => event.type === 'session/presentation')
-    const workingDirectory = presentation?.type === 'session/presentation'
+    const presentation = agent.session.snapshotEvents().findLast(event => (event.type as string) === 'session/presentation')
+    const workingDirectory = presentation !== undefined
       ? (presentation.data as { readonly workingDirectory?: string } | null | undefined)?.workingDirectory
       : undefined
     if (workingDirectory === undefined) return this.list(agent, query, signal)

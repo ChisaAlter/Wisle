@@ -14,8 +14,10 @@ import {
   createToolResultMessage,
   createUserMessage,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import {
   createSessionTestRemote, installSessionReadTestServices, testSessionPersistence, type TestSessionRemote,
@@ -53,7 +55,7 @@ async function harness(): Promise<{ ctx: Context; remote: TestSessionRemote }> {
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
   // AgentRegistry injects the projection service, so it mounts after it exists.
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   await ctx.plugin(AgentRegistry)
   return {
     ctx,
@@ -80,7 +82,7 @@ function event(type: string, data: unknown, seq = 0, extra: Record<string, unkno
 describe('session.blankReuse', () => {
   it('rejects the exact bot presentation, title, and release sequence', async () => {
     const { ctx, remote } = await harness()
-    const session = ctx.sessions.create(sid('bot-title-release'), { meta: header('bot-title-release') })
+    const session = await createLiveSession(ctx, { id: sid('bot-title-release'), meta: header('bot-title-release') })
     session.append('session/presentation', { owner: 'bot', title: 'Bot name' })
     session.append('session/title', {
       title: 'Pinned user title',
@@ -94,7 +96,7 @@ describe('session.blankReuse', () => {
 
   it('keeps released plugin ownership sticky even when no title was written', async () => {
     const { ctx, remote } = await harness()
-    const session = ctx.sessions.create(sid('released-untitled'), { meta: header('released-untitled') })
+    const session = await createLiveSession(ctx, { id: sid('released-untitled'), meta: header('released-untitled') })
     session.append('session/presentation', { owner: 'bot', title: 'Untitled owner' })
     session.append('session/presentation', null)
 
@@ -103,14 +105,14 @@ describe('session.blankReuse', () => {
 
   it('allows an isolated null presentation without any previous identity', async () => {
     const { ctx, remote } = await harness()
-    const session = ctx.sessions.create(sid('null-only'), { meta: header('null-only') })
+    const session = await createLiveSession(ctx, { id: sid('null-only'), meta: header('null-only') })
     session.append('session/presentation', null)
     await expect(blankReuse(remote, session.id)).resolves.toEqual({ ok: true, value: { reusable: true } })
   })
 
   it.each(['next-turn', 'next-step'] as const)('rejects input staged in the %s inbox before a turn', async (target) => {
     const { ctx, remote } = await harness()
-    const session = ctx.sessions.create(sid(`pending-${target}`), { meta: header(`pending-${target}`) })
+    const session = await createLiveSession(ctx, { id: sid(`pending-${target}`), meta: header(`pending-${target}`) })
     session.append('agent/inbox/spliced', {
       target, start: 0,
       inserted: [createUserMessage({ content: [{ type: 'text', text: 'Existing work' }], source: { kind: 'user' } })],
@@ -300,9 +302,15 @@ describe('session.blankReuse', () => {
     providePersistence(ctx, {
       list: () => Promise.resolve([meta]),
       inspect: () => gate.promise,
+      create: async (created: SessionHeader) => ({
+        header: created,
+        append: async () => {},
+        flush: async () => {},
+        close: async () => {},
+      }),
     })
     const pending = blankReuse(remote, id)
-    const attached = ctx.sessions.create(id, { meta })
+    const attached = await createLiveSession(ctx, { id, meta })
     attached.append('turn/start', { turn: 1 })
     gate.resolve({ meta, events: [] })
 
@@ -332,7 +340,7 @@ describe('session.blankReuse', () => {
       expect(before.length).toBeGreaterThan(0)
       const readerCtx = new Context()
       await readerCtx.plugin(SessionStore)
-      installSessionReadTestServices(readerCtx)
+      await installSessionReadTestServices(readerCtx)
       await readerCtx.plugin(AgentRegistry)
       await readerCtx.plugin(JsonlSessionPersistence, { root, compression })
       const resume = vi.spyOn(readerCtx.agents, 'resume')

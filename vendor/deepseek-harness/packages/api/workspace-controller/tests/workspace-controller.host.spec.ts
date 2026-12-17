@@ -244,9 +244,10 @@ describe('WorkspaceController commands', () => {
     const { controller, ctx, root } = await harness()
     const path = stageDir(root, 'project')
     const first = await controller.create({ path })
-    const older = ctx.sessions.create(brandString<SessionId>('session-older'), { meta: { cwd: path } })
-    const newer = ctx.sessions.create(brandString<SessionId>('session-newer'), { meta: { cwd: path } })
-    const elsewhere = ctx.sessions.create(brandString<SessionId>('session-elsewhere'), {
+    const older = await createLiveSession(ctx, { id: brandString<SessionId>('session-older'), meta: { cwd: path } })
+    const newer = await createLiveSession(ctx, { id: brandString<SessionId>('session-newer'), meta: { cwd: path } })
+    const elsewhere = await createLiveSession(ctx, {
+      id: brandString<SessionId>('session-elsewhere'),
       meta: { cwd: stageDir(root, 'elsewhere') },
     })
     const workspace = ctx.workspaceRegistry.get(first.workspace.workspaceId)

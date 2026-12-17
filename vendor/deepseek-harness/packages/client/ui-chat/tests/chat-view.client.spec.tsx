@@ -546,7 +546,7 @@ function makeHarness(
   // The stub names the one owner type the view supplies; the generic seat type accepts it.
   const renderUserActions = ((key: string, owner: UserActionOwnerProps) => {
     if (key !== 'conversation.chat.user-actions') throw new Error(`Undeclared user action slot: ${key}`)
-    userActionOwners.push({ messageId: owner.messageId })
+    userActionOwners.push(owner)
     return <span data-user-action-probe={owner.messageId} />
   }) as PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
   const renderUserChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain'] = (key, owner, opts) => {
@@ -4392,7 +4392,7 @@ describe('ChatView', () => {
     expect(h.loadOlder).not.toHaveBeenCalled()
   })
 
-  it('disables fork when the indexed Turn has a later steering Node', () => {
+  it('disables fork when the indexed Turn has a later steering Node', async () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnEnds: new Map([[1, 4]]),

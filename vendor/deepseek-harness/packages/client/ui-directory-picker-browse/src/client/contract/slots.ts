@@ -7,7 +7,7 @@
  * remote hole registers one component into both keys, the same shape the
  * local browse flow uses for the two directoryFlow holes.
  */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /**
  * Owner share passed to a remote-flow occupant through the dialog's
@@ -30,7 +30,7 @@ export interface RemoteFlowOwnerProps {
   onError: (message: string) => void
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Remote-workspace hole inside the hero picker's directory dialog (declared by the hero flow entry). */
     'conversation.hero.workspace.directoryFlow.remote': { kind: 'single'; scope: 'root'; owner: RemoteFlowOwnerProps }

@@ -361,7 +361,7 @@ describe('DirectoryBrowser', () => {
     const settlers = new Map<string, (value: DirectoryBrowserListing) => void>()
     const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
       if (isOpenLanding(path)) return Promise.resolve(listingFor(path))
-      return new Promise<DirectoryListing>((resolve) => { settlers.set(path ?? '', resolve) })
+      return new Promise<DirectoryBrowserListing>((resolve) => { settlers.set(path ?? '', resolve) })
     })
     return { settlers, listDirectory }
   }
@@ -465,7 +465,7 @@ describe('DirectoryBrowser', () => {
       const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
         if (path === undefined) return Promise.resolve({ ...listingFor(path), truncated: true })
         if (path === '/home') return Promise.resolve(listingFor(path))
-        return new Promise<DirectoryListing>((resolve) => { settlers.set(path ?? '', resolve) })
+        return new Promise<DirectoryBrowserListing>((resolve) => { settlers.set(path ?? '', resolve) })
       })
       mount({ listDirectory })
       await act(async () => {})
@@ -503,7 +503,7 @@ describe('DirectoryBrowser', () => {
       const pending: ((value: DirectoryBrowserListing) => void)[] = []
       const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
         if (isOpenLanding(path)) return Promise.resolve(listingFor(path))
-        return new Promise<DirectoryListing>((resolve) => { pending.push(resolve) })
+        return new Promise<DirectoryBrowserListing>((resolve) => { pending.push(resolve) })
       })
       mount({ listDirectory })
       await act(async () => {})
@@ -1601,7 +1601,7 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     // Selection starts a preview that never lands (superseded below).
     b.listDirectory.mockImplementation(() =>
-      new Promise<DirectoryListing>((settle) => { pending.push(settle) }))
+      new Promise<DirectoryBrowserListing>((settle) => { pending.push(settle) }))
     fireEvent.click(rowButton(itemNamed('Documents')))
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     const input = screen.getByLabelText('browser.editPath')
@@ -1794,8 +1794,8 @@ describe('DirectoryBrowser', () => {
   it('drops a stale child listing that resolves after a crumb jump', async () => {
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
-    let resolveSlow!: (value: DirectoryListing) => void
-    const slow = new Promise<DirectoryListing>((settle) => { resolveSlow = settle })
+    let resolveSlow!: (value: DirectoryBrowserListing) => void
+    const slow = new Promise<DirectoryBrowserListing>((settle) => { resolveSlow = settle })
     b.listDirectory.mockReturnValueOnce(slow)
     fireEvent.click(rowButton(itemNamed('Documents')))
     fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))

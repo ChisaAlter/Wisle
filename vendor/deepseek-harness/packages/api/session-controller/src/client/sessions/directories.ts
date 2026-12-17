@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-api-session-controller/client/directories
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionPresentation } from '../../types.ts'
 import type { ISessions } from '../contract/sessions.ts'
 import type { SessionListState } from './service.ts'
 
@@ -38,4 +39,9 @@ export function selectSessionDirectory(state: SessionListState, sessionId: Sessi
 export function sessionDirectory(sessions: ISessions, sessionId: SessionId): string | undefined {
   const live: unknown = sessions.binding(sessionId)?.session.projections.faceOf('workingDirectory').getSnapshot()
   return (typeof live === 'string' ? live : undefined) ?? selectSessionDirectory(sessions.list.getSnapshot(), sessionId)
+}
+
+/** User file navigation preserves the separate execution cwd and grants no path authority. */
+export function sessionWorkingDirectory(summary: { readonly cwd?: string | undefined; readonly presentation?: SessionPresentation | undefined } | undefined): string | undefined {
+  return summary?.presentation?.workingDirectory || summary?.cwd || undefined
 }

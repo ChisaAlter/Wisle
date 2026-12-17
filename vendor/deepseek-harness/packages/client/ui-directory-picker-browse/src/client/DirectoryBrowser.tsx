@@ -814,17 +814,6 @@ export function DirectoryBrowser({ open, listDirectory, create, createDirectory,
       setCreateError(failureText(reason))
     })
   }, [create, creatingFolder, folderDraft, launchListing, select, targetPath])
-  const dismissFlow = useCallback((): void => {
-    if (folderDraft === null && !busy) onClose()
-  }, [busy, folderDraft, onClose])
-  const startCreateFolder = useCallback((): void => {
-    setFolderDraft('')
-    setCreateError(null)
-  }, [])
-  const dismissCreateFolder = useCallback((): void => {
-    if (!creatingFolder) setFolderDraft(null)
-  }, [creatingFolder])
-  const cancelCreateFolder = useCallback((): void => { setFolderDraft(null) }, [])
 
   // The slow-scan gate for the loading indicator: each listing call restarts
   // the timer even when a superseding scan or a navigation's parent leg keeps

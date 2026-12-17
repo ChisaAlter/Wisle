@@ -395,8 +395,8 @@ describe('session reference spill outcomes', () => {
     const ctx = await harness({ maxReferenceBytes: 180 })
     try {
       await ctx.plugin(RecordingSpill)
-      const target = ctx.sessions.create(brandString<SessionId>('target'))
-      const source = ctx.sessions.create(brandString<SessionId>('source'))
+      const target = await createLiveSession(ctx, { id: brandString<SessionId>('target') })
+      const source = await createLiveSession(ctx, { id: brandString<SessionId>('source') })
       const token = 'ghp_1234567890abcdefghijklmnop'
       // Position the token right across char 64 so naive post-fragmentation redaction would miss it.
       const msg = `${'x'.repeat(54)} ${token} ${'y'.repeat(400)}`

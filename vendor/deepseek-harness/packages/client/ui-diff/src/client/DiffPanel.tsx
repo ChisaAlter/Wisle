@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
   IconNowrapFillRegular, IconRefreshOutline16, IconWrapFillRegular, languageForPath,
   Menu, Modal, ReviewDiff, Toast, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ReviewHunk, ReviewLineCommentTarget, ReviewNote } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ReviewHunk, ReviewLineCommentTarget, ReviewNote } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { buildSingleHunkPatch, formatDiffLineComment } from './hunk-patch.ts'
 import { NS } from './locales.ts'
 import {

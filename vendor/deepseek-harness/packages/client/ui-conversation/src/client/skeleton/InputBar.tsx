@@ -45,7 +45,7 @@ import {
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { resolveTypingFxColors } from '../../submission-settings.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
-import { IMAGE_MEDIA_TYPES, isImageMediaType } from '../service.ts'
+import { isImageMediaType } from '../service.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { ComposerResizeHandles, useComposerResizeDrag } from './ComposerResizeHandles.tsx'
 import css from './InputBar.module.css'
@@ -1029,7 +1029,7 @@ export const InputBar = memo(function InputBar({
         ref={dockShellRef}
         className={css.dockShell}
         aria-hidden={isCollapsed ? true : undefined}
-        {...(isCollapsed ? { inert: '' } : {})}
+        inert={isCollapsed || undefined}
       >
         <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
           {!managed && (

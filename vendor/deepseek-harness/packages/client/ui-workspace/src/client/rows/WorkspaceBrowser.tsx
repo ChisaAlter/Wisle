@@ -229,7 +229,7 @@ function WorkspaceMoreMenu({
   onArchivedFilterPick,
   t,
 }: {
-  triggerRef: RefObject<HTMLButtonElement>
+  triggerRef: RefObject<HTMLButtonElement | null>
   directoryFlowAvailable: boolean
   onAddWorkspace: () => void
   selectionEnabled: boolean

@@ -1,8 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { buildSessionHeader, SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiSessionAgentController } from '../src/agent.ts'
 import { IdleSessionRelease } from '../src/idle-release.ts'
@@ -217,6 +219,7 @@ describe('SessionController idle release wiring', () => {
 
   it('keeps a released Session listed instead of removing it', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(AgentRegistry)
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
@@ -228,7 +231,8 @@ describe('SessionController idle release wiring', () => {
     ctx.on('api-session/added', added)
     ctx.on('api-session/removed', removed)
 
-    const released = ctx.sessions.prepare(SessionId('released'), { meta: { cwd: '/workspace' } })
+    const releasedData = await ctx.sessionData.create(buildSessionHeader(SessionId('released'), { cwd: '/workspace' }))
+    const released = ctx.sessions.prepare(releasedData, { mode: 'create' })
     const detachReleased = ctx.sessions.enter(released)
     ctx.sessions.announce(released)
     added.mockClear()
@@ -240,7 +244,8 @@ describe('SessionController idle release wiring', () => {
       sessionId: released.id, agentAvailable: false, running: false,
     }))
 
-    const removedSession = ctx.sessions.prepare(SessionId('removed'), { meta: { cwd: '/workspace' } })
+    const removedData = await ctx.sessionData.create(buildSessionHeader(SessionId('removed'), { cwd: '/workspace' }))
+    const removedSession = ctx.sessions.prepare(removedData, { mode: 'create' })
     const detachRemoved = ctx.sessions.enter(removedSession)
     ctx.sessions.announce(removedSession)
     detachRemoved()

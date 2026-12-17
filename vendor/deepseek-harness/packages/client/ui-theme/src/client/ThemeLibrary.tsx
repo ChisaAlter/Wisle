@@ -7,7 +7,7 @@ import clsx from 'clsx'
 import {
   Button, IconCopyOutline16, IconEditOutline16,
   IconRightUpOutline14, IconTrashOutline16, Toast, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { getReservedThemeIds } from '../builtin-families.ts'
 import { deriveThemePreview } from '../derive.ts'
 import { DEEPSEEK_SOLID_SURFACES } from '../optical-material.ts'

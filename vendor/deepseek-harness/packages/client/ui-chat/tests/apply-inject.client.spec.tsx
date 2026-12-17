@@ -164,7 +164,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       return preference as LinkOpeningRowInjected
     },
     events, runtime, chat, chatSettings, browserAvailable,
-    layout, openPath, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
+    layout, openPath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
 
@@ -378,7 +378,6 @@ describe('Chat inject API', () => {
     // shared opener (Files tab, Browser for html/pdf), so the call site hands
     // it a workspace-absolute path, not an address.
     expect(b.openPath).toHaveBeenCalledWith('/proj/src/a.ts', { sessionId: ROOT })
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
 
     // A line travels as an option beside the path, so the opened file can jump.
     await injected.openFile('src/a.ts', { line: 7 })

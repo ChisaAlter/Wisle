@@ -746,7 +746,7 @@ export class SessionManager {
    */
   handleSessionDeleted(sessionId: SessionId): void {
     this.recordMutation({ kind: 'remove', sessionId })
-    this.sessions.get(sessionId)?.handleRemoved()
+    this.sessions.get(sessionId)?.handleRemoved(true)
     this.projectionStores.delete(sessionId)
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)

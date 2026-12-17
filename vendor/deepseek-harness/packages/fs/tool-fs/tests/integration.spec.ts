@@ -10,14 +10,14 @@ import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-to
 
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
@@ -699,10 +699,11 @@ describe('partial-read observation and cross-session resume backfill', () => {
     const mountStack = async () => {
       const stack = new Context()
       provideWorkingDirectoryFixture(stack)
+      await stack.plugin(PersistedSessionDataService)
       await stack.plugin(SystemPrompt)
       await stack.plugin(SessionProjectionRegistry)
       await stack.plugin(ToolRuntime)
-      await stack.plugin(NativeToolExecutor)
+      await stack.plugin(NativeToolRegistry)
       await stack.plugin(LocalFileSystem, { cwd: workspace })
       await stack.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
       await stack.plugin(FsPolicy)
@@ -715,13 +716,16 @@ describe('partial-read observation and cross-session resume backfill', () => {
     ctx1.on('fs/observed', (target, observation) => {
       events.push({ path: target.displayPath, observation })
     })
-    const session1 = Session.create(SessionId('s-orig'), [], {
-      version: SESSION_FORMAT_VERSION,
+    const session1 = await createDetachedSession(ctx1, {
       id: SessionId('s-orig'),
-      createdAt: Date.now(),
-      cwd: workspace,
-      isSeeded: false,
-      delegationDepth: 0,
+      header: {
+        version: SESSION_FORMAT_VERSION,
+        id: SessionId('s-orig'),
+        createdAt: Date.now(),
+        cwd: workspace,
+        isSeeded: false,
+        delegationDepth: 0,
+      },
     })
     const agent1 = { session: session1 }
     try {
@@ -811,7 +815,11 @@ describe('partial-read observation and cross-session resume backfill', () => {
 
     // Resume in a fresh Context with an empty WeakMap; reconstruct strictly from persisted Session events.
     const ctx2 = await mountStack()
-    const resumedSession = Session.create(SessionId('s-orig'), session1.snapshotEvents(), session1.header)
+    const resumedSession = await createDetachedSession(ctx2, {
+      id: SessionId('s-orig'),
+      seed: session1.snapshotEvents(),
+      header: session1.header,
+    })
     const agent2 = { session: resumedSession }
     try {
       // Full-read target works for both edit and write immediately on resume.

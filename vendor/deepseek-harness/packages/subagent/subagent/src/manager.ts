@@ -17,7 +17,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { contentHasImage, createUserMessage, errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { Session, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -497,7 +497,7 @@ export class SubagentManager {
         if (item.kind === 'local') {
           this.parkedSessions.add(item.childId)
           try {
-            item.handle.agent.session.append('subagent/parked', { parked: true, reason: kind, atMs }, { ignorable: true })
+            item.handle.agent.session.append('subagent/parked', { parked: true, reason: kind, atMs })
           } catch (_error: unknown) {
             // Best-effort durable append; in-memory parked set still suppresses wakes for this residency.
           }
@@ -571,7 +571,7 @@ export class SubagentManager {
     this.parkedSessions.delete(agent.id)
     if (!wasParked) return
     try {
-      agent.session.append('subagent/parked', { parked: false, reason: 'resumed', atMs: Date.now() }, { ignorable: true })
+      agent.session.append('subagent/parked', { parked: false, reason: 'resumed', atMs: Date.now() })
     } catch (_error: unknown) {
       // Unpark cache already cleared for the resumed turn.
     }
@@ -1424,7 +1424,7 @@ export class SubagentManager {
               seedCommit: inputs.worktree.seedCommit,
               includedDirtyFiles: inputs.worktree.includedDirtyFiles ?? 0,
               includedDirtyBytes: inputs.worktree.includedDirtyBytes ?? 0,
-            }, { ignorable: true })
+            })
           }
           child.session.append('model/selection', create.initialModel)
           appendDelegatedPolicyOverrides(child.session, create.delegatedPolicies)
@@ -1540,7 +1540,7 @@ export class SubagentManager {
               if (live.closing !== undefined || activation.handle.agent.ctx.fiber.state !== FiberState.ACTIVE) return
               if (!hasLatestParkedLogMarker(activation.handle.agent.session.snapshotEvents())) return
               try {
-                activation.handle.agent.session.append('subagent/parked', { parked: false, reason: 'resumed', atMs: Date.now() }, { ignorable: true })
+                activation.handle.agent.session.append('subagent/parked', { parked: false, reason: 'resumed', atMs: Date.now() })
               } catch (_error: unknown) {
                 // Best-effort durable unpark; turn/start already marks the session unparked.
               }

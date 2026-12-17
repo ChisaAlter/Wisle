@@ -5339,7 +5339,7 @@ describe('SubagentRuntime.interrupt', () => {
       name: 'gated-local',
       inheritsParentContext: false,
       capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
-      prepareContinuable: async ({ signal }) => {
+      start: async ({ signal }) => {
         prepEntered.resolve(undefined)
         await new Promise<void>((resolve, reject) => {
           const onAbort = () => {
@@ -5356,7 +5356,11 @@ describe('SubagentRuntime.interrupt', () => {
             resolve()
           })
         })
-        return {}
+        return {
+          id: brandString<SessionId>('gated-leaf'),
+          result: Promise.resolve({ output: [], stopReason: 'completed' as const }),
+          dispose: async () => {},
+        }
       },
     })
 

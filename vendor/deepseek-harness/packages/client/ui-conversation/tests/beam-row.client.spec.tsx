@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { allowAllAccess, contextMenuHook, bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, bindSnapshotSelector, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { BeamRow } from '../src/client/settings/BeamRow.tsx'
 import type { BeamRowProps } from '../src/client/settings/BeamRow.tsx'
@@ -21,6 +21,8 @@ function mount(opts: { enabled?: boolean; writable?: boolean } = {}) {
   const saveComposerBeamConfiguration = vi.fn()
   const props: BeamRowProps = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: panelInfoStub,
     useResource: resourceStub,

@@ -20,7 +20,7 @@ import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
   ReviewTab, type ReviewInjected, type ReviewTabProps,
 } from '../src/client/ReviewTab.tsx'
-import { hunkRows, MAX_RENDERED_LINES, renderedHunks, splitRows } from '../../ui-primitives/src/ReviewDiff.tsx'
+import { hunkRows, MAX_RENDERED_LINES, renderedHunks, splitRows } from '../../ui-primitives/src/client/ReviewDiff.tsx'
 import { changesReviewDefinition } from '../src/client/review-definition.ts'
 import { createReviewStore } from '../src/client/review-store.ts'
 import { en, zh } from '../src/client/locales.ts'

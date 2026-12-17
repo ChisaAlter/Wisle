@@ -179,7 +179,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           data-dsh-motion="popover"
           data-state={motionState}
           aria-hidden={state.open ? undefined : true}
-          {...state.open ? {} : { inert: '' }}
+          inert={!state.open || undefined}
           aria-label={t('overlay.aria', { command: String(view.command) })}
           aria-busy={view.status === 'pending' || view.submitting}
           onKeyDown={onKeyDown}

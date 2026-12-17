@@ -31,12 +31,16 @@ export interface BrowseFlowInjected {
   createDirectory: (path: string, name: string) => Promise<string>
   /** Windows desktop chooser, absent in browsers and on other platforms. */
   pickNativeDirectory?: ((options: { defaultPath?: string; title: string }) => Promise<string | null>) | undefined
-  hooks?: {
+  /** Localized dialog copy (this package's namespace). */
+  t: TranslateNS<typeof NS>
+}
+
+/** Slot-entry injected face including the remote-flow occupancy hook. */
+export interface BrowseFlowSlotInjected extends BrowseFlowInjected {
+  hooks: {
     /** True while this entry's remote-workspace child hole is occupied. */
     remoteFlow: HostObservable<boolean>
   }
-  /** Localized dialog copy (this package's namespace). */
-  t: TranslateNS<typeof NS>
 }
 
 /** The definition reads only its input props (owner conversation) and injected face. */
@@ -61,7 +65,7 @@ function labelsOf(t: TranslateNS<typeof NS>): DirectoryBrowserLabels {
 }
 
 /** Component-side view of the injected hooks compartment: the bound occupancy selector hook. */
-export type BrowseFlowHooks = PropsHooks<NonNullable<BrowseFlowInjected['hooks']>>
+export type BrowseFlowHooks = PropsHooks<BrowseFlowSlotInjected['hooks']>
 
 type HeroRemoteSlot = 'conversation.hero.workspace.directoryFlow.remote'
 type SidebarRemoteSlot = 'sidebar.workspaces.directoryFlow.remote'

@@ -918,7 +918,8 @@ describe('sessions.fork', () => {
           return activePresetBySession.get(session.id) ?? session.header.agentPreset ?? null
         },
       } as never)
-      const source = ctx.sessions.create(sid('bot-home-1'), {
+      const source = await createLiveSession(ctx, {
+        id: sid('bot-home-1'),
         meta: { cwd: '/dsh-home/data/bots/yuyu', agentPreset: 'dsh-bot' },
       })
       activePresetBySession.set(source.id, 'dsh-bot')

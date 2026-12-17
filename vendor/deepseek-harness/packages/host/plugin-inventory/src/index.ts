@@ -9,7 +9,6 @@ import type {} from '@deepseek-ai/dsh-app-boot'
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 // Typert-generated ./typert and ./remote artifacts import Zod at runtime.
 import type {} from 'zod'
-import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import type {
   AgentPresetPluginGroup, AgentPresetPluginRow,
   PluginEntryId,

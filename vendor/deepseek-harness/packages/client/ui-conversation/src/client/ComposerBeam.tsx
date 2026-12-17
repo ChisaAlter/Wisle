@@ -1,7 +1,7 @@
 /** Shared next-gen optical running-beam renderer used by InputBar and the Settings preview. */
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   COMPOSER_BEAM_PALETTE_COLORS,
   normalizeComposerBeamStyle,

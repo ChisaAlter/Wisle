@@ -6,7 +6,7 @@
  * hidden so their save queue survives tab changes; desktop-file-state owns
  * the recoverable browser-local drafts keyed by stable resource address.
  */
-import { IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { isAbsoluteWorkspacePath, parseFileAddress, type FileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'

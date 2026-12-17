@@ -8,7 +8,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
   Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, StateDot, Toast,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,

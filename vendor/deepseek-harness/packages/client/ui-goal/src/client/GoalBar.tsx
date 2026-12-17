@@ -101,7 +101,7 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
   const visibleGoal = displayed.goal
 
   return (
-    <div className={css.dock} data-goal-bar data-state={presence.state} aria-hidden={open ? undefined : true} {...open ? {} : { inert: '' }}>
+    <div className={css.dock} data-goal-bar data-state={presence.state} aria-hidden={open ? undefined : true} inert={!open || undefined}>
       <div className={css.clip}>
         <div className={css.surface} data-state={presence.state}>
           {editing && open ? (

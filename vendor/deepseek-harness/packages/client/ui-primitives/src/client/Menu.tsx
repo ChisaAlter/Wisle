@@ -663,9 +663,9 @@ export function Menu({ material = 'translucent', getAnchorRect, matchAnchorWidth
       data-anchor-align={portal ? align : undefined}
       data-exact-anchor-width={portal && matchAnchorWidth ? '' : undefined}
       data-match-anchor-width={portal && minWidthFromAnchor ? '' : undefined}
-      data-menu-popup={roleActive && hasSearch ? '' : undefined}
-      role={roleActive && !hasSearch ? 'menu' : undefined}
-      {...(!active ? { inert: '' } : {})}
+      data-menu-popup={visible && hasSearch ? '' : undefined}
+      role={visible && !hasSearch ? 'menu' : undefined}
+      inert={!active || undefined}
       aria-hidden={active ? undefined : true}
       data-dsh-motion={contextual ? undefined : 'popover'}
       data-state={contextual ? undefined : state}

@@ -12,7 +12,7 @@ import type { ChatNode, ChatNodeHookContext, ChatSnapshot } from '@deepseek-ai/d
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { RemoteError, SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { PropsRenderSlots, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { CHAT_NODE_INJECT } from '@deepseek-ai/dsh-client-ui-chat/src/client/apply.ts'
 import { chatViewDefinition } from '@deepseek-ai/dsh-client-ui-chat/src/client/conversation-nodes/chat-snapshot-builder.ts'
@@ -225,13 +225,14 @@ describe('published visual replies', () => {
       turnData: node.location.kind === 'turn' || node.location.kind === 'step' ? node.location.turn.data : undefined,
       disclosureReset: createSnapshotStore(0),
       useGroupAction: () => { throw new Error('Visual replies do not request process-group visibility') },
+      usePresentation: () => { throw new Error('Visual replies do not request presentation policy') },
     } satisfies ChatNodeHookContext
     await runtime.root.declare({
       'conversation.chat.node': { kind: 'keyed', scope: 'session', inject: CHAT_NODE_INJECT },
     }, ({ renderSlot, SessionProvider }: PropsRenderSlots<'conversation.chat.node'>) =>
       <SessionProvider session={reference}>
         {renderSlot('conversation.chat.node', {
-          node, openFile: vi.fn(), inspectCall: undefined, forkAt: vi.fn(),
+          node, openFile: vi.fn(), inspectCall: undefined, inspectRequest: undefined, forkAt: vi.fn(),
           loadImage: vi.fn(),
         }, { entryKey: 'visual-reply', hookContext })}
       </SessionProvider>)

@@ -6,11 +6,11 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot as WorkspaceListState } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
-import { Modal, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ReactElement } from 'react'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-client-ui-primitives')>()
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-client-ui-primitives/client')>()
   return { ...actual, writeClipboard: vi.fn(async () => true) }
 })
 vi.mock('../src/wallpaper.ts', async (importOriginal) => {

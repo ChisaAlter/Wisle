@@ -1193,12 +1193,12 @@ describe('worktree isolation', () => {
 
   it('exposes optional isolation parameter on continuable spawn tool while keeping external mock parameter list untouched', async () => {
     const spawnCtx = await setupContinuableTool([textResponse('ok')])
-    const spawnProps = (spawnCtx.tools.schemas().find(s => s.name === 'subagent')!.parameters as { properties?: Record<string, { enum?: unknown }> }).properties ?? {}
+    const spawnProps = (spawnCtx.tools.getAll().find(s => s.name === 'subagent')!.parameters as { properties?: Record<string, { enum?: unknown }> }).properties ?? {}
     expect(Object.keys(spawnProps)).toContain('isolation')
     expect(spawnProps.isolation?.enum).toEqual(['none', 'worktree'])
 
     const mockCtx = await setup({ provider: 'mock' })
-    const mockProps = (mockCtx.tools.schemas().find(s => s.name === 'subagent')!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
+    const mockProps = (mockCtx.tools.getAll().find(s => s.name === 'subagent')!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
     expect(Object.keys(mockProps)).toEqual(['description', 'name', 'prompt'])
   })
 

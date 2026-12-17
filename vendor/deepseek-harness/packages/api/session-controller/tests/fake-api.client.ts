@@ -27,7 +27,6 @@ import type {
   SessionSelectModelValue,
   SessionVisualReplyRequest,
   SessionVisualReplyValue,
-  SessionWorkspacePathApplication,
 } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { WorkspaceRemote } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { WorkspaceFollowFrame } from '@deepseek-ai/dsh-api-workspace-controller/types'
@@ -167,10 +166,6 @@ export class FakeApiClient {
     () => { throw new Error('Program readVisualReply before requesting a page from this fake') }
   onUpdateQueue: (payload: unknown) => Promise<RemoteResult<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
   onCancel: (payload: unknown) => Promise<RemoteResult<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
-  onOpenWorkspacePath: (payload: unknown) => Promise<RemoteResult<{ opened: true }>> =
-    () => Promise.resolve(ok({ opened: true as const }))
-  onWorkspacePathApplications: (payload: { readonly path: string }) => Promise<RemoteResult<readonly SessionWorkspacePathApplication[]>> =
-    () => Promise.resolve(ok([]))
   onProjections: (payload: SessionProjectionsRequest) => Promise<RemoteResult<SessionProjectionsValue>> =
     () => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: -1, values: {} }))
 
@@ -221,6 +216,9 @@ export class FakeApiClient {
   onWorkspaceArchiveSession: (payload: unknown) => Promise<RemoteResult<{ archivedSessionIds: SessionId[] }>> =
     payload => Promise.resolve(ok({ archivedSessionIds: [(payload as { sessionId: SessionId }).sessionId] }))
 
+  onWorkspaceArchiveAllSessions: (payload: unknown) => Promise<RemoteResult<{ archivedSessionIds: SessionId[]; newlyArchivedSessionIds: SessionId[] }>> =
+    () => Promise.resolve(ok({ archivedSessionIds: [], newlyArchivedSessionIds: [] }))
+
   onWorkspaceUnarchiveSession: (payload: unknown) => Promise<RemoteResult<{ archivedSessionIds: SessionId[] }>> =
     () => Promise.resolve(ok({ archivedSessionIds: [] }))
 
@@ -240,20 +238,7 @@ export class FakeApiClient {
         execute: () => Promise.resolve({ ok: true, value: undefined }),
       },
       session: {
-        canOpenWorkspacePath: () => Promise.resolve(ok(true)),
-        workspacePathApplications: payload => this.record(
-          'session.workspacePathApplications', payload, this.onWorkspacePathApplications(payload),
-        ),
         list: payload => this.record('session.list', payload, this.onList(payload)),
-        modelCatalog: () => Promise.resolve({
-          ok: true,
-          value: {
-            default: { provider: 'fixture', model: 'fixture' },
-            routableProviders: [],
-            groups: [],
-            failures: [],
-          },
-        }),
         search: (payload, signal) => {
           this.lastSearchSignal = signal
           return this.record('session.search', payload, this.onSearch(payload))
@@ -271,7 +256,6 @@ export class FakeApiClient {
           this.onSelectModel(payload),
         ),
         rename: payload => this.record('session.rename', payload, this.onRename(payload)),
-        initializeDefaultModel: () => Promise.resolve(ok(undefined)),
         fork: payload => this.record('session.fork', payload, this.onFork(payload)),
         delete: payload => this.record('session.delete', payload, this.onDelete(payload)),
         prompt: payload => this.record('session.prompt', payload, this.onPrompt(payload)),
@@ -279,11 +263,6 @@ export class FakeApiClient {
         readVisualReply: payload => this.record('session.readVisualReply', payload, this.onReadVisualReply(payload)),
         updateQueue: payload => this.record('session.updateQueue', payload, this.onUpdateQueue(payload)),
         cancel: payload => this.record('session.cancel', payload, this.onCancel(payload)),
-        openWorkspacePath: payload => this.record(
-          'session.openWorkspacePath',
-          payload,
-          this.onOpenWorkspacePath(payload),
-        ),
         projections: payload => this.record('session.projections', payload, this.onProjections(payload)),
         page: request => this.page(request),
         events: request => this.page(request),
@@ -324,6 +303,11 @@ export class FakeApiClient {
           'workspace.archiveSession',
           payload,
           this.onWorkspaceArchiveSession(payload),
+        ),
+        archiveAllSessions: payload => this.record(
+          'workspace.archiveAllSessions',
+          payload,
+          this.onWorkspaceArchiveAllSessions(payload),
         ),
         unarchiveSession: payload => this.record(
           'workspace.unarchiveSession',

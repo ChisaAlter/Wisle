@@ -2,8 +2,8 @@
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from 'react'
 import {
   Button, Checkbox, IconCloseOutline16, Input, Modal, SettingsSelect, Toast, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   COMPOSER_BEAM_DIRECTIONS,
   COMPOSER_BEAM_EASINGS,

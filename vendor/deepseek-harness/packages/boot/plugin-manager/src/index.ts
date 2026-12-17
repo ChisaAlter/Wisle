@@ -17,7 +17,7 @@ import type { NpmFileSource } from '@deepseek-ai/dsh-plugin-detail/types'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
-import { pluginEntryId, readPluginEntries } from '@deepseek-ai/dsh-host-plugin-inventory'
+import { pluginEntryId, readPluginEntries, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
   readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
   readProfilePatches, bundlePatchPaths,
@@ -1085,8 +1085,15 @@ export class PluginManager extends TypertRemoteService {
       const row = (await this.listPlugins()).find(item => item.entryId === id)
       if (row === undefined) throw new ManagementFailure('unknown-plugin')
       if (row.readOnlyReason !== undefined) throw new ManagementFailure(row.readOnlyReason)
-      await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
-      Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
+      const patchPath = this.profile.patchPath
+      const before = existsSync(patchPath) ? await readFile(patchPath, 'utf8') : undefined
+      const wrote = await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
+      try {
+        Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
+      } catch (error) {
+        if (wrote) await this.rollbackProfileFiles(new Map([[patchPath, before]]), false)
+        throw error
+      }
       const current = (await this.listPlugins()).find(item => item.entryId === id)
       return current?.enabled !== enabled && this.ownerContext.get('hmr') !== undefined ? 'overridden' : undefined
     }), { stage: 'enable', target: id, enabled }, 'plugin')
@@ -1100,8 +1107,15 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult> {
     return this.change(result => this.configure(async () => {
-      await this.selectBundle(name, enabled)
-      Object.assign(result, enabled ? await this.publishAndReload(this.bundleRows(name).map(row => row.id)) : await this.reload())
+      const manifestPath = join(this.profile.dir, 'package.json')
+      const before = existsSync(manifestPath) ? await readFile(manifestPath, 'utf8') : undefined
+      const wrote = await this.selectBundle(name, enabled)
+      try {
+        Object.assign(result, enabled ? await this.publishAndReload(this.bundleRows(name).map(row => row.id)) : await this.reload())
+      } catch (error) {
+        if (wrote) await this.rollbackProfileFiles(new Map([[manifestPath, before]]), true)
+        throw error
+      }
     }), { stage: 'enable', target: name, enabled }, 'bundle')
   }
 
@@ -1412,7 +1426,21 @@ export class PluginManager extends TypertRemoteService {
     }
   }
 
-  private async selectBundle(name: string, enabled: boolean): Promise<void> {
+  /** Restore profile files mutated by a failed toggle and reconcile runtime state back to them. */
+  private async rollbackProfileFiles(files: Map<string, string | undefined>, refreshPackages: boolean): Promise<void> {
+    try {
+      await this.restoreFiles(files)
+      if (refreshPackages) {
+        await this.publishAndReload()
+      } else if (this.ownerContext.get('hmr') !== undefined) {
+        await this.reload()
+      }
+    } catch (rollbackError) {
+      this.ownerContext.logger.warn('Could not roll back profile state after failed activation', rollbackError)
+    }
+  }
+
+  private async selectBundle(name: string, enabled: boolean): Promise<boolean> {
     const manifest = readProfileManifest('dsh', this.profile.dir)
     const previous = bundleSelection(manifest)
     if (enabled || !previous.includes(name)) {
@@ -1429,10 +1457,11 @@ export class PluginManager extends TypertRemoteService {
       if (this.protectsManager(name)) throw new ManagementFailure('management-required')
     }
     const bundles = enabled ? [...previous, ...previous.includes(name) ? [] : [name]] : previous.filter(item => item !== name)
-    if (JSON.stringify(previous) === JSON.stringify(bundles)) return
+    if (JSON.stringify(previous) === JSON.stringify(bundles)) return false
     manifest.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles } }
     await saveManifest(this.profile.dir, manifest)
     if (enabled) this.protectsManager(name)
+    return true
   }
 
   private bundleRows(name: string): EntryOptions[] {

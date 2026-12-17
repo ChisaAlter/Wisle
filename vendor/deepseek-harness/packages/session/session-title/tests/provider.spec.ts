@@ -169,6 +169,9 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('runs first-prompt on a parented child whose seed has no eligible human message', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
     const generate = vi.fn(async (request: SessionTitleProviderRequest) => ({
       title: 'Catgirl roleplay',
@@ -179,8 +182,11 @@ describe('SessionTitleService Provider lifecycle', () => {
       automatic: 'first-prompt',
       generate,
     })
-    const parent = ctx.sessions.create(brandString<SessionId>('empty-fork-parent'))
-    const child = ctx.sessions.fork(parent, undefined, brandString<SessionId>('empty-fork-child'))
+    const parent = await createLiveSession(ctx, { id: brandString<SessionId>('empty-fork-parent') })
+    const child = await createLiveSession(ctx, {
+      id: brandString<SessionId>('empty-fork-child'),
+      meta: { parentSession: parent.id },
+    })
     expect(child.header.parentSession).toBe(parent.id)
     expect(ctx.sessionTitle.get(child)).toBeUndefined()
 
@@ -201,6 +207,9 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('keeps a user rename pin on a parented child so first-prompt does not run', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
     const generate = vi.fn(async (request: SessionTitleProviderRequest) => ({
       title: 'Should not run',
@@ -211,8 +220,11 @@ describe('SessionTitleService Provider lifecycle', () => {
       automatic: 'first-prompt',
       generate,
     })
-    const parent = ctx.sessions.create(brandString<SessionId>('pinned-fork-parent'))
-    const child = ctx.sessions.fork(parent, undefined, brandString<SessionId>('pinned-fork-child'))
+    const parent = await createLiveSession(ctx, { id: brandString<SessionId>('pinned-fork-parent') })
+    const child = await createLiveSession(ctx, {
+      id: brandString<SessionId>('pinned-fork-child'),
+      meta: { parentSession: parent.id },
+    })
     ctx.sessionTitle.rename(child, 'Pelican bicycle SVG (1)')
 
     child.append('turn/start', { turn: 1 })

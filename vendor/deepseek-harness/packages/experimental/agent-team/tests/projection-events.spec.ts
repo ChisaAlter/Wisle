@@ -1,8 +1,10 @@
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionEventMap, SessionEventType } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import '../src/control.ts'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
@@ -89,20 +91,27 @@ describe('Agent Teams projection events', () => {
   it('rejects retired tool-result content when restoring a native V4 Team checkpoint', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
-    const session = ctx.sessions.create(ROOT)
-    const restore = (val: unknown) => ctx.sessionProjections.restore({
+    const session = await createLiveSession(ctx, { id: ROOT })
+    const restore = (val: unknown) => restoreCheckpoint(ctx, {
       projectTeam: { ver: teamProjectionDefinition.stateVersion, seq: -1, val },
-    }, [], SessionLogOffset(0), session.header, SessionLogOffset(0))
+    }, {
+      header: session.header,
+      events: [],
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'detached',
+    })
     const valid = { ...project(ROOT, []), messages: [message()] }
     expect(restore(JSON.parse(JSON.stringify(valid))).checkpoint['projectTeam']?.val).toEqual(valid)
     const retiredMessage = message({ content: [{
       type: 'tool-result', toolCallId: 'retired', content: [{ type: 'text', text: 'old result' }],
     }] as unknown as TeamMessageSnapshot['content'] })
     const retired = { ...valid, messages: [retiredMessage] }
-    expect(() => restore(JSON.parse(JSON.stringify(retired)))).toThrow()
+    expect(() => teamProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(retired)))).toThrow()
+    expect(restore(JSON.parse(JSON.stringify(retired))).checkpoint['projectTeam']?.val).toEqual(project(ROOT, []))
     expect(() => projectTeam(ROOT, [event('team/message/queued', {
       version: 2, teamId: TEAM, message: retiredMessage,
     }, SessionSeq(0))])).toThrow(/team\/message\/queued payload is invalid/)
@@ -357,6 +366,7 @@ describe('Agent Teams projection events', () => {
 
   it('rebuilds lossy version-3 Team checkpoints from the original log', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     const registry = ctx.plugin(SessionProjectionRegistry)
     try {
       await registry
@@ -369,17 +379,20 @@ describe('Agent Teams projection events', () => {
       const oldState = project(ROOT, [event('team/message/queued', {
         version: 2, teamId: TEAM, message: message({ content: oldContent as ContentBlock[] }),
       }, SessionSeq(0))])
-      const restored = ctx.sessionProjections.restore(
+      const restored = restoreCheckpoint(
+        ctx,
         { projectTeam: { ver: 3, seq: SessionSeq(0), val: oldState } },
-        [queued],
-        SessionLogOffset(0),
-        { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false },
-        SessionLogOffset(0),
+        {
+          header: { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false },
+          events: [queued],
+          inheritedEventCount: SessionLogOffset(0),
+          eventState: 'detached',
+        },
       )
       const state = teamProjectionDefinition.stateSchema.parse(restored.checkpoint['projectTeam']!.val)
       expect(state.messages[0]?.content).toEqual([extension])
     } finally {
-      await registry.dispose()
+      await ctx.fiber.dispose()
     }
   })
 
@@ -555,6 +568,7 @@ describe('Agent Teams projection events', () => {
     it('drives live projectTeam publications per Session through the projection registry', async () => {
       const ctx = new Context()
       onTestFinished(() => ctx.fiber.dispose())
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionStore)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(teamProjectionDefinition)
@@ -562,8 +576,8 @@ describe('Agent Teams projection events', () => {
       ctx.sessionProjections.onChanged((session, key, value) => {
         published.push({ session: session.id, key, value })
       })
-      const lead = ctx.sessions.create(ROOT)
-      const other = ctx.sessions.create(SessionId('other-root'))
+      const lead = await createLiveSession(ctx, { id: ROOT })
+      const other = await createLiveSession(ctx, { id: SessionId('other-root') })
       expect(ctx.sessionProjections.snapshot(lead).values['projectTeam']).toEqual({
         members: [{ id: ROOT, name: 'lead', role: 'lead', phase: 'active' }],
         tasks: [],

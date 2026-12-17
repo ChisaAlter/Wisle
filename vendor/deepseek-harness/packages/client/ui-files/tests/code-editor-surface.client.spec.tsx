@@ -6,8 +6,8 @@ import {
   HIGHLIGHT_MAX_CHARS,
   HIGHLIGHT_MAX_LINES,
   HIGHLIGHT_MAX_LINE_CHARS,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS, WRAP_MAX_SYNC_PROBES } from '../src/client/CodeEditorSurface.tsx'

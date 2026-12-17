@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AssistantWhaleUi, WhaleUiInjected } from './whale-ui.ts'
 import { WhaleUiFrame } from './WhaleUiFrame.tsx'
 

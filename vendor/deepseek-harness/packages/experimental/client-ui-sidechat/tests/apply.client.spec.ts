@@ -279,7 +279,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   // Closing the last unused sidechat tab triggers silent auto-archive through the registered close handler.
   closeHandler!('main' as SessionId, {
     id: 'tab-child' as TabId, kind: 'sidechat', contentId: sidechatAddress('child' as SessionId), title: 'Child',
-  })
+  }, () => true)
   openTabs.set([{ sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' }])
   await vi.waitFor(() => { expect(archiveUnused).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child' }) })
   openTabs.set([

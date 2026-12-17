@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { allowAllAccess, contextMenuHook, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, bindSnapshotSelector, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -42,6 +42,8 @@ function mount({ writable = true, text = '' } = {}) {
   const setCustomInstructions = vi.fn((next: string) => { customInstructions.set(next) })
   const props: CustomInstructionsRowProps = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: selector => selector({ activePanelId: null }),
     useSessions: emptySessions(),

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as SessionModule from '@deepseek-ai/dsh-session'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolsService, { defineTool } from '../src/index.ts'
 import {
   REDACTED_MARKER,
@@ -55,10 +56,11 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
     const canary = 'wisle_pipeline_canary_secret_98765'
     const secretId = registerActiveSecret('pipeline-canary', canary)
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolsService)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
 
     try {
       const seenPostExecute: string[] = []
@@ -93,7 +95,7 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
         },
       }))
 
-      const pipeline = new ToolExecutionPipeline(ctx)
+      const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
       const batch = await executeToolBatch(
         {
           calls: [
@@ -101,9 +103,9 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
             { type: 'tool-call', id: ToolCallId('c2'), name: 'throw_secret', arguments: '{}' },
           ],
           signal: new AbortController().signal,
+          maxParallelToolCalls: 2,
         },
         pipeline,
-        () => 2,
       )
 
       expect(seenPostExecute.length).toBeGreaterThan(0)
@@ -165,11 +167,13 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
     const secretId = registerActiveSecret('session-log-canary', canary)
     const ctxA = new Context()
     const ctxB = new Context()
-    await ctxA.plugin(SystemPrompt)
+    await ctxA.plugin(PersistedSessionDataService)
     await ctxA.plugin(SessionProjectionRegistry)
+    await ctxA.plugin(SystemPrompt)
     await ctxA.plugin(ToolsService)
-    await ctxB.plugin(SystemPrompt)
+    await ctxB.plugin(PersistedSessionDataService)
     await ctxB.plugin(SessionProjectionRegistry)
+    await ctxB.plugin(SystemPrompt)
     await ctxB.plugin(ToolsService)
 
     try {

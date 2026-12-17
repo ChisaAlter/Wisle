@@ -501,6 +501,7 @@ function registerUi(ctx: Context): void {
   const emptyWorktreeFace: WorktreeToggleInjected = {
     hooks: { panel: emptyPanelObservable },
     request: async () => 'failed',
+    prefixChoice,
     cancel: async () => false,
     bases: async () => ({ ok: false, error: new RemoteError('gateway/bad-request', 'No active session', {}) }),
   }

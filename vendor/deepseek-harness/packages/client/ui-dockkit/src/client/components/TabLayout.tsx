@@ -82,8 +82,8 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
   const host = useRef<HTMLElement | null>(null)
   const body = useRef<HTMLDivElement | null>(null)
   const morph = useRef<{ animations: Animation[]; skins: Map<HTMLElement, FloatMorphSkin[]>;
-    shells: Map<HTMLElement, { background: string; shadow: string }>; pending: number } | undefined>()
-  const morphRect = useRef<FloatMorphRect | undefined>()
+    shells: Map<HTMLElement, { background: string; shadow: string }>; pending: number } | undefined>(undefined)
+  const morphRect = useRef<FloatMorphRect | undefined>(undefined)
   const morphParts = useRef(new Map<string, FloatMorphPart>())
   const stopMorph = (): void => {
     const running = morph.current

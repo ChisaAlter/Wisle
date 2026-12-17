@@ -88,3 +88,24 @@ it('rejects canceled helper preparation before compilation', async () => {
   await expect(prepareNativeExecutable({ ...f.spec, signal: controller.signal })).rejects.toThrow('provider unloaded')
   expect(f.spawn).not.toHaveBeenCalled()
 })
+
+it.each(['x64', 'arm64'] as const)('falls back to existing prebuilt %s helper when source-mode spawn dotnet fails with ENOENT', async (architecture) => {
+  const f = await fixture(true, architecture)
+  const enoent = Object.assign(new Error('spawn dotnet ENOENT'), { code: 'ENOENT', syscall: 'spawn dotnet', path: 'dotnet' })
+  f.spawn.mockImplementation(() => ({
+    ...f.handle,
+    done: Promise.reject(enoent),
+  }))
+  expect(await prepareNativeExecutable(f.spec)).toBe(f.executable)
+  expect(f.spawn).toHaveBeenCalledOnce()
+  expect(f.handle.waitForExit).toHaveBeenCalledOnce()
+})
+
+it('throws actionable diagnostic when dotnet is missing (ENOENT) and no prebuilt helper exists', async () => {
+  const f = await fixture(true, 'x64')
+  await rm(f.executable)
+  const enoent = Object.assign(new Error('spawn dotnet ENOENT'), { code: 'ENOENT', syscall: 'spawn dotnet', path: 'dotnet' })
+  f.spawn.mockImplementation(() => { throw enoent })
+  await expect(prepareNativeExecutable(f.spec)).rejects.toThrow(/\.NET 10 SDK[\s\S]*dsh-cua-windows\.exe/)
+  expect(f.spawn).toHaveBeenCalledOnce()
+})

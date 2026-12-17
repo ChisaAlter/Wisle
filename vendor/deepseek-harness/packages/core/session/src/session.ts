@@ -15,6 +15,7 @@ import type {
   SessionEventType,
   SessionHeader,
   SessionId,
+  SessionLogMetadata,
   SessionLogOffset,
   SessionSeq,
   SurfaceEventType,
@@ -175,7 +176,7 @@ export interface Session {
   append<T extends SessionEventType>(
     type: T,
     data: SessionEventMap[T],
-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
+    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: SessionLogMetadata]
   ): SessionEvent<T>
 
   /**

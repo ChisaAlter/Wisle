@@ -9,12 +9,12 @@ import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controlle
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { allowAllAccess, contextMenuHook, bindSnapshotSelector, SlotTestRuntime, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, bindSnapshotSelector, responsiveHooks, SlotTestRuntime, themeHooks, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { apply, inject } from '../src/client/index.ts'
-import { BrowseDirectoryFlow, BrowseDirectoryFlowHero, BrowseDirectoryFlowSidebar, DirectoryBrowserDialog } from '../src/client/flow.ts'
+import { BrowseDirectoryFlowHero, BrowseDirectoryFlowSidebar, DirectoryBrowserDialog } from '../src/client/flow.ts'
 import type { RemoteFlowOwnerProps } from '../src/client/contract/slots.ts'
 import { apply as nodeApply } from '../src/index.ts'
 import { createPickerPreferenceStore } from '../src/client/store.ts'
@@ -53,7 +53,12 @@ async function bench() {
   const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
   const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
   ctx.provide('uiWorkspace', { listDirectory, createDirectory } as never)
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, listDirectory, createDirectory }
+  const slots = ctx.get('slots') as SlotRegistry
+  const declare = () => slots.register({
+    name: 'root',
+    children: Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])),
+  } as never, () => null)
+  return { ctx, slots, declare, listDirectory, createDirectory }
 }
 
 /** Production slot runtime: a rendered root makes the live definition readable. */
@@ -90,6 +95,8 @@ const useResource = (() => ({ status: 'none' as const, value: undefined, failure
 function standardProps(): GlobalStandardProps {
   return {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: selector => selector({ activePanelId: null }),
     useSessions: bindSnapshotSelector(createSnapshotStore<SessionListState>({

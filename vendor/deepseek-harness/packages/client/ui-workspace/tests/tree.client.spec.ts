@@ -548,11 +548,11 @@ describe('deriveGroups', () => {
     const source = summary('source', 1)
     const side = { ...summary('source side', 2), origin: 'side' as const }
     const sessions = list(source, side)
-    const groups = deriveGroups(sessions, [workspace('first', ['source', 'source side'])], noRows, noAttention, view(['first']))
+    const groups = deriveGroups(sessions, [workspace('first', ['source', 'source side'])], noRows, noAttention, view(['first']), SCRATCH)
 
     expect(groups[0]!.sessions.map(node => node.id)).toEqual([source.id])
     expect(groups[0]!.sessionCount).toBe(1)
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, [], noArchive, 'default', SCRATCH), noRows, noAttention)
       .map(node => node.id)).toEqual([source.id])
     expect(searchResults(sessions, [], 'source', noArchive, 'default', noAttention, { items: [], hasMore: false }, 10)
       .items.map(item => item.id)).toEqual([source.id])

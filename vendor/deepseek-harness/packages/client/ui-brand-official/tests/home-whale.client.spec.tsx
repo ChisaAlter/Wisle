@@ -328,7 +328,7 @@ describe('official home pixel whale', () => {
 
     const s = scene()
     s.canvas.style.color = 'rgb(65, 118, 230)'
-    s.theme()
+    s.redraw()
     s.step(16)
     expect((s.contexts[0] as unknown as { fillStyle?: string }).fillStyle).toBe('rgb(115, 115, 115)')
   })

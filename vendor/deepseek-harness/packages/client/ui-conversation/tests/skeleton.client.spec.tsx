@@ -1188,7 +1188,8 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('reuses the width budget on View roster and selection changes without a window resize listener', () => {
-    const readWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    let width = 1000
+    const readWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     const viewTabs: ViewTab[] = [
       { id: 'chat', label: 'Chat' },
       { id: 'trajectory', label: 'Trajectory' },
@@ -1209,7 +1210,6 @@ describe('ConversationRoot resident composer', () => {
     expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
     expect(b.actionsOwner().entries.find(entry => entry.id === 'inspector')?.active).toBe(true)
     expect(b.view.getByRole('button', { name: zh['session.moreViews'] })).toBeTruthy()
-    const row = b.view.getByRole('tablist').parentElement!
     const rowReads = () => readWidth.mock.contexts.filter(element => element === row).length
     expect(rowReads()).toBe(0)
     width = 1000

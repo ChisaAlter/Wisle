@@ -94,7 +94,7 @@ it('records whether the completing turn failed', async () => {
 
 it('retains a stopped turn through reconnect and clears the cause on the next completion', async () => {
   const { ctx, service } = await harness()
-  const session = ctx.sessions.create(SessionId('stopped'))
+  const session = await createLiveSession(ctx, { id: SessionId('stopped') })
   session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
   await service.mark(session.id, { type: 'acknowledge', throughTurn: 1 })

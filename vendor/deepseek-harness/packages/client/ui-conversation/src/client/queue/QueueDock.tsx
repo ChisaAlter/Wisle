@@ -546,7 +546,7 @@ export function QueueDock({
   )
   if (open) retained.current = panel
   return (
-    <div className={css.dock} data-queue-dock="" data-state={presence.state} aria-hidden={open ? undefined : true} {...open ? {} : { inert: '' }}>
+    <div className={css.dock} data-queue-dock="" data-state={presence.state} aria-hidden={open ? undefined : true} inert={!open || undefined}>
       <div className={css.clip}>
         <div className={css.surface} data-state={presence.state}>
           {open ? panel : retained.current}

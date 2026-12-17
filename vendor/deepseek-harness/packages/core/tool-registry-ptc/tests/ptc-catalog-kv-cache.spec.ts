@@ -79,8 +79,9 @@ function registerSimpleTool(
 
 /** Deterministic wire serialization matching the provider request prefix (system prompt + tools). */
 async function serializePromptRequest(ctx: Context, sessionId: string): Promise<string> {
-  const session = await createUnpublishedSession(ctx, brandString<SessionId>(sessionId))
-  const assembly = await ctx.systemPrompt.assemble({ session, toolStep: ToolStep.capture(ctx.tools) })
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(sessionId) })
+  const agent = { ctx, id: session.id, session } as unknown as Agent
+  const assembly = await ctx.systemPrompt.assemble({ session, scope: agent, toolStep: ToolStep.capture(ctx.tools, agent) })
   const systemText = assembly.sections
     .filter(section => !section.retire && section.text.trim().length > 0)
     .map(section => section.text.trim())
@@ -238,9 +239,9 @@ describe('two-tier PTC codemode lazy catalog and KV-Cache prefix invariant', () 
     const { ctx, runtime } = await setupPtc()
     try {
       registerEndTurnTool(ctx)
-      const session = await createLiveSession(ctx, brandString<SessionId>('ptc-end-turn'))
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('ptc-end-turn') })
       session.append('turn/start', { turn: 1 })
-      const agent = { ctx, id: session.id, session } as Agent
+      const agent = { ctx, id: session.id, session } as unknown as Agent
 
       runtime.behavior = async (request) => {
         const toolsNs = request.bindings.find(b => b.global === 'tools')

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DISCOVER_PAGE_SIZE, MarketSection } from '../src/client/MarketSection.tsx'
+import { DISCOVER_PAGE_SIZE, isActiveRunningOperation, MarketSection, STALE_RUNNING_OPERATION_MS } from '../src/client/MarketSection.tsx'
 import type { MarketSectionProps } from '../src/client/MarketSection.tsx'
 import type { MarketCatalog, MarketItem, PluginOpResult } from '../src/client/desktop-shell.ts'
 import { en, type MarketLocaleKey } from '../src/client/locales.ts'
@@ -824,5 +824,56 @@ describe('MarketSection', () => {
 
     expect(await screen.findByText(en.reloadHarnessDone)).toBeTruthy()
     expect(reloadHarness).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats only fresh unfinished running operations as active and ignores stale persisted running rows', async () => {
+    const now = 1_700_000_000_000
+    expect(isActiveRunningOperation({ id: '1', kind: 'install', target: 'acme/demo', status: 'running', startedAt: now - 10_000, log: '' }, now)).toBe(true)
+    expect(isActiveRunningOperation({ id: '2', kind: 'install', target: 'acme/demo', status: 'running', startedAt: now - STALE_RUNNING_OPERATION_MS, log: '' }, now)).toBe(false)
+    expect(isActiveRunningOperation({ id: '3', kind: 'install', target: 'acme/demo', status: 'running', startedAt: now - 10_000, finishedAt: now - 1_000, log: '' }, now)).toBe(false)
+    expect(isActiveRunningOperation({ id: '4', kind: 'install', target: 'acme/demo', status: 'running', startedAt: 0, log: '' }, now)).toBe(false)
+    expect(isActiveRunningOperation({ id: '5', kind: 'install', target: 'acme/demo', status: 'succeeded', startedAt: now - 1_000, log: '' }, now)).toBe(false)
+
+    // Stale persisted running operation must NOT lock global Install button.
+    renderMarket({
+      getMarketState: vi.fn(async () => ({
+        ok: true,
+        favorites: [],
+        operations: [{
+          id: 'stale-op',
+          kind: 'install' as const,
+          target: 'acme/demo',
+          status: 'running' as const,
+          startedAt: Date.now() - STALE_RUNNING_OPERATION_MS - 1_000,
+          log: '',
+        }],
+      })),
+    })
+    const installBtnAfterStale = await screen.findByRole('button', { name: en.install })
+    await waitFor(() => {
+      expect(installBtnAfterStale).toHaveProperty('disabled', false)
+    })
+
+    cleanup()
+
+    // Genuine fresh running operation keeps global Install button disabled.
+    renderMarket({
+      getMarketState: vi.fn(async () => ({
+        ok: true,
+        favorites: [],
+        operations: [{
+          id: 'fresh-op',
+          kind: 'install' as const,
+          target: 'acme/demo',
+          status: 'running' as const,
+          startedAt: Date.now() - 5_000,
+          log: '',
+        }],
+      })),
+    })
+    const installBtnDuringFresh = await screen.findByRole('button', { name: en.install })
+    await waitFor(() => {
+      expect(installBtnDuringFresh).toHaveProperty('disabled', true)
+    })
   })
 })

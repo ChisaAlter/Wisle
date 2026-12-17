@@ -12,7 +12,7 @@ import {
   SettingsGroup,
   StateDot,
   Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarketLocaleKey } from './locales.ts'
 import type {
   IdeImportApplyResult,

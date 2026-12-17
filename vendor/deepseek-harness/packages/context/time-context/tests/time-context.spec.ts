@@ -762,7 +762,7 @@ describe('injectionPolicy KV-cache scheduling', () => {
 
   it('turn-start injects on first eligible step of a turn if step 1 had no injection, then skips later steps', async () => {
     const { ctx } = await mount({ injectionPolicy: 'turn-start', refreshIntervalMs: 0 })
-    const session = Session.create(brandString<SessionId>('turn-start-mid'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('turn-start-mid') })
     openMessageTurn(session, 1)
 
     await fire(ctx, sessionAgent(session), 1, 2)
@@ -809,7 +809,7 @@ describe('injectionPolicy KV-cache scheduling', () => {
 
     // Replaying existing history in a fresh plugin instance still suppresses duplicate injection.
     const { ctx: firstCtx } = await mount({ injectionPolicy: 'session-start', refreshIntervalMs: 0 })
-    const resumed = Session.create(brandString<SessionId>('session-start-resumed'))
+    const resumed = await createUnpublishedSession(firstCtx, { id: brandString<SessionId>('session-start-resumed') })
     openMessageTurn(resumed, 1)
     await fire(firstCtx, sessionAgent(resumed), 1, 1)
     expect(contextTexts(resumed)).toHaveLength(1)

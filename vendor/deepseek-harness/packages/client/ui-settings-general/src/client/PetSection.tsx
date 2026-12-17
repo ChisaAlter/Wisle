@@ -6,8 +6,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, SegmentedTabs, SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow, SettingsSelect, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, SegmentedTabs, SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow, SettingsSelect, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { desktopShell } from './desktop-shell.ts'
 import type { Live2dPetSettings, Live2dPetSettingsResult } from './desktop-shell.ts'

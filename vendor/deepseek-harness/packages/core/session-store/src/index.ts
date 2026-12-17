@@ -13,6 +13,8 @@ import type { Scoped } from '@deepseek-ai/dsh-scope'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Message, ToolHistory } from '@deepseek-ai/dsh-llm'
 import {
+  isSurfaceEligibleType,
+  KNOWN_SESSION_EVENT_TYPES,
   needsInheritedSeedMarker,
   repairMalformedToolCalls,
   sanitizeSessionAppendData,
@@ -33,6 +35,7 @@ import type {
   SessionConstructionOptions,
   SessionHeader,
   SessionId,
+  SessionLogMetadata,
   SessionMessageProjection,
   SessionSurface,
   SurfaceEventType,
@@ -181,14 +184,22 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
 function snapshotAppend(
   type: SessionEventType,
   data: SessionEventMap[SessionEventType] | undefined,
-  opts: SurfaceIntent | undefined,
+  opts: SurfaceIntent | SessionLogMetadata | undefined,
   subject: string,
 ) {
+  const ignorable = opts !== undefined && 'ignorable' in opts ? opts.ignorable : undefined
+  if (ignorable !== undefined && (ignorable !== true || isSurfaceEligibleType(type))) {
+    throw new TypeError('ignorable: true is only valid for informational log-only appends')
+  }
+  if (!isSurfaceEligibleType(type) && !KNOWN_SESSION_EVENT_TYPES.has(type) && (opts?.surfaceOp !== undefined || opts?.sourceEventSeqs !== undefined)) {
+    throw new TypeError('log-only appends cannot carry surface metadata')
+  }
   const surfaceOp = opts?.surfaceOp
   const sourceEventSeqs = opts?.sourceEventSeqs
   const dataSnapshot = snapshotJsonValue(data)
   if (dataSnapshot === undefined) throw new Error(`${subject} carries non-JSON-serializable data`)
   const surface = snapshotJsonValue({
+    ...ignorable === true ? { ignorable: true } : {},
     ...sourceEventSeqs === undefined ? {} : { sourceEventSeqs },
     ...surfaceOp === undefined ? {} : { surfaceOp },
   })
@@ -364,16 +375,16 @@ export class Session implements SessionInterface {
   append<T extends SessionEventType>(
     type: T,
     data: SessionEventMap[T],
-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
+    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: SessionLogMetadata]
   ): SessionEvent<T>
   append(
     type: SessionEventType | readonly SessionEventInput[],
     data?: SessionEventMap[SessionEventType],
-    ...opts: [opts?: SurfaceIntent]
+    ...opts: [opts?: SurfaceIntent | SessionLogMetadata]
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     const preEntry = this.publicationEntry()
-    const safeData = sanitizeSessionAppendData(type, data, preEntry?.emitCtx[Context.root])
+    const safeData = sanitizeSessionAppendData(type, data, preEntry?.emitCtx[Context.root]) as SessionEventMap[SessionEventType]
     const snapshot = snapshotAppend(type, safeData, opts[0], `session event "${type}"`)
     // Payload getters can detach the Session while the snapshots are read.
     const entry = this.publicationEntry()
@@ -396,7 +407,7 @@ export class Session implements SessionInterface {
       const input = inputs.at(index)
       if (input === undefined) throw new Error(`session batch has an empty member at index ${index}`)
       const [type, data, surfaceOpts] = input
-      const safeData = sanitizeSessionAppendData(type, data, scope)
+      const safeData = sanitizeSessionAppendData(type, data, scope) as SessionEventMap[SessionEventType]
       return snapshotAppend(type, safeData, surfaceOpts, `session batch member ${index} ("${type}")`)
     })
     // Payload getters may append to or detach the Session.

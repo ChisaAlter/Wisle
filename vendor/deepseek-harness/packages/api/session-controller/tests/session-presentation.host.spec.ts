@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import { checkpointRowsOf, createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionPresentation, SessionListMetadata } from '../src/types.ts'
 import { createSessionTestRemote, installSessionReadTestServices, type TestSessionRemote } from './test-remote.ts'
 
@@ -26,19 +29,31 @@ async function harness(): Promise<{ ctx: Context; remote: TestSessionRemote }> {
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
   // AgentRegistry injects the projection service, so it mounts after it exists.
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   await ctx.plugin(AgentRegistry)
   ctx.agents.setFactory({
-    createAgent: (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
       const agent = { id: session.id, session, status: 'idle', ctx: ownerCtx } as Agent
-      ctx.agents.register(agent)
-      return Promise.resolve({ agent, dispose: () => Promise.resolve() })
+      await ctx.agents.register(agent)
+      return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('resume must not run in this fixture')),
+    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
+      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+      ctx.effect(function* () {
+        yield ctx.sessions.enter(session)
+        ctx.sessions.announce(session)
+      }, 'presentation-test.createFromData()')
+      const agent = { id: session.id, session, status: 'idle', ctx: ownerCtx } as Agent
+      await options.setup?.(ownerCtx, agent)
+      await ctx.agents.register(agent)
+      return { agent, dispose: () => data.close() }
+    },
   })
   return { ctx, remote: await createSessionTestRemote(ctx, defaults) }
 }
@@ -79,7 +94,7 @@ describe('session presentation host commands', () => {
     expect(session.snapshotEvents().map(event => event.type)).toEqual(['session/presentation'])
     expect(session.snapshotEvents()[0]).toMatchObject({ seq: 0, data: presentation })
     expect(metadataOf(ctx, session)).toEqual({ blank: true, lastPromptAt: null, presentation })
-    expect(ctx.sessionProjections.checkpoint(session).sessionListMetadata).toMatchObject({ ver: 1 })
+    expect(checkpointRowsOf(ctx, session).sessionListMetadata).toMatchObject({ ver: 1 })
 
     await expect(listedItem(remote, id)).resolves.toMatchObject({
       blank: true,

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
 import type { StartedToolCall, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { SessionProjectionMap } from '@deepseek-ai/dsh-api-session-controller/client'
-import { allowAllAccess, contextMenuHook, makeTranslate, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, makeTranslate, responsiveHooks, sessionSnapshot, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { en } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { en as common } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
@@ -40,6 +40,8 @@ function preparation(name: string, args = new PartialArguments()): Extract<Props
   const sessionId = 'preparing-session' as Props['sessionId']
   return {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     getFileTriggerProps: () => ({}),
     useContextMenu: contextMenuHook(), resolveFilePath: path => path,
     phase: 'preparing', callId: 'call', toolName: name,

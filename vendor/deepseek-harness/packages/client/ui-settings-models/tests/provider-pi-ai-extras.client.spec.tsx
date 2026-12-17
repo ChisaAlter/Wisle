@@ -290,8 +290,10 @@ describe('pi-ai provider extras', () => {
 
     fireEvent.click(screen.getByRole('button', { name: en.testConnection }))
     expect(discoverModels).toHaveBeenCalledOnce()
-    // Non-blocking: submit button and key input remain interactive while testing is in flight.
+    // Non-blocking: submit button and key replace/input controls remain interactive while testing is in flight.
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.keyReplace }).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: en.keyReplace }))
     expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).disabled).toBe(false)
 
     await act(async () => {
@@ -303,6 +305,7 @@ describe('pi-ai provider extras', () => {
 
     // Saved models list was never overwritten by Test Connection.
     fireEvent.click(screen.getByText(en.customized))
+    fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
     expect(screen.getByDisplayValue<HTMLInputElement>('saved-model').value).toBe('saved-model')
 
     // Refused discovery reports explicit error message inline.

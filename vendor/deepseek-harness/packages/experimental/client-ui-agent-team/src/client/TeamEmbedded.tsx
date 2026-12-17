@@ -1,7 +1,7 @@
 /** The Team presented inside an owner's own surface, without a header entry or toolbar of its own. */
 import { useEffect, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TeamBody, type TeamBodyProps } from './TeamAction.tsx'
 import actionCss from './TeamAction.module.css'
 

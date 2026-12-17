@@ -607,13 +607,13 @@ export class PiAiAdapter extends LlmAdapter {
       let lastResponse: ProviderResponse | undefined
       const events = snapshot.models.streamSimple(requestModel, context, {
         ...profileOptions(profile, reasoning, apiKey),
-        onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
         onResponse: (response) => {
+          lastResponse = response
           recordRetryAfter(response.headers)
         },
         ...supportsCustomFetch(model.api) ? {

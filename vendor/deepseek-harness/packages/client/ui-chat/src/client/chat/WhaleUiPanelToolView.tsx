@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   whaleUiSurfaceRegistry,
   type AssistantWhaleUi,

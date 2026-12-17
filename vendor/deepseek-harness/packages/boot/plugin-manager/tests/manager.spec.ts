@@ -1108,15 +1108,56 @@ it('restores the manifest and lockfile after a failed package run, classifying t
   expect(install).toHaveBeenCalledTimes(4)
 })
 
-it('keeps saved changes after activation failure and allows a corrected configuration to retry', async () => {
+it('rolls back saved changes after activation failure and allows a corrected configuration to retry', async () => {
   const { manager, dir } = await fixture()
-  writeFileSync(join(dir, 'cordis.patch.yml'), '- id: managed\n  disabled: true\n  config: { fail: true }\n')
+  const before = '- id: managed\n  disabled: true\n  config: { fail: true }\n'
+  writeFileSync(join(dir, 'cordis.patch.yml'), before)
   const id = (await manager.listPlugins()).find(row => row.patchId === 'managed')!.entryId
-  expect(await manager.setPluginEnabled(id, true)).toMatchObject({ changed: true, application: 'failed' })
-  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toContain('disabled: false')
+  expect(await manager.setPluginEnabled(id, true)).toMatchObject({
+    changed: false, application: 'failed',
+    error: { code: 'operation-error', diagnostic: expect.stringContaining('test activation failed') as string },
+  })
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toBe(before)
+  expect((await manager.listPlugins()).find(row => row.patchId === 'managed')?.enabled).toBe(false)
   writeFileSync(join(dir, 'cordis.patch.yml'), '- id: managed\n  disabled: true\n  config: { fail: false }\n')
   const result = await manager.setPluginEnabled(id, true)
-  expect(result, JSON.stringify(result)).toMatchObject({ application: 'applied' })
+  expect(result, JSON.stringify(result)).toMatchObject({ changed: true, application: 'applied' })
+})
+
+it('rolls back package.json and unloads failed entries when setBundleEnabled fails activation', async () => {
+  const { manager, dir, bundle, ctx } = await fixture()
+  bundle('broken', [{ id: 'broken', name: './plugin.mjs', config: { fail: true } }])
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, broken: '1.0.0' }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  const failed = await manager.setBundleEnabled('broken', true)
+  expect(failed).toMatchObject({
+    changed: false, application: 'failed',
+    error: { code: 'operation-error', diagnostic: expect.stringContaining('test activation failed') as string },
+  })
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+  expect(readProfileManifest('test', dir).dsh?.profile?.bundles).not.toContain('broken')
+  expect((await manager.listBundles()).find(row => row.name === 'broken')?.enabled).toBe(false)
+  expect([...ctx.loader.entries()].some(entry => entry.id === 'include:broken')).toBe(false)
+  const managedId = (await manager.listPlugins()).find(row => row.patchId === 'managed')!.entryId
+  expect(await manager.setPluginEnabled(managedId, false)).toMatchObject({ application: 'applied', warnings: [] })
+})
+
+it('removes a newly created cordis.patch.yml when setPluginEnabled fails activation', async () => {
+  const { manager, dir, bundle, profile } = await fixture()
+  bundle('off', [{ id: 'off-plugin', name: './plugin.mjs', disabled: true, config: { fail: true } }])
+  expect(await manager.setBundleEnabled('off', true)).toMatchObject({ application: 'applied' })
+  rmSync(profile.patchPath, { force: true })
+  expect(existsSync(profile.patchPath)).toBe(false)
+  const offId = (await manager.listPlugins()).find(row => row.patchId === 'off-plugin')!.entryId
+  expect(await manager.setPluginEnabled(offId, true)).toMatchObject({
+    changed: false, application: 'failed',
+    error: { code: 'operation-error', diagnostic: expect.stringContaining('test activation failed') as string },
+  })
+  expect(existsSync(profile.patchPath)).toBe(false)
+  expect((await manager.listPlugins()).find(row => row.patchId === 'off-plugin')?.enabled).toBe(false)
+  expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toContain('off')
 })
 
 
@@ -1253,13 +1294,20 @@ it('keeps a valid installed bundle when its subsequent activation fails', async 
 
 it('returns unchanged failures as warnings while toggling and removing another bundle', async () => {
   const { manager, dir, bundle, ctx } = await fixture()
-  bundle('broken', [
-    { id: 'broken', name: './plugin.mjs', config: { fail: true } },
-    { id: 'missing', name: './missing.mjs' },
-    { id: 'pending', name: './pending.mjs' },
-  ])
-  writeFileSync(join(dir, 'node_modules/broken/pending.mjs'), 'export const inject = ["unavailable"]; export function apply() {}')
-  expect(await manager.setBundleEnabled('broken', true)).toMatchObject({ application: 'failed' })
+  const install = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async () => {
+    bundle('broken', [
+      { id: 'broken', name: './plugin.mjs', config: { fail: true } },
+      { id: 'missing', name: './missing.mjs' },
+      { id: 'pending', name: './pending.mjs' },
+    ])
+    writeFileSync(join(dir, 'node_modules/broken/pending.mjs'), 'export const inject = ["unavailable"]; export function apply() {}')
+    const manifest = readProfileManifest('test', dir)
+    manifest.dependencies = { ...manifest.dependencies, broken: '1' }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    return { exitCode: 0, output: '', truncated: false, logPath: '/operation.log' }
+  })
+  expect(await manager.installBundle('broken')).toMatchObject({ application: 'failed', stage: 'enable' })
+  install.mockRestore()
   const brokenId = (await manager.listPlugins()).find(row => row.patchId === 'broken')!.entryId
   expect(await manager.setPluginEnabled(brokenId, true)).toMatchObject({ application: 'failed' })
   expect(await manager.setBundleEnabled('broken', true)).toMatchObject({ application: 'failed' })

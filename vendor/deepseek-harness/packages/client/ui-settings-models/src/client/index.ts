@@ -67,16 +67,16 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
 
 /**
  * Wrap live remotes into the leftover vision picker's RpcResult envelope.
- * `session.modelCatalog` now carries `inputModalities`; `settings.mutate` is
+ * `models.catalog` now carries `inputModalities`; `settings.mutate` is
  * three arguments on the wire.
- * @param ctx - client root whose `remote.session` and `remote.settings` are injected.
+ * @param ctx - client root whose `remote.models` and `remote.settings` are injected.
  * @returns the picker wire face.
  */
 function visionPickerApi(ctx: ClientContext): VisionPickerApi {
   return {
     llm: {
       models: async () => {
-        const response = await ctx.remote.session.modelCatalog()
+        const response = await ctx.remote.models.catalog()
         if (!response.ok) {
           return { result: { ok: false, error: { message: response.error.message } } }
         }

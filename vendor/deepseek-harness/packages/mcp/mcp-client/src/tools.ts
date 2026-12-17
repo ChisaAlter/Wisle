@@ -488,6 +488,8 @@ interface McpContentBlock {
 interface PreparedProjection {
   /** Canonical MCP value returned by execute before registry materialization. */
   value: McpResult
+  /** Text-only fallback content rendered before image projection. */
+  fallback: ContentBlock[]
   /** Image-enriched or explicit-refusal projection prepared during execute. */
   content: ContentBlock[]
 }

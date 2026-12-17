@@ -25,6 +25,17 @@ export const zh = {
   'browser.loading': '加载中…',
   'browser.truncated': '文件夹过多，仅显示开头部分。',
   'browser.showHidden': '显示隐藏文件',
+  'browser.goHome': '转到主目录',
+  'browser.computer': '此电脑',
+  'browser.retry': '重试',
+  'browser.dismiss': '关闭提示',
+  'browser.close': '关闭',
+  'browser.tabLocal': '本机',
+  'browser.tabRemote': '远程',
+  'browser.nativePicker': 'Windows 系统选择器',
+  'browser.nativeDescription': '使用 Windows 系统窗口选择本地目录。关闭开关可切回应用内浏览。',
+  'browser.openNative': '选择文件夹',
+  'browser.openingNative': '选择中…',
 }
 
 /** Every key the dialog translates. */
@@ -45,7 +56,31 @@ export const en: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Loading…',
   'browser.truncated': 'Too many folders to list; only the beginning is shown.',
   'browser.showHidden': 'Show hidden files',
+  'browser.goHome': 'Go to Home',
+  'browser.computer': 'This PC',
+  'browser.retry': 'Retry',
+  'browser.dismiss': 'Dismiss notification',
+  'browser.close': 'Close',
+  'browser.tabLocal': 'Local',
+  'browser.tabRemote': 'Remote',
+  'browser.nativePicker': 'Windows folder picker',
+  'browser.nativeDescription': 'Choose a local folder with the Windows dialog. Turn off to browse in-app.',
+  'browser.openNative': 'Choose folder',
+  'browser.openingNative': 'Choosing…',
 }
+
+const enExtras = {
+  'browser.goHome': en['browser.goHome'],
+  'browser.computer': en['browser.computer'],
+  'browser.retry': en['browser.retry'],
+  'browser.dismiss': en['browser.dismiss'],
+  'browser.tabLocal': en['browser.tabLocal'],
+  'browser.tabRemote': en['browser.tabRemote'],
+  'browser.nativePicker': en['browser.nativePicker'],
+  'browser.nativeDescription': en['browser.nativeDescription'],
+  'browser.openNative': en['browser.openNative'],
+  'browser.openingNative': en['browser.openingNative'],
+} as const
 
 /** Japanese dictionary. */
 export const ja: Record<DirectoryBrowserLocaleKey, string> = {
@@ -62,6 +97,8 @@ export const ja: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': '読み込み中…',
   'browser.truncated': 'フォルダが多すぎて一覧表示できません。先頭のみ表示しています。',
   'browser.showHidden': '隠しファイルを表示',
+  ...enExtras,
+  'browser.close': '閉じる',
 }
 
 /** Spanish dictionary. */
@@ -79,6 +116,8 @@ export const es: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Cargando…',
   'browser.truncated': 'Hay demasiadas carpetas; solo se muestra el principio.',
   'browser.showHidden': 'Mostrar archivos ocultos',
+  ...enExtras,
+  'browser.close': 'Cerrar',
 }
 
 /** French dictionary. */
@@ -96,6 +135,8 @@ export const fr: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Chargement…',
   'browser.truncated': 'Trop de dossiers à afficher ; seul le début est affiché.',
   'browser.showHidden': 'Afficher les fichiers cachés',
+  ...enExtras,
+  'browser.close': 'Fermer',
 }
 
 /** German dictionary. */
@@ -113,6 +154,8 @@ export const de: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Laden…',
   'browser.truncated': 'Zu viele Ordner; nur der Anfang wird angezeigt.',
   'browser.showHidden': 'Versteckte Dateien anzeigen',
+  ...enExtras,
+  'browser.close': 'Schließen',
 }
 
 /** Russian dictionary. */
@@ -130,6 +173,8 @@ export const ru: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Загрузка…',
   'browser.truncated': 'Папок слишком много; показана только начальная часть списка.',
   'browser.showHidden': 'Показать скрытые файлы',
+  ...enExtras,
+  'browser.close': 'Закрыть',
 }
 
 /** Portuguese dictionary. */
@@ -147,4 +192,6 @@ export const pt: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.loading': 'Carregando…',
   'browser.truncated': 'Há pastas demais; apenas o início é exibido.',
   'browser.showHidden': 'Mostrar arquivos ocultos',
+  ...enExtras,
+  'browser.close': 'Fechar',
 }

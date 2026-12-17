@@ -1,13 +1,13 @@
 /** Registers the Diff page type in the right Sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCommand, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-surfaces/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { IconFilesDiffOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconFilesDiffOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DiffPanel, type DiffPanelInjected } from './DiffPanel.tsx'
 import { appendToDraft } from './draft.ts'
 import { en, NS, zh, type DiffKey } from './locales.ts'
@@ -17,7 +17,7 @@ export type { DiffPanelInjected, DiffPanelProps } from './DiffPanel.tsx'
 export type { DiffKey } from './locales.ts'
 export type { DiffBranchRef, DiffCommandAction, DiffFile, DiffHunk, DiffLine, DiffShellInjected, GitBranchListResult, GitDiffOptions, GitDiffResult, GitStatusEntriesResult, GitStatusEntry } from './shell.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Diff surface copy. */
     diff: DiffKey

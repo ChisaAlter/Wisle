@@ -183,7 +183,6 @@ export function registerChatNodeRenderers(
     store: whaleUiStore,
     inject: (sessionId): AssistantNodeInjected => ({
       ...injectWhaleUi(sessionId),
-      hooks: { presentation, whaleUiTheme, whaleUiLocale },
       resolveFilePath: sessionFilePath(ctx, sessionId),
       fileMentions: (owner, getFileTriggerProps) => ctx.get('chatFileMentions')?.forClosing(owner, sessionId, getFileTriggerProps),
     }),

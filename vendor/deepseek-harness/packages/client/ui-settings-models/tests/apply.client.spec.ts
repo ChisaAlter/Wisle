@@ -60,7 +60,18 @@ async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), se
       initializeDefaultModel: vi.fn(async () => ({ ok: true, value: undefined })),
     },
     settings: mock.remote.settings,
-    models: { initializeDefaultModel: vi.fn(async () => ({ ok: true, value: undefined })) },
+    models: {
+      catalog: vi.fn(() => Promise.resolve({
+        ok: true,
+        value: {
+          default: { provider: '', model: '' },
+          routableProviders: [],
+          groups: [],
+          failures: [],
+        },
+      })),
+      initializeDefaultModel: vi.fn(async () => ({ ok: true, value: undefined })),
+    },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, remote }

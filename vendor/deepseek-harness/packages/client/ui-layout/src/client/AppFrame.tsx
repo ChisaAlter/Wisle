@@ -57,15 +57,6 @@ export type AppFrameProps =
   & PropsLocale<'layout'>
   & InjectFace<AppFrameInjected>
 
-/**
- * Inert attribute props. React 18 forwards `inert` only as a string, and React 19 treats an empty
- * string as false; a non-empty string sets the attribute under both. Typed `object` because React 18's
- * DOM types omit `inert` and React 19's declare it boolean.
- */
-function inertProps(inert: boolean): object {
-  return inert ? { inert: 'inert' } : {}
-}
-
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode }) {
   return <div className={css.centerCol} data-dsh-frame-region="center">{props.children}</div>

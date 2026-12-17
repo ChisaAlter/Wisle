@@ -1,6 +1,6 @@
 /** Pure domain view models and input parsers for the Gateway settings tab. */
 
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteIceServer, RemoteSnapshot, RemoteTransportMode } from './desktop-shell.ts'
 import type { RemoteLocaleKey } from './locales.ts'
 

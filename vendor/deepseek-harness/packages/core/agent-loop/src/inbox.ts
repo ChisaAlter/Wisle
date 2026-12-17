@@ -263,7 +263,7 @@ export class ReactLoopInbox implements InboxContract {
   move(messageId: MessageId, toIndex: number): boolean {
     const location = this.locate(messageId)
     if (location === undefined) return false
-    const inbox = this.readState()[location.target]
+    const inbox = this.readState().queues[location.target]
     const truncated = Math.trunc(toIndex)
     const destination = Math.min(
       Math.max(Number.isNaN(truncated) ? location.index : truncated, 0),

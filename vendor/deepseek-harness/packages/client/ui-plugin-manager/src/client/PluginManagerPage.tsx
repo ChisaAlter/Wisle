@@ -423,6 +423,12 @@ function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Tran
  * A bundle's enable switch on its card and its page: locked, saying why, for
  * one the Host protects; off and locked for one it cannot read.
  */
+/** Whether a disabled bundle's error prevents turning it on from the switch. */
+function isEnableBlocked(pkg: PackageView): boolean {
+  return !pkg.enabled && pkg.error !== undefined
+    && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined))
+}
+
 function EnableSwitch({ pkg, title, t, busy, onSetEnabled }: {
   readonly pkg: PackageView
   readonly title: string
@@ -430,6 +436,12 @@ function EnableSwitch({ pkg, title, t, busy, onSetEnabled }: {
   readonly busy: boolean
   readonly onSetEnabled: (enabled: boolean) => void
 }): ReactNode {
+  const blocked = isEnableBlocked(pkg)
+  const disabledTitle = pkg.readOnlyReason !== undefined
+    ? managementText({ code: pkg.readOnlyReason }, t)
+    : blocked && pkg.error !== undefined
+      ? managementText({ ...pkg.error, incompatible: [] }, t)
+      : undefined
   return (
     <span className={css.bundleToggle}>
       <span className={css.toggleProgress} role="status">
@@ -439,9 +451,8 @@ function EnableSwitch({ pkg, title, t, busy, onSetEnabled }: {
       <Switch
         checked={pkg.enabled}
         label={t('enableToggle', { name: title })}
-        disabled={busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
-          && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))}
-        {...pkg.readOnlyReason === undefined ? {} : { title: managementText({ code: pkg.readOnlyReason }, t) }}
+        disabled={busy || pkg.readOnlyReason !== undefined || blocked}
+        {...disabledTitle === undefined ? {} : { title: disabledTitle }}
         onChange={onSetEnabled}
       />
     </span>
@@ -633,7 +644,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
       />
       <MetadataError error={pkg.meta?.error} t={t} />
       {/* The card names an incompatibility without its requirement list; the page lists them. */}
-      {pkg.error !== undefined && (status === 'not-running' || pkg.error.code === 'unsupported-platform')
+      {pkg.error !== undefined && (status === 'not-running' || pkg.error.code === 'unsupported-platform' || isEnableBlocked(pkg))
         ? <p className={css.reason} role="status">{managementText({ ...pkg.error, incompatible: [] }, t)}</p>
         : null}
     </li>
@@ -1844,6 +1855,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                   <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
                     <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
                       disabled={!loaded || refreshing} onClick={props.refresh}
+                      feedback={state.refreshProgress?.phase === 'checking'
+                        ? t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })
+                        : undefined}
                       icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
                       {state.refreshProgress?.phase === 'checking'
                         ? <span className={`${css.toolbarLabel} ${css.refreshCount}`}>{t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })}</span>

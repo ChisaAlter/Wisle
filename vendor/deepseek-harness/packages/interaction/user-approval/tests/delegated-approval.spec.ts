@@ -1,19 +1,26 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import ApprovalService from '../src/index.ts'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '../src/types.ts'
 
 async function setup() {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ApprovalService)
   const ownerId = SessionId('lead'), childId = SessionId('member')
-  const owner = { id: ownerId, session: Session.create(ownerId), inject: vi.fn() } as unknown as Agent
-  const session = Session.create(childId, undefined, {
-    version: SESSION_FORMAT_VERSION, id: childId, createdAt: 0, isSeeded: false,
-    origin: 'subagent', parentSession: ownerId, cwd: 'C:\\project',
+  const owner = { id: ownerId, session: await createUnpublishedSession(ctx, { id: ownerId }), inject: vi.fn() } as unknown as Agent
+  const session = await createUnpublishedSession(ctx, {
+    id: childId,
+    header: {
+      version: SESSION_FORMAT_VERSION, id: childId, createdAt: 0, isSeeded: false,
+      origin: 'subagent', parentSession: ownerId, cwd: 'C:\\project',
+    },
   })
   const child = { id: childId, session, inject: vi.fn() } as unknown as Agent
   session.append('approval/policy', { policy: 'never', source: 'delegation' })

@@ -10,7 +10,7 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { HoverCardGroup, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
-import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RowDragProps } from '../src/client/rows/Rows.tsx'
 import type { SessionRowSelection } from '../src/client/rows/SessionSelection.tsx'
 import {
@@ -278,7 +278,7 @@ describe('workspace browser rows', () => {
     }
     const renderSlot = vi.fn(() => null)
     const props = { now: 0, t, renderSlot, useContextMenu: contextMenuHook(), onRenameRequest: vi.fn(),
-      useContextMenuTarget: ((select) => select(null)) as SessionNodeItemProps['useContextMenuTarget'] }
+      useContextMenuOpener: ((select) => select(null)) as SessionNodeItemProps['useContextMenuOpener'] }
     const next = vi.fn()
     const view = render(<SessionNodeItem {...props} node={node} currentId="one" onOpen={vi.fn()} drag={dragProps()} />)
     expect(renderSlot).toHaveBeenCalled()

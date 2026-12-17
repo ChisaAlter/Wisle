@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { Button } from '../../vendor/deepseek-harness/packages/client/ui-primitives/src/Button';
+import { Button } from '../../vendor/deepseek-harness/packages/client/ui-primitives/src/client/Button';
 import { ActionButton } from '../../vendor/dsh-im/plugin-src/client/feedback';
 import { installImStyles } from '../../vendor/dsh-im/plugin-src/client/styles';
 import { installFeishuStyles } from '../../vendor/dsh-im/plugin-src/client/channels/feishu/styles';

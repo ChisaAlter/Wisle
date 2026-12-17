@@ -18,7 +18,7 @@ import type { PopupSpec, TokenSegment } from '../src/client/popup.ts'
 import { PopupSelectController } from '../src/client/popup.ts'
 import { PopupSelectView } from '../src/client/PopupSelectView.tsx'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PRESENCE_EXIT_MS } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { zh } from '../src/client/locales.ts'
 

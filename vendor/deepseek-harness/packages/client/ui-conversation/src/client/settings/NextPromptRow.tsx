@@ -1,8 +1,8 @@
 /** Conversation Settings row for built-in next-prompt suggestions and optional dedicated model. */
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { SettingsSelect, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { SettingsSelect, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { NextPromptModelRoute } from '../../submission-settings.ts'
 import css from './BeamRow.module.css'
 

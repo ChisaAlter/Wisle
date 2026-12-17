@@ -83,7 +83,7 @@ function fixture() {
     const controller = new AbortController()
     const address = `dsh-resource://file/session/fixture/file.${format.extension}`
     const info: ReturnType<PreviewProps['useTabInfo']> = {
-      sidebar: { expanded: true, fullscreen: false }, panel: { id: brandString<PaneId>('pane'), isFloating: false },
+      sidebar: { expanded: true, fullscreen: false }, panel: { id: brandString<PaneId>('pane'), host: 'dock', rect: undefined, isFloating: false },
       tab: { id: brandString<TabId>(format.extension), title: `file.${format.extension}`, kind: 'file',
         contentId: address, visible: true, signal: controller.signal,
         navigation: { address, revision: 1, params: undefined },

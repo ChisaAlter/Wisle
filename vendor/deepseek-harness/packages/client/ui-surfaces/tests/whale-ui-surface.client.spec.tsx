@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSurfacesStore } from '../src/client/stores.ts'
 import { readBucket, writeSession } from '../src/client/persist.ts'
@@ -18,6 +18,8 @@ const resourceStub = (() => ({ status: 'none' as const, value: undefined, failur
 const STANDARD_PROPS = {
   SessionProvider: ({ children }: { children: React.ReactNode }) => children,
   ...allowAllAccess,
+  ...responsiveHooks(),
+  ...themeHooks(),
   useContextMenu: contextMenuHook(),
   usePanelInfo: panelInfoStub,
   useResource: resourceStub,

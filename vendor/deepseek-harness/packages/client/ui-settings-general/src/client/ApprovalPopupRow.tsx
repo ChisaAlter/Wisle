@@ -1,8 +1,8 @@
 /** Desktop-only General row: toggle the minimized bottom-right approval popup. */
 import { useEffect, useRef, useState } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell, type DesktopConfig } from './desktop-shell.ts'
 import css from './CloseBehaviorRow.module.css'
 

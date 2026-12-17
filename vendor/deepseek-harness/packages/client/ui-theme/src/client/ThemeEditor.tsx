@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Button, Input, focusWithoutRing, foregroundModalSurfaces, observeComposition,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ThemeFamily, ThemeSeeds } from '../theme-family.ts'
 import type { ThemeKey } from './locales.ts'
 import { sliderFillStyle } from './slider.ts'

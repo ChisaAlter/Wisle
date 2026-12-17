@@ -108,7 +108,7 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'remote.session', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'remote.models', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -519,9 +519,9 @@ export function apply(ctx: ClientContext): void {
   // because the whale plugin's own section disappears while it is disabled.
   if (shell?.getConfig && shell.saveConfig && shell.saveLive2dPetSettings) {
     const petInjected = (): PetSectionInjected => ({
-      // The look picker rides the session model catalog (image-capable
+      // The look picker rides the global model catalog (image-capable
       // routes), the same source the Models vision picker uses.
-      modelCatalog: () => ctx.remote.session.modelCatalog(),
+      modelCatalog: () => ctx.remote.models.catalog(),
     })
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section',

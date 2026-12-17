@@ -134,6 +134,7 @@ it('shows the same rejected fetch again after its feedback expires without chang
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(fetch.title).toBe('Endpoint unavailable')
+    fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('kept-model')
 
     await act(async () => { fireEvent.click(fetch) })

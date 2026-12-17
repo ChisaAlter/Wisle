@@ -8,7 +8,6 @@ import { cjkFriendlyStrong } from '../src/client/markdown/cjkFriendlyStrong.ts'
 import {
   MAX_KATEX_CACHE_BYTES, MAX_KATEX_CACHE_ENTRIES, MAX_KATEX_SOURCE_CHARS, renderTexToReact,
 } from '../src/client/markdown/katex.tsx'
-import { mathCompatibility } from '../src/client/markdown/mathCompatibility.ts'
 
 afterEach(cleanup)
 

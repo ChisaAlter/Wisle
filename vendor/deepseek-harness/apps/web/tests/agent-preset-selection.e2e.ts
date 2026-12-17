@@ -764,7 +764,7 @@ it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without
     const fresh = scaffold.ctx.agents.list().find(agent => agent.id !== creator.id && agent.id !== standard.id)
     if (fresh === undefined) throw new Error('Creator entry did not open a new blank Session')
     expect(scaffold.ctx.agentPresets.composedPreset(fresh.ctx)).toBe('cordis')
-    expect(scaffold.ctx.tools.schemas(fresh).map(tool => tool.name))
+    expect(scaffold.ctx.tools.getAll(fresh).map(tool => tool.name))
       .toEqual(expect.arrayContaining(['cordis_inspect_list', 'cordis_inspect_query', 'plugin_manager']))
     expect(fresh.session.snapshotEvents().some(event => event.type === 'user/message' || event.type === 'turn/start')).toBe(false)
     expect(scaffold.ctx.agentPresets.composedPreset(standard.ctx)).toBe('standard')

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
@@ -8,9 +10,17 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  return ctx
+}
+
 describe('Session log-only append metadata', () => {
-  it('snapshots an optional informational record without creating a chat surface and restores it from a seed', () => {
-    const session = Session.create(SessionId('log-only-metadata'))
+  it('snapshots an optional informational record without creating a chat surface and restores it from a seed', async () => {
+    const ctx = await memoryContext()
+    const session = await createUnpublishedSession(ctx, { id: SessionId('log-only-metadata') })
     const data = { input: { text: 'Exact auxiliary model input' } }
     const required = session.append('fixture/auxiliary-request', data)
     const optional = session.append('fixture/auxiliary-request', data, { ignorable: true })
@@ -21,7 +31,7 @@ describe('Session log-only append metadata', () => {
     expect(optional).not.toHaveProperty('sourceEventSeqs')
     expect(session.surface.nodes).toEqual([])
     expect(session.deriveMessages()).toEqual([])
-    const restored = Session.create(session.id, session.snapshotEvents())
+    const restored = await createUnpublishedSession(ctx, { id: session.id, seed: session.snapshotEvents() })
     const restoredEvents = restored.snapshotEvents()
     expect(restoredEvents).toHaveLength(3)
     expect(restoredEvents.slice(0, 2)).toEqual(session.snapshotEvents())
@@ -30,8 +40,9 @@ describe('Session log-only append metadata', () => {
     expect(restored.deriveMessages()).toEqual([])
   })
 
-  it('does not permit a producer to mark main messages ignorable or attach surface metadata to log records', () => {
-    const session = Session.create(SessionId('required-main-history'))
+  it('does not permit a producer to mark main messages ignorable or attach surface metadata to log records', async () => {
+    const ctx = await memoryContext()
+    const session = await createUnpublishedSession(ctx, { id: SessionId('required-main-history') })
     const message = createUserMessage({ content: [{ type: 'text', text: 'Human prompt' }], source: { kind: 'user' } })
     expect(() => Reflect.apply(session.append, session, [
       'user/message', message, { surfaceOp: 'append', ignorable: true },

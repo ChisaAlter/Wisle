@@ -386,12 +386,13 @@ describe('UserQuestionService', () => {
 
   it('rejects timed wait for both plan-review and approval intents so viewers can never answer them', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(UserQuestionService)
     const p = { ask: vi.fn(async () => ({ answers: [] })) }
     registerAnswerer(ctx, p)
-    const agent = liveAgent('owner-session')
+    const agent = await liveAgent('owner-session')
     ctx.agents.enter(agent)
 
     await expect(ctx.userQuestions.askTimed({
@@ -473,7 +474,7 @@ describe('desktop durable questions', () => {
   it('records an answer once, releases the group waiter, and replays the same call', async () => {
     const ctx = await timedContext()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const agent = liveAgent('desktop-durable-answer')
+    const agent = await liveAgent('desktop-durable-answer')
     ctx.agents.enter(agent)
     agent.session.append('turn/start', { turn: 1 })
     registerAnswerer(ctx, { ask: () => new Promise(() => {}) })
@@ -491,7 +492,7 @@ describe('desktop durable questions', () => {
   it('records cancellation and rejects the live group waiter', async () => {
     const ctx = await timedContext()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const agent = liveAgent('desktop-durable-cancel')
+    const agent = await liveAgent('desktop-durable-cancel')
     ctx.agents.enter(agent)
     agent.session.append('turn/start', { turn: 1 })
     registerAnswerer(ctx, { ask: () => new Promise(() => {}) })
@@ -1098,7 +1099,7 @@ describe('fixed approval presentation', () => {
   it('blocks answering a continued approval or plan-review question once intent is preserved in projection', async () => {
     const ctx = await timedContext()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const agent = liveAgent('continued-intent-guard')
+    const agent = await liveAgent('continued-intent-guard')
     ctx.agents.enter(agent)
     const approvalCallId = brandString<ToolCallId>('call_continued_approval')
     const schema: ToolSchema = {
@@ -1152,7 +1153,7 @@ describe('fixed approval presentation', () => {
   it('checks assertLiveRoot before owner-only intent validation in askTimed (matching ask)', async () => {
     const ctx = await timedContext()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const nonLiveAgent = liveAgent('not-registered-agent')
+    const nonLiveAgent = await liveAgent('not-registered-agent')
     await expect(ctx.userQuestions.askTimed(
       { agent: nonLiveAgent, questions: [question] },
       brandString<ToolCallId>('call_not_live'),

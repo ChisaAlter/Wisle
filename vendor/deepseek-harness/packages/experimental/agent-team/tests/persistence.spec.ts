@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -142,7 +142,8 @@ async function persistedChild(
     agentProvider: 'mock',
     agentModel: 'mock',
   })
-  const child = ctx.sessions.create(childId, {
+  const child = await createLiveSession(ctx, {
+    id: childId,
     meta: { parentSession: rootId, origin: 'subagent' },
   })
   child.append('subagent/descriptor', descriptor)
@@ -151,11 +152,7 @@ async function persistedChild(
     start: 0,
     inserted: [message],
   })
-  // Live sessions persist only through an attached agent-loop writer; this
-  // bare fixture session seeds its durable log directly for the cold restart.
-  const handle = await ctx.sessionPersistence.create(child.header)
-  await handle.append(child.snapshotEvents())
-  await handle.close()
+  await ctx.sessions.flush(child)
   return child
 }
 

@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { HostObservable, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './contract/slots.ts'
-import type { BrowseFlowInjected, DirectoryBrowserDialogProps } from './flow.ts'
+import type { BrowseFlowInjected, BrowseFlowSlotInjected, DirectoryBrowserDialogProps } from './flow.ts'
 import {
   BrowseDirectoryFlow, BrowseDirectoryFlowHero, BrowseDirectoryFlowPicker, BrowseDirectoryFlowSidebar, DirectoryBrowserDialog,
 } from './flow.ts'
@@ -69,42 +69,7 @@ export const inject = ['slots', 'uiWorkspace', 'locale']
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, {
-    zh: {
-      ...zh,
-      'browser.goHome': '转到主目录',
-      'browser.computer': '此电脑',
-      'browser.retry': '重试',
-      'browser.dismiss': '关闭提示',
-      'browser.close': '关闭',
-      'browser.tabLocal': '本机',
-      'browser.tabRemote': '远程',
-      'browser.nativePicker': 'Windows 系统选择器',
-      'browser.nativeDescription': '使用 Windows 系统窗口选择本地目录。关闭开关可切回应用内浏览。',
-      'browser.openNative': '选择文件夹',
-      'browser.openingNative': '选择中…',
-    },
-    en: {
-      ...en,
-      'browser.goHome': 'Go to Home',
-      'browser.computer': 'This PC',
-      'browser.retry': 'Retry',
-      'browser.dismiss': 'Dismiss notification',
-      'browser.close': 'Close',
-      'browser.tabLocal': 'Local',
-      'browser.tabRemote': 'Remote',
-      'browser.nativePicker': 'Windows folder picker',
-      'browser.nativeDescription': 'Choose a local folder with the Windows dialog. Turn off to browse in-app.',
-      'browser.openNative': 'Choose folder',
-      'browser.openingNative': 'Choosing…',
-    },
-    ja: { ...ja, 'browser.close': '閉じる' },
-    es: { ...es, 'browser.close': 'Cerrar' },
-    fr: { ...fr, 'browser.close': 'Fermer' },
-    de: { ...de, 'browser.close': 'Schließen' },
-    ru: { ...ru, 'browser.close': 'Закрыть' },
-    pt: { ...pt, 'browser.close': 'Fechar' },
-  }), 'directory-picker-browse: dialog dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'directory-picker-browse: dialog dictionaries')
 
   // Each flow entry declares its own `.remote` child hole (the registry
   // rejects a child key declared twice, so one shared key cannot serve both
@@ -126,7 +91,7 @@ export function apply(ctx: ClientContext): void {
   const pickNativeDirectory = shell?.platform === 'win32' && typeof shell.pickWorkspaceDirectory === 'function'
     ? shell.pickWorkspaceDirectory.bind(shell)
     : undefined
-  const injected = (remoteHole: RemoteFlowSlotName) => (): BrowseFlowInjected => ({
+  const injected = (remoteHole: RemoteFlowSlotName) => (): BrowseFlowSlotInjected => ({
     listDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),
     createDirectory: (path, name) => ctx.uiWorkspace.createDirectory(path, name),
     pickNativeDirectory,

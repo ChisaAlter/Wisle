@@ -7,8 +7,9 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LlmRuntime, { createUserMessage, LlmError, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { LlmFailure, ResolvedRetryPolicy, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
@@ -262,13 +263,19 @@ describe('agent/request-error', () => {
       type: 'turn/end',
       data: { reason: { kind: 'error', error: { code: 'TIMEOUT' } } },
     })
-    expect(() => Session.fromRestore(
-      agent.session.id,
-      structuredClone([...events]),
-      structuredClone(agent.session.header),
-      SessionLogOffset(0),
-      'detached',
-    )).not.toThrow()
+    const replayCtx = new Context()
+    await replayCtx.plugin(MemorySessionDataService)
+    try {
+      expect(() => replaySessionFixture(replayCtx, {
+        id: agent.session.id,
+        events: structuredClone([...events]),
+        header: structuredClone(agent.session.header),
+        inheritedEventCount: SessionLogOffset(0),
+        eventState: 'detached',
+      })).not.toThrow()
+    } finally {
+      await replayCtx.fiber.dispose()
+    }
   })
 
   it('settles assistant/attempt when mid-stream LlmError fails before any visible text or reasoning arrives', async () => {

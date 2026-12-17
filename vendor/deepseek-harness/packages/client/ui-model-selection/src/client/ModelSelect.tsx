@@ -655,7 +655,7 @@ export function ModelSelect(
           data-dsh-motion="popover"
           data-state={motionState}
           aria-hidden={open ? undefined : true}
-          {...open ? {} : { inert: '' }}
+          inert={!open || undefined}
         >
           {pane.kind === 'root' && (
             <>

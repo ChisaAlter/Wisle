@@ -646,6 +646,47 @@ describe('PluginManagerController', () => {
     expect(installBundle).toHaveBeenCalledTimes(2)
   })
 
+  it('does not silently drop a new Discover install after a closed install becomes hidden unconfirmed or hidden settled', async () => {
+    const first = deferred<ReturnType<typeof ok<ChangeResult>>>()
+    const second = deferred<ReturnType<typeof ok<ChangeResult>>>()
+    const installBundle = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    const { plugins, face, state, controller, started } = bench({
+      installBundle,
+      cancelInstall: vi.fn().mockResolvedValueOnce(ok({ status: 'not-running' })),
+    })
+    await controller.load()
+    face.installFrom({ spec: 'dsh-stale@1.0.0', title: 'Stale', version: '1.0.0' })
+    const firstId = await started()
+    face.closeInstall()
+    await vi.waitFor(() => { expect(state().install).toMatchObject({ open: false, phase: 'unconfirmed', requestId: firstId }) })
+
+    // Starting a new Discover install replaces the hidden unconfirmed request instead of dropping it.
+    face.installFrom({ spec: 'dsh-next@2.0.0', title: 'Next', version: '2.0.0' })
+    await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledTimes(2) })
+    const secondId = state().install.requestId
+    expect(secondId).toBeDefined()
+    expect(secondId).not.toBe(firstId)
+    expect(state().install).toMatchObject({ open: true, spec: 'dsh-next@2.0.0', phase: 'starting' })
+
+    // A late reply from the replaced install must not corrupt the new install.
+    first.resolve(ok(failed()))
+    await Promise.resolve()
+    expect(state().install).toMatchObject({ open: true, spec: 'dsh-next@2.0.0', phase: 'starting', requestId: secondId })
+
+    // Hidden settled (`done`) dialog with residual requestId also yields to a new Discover install.
+    controller.installProgress({ requestId: secondId!, phase: 'applying' })
+    face.closeInstall()
+    second.resolve(ok({ ...APPLIED, bundle: 'dsh-next' }))
+    await vi.waitFor(() => { expect(state().install).toMatchObject({ open: false, phase: 'done', requestId: secondId }) })
+
+    installBundle.mockResolvedValueOnce(ok({ ...APPLIED, bundle: 'dsh-third' }))
+    face.installFrom({ spec: 'dsh-third@3.0.0', title: 'Third', version: '3.0.0' })
+    await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledTimes(3) })
+    await vi.waitFor(() => { expect(state().install).toMatchObject({ open: true, spec: 'dsh-third@3.0.0', phase: 'done', installed: 'dsh-third' }) })
+  })
+
   it('checks the spec, hands the run to the Host, and folds the chunks that carry its request id', async () => {
     const gate = deferred<ReturnType<typeof ok<ChangeResult>>>()
     const { plugins, face, state, controller, started } = bench({ installBundle: vi.fn().mockReturnValueOnce(gate.promise) })
@@ -2043,6 +2084,42 @@ it('installs an absent Official entry directly at the host target and enables it
     enabled: true, saveExact: true, requestId: state().install.requestId, registry: null,
   })
   expect(state().install.subject).toMatchObject({ selection: true, saveExact: true, version: '2.0.0' })
+})
+
+it('does not let a hidden unconfirmed install hijack a later Official on-demand toggle', async () => {
+  const stale = deferred<ReturnType<typeof ok<ChangeResult>>>()
+  const catalogInstall = deferred<ReturnType<typeof ok<ChangeResult>>>()
+  const installBundle = vi.fn()
+    .mockReturnValueOnce(stale.promise)
+    .mockReturnValueOnce(catalogInstall.promise)
+  const { controller, plugins, face, state, started } = bench({
+    listBundles: vi.fn().mockResolvedValue(ok([CATALOG])),
+    installBundle,
+    cancelInstall: vi.fn().mockResolvedValueOnce(ok({ status: 'not-running' })),
+  })
+  await controller.load()
+  face.openInstall()
+  face.editInstallSpec('dsh-stale')
+  face.runInstall()
+  const staleId = await started()
+  face.closeInstall()
+  await vi.waitFor(() => { expect(state().install).toMatchObject({ open: false, phase: 'unconfirmed', requestId: staleId }) })
+
+  face.setEnabled(CATALOG.name, true)
+  await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledTimes(2) })
+  expect(plugins.installBundle).toHaveBeenLastCalledWith(CATALOG.installTarget!.spec, {
+    enabled: true, saveExact: true, requestId: state().install.requestId, registry: null,
+  })
+  expect(state().install.requestId).not.toBe(staleId)
+
+  // Late reply from the abandoned stale install is ignored.
+  stale.resolve(ok(failed()))
+  await Promise.resolve()
+  expect(state().install.phase).toBe('starting')
+
+  catalogInstall.resolve(ok({ ...APPLIED, bundle: CATALOG.name }))
+  await vi.waitFor(() => { expect(state().install.phase).toBe('done') })
+  expect(state().install.installed).toBe(CATALOG.name)
 })
 
 it.each(['before', 'after'] as const)('reports one Official toggle when inventory refresh finishes %s installation', async (order) => {

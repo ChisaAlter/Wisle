@@ -349,7 +349,7 @@ export function useReviewHighlights(hunks: readonly ReviewHunk[], language: stri
     loaded: number
     results: (HunkHighlights | undefined)[]
     skipped: boolean
-  }>()
+  } | undefined>(undefined)
   const [, bump] = useState(0)
   const activateRef = useRef<(index: number) => void>(() => {})
   const observedEls = useRef(new Map<number, HTMLElement>())

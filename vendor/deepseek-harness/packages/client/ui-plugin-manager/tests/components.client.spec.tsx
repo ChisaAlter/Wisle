@@ -761,21 +761,20 @@ describe('PluginManagerPage', () => {
     }
   })
 
-  it.each(['list', 'configuration detail'] as const)('keeps an uncached refresh failure floating in %s and hides it during retry', async (view) => {
+  it.each(['list', 'configuration detail'] as const)('keeps an uncached refresh failure inline in %s and hides it during retry', (view) => {
     const { actions, set, setLanguage } = renderTab(
       { status: 'error', refreshStatus: 'failed' },
       { items: [{ id: 'bash', label: 'Shell' }] },
     )
     if (view === 'configuration detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
-    for (const [seq, dict] of [en, zh].entries()) {
+    for (const dict of [en, zh]) {
       setLanguage(dict)
-      set({ status: 'error', refreshStatus: 'failed', notice: { kind: 'refresh-failed', seq } })
-      await flushFeedback()
+      set({ status: 'error', refreshStatus: 'failed' })
       const alert = screen.getByRole('alert')
-      expect(within(alert).getByText(dict.refreshError)).toBeTruthy()
-      expect(document.querySelector('[data-plugin-panel]')?.contains(alert)).toBe(false)
+      expect(alert.textContent).toBe(dict.refreshError)
+      expect(document.querySelector('[data-plugin-panel]')?.contains(alert)).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: dict.retry }))
-      set({ refreshStatus: 'refreshing', notice: null })
+      set({ refreshStatus: 'refreshing' })
       expect(screen.queryByRole('alert')).toBeNull()
       expect(screen.queryByRole('button', { name: dict.retry })).toBeNull()
     }
@@ -846,7 +845,6 @@ describe('PluginManagerPage', () => {
     expect(actions.refresh).toHaveBeenCalledTimes(1)
     // The detail keeps showing the kept data behind the alert.
     expect(document.querySelector('[data-plugin-detail]')).not.toBeNull()
-    expect(document.querySelector('[data-plugin-detail]')).toBe(detail)
   })
 
   it('lists the installed bundles as cards, the installation\'s offered ones as official, and tags a problem the Host reports', () => {
@@ -1069,6 +1067,31 @@ describe('PluginManagerPage', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
+  })
+
+  it.each([en, zh])('explains why a disabled bundle with an error cannot be enabled via switch title and card reason', (dict) => {
+    const incompatibleName = 'dsh-blocked-version'
+    const missingName = 'dsh-missing-no-target'
+    const { setLanguage } = renderTab({
+      packages: [
+        pkg({ name: incompatibleName, enabled: false, error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] } }),
+        pkg({ name: missingName, enabled: false, availability: 'missing', installed: false, error: { code: 'operation-error', diagnostic: 'Manifest missing' } }),
+      ],
+    })
+    setLanguage(dict)
+
+    const incompatCard = document.querySelector(`[data-plugin-package="${incompatibleName}"]`) as HTMLElement
+    const expectedIncompatReason = `${dict.reasonIncompatibleVersionUnnamed}${dict.sentenceSeparator}${dict.reasonIncompatibleInstalled}`
+    const incompatToggle = within(incompatCard).getByRole('switch', { name: dict.enableToggle.replace('{name}', incompatibleName) })
+    expect(incompatToggle).toHaveProperty('disabled', true)
+    expect(incompatToggle.getAttribute('title')).toBe(expectedIncompatReason)
+    expect(within(incompatCard).getByText(expectedIncompatReason).getAttribute('role')).toBe('status')
+
+    const missingCard = document.querySelector(`[data-plugin-package="${missingName}"]`) as HTMLElement
+    const missingToggle = within(missingCard).getByRole('switch', { name: dict.enableToggle.replace('{name}', missingName) })
+    expect(missingToggle).toHaveProperty('disabled', true)
+    expect(missingToggle.getAttribute('title')).toBe('Manifest missing')
+    expect(within(missingCard).getByText('Manifest missing').getAttribute('role')).toBe('status')
   })
 
   it('keeps a selected bundle whose rows run as a problem when the Host reports an error beside them', () => {
@@ -3231,16 +3254,21 @@ describe('registry versions and updates', () => {
     const { set } = renderTab({ packages: [updatable(), second], refreshStatus: 'refreshing', refreshProgress: { phase: 'loading' } })
     const toolbar = (): HTMLElement => document.querySelector<HTMLElement>('[data-plugin-toolbar]')!
     const note = (): HTMLElement => within(toolbar()).getByRole('status')
-    const refresh = (): HTMLElement => within(toolbar()).getByRole('button', { name: en.refresh })
+    const refresh = (): HTMLElement => toolbar().querySelector<HTMLElement>('button[aria-busy]')!
+    const visibleLabel = (button: HTMLElement): string => {
+      const clone = button.cloneNode(true) as HTMLElement
+      for (const hidden of clone.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
+      return clone.textContent ?? ''
+    }
     expect(note().textContent).toBe(en.loading)
-    expect(refresh().textContent).toBe(en.refresh)
+    expect(visibleLabel(refresh())).toBe(en.refresh)
     set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': { phase: 'checking' } }, refreshProgress: { phase: 'checking', current: 2, total: 2 } })
     expect(note().textContent).toBe(en.refreshChecking.replace('{current}', '2').replace('{total}', '2'))
-    expect(refresh().textContent).toBe(en.refreshCount.replace('{current}', '2').replace('{total}', '2'))
+    expect(visibleLabel(refresh())).toBe(en.refreshCount.replace('{current}', '2').replace('{total}', '2'))
     // The spinner's minimum hold already shows what the checks found.
     set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': listed([]) }, refreshProgress: null })
     expect(note().textContent).toBe(en.updatesNone)
-    expect(refresh().textContent).toBe(en.refresh)
+    expect(visibleLabel(refresh())).toBe(en.refresh)
   })
 
   const base: UpdateState = {

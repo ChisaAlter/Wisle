@@ -2,7 +2,7 @@
  * Gallery-window wallpaper source list: add, edit, and delete named sources.
  */
 import { useEffect, useState } from 'react'
-import { Button, Input, Modal, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Modal, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   sanitizeWallpaperSources,
   type WallpaperSource,

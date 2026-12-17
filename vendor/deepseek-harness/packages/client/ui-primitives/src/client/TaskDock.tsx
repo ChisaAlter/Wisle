@@ -23,7 +23,7 @@ export function TaskDock({ title, summary, children, testId, open = true }: {
       data-state={presence.state}
       aria-label={title}
       aria-hidden={open ? undefined : true}
-      {...open ? {} : { inert: '' }}
+      inert={!open || undefined}
     >
       <div className={css.slot}>
         <div className={css.slide} data-state={presence.state}>
@@ -36,7 +36,7 @@ export function TaskDock({ title, summary, children, testId, open = true }: {
                 <span className={css.chevron} data-expanded={expanded} aria-hidden><IconChevronUpOutlineRegular /></span>
               </button>
               {details.mounted && (
-                <div className={css.details} data-state={details.state} aria-hidden={expanded ? undefined : true} {...expanded ? {} : { inert: '' }}>
+                <div className={css.details} data-state={details.state} aria-hidden={expanded ? undefined : true} inert={!expanded || undefined}>
                   <div className={css.clip}>
                     <div className={css.content} data-dsh-motion="fade" data-state={details.state}>{children}</div>
                   </div>

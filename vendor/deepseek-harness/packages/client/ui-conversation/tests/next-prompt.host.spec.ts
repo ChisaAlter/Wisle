@@ -8,10 +8,14 @@ import LlmRuntime, {
   ReasoningEffortId,
 } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelReasoningInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { KNOWN_SESSION_EVENT_TYPES, Session as StoredSession, SessionId } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  createLiveSession, createUnpublishedSession, MemorySessionDataService,
+  mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { validateStoredEvents } from '@deepseek-ai/dsh-session-persistence'
 import { ConnectionAuthentication, HostConnectionService, serverResponseSchema } from '@deepseek-ai/dsh-client-connection'
@@ -69,6 +73,7 @@ afterEach(async () => {
 
 async function mounted(seed?: readonly SessionEvent[]) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   const sessionsFiber = ctx.plugin(SessionStore)
   const llmFiber = ctx.plugin(LlmRuntime)
   await sessionsFiber.await()
@@ -94,14 +99,15 @@ async function mounted(seed?: readonly SessionEvent[]) {
   let enabled = true
   let routeOverride: NextPromptModelRoute | null = null
   let session!: Session
-  const featureFiber = ctx.inject(['connection', 'llm', 'sessions', 'sessionProjections'], (ready) => {
+  const featureFiber = ctx.inject(['connection', 'llm', 'sessions', 'sessionProjections'], async (ready) => {
     applyNextPrompt(ready, {
       enabled: () => enabled,
       routeOverride: () => routeOverride,
     })
-    session = seed === undefined
-      ? ready.sessions.create(SessionId('next-prompt-session'))
-      : ready.sessions.create(SessionId('next-prompt-session'), { seed })
+    session = await createLiveSession(ready, {
+      id: SessionId('next-prompt-session'),
+      ...seed === undefined ? {} : { seed },
+    })
   })
   await featureFiber.await()
   const shared = ctx.connection.createSharedFetchHandler('/api')
@@ -226,7 +232,7 @@ describe('next-message suggestions through the Connection Fetch route', () => {
     try {
       const persisted = structuredClone([...host.session.snapshotEvents()])
       expect(() => validateStoredEvents(host.session.header, persisted)).not.toThrow()
-      const restored = StoredSession.create(host.session.id, persisted)
+      const restored = await createUnpublishedSession(host.ctx, { id: host.session.id, seed: persisted })
       expect(restored.deriveMessages()).toEqual(messagesBefore)
       expect(restored.surface.nodes).toEqual(surfacesBefore)
       const withoutMarker = structuredClone([...host.session.snapshotEvents()])

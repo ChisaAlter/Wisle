@@ -87,7 +87,7 @@ export function officeViewFixture(kind: 'text' | 'spreadsheet' | 'presentation' 
   let presentation: PresentationAction | undefined, refresh: (() => void) | undefined
   const controller = new AbortController()
   let tab: ReturnType<Props['useTabInfo']> = {
-    sidebar: { expanded: true, fullscreen: false }, panel: { id: brandString<ReturnType<Props['useTabInfo']>['panel']['id']>('pane'), isFloating: !docked },
+    sidebar: { expanded: true, fullscreen: false }, panel: { id: brandString<ReturnType<Props['useTabInfo']>['panel']['id']>('pane'), host: docked ? 'dock' : 'float', rect: undefined, isFloating: !docked },
     tab: { id: brandString<ReturnType<Props['useTabInfo']>['tab']['id']>('tab'), title: 'file.docx', kind: 'office-editor',
       contentId: 'dsh-resource://file/session/fixture/file.docx', visible: true, signal: controller.signal,
       navigation: { address: 'document-address', params: undefined, revision: 1 },

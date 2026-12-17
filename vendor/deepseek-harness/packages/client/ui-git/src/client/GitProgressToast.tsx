@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-client-ui-git/client/GitProgressToast
  */
 
-import { IconCheckOutline16, IconCloseOutline16, IconWarningOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCheckOutline16, IconCloseOutline16, IconWarningOutline16 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useState } from 'react'
 import { formatElapsedDescription } from './git-logic.ts'
 import css from './GitProgressToast.module.css'

@@ -99,11 +99,10 @@ describe('official browser-brand plugin', () => {
     expect(subject.slots.entries('conversation.hero.brand.mark')).toHaveLength(0)
   })
 
-  it('renders a decorative hero mark at the requested size with the host theme class', () => {
-    const view = render(<OfficialHeroBrandMark size={34} className="hero-theme-ink" />)
+  it('renders a decorative hero mark at the requested size', () => {
+    const view = render(<OfficialHeroBrandMark size={34} />)
     const mark = view.container.querySelector('[data-whale-isle-brand="hero-mark"]')
     expect(mark?.getAttribute('aria-hidden')).toBe('true')
-    expect(mark?.classList.contains('hero-theme-ink')).toBe(true)
     expect(mark?.getAttribute('style')).toContain('width: 34px; height: 34px;')
     expect(mark?.querySelector('img[data-dsh-mascot="claude"]')?.getAttribute('src')).toBe('claude-isle-head.png')
     view.rerender(<OfficialHeroBrandMark size={24} />)

@@ -3,8 +3,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, {
   createEndTurnTool,
   defineTool,
@@ -16,10 +17,11 @@ const signal = new AbortController().signal
 
 async function createToolsContext(config?: { builtinEndTurn?: boolean }) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime, config)
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx))
+  await ctx.plugin(NativeToolRegistry)
   return ctx
 }
 

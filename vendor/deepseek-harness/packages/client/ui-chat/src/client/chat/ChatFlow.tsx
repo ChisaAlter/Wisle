@@ -121,7 +121,7 @@ export const ChatFlow = memo(function ChatFlow({
   // Subscribe to structural changes, not the streaming preview of every token.
   const navigation = useChat(snapshot => snapshot.navigation)
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
-  const opening = useRef<number>()
+  const opening = useRef<number | undefined>(undefined)
   const tailTurn = opening.current ?? (navigation.items().at(-HISTORY_TURNS) ?? navigation.items()[0])?.turn
   useLayoutEffect(() => {
     if (entries.length > 0) opening.current ??= tailTurn

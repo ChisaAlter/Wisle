@@ -425,7 +425,7 @@ it.each(['hidden', 'aria-hidden', 'inert'] as const)(
     // itself rather than on the rejected opener or the retiring child.
     const inactiveProps = marker === 'hidden' ? { hidden: true }
       : marker === 'aria-hidden' ? { 'aria-hidden': true }
-        : { inert: '' }
+        : { inert: true }
     const tree = (parentOpen: boolean, childOpen: boolean, openerInactive: boolean) => <>
       <Modal open={parentOpen} title="Parent" closeLabel="Close parent" onClose={() => {}}>
         <div {...(openerInactive ? inactiveProps : {})}><button>Child opener</button></div>

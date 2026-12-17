@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from '@testing-library/react'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
-import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { documentActionsTabInfoFactory } from '../src/client/document/actions.ts'
@@ -97,7 +97,7 @@ describe('the document action seat', () => {
     expect(outlet?.style.display).toBe('contents')
     expect(header?.lastElementChild?.hasAttribute('data-navigator-factory')).toBe(true)
     expect(outlet?.parentElement?.nextElementSibling).toBe(header?.lastElementChild)
-    expect(outlet?.lastElementChild).toBe(action)
+    expect(outlet?.lastElementChild?.firstElementChild).toBe(action)
     expect(header?.nextElementSibling?.querySelector('[data-textpreview-body]')).not.toBeNull()
     expect(seenAddress).toBe(ADDRESS)
     expect(seenInfo).toBe(h.info)

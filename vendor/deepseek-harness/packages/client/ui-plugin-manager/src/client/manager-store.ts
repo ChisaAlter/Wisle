@@ -831,8 +831,9 @@ export class PluginManagerController {
         this.openDialog()
       },
       installFrom: ({ spec, registry, title, version }) => {
-        // A hidden installation reopens as it is; only one installation runs at a time.
-        if (!this.openDialog()) return
+        // An active installation reopens as it is; a hidden settled or stale unconfirmed
+        // dialog yields to a new Discover installation instead of silently dropping it.
+        if (!this.openDialog(true)) return
         this.transientRegistry = registry !== undefined
         this.patchInstall({ spec, confirmed: { title, version }, ...registry === undefined ? {} : { registry: { kind: 'custom', url: registry } } })
         void this.runInstall()
@@ -966,13 +967,28 @@ export class PluginManagerController {
   }
 
   /**
+   * Whether a dialog installation is actively in flight and should block starting a new one.
+   * A hidden `unconfirmed` dialog (after the user closed an install whose cancellation or
+   * reply was never confirmed) does not hijack later explicit install or on-demand actions.
+   */
+  private hasActiveInstall(install: InstallState): boolean {
+    if (install.phase === 'checking') return true
+    if (!isInstallPending(install.phase)) return false
+    return !(install.phase === 'unconfirmed' && !install.open)
+  }
+
+  /**
    * Open the install dialog: a new one starts from the registry last used here and reads what the Host offers; a hidden
    * installation reopens as it is.
+   * @param replaceInactive - when true (explicit Discover install target), replace a hidden settled or stale unconfirmed
+   * dialog instead of reopening it and dropping the new request.
    * @returns whether a new dialog started.
    */
-  private openDialog(): boolean {
-    const started = this.getSnapshot().install.requestId === undefined
+  private openDialog(replaceInactive = false): boolean {
+    const install = this.getSnapshot().install
+    const started = replaceInactive ? !this.hasActiveInstall(install) : install.requestId === undefined
     if (started) {
+      if (install.requestId !== undefined) this.request = undefined
       this.transientRegistry = false
       this.patch({ install: { ...IDLE_INSTALL, open: true, registry: this.registryMemory.getSnapshot() ?? OFFICIAL_REGISTRY } })
       const read: RegistryRead = { choice: this.getSnapshot().install.registry }
@@ -1269,11 +1285,12 @@ export class PluginManagerController {
   /** Reuse the install dialog with an exact catalog target and an explicit selection outcome. */
   private openCatalogInstall(pkg: PackageView, target: NonNullable<BundleInfo['installTarget']>, enabled: boolean): void {
     if (this.disposed) return
-    const { phase } = this.getSnapshot().install
-    if (phase === 'checking' || isInstallPending(phase)) {
+    const install = this.getSnapshot().install
+    if (this.hasActiveInstall(install)) {
       this.patchInstall({ open: true })
       return
     }
+    if (install.requestId !== undefined) this.request = undefined
     this.abortInspect()
     const registry = this.registryMemory.getSnapshot() ?? OFFICIAL_REGISTRY
     const local = target.spec.startsWith('link:')

@@ -2,9 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
@@ -13,10 +14,11 @@ import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '../src/contracts.ts'
 
 async function setup() {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   return ctx
 }
 
@@ -29,18 +31,16 @@ describe('executeToolBatch bounded abort drain', () => {
     expect(DEFAULT_ABORT_DRAIN_TIMEOUT_MS).toBe(5_000)
     const ctx = await setup()
     try {
-      const pipeline = new ToolExecutionPipeline(ctx)
+      const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
       const controller = new AbortController()
       await expect(executeToolBatch(
-        { calls: [], signal: controller.signal },
+        { calls: [], signal: controller.signal, maxParallelToolCalls: 4 },
         pipeline,
-        () => 4,
         { abortDrainTimeoutMs: -1 },
       )).rejects.toThrow(RangeError)
       await expect(executeToolBatch(
-        { calls: [], signal: controller.signal },
+        { calls: [], signal: controller.signal, maxParallelToolCalls: 4 },
         pipeline,
-        () => 4,
         { abortDrainTimeoutMs: Number.NaN },
       )).rejects.toThrow(RangeError)
     } finally {
@@ -86,7 +86,7 @@ describe('executeToolBatch bounded abort drain', () => {
       }))
 
       const controller = new AbortController()
-      const pipeline = new ToolExecutionPipeline(ctx)
+      const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
       const batchPromise = executeToolBatch(
         {
           signal: controller.signal,
@@ -96,9 +96,9 @@ describe('executeToolBatch bounded abort drain', () => {
             { type: 'tool-call', id: ToolCallId('c2'), name: 'hung', arguments: '{"slot":2}' },
             { type: 'tool-call', id: ToolCallId('c3'), name: 'fast', arguments: '{}' },
           ],
+          maxParallelToolCalls: 2,
         },
         pipeline,
-        () => 2,
         { abortDrainTimeoutMs: 250 },
       )
 
@@ -168,7 +168,7 @@ describe('executeToolBatch bounded abort drain', () => {
       }))
 
       const controller = new AbortController()
-      const pipeline = new ToolExecutionPipeline(ctx)
+      const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
       const baseComplete = pipeline.complete.bind(pipeline)
       vi.spyOn(pipeline, 'complete').mockImplementation(async (exec, settled) => {
         if (exec.callId === ToolCallId('c1')) throw new Error('post-execute failure')
@@ -182,9 +182,9 @@ describe('executeToolBatch bounded abort drain', () => {
             { type: 'tool-call', id: ToolCallId('c1'), name: 'failing_post', arguments: '{}' },
             { type: 'tool-call', id: ToolCallId('c0'), name: 'hung', arguments: '{}' },
           ],
+          maxParallelToolCalls: 2,
         },
         pipeline,
-        () => 2,
         { abortDrainTimeoutMs: 100 },
       )
 
