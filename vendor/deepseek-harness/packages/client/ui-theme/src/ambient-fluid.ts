@@ -438,43 +438,43 @@ float evalOrbs(int idx, vec2 p, float aspect, float t) {
   vec2 c = vec2(0.0);
   float ecc = 1.0;
   float rot = 0.0;
-  float coreS = 0.26;
-  float haloS = 0.56;
+  float coreS = 0.22;
+  float haloS = 0.38;
   if (idx == 0) {
     float a = t * (TAU / 28.0);
     c = vec2(-0.24 * aspect + 0.10 * aspect * cos(a * 0.5), -0.14 + 0.24 * sin(a));
     ecc = 1.0 + 0.18 * sin(a + 0.4);
     rot = a * 0.35;
-    coreS = 0.27;
-    haloS = 0.58;
+    coreS = 0.23;
+    haloS = 0.40;
   } else if (idx == 1) {
     float a = -t * (TAU / 21.0) + 0.9;
     c = vec2(0.24 * aspect + 0.18 * cos(a), 0.16 + 0.18 * sin(a));
     ecc = 0.92 + 0.20 * cos(a * 0.7);
     rot = -a * 0.4;
-    coreS = 0.25;
-    haloS = 0.54;
+    coreS = 0.21;
+    haloS = 0.37;
   } else if (idx == 2) {
     float a = t * (TAU / 38.0) + 1.8;
     c = vec2(0.14 * aspect + 0.22 * cos(a), -0.18 + 0.20 * sin(a));
     ecc = 1.08 + 0.14 * sin(a * 1.3);
     rot = a * 0.25;
-    coreS = 0.28;
-    haloS = 0.60;
+    coreS = 0.24;
+    haloS = 0.41;
   } else if (idx == 3) {
     float a = t * (TAU / 34.0) + 0.7;
     c = vec2(-0.14 * aspect + 0.28 * aspect * sin(a), 0.22 + 0.10 * cos(a * 1.2));
     ecc = 0.88 + 0.18 * sin(a);
     rot = -a * 0.3;
-    coreS = 0.26;
-    haloS = 0.56;
+    coreS = 0.22;
+    haloS = 0.38;
   } else {
     float a = t * (TAU / 25.0) + 2.6;
     c = vec2(0.03 * aspect + 0.21 * cos(a), -0.02 + 0.16 * sin(a));
     ecc = 1.05 + 0.16 * cos(a * 1.1);
     rot = a * 0.5;
-    coreS = 0.24;
-    haloS = 0.52;
+    coreS = 0.20;
+    haloS = 0.36;
   }
   vec2 d = q - c;
   float cr = cos(rot);
@@ -485,7 +485,7 @@ float evalOrbs(int idx, vec2 p, float aspect, float t) {
   float r2 = dot(rd, rd);
   float core = exp(-r2 / (2.0 * coreS * coreS));
   float halo = exp(-r2 / (2.0 * haloS * haloS));
-  return 0.62 * core + 0.38 * halo;
+  return 0.68 * core + 0.32 * halo;
 }
 
 float evalAurora(int idx, vec2 uv, float t) {
@@ -581,85 +581,66 @@ float evalBloom(int idx, vec2 uv, vec2 p, float aspect, float t) {
   return evalRays(idx, p, aspect, t);
 }
 
+// Exact CSS mix-blend-mode: hard-light in sRGB (v0.3.17 wallpaper.css).
+vec3 hardLight(vec3 base, vec3 blend) {
+  vec3 lo = 2.0 * base * blend;
+  vec3 hi = 1.0 - 2.0 * (1.0 - base) * (1.0 - blend);
+  return mix(lo, hi, step(vec3(0.5), blend));
+}
+
+float bloomOpacityForVariant(int idx) {
+  if (u_variant < 0.5) return idx == 3 ? 0.66 : 0.76;
+  if (u_variant < 1.5) return 0.55;
+  if (u_variant < 2.5) return 0.75;
+  return 0.45;
+}
+
 void main() {
   vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
   float aspect = u_resolution.x / max(u_resolution.y, 1.0);
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
+  // v0.3.17 CSS linear-gradient(40deg, start, end) in sRGB space.
   float gradT = clamp(uv.x * 0.6428 + (1.0 - uv.y) * 0.7660, 0.0, 1.0);
-  vec3 baseLin = mix(srgbToLinear(u_baseStart), srgbToLinear(u_baseEnd), smoothstep(0.0, 1.0, gradT));
+  vec3 col = mix(u_baseStart, u_baseEnd, gradT);
 
-  // Order-independent linear-light volumetric bloom accumulation.
-  float totalW = 0.0;
-  vec3 accumC = vec3(0.0);
-
+  // v0.3.17 sequential hard-light bloom compositing preserving luminous
+  // aurora mint/lake-blue/lavender (light) and deep sea navy/emerald (dark).
   if (u_count >= 1.0) {
-    float w = evalBloom(0, uv, p, aspect, u_time);
-    totalW += w;
-    accumC += w * srgbToLinear(u_bloom0);
+    float a = clamp(evalBloom(0, uv, p, aspect, u_time) * bloomOpacityForVariant(0) * u_intensity, 0.0, 0.85);
+    col = mix(col, hardLight(col, u_bloom0), a);
   }
   if (u_count >= 2.0) {
-    float w = evalBloom(1, uv, p, aspect, u_time);
-    totalW += w;
-    accumC += w * srgbToLinear(u_bloom1);
+    float a = clamp(evalBloom(1, uv, p, aspect, u_time) * bloomOpacityForVariant(1) * u_intensity, 0.0, 0.85);
+    col = mix(col, hardLight(col, u_bloom1), a);
   }
   if (u_count >= 3.0) {
-    float w = evalBloom(2, uv, p, aspect, u_time);
-    totalW += w;
-    accumC += w * srgbToLinear(u_bloom2);
+    float a = clamp(evalBloom(2, uv, p, aspect, u_time) * bloomOpacityForVariant(2) * u_intensity, 0.0, 0.85);
+    col = mix(col, hardLight(col, u_bloom2), a);
   }
   if (u_count >= 4.0) {
-    float w = evalBloom(3, uv, p, aspect, u_time);
-    totalW += w;
-    accumC += w * srgbToLinear(u_bloom3);
+    float a = clamp(evalBloom(3, uv, p, aspect, u_time) * bloomOpacityForVariant(3) * u_intensity, 0.0, 0.85);
+    col = mix(col, hardLight(col, u_bloom3), a);
   }
   if (u_count >= 5.0) {
-    float w = evalBloom(4, uv, p, aspect, u_time);
-    totalW += w;
-    accumC += w * srgbToLinear(u_bloom4);
+    float a = clamp(evalBloom(4, uv, p, aspect, u_time) * bloomOpacityForVariant(4) * u_intensity, 0.0, 0.85);
+    col = mix(col, hardLight(col, u_bloom4), a);
   }
 
-  vec3 bloomLin = accumC / max(totalW, 0.0001);
-  float energy = 1.0 - exp(-1.35 * totalW);
+  // Exact v0.3.17 --dsw-alias-bg-mask-1 dim veil baked into the single pass
+  // (rgba(0,0,0,0.24) light -> *0.76, rgba(0,0,0,0.50) dark -> *0.50).
+  col *= mix(0.76, 0.50, u_isDark);
 
-  // Dark optical composite: optically matched to v0.3.17 (#283142/#172554 + aurora + 50% dim veil)
-  // in a single WebGL pass (zero extra overdraw), harmonizing bloom temperature with each theme's
-  // base hue while clamping perceptual luminance at Y <= 0.044 for serene velvety depth & high WCAG contrast.
-  vec3 deepBase = baseLin * 0.60;
-  float basePeak = max(max(baseLin.r, baseLin.g), max(baseLin.b, 0.004));
-  vec3 baseHue = clamp(baseLin / basePeak, 0.0, 1.0);
-  vec3 tintedBloom = mix(bloomLin, bloomLin * mix(vec3(0.45), vec3(1.15), baseHue), 0.55);
-  vec3 screenLift = 1.0 - (1.0 - deepBase) * (1.0 - tintedBloom * 0.30);
-  vec3 darkLin = mix(deepBase, screenLift, clamp(energy * 0.42 * u_intensity, 0.0, 0.60));
-  float yDark = dot(darkLin, vec3(0.2126, 0.7152, 0.0722));
-  if (yDark > 0.0001) {
-    float yCap = 0.044;
-    float yClamped = yCap * (yDark / (yDark + yCap * 0.55));
-    float yTarget = min(yDark, max(yClamped, min(yDark, yCap * 0.85)));
-    darkLin *= (yTarget / yDark);
+  // Soft safety luminance cap for dark mode only on extreme custom colors
+  // (Y <= 0.125 leaves normal v0.3.17 dark aurora colors Y ~ 0.015-0.065 untouched).
+  if (u_isDark > 0.5) {
+    vec3 colLin = srgbToLinear(col);
+    float yDark = dot(colLin, vec3(0.2126, 0.7152, 0.0722));
+    if (yDark > 0.125) {
+      float yTarget = 0.125 * (yDark / (yDark + 0.04));
+      col = linearToSrgb(colLin * (yTarget / yDark));
+    }
   }
-
-  // Light optical composite: optically matched to v0.3.17 (#edf3fe/#dbeafe + aurora + 24% dim veil)
-  // in a single pass (Y ~ 0.52-0.64) so crisp white composer & New Session surfaces pop effortlessly
-  // while keeping a hue-preserving luminance floor (Y >= 0.52) for WCAG AAA dark-ink legibility.
-  vec3 mistBase = baseLin * 0.72;
-  vec3 softWash = mix(mistBase, bloomLin, 0.78);
-  vec3 lightLin = mix(mistBase, softWash, clamp(energy * 0.52 * u_intensity, 0.0, 0.58));
-  float yLight = dot(lightLin, vec3(0.2126, 0.7152, 0.0722));
-  if (yLight < 0.52) {
-    float lift = clamp((0.52 - yLight) / max(1.0 - yLight, 0.05), 0.0, 1.0);
-    float baseMax = max(max(baseLin.r, baseLin.g), max(baseLin.b, 0.001));
-    vec3 tintedPaper = mix(vec3(0.88), clamp(baseLin / baseMax, 0.0, 1.0) * 0.90, 0.45);
-    lightLin = mix(lightLin, tintedPaper, lift * 0.82);
-  }
-
-  vec3 colLin = mix(lightLin, darkLin, u_isDark);
-
-  // Subtle 6% peripheral depth vignette anchoring window corners.
-  float vig = 1.0 - 0.06 * smoothstep(0.35, 1.15, length(p));
-  colLin *= mix(1.0, vig, 0.45 + 0.55 * u_isDark);
-
-  vec3 col = linearToSrgb(colLin);
 
   // Triangular-PDF IGN dithering (±0.75/255) eliminating 8-bit banding.
   float n1 = ign(gl_FragCoord.xy);
@@ -881,12 +862,15 @@ function createCanvas2DBackend(canvas: HTMLCanvasElement): GradientBackend | nul
       context.fillRect(0, 0, width, height)
 
       const maxDim = Math.max(width, height)
-      const alphaScale = (palette.isDark ? 0.28 : 0.38) * intensity
-      if (!palette.isDark) {
-        context.fillStyle = 'rgba(20, 32, 52, 0.08)'
-        context.fillRect(0, 0, width, height)
-      }
-      context.globalCompositeOperation = palette.isDark ? 'screen' : 'source-over'
+      const variantOpacity = config.variant === 'aurora'
+        ? 0.55
+        : config.variant === 'chaos'
+          ? 0.75
+          : config.variant === 'rays'
+            ? 0.45
+            : 0.76
+      const alphaScale = variantOpacity * intensity
+      context.globalCompositeOperation = 'hard-light'
 
       const auroraSpecs: readonly (readonly [number, number, number, number])[] = [
         [0.34, 34, 1, 0],
@@ -994,9 +978,9 @@ function createCanvas2DBackend(canvas: HTMLCanvasElement): GradientBackend | nul
         context.fillRect(0, 0, width, height)
       }
 
-      // Gentle contrast-guard veil matching WebGL luminance clamp bounds.
+      // Exact v0.3.17 --dsw-alias-bg-mask-1 dim veil matching WebGL single-pass output.
       context.globalCompositeOperation = 'source-over'
-      context.fillStyle = palette.isDark ? rgbaCss(start, 0.24) : rgbaCss(start, 0.18)
+      context.fillStyle = palette.isDark ? 'rgba(0, 0, 0, 0.5)' : 'rgba(0, 0, 0, 0.24)'
       context.fillRect(0, 0, width, height)
     },
     dispose(): void {
