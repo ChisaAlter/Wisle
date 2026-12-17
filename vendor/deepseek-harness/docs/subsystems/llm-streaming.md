@@ -263,14 +263,14 @@ An adapter whose provider charges visual tokens for request images declares per-
 ```ts type-equiv
 /**
  * Request price of one ordered image occurrence under one exact model route's
- * request projection. Every occurrence resolves to the pair the wire actually
- * carries: provider visual tokens for a retained image, plus the model-visible
+ * request projection. The adapter estimates the visual tokens for a retained
+ * image from provider rules or a heuristic and supplies the model-visible
  * text sent with or instead of it (request-preview handle, offload placeholder,
- * or text-only substitution). The caller prices `text` with its own text
- * estimator so provider pricing never fixes a text tokenization.
+ * or text-only substitution). The caller adds its own estimate for this text
+ * to the estimated visual tokens.
  */
 interface LlmImageRequestPrice {
-  /** Provider visual tokens for the retained request image; 0 when only text represents this occurrence. */
+  /** Estimated visual tokens for a retained image, or 0 when only text represents this occurrence. */
   visualTokens: number
   /** Model-visible text sent for this occurrence, to be priced by the caller's text estimator. */
   text: string
@@ -870,11 +870,17 @@ interface LlmCallConfigAdapterDefaults {
 
 `ctx.deepseekLlmApiExtensions` is the provider-specific registry for additive top-level fields on `deepseek-official` requests. Contributor plugins use `register(field, provider)` to claim one field; the adapter calls `prepare(request)` after serializing its base body and merges the returned fields before HTTP. The prepared `accept()` transaction runs after 2xx, so a contributor can commit delivery state without treating a transport or provider rejection as acceptance. A contributor whose preparation throws is logged and omitted from that request, and an acceptance failure is logged without failing the request; a base-field collision uses `REQUEST_EXTENSION` and fails the model request. A merged body that fails to serialize is sent without extension fields; acceptance is skipped and the provider plugin logs the omitted field names.
 
+Contributor plugins also use `registerHeader(name, provider)` to claim one `x-deepseek-harness-` request header; the adapter adds the values `headers(request)` returns for each model request. The shipped composition registers the subagent attribution headers through [`session-log-deepseek`](../../packages/session/session-log-deepseek/README.md#subagent-headers).
+
 The [wire reference](../deepseek-llm-api-wire-extensions.md) defines the exact request headers, extension transaction, field versions, and receiver obligations. The shipped composition registers [`dsh_session_log`](../../packages/session/session-log-deepseek/README.md) as a lossless incremental canonical-log suffix and [`dsh_plugin_packages`](../../packages/llm/plugin-package-inventory-deepseek/README.md) as the complete active Loader-backed package set. These fields remain outside model messages and are absent from the pi-ai adapter path.
 
 ## Pi-ai request headers
 
 `PiAiRequestHeaderContext` contains the prepared call's provider, model, resolved model `baseURL`, and optional Session id and auxiliary purpose. It is immutable, contains no messages or authentication fields, and accompanies a request-owned `Headers` object in the synchronous `llm-pi-ai/request-headers` waterfall. The [adapter's request-header documentation](../../packages/llm/llm-pi-ai/README.md#request-headers) defines contribution ownership, attribution precedence, and failure behavior. This extension point is specific to pi-ai inference requests.
+
+## Pi-ai provider rows
+
+The `llm-pi-ai` adapter row configures its routes in its `providers` dict. A composition layer that adds a route without restating that dict writes a Loader row of `@deepseek-ai/dsh-llm-pi-ai/provider`. The row registers its route key and its `PiAiProviderProfile` with the adapter row through `ctx.piAiProviders.register`, and receives a `PiAiProviderRegistration`: calling it withdraws the route, and `replace` applies a changed profile in place. Of the declarations that name one route, the one that comes last in the composed entry list is in effect, and the dict takes the position of the adapter's row. The [adapter README](../../packages/llm/llm-pi-ai/README.md#add-a-route-from-another-composition-layer) describes the row's config and what it means for a deployment's home patch.
 
 ## Service and provider contracts
 
@@ -1003,7 +1009,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.deepseekLlmApiExtensions` — `DeepSeekLlmApiExtensionRegistry`
 
-Registry of independently owned top-level fields for official DeepSeek requests.
+Registry of independently owned top-level fields and request headers for official DeepSeek requests.
 
 ```ts cordis-catalog
 /**
@@ -1023,6 +1029,25 @@ register<K extends keyof DeepSeekLlmApiExtensionMap>( field: K, provider: DeepSe
  * @returns detached fields and their idempotent joint acceptance transaction.
  */
 async prepare(request: DeepSeekLlmApiExtensionRequest): Promise<PreparedDeepSeekLlmApiExtensions>
+
+/**
+ * Register the sole provider of one request header for the calling fiber.
+ * The adapter reserves its user-id, session-id, and compact headers.
+ * @param name - declaration-merged lowercase `x-deepseek-harness-` header of hyphen-separated ASCII letters and digits.
+ * @param provider - synchronous request-time value computation.
+ * @returns disposer that releases the header.
+ */
+registerHeader<K extends keyof DeepSeekLlmApiHeaderMap>( name: K, provider: DeepSeekLlmApiHeaderProvider<DeepSeekLlmApiHeaderMap[K]>, ): () => Promise<void>
+
+/**
+ * Compute every currently registered header for one model request. A provider that
+ * returns `undefined` contributes nothing. A provider that throws, or returns a value
+ * other than non-empty printable ASCII without leading or trailing whitespace, is
+ * omitted from this request; the first such omission per header is logged.
+ * @param request - request identity and auxiliary purpose.
+ * @returns frozen header names and values to add to the HTTP request.
+ */
+headers(request: DeepSeekLlmApiHeaderRequest): Readonly<Record<string, string>>
 ```
 
 Source: [`packages/llm/deepseek-llm-api-extensions/src/index.ts`](../../packages/llm/deepseek-llm-api-extensions/src/index.ts)
@@ -1145,6 +1170,16 @@ fileRequestText(ref: FileAttachmentRef): string
 async listModels(provider: string): Promise<LlmModelInfo[]>
 
 /**
+ * Report whether a registered provider advertises a model in its current
+ * catalog. Catalog-driven entry points use it to accept only listed models.
+ * @param provider - provider route to inspect.
+ * @param model - provider-owned model id.
+ * @returns false when the provider is unregistered or its catalog omits the model.
+ * @throws the provider's catalog failure, unchanged.
+ */
+async isModelInCatalog(provider: string, model: string): Promise<boolean>
+
+/**
  * Resolve and validate all metadata from the adapter that owns one exact
  * route. The result is detached from adapter-owned objects; catalog
  * membership remains advisory and does not control request routing.
@@ -1199,53 +1234,24 @@ Types: [FileAttachmentRef](attachment.md) · [ImageAttachmentRef](attachment.md)
 
 Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
-<a id="ctxvisionfallback--visionfallback"></a>
+<a id="ctxpiaiproviders--piaiproviders"></a>
 
-### `ctx.visionFallback` — `VisionFallback`
+### `ctx.piAiProviders` — `PiAiProviders`
 
-Owns the designated vision-model route and the image-to-text request rewrite. Mounted dormant: with no stored route the service reports itself unconfigured and rewriting passes messages through untouched.
+Service through which provider rows add their routes to the pi-ai adapter.
 
 ```ts cordis-catalog
 /**
- * The stored vision-model route.
- * @returns the designated route, or undefined while unset (disabled).
+ * Register one provider route for the calling plugin; the registration is withdrawn with that plugin.
+ * @param provider - route key.
+ * @param profile - the route's profile. Catalog defects are kept as diagnostics on the route; any other
+ * invalid field throws.
+ * @returns the registration handle.
  */
-selection(): { provider: string; model: string } | undefined
-
-/**
- * Whether a vision-model route is currently designated. Admission gates
- * consult this to admit image prompts for text-only main models.
- * @returns whether rewriting can substitute image blocks.
- */
-configured(): boolean
-
-/**
- * Rewrite one request's messages for a target model: when the target
- * declares it does not accept images and a vision route is designated,
- * every image block is replaced by its logged (or newly generated and
- * logged) description text. Any other case returns the input untouched.
- * @param session - owning session; descriptions are read from and appended to its log.
- * @param route - exact main-request route about to be dispatched.
- * @param messages - derived request messages (never mutated).
- * @param signal - main-request cancellation.
- * @returns the original array, or a new array with image blocks substituted.
- */
-async rewriteMessages( session: Session, route: { provider: string; model: string }, messages: Message[], signal: AbortSignal, ): Promise<Message[]>
-
-/**
- * Rebuild a dispatched request using logged descriptions only; never calls a model.
- * @param session - log whose descriptions are replayed.
- * @param route - primary request route.
- * @param messages - original derived history.
- * @param signal - cancellation of the model-info read.
- * @returns the reconstructed request messages.
- */
-async replayMessages( session: Session, route: { provider: string; model: string }, messages: Message[], signal: AbortSignal, ): Promise<Message[]>
+register(provider: string, profile: PiAiProviderProfile): PiAiProviderRegistration
 ```
 
-Types: [Session](session.md)
-
-Source: [`packages/llm/llm-vision-fallback/src/index.ts`](../../packages/llm/llm-vision-fallback/src/index.ts)
+Source: [`packages/llm/llm-pi-ai/src/registry.ts`](../../packages/llm/llm-pi-ai/src/registry.ts)
 
 <a id="llm-events"></a>
 

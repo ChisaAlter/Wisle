@@ -245,11 +245,11 @@ test('assertDshImSharpRuntime and assertDesktopHostElectronLoad invoke runner in
 test('assertPackagedWindowsBinaries accepts missing resources/node.exe and enforces runtime/bin + conpty', async (t) => {
   const dir = await tempDir(t, 'after-pack-win-bins-');
   const resources = join(dir, 'resources');
-  const pnpmDest = join(resources, 'pnpm');
+  const pnpmDest = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm');
   const arch = process.arch;
   const required = [
     join(dir, 'Wisle.exe'),
-    join(pnpmDest, 'pnpm-native.exe'),
+    join(pnpmDest, 'bin', 'pnpm.mjs'),
     join(resources, require('./build-bg-desktop-host.cjs').filename),
     join(resources, require('./build-window-acrylic.cjs').filename),
     join(resources, 'runtime', 'bin', 'node'),

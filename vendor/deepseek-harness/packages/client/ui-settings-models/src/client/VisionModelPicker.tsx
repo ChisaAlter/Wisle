@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-import { SettingsGroup, SettingsRow, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SettingsGroup, SettingsRow, SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 

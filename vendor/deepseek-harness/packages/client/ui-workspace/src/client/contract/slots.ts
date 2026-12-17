@@ -37,11 +37,11 @@
  * row decorations. They receive only the row's Session identity; a Session
  * binding would activate and retain every listed Session.
  */
-import type { ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {
   FactoryComponentPropsOf, HostObservable, InjectFace, PropsHooks, PropsLocale, PropsRenderFactories, PropsRenderSlots,
   PropsRuntime, PropsStore, SlotHookFactory,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pull the owner SlotMap merges into programs that resolve the
 // runtime shares below.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -148,7 +148,7 @@ export interface SessionRowTrailingOwnerProps {
   readonly sessionId: SessionId
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Additional categories after the workspace rows, sharing their scroll region. */
     'sidebar.workspaces.sections': { kind: 'list'; scope: 'root'; owner: { query?: string } }
@@ -314,7 +314,8 @@ export type WorkspaceBrowserInjected = {
     sessionDeleteRequest: HostObservable<SessionDeleteRequest | null>
     /** Message of the latest failed directory action, shown until dismissed. */
     directoryActionFailure: HostObservable<string | null>
-    contextMenuTarget: HostObservable<ContextMenuTarget | null>
+    /** Instance id of the element that opened the shared context menu. */
+    contextMenuOpener: HostObservable<string | null>
     /**
      * Fixed Host facts, reached through a hook rather than injected as values:
      * the renderer memoizes an entry's inject result for the registration's
@@ -413,6 +414,12 @@ export type SessionRowActionProps<Injected extends object = object> =
 export type RowToast =
   | { kind: 'archived'; sessionId: SessionId; message?: string; tone?: 'success' | 'warning' }
   | { kind: 'stoppedAndArchived'; sessionId: SessionId; message?: string; tone?: 'success' | 'warning' }
+  /** A Workspace's Sessions were archived together; `count` is how many this action archived. */
+  | { kind: 'workspaceSessionsArchived'; count: number }
+  /** Archiving a Workspace's Sessions was refused because `count` of them still run work. */
+  | { kind: 'workspaceSessionsActive'; count: number }
+  /** Archiving a Workspace's Sessions failed for any other reason. */
+  | { kind: 'workspaceSessionsArchiveFailed' }
   | { kind: 'readingFailed' }
   | { kind: 'sessionIdCopied' }
   | { kind: 'sessionIdCopyFailed' }

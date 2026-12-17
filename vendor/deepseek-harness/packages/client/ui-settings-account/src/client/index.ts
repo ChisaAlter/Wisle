@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountUpdate, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
 import { ContactConfig, CONTACT_CONFIG_GLOBAL } from '../contact-config.ts'
@@ -55,8 +55,18 @@ export type {
 export type { AccountKey } from './locales.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'settings.account': AccountKey }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin entry to the account sign-in dialog; present while this Peer may watch the account. */
+    accountSignIn: {
+      /** Show the sign-in dialog and start a browser attempt; call it from the user's click so the tab can preopen. */
+      open(): void
+    }
+  }
 }
 
 type MaybeContextServices = Partial<Pick<Context, 'inject'>> & {
@@ -70,8 +80,10 @@ interface SettingsNavigationServiceLike extends HostObservable<SettingsNavigatio
 const CLOSED_SETTINGS_NAVIGATION: SettingsNavigationState = { open: false, sectionId: undefined }
 const EMPTY_LAUNCHER_ACTIONS: readonly AccountLauncherActionRow[] = []
 
-/** Services required by account settings. */
-export const inject = ['slots', 'locale', 'remote', 'remote.account', 'remote.session', 'theme', 'configForms', 'remoteAccess']
+/** Services required by account settings; `uiResponsive` owns the desktop introduction's `useMediaQuery` prop. */
+export const inject = [
+  'slots', 'locale', 'remote', 'remote.account', 'remote.models', 'theme', 'configForms', 'remoteAccess', 'uiResponsive',
+]
 /** Register account UI in Desktop and plain Web clients. @param ctx - client plugin context. */
 export function apply(ctx: Context): void {
   const shell = (globalThis as typeof globalThis & { shell?: { getConfig?: unknown; saveConfig?: unknown } }).shell
@@ -180,7 +192,7 @@ export function apply(ctx: Context): void {
         ctx.emit('account-ui/change', snapshot, reset)
         if (initialize) void (async () => {
           try {
-            const initialized = await ctx.remote.session.initializeDefaultModel()
+            const initialized = await ctx.remote.models.initializeDefaultModel()
             if (!initialized.ok) console.error('[deepseek-account] default model initialization failed', { reason: 'refused' })
           } catch (_error) {
             console.error('[deepseek-account] default model initialization failed', { reason: 'disconnected' })
@@ -267,6 +279,10 @@ export function apply(ctx: Context): void {
   const openApiKeySettings = (): void => {
     readSettingsNavigation(ctx)?.open('models')
   }
+  const themeObservable = {
+    getSnapshot: () => ctx.theme.getTheme(),
+    subscribe: (listener: () => void) => ctx.on('theme/change', listener),
+  }
   const operations: AccountSectionInjected = {
     avatarFailed: (value) => { avatar.failed(value) },
     subscribeSessionExpired,
@@ -308,10 +324,6 @@ export function apply(ctx: Context): void {
       account: {
         getSnapshot: () => snapshot,
         subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-      },
-      theme: {
-        getSnapshot: () => ctx.theme.getTheme(),
-        subscribe: listener => ctx.on('theme/change', listener),
       },
       launcherActions: {
         getSnapshot: () => EMPTY_LAUNCHER_ACTIONS,
@@ -405,6 +417,12 @@ export function apply(ctx: Context): void {
       }),
     }, AccountPlatformHost))
   }
+  ctx.remoteAccess.whenAccess('account/watch', () => {
+    const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
+      // start() already published loginFailed, which the sign-in dialog renders for this attempt.
+    }) } })
+    return () => { void withdraw() }
+  })
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',
     id: 'deepseek-account.runtime',
@@ -414,7 +432,7 @@ export function apply(ctx: Context): void {
       subscribeModelSignInRequired,
       hooks: {
         account: operations.hooks.account,
-        theme: operations.hooks.theme,
+        theme: themeObservable,
         settingsNavigation: settingsNavigationObservable,
       },
       refreshAccount: operations.refreshAccount,
@@ -435,7 +453,7 @@ export function apply(ctx: Context): void {
       ...openPlatformPage === undefined ? {} : { openPlatformPage },
       hooks: {
         account: operations.hooks.account,
-        theme: operations.hooks.theme,
+        theme: themeObservable,
         settingsNavigation: settingsNavigationObservable,
       },
       refreshAccount: operations.refreshAccount,

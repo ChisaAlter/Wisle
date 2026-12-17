@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(
-  fileURLToPath(new URL('../src/TaskDock.module.css', import.meta.url)),
+  fileURLToPath(new URL('../src/client/TaskDock.module.css', import.meta.url)),
   'utf8',
 ).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
 

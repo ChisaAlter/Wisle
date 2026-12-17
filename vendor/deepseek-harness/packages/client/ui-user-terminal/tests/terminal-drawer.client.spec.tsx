@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { useSyncExternalStore } from 'react'
@@ -233,6 +233,8 @@ async function mount(opts: {
   const surfaceStore = opts.surface ? bindStore(surfaceInstance) : store
   const shared = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     sessionId: opts.sessionId === null
       ? undefined

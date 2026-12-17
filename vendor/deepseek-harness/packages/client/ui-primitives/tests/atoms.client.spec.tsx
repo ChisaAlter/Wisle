@@ -4,11 +4,11 @@ import { resolve } from 'node:path'
 import { createRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives'
-import { POINTER_GRACE_MS } from '../src/pointer-grace.ts'
-import { focusWithoutRing } from '../src/focus.ts'
-import buttonCss from '../src/Button.module.css'
-import inputCss from '../src/Input.module.css'
+import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { POINTER_GRACE_MS } from '../src/client/pointer-grace.ts'
+import { focusWithoutRing } from '../src/client/focus.ts'
+import buttonCss from '../src/client/Button.module.css'
+import inputCss from '../src/client/Input.module.css'
 
 // jsdom has no matchMedia; a mouse can hover, nothing else is requested.
 if (typeof window.matchMedia !== 'function') {
@@ -44,7 +44,7 @@ describe('isMobileDevice', () => {
         else Object.defineProperty(navigator, name, descriptor)
       })
     }
-    const { isMobileDevice } = await import('../src/focus.ts')
+    const { isMobileDevice } = await import('../src/client/focus.ts')
     expect(isMobileDevice()).toBe(mobile)
   })
 
@@ -53,16 +53,16 @@ describe('isMobileDevice', () => {
     const desktopUA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(mobile ? mobileUA : desktopUA)
     onTestFinished(() => { ua.mockRestore() })
-    const first = await import('../src/focus.ts')
+    const first = await import('../src/client/focus.ts')
     expect(first.isMobileDevice()).toBe(mobile)
 
     ua.mockReturnValue(mobile ? desktopUA : mobileUA)
-    const other = await import('@deepseek-ai/dsh-client-ui-primitives/src/focus.ts')
+    const other = await import('@deepseek-ai/dsh-client-ui-primitives/src/client/focus.ts')
     expect(other.isMobileDevice()).toBe(mobile)
     expect(ua).toHaveBeenCalledTimes(1)
 
     vi.resetModules()
-    const reloaded = await import('../src/focus.ts')
+    const reloaded = await import('../src/client/focus.ts')
     expect(reloaded.isMobileDevice()).toBe(!mobile)
     expect(ua).toHaveBeenCalledTimes(2)
   })
@@ -402,7 +402,7 @@ describe('Input', () => {
   })
 
   it('uses restrained single-border focus feedback without a 3.5px outer glow ring', () => {
-    const css = readFileSync(resolve(import.meta.dirname, '../src/Input.module.css'), 'utf8')
+    const css = readFileSync(resolve(import.meta.dirname, '../src/client/Input.module.css'), 'utf8')
     const focusRule = css.match(/\.wrap:focus-within\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(focusRule).toContain('border-color:')
     expect(focusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
@@ -1348,7 +1348,7 @@ describe('ConnectionIndicator', () => {
   })
 
   it('sizes compact indicators via --dsh-status-seat-size and renders recovered state without a green square', () => {
-    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/ConnectionIndicator.module.css'), 'utf8')
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/client/ConnectionIndicator.module.css'), 'utf8')
     expect(stylesheet).toMatch(/\.compact\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);/)
     expect(stylesheet).toMatch(/\.compact\.success\s*\{[^}]*background:\s*transparent;[^}]*border-color:\s*transparent;[^}]*color:\s*var\(--dsw-alias-state-success-primary\);/)
     expect(stylesheet).toMatch(/\.warning\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--dsw-alias-state-warn-primary\)\s*10%,\s*transparent\);/)

@@ -24,6 +24,8 @@ const HOLES = [
 async function bench(declare = true) {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
+  // The plugin injects `theme` because the whale reads the `useTheme` standard prop that service's owner publishes.
+  ctx.provide('theme', {} as never)
   const slots = ctx.get('slots') as SlotRegistry
   const declareHoles = () => slots.register({
     name: 'root',
@@ -38,8 +40,8 @@ describe('official browser-brand plugin', () => {
     expect(hostApply).not.toThrow()
   })
 
-  it('declares only the slot service it uses', () => {
-    expect(inject).toEqual(['slots'])
+  it('declares the slot registry and the theme owner of the useTheme prop', () => {
+    expect(inject).toEqual(['slots', 'theme'])
   })
 
   it('keeps local sidebar branding and provides the blank-home artwork', async () => {
@@ -97,11 +99,10 @@ describe('official browser-brand plugin', () => {
     expect(subject.slots.entries('conversation.hero.brand.mark')).toHaveLength(0)
   })
 
-  it('renders a decorative hero mark at the requested size with the host theme class', () => {
-    const view = render(<OfficialHeroBrandMark size={34} className="hero-theme-ink" />)
+  it('renders a decorative hero mark at the requested size', () => {
+    const view = render(<OfficialHeroBrandMark size={34} />)
     const mark = view.container.querySelector('[data-whale-isle-brand="hero-mark"]')
     expect(mark?.getAttribute('aria-hidden')).toBe('true')
-    expect(mark?.classList.contains('hero-theme-ink')).toBe(true)
     expect(mark?.getAttribute('style')).toContain('width: 34px; height: 34px;')
     expect(mark?.querySelector('img[data-dsh-mascot="claude"]')?.getAttribute('src')).toBe('claude-isle-head.png')
     view.rerender(<OfficialHeroBrandMark size={24} />)

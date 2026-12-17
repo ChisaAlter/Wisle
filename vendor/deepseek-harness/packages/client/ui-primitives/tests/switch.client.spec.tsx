@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Switch } from '../src/Switch.tsx'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
-const switchCss = readFileSync(resolve(import.meta.dirname, '../src/Switch.module.css'), 'utf8')
+const switchCss = readFileSync(resolve(import.meta.dirname, '../src/client/Switch.module.css'), 'utf8')
 
 afterEach(cleanup)
 

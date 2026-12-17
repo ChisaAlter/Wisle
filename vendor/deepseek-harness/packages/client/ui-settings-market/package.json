@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-settings-market",
   "description": "Desktop-owned plugin marketplace settings section: curated catalog browse/search, install/update/uninstall with progress via window.shell",
-  "version": "0.2.3-alpha.2",
+  "version": "0.3.0-rc.3",
   "publishConfig": {
     "access": "public"
   },
@@ -49,11 +49,10 @@
     "@deepseek-ai/dsh-client-ui-plugin-manager": "workspace:^",
     "@deepseek-ai/dsh-client-ui-settings": "workspace:^",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:^",
-    "@testing-library/react": "^16.1.0",
-    "@types/react": "~18.3.1",
+    "@testing-library/react": "^16.3.3",
     "@deepseek-ai/cordis": "workspace:^",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "@deepseek-ai/dsh-client-ui-renderer": "workspace:^"
   },
   "files": [

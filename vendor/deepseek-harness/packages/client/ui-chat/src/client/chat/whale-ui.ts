@@ -34,7 +34,7 @@ export interface WhaleUiPanelTarget {
   readonly code: string
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** One settled render_ui result, declared by its Tool card and rendered by Whale UI. */
     'tool.call.whale-ui': { kind: 'single'; scope: 'session'; owner: WhaleUiToolOwner }

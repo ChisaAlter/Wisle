@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(fileURLToPath(new URL('../src/Toast.module.css', import.meta.url)), 'utf8')
+const css = readFileSync(fileURLToPath(new URL('../src/client/Toast.module.css', import.meta.url)), 'utf8')
 
 describe('Toast styles', () => {
   it('docks bottom-right with elevated frosted surface, semantic strokes, icon badges, and action chips', () => {

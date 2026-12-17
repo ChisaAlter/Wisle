@@ -89,8 +89,73 @@ async function assembleRuntimeInstances(sourceRoot, targetRoot, seeds, helpers) 
       }
     }
   }
-  console.log(`Runtime instance graph verified: ${nodes.size} packages, ${links.length} links`);
+  const rewritten = materializeWorkspaceSpecs(nodes);
+  console.log(`Runtime instance graph verified: ${nodes.size} packages, ${links.length} links, ${rewritten} workspace manifests materialized`);
   return files;
 }
 
-module.exports = { assembleRuntimeInstances };
+/**
+ * Convert a single `workspace:` range to a concrete version string.
+ * @param {string} rawSpec
+ * @param {string | undefined} resolvedVersion
+ * @param {string | undefined} fallbackVersion
+ * @returns {string}
+ */
+function resolveWorkspaceSpec(rawSpec, resolvedVersion, fallbackVersion) {
+  const spec = rawSpec.slice('workspace:'.length);
+  if (spec === '*') return resolvedVersion || fallbackVersion || '0.0.0';
+  if (spec === '~' || spec === '^') {
+    return resolvedVersion ? `${spec}${resolvedVersion}` : (fallbackVersion || '0.0.0');
+  }
+  return spec;
+}
+
+/**
+ * Rewrite `workspace:` ranges inside one manifest object in place.
+ * @param {Record<string, any>} manifest
+ * @param {Map<string, string>} versionByName
+ * @returns {boolean}
+ */
+function rewriteManifestWorkspaceDeps(manifest, versionByName) {
+  let changed = false;
+  for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    const deps = manifest[section];
+    if (!deps || typeof deps !== 'object') continue;
+    for (const [name, rawSpec] of Object.entries(deps)) {
+      if (typeof rawSpec !== 'string' || !rawSpec.startsWith('workspace:')) continue;
+      deps[name] = resolveWorkspaceSpec(rawSpec, versionByName.get(name), manifest.version);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Rewrite `workspace:` protocol ranges in packaged manifests to concrete
+ * versions from the assembled closure so packaged apps (e.g. `@deepseek-ai/dsh`)
+ * are never mistaken for source checkouts by `officialBundleTargets()`.
+ * @param {Map<string, { target: string, manifest: Record<string, any> }>} nodes
+ * @returns {number}
+ */
+function materializeWorkspaceSpecs(nodes) {
+  /** @type {Map<string, string>} */
+  const versionByName = new Map();
+  for (const node of nodes.values()) {
+    if (typeof node.manifest?.name === 'string' && typeof node.manifest?.version === 'string') {
+      versionByName.set(node.manifest.name, node.manifest.version);
+    }
+  }
+  let rewritten = 0;
+  for (const node of nodes.values()) {
+    const manifestPath = path.join(node.target, 'package.json');
+    if (!fs.existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (rewriteManifestWorkspaceDeps(manifest, versionByName)) {
+      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      rewritten += 1;
+    }
+  }
+  return rewritten;
+}
+
+module.exports = { assembleRuntimeInstances, materializeWorkspaceSpecs };

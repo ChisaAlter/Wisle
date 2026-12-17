@@ -14,7 +14,6 @@ import type {
   ModelSelection,
   ModelSelectionProjectionState,
   InboxTarget,
-  InboxState,
   PreStepDecision,
   RequestErrorAction,
 } from '@deepseek-ai/dsh-agent'
@@ -41,13 +40,15 @@ import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
-import { canonicalHeader, headerEquals, ToolCallRecovery } from '@deepseek-ai/dsh-session'
+import { ToolCallRecovery } from '@deepseek-ai/dsh-session'
+import { canonicalHeader, headerEquals } from '@deepseek-ai/dsh-session-store'
 import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
-import { REDACTION_FAILURE_TEXT, safeOutputPublish, ToolActivationError, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
-import type { ResolvedToolSet, TurnConclusion } from '@deepseek-ai/dsh-tools'
+import { REDACTION_FAILURE_TEXT, safeOutputPublish, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
+import type { TurnConclusion } from '@deepseek-ai/dsh-tools'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type { Context } from '@deepseek-ai/cordis'
-import { ReactLoopInbox } from './inbox.ts'
+import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
 import { TurnStoppingConvergenceGate } from './turn-stopping-gate.ts'
@@ -58,7 +59,7 @@ interface LoopProjections {
   /** Current model selection, including pending changes. */
   readonly modelSelection: () => ModelSelectionProjectionState
   /** Current queued and claimed input. */
-  readonly inbox: () => InboxState
+  readonly inbox: () => InboxProjectionState
 }
 
 type Phase =
@@ -90,8 +91,8 @@ type PreparedStep =
   | (Extract<PreStepDecision, { kind: 'enter' }> & {
     assembly: PromptAssembly
     selection: Readonly<ModelSelection>
-    /** Admission shared by the step's declarations and dispatch; the turn disposes it after the step. */
-    toolSet: ResolvedToolSet
+    /** Entries the step declared; its tool batch and program calls execute only these. */
+    toolStep: ToolStep
   })
 
 /** Whether an assistant step emitted any visible text (non-whitespace) or attachment blocks. */
@@ -387,12 +388,12 @@ export class ReactLoopAgent implements Agent {
         if (selection === undefined) {
           throw new Error(`agent "${this.id}" has no provider/model: recovery cannot resolve its tools`)
         }
-        const toolSet = await this.loopCtx.tools.resolve({ agent: this, modelSelection: selection, signal })
+        const toolStep = ToolStep.capture(this.loopCtx.tools, this)
         try {
           // The call is already durable: record only its result against the original tool/call event.
           const result = await this.loopCtx.tools.execute({
             calls: [plan.block], signal, agent: this, log: { turn: plan.turn, step: plan.step },
-            toolSet, recordedCalls: new Map([[plan.block.id, plan.callSeq]]),
+            toolStep, recordedCalls: new Map([[plan.block.id, plan.callSeq]]),
           })
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
@@ -410,8 +411,6 @@ export class ReactLoopAgent implements Agent {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
           throw error.cause
-        } finally {
-          toolSet.dispose()
         }
       } catch (error: unknown) {
         recoveryError = error
@@ -454,31 +453,23 @@ export class ReactLoopAgent implements Agent {
     if (selection === undefined) {
       throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`)
     }
-    const toolSet = await this.loopCtx.tools.resolve({ agent: this, modelSelection: selection, signal })
-    try {
-      const assembly = await this.loopCtx.systemPrompt.assemble({ ...assembleContextFor(this, signal), modelSelection: selection, toolSet })
-      signal.throwIfAborted()
-      const decision = await this.dispatch.waterfall(
-        'agent/pre-step', { messages: claimed, ...position, signal, modelSelection: selection },
-        (): Promise<PreStepDecision> => {
-          const sections = renderContextSections(assembly)
-          const context = this.runtimeContext.project(sections)
-          return Promise.resolve<PreStepDecision>({
-            kind: 'enter',
-            messages: context === undefined ? claimed : [...claimed, context],
-          })
-        },
-      )
-      signal.throwIfAborted()
-      if (decision.kind === 'reject') {
-        toolSet.dispose()
-        return decision
-      }
-      return { ...decision, assembly, selection, toolSet }
-    } catch (error: unknown) {
-      toolSet.dispose()
-      throw error
-    }
+    const toolStep = ToolStep.capture(this.loopCtx.tools, this)
+    const assembly = await this.loopCtx.systemPrompt.assemble({ ...assembleContextFor(this, signal), modelSelection: selection, toolStep })
+    signal.throwIfAborted()
+    const decision = await this.dispatch.waterfall(
+      'agent/pre-step', { messages: claimed, ...position, signal, modelSelection: selection },
+      (): Promise<PreStepDecision> => {
+        const sections = renderContextSections(assembly)
+        const context = this.runtimeContext.project(sections)
+        return Promise.resolve<PreStepDecision>({
+          kind: 'enter',
+          messages: context === undefined ? claimed : [...claimed, context],
+        })
+      },
+    )
+    signal.throwIfAborted()
+    if (decision.kind === 'reject') return decision
+    return { ...decision, assembly, selection, toolStep }
   }
 
   /** Open one turn before claiming its first proposed step. */
@@ -536,72 +527,67 @@ export class ReactLoopAgent implements Agent {
           turnEnds = { kind: 'blocked' }
           return 'blocked'
         }
+        if (turnEnds && decision.messages.length === 0) break
+        // A removed waking message or an enter decision rewritten to empty
+        // still owns the initial turn boundary, but it spends no model call.
+        if (phase.step === 0 && decision.messages.length === 0) {
+          turnEnds = { kind: 'completed' }
+          break
+        }
+        signal.throwIfAborted()
+        this.session.append('step/start', { turn, step })
+        phase.step = step
+        const toolRecovery = new ToolCallRecovery()
+        const stopRecovery = this.ctx.on('session/event', (session, event) => {
+          if (session === this.session) toolRecovery.observe(event)
+        })
         try {
-          if (turnEnds && decision.messages.length === 0) break
-          // A removed waking message or an enter decision rewritten to empty
-          // still owns the initial turn boundary, but it spends no model call.
-          if (phase.step === 0 && decision.messages.length === 0) {
-            turnEnds = { kind: 'completed' }
-            break
+          // max-tokens is sticky: once any unrecovered step hits the ceiling,
+          // later steps that complete normally must not downgrade the turn outcome.
+          const maxTokensRecoveryLimit = this.loopCtx.agentLoop.config.maxTokensRecoveryLimit.get()
+          const stepOutcome = await this.step(decision, consecutiveMaxTokensRecoveries < maxTokensRecoveryLimit)
+          if (stepOutcome === 'max-tokens-recovered') {
+            consecutiveMaxTokensRecoveries += 1
+          } else {
+            consecutiveMaxTokensRecoveries = 0
+            // max-tokens stays sticky: a later completed step must not
+            // downgrade the turn outcome.
+            if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepOutcome
           }
-          signal.throwIfAborted()
-          this.session.append('step/start', { turn, step })
-          phase.step = step
-          const toolRecovery = new ToolCallRecovery()
-          const stopRecovery = this.ctx.on('session/event', (session, event) => {
-            if (session === this.session) toolRecovery.observe(event)
-          })
+        } catch (error: unknown) {
           try {
-            // max-tokens is sticky: once any unrecovered step hits the ceiling,
-            // later steps that complete normally must not downgrade the turn outcome.
-            const maxTokensRecoveryLimit = this.loopCtx.agentLoop.config.maxTokensRecoveryLimit.get()
-            const stepOutcome = await this.step(decision, consecutiveMaxTokensRecoveries < maxTokensRecoveryLimit)
-            if (stepOutcome === 'max-tokens-recovered') {
-              consecutiveMaxTokensRecoveries += 1
-            } else {
-              consecutiveMaxTokensRecoveries = 0
-              // max-tokens stays sticky: a later completed step must not
-              // downgrade the turn outcome.
-              if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepOutcome
+            for (const event of toolRecovery.results()) {
+              const safePublished = safeOutputPublish('session-log', event.data)
+              const safeData = safePublished.ok
+                ? safePublished.value
+                : {
+                  turn: event.data.turn,
+                  step: event.data.step,
+                  message: {
+                    role: 'tool' as const,
+                    id: event.data.message.id,
+                    source: event.data.message.source,
+                    toolCallId: event.data.message.toolCallId,
+                    content: [{ type: 'text' as const, text: REDACTION_FAILURE_TEXT }],
+                    isError: true,
+                  },
+                  error: {
+                    name: 'RedactionError',
+                    code: 'REDACTION_ENGINE_FAILURE',
+                  },
+                }
+              this.session.append('tool/result', safeData, {
+                surfaceOp: 'append',
+                ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs },
+              })
             }
-          } catch (error: unknown) {
-            try {
-              for (const event of toolRecovery.results()) {
-                const safePublished = safeOutputPublish('session-log', event.data)
-                const safeData = safePublished.ok
-                  ? safePublished.value
-                  : {
-                    turn: event.data.turn,
-                    step: event.data.step,
-                    message: {
-                      role: 'tool' as const,
-                      id: event.data.message.id,
-                      source: event.data.message.source,
-                      toolCallId: event.data.message.toolCallId,
-                      content: [{ type: 'text' as const, text: REDACTION_FAILURE_TEXT }],
-                      isError: true,
-                    },
-                    error: {
-                      name: 'RedactionError',
-                      code: 'REDACTION_ENGINE_FAILURE',
-                    },
-                  }
-                this.session.append('tool/result', safeData, {
-                  surfaceOp: 'append',
-                  ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs },
-                })
-              }
-            } catch (recoveryError: unknown) {
-              throw new AggregateError([error, recoveryError], 'Step failed and its pending tool results could not be recorded', { cause: error })
-            }
-            throw error
-          } finally {
-            stopRecovery()
-            this.session.append('step/end', { turn, step })
+          } catch (recoveryError: unknown) {
+            throw new AggregateError([error, recoveryError], 'Step failed and its pending tool results could not be recorded', { cause: error })
           }
+          throw error
         } finally {
-          // Admission closes once the step's tool batch settles or no step opens.
-          decision.toolSet.dispose()
+          stopRecovery()
+          this.session.append('step/end', { turn, step })
         }
         signal.throwIfAborted()
         if (turnEnds && this.inbox.nextStep.length === 0) {
@@ -634,19 +620,24 @@ export class ReactLoopAgent implements Agent {
     } catch (error: unknown) {
       // A cause is present exactly while the signal is aborted.
       const cause = abortedCancelCause(signal)
-      if (cause !== undefined) {
-        turnEnds = { kind: 'aborted', reason: cause }
-        throw error
+      // Every failure is structured: an `LlmError` keeps its facts, and
+      // anything else flattens to `errorChain` text under the `UNKNOWN` code.
+      turnEnds = cause === undefined
+        ? {
+          kind: 'error',
+          error: error instanceof LlmError
+            ? error.failure
+            : { message: errorChain(error), code: 'UNKNOWN' },
+        }
+        : { kind: 'aborted', reason: cause }
+      // Before `turn/end` settles the claim, the inbox returns it unless the queue was cleared.
+      try {
+        this.inbox.returnClaims()
+      } catch (returnError: unknown) {
+        // kick() contains only reported failures; the original error is in `turn/end`.
+        this.throwError(returnError)
       }
-      // Every failure is structured: an `LlmError` keeps its facts, a tool
-      // activation failure keeps its code, and anything else flattens to
-      // `errorChain` text under the `UNKNOWN` code.
-      turnEnds = {
-        kind: 'error',
-        error: error instanceof LlmError
-          ? error.failure
-          : { message: errorChain(error), code: error instanceof ToolActivationError ? error.code : 'UNKNOWN' },
-      }
+      if (cause !== undefined) throw error
       this.throwError(error)
     } finally {
       try {
@@ -882,7 +873,7 @@ export class ReactLoopAgent implements Agent {
         try {
           const result = await this.loopCtx.tools.execute({
             calls: toolCalls, signal, agent: this, log: { turn, step },
-            maxParallelToolCalls, toolSet: decision.toolSet,
+            maxParallelToolCalls, toolStep: decision.toolStep,
           })
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
-import { PRESENCE_EXIT_MS, usePresence } from '../src/usePresence.ts'
+import { PRESENCE_EXIT_MS, usePresence } from '../src/client/usePresence.ts'
 
 afterEach(() => {
   cleanup()

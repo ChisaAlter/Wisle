@@ -93,7 +93,7 @@ test('dsh-bot and dsh-bot-worker presets reference only real Harness packages an
       '@deepseek-ai/dsh-tool-web',
       '@deepseek-ai/dsh-tool-todo',
       '@deepseek-ai/dsh-tool-present',
-      '@deepseek-ai/dsh-tool-office',
+      '@deepseek-ai/dsh-tool-document',
     ]) {
       assert.equal(
         rows.some((r) => r.name === expected),

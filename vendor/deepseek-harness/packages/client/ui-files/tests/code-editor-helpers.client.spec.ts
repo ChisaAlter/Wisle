@@ -3,7 +3,7 @@ import {
   HIGHLIGHT_MAX_CHARS,
   HIGHLIGHT_MAX_LINES,
   HIGHLIGHT_MAX_LINE_CHARS,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   CODE_EDITOR_INDENT,
   HIGHLIGHT_TIER1_MAX_CHARS,

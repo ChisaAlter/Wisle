@@ -6,11 +6,16 @@
  * has none. The pi-ai profile records that derivation as `apiKeyEnv` only when
  * a key is entered; a blank key materializes a reference-free profile for
  * provider-native authentication);
- * the collapsed 自定义设置 area carries the per-family extras (`baseURL` and
- * `retryPolicy` for both families, DeepSeek's id/name/context-window model
- * catalog, and the display name and wire protocol of a pi-ai route the
- * adapter does not ship — the two fields the create card asked that route
- * for, editable here for the same reason).
+ * the model catalog follows as its own section, shown unfolded, and the folded
+ * Advanced settings section carries the per-family extras (`baseURL` and `retryPolicy`
+ * for both families, and the display name and wire protocol of a pi-ai route
+ * the adapter does not ship — the two fields the create card asked that route
+ * for, editable here for the same reason). The actions stay at the scroll
+ * edge of the settings page while the card is taller than the page. Apply
+ * checks the card: a refused field is marked where it is, with its fold and
+ * row unfolded and the keyboard moved to the first one, and nothing is
+ * written; only a failure no field owns, such as a refused write, is reported
+ * beside the actions.
  * Reasoning effort is deliberately absent: it is a per-MODEL capability, and
  * the models under one provider disagree about it, so a provider-scoped
  * control can only be set to a value some of them reject. The composer's
@@ -21,13 +26,13 @@
  * see instead of rebuilding the whole subtree from a partial descriptor.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type {
   AuthorizationEntry, CredentialInfo, CredentialRecordInfo, LlmNativeAuth, SettingsNamespaceView, SettingsPathOpView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { Button, IconChevronDownOutlineRegular, IconQuestionOutlineRegular, Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconQuestionOutlineRegular, Input, SettingsSelect, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   DeepSeekModelsEditor, modelDrafts, validateDeepSeekModels,
 } from './DeepSeekModelsEditor.tsx'
@@ -35,10 +40,12 @@ import type { DeepSeekModelDraft, DeepSeekModelsValidationFailure } from './Deep
 import { accountModelRows, accountOverrides, editedAccountOverrides } from './account-models.ts'
 import { apiKeyFailure } from './apiKey.ts'
 import { EditorFooter } from './EditorFooter.tsx'
+import { FoldSection } from './FoldSection.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateDeclaredModels, validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
 import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
+import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import { activateOAuthProvider, type ModelsOperations } from './operations.ts'
@@ -48,12 +55,21 @@ import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { CompatEditor } from './CompatEditor.tsx'
 import { ConnectionTestControl } from './ConnectionTestControl.tsx'
 import { HeadersEditor } from './HeadersEditor.tsx'
+import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import { ProviderOAuthControl } from './ProviderOAuthControl.tsx'
 import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
 import styles from './ModelsSection.module.css'
 
 /** Per-adapter-family curated field sets (unknown namespaces get the hint alone). */
 type EditorLayout = 'deepseek' | 'pi-ai' | 'unknown'
+
+/** Why a save stopped. */
+interface SaveFailure {
+  /** Text shown in the card's notes. */
+  message: string
+  /** Whether the settings write refused the profile, which the models guide explains how to correct. */
+  refused?: true
+}
 
 
 
@@ -63,7 +79,7 @@ export interface ProviderEditorProps {
   provider: string
   /** Display name for the card title. */
   displayName: string
-  /** Hide the title row (the add card renders its own provider select). */
+  /** Hide the title row: the add card renders its own provider select, and a provider row its own name. */
   hideTitle?: boolean
   /**
    * Whether the adapter reports this route as hand-declared — absent from its
@@ -75,6 +91,11 @@ export interface ProviderEditorProps {
   declared?: boolean
   /** The owning namespace view (schema, layers, secrets). */
   namespace: SettingsNamespaceView
+  /**
+   * Namespace of the adapter that serves the route, when it is not `namespace`: a pi-ai provider row holds its
+   * profile in a namespace of its own, beside its adapter's.
+   */
+  adapterNs?: string
   /** Settings-owned synchronous schema and immutable path operations. */
   schema: SettingsSchemaOperations
   /** Path from the section root to this provider's profile. */
@@ -179,7 +200,7 @@ export function pathOps(
   return ops
 }
 
-/** The editor layout the owning namespace selects. */
+/** The editor layout the serving adapter's namespace selects. */
 function layoutOf(ns: string): EditorLayout {
   if (ns === 'llm-deepseek') return 'deepseek'
   if (ns === 'llm-pi-ai') return 'pi-ai'
@@ -227,17 +248,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   const [oauthBusy, setOauthBusy] = useState(false)
-  const { onBusyChange } = props
+  const { onBusyChange, onClose } = props
   useEffect(() => { onBusyChange?.(busy || listBusy || oauthBusy) }, [busy, listBusy, oauthBusy, onBusyChange])
-  const [failure, setFailure] = useState<string | undefined>(undefined)
+  const [failure, setFailure] = useState<SaveFailure | undefined>(undefined)
   const [headersError, setHeadersError] = useState<string | undefined>(undefined)
   const [customizedOpen, setCustomizedOpen] = useState(() => props.initialCustomizedOpen === true)
-  const customizedDetailsRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
-    if (props.initialCustomizedOpen === true && customizedDetailsRef.current !== null) {
-      customizedDetailsRef.current.open = true
-    }
+    if (props.initialCustomizedOpen === true) setCustomizedOpen(true)
   }, [props.initialCustomizedOpen])
+  /** Refused saves so far, and whether the last one found the required key missing. */
+  const [refused, setRefused] = useState({ attempt: 0, keyMissing: false })
+  const card = useInvalidFocus(refused.attempt)
   // A settings success advances both retry baselines immediately. Keeping the
   // derived fields in the draft prevents a pushed namespace refresh from
   // turning them into deletions when the following credential write is retried.
@@ -250,7 +271,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const fallback = schema.getPath(namespace.value, settingsPath)
   const disabled = props.readOnly || busy
   const accountProvider = props.provider === 'deepseek-account'
-  const layout = accountProvider ? 'deepseek' : layoutOf(namespace.ns)
+  const adapterNs = props.adapterNs ?? namespace.ns
+  const layout = accountProvider ? 'deepseek' : layoutOf(adapterNs)
   const accountModelNode = schema.nodeAtPath(root, [...settingsPath, 'models'])
   const legacyModelDefaults = schema.getPath(accountModelNode?.meta.extra, ['legacyModelDefaults'])
   const accountDefaults = modelDrafts(legacyModelDefaults
@@ -272,8 +294,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // Only the pi-ai layout has a per-route protocol for the read to find, and
   // it rehydrates the whole section schema, so the other layouts skip it.
   const protocols = useMemo(
-    () => layout === 'pi-ai' ? protocolChoices(namespace, schema) : [],
-    [layout, namespace, schema],
+    () => layout === 'pi-ai' ? protocolChoices(namespace, settingsPath, schema) : [],
+    [layout, namespace, settingsPath, schema],
   )
 
   const stringAt = (source: unknown, key: string): string | undefined => {
@@ -299,8 +321,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // alike: the adapter resolves a row's `reasoningEfforts` the same way on
   // both, so the levels are read and the declarations checked for both.
   const schemaReasoningLevels = useMemo(
-    () => layout === 'pi-ai' ? reasoningLevelChoices(namespace, schema) : [],
-    [layout, namespace, schema],
+    () => layout === 'pi-ai' ? reasoningLevelChoices(namespace, settingsPath, schema) : [],
+    [layout, namespace, settingsPath, schema],
   )
   // What the form currently shows, which is what an interrogation must ask and
   // what decides the protocol's own constraints: an edited-but-unsaved protocol.
@@ -339,10 +361,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     ? 'keyRequired' as const
     : undefined
   const shownKeyFailure = credentialRequiredFailure ?? keyFailure
+  const keyRequirementQuiet = protocolKeyMissing && !refused.keyMissing
   // An edited-but-unsaved endpoint, and a key typed but not yet stored.
   const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL')
   const probe = {
-    settingsNs: namespace.ns,
+    settingsNs: adapterNs,
     // Naming the route lets an adapter that already describes it answer from
     // its own registry — better metadata, no network call, no endpoint needed.
     provider: props.provider,
@@ -356,7 +379,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    * descriptor, so a wholesale replace rebuilt from it could delete fields
    * outside the card. Ops name only the fields this card can see.
    */
-  const applyOnce = async (): Promise<string | undefined> => {
+  const applyOnce = async (): Promise<SaveFailure | undefined> => {
     const ns = namespace.ns
     // Removing a catalog route's conventional reference restores native auth.
     // Other aliases and custom routes keep their named environment fallback.
@@ -376,21 +399,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         ))
     }
     if (props.credentialOnly !== true) {
-      // The same checker gates the submit button, so a card cannot reach this
+      // The same checker refuses the save in the submit handler, so a card cannot reach this
       // with a bad row; it stays because the schema check below would refuse
       // the write with a message naming a path instead of the row, and because
       // nothing but this function decides what is written.
       const failure = validateModels(accountProvider ? accountDraft.models : schema.getPath(next, ['models']))
-      /* v8 ignore next 3 -- unreachable from the card: the same failure disables submit */
+      /* v8 ignore next 3 -- unreachable from the card: the same failure refuses the save before it reaches this */
       if (failure !== undefined) {
-        return `${t('model')} ${String(failure.index + 1)}: ${t(failure.key)}`
+        return { message: `${t('model')} ${String(failure.index + 1)}: ${t(failure.key)}` }
       }
-      if (headersError !== undefined) return headersError
+      if (headersError !== undefined) return { message: headersError }
     }
     /* v8 ignore next -- apply is only reachable from the rendered card, which required a resolved node */
     if (props.credentialOnly !== true && node !== undefined && settingsPath.length === 0) {
       const sectionError = schema.validate(node, next)
-      if (sectionError !== undefined) return sectionError
+      if (sectionError !== undefined) return { message: sectionError }
     }
     const materializesNativeProfile = layout === 'pi-ai'
       && fallback === undefined
@@ -403,20 +426,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         : pathOps(settingsPath, committedOriginal, next)
     if (keyRemoval !== undefined && keyRemoval.removed !== true) {
       const removed = await operations.removeCredential(keyRemoval.ref)
-      if (removed !== undefined) return removed
+      if (removed !== undefined) return { message: removed }
       // A later settings failure cannot restore a secret that was deleted.
       setKeyDraft({ ...keyRemoval, removed: true })
     }
     if (ops.length > 0) {
       const written = await operations.writeSettings(ns, ops, expectedRevision)
-      if (written.kind !== 'written') return written.kind === 'conflict' ? t('conflict') : written.message
+      if (written.kind === 'conflict') return { message: t('conflict') }
+      if (written.kind !== 'written') return { message: written.message, refused: true }
       setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
       setExpectedRevision(written.view.revision)
       setDraft(next)
     }
     if (keyValue.length > 0) {
       const stored = await operations.storeCredential(keyRef, keyValue)
-      if (stored !== undefined) return stored
+      if (stored !== undefined) return { message: stored }
     }
     setKeyDraft('')
     return undefined
@@ -431,9 +455,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         setFailure(failure)
         return
       }
-      props.onClose(true)
+      onClose(true)
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error))
+      setFailure({ message: error instanceof Error ? error.message : String(error) })
     } finally {
       setBusy(false)
     }
@@ -443,17 +467,92 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if (props.configured === false && keyValue.length === 0 && !props.readOnly) {
       const written = await activateOAuthProvider(operations, namespace.ns, settingsPath, expectedRevision)
       if (written.kind !== 'written') {
-        setFailure(written.kind === 'conflict' ? t('conflict') : written.message)
+        setFailure({ message: written.kind === 'conflict' ? t('conflict') : written.message })
         await props.onAuthorizationChange?.()
         return
       }
       setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
       setExpectedRevision(written.view.revision)
-      props.onClose(true)
+      onClose(true)
       return
     }
     await props.onAuthorizationChange?.()
   }
+
+  const onCancel = useCallback((): void => { onClose(false) }, [onClose])
+
+  const endpointEnv = props.baseURLEnv ?? []
+  // A named reference is the only credential the adapter reads for this
+  // route. Without one, a catalog route authenticates the way the directory
+  // reports, and a declared route sends no key at all.
+  const namedRef = clearsDerivedRef
+    ? stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv')
+    : stringAt(fallback, 'apiKeyEnv')
+  const nativeAuth = namedRef === undefined ? props.nativeAuth : undefined
+  // Display method-neutral references without changing the adapter's lookup.
+  const authRefs = namedRef === undefined
+    ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
+  const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
+  const keyHint = visibleRefs[0]
+  const checkedRefs = authRefs.map(ref => [
+    ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
+  ] as const)
+  const detected = checkedRefs.find(([, info]) => info?.configured === true)
+  const detectedRef = detected?.[0]
+  const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
+  const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
+  const savedCredential = detected?.[1]?.source === 'file' && detectedVisibleRef !== undefined
+  // No hint accompanies a saved key, a typed draft, or a staged removal: `credentials.describe` reports
+  // only the source in effect, so the environment status behind the saved key is unknown until Apply.
+  // The hint reports the environment fallback, or a removal that completed before its settings write failed.
+  const credentialHint = props.credentialRequired === true || keyText.length > 0
+    ? undefined
+    : keyRemoval !== undefined ? keyRemoval.removed === true ? t('keyRemoveApplied') : undefined
+      : keyHint === undefined || savedCredential ? undefined
+        : t(detectedRef === undefined ? missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
+          : detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected')
+          .replace('{hint}', () => detectedVisibleRef ?? keyHint)
+  const keyHelp = visibleRefs.length === 0
+    ? undefined
+    : t('keyHelp').replace('{env}', () => visibleRefs.join(' / '))
+  const authHelp = keyHelp === undefined ? null : (
+    <Tooltip label={keyHelp} side="right" delayMs={0} focusDelayMs={0} portal openOnClick>
+      <Button size="sm" className={styles['helpButton']} icon={<IconQuestionOutlineRegular size={16} />} aria-label={t('authHelp')} />
+    </Tooltip>
+  )
+  // A provider with no native key authentication has no key for this field to store.
+  const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
+  const hasApiKeyConflict = namedRef !== undefined && detected !== undefined
+  const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
+    ? t('keyPlaceholder')
+    : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
+
+  const changeKey = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    // An emptied replacement keeps the saved key; only the clear action stages its removal.
+    setKeyDraft(event.target.value === '' && savedCredential ? undefined : event.target.value)
+    setFailure(undefined)
+  }, [savedCredential])
+
+  const changeRetry = useCallback((next: Record<string, unknown> | undefined): void => {
+    setDraft(current => next === undefined
+      ? schema.deletePath(current, ['retryPolicy'])
+      : schema.setPath(current, ['retryPolicy'], next))
+  }, [schema])
+
+  const submit = useCallback((): void => {
+    if ((props.credentialOnly !== true && (modelFailure !== undefined || headersError !== undefined))
+      || retryFailure !== undefined || shownKeyFailure !== undefined) {
+      // The retry and headers fields sit in a fold that may be closed; the model list unfolds its own rows.
+      if (retryFailure !== undefined || headersError !== undefined) setCustomizedOpen(true)
+      setRefused({ attempt: refused.attempt + 1, keyMissing: protocolKeyMissing })
+      return
+    }
+    props.onSubmitCredential?.()
+    void apply()
+  }, [
+    apply, headersError, modelFailure, protocolKeyMissing, props.credentialOnly, props.onSubmitCredential,
+    refused.attempt, retryFailure, shownKeyFailure,
+  ])
 
   if (node === undefined) {
     // A directory entry addressing a position its schema cannot resolve is a
@@ -490,6 +589,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           ? schema.getPath(fallback, ['maxTokens']) as number : undefined}
         t={t}
         disabled={disabled}
+        attempt={refused.attempt}
         onChange={(models) => { setAccountDraft(current => ({ ...current, models, changed: true })) }}
         onReset={() => {
           const base = schema.getPath(namespace.base, settingsPath)
@@ -511,61 +611,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
     const defaultInput = schema.getPath(fallback, ['defaultInput'])
     const baseURL = stringAt(fallback, 'baseURL') ?? props.defaultBaseURL
-    const endpointEnv = props.baseURLEnv ?? []
     const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
       : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
-    // A named reference is the only credential the adapter reads for this
-    // route. Without one, a catalog route authenticates the way the directory
-    // reports, and a declared route sends no key at all.
-    const namedRef = clearsDerivedRef
-      ? stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv')
-      : stringAt(fallback, 'apiKeyEnv')
-    const nativeAuth = namedRef === undefined ? props.nativeAuth : undefined
-    // Display method-neutral references without changing the adapter's lookup.
-    const authRefs = namedRef === undefined
-      ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
-    const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
-    const keyHint = visibleRefs[0]
-    const checkedRefs = authRefs.map(ref => [
-      ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
-    ] as const)
-    const detected = checkedRefs.find(([, info]) => info?.configured === true)
-    const detectedRef = detected?.[0]
-    const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
-    const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
-    const savedCredential = detected?.[1]?.source === 'file' && detectedVisibleRef !== undefined
-    const credentialHint = props.credentialRequired === true
-      ? undefined
-      : keyText.length > 0 ? savedCredential ? t('keyReplacePending') : undefined
-        : keyRemoval !== undefined ? keyRemoval.removed === true ? t('keyRemoveApplied')
-          : keyHint === undefined ? t('keyRemovePending')
-            : t('keyRemovePendingEnvironment').replace('{hint}', () => keyHint)
-          : keyHint === undefined ? undefined
-            : savedCredential
-              ? t('keySaved')
-              : t(detectedRef === undefined ? missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
-                : detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected')
-                .replace('{hint}', () => detectedVisibleRef ?? keyHint)
-    const keyHelp = visibleRefs.length === 0
-      ? undefined
-      : t('keyHelp').replace('{env}', () => visibleRefs.join(' / '))
-    const authHelp = keyHelp === undefined ? null : (
-      <Tooltip label={keyHelp} side="right" delayMs={0} focusDelayMs={0} portal openOnClick>
-        <Button size="sm" className={styles['helpButton']} icon={<IconQuestionOutlineRegular size={16} />} aria-label={t('authHelp')} />
-      </Tooltip>
-    )
-    // A provider with no native key authentication has no key for this field to store.
-    const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
-    const hasApiKeyConflict = namedRef !== undefined && detected !== undefined
-    const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
-      ? t('keyPlaceholder')
-      : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
     /** What both family editors take: the rows, whose layer owns them, and the two writes. */
     const catalogProps = {
       models,
       overridden: modelsOverridden,
       t,
       disabled,
+      attempt: refused.attempt,
       onChange: (next: Record<string, unknown>[]) => {
         setDraft(current => schema.setPath(current, ['models'], next))
       },
@@ -575,7 +629,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const showConnectionTest = props.credentialOnly !== true && family === 'pi-ai'
     const credentialHintId = `${props.provider}-credential-hint`
     const credentialErrorId = `${props.provider}-credential-error`
-    const hasCredentialError = shownKeyFailure !== undefined && !protocolKeyMissing
+    const hasCredentialError = shownKeyFailure !== undefined && !keyRequirementQuiet
     const credentialDescribedBy = [
       credentialHint === undefined ? undefined : credentialHintId,
       shownKeyFailure === undefined ? undefined : credentialErrorId,
@@ -586,27 +640,22 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         <ApiKeyInput
           t={t}
           value={keyText}
-          {...keyDraft === undefined && savedCredential ? {
+          {...keyRemoval === undefined && savedCredential ? {
             saved: {
-              masked: detected[1].masked ?? '',
+              masked: detected[1].masked,
               ...detected[1].writable
                 ? { clear: () => { setKeyDraft({ ref: detected[0] }); setFailure(undefined) } } : {},
             },
           } : {}}
           placeholder={keyPlaceholder}
           aria-label={t('keyInput')}
-          aria-invalid={hasCredentialError}
+          invalid={hasCredentialError}
           aria-describedby={credentialDescribedBy}
           aria-errormessage={hasCredentialError ? credentialErrorId : undefined}
           required={props.credentialRequired === true || protocolNeedsKeyHere}
           autoFocus={props.autoFocusCredential === true}
           disabled={disabled || keyRemoval?.removed === true}
-          onChange={(event) => {
-            setKeyDraft(event.target.value === '' && savedCredential
-              ? detected[1].writable ? { ref: detected[0] } : undefined
-              : event.target.value)
-            setFailure(undefined)
-          }}
+          onChange={changeKey}
         />
       )
     const displayNameField = ownsIdentity
@@ -662,14 +711,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           defaults={retryDefaults}
           failure={retryFailure}
           failureId={`${props.provider}-retry-failure`}
-          showFailure={customizedOpen}
           t={t}
           disabled={disabled}
-          onChange={(next) => {
-            setDraft(current => next === undefined
-              ? schema.deletePath(current, ['retryPolicy'])
-              : schema.setPath(current, ['retryPolicy'], next))
-          }}
+          onChange={changeRetry}
         />
       )
     return (
@@ -692,29 +736,31 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           )
           : null}
         {keyInputElement !== null
-          ? <div className={styles['field']}>
-            <span className={styles['fieldLabel']}>
-              {t('keyInput')}
-              {authHelp}
-            </span>
-            {showConnectionTest
-              ? (
-                <ConnectionTestControl
-                  probe={probe}
-                  blockedReason={testBlockedReason}
-                  disabled={disabled}
-                  operations={operations}
-                  t={t}
-                  leading={keyInputElement}
-                />
-              )
-              : keyInputElement}
-            {credentialHint === undefined ? null : <p id={credentialHintId} className={styles[keyRemoval !== undefined || missingRefs ? 'notice' : keyText.length > 0 || detectedRef === undefined ? 'advancedHint' : 'savedNotice']}>{credentialHint}</p>}
-            {/* A key the protocol requires is a requirement still to meet, not a fault. */}
-            {shownKeyFailure === undefined
-              ? null
-              : <p id={credentialErrorId} role={protocolKeyMissing ? undefined : 'alert'} className={styles[protocolKeyMissing ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}
-          </div>
+          ? (
+            <div className={styles['field']}>
+              <span className={styles['fieldLabel']}>
+                {t('keyInput')}
+                {authHelp}
+              </span>
+              {showConnectionTest
+                ? (
+                  <ConnectionTestControl
+                    probe={probe}
+                    blockedReason={testBlockedReason}
+                    disabled={disabled}
+                    operations={operations}
+                    t={t}
+                    leading={keyInputElement}
+                  />
+                )
+                : keyInputElement}
+              {credentialHint === undefined ? null : <p id={credentialHintId} className={styles[keyRemoval !== undefined || missingRefs ? 'notice' : detectedRef === undefined ? 'advancedHint' : 'savedNotice']}>{credentialHint}</p>}
+              {/* A key the protocol requires is a requirement still to meet, and a fault once a save was refused for it. */}
+              {shownKeyFailure === undefined
+                ? null
+                : <p id={credentialErrorId} role={keyRequirementQuiet ? undefined : 'alert'} className={styles[keyRequirementQuiet ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}
+            </div>
+          )
           : showConnectionTest
             ? (
               <ConnectionTestControl
@@ -726,53 +772,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               />
             )
             : null}
-        {props.credentialOnly === true ? null : <details
-          ref={customizedDetailsRef}
-          className={styles['customized']}
-          onToggle={(event) => { setCustomizedOpen(event.currentTarget.open) }}
-        >
-          <summary className={styles['customizedSummary']}>
-            <IconChevronDownOutlineRegular size={14} aria-hidden="true" />
-            <span>{t('customized')}</span>
-          </summary>
-          <div className={styles['customizedBody']}>
-            {/* The name and the protocol are the create card's two remaining
-                profile fields; a route the adapter ships defaults both from
-                its catalog entry and neither belongs on its card. */}
-            {ownsIdentity
-              ? (
-                <div className={styles['identityGrid']}>
-                  {displayNameField}
-                  {baseUrlField}
-                </div>
-              )
-              : baseUrlField}
-            {/* The protocol sits beside the endpoint it describes, as it does
-                on the create card. */}
-            {ownsIdentity
-              ? (
-                <div className={styles['field']}>
-                  <span className={styles['fieldLabel']}>{t('customApi')}</span>
-                  <SettingsSelect
-                    variant="block"
-                    aria-label={t('customApi')}
-                    value={probeApi ?? ''}
-                    disabled={disabled}
-                    onChange={(value) => { setField('api', value) }}
-                    options={[
-                      ...(probeApi === undefined ? [{ id: '', label: t('customApiUnset') }] : []),
-                      ...protocols.map(choice => ({ id: choice, label: protocolLabel(t, choice) })),
-                    ]}
-                  />
-                </div>
-              )
-              : null}
-            {/* Both families edit the same rows through the same contract; only
-                the extras differ — DeepSeek's inherited capacities, pi-ai's
-                endpoint interrogation. */}
-            {family === 'deepseek'
-              ? (
-                <>
+        {props.credentialOnly !== true
+          && (
+            <>
+              {/* Both families edit the same rows through the same contract; only
+                  the extras differ — DeepSeek's inherited capacities, pi-ai's
+                  endpoint interrogation. */}
+              {family === 'deepseek'
+                ? (
                   <DeepSeekModelsEditor
                     {...catalogProps}
                     defaultContextWindow={typeof defaultContextWindow === 'number'
@@ -780,11 +787,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                       : undefined}
                     defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}
                   />
-                  {retrySection === null ? null : <div className={styles['advancedSubgroup']}>{retrySection}</div>}
-                </>
-              )
-              : (
-                <>
+                )
+                : (
                   <ModelListEditor
                     {...catalogProps}
                     // A route with nothing underneath restores an empty list, so
@@ -800,44 +804,84 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                     operations={operations}
                     onBusyChange={setListBusy}
                   />
-                  <div className={styles['advancedSubgroup']}>
-                    <span className={styles['advancedSubgroupTitle']}>{t('advancedOptionsTitle')}</span>
-                    {retrySection}
-                    <HeadersEditor
-                      headers={schema.getPath(draft, ['headers'])}
-                      t={t}
-                      disabled={disabled}
-                      onChange={(next, error) => {
-                        setHeadersError(error)
-                        setDraft(current => next === undefined
-                          ? schema.deletePath(current, ['headers'])
-                          : schema.setPath(current, ['headers'], next))
-                      }}
-                    />
-                    <CompatEditor
-                      compat={schema.getPath(draft, ['compat'])}
-                      protocol={probeApi}
-                      namespace={namespace}
-                      schema={schema}
-                      t={t}
-                      disabled={disabled}
-                      onChange={(nextCompat) => {
-                        setDraft(current => nextCompat === undefined
-                          ? schema.deletePath(current, ['compat'])
-                          : schema.setPath(current, ['compat'], nextCompat))
-                      }}
-                    />
-                  </div>
-                </>
-              )}
-          </div>
-        </details>}
+                )}
+              <FoldSection title={t('customized')} open={customizedOpen} onToggle={setCustomizedOpen}>
+                {/* The name and the protocol are the create card's two remaining
+                    profile fields; a route the adapter ships defaults both from
+                    its catalog entry and neither belongs on its card. */}
+                {ownsIdentity
+                  ? (
+                    <div className={styles['identityGrid']}>
+                      {displayNameField}
+                      {baseUrlField}
+                    </div>
+                  )
+                  : baseUrlField}
+                {/* The protocol sits beside the endpoint it describes, as it does
+                    on the create card. */}
+                {ownsIdentity
+                  ? (
+                    <div className={styles['field']}>
+                      <span className={styles['fieldLabel']}>{t('customApi')}</span>
+                      <SettingsSelect
+                        variant="block"
+                        aria-label={t('customApi')}
+                        value={probeApi ?? ''}
+                        disabled={disabled}
+                        onChange={(value) => { setField('api', value) }}
+                        options={[
+                          ...(probeApi === undefined ? [{ id: '', label: t('customApiUnset') }] : []),
+                          ...protocols.map(choice => ({ id: choice, label: protocolLabel(t, choice) })),
+                        ]}
+                      />
+                    </div>
+                  )
+                  : null}
+                {family === 'deepseek'
+                  ? retrySection === null ? null : <div className={styles['advancedSubgroup']}>{retrySection}</div>
+                  : (
+                    <div className={styles['advancedSubgroup']}>
+                      <span className={styles['advancedSubgroupTitle']}>{t('advancedOptionsTitle')}</span>
+                      {retrySection}
+                      <HeadersEditor
+                        headers={schema.getPath(draft, ['headers'])}
+                        t={t}
+                        disabled={disabled}
+                        onChange={(next, error) => {
+                          setHeadersError(error)
+                          setDraft(current => next === undefined
+                            ? schema.deletePath(current, ['headers'])
+                            : schema.setPath(current, ['headers'], next))
+                        }}
+                      />
+                      <CompatEditor
+                        compat={schema.getPath(draft, ['compat'])}
+                        protocol={probeApi}
+                        namespace={namespace}
+                        schema={schema}
+                        t={t}
+                        disabled={disabled}
+                        onChange={(nextCompat) => {
+                          setDraft(current => nextCompat === undefined
+                            ? schema.deletePath(current, ['compat'])
+                            : schema.setPath(current, ['compat'], nextCompat))
+                        }}
+                      />
+                    </div>
+                  )}
+              </FoldSection>
+            </>
+          )}
       </>
     )
   }
 
   return (
-    <div className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}>
+    <div
+      ref={card}
+      className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}
+      data-footer-note={failure !== undefined || undefined}
+    >
       {props.hideTitle === true
         ? null
         : (
@@ -851,39 +895,28 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       {layout === 'unknown'
         ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
         : curatedFields(layout)}
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
-      {props.credentialOnly === true || modelFailure === undefined
-        ? null
-        : (
-          <p className={styles['advancedHint']}>
-            {`${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}`}
-          </p>
-        )}
-      {/* A closed fold hides the fields, so a refused stored policy still explains a disabled Apply. */}
-      {retryFailure === undefined || customizedOpen
-        ? null
-        : <p id={`${props.provider}-retry-failure`} className={styles['error']}>{retryFailure.message}</p>}
       <EditorFooter
         t={t}
         size={props.credentialOnly === true ? 'md' : 'sm'}
         busy={busy}
+        sticky={props.credentialOnly !== true}
         submitDisabled={disabled || layout === 'unknown'
-          || (props.credentialOnly !== true && modelFailure !== undefined)
           || (props.credentialOnly !== true && headersError !== undefined)
-          || retryFailure !== undefined
-          || shownKeyFailure !== undefined
           || (props.credentialRequired === true && keyValue.length === 0)}
         submitLabelKey={props.submitLabelKey ?? 'apply'}
         submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
-        submitHint={failure ?? (shownKeyFailure !== undefined ? t(shownKeyFailure)
+        submitHint={failure?.message ?? (shownKeyFailure !== undefined ? t(shownKeyFailure)
           : props.credentialRequired === true && keyValue.length === 0 ? t('keyRequired')
             : props.credentialOnly !== true && headersError !== undefined ? headersError
               : props.credentialOnly !== true && modelFailure !== undefined
                 ? `${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}` : undefined)}
         cancelLabelKey={keyRemoval?.removed === true ? 'close' : props.cancelLabelKey ?? 'cancel'}
-        onCancel={() => { props.onClose(false) }}
-        onSubmit={() => { props.onSubmitCredential?.(); void apply() }}
-      />
+        onCancel={onCancel}
+        onSubmit={submit}
+      >
+        {failure === undefined ? null : <p className={styles['error']}>{failure.message}</p>}
+        {failure?.refused === true ? <ModelsGuideLink t={t} /> : null}
+      </EditorFooter>
     </div>
   )
 }

@@ -124,9 +124,6 @@ function applyBootEnvironment(bootConfig) {
   if (!process.env.DSH_HARNESS_ROOT && typeof bootConfig.harnessRoot === 'string' && bootConfig.harnessRoot.length > 0) {
     process.env.DSH_HARNESS_ROOT = bootConfig.harnessRoot;
   }
-  if (typeof bootConfig.nodeBinDir === 'string' && bootConfig.nodeBinDir.length > 0) {
-    prependPath(process.env, [bootConfig.nodeBinDir]);
-  }
   if (bootConfig.primaryRuntime !== undefined) process.env.DSH_PRIMARY_RUNTIME = String(bootConfig.primaryRuntime);
   if (typeof bootConfig.workspace === 'string' && bootConfig.workspace.length > 0 && existsSync(bootConfig.workspace)) {
     process.chdir(bootConfig.workspace);
@@ -232,13 +229,15 @@ function installMessageRouter(stopFn, callbacks) {
 /** @param {any} bootConfig */
 function buildPackageManagerOption(bootConfig) {
   if (!bootConfig.pnpmEntry) return {};
-  const currentPathKey = pathKeys(process.env)[0] || 'PATH';
+  const currentPathKey = pathKeys(process.env)[0] || (process.platform === 'win32' ? 'Path' : 'PATH');
+  /** @type {Record<string, string>} */
+  const baseEnv = {
+    ELECTRON_RUN_AS_NODE: '1',
+    DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+    [currentPathKey]: process.env[currentPathKey] || '',
+  };
   const packageManagerEnv = prependPath(
-    {
-      ELECTRON_RUN_AS_NODE: '1',
-      DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
-      PATH: process.env[currentPathKey] || '',
-    },
+    baseEnv,
     bootConfig.nodeBinDir ? [bootConfig.nodeBinDir] : [],
   );
   return {

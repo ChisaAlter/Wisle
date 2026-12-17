@@ -21,7 +21,9 @@ const ALLOWED_SIBLING = new Set([
   'client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css: .flatList > * + *',
   'client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css: .groupSection > * + *',
   // The experimental computer-use permission card: a few rows in a dialog, nowhere near the transcript.
-  'experimental/cua/src/client/PermissionPanel.module.css: .card > * + *',
+  'computer-use/cua/src/client/PermissionPanel.module.css: .card > * + *',
+  // The inspector has a short, isolated list of preference rows.
+  'experimental/inspector/src/client/settings/settings.module.css: .rows > * + *',
 ]);
 
 // Attributes that toggle on transcript ancestors at every Turn start/end or

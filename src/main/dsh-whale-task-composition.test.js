@@ -38,6 +38,7 @@ test('real Loader, storage, native Agent and tools finish a source-bound task wi
     assert.ok(home.startsWith(path.join(tempRoot, 'whale-task-composition-'))); await fs.rm(home, { recursive: true, force: true }); });
   const config = path.join(home, 'cordis.yml'); await fs.writeFile(config, '[]\n');
   const web = path.dirname(cli.resolve('@deepseek-ai/dsh-web-app/package.json'));
+  await fs.symlink(path.join(web, 'node_modules'), path.join(home, 'node_modules'), 'junction');
   const manifest = JSON.parse(await fs.readFile(path.join(web, 'package.json'), 'utf8'));
   const patches = [...loadOverlayPatches('whale-task-test', path.join(harness, 'packages/bundle/base/cordis.patch.yml')),
     ...bundlePatchPaths(web, manifest.dsh.bundle).flatMap(file => loadOverlayPatches('whale-task-test', file)),
@@ -45,7 +46,7 @@ test('real Loader, storage, native Agent and tools finish a source-bound task wi
     { id: 'mcp-servers-file', config: { path: path.join(home, 'mcp.yaml'), watch: false } },
     { id: 'spill-local', config: { root: path.join(home, 'spill'), cleanupPeriodDays: 0 } },
     { id: 'agent-default-model', config: { provider: 'scripted', model: 'reader' } },
-    ...['webserver', 'hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'connection', 'authentication-token', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker'].map(id => ({ id, disabled: true })),
+    ...['device-hub', 'harness-dev-context', 'ui-codex-sidebar', 'creation-recommendations', 'plugin-recommendations', 'webserver', 'hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'connection', 'authentication-token', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker'].map(id => ({ id, disabled: true })),
     { insert: [{ id: 'directory-picker-test', name: '@deepseek-ai/dsh-host-directory-picker-browse' }] }];
   const resolution = await createRuntimeResolution({ installAnchor: path.join(harness, 'apps/cli/package.json'), home });
   ctx = await boot('whale-task-test', config, patches, async context => {

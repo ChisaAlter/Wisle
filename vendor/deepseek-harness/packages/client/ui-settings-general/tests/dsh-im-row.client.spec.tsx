@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { DshImRow } from '../src/client/DshImRow.tsx'
 import type { DshImRowProps } from '../src/client/DshImRow.tsx'
 import { en, zh } from '../src/client/locales.ts'
@@ -19,6 +19,8 @@ const unusedHook = (() => { throw new Error('unused by DshImRow') }) as never
 function mount(dict: Record<string, string> = en) {
   const props: DshImRowProps = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: panelInfoStub,
     useResource: resourceStub,

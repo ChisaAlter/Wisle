@@ -1,6 +1,6 @@
 /** The Interface section: one card column rendering feature-owned item contributions. */
-import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en, type SettingsKey } from './locales.ts'
 import css from './InterfaceSection.module.css'
 

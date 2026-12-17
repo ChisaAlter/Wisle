@@ -3,12 +3,12 @@
  * each with a provider selector and the selected provider's settings rows.
  */
 
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
   Button, SettingsForm, SettingsGroup, SettingsSecretField, SettingsSelect, SettingsValueField, Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { formLabels, type WebSearchSettingsLocaleKey } from './locales.ts'
 import styles from './WebSearchCard.module.css'
 import {
@@ -50,8 +50,15 @@ function providerLabel(t: T, option: WebProviderOption): string {
  * @returns the one-liner, or the form.
  */
 export function WebSearchCard(props: WebSearchCardProps) {
-  const { t } = props
+  const { t, edit, resetField } = props
   const state = props.useWebSearchCard(snapshot => snapshot)
+  const editCount = useCallback((text: string) => { edit('count', text) }, [edit])
+  const resetCount = useCallback(() => { resetField('count') }, [resetField])
+  const editLegacyKey = useCallback((text: string) => { edit('legacyApiKey', text) }, [edit])
+  const editMessagesBaseUrl = useCallback((text: string) => { edit('messagesBaseURL', text) }, [edit])
+  const resetMessagesBaseUrl = useCallback(() => { resetField('messagesBaseURL') }, [resetField])
+  const editMaxUses = useCallback((text: string) => { edit('maxUses', text) }, [edit])
+  const resetMaxUses = useCallback(() => { resetField('maxUses') }, [resetField])
   if (props.view === 'summary') return t('description')
   const disabled = !state.writable || state.saving
   const menuDisabled = disabled || state.selectionBlocked
@@ -82,7 +89,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
             <SettingsValueField id="plugin-config-web-search-count" label={t('count')} hint={t('countHint')} numeric
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidCount')} disabled={disabled}
               {...state.count}
-              onEdit={(text) => { props.edit('count', text) }} onReset={() => { props.resetField('count') }} />
+              onEdit={editCount} onReset={resetCount} />
             {state.searchBilling !== undefined && (
               <BillingField capability="search" t={t} billing={state.searchBilling} disabled={disabled}
                 onSelect={props.selectBilling} resolveText={props.resolveText} />
@@ -102,15 +109,15 @@ export function WebSearchCard(props: WebSearchCardProps) {
               disabled={!state.legacyKey.writable || state.saving} text={state.legacyKey.text}
               configured={state.legacyKey.configured}
               stateLabel={state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}
-              onEdit={(text) => { props.edit('legacyApiKey', text) }} />
+              onEdit={editLegacyKey} />
             <SettingsValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} hint={t('baseUrlHint', { path: '/messages' })}
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')} disabled={disabled}
               {...state.messagesBaseURL}
-              onEdit={(text) => { props.edit('messagesBaseURL', text) }} onReset={() => { props.resetField('messagesBaseURL') }} />
+              onEdit={editMessagesBaseUrl} onReset={resetMessagesBaseUrl} />
             <SettingsValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} hint={t('maxUsesHint')} numeric
               overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidMaxUses')} disabled={disabled}
               {...state.maxUses}
-              onEdit={(text) => { props.edit('maxUses', text) }} onReset={() => { props.resetField('maxUses') }} />
+              onEdit={editMaxUses} onReset={resetMaxUses} />
           </>
         )}
       </SettingsGroup>
@@ -134,6 +141,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
 
 /** Menu id of the automatic-selection entry, matching a selection that names no provider. */
 const AUTO_ID = ''
+
 
 /** Dictionary names of each billing and its explanation, in menu order. */
 const BILLING_COPY = {
@@ -164,9 +172,13 @@ function BillingField(props: {
   onSelect: WebSearchCardFace['selectBilling']
   resolveText: WebSearchCardFace['resolveText']
 }) {
-  const { t, billing, capability } = props
+  const { t, billing, capability, onSelect } = props
   const id = `plugin-config-web-${capability}-billing`
   const labelId = `${id}-label`
+  const selectBilling = useCallback((mode: string) => {
+    /* v8 ignore next */
+    if (mode !== billing.value) onSelect(capability, BILLINGS.find(entry => entry === mode) ?? billing.value)
+  }, [billing.value, capability, onSelect])
   return (
     <div className={styles.panelField}>
       <div className={styles.panelHead}>
@@ -186,10 +198,7 @@ function BillingField(props: {
         value={billing.value}
         disabled={props.disabled || billing.advancedOverride.length > 0}
         // The menu offers only BILLINGS entries, so the fallback never applies.
-        /* v8 ignore next */
-        onChange={(mode) => {
-          if (mode !== billing.value) props.onSelect(capability, BILLINGS.find(entry => entry === mode) ?? billing.value)
-        }}
+        onChange={selectBilling}
       />
       <p className={styles.hint}>{t(BILLING_COPY[billing.value].hintKey)}</p>
     </div>
@@ -233,11 +242,14 @@ function ProviderSelect(props: {
   providersFailed: boolean
   onRetry: WebSearchCardFace['retryProviders']
 }) {
-  const { t, section } = props
+  const { t, section, field, onSelect } = props
   const items = [
     ...section.auto ? [{ id: AUTO_ID, label: t('providerAuto') }] : [],
     ...section.options.map(option => ({ id: option.id, label: providerLabel(t, option) })),
   ]
+  const selectProvider = useCallback((id: string) => {
+    if (id !== section.selected) onSelect(field, id)
+  }, [field, onSelect, section.selected])
   return (
     <div className={styles.field}>
       <SettingsSelect
@@ -249,9 +261,7 @@ function ProviderSelect(props: {
         value={section.selected}
         placeholder={t('providerAuto')}
         disabled={props.disabled}
-        onChange={(id) => {
-          if (id !== section.selected) props.onSelect(props.field, id)
-        }}
+        onChange={selectProvider}
       />
       {props.description !== undefined && <p className={styles.hint}>{props.description}</p>}
       {props.hint !== undefined && <p className={styles.hint}>{props.hint}</p>}

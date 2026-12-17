@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Chat from '../src/index.ts'
@@ -23,10 +24,11 @@ async function setup(enabled: boolean) {
   vi.stubEnv('DSHD_WHALE_UI_HOST', HOST)
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const fiber = await ctx.plugin(Chat)
   let callId = 0
   const execute = async (args: unknown) => (await ctx.tools.execute({
@@ -40,7 +42,7 @@ describe('Whale UI host opt-in and result projection', () => {
   it('registers the real built validator and guide, projects replayable metadata, and removes both on reload', async () => {
     const h = await setup(true)
     const assembly = await h.ctx.systemPrompt.assemble()
-    expect(h.ctx.tools.schemas().map(tool => tool.name)).toEqual(['render_ui', 'whale_ui_guide'])
+    expect(h.ctx.tools.getAll().map(tool => tool.name)).toEqual(['render_ui', 'whale_ui_guide'])
     expect(assembly.tools.map(tool => tool.name)).toEqual(['render_ui', 'whale_ui_guide'])
     const whaleSection = assembly.sections.filter(section => section.name === 'whale-ui')
     expect(whaleSection).toEqual([
@@ -68,18 +70,18 @@ describe('Whale UI host opt-in and result projection', () => {
     })
 
     await h.fiber.dispose()
-    expect(h.ctx.tools.schemas()).toEqual([])
+    expect(h.ctx.tools.getAll()).toEqual([])
     expect((await h.ctx.systemPrompt.assemble()).sections.some(section => section.name === 'whale-ui')).toBe(false)
     expect((await h.execute({ program })).isError).toBe(true)
 
     const reloaded = await h.ctx.plugin(Chat)
-    expect(h.ctx.tools.schemas().filter(tool => tool.name === 'render_ui')).toHaveLength(1)
+    expect(h.ctx.tools.getAll().filter(tool => tool.name === 'render_ui')).toHaveLength(1)
     const replay = await h.ctx.systemPrompt.assemble()
     expect(replay.tools.filter(tool => tool.name === 'render_ui')).toHaveLength(1)
     expect(replay.sections.filter(section => section.name === 'whale-ui')).toHaveLength(1)
     expect((await h.execute({ program })).isError).toBe(false)
     await reloaded.dispose()
-    expect(h.ctx.tools.schemas()).toEqual([])
+    expect(h.ctx.tools.getAll()).toEqual([])
     expect((await h.ctx.systemPrompt.assemble()).sections.some(section => section.name === 'whale-ui')).toBe(false)
   })
 
@@ -97,7 +99,7 @@ describe('Whale UI host opt-in and result projection', () => {
   it('keeps ordinary headless composition free of the renderer tool and prompt section', async () => {
     const h = await setup(false)
     const prompt = await h.ctx.systemPrompt.assemble()
-    expect(h.ctx.tools.schemas()).toEqual([])
+    expect(h.ctx.tools.getAll()).toEqual([])
     expect(prompt.tools).toEqual([])
     expect(prompt.sections.some(section => section.name === 'whale-ui')).toBe(false)
     const failed = await h.execute({ program: 'root = Col([])' })

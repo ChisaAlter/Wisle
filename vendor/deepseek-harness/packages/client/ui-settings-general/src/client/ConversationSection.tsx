@@ -1,6 +1,6 @@
 /** The Conversation section: how sessions behave — permissions, sending, replies, instructions. */
-import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en, type SettingsKey } from './locales.ts'
 import css from './ConversationSection.module.css'
 

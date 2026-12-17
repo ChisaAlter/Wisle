@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(fileURLToPath(new URL('../src/Tooltip.module.css', import.meta.url)), 'utf8')
+const stylesheet = readFileSync(fileURLToPath(new URL('../src/client/Tooltip.module.css', import.meta.url)), 'utf8')
+const css = stylesheet
 
 describe('Tooltip.module.css', () => {
   it('keeps the placement transforms intact', () => {

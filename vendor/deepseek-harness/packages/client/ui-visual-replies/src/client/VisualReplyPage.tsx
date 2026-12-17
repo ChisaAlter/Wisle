@@ -1,7 +1,7 @@
 /** Reuse the existing isolated page carrier outside its conversation node. */
 import { useMemo } from 'react'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { FactoryComponentPropsOf, SessionIdOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FactoryComponentPropsOf, SessionIdOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PublishedPage, type VisualReplyInjected } from './PublishedPage.tsx'
 import type { VisualReplyModel } from './model.ts'
 
@@ -14,7 +14,7 @@ export interface VisualReplyPageInjected extends Omit<VisualReplyInjected, 'load
   readonly loadSessionPage: (sessionId: SessionIdOf, attachmentId: FileAttachmentRef['attachmentId'], signal: AbortSignal) => Promise<string>
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
     'visual-reply.page': {
       scope: 'root'

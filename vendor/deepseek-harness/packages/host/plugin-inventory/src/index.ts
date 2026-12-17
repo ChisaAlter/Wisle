@@ -70,7 +70,7 @@ export class PluginInventoryGateway extends TypertRemoteService {
    */
   @Remote('list')
   async list(): Promise<PluginInventorySnapshot> {
-    return readPluginInventory(this.ctx)
+    return readPluginInventory(this.ctx, (specifier, parentURL) => this.ctx.get('pluginPackages')?.metaOf(specifier, parentURL))
   }
 }
 
@@ -116,11 +116,16 @@ export async function readPluginEntries(
 
 /** Read current Loader entries and optional preset compositions.
  * @param ctx Context with the Loader service.
- * @returns Current inventory with optional display metadata and no separate runtime cache.
+ * @param metaOf Display metadata for a module specifier and resolution base, or undefined when there is none.
+ * @returns Current entry states, read from the Loader on every call, with the display metadata `metaOf` supplies.
  */
-export async function readPluginInventory(ctx: Context): Promise<PluginInventorySnapshot> {
+export async function readPluginInventory(
+  ctx: Context,
+  metaOf?: (specifier: string, parentURL: string) => PluginInventoryEntry['meta'],
+): Promise<PluginInventorySnapshot> {
   const packages = ctx.get('pluginPackages')
-  const entries = await readPluginEntries(ctx, (specifier, base) => packages?.metaOf(specifier, base))
+  const resolveMeta = metaOf ?? ((specifier: string, base: string) => packages?.metaOf(specifier, base))
+  const entries = await readPluginEntries(ctx, resolveMeta)
   const presets = ctx.get('agentPresets')
   const management = ctx.get('pluginManager') === undefined ? {} : { managementAvailable: true }
   if (presets === undefined) return { entries, ...management }
@@ -133,7 +138,7 @@ export async function readPluginInventory(ctx: Context): Promise<PluginInventory
         await scheduler.yield()
         deadline = performance.now() + SLICE_MS
       }
-      const meta = ctx.baseUrl === undefined ? undefined : packages?.metaOf(row.moduleName, ctx.baseUrl)
+      const meta = ctx.baseUrl === undefined ? undefined : resolveMeta(row.moduleName, ctx.baseUrl)
       rows.push({
         ...row,
         fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],

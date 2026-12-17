@@ -1,9 +1,9 @@
 /** Optional settings-header action for opening a file-backed Host document. */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsDocumentStore } from './settings-document-store.ts'
 import css from './SettingsDocumentAction.module.css'
 
@@ -35,6 +35,13 @@ export function SettingsDocumentAction({ controller, useSnapshot, t }: SettingsD
     void controller.load()
   }, [controller])
 
+  const openDocument = useCallback((): void => {
+    void controller.open().then((accepted) => {
+      if (accepted === false) setNotice({ id: ++noticeId.current, text: t('openDocument.error') })
+    })
+  }, [controller, t])
+  const dismissNotice = useCallback((): void => { setNotice(null) }, [])
+
   if (state.status !== 'ready') return null
 
   return (
@@ -45,15 +52,11 @@ export function SettingsDocumentAction({ controller, useSnapshot, t }: SettingsD
         disabled={state.opening}
         loading={state.opening}
         title={state.error !== null ? t('openDocument.error') : undefined}
-        onClick={() => {
-          void controller.open().then(accepted => {
-            if (accepted === false) setNotice({ id: ++noticeId.current, text: t('openDocument.error') })
-          })
-        }}
+        onClick={openDocument}
       >
         {t('openDocument')}
       </Button>
-      {notice !== null && <Toast key={notice.id} text={notice.text} onDone={() => { setNotice(null) }} />}
+      {notice !== null && <Toast key={notice.id} text={notice.text} onDone={dismissNotice} />}
     </div>
   )
 }

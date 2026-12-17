@@ -11,7 +11,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import {
   apply as applyChat, inject as injectChat, type ToolResultNode,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotTestRuntime, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { toolFileInject } from '../src/client/tool/file-menu.ts'
 import { ReadRow } from '../src/client/tool/toolviews/read-row.tsx'
@@ -106,8 +106,8 @@ async function bench(nodes: ToolResultNode[]) {
   ;(runtime.ctx.workspaces as typeof runtime.ctx.workspaces & {
     openPath: (path: string) => Promise<void>
   }).openPath = openPath
-  const openWorkspacePath = vi.fn(async () => ({ ok: true, value: { opened: true } }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath } })
+  const open = vi.fn(async () => ({ ok: true, value: { opened: true } }))
+  runtime.remote.provideNamespaces({ session: {}, desktopFiles: { open } })
   runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
   runtime.ctx.provide('layout', layout)
@@ -138,7 +138,7 @@ async function bench(nodes: ToolResultNode[]) {
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
-  return { runtime, slots: runtime.slots, layout, openPath, openWorkspacePath, sidebarRight }
+  return { runtime, slots: runtime.slots, layout, openPath, open, sidebarRight }
 }
 
 describe('keyed toolview hole through the real machinery', () => {
@@ -220,6 +220,30 @@ describe('keyed toolview hole through the real machinery', () => {
     // renders nothing; the assertion is that the count and card path exist.
     expect(view.container.textContent).toContain('(1)')
     await b.runtime.dispose()
+  })
+
+  it.each([
+    ['document_render', 'Render document'],
+    ['document_convert', 'Convert document'],
+    ['document_recalculate', 'Recalculate workbook'],
+    ['office_render', 'Render document'],
+    ['office_convert', 'Convert document'],
+  ])('dispatches %s to its Office row through the real call tree', async (name, title) => {
+    const output = `${name} result`
+    const args = { input: 'input.xlsx', ...name.endsWith('_render') ? {} : { format: 'xlsx' } }
+    const b = await bench([
+      toolResult(3, 'office-call', name, JSON.stringify(args), {
+        meta: { path: '/w/input.xlsx' }, content: [{ type: 'text', text: output }],
+      }),
+    ])
+    try {
+      const view = b.runtime.renderRoot()
+      expect(view.getByText(title)).toBeTruthy()
+      expect(view.queryByText('Tool call')).toBeNull()
+      expect(view.getByRole('button', { name: name.endsWith('_render') ? 'input.xlsx' : 'input.xlsx → xlsx' })).toBeTruthy()
+      fireEvent.click(view.container.querySelector('[data-expandable]')!)
+      expect(view.getByText(output)).toBeTruthy()
+    } finally { await b.runtime.dispose() }
   })
 
   it('renders Auto denial copy through the real machinery', async () => {
@@ -326,7 +350,8 @@ describe('keyed toolview hole through the real machinery', () => {
       // desktop surfaces can route the open to the right sidebar.
       expect(b.openPath).toHaveBeenCalledWith('/w/src/a.ts', { sessionId: SID })
     })
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    // Nothing on this path reaches the local machine any more.
+    expect(b.open).not.toHaveBeenCalled()
     await b.runtime.dispose()
   })
 
@@ -336,6 +361,8 @@ describe('keyed toolview hole through the real machinery', () => {
     view.getByText('Build').click()
     expect(b.layout.openDetails).not.toHaveBeenCalled()
     expect(b.openPath).not.toHaveBeenCalled()
+    expect(b.sidebarRight.openResource).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
     await b.runtime.dispose()
   })
 
@@ -397,9 +424,7 @@ describe('registrant declaration injection', () => {
     runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
     await runtime.mount({ apply: ctx => installConnection(ctx, { transport: { fetch: toolOnlyPromptFetch } }) })
     runtime.remote.provideNamespaces({
-      session: {
-        openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
-      },
+      session: {},
     })
     runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
       runtime.ctx.provide('layout', { openDetails: vi.fn(), closeDetails: vi.fn() })

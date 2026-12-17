@@ -68,7 +68,7 @@ export const en = {
   'card.close': 'Close page',
 } satisfies Record<VisualRepliesKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Visual replies own their settings, page controls, and status copy. */
     'visual-replies': VisualRepliesKey

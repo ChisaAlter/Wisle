@@ -467,6 +467,7 @@ function registerIpc({
       const result = await installMarketplacePlugin(id, {
         token: config.githubToken,
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
+        stopHostIfRunning: process.platform === 'win32',
         onProgress: (/** @type {any} */ payload) => { record(payload); sendPluginProgress(event, payload); },
       });
       if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
@@ -490,6 +491,7 @@ function registerIpc({
       const result = await updateMarketplacePlugin(id, {
         token: config.githubToken,
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
+        stopHostIfRunning: process.platform === 'win32',
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
       return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_UPDATE);

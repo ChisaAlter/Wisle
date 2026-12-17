@@ -30,7 +30,7 @@
       "tar/node_modules/**/@deepseek-ai/libreoffice-kit-*/**",
       "tar/node_modules/@deepseek-ai/dsh-office-kit/**",
       "tar/node_modules/@deepseek-ai/dsh-skill-office/**",
-      "tar/node_modules/@deepseek-ai/dsh-tool-office/**",
+      "tar/node_modules/@deepseek-ai/dsh-tool-document/**",
       "res/runtime/office-skills/**"
     ]
   },

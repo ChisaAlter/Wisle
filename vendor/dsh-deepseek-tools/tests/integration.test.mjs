@@ -131,20 +131,20 @@ test('real web profile: persistent settings, native tools, file permissions, str
   const launch = async () => (await runProfile({ profile: 'web', patchFiles: [spillPatch], args: ['--no-open', '--port', '0'], environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { ...process.env } }]) })).ctx;
   ctx = await launch();
   console.log('DeepSeek integration: initial profile ready');
+  const listTools = () => typeof ctx.tools.getAll === 'function' ? ctx.tools.getAll() : ctx.tools.schemas();
   const state = () => ctx.settings.describe().find(row => row.ns === 'dsh-deepseek-tools');
   assert.ok(state(), 'the actual shipped web profile serves the application settings namespace');
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'deepseek_tts'), false);
+  assert.equal(listTools().some(tool => tool.name === 'deepseek_tts'), false);
   const endpoint = `http://127.0.0.1:${server.address().port}/v1/tools`;
   await ctx.credentials.set('WHALE_DEEPSEEK_QA_KEY', 'qa-credential');
   await ctx.settings.update('dsh-deepseek-tools', { baseURL: endpoint, apiKeyEnv: 'WHALE_DEEPSEEK_QA_KEY', tts: true, asr: true, ocr: true, voice: 'tide' }, state().revision);
-  for (const name of ['deepseek_tts', 'deepseek_asr', 'deepseek_ocr']) assert.ok(ctx.tools.schemas().some(tool => tool.name === name), name);
+  for (const name of ['deepseek_tts', 'deepseek_asr', 'deepseek_ocr']) assert.ok(listTools().some(tool => tool.name === name), name);
   const signal = new AbortController().signal;
   let number = 0;
   const execute = async (name, args, callerSignal = signal) => {
     const callId = `qa-${++number}`;
-    // Current main uses the plugin-owned batch executor; this branch's pinned
-    // Harness still has the single-call registry. Exercise each real entry point.
-    if (typeof ctx.tools.setExecutor === 'function') {
+    // Both registry roots and the earlier executor contract accept batches.
+    if (typeof ctx.tools.setRoot === 'function' || typeof ctx.tools.setExecutor === 'function') {
       const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args) }], signal: callerSignal });
       return batch.results[0].result;
     }
@@ -222,7 +222,7 @@ test('real web profile: persistent settings, native tools, file permissions, str
   assert.equal((await pending).isError, true);
   current = 'ok';
   await ctx.settings.update('dsh-deepseek-tools', { tts: false }, state().revision);
-  assert.equal(ctx.tools.schemas().some(tool => tool.name === 'deepseek_tts'), false);
+  assert.equal(listTools().some(tool => tool.name === 'deepseek_tts'), false);
   assert.equal((await execute('deepseek_tts', { text: 'disabled' })).isError, true);
   const patch = await readFile(join(profileDir, 'cordis.patch.yml'), 'utf8');
   assert.match(patch, /apiKeyEnv: WHALE_DEEPSEEK_QA_KEY/); assert.doesNotMatch(patch, /qa-credential/);
@@ -230,7 +230,7 @@ test('real web profile: persistent settings, native tools, file permissions, str
   ctx = await launch();
   console.log('DeepSeek integration: restarted profile ready');
   assert.equal(state().value.voice, 'tide'); assert.equal(state().value.tts, false); assert.equal(state().value.asr, true);
-  assert.ok(ctx.tools.schemas().some(tool => tool.name === 'deepseek_asr'));
+  assert.ok(listTools().some(tool => tool.name === 'deepseek_asr'));
   console.log('DeepSeek integration: persisted settings and tools confirmed');
   if (process.env.DSH_DEEPSEEK_UI_QA === '1') {
     const env = { ...process.env };

@@ -15,7 +15,7 @@ export type { PreviewPanelProps } from './PreviewPanel.tsx'
 export type { PreviewKey } from './locales.ts'
 export type { PreviewBounds, PreviewResult, PreviewShellInjected } from './shell.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Browser / preview surface copy. */
     preview: PreviewKey

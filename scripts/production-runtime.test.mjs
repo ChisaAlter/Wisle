@@ -8,7 +8,9 @@ import { stageOfficeSkills } from './prepare-office-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const { productionClosure, selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExclusion,
-  pruneRuntimeFiles, pruneOfficeRuntime, officePayloadDigest } = require('./production-runtime');
+  pruneRuntimeFiles, pruneOfficeRuntime, officePayloadDigest,
+  writePackagedHarnessManifest, verifyWindowsNativeHelpers } = require('./production-runtime');
+const { materializeWorkspaceSpecs } = require('./runtime-instance-graph');
 const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
 const { collectFiles, assertOfficeRuntime } = require('./after-pack');
 const { OFFICE_SKILL_FOLDERS } = require('../src/main/office-runtime');
@@ -253,7 +255,7 @@ test('packaged Office closure accepts current assets and requires every bundled 
   writeFile(payload, 'runtime.json', JSON.stringify(manifest));
   const assets = path.join(resources, 'runtime', 'office-skills');
   fs.cpSync(new URL('../vendor/deepseek-harness/packages/skill/skill-office/assets/', import.meta.url), assets, { recursive: true });
-  for (const name of ['dsh-office-kit', 'dsh-tool-office', 'dsh-skill-office', 'dsh-tool-workspace-dependencies',
+  for (const name of ['dsh-office-kit', 'dsh-tool-document', 'dsh-skill-office', 'dsh-tool-workspace-dependencies',
     'libreoffice-kit', 'libreoffice-kit-win32-x64']) {
     write(`@deepseek-ai/${name}`, { version: '0.1.1' });
   }
@@ -338,4 +340,50 @@ test('selectHarnessRuntimeSources includes apps/desktop-host and its production 
   assert.equal(names.has('@deepseek-ai/dsh-desktop-host'), true);
   assert.equal(names.has('@deepseek-ai/dsh-host-authentication-desktop'), true);
   assert.equal(names.has('koffi'), false, 'external node_modules outside workspace roots must stay excluded from source roots');
+});
+
+test('writePackagedHarnessManifest and materializeWorkspaceSpecs strip @deepseek-ai/dsh-root and workspace: ranges', t => {
+  const { root } = fixture(t);
+  const cliDir = path.join(root, 'apps', 'cli');
+  const depDir = path.join(root, 'packages', 'boot', 'app-boot');
+  fs.mkdirSync(cliDir, { recursive: true });
+  fs.mkdirSync(depDir, { recursive: true });
+  const cliManifest = {
+    name: '@deepseek-ai/dsh',
+    version: '0.3.0-rc.3',
+    dependencies: { '@deepseek-ai/dsh-app-boot': 'workspace:*', '@deepseek-ai/cordis': 'workspace:~' },
+  };
+  const depManifest = { name: '@deepseek-ai/dsh-app-boot', version: '0.3.0-rc.3' };
+  const cordisManifest = { name: '@deepseek-ai/cordis', version: '1.2.3' };
+  fs.writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify(cliManifest));
+  fs.writeFileSync(path.join(depDir, 'package.json'), JSON.stringify(depManifest));
+
+  const rootManifest = writePackagedHarnessManifest(root, [
+    { name: '@deepseek-ai/dsh', manifest: cliManifest },
+    { name: '@deepseek-ai/dsh-app-boot', manifest: depManifest },
+  ], { npm: '0.3.0-rc.3' });
+  assert.equal(rootManifest.name, '@deepseek-ai/dsh-desktop-runtime');
+  assert.equal(rootManifest.version, '0.3.0-rc.3');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name, '@deepseek-ai/dsh-desktop-runtime');
+
+  const nodes = new Map([
+    [cliDir, { target: cliDir, manifest: cliManifest }],
+    [depDir, { target: depDir, manifest: depManifest }],
+    ['cordis', { target: path.join(root, 'vendor', 'cordis'), manifest: cordisManifest }],
+  ]);
+  assert.equal(materializeWorkspaceSpecs(nodes), 1);
+  const rewritten = JSON.parse(fs.readFileSync(path.join(cliDir, 'package.json'), 'utf8'));
+  assert.equal(rewritten.dependencies['@deepseek-ai/dsh-app-boot'], '0.3.0-rc.3');
+  assert.equal(rewritten.dependencies['@deepseek-ai/cordis'], '~1.2.3');
+});
+
+test('verifyWindowsNativeHelpers fails closed when any Windows CUA/AppCast helper is missing or mismatched', t => {
+  const { root, write } = fixture(t);
+  write('@deepseek-ai/dsh-cua-windows', { version: '0.3.0-rc.3' });
+  assert.throws(
+    () => verifyWindowsNativeHelpers(root, { platform: 'win32', arch: 'x64' }),
+    /dsh-cua-windows/,
+  );
+  // Non-win32 platforms are a no-op.
+  assert.doesNotThrow(() => verifyWindowsNativeHelpers(root, { platform: 'darwin', arch: 'arm64' }));
 });

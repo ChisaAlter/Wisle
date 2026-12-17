@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WhaleUiInjected, AssistantWhaleUi } from './whale-ui.ts'
 import type { createWhaleUiStore } from './whale-ui-store.ts'
 import { WhaleUiFrame } from './WhaleUiFrame.tsx'

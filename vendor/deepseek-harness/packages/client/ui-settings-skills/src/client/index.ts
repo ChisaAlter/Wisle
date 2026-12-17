@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 export type { SkillsSectionInjected, SkillsSectionProps } from './SkillsSection.tsx'
 export type { SkillsSettingsKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Skills settings copy. */
     'settings.skills': SkillsSettingsKey

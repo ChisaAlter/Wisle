@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HighlightJobRun } from '../src/markdown/highlight-jobs.ts'
-import type { LangModule } from '../src/markdown/highlight-engine.ts'
+import type { HighlightJobRun } from '../src/client/markdown/highlight-jobs.ts'
+import type { LangModule } from '../src/client/markdown/highlight-engine.ts'
 
 const { fetchGrammarModule } = vi.hoisted(() => ({
   fetchGrammarModule: vi.fn<(resolved: string) => Promise<LangModule['default'] | undefined>>(),
 }))
 
-vi.mock('../src/markdown/highlight.ts', () => ({ fetchGrammarModule }))
-vi.mock('../src/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
+vi.mock('../src/client/markdown/highlight.ts', () => ({ fetchGrammarModule }))
+vi.mock('../src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 
 type JobMessage = { op: 'job'; run: number; job: number; code: string; lang?: string }
 type PostedMessage = JobMessage | { op: 'langs'; registrations: LangModule['default'] }
@@ -69,7 +69,7 @@ afterEach(() => {
 
 describe('review highlight job dispatch', () => {
   it('submits one side initially and advances only after its reply', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const output = callbacks()
     dispatchHighlightJobs(BATCH, output)
     const worker = await readyWorker()
@@ -85,7 +85,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('does not submit remaining sides or apply late replies after cancellation', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const output = callbacks()
     const run = dispatchHighlightJobs(BATCH, output)!
     const worker = await readyWorker()
@@ -99,7 +99,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('continues after an apply callback throws and still ignores cancelled results', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const error = new Error('consumer could not apply the first side')
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -130,7 +130,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('allows the apply callback to cancel before the next side is submitted', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     let run: HighlightJobRun
     const output = callbacks()
     output.apply.mockImplementation(() => { run.cancel() })
@@ -146,7 +146,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('waits for a lazy grammar and completes the same side before advancing', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     let resolveGrammar!: (registrations: LangModule['default']) => void
     fetchGrammarModule.mockReturnValue(new Promise(resolve => { resolveGrammar = resolve }))
     const output = callbacks()
@@ -169,7 +169,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('does not register or repost a side cancelled while its grammar loads', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     let resolveGrammar!: (registrations: LangModule['default']) => void
     const loading = new Promise<LangModule['default']>(resolve => { resolveGrammar = resolve })
     fetchGrammarModule.mockReturnValue(loading)
@@ -188,7 +188,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('applies plain text for a failed grammar load and continues the batch', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const output = callbacks()
     dispatchHighlightJobs([{ code: 'first', lang: 'py' }, BATCH[1]!], output)
     const worker = await readyWorker()
@@ -202,7 +202,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('lets another run advance while the first loads a grammar and is cancelled', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     let resolveGrammar!: (registrations: LangModule['default']) => void
     const loading = new Promise<LangModule['default']>(resolve => { resolveGrammar = resolve })
     fetchGrammarModule.mockReturnValue(loading)
@@ -229,7 +229,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('falls back once on a worker error and never applies its remaining replies', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const output = callbacks()
     dispatchHighlightJobs(BATCH, output)
     const worker = await readyWorker()
@@ -246,7 +246,7 @@ describe('review highlight job dispatch', () => {
   })
 
   it('does not submit a run cancelled before the shared worker is ready', async () => {
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const cancelledOutput = callbacks()
     dispatchHighlightJobs(BATCH, cancelledOutput)!.cancel()
     const liveOutput = callbacks()
@@ -264,7 +264,7 @@ describe('review highlight job dispatch', () => {
     vi.stubGlobal('Worker', class {
       constructor() { throw new Error('worker construction blocked') }
     })
-    const { dispatchHighlightJobs } = await import('../src/markdown/highlight-jobs.ts')
+    const { dispatchHighlightJobs } = await import('../src/client/markdown/highlight-jobs.ts')
     const cancelledOutput = callbacks()
     dispatchHighlightJobs(BATCH, cancelledOutput)!.cancel()
     const liveOutput = callbacks()

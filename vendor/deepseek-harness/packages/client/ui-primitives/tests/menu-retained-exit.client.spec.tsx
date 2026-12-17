@@ -8,8 +8,8 @@
 import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { Menu } from '../src/Menu.tsx'
-import { PRESENCE_EXIT_MS } from '../src/usePresence.ts'
+import { Menu } from '../src/client/Menu.tsx'
+import { PRESENCE_EXIT_MS } from '../src/client/usePresence.ts'
 
 afterEach(() => {
   cleanup()

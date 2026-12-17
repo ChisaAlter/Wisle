@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WelcomeNoticeState, WelcomeNoticeStore } from './welcome-store.ts'
 import type { en } from './locales.ts'
 import { OnboardingModal } from './OnboardingModal.tsx'
@@ -52,13 +52,16 @@ export function WelcomeNotice(props: WelcomeNoticeProps): ReactNode {
     if (state.acknowledged) finish()
   }, [finish, state.acknowledged])
 
-  if (state.status === 'idle' || state.status === 'loading' || state.acknowledged) return null
-
-  const acknowledge = async (): Promise<void> => {
+  const acknowledge = useCallback(async (): Promise<void> => {
     setErrorDismissed(false)
     setAcknowledgeSequence(sequence => sequence + 1)
     if (await controller.acknowledge()) finish()
-  }
+  }, [controller, finish])
+
+  const onAcknowledge = useCallback((): void => { void acknowledge() }, [acknowledge])
+
+  if (state.status === 'idle' || state.status === 'loading' || state.acknowledged) return null
+
   const paragraphs = t('welcomeBody').split('\n\n')
 
   return (
@@ -73,7 +76,7 @@ export function WelcomeNotice(props: WelcomeNoticeProps): ReactNode {
           className={css.primary}
           disabled={state.status === 'saving'}
           loading={state.status === 'saving'}
-          onClick={() => { void acknowledge() }}
+          onClick={onAcknowledge}
         >
           {t('welcomeContinue')}
         </Button>

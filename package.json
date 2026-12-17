@@ -89,7 +89,8 @@
     "knip": "6.45.1",
     "pnpm": "12.21.0",
     "typescript": "6.0.3",
-    "undici-types": "8.12.4"
+    "undici-types": "8.12.4",
+    "zod": "4.6.6"
   },
   "overrides": {
     "app-builder-lib": {

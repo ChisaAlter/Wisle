@@ -22,7 +22,7 @@ import { en, NS, zh, type TitlebarKey } from './locales.ts'
 export type { PanelTogglesInjected, PanelTogglesProps } from './PanelToggles.tsx'
 export type { TitlebarKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Titlebar panel-toggle copy. */
     titlebar: TitlebarKey

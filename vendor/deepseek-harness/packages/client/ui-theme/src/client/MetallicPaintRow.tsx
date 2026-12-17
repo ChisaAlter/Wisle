@@ -3,7 +3,7 @@
  * metallic-paint hover sweep. The sheet stays mounted either way; the switch
  * only flips the document-root attribute the CSS rule keys on.
  */
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ThemeKey } from './locales.ts'
 import css from './AppearanceSection.module.css'
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { IconAgentPresetOutline16, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconAgentPresetOutline16, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JobView } from '@deepseek-ai/dsh-jobs/view'
 import type { IJobs } from '@deepseek-ai/dsh-api-job-controller/client'

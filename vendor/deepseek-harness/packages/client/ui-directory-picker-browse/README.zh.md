@@ -1,5 +1,5 @@
 ---
-description: "应用内目录浏览表面：填充工作区目录流程的 Miller 分栏「选择工作区目录」对话框；供 Web 拾取体验的用户与维护者阅读。"
+description: "应用内目录浏览表面：directory.browser.web Component Factory 的提供者，即工作区目录流程使用的 Miller 分栏「选择工作区目录」对话框。"
 kind: "package-reference"
 ---
 
@@ -9,9 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本机专属的主目录操作隐藏后，本机与远程页签仍保持同一标题栏位置。
-
-本包提供 Web GUI 的应用内目录浏览表面：一个「选择工作区目录」对话框，通过本地宿主列出、导航并创建文件夹，Windows 桌面端也经受信任壳层桥接提供系统目录选择器。它填充 `ui-workspace` 声明的三个目录流程槽位，用一行 cordis.yml 组合出浏览拾取交互的客户端一侧。当浏览器为远程或进程内、没有本地操作系统选择器时选择它；本地部署可优先选择 [`-native`](../ui-directory-picker-native/README.zh.md) 表面。
+本包以可复用的 Component Factory `directory.browser.web` 形式提供 Web GUI 的应用内目录浏览表面：一个「选择工作区目录」对话框，通过 Host 列出、导航并创建文件夹，不涉及任何操作系统选择框。web-app 名册在每个浏览器里注册该 Factory，与 Host 挂载了哪个后端无关；由 [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部选中它并填充 `ui-workspace` 声明的三个目录流程 slot。当浏览器为远程或进程内、没有本地操作系统选择器时选择 browse 交互；本地部署可优先选择 [`-native`](../ui-directory-picker-native/README.zh.md)。
 
 ## 目录
 
@@ -27,15 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-与 `ui-workspace` 及宿主后端 [`dsh-host-directory-picker-browse`](../../host/directory-picker-browse/README.zh.md) 一起挂载本插件；一行 cordis.yml 随即组合出完整的浏览拾取交互。当工作区流程发起目录请求时，用户看到应用内对话框：头部承载路径面包屑与可编辑路径区，未选中行时是一整栏层级，选中后该行分为层级与子项两栏。
+只组合 web-app bundle。它的名册已经包含本 Factory；bundle 里的自适应 `directory-picker` 行负责挂载后端，[`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部在解析为 `browse` 的 Host 上选中本 Factory。在自适应行旁边再加一个具体后端行会立刻报错（`directoryPicker` 服务重复）。同一个对话框还注册为可复用的 `directory.browser.dialog` Factory，供拥有自己目录来源的所有者使用：所有者通过 slot 渲染器传入列目录调用、可选创建、状态与回调，Factory 负责注入本包翻译好的 label。当工作区流程发起目录请求时，用户看到应用内对话框：头部承载路径面包屑与可编辑路径区，未选中行时是一整栏层级，选中后该行分为层级与子项两栏。
 
 ### 导航与创建
 
 逐级进入文件夹、直接编辑路径，或用前缀过滤最后一栏；宿主标记的隐藏条目默认不显示，直到页脚开关揭开。**新建文件夹**打开一个嵌套创建对话框，目标为选中的文件夹，并选中它创建出来的那个；**打开**采纳选中的文件夹，没有选中时回落到当前层级。确认一个目录即为选中的路径；关闭对话框即为取消。
-
-### 远程页签
-
-每个流程条目还会声明一个 `<flow>.remote` 子槽位，让远程工作区插件（例如 SSH 工作区提供方）把远程面板挂进同一个对话框，经标题行的**本机 / 远程**页签条到达。页签条只在槽位被占用时出现；空槽位下本机浏览器就是整个对话框。远程填充方经 `renderSlot` 收到拾取对话(`open`、`active`、`busy`、`onPicked`、`onCancel`、`onError`），并回报一个**本地**路径——它的镜像工作区——因此持有方的采纳路径不需要任何远程感知。面板首次访问后保持挂载，使其机器状态在页签切换与对话框开合之间存活。
 
 -----
 
@@ -45,7 +39,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-对话框是 680×500 的 Miller 分栏视图（在较矮或较窄的视口中限制尺寸），经 `ctx.workspaces` 驱动宿主的 `listDirectory` 与 `createDirectory` 原语。三处注册经嵌套的 `ctx.slots.inject()` 调用作为一次事务性效果安装，因为每个声明条目或 Factory 都可能晚些激活或替换其声明；对话框文案注册在本包自己的 locale 命名空间下，让两份字典作为一个单元落地。每处注册在同一次调用中声明自己的 `<flow>.remote` 子槽位——注册表拒绝同一子键被声明两次，所以每个孔按持有方分开命名——并把占用 `HostObservable` 绑定成 `useRemoteFlow` 选择器钩子，这就是没有远程填充方时页签条隐藏的机制。浏览类失败留在对话框自己的提示区内，因此本填充从不驱动持有方的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
+对话框是本包的 `DirectoryBrowser.tsx`，一个由 ui-primitives 原子组件构成的 680×500 Miller 分栏视图（在较矮或较窄的视口中限制尺寸）；所有者提供列目录调用并可选提供子目录创建，工作区拾取经 `ctx.uiWorkspace` 到达 Host 的 `listDirectory` 与 `createDirectory` 原语。它的文案住在自己包内的 `directory-browser` locale 命名空间下，`locales.ts` 中带类型的字典通过一次调用注册。`ctx.slots.registerFactory()` 安装两个定义：`directory.browser.web` 以 `DirectoryFlowOwnerProps` 为入参 props、`BrowseFlowInjected`（列目录/创建回调与翻译文案）为注入面；`directory.browser.dialog` 接受任意所有者的目录来源与可选的创建调用，并注入本包翻译好的 label。两者都不依赖父声明，随本插件的 fiber 存活。浏览类失败留在对话框自己的提示区内，因此两个定义都不驱动所有者的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
 
 New folder 和 Cancel 操作使用共享 [Button](../ui-primitives/README.zh.md) 的内侧细描边，保留布局边框，并使小数宽度的按钮保持完整描边。
 

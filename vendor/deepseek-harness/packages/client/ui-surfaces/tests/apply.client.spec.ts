@@ -91,7 +91,7 @@ async function bench(
   ctx.provide('uiSession', {} as never)
   ctx.provide('sidebarRight', (opts.sidebarRight ?? sidebarRightStub()) as never)
   if (opts.sidebarRightTabs !== undefined) ctx.provide('sidebarRightTabs', opts.sidebarRightTabs as never)
-  new TestRemote(ctx, { session: { openWorkspacePath: hostOpenPath } })
+  new TestRemote(ctx, { desktopFiles: { open: hostOpenPath } })
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   return { ctx, slots, declaration, fiber, layout, workspaces, originalOpen, hostOpenPath }

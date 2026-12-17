@@ -1244,7 +1244,7 @@ function writeLibreOfficeKitFixture(root, targetSlug, { withEngine = true, withW
     return dir;
   };
   writePkg('dsh-office-kit');
-  writePkg('dsh-tool-office');
+  writePkg('dsh-tool-document');
   writePkg('dsh-skill-office');
   writePkg('dsh-tool-workspace-dependencies');
   writePkg('libreoffice-kit', { 'lib/cli.js': 'module.exports = {};\n' });
@@ -1309,9 +1309,9 @@ test('assertHostCompiledMarkers scans recursive lib chunks, ignores lib/types, a
   writeHostCompiledMarkerPackages(root);
 
   // Split PTC markers across lib/index.js and a sibling chunk under lib/_chunks/ to mirror tsdown output.
-  const ptcEntry = HOST_COMPILED_RUNTIME_MARKERS.find((entry) => entry.pkg === '@deepseek-ai/dsh-tool-executor-ptc');
+  const ptcEntry = HOST_COMPILED_RUNTIME_MARKERS.find((entry) => entry.pkg === '@deepseek-ai/dsh-tool-registry-ptc');
   assert.ok(ptcEntry && ptcEntry.includes.length >= 2);
-  const ptcLib = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc', 'lib');
+  const ptcLib = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-registry-ptc', 'lib');
   fs.writeFileSync(path.join(ptcLib, 'index.js'), `// ${ptcEntry.includes[0]}\nexport {}\n`);
   fs.mkdirSync(path.join(ptcLib, '_chunks'), { recursive: true });
   const ptcChunkBody = ptcEntry.includes.slice(1).map((token) => `// ${token}`).join('\n');
@@ -1339,7 +1339,7 @@ test('assertHostCompiledMarkers scans recursive lib chunks, ignores lib/types, a
   );
   assert.throws(
     () => assertHostCompiledMarkers(root),
-    /dsh-tool-executor-ptc.*logging the original settled content/,
+    /dsh-tool-registry-ptc.*logging the original settled content/,
   );
 });
 

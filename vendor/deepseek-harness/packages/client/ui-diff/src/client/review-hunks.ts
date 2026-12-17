@@ -1,5 +1,5 @@
 /** Adapt the desktop git-diff IPC hunks to the shared ReviewDiff hunk shape. */
-import type { ReviewHunk } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ReviewHunk } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DiffHunk, DiffLine } from './shell.ts'
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/

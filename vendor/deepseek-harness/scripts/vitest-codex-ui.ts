@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { runInThisContext } from 'node:vm'
-import * as primitives from '../packages/client/ui-primitives/src/index.ts'
+import * as primitives from '../packages/client/ui-primitives/src/client/index.ts'
 import type { ClientBundleRegistration } from '@deepseek-ai/dsh-client-modules/client'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 

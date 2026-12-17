@@ -2,9 +2,9 @@
 import { useRef, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { Modal } from '../src/Modal.tsx'
-import { closeTopModal, isBehindModal, useModalLayer } from '../src/useModalLayer.ts'
-import { Menu, MenuItemButton } from '../src/Menu.tsx'
+import { Modal } from '../src/client/Modal.tsx'
+import { closeTopModal, isBehindModal, useModalLayer } from '../src/client/useModalLayer.ts'
+import { Menu, MenuItemButton } from '../src/client/Menu.tsx'
 
 afterEach(cleanup)
 
@@ -425,7 +425,7 @@ it.each(['hidden', 'aria-hidden', 'inert'] as const)(
     // itself rather than on the rejected opener or the retiring child.
     const inactiveProps = marker === 'hidden' ? { hidden: true }
       : marker === 'aria-hidden' ? { 'aria-hidden': true }
-        : { inert: '' }
+        : { inert: true }
     const tree = (parentOpen: boolean, childOpen: boolean, openerInactive: boolean) => <>
       <Modal open={parentOpen} title="Parent" closeLabel="Close parent" onClose={() => {}}>
         <div {...(openerInactive ? inactiveProps : {})}><button>Child opener</button></div>

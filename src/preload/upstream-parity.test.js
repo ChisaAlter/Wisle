@@ -32,7 +32,9 @@ const UPSTREAM_BUNDLE_PATCH_PATH = path.join(REPO_ROOT, 'vendor', 'deepseek-harn
  */
 const INTENTIONAL_DIVERGENCE_ALLOWLIST = Object.freeze({
   // Sub-members of `DshDesktopProductApi` that Wisle intentionally omits.
-  dshDesktopMembers: Object.freeze({}),
+  dshDesktopMembers: Object.freeze({
+    textures: 'Shared textures require the native DSH compositor and its frame transport. Wisle uses the Web renderer.',
+  }),
   // `contextBridge.exposeInMainWorld(...)` globals in upstream `preload-app.ts`
   // that Wisle intentionally omits because it provides its own shell workflows.
   preloadGlobals: Object.freeze({

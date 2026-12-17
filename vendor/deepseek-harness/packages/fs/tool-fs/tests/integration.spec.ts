@@ -4,19 +4,20 @@
  * policy-service dependency. Assertions read files back byte-for-byte rather than trusting tool
  * messages.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { createDetachedSession, mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
@@ -69,10 +70,11 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir })
     await ctx.plugin(FsPolicy)
     fiber = await ctx.plugin(ToolFs)
@@ -345,10 +347,11 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-bare-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir })
     fiber = await ctx.plugin(ToolFs)
   })
@@ -437,10 +440,11 @@ describe('per-session cwd', () => {
     sessionDir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-session-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir }) // config.cwd = dir, NOT sessionDir
     await ctx.plugin(FsPolicy)
     fiber = await ctx.plugin(ToolFs)
@@ -485,10 +489,11 @@ describe('signal, concurrency, and the fs/observed contract', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir })
     await ctx.plugin(FsPolicy)
     fiber = await ctx.plugin(ToolFs)
@@ -605,7 +610,7 @@ describe('current working directory', () => {
     try {
       await ctx.plugin(LocalFileSystem, { cwd: dir })
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: dir })
       fiber = await ctx.plugin(ToolFs)
       const handle = await ctx.agents.create({
@@ -652,7 +657,7 @@ describe('current working directory', () => {
         }
       }
       await ctx.plugin(ReadBindingRuntime)
-      await agent.ctx.plugin(PtcToolExecutor)
+      await agent.ctx.plugin(PtcToolRegistry)
       const nested = await executeModelToolFixture(ctx, {
         signal: testToolSignal, callId: brandString<ToolCallId>('ptc-read-current'), name: 'run_code',
         arguments: { code: 'return await tools.read({file_path: "note.txt"})', description: 'Read the current note' }, agent,
@@ -694,10 +699,11 @@ describe('partial-read observation and cross-session resume backfill', () => {
     const mountStack = async () => {
       const stack = new Context()
       provideWorkingDirectoryFixture(stack)
+      await stack.plugin(PersistedSessionDataService)
       await stack.plugin(SystemPrompt)
       await stack.plugin(SessionProjectionRegistry)
       await stack.plugin(ToolRuntime)
-      await stack.plugin(NativeToolExecutor)
+      await stack.plugin(NativeToolRegistry)
       await stack.plugin(LocalFileSystem, { cwd: workspace })
       await stack.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
       await stack.plugin(FsPolicy)
@@ -710,13 +716,16 @@ describe('partial-read observation and cross-session resume backfill', () => {
     ctx1.on('fs/observed', (target, observation) => {
       events.push({ path: target.displayPath, observation })
     })
-    const session1 = Session.create(SessionId('s-orig'), [], {
-      version: SESSION_FORMAT_VERSION,
+    const session1 = await createDetachedSession(ctx1, {
       id: SessionId('s-orig'),
-      createdAt: Date.now(),
-      cwd: workspace,
-      isSeeded: false,
-      delegationDepth: 0,
+      header: {
+        version: SESSION_FORMAT_VERSION,
+        id: SessionId('s-orig'),
+        createdAt: Date.now(),
+        cwd: workspace,
+        isSeeded: false,
+        delegationDepth: 0,
+      },
     })
     const agent1 = { session: session1 }
     try {
@@ -806,7 +815,11 @@ describe('partial-read observation and cross-session resume backfill', () => {
 
     // Resume in a fresh Context with an empty WeakMap; reconstruct strictly from persisted Session events.
     const ctx2 = await mountStack()
-    const resumedSession = Session.create(SessionId('s-orig'), session1.snapshotEvents(), session1.header)
+    const resumedSession = await createDetachedSession(ctx2, {
+      id: SessionId('s-orig'),
+      seed: session1.snapshotEvents(),
+      header: session1.header,
+    })
     const agent2 = { session: resumedSession }
     try {
       // Full-read target works for both edit and write immediately on resume.

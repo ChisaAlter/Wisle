@@ -1790,6 +1790,8 @@ test('Wave B: cursor pump adapts 33ms/200ms without heartbeat, caches bounds, an
   assert.equal(getBoundsCount, boundsBefore, 'setSurfaceRegions reuses cached window bounds');
   win.emit('move');
   shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 14, y: 14, width: 40, height: 40 }] });
+  // macOS skips native surface regions. Cursor polling reads the same cache on every platform.
+  manager.pollCursor();
   assert.equal(getBoundsCount, boundsBefore + 1, 'move invalidates cached bounds once');
 
   allDisplaysCount = 0;

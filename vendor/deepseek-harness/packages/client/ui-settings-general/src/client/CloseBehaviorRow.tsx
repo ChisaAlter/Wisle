@@ -1,8 +1,8 @@
 /** Desktop-only General row: close button hides to tray or quits the app. */
 import { useEffect, useRef, useState } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import { SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SettingsSelect, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { desktopShell } from './desktop-shell.ts'
 import type { SettingsKey } from './locales.ts'
 import css from './CloseBehaviorRow.module.css'

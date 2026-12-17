@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef } from 'react'
-import { IconEditOutline16, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconEditOutline16, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { joinedText } from './text.ts'
 import type { MessageEditActionProps } from './slots.ts'
 import css from './MessageEditAction.module.css'

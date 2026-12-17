@@ -9,7 +9,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAssistantMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ReplayOverrideDoc } from '@deepseek-ai/dsh-llm-replay'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   renderSeedFixture, seedSession, watchConsole, webSnapshotMode,
@@ -21,8 +22,9 @@ const MODE = webSnapshotMode()
 const REVISED = 'Answer with EDITED instead.'
 const REPEATED = 'Answer with EDITED AGAIN instead.'
 
-function seed(turns: number): string {
-  const session = Session.create(SessionId('fixture'))
+async function seed(turns: number): Promise<string> {
+  await using synthetic = await openSyntheticSession('fixture')
+  const { session } = synthetic
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('step/start', { turn, step: 1 })
@@ -34,7 +36,7 @@ function seed(turns: number): string {
       reason: turn === 1 ? 'initial' : 'resume',
     })
     session.append('assistant/message', {
-      turn, step: 1, message: createAssistantMessage({
+      stream: [], turn, step: 1, message: createAssistantMessage({
         content: [{ type: 'text', text: `Original reply ${turn}` }],
         source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
       }),
@@ -71,12 +73,14 @@ describe('web e2e: editing stays in the current conversation', () => {
     const scaffold = await launchWebScaffold({
       replayFixture: join(replayDir, 'override-only.jsonl'), replayOverride,
     })
-    const browser = await chromium.launch({ executablePath: process.env.DSH_TEST_CHROMIUM_PATH })
+    const browser = await chromium.launch(
+      process.env.DSH_TEST_CHROMIUM_PATH === undefined ? undefined : { executablePath: process.env.DSH_TEST_CHROMIUM_PATH },
+    )
     const page = await newEnglishPage(browser)
     const id = SessionId(`message-edit-${turns}-web-e2e`)
     let failed = false
     try {
-      await seedSession(scaffold, seed(turns), id)
+      await seedSession(scaffold, await seed(turns), id)
       const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
       await workspace.attachSession(id)
       await scaffold.ctx.sessionController.selectModel({
@@ -224,7 +228,9 @@ describe('web e2e: editing stays in the current conversation', () => {
     const scaffold = await launchWebScaffold({
       replayFixture: join(replayDir, 'override-only.jsonl'), replayOverride, paceMs: 40,
     })
-    const browser = await chromium.launch({ executablePath: process.env.DSH_TEST_CHROMIUM_PATH })
+    const browser = await chromium.launch(
+      process.env.DSH_TEST_CHROMIUM_PATH === undefined ? undefined : { executablePath: process.env.DSH_TEST_CHROMIUM_PATH },
+    )
     const page = await newEnglishPage(browser)
     const id = SessionId('message-edit-quota-web-e2e')
     const shots = {
@@ -237,7 +243,7 @@ describe('web e2e: editing stays in the current conversation', () => {
     try {
       await page.setViewportSize({ width: 1280, height: 900 })
       await writeFile(join(scaffold.workspaceCwd, 'failed-turn-only.txt'), oldToolResult)
-      await seedSession(scaffold, seed(1), id)
+      await seedSession(scaffold, await seed(1), id)
       const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
       await workspace.attachSession(id)
       const model = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }

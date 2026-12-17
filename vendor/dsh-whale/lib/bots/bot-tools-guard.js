@@ -98,6 +98,7 @@ const FS_MOVE_TOOLS = Object.freeze(new Set([
 
 const OFFICE_EXPORT_TOOLS = Object.freeze(new Set([
   'office_export', 'office_convert', 'office_recalculate',
+  'document_render', 'document_convert', 'document_recalculate',
 ]));
 
 const EXTRA_OUTPUT_PATH_KEYS = Object.freeze([

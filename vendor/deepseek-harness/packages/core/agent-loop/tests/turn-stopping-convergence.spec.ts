@@ -7,11 +7,13 @@ import LlmRuntime, {
   type StreamChunk,
   type ToolCallId,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { END_TURN_NAME, registerEndTurnTool } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry, {
   MAX_TURN_STOPPING_INTERCEPTS,
   type Agent,
@@ -24,10 +26,11 @@ async function createHarness(adapter: MockAdapter, loopConfig: { turnStoppingDea
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, { agents: [], ...loopConfig })
   ctx.llm.registerAdapter(['mock'], adapter)

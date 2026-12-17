@@ -137,7 +137,7 @@ test('terminal asset copy must be part of the client build', (t) => {
 
 test('public runtime exports survive regrouping and aliases but not comments or type-only exports', (t) => {
   const root = makeFixture(t);
-  const file = 'packages/client/ui-primitives/src/index.ts';
+  const file = 'packages/client/ui-primitives/src/client/index.ts';
   const check = () => checkFixture(root, VERSION, [file]);
   const source = `export { Impl as SettingsSelect } from './select.ts'
 export { ReviewDiff, ResizeSeparator, DEFAULT_PROGRESSIVE_CHUNK_LINES } from './review.ts'
@@ -258,6 +258,21 @@ test('assertUpstreamDiffCoverage enforces marker or waiver coverage and skips sh
     }),
     /missing a non-empty reason/,
   );
+
+  // A sync stages the merged vendor tree before the desktop pin is committed.
+  const source = 'vendor/deepseek-harness/packages/client/a/src/index.ts';
+  git(repo, ['add', 'vendor/deepseek-harness']);
+  const tree = git(repo, ['write-tree', '--prefix=vendor/deepseek-harness/']).stdout.trim();
+  const sha = git(repo, ['commit-tree', tree, '-m', 'upstream release']).stdout.trim();
+  writeFile(repo, 'vendor/harness-upstream.json', JSON.stringify({ repo: 'x', ref: 'v2', sha, npm: '2.0.0' }));
+  const checkSync = () => assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [], forkMarkers: [], nonBehavioralDiffs: [],
+  });
+  assert.equal(checkSync().checked, 0);
+  writeFile(repo, source, 'export const a = 3;\n');
+  assert.throws(checkSync, /packages\/client\/a\/src\/index\.ts/);
+  git(repo, ['add', 'vendor']);
+  assert.throws(checkSync, /packages\/client\/a\/src\/index\.ts/);
 
   // Shallow clone with no parent on baseline commit skips gracefully
   const shallowRes = assertUpstreamDiffCoverage(repo, {

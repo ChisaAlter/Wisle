@@ -1,8 +1,8 @@
 /** Interface Settings rows for titlebar panel-toggle visibility. */
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TitlebarKey } from './locales.ts'
 import { NS } from './locales.ts'
 import css from './PanelToggleRow.module.css'

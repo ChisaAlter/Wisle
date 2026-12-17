@@ -963,7 +963,7 @@ test('shell:seed-install-draft is not registered', () => {
   }
 });
 
-test('shell:install-marketplace-plugin passes allowBuilds token and onProgress only', async () => {
+test('shell:install-marketplace-plugin uses host-owned progress, stop and token with allowed builds', async () => {
   const ipc = loadIpc();
   try {
     const progress = [];
@@ -977,7 +977,7 @@ test('shell:install-marketplace-plugin passes allowBuilds token and onProgress o
     assert.equal(ipc.installMarketplaceCalls.length, 1);
     assert.equal(ipc.installMarketplaceCalls[0].id, 'owner/name');
     const opts = ipc.installMarketplaceCalls[0].options;
-    assert.deepEqual(Object.keys(opts).sort(), ['allowBuilds', 'onProgress', 'token']);
+    assert.deepEqual(Object.keys(opts).sort(), ['allowBuilds', 'onProgress', 'stopHostIfRunning', 'token']);
     assert.deepEqual(opts.allowBuilds, ['pkg']);
     assert.equal(opts.token, 'secret-token');
     assert.equal(typeof opts.onProgress, 'function');

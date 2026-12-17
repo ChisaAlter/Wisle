@@ -143,6 +143,8 @@ test('configured whale name survives prompt assembly instead of a blank complete
   ]);
   const ctx = new Context();
   try {
+    const { MemorySessionDataService } = await importHarnessPeer('@deepseek-ai/dsh-agent-loop-testkit');
+    await ctx.plugin(MemorySessionDataService);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(SystemPrompt, {});
     ctx.systemPrompt.section({
@@ -220,6 +222,8 @@ test('apply() registers the persona section so real assembly carries her setting
   ]);
   const ctx = new Context();
   try {
+    const { MemorySessionDataService } = await importHarnessPeer('@deepseek-ai/dsh-agent-loop-testkit');
+    await ctx.plugin(MemorySessionDataService);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(SystemPrompt, {});
     await ctx.plugin({

@@ -4,14 +4,13 @@
  * Renders nothing until a provider reports both pressure and a route
  * capacity. */
 
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the `contextPressure` / `contextBreakdown` projection key merges.
 import type {} from '@deepseek-ai/dsh-token-meter/client'
 import {
   Tooltip, useAnchoredPosition, useDismissOnOutsidePointer, usePresence,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { contextOccupancy } from '../context-occupancy.ts'
 import css from './ContextMeter.module.css'
@@ -53,22 +52,26 @@ export interface ContextMeterProps {
   useProjection: UseProjection
   /** The owning bar's locale seat, passed down as a plain prop. */
   t: ComposerBarProps['t']
+  /** The owning bar's application-document portal, which holds the breakdown panel. */
+  Portal: ReturnType<ComposerBarProps['useDocumentPortal']>
 }
 
 interface ContextMeterControlProps {
   context: NonNullable<ReturnType<typeof contextOccupancy>>
   breakdown: { systemTokens: number; toolsTokens: number; messageTokens: number } | undefined
   t: ComposerBarProps['t']
+  Portal: ReturnType<ComposerBarProps['useDocumentPortal']>
   open: boolean
   setOpen: (open: boolean) => void
+  closeOnEscape: (e: KeyboardEvent) => void
   mounted: boolean
   state: 'open' | 'closed'
-  rootRef: RefObject<HTMLSpanElement>
-  panelRef: RefObject<HTMLDivElement>
+  rootRef: RefObject<HTMLSpanElement | null>
+  panelRef: RefObject<HTMLDivElement | null>
   position: CSSProperties | null
 }
 
-export function ContextMeter({ useProjection, t }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
   const [open, setOpen] = useState(false)
@@ -91,13 +94,20 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
   useEffect(() => {
     if (!available && open) setOpen(false)
   }, [available, open])
+
+  const closeOnEscape = useCallback((e: KeyboardEvent): void => {
+    if (e.key === 'Escape') setOpen(false)
+  }, [])
+
   if (context === null) return null
   return (
     <ContextMeterControl
       context={context}
       breakdown={breakdown}
       t={t}
+      Portal={Portal}
       open={open}
+      closeOnEscape={closeOnEscape}
       setOpen={setOpen}
       mounted={mounted}
       state={state}
@@ -109,7 +119,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
 }
 
 function ContextMeterControl({
-  context, breakdown, t, open, setOpen, mounted, state, rootRef, panelRef, position,
+  context, breakdown, t, Portal, open, setOpen, closeOnEscape, mounted, state, rootRef, panelRef, position,
 }: ContextMeterControlProps) {
   const percent = context.percent
   const reading = `${percent}%`
@@ -163,7 +173,8 @@ function ContextMeterControl({
           <span>{reading}</span>
         </button>
       </Tooltip>
-      {mounted && createPortal(
+      {/* Escape anywhere closes the panel. */}
+      {mounted && <Portal onKeyDown={closeOnEscape}>
         <div
           ref={panelRef}
           className={css.panel}
@@ -208,9 +219,8 @@ function ContextMeterControl({
               ))}
             </dl>
           )}
-        </div>,
-        document.body,
-      )}
+        </div>
+      </Portal>}
     </span>
   )
 }

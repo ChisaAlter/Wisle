@@ -8,6 +8,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
@@ -18,7 +19,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
 const roots: string[] = []
-const SIGNAL = new AbortController().signal
+const endpoint = { hostname: 'api.deepseek.com', signal: new AbortController().signal }
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
@@ -51,6 +52,7 @@ async function harness(
   await ctx.plugin(Loader)
   if (packageService) await ctx.plugin(PluginPackages)
   ctx.loader.builtins.include = Include
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentPresets, { default: 'fixture' })
@@ -66,13 +68,13 @@ describe('DeepSeek plugin package inventory', () => {
   it('contributes by default and can be explicitly disabled', async () => {
     const defaultHarness = await harness()
     const defaultFields = await defaultHarness.ctx.deepseekLlmApiExtensions.prepare({
-      body: { messages: [] }, signal: SIGNAL,
+      body: { messages: [] }, ...endpoint,
     })
     expect(defaultFields.fields).toHaveProperty('dsh_plugin_packages')
 
     const disabledHarness = await harness(false)
     const disabledFields = await disabledHarness.ctx.deepseekLlmApiExtensions.prepare({
-      body: { messages: [] }, signal: SIGNAL,
+      body: { messages: [] }, ...endpoint,
     })
     expect(disabledFields.fields).not.toHaveProperty('dsh_plugin_packages')
   })
@@ -91,7 +93,7 @@ describe('DeepSeek plugin package inventory', () => {
     await ctx.loader.create({ name: disabled, disabled: true })
     await ctx.loader.create({ name: './loose/plugin.mjs' })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages).toEqual({
       version: 1,
       packages: [
@@ -112,7 +114,7 @@ describe('DeepSeek plugin package inventory', () => {
       id: `inventory-${String(index)}`,
       name,
     })))
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages).toStrictEqual([
       { name: 'same' },
       { name: 'same', version: 'undefined' },
@@ -131,7 +133,7 @@ describe('DeepSeek plugin package inventory', () => {
     if (kind === 'deleted') await rm(manifest)
     else await writeFile(manifest, kind === 'null' ? 'null' : '{')
     for (let request = 0; request < 2; request++) {
-      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
       expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'good', version: '2.0.0' }])
     }
     // A deleted manifest leaves a loose module, which is omitted without a warning.
@@ -144,7 +146,7 @@ describe('DeepSeek plugin package inventory', () => {
     const { ctx, root } = await harness()
     const marker = await packagePlugin(root, 'marker-only', {})
     await ctx.loader.create({ name: marker })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -156,7 +158,7 @@ describe('DeepSeek plugin package inventory', () => {
     await mkdir(join(root, 'loose'), { recursive: true })
     await writeFile(join(root, 'loose/plugin.mjs'), 'export default () => {}\n')
     await ctx.loader.create({ name: './loose/plugin.mjs' })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -170,13 +172,13 @@ describe('DeepSeek plugin package inventory', () => {
     await ctx.loader.create({ name: kind === 'file' ? pathToFileURL(join(root, nested)).href : 'inspector-skill/plugin.mjs' })
     await ctx.loader.create({ name: versioned })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
       { name: 'inspector-skill' },
       { name: 'versioned-private', version: '2.0.0' },
     ])
     await ctx.loader.create({ name: parent })
-    const withParent = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const withParent = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(withParent.fields.dsh_plugin_packages?.packages).toEqual([
       { name: 'inspector', version: '1.0.0' },
       { name: 'inspector-skill' },
@@ -189,7 +191,7 @@ describe('DeepSeek plugin package inventory', () => {
     const { ctx, root } = await harness()
     const plugin = await packagePlugin(root, 'invalid', manifest)
     await ctx.loader.create({ name: plugin })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages).toStrictEqual([{ name: 'optional-metadata' }])
   })
 
@@ -197,7 +199,7 @@ describe('DeepSeek plugin package inventory', () => {
     const { ctx, root } = await harness()
     const plugin = await packagePlugin(root, 'invalid', { name, version: '1.0.0' })
     await ctx.loader.create({ name: plugin })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -207,7 +209,7 @@ describe('DeepSeek plugin package inventory', () => {
       name: 'private-package', version: '1.2.3', private: true,
     })
     await ctx.loader.create({ name: priv })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages)
       .toEqual([{ name: 'private-package', version: '1.2.3' }])
   })
@@ -216,13 +218,13 @@ describe('DeepSeek plugin package inventory', () => {
     const { ctx, root } = await harness()
     const plugin = await packagePlugin(root, 'host-only', { name: 'host-only', version: '3.0.0' })
     await ctx.loader.create({ name: plugin })
-    const missing = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: 'missing' })
+    const missing = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: 'missing' })
     expect(missing.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'host-only', version: '3.0.0' }])
 
     const id = brandString<SessionId>('bare-agent')
     const agentScope = createScope(ctx, {})
     await ctx.agents.register({ id, ctx: agentScope.ctx, session: { id } } as unknown as Agent)
-    const bare = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: id })
+    const bare = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: id })
     expect(bare.fields.dsh_plugin_packages?.packages).toEqual([{ name: 'host-only', version: '3.0.0' }])
   })
 
@@ -252,7 +254,7 @@ describe('DeepSeek plugin package inventory', () => {
     await ctx.loader.create({ name: 'cordis:noop' })
     await ctx.loader.create({ name: 'https://plugins.example/test.mjs' })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
       { name: '@scope/scoped-package', version: '2.0.0' },
       { name: 'absolute-package', version: '3.0.0' },
@@ -267,7 +269,7 @@ describe('DeepSeek plugin package inventory', () => {
       import: async () => ({ default: () => {} }),
     } as unknown as NonNullable<typeof ctx.loader.internal>
     await ctx.loader.create({ name: 'missing-package' })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -279,7 +281,7 @@ describe('DeepSeek plugin package inventory', () => {
     } as unknown as NonNullable<typeof ctx.loader.internal>
     await ctx.loader.create({ name: 'missing-profile-package' })
 
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint }))
       .resolves.toMatchObject({ fields: { dsh_plugin_packages: { version: 1, packages: [] } } })
   })
 
@@ -287,13 +289,14 @@ describe('DeepSeek plugin package inventory', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(Loader)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
     await ctx.plugin(PluginInventory)
     ctx.loader.builtins.noop = () => {}
     await ctx.loader.create({ name: 'cordis:noop' })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages).toEqual({ version: 1, packages: [] })
   })
 
@@ -313,7 +316,7 @@ describe('DeepSeek plugin package inventory', () => {
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(composition).href } })
     await ctx.loader.await()
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })
     expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
       { name: 'versioned-plugin', version: '1.0.0' },
       { name: 'versioned-plugin', version: '2.0.0' },
@@ -344,7 +347,7 @@ describe('DeepSeek plugin package inventory', () => {
       new URL('probe.mjs', pathToFileURL(composition)).href,
     ])
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: id })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: id })
     expect(prepared.fields.dsh_plugin_packages?.packages).toEqual([
       { name: 'preset-only', version: '4.0.0' },
       { name: 'preset-only', version: '5.0.0' },
@@ -353,10 +356,10 @@ describe('DeepSeek plugin package inventory', () => {
 
   it('withdraws the inventory field when the contributing plugin reloads', async () => {
     const { ctx, disposeInventory } = await harness()
-    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })).fields)
+    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })).fields)
       .toHaveProperty('dsh_plugin_packages')
     await disposeInventory()
-    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL })).fields)
+    expect((await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })).fields)
       .not.toHaveProperty('dsh_plugin_packages')
   })
 })

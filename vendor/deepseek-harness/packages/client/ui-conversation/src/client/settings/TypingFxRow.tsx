@@ -1,10 +1,10 @@
 /** Appearance Settings row for the composer typing effect. */
 import { useId, useState, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconSettingsOutline16, Switch, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TypingFxPresets, TypingFxStyle } from '../../submission-settings.ts'
 import type { ConversationKey } from '../locales.ts'
 import { TypingFxModal } from './TypingFxModal.tsx'

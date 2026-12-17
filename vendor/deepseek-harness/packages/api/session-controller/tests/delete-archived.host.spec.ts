@@ -2,10 +2,13 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry, { type Agent, type AgentHandle, type CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import AgentRegistry, { type Agent, type AgentHandle, type CreateAgentFromDataOptions, type CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import { createLiveSession, MemorySessionDataService, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import { collectDeletable, persistDeleteOrder } from '../src/delete-archived.ts'
@@ -76,16 +79,18 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<{
   registry: ReturnType<typeof testWorkspaceRegistry>
 }> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   // AgentRegistry injects the projection service, so it mounts after it exists.
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   await ctx.plugin(AgentRegistry)
   const registry = testWorkspaceRegistry(workspaces)
   ctx.provide('workspaceRegistry', registry as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
@@ -97,6 +102,18 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<{
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('delete test sources are live')),
+    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
+      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+      ctx.effect(function* () {
+        yield ctx.sessions.enter(session)
+        ctx.sessions.announce(session)
+      }, 'delete-test.createFromData()')
+      const agent = {} as Agent
+      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
+      await options.setup?.(ownerCtx, agent)
+      await ctx.agents.register(agent)
+      return { agent, dispose: () => data.close() }
+    },
   })
   return { ctx, registry }
 }
@@ -114,7 +131,7 @@ const remote = (ctx: Context) => createSessionTestRemote(ctx, {
  * @returns the live Session.
  */
 async function liveAgent(ctx: Context, id: string, turns: number): Promise<Session> {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj' } })
+  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj' } })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({

@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 export type { McpSectionInjected, McpSectionProps } from './McpSection.tsx'
 export type { McpSettingsKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** MCP settings copy. */
     'settings.mcp': McpSettingsKey

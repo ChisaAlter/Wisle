@@ -3,8 +3,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { createMessage } from '@deepseek-ai/dsh-llm'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 import { RetryId } from '@deepseek-ai/dsh-llm-retry'
-import SessionStore, { SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { BilledUsageBuckets, BilledUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
@@ -300,10 +302,11 @@ describe('billedUsage session projection — registry integration', () => {
     try {
       vi.setSystemTime(PEAK_MS)
       const ctx = new Context()
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionStore)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(TokenMeter)
-      const session: Session = ctx.sessions.create()
+      const session: Session = await createLiveSession(ctx, { id: SessionId('billed-usage-boundary') })
       session.append('step/start', { turn: 1, step: 1 })
       session.append('assistant/attempt', {
         turn: 1,

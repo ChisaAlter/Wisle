@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   Button, IconSettingsOutline16, Modal, SettingsSelect, Switch, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   BACKGROUND_EFFECT_COLOR_SLOTS, BACKGROUND_EFFECT_VARIANTS,
   GRADIENT_PREVIEW_MAX_PIXELS,

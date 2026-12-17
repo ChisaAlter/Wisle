@@ -1,6 +1,6 @@
 /** Localized two-column selector shared by Chat preference rows. */
-import { useRef } from 'react'
-import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useRef } from 'react'
+import { SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './PreferenceRow.module.css'
 
 /**
@@ -16,10 +16,10 @@ export function PreferenceRow({ title, description, value, options, onSelect }: 
   onSelect: (value: string) => void
 }) {
   const selectorRef = useRef<HTMLButtonElement>(null)
-  const selectMode = (id: string) => {
+  const selectMode = useCallback((id: string) => {
     selectorRef.current?.focus({ preventScroll: true })
     onSelect(id)
-  }
+  }, [onSelect])
 
   return (
     <div className={css.row}>

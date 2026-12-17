@@ -136,7 +136,7 @@ function WidthHandle(props: {
     callbacks.current.onEnd()
   }, [])
   const onWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
-    const body = event.currentTarget.parentElement
+    const body = event.currentTarget.closest('[data-conversation-content]')
     /* v8 ignore next -- a width handle renders only inside the Conversation body. */
     if (body === null) return
     const scrollport = body.querySelector<HTMLElement>('[data-conversation-scroll]')
@@ -159,6 +159,28 @@ function WidthHandle(props: {
       onWheel={onWheel}
     />
   )
+}
+
+/** Both drag handles of an active Conversation body, each scaling by that body's layout. */
+function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
+  readonly container: HTMLDivElement
+  readonly onStart: () => number
+  readonly onDrag: (width: number) => void
+  readonly onCommit: (width: number) => void
+  readonly onEnd: () => void
+}) {
+  const scale = useCallback((): number => widthPerPixel(container), [container])
+  return (['left', 'right'] as const).map(side => (
+    <WidthHandle
+      key={side}
+      side={side}
+      onStart={onStart}
+      scale={scale}
+      onDrag={onDrag}
+      onCommit={onCommit}
+      onEnd={onEnd}
+    />
+  ))
 }
 
 /**
@@ -228,15 +250,5 @@ export function ConversationWidthControls({ container, phase }: ConversationWidt
   }, [container, publishWidths])
 
   if (container === null || phase !== 'active') return null
-  return (['left', 'right'] as const).map(side => (
-    <WidthHandle
-      key={side}
-      side={side}
-      onStart={onStart}
-      scale={() => widthPerPixel(container)}
-      onDrag={onDrag}
-      onCommit={onCommit}
-      onEnd={onEnd}
-    />
-  ))
+  return <WidthHandles container={container} onStart={onStart} onDrag={onDrag} onCommit={onCommit} onEnd={onEnd} />
 }

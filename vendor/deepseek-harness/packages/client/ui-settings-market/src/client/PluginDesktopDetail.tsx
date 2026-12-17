@@ -14,8 +14,8 @@ import {
   Switch,
   Tag,
   Toast,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { PluginCapabilityInfo, PluginOpResult } from './desktop-shell.ts'
 import type { MarketLocaleKey } from './locales.ts'

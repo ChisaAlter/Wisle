@@ -51,7 +51,7 @@ const EXPLORATORY_NOT_FOUND_PATTERN = /\b(?:ENOENT|NOT_FOUND|no such file or dir
  * Plugin config, validated by the same-named schemastery schema plus the
  * load-time checks in `apply` (misconfiguration fails loud: an empty
  * `thresholds` list, a non-integer, a value below 2, or a duplicate throws at
- * plugin load, never a silent fall-back). `include`/`exclude` entries are
+ * plugin load, never a silent fall-back). `include`/`exclude`/`restartCountAfter` entries are
  * `*`-wildcard predicates over tool names at call time, not references to
  * registry entries — a pattern matching no currently registered tool is valid
  * (`exclude: [mcp_*]` must stay legal in a deployment that loads no MCP tools).
@@ -70,6 +70,13 @@ export interface Config {
   /** Tool-name patterns transparent to the chain (neither count nor reset). */
   exclude?: string[]
   /**
+   * Tool-name patterns whose successful calls end the chain without counting,
+   * such as waits and job reads that observe changing state, so repeating them
+   * or repeating a call between them is not reported. Matched before
+   * `include`/`exclude`; a failed call is counted like any other call.
+   */
+  restartCountAfter?: string[]
+  /**
    * Maximum characters of canonical arguments quoted in the DETAILED reminder
    * (default 500). Large payloads (a `write` body, a long command) would
    * otherwise ride into the next request unbounded — precisely in a loop
@@ -86,6 +93,7 @@ export const Config: z<Config> = z.object({
   errorFingerprintHardStopThreshold: z.number().default(DEFAULT_ERROR_FINGERPRINT_HARD_STOP_THRESHOLD),
   include: z.array(z.string()).default([]),
   exclude: z.array(z.string()).default([]),
+  restartCountAfter: z.array(z.string()).default([]),
   argumentsPreviewChars: z.number().default(500),
 })
 
@@ -408,6 +416,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   const includePatterns = (config.include as string[]).map(wildcardToRegExp)
   const excludePatterns = (config.exclude as string[]).map(wildcardToRegExp)
+  const restartPatterns = (config.restartCountAfter as string[]).map(wildcardToRegExp)
   const argumentsPreviewChars = config.argumentsPreviewChars as number
   if (!Number.isInteger(argumentsPreviewChars) || argumentsPreviewChars < 1) {
     throw new Error(`repeat-tool-reminder: invalid argumentsPreviewChars ${argumentsPreviewChars} — must be an integer >= 1`)
@@ -441,6 +450,10 @@ export function apply(ctx: Context, config: Config): void {
    * whether it emits a reminder or trips the hard stop. Nested executions neither
    * count nor reset.
    */
+  function isRestartTool(toolName: string): boolean {
+    return restartPatterns.some(pattern => pattern.test(toolName))
+  }
+
   function observe(exec: ToolExecution): Observation {
     // A direct `ctx.tools.execute()` caller has no model to remind and no id
     // to key on; only model-direct agent-loop calls participate.
@@ -577,14 +590,16 @@ export function apply(ctx: Context, config: Config): void {
         }
       }
     }
-    const observation = observe(exec)
-    observedExecs.set(exec, observation)
-    if (observation.kind === 'hard-stop' && exec.agent !== undefined) {
-      recordHardStop(exec.agent, exec.name, observation.reason, 'hard-stop')
-      return {
-        kind: 'deny',
-        reason: observation.reason,
-        info: { name: 'RepeatToolHardStopError', code: 'REPEAT_TOOL_HARD_STOP' },
+    if (!isRestartTool(exec.name)) {
+      const observation = observe(exec)
+      observedExecs.set(exec, observation)
+      if (observation.kind === 'hard-stop' && exec.agent !== undefined) {
+        recordHardStop(exec.agent, exec.name, observation.reason, 'hard-stop')
+        return {
+          kind: 'deny',
+          reason: observation.reason,
+          info: { name: 'RepeatToolHardStopError', code: 'REPEAT_TOOL_HARD_STOP' },
+        }
       }
     }
     return next()
@@ -593,9 +608,22 @@ export function apply(ctx: Context, config: Config): void {
   // Enrich post-execute decisions (including calls denied by an earlier
   // pre-execute listener before ours ran) without overwriting downstream state.
   ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
-    const observation = observedExecs.get(exec) ?? observe(exec)
+    const restart = isRestartTool(exec.name)
+    let observation: Observation = observedExecs.get(exec) ?? (restart ? { kind: 'none' } : observe(exec))
     const downstream = await next()
     const effectiveResult = effectivePostExecuteResult(result, downstream)
+    if (restart && exec.agent !== undefined && exec.parent === undefined) {
+      if (!effectiveResult.isError) {
+        chains.delete(exec.agent)
+        errorChains.delete(exec.agent)
+        return downstream
+      }
+      observation = observe(exec)
+      observedExecs.set(exec, observation)
+      if (observation.kind === 'hard-stop') {
+        recordHardStop(exec.agent, exec.name, observation.reason, 'hard-stop')
+      }
+    }
     const errorObservation: Observation = effectiveResult.isError
       ? observeErrorResult(exec, effectiveResult)
       : { kind: 'none' }

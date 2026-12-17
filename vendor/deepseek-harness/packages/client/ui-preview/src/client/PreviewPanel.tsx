@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import {
   Button,
   IconChevronLeftOutline14,
@@ -16,8 +16,8 @@ import {
   foregroundModalSurfaces,
   modalSelector,
   type MenuEntry,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 import { DeviceToolbar } from './DeviceToolbar.tsx'
 import { NS } from './locales.ts'

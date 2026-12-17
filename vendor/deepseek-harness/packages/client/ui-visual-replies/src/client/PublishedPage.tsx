@@ -2,8 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, InjectFace, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { VisualReplyModel } from './model.ts'
@@ -15,10 +15,12 @@ export interface VisualReplyInjected {
   /** Only the desktop carrier with page isolation may execute interactive HTML. */
   readonly interactive: boolean
   readonly loadPage: (attachmentId: FileAttachmentRef['attachmentId'], signal: AbortSignal) => Promise<string>
-  readonly hooks: { readonly theme: HostObservable<ThemeSnapshot> }
 }
 
-type PageProps = PropsLocale<'visual-replies'> & InjectFace<VisualReplyInjected> & { readonly model: VisualReplyModel }
+type PageProps = PropsLocale<'visual-replies'> & InjectFace<VisualReplyInjected> & {
+  readonly model: VisualReplyModel
+  readonly useTheme: SnapshotSelectorHook<ThemeSnapshot>
+}
 type PageState = { readonly status: 'loading' } | { readonly status: 'failed'; readonly error: unknown } | { readonly status: 'ready'; readonly html: string }
 
 /** Preserve the Host's typed failure while retaining the page-loader's string result. */

@@ -20,8 +20,10 @@ import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import { COMMAND_PRIORITY_HIGH, KEY_ESCAPE_COMMAND, KEY_TAB_COMMAND } from 'lexical'
 import {
   Button, focusWithoutRing, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16,
-  IconRefreshOutline14, isMobileDevice, Toast, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+  IconRefreshOutline14, Toast, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+// Type-only: the `useMobile` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
 import type {} from '@deepseek-ai/dsh-plan-mode/client'
@@ -30,7 +32,7 @@ import type {} from '@deepseek-ai/dsh-goal/client'
 // The `imageLimits` projection key merge (intake pre-check) arrives with the
 // wire types: apiproxy's sessions contract declares it, and client-runtime's
 // api-remotes import already places it in every client program.
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
 import type { NextPromptResult } from '../../next-prompt-contract.ts'
 import { ComposerBeam } from '../ComposerBeam.tsx'
@@ -65,7 +67,7 @@ export const InputBar = memo(function InputBar({
   useComposerBeam, useComposerBeamStyle, useComposerResize, useComposerResizeHeight, useComposerResizeWidth,
   useTypingFx, useTypingFxStyle, useNextPrompt, requestNextPrompt,
   setComposerResizeSize,
-  useAccess,
+  useAccess, useMobile, useDocumentPortal,
   useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
   workspacePickerOpen = false, onRequestWorkspace,
   openWithDraft, onOpenWorkspacePicker,
@@ -94,6 +96,8 @@ export const InputBar = memo(function InputBar({
   const notice = useNotices(s => s)
   const busyEnter = useBusyEnter(s => s)
   const stopKeys = useStopShortcut(keys => keys)
+  const mobile = useMobile()
+  const Portal = useDocumentPortal()
   // A page whose access snapshot excludes prompting, stopping, or uploading to this Session is offered
   // no Send, no Stop, or no file intake rather than a disabled control. `useAccess` is undefined only
   // without a Session, where the bar is an inert placeholder with no keyboard, stop, or file intake.
@@ -252,12 +256,12 @@ export const InputBar = memo(function InputBar({
   // auto-expands on mount or session settle.
   useEffect(() => {
     if (locked || isCollapsed || editor === null) return
-    if (isMobileDevice()) return
+    if (mobile) return
     // A delayed session unlock can arrive while the reader is already typing
     // into an open search. Preserve normal desktop focus on session selection.
     if (document.activeElement?.matches('[data-dsh-sidebar-search-bar] input, [data-dsh-settings-search]')) return
     focusDraftEditor(editor, revealSelection)
-  }, [locked, sessionId, editor])
+  }, [locked, sessionId, editor, mobile])
 
   // A read-only phase can move focus to the body. Restore the composer's
   // keyboard position without reopening the mobile keyboard or taking focus
@@ -272,7 +276,7 @@ export const InputBar = memo(function InputBar({
     busyPhaseSeen.current = false
     if (locked || isCollapsed || editor === null) return
     if (document.activeElement !== null && document.activeElement !== document.body) return
-    if (isMobileDevice()) {
+    if (mobile) {
       if (cardRef.current !== null) focusWithoutRing(cardRef.current, { preventScroll: true })
     } else {
       focusDraftEditor(editor, revealSelection)
@@ -659,9 +663,10 @@ export const InputBar = memo(function InputBar({
 
   const onCardMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
     if (!editable || editor === null || e.button !== 0 || e.defaultPrevented) return
-    const target = e.target
-    if (!(target instanceof Element) || !e.currentTarget.contains(target)) return
-    if (target.closest('[data-composer-overlay]') !== null) return
+    const target = e.target as Element
+    if (!e.currentTarget.contains(target)) return
+    // Only an element outside the composer overlays moves the caret; a text target has no `closest` and keeps the browser default.
+    if ((target as Partial<Element>).closest?.('[data-composer-overlay]') !== null) return
     if (scrollRef.current?.contains(target)) return
     const control = target.closest('button, a, input, select, textarea, [role="button"], [contenteditable], [tabindex]')
     if (control !== null && control !== e.currentTarget && e.currentTarget.contains(control)) return
@@ -683,32 +688,30 @@ export const InputBar = memo(function InputBar({
 
   // The no-session Workspace trigger: the resident editable div acts as the
   // picker trigger for keyboard users (no editor is bound in this state).
-  const onWorkspaceKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+  const onWorkspaceKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>): void => {
     if (!workspaceTrigger) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       onRequestWorkspace()
     }
-  }
+  }, [onRequestWorkspace, workspaceTrigger])
 
-  // An ordinary running session keeps Stop while the composer is empty or
-  // owner-blocked; an actionable draft gets the busy Send action, delivered
-  // through the same mode plain Enter resolves to. The label names that mode
-  // only when the click would deliver a plain message right now — an enabled
-  // button (no pending upload) over a non-empty draft that is neither a
-  // claimed command nor a `/` line headed for adjudication — so it never
-  // describes a delivery the click cannot or does not perform; every other
-  // state keeps plain Send. A continuable child keeps Send primary and
-  // exposes Stop independently, and so does a running session while a
-  // message waits for the Host.
-  const primaryStops = running && subagent === null && !sending && (empty || restoringImages || blocked !== undefined)
+  // A running composer keeps Stop while its draft is empty or the owner blocks
+  // input; an actionable draft gets the busy Send action, delivered through
+  // the same mode plain Enter resolves to. Continuable children use the same
+  // seat as ordinary Sessions. The label names the delivery mode only when the
+  // click would deliver a plain message right now — an enabled button (no
+  // pending upload) over a non-empty draft that is neither a claimed command
+  // nor a `/` line headed for adjudication — so it never describes a delivery
+  // the click cannot or does not perform; every other state keeps plain Send.
+  const primaryStops = running && steeringAvailable && !sending && (empty || restoringImages || blocked !== undefined)
   const primaryRetries = !running && !restoringImages && subagent === null && empty && retryableFailure !== undefined
     && !pendingHumanInput && open && !submissionPending && !disabled && !hasQueuedTurns
     && inputPhase === 'plain' && retry !== undefined
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stopAction === undefined
     : (!primaryRetries && empty) || disabled || machineBusy || uploadsPending
-  const interruptible = running && (continuable || (sending && subagent === null))
+  const interruptible = running && steeringAvailable && sending
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && inputPhase === 'plain' && !draftStartsWithSlash
   const primaryBusy = sending || (restoringImages && !restoreMessage && !primaryStops)
@@ -959,7 +962,7 @@ export const InputBar = memo(function InputBar({
                 {!hasInput || sessionId === undefined
                   ? null
                   : renderSlot('conversation.input.right', {})}
-                {managed ? null : <ContextMeter useProjection={useProjection} t={t} />}
+                {managed ? null : <ContextMeter useProjection={useProjection} t={t} Portal={Portal} />}
                 {managed
                   ? (sessionId === undefined ? null : renderSlot('conversation.input.managed', { locked: modelSeatLocked }))
                   : (sessionId === undefined ? null : renderSlot('conversation.input.model', { locked: modelSeatLocked }))}
@@ -1025,7 +1028,7 @@ export const InputBar = memo(function InputBar({
         ref={dockShellRef}
         className={css.dockShell}
         aria-hidden={isCollapsed ? true : undefined}
-        {...(isCollapsed ? { inert: '' } : {})}
+        inert={isCollapsed || undefined}
       >
         <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
           {!managed && (

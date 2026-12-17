@@ -4,8 +4,8 @@ import {
   IconRightUpOutline16,
   Toast,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   floatingPreviewSucceeded,
   floatingPreviewTarget,
@@ -17,7 +17,7 @@ import css from './FilePreview.module.css'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 
 type FloatingPreviewButtonProps =
   & PropsLocale<typeof NS>

@@ -1,8 +1,8 @@
 /**
  * Pure row grouping, render-budget slicing, and per-hunk eligibility helpers for DiffPanel.
  */
-import { MAX_RENDERED_LINES } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ReviewHunk } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MAX_RENDERED_LINES } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ReviewHunk } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { toReviewHunk } from './review-hunks.ts'
 import { isStaged, isUnstaged, type DiffFile, type GitStatusEntry } from './shell.ts'
 

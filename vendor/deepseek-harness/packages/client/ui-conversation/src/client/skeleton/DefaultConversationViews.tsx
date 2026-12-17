@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { ConversationSessionSlotProps } from '../contract/slots.ts'
 import { conversationPhase } from '../contract/snapshot.ts'
 import { resolveActiveView } from '../view-selection.ts'
+import { restoredViewRequest } from '../stores.ts'
 import css from './ConversationRoot.module.css'
 
 /**
@@ -12,17 +13,18 @@ import css from './ConversationRoot.module.css'
  */
 export function DefaultConversationViews({
   view, useSession, useSessions, useConversation, useConversationViews, inputActions, useStore, actions,
-  renderSlot, renderSlotChain, bindDraftPersistence, openView, sessionId, useInspectCall,
+  renderSlot, renderSlotChain, bindDraftPersistence, openView, sessionId, useInspectCall, useInspectRequest,
 }: ConversationSessionSlotProps) {
   const tabs = useConversationViews(value => value)
   const inspectCall = useInspectCall(value => value)
+  const inspectRequest = useInspectRequest(value => value)
   const selectedId = useStore(s => s.view)
   const session = useSession(s => s)
   const presentation = useSessions(s => s.byId[sessionId]?.presentation)
   const managed = presentation?.composer === 'managed'
   const active = resolveActiveView(tabs, managed ? null : selectedId)
   const blank = useConversation(s => conversationPhase(session, s) === 'blank')
-  const viewRequest = useStore(s => s.viewRequest ?? null)
+  const viewRequest = useStore(s => restoredViewRequest(s.viewRequest))
 
   useEffect(() => {
     const unbindDraftPersistence = bindDraftPersistence(actions.setDraft)
@@ -36,6 +38,7 @@ export function DefaultConversationViews({
   const resident = viewId !== undefined
     ? renderSlot('conversation.view', {
       inspectCall,
+      inspectRequest,
       viewRequest,
       openView,
       completeViewRequest: actions.completeViewRequest,

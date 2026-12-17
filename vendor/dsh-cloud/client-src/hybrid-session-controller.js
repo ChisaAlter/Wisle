@@ -693,12 +693,13 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
 
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+    if (!kind) return null;
     const [label, action] = {
       'cloud-local': ['badge.cloudLocalTitle', 'handoff.menuAriaLocal'],
       'cloud-device': ['badge.cloudDeviceTitle', 'badge.cloudDeviceTitle'],
       'cloud-sandbox': ['badge.cloudSandboxTitle', 'handoff.menuAriaSandbox'],
       'cloud-unconfirmed': ['badge.unconfirmed', 'badge.unconfirmed'],
-    }[kind || 'cloud-unconfirmed'];
+    }[kind];
     const triggerLabel = t(label);
     const ariaLabel = t(action);
 

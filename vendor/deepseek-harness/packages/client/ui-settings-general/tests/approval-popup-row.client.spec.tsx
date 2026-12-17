@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { ApprovalPopupRow, type ApprovalPopupRowProps } from '../src/client/ApprovalPopupRow.tsx'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -17,6 +17,8 @@ afterEach(() => {
 function mount(dict: Record<string, string> = en) {
   const props: ApprovalPopupRowProps = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: panelInfoStub,
     useResource: resourceStub,

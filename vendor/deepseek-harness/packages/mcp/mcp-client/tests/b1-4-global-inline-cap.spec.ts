@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createScope } from '@deepseek-ai/dsh-scope'
+import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -11,6 +12,7 @@ import {
   resolveToolDiscoveryStrategy,
 } from '../src/deferred-tools.ts'
 import { syncTools } from '../src/tools.ts'
+import { McpStatusCell } from '../src/status.ts'
 import { Config as ConfigSchema } from '../src/index.ts'
 
 function makeTools(count: number) {
@@ -32,6 +34,7 @@ function fakeClient(toolCount: number) {
 async function createCtx(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -101,10 +104,12 @@ describe('K6 cross-server MCP global inline tool cap (20)', () => {
     expect(parsed.globalInlineCap).toBe(32)
 
     // Explicit inlineToolThreshold > 20 is NOT silently truncated by default globalInlineCap (20).
+    const registrar = () => new McpStatusCell(() => {})
     const big = await syncTools(fakeClient(24), rootCtx, {
       serverName: 'big-srv',
       toolCallTimeoutMs: 5_000,
       signal,
+      registrar: registrar(),
       toolDiscoveryMode: 'auto',
       inlineToolThreshold: 25,
     }, new Map())
@@ -114,12 +119,19 @@ describe('K6 cross-server MCP global inline tool cap (20)', () => {
     expect(countInlineMcpTools(rootCtx)).toBe(0)
 
     // Scope isolation: agentA and agentB do not collide in each other's inline budget.
-    const scopeA = createScope(rootCtx, {})
-    const scopeB = createScope(rootCtx, {})
+    let scopeA!: Scope
+    let scopeB!: Scope
+    await rootCtx.plugin({
+      inject: ['tools'],
+      apply(inner: Context) {
+        scopeA = createScope(inner, {})
+        scopeB = createScope(inner, {})
+      },
+    })
     const ctxA = scopeA.ctx
     const ctxB = scopeB.ctx
-    const dA = await syncTools(fakeClient(12), ctxA, { serverName: 'srv-a', toolCallTimeoutMs: 5_000, signal }, new Map())
-    const dB = await syncTools(fakeClient(12), ctxB, { serverName: 'srv-b', toolCallTimeoutMs: 5_000, signal }, new Map())
+    const dA = await syncTools(fakeClient(12), ctxA, { serverName: 'srv-a', toolCallTimeoutMs: 5_000, signal, registrar: registrar() }, new Map())
+    const dB = await syncTools(fakeClient(12), ctxB, { serverName: 'srv-b', toolCallTimeoutMs: 5_000, signal, registrar: registrar() }, new Map())
     expect(dA.size).toBe(12)
     expect(dB.size).toBe(12)
     expect(countInlineMcpTools(ctxA)).toBe(12)
@@ -129,17 +141,18 @@ describe('K6 cross-server MCP global inline tool cap (20)', () => {
 
     // Sticky list_changed: srv-1 (10) + srv-2 (10) = 20. When srv-1 grows to 11 (<= 16), it stays inline
     // instead of collapsing mid-turn, while a brand new srv-3 (5) folds to deferred.
-    let s1 = await syncTools(fakeClient(10), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal }, new Map())
-    const s2 = await syncTools(fakeClient(10), rootCtx, { serverName: 'srv-2', toolCallTimeoutMs: 5_000, signal }, new Map())
-    s1 = await syncTools(fakeClient(11), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal }, s1)
+    const srv1Reg = registrar()
+    let s1 = await syncTools(fakeClient(10), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal, registrar: srv1Reg }, new Map())
+    const s2 = await syncTools(fakeClient(10), rootCtx, { serverName: 'srv-2', toolCallTimeoutMs: 5_000, signal, registrar: registrar() }, new Map())
+    s1 = await syncTools(fakeClient(11), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal, registrar: srv1Reg }, s1)
     expect(s1.size).toBe(11)
     expect(s1.has('mcp__srv-1__search_tools')).toBe(false)
 
-    const s3 = await syncTools(fakeClient(5), rootCtx, { serverName: 'srv-3', toolCallTimeoutMs: 5_000, signal }, new Map())
+    const s3 = await syncTools(fakeClient(5), rootCtx, { serverName: 'srv-3', toolCallTimeoutMs: 5_000, signal, registrar: registrar() }, new Map())
     expect([...s3.keys()]).toEqual(['mcp__srv-3__search_tools', 'mcp__srv-3__call_tool'])
 
     // Growing srv-1 past its own inlineToolThreshold (17 > 16) still switches to deferred.
-    s1 = await syncTools(fakeClient(17), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal }, s1)
+    s1 = await syncTools(fakeClient(17), rootCtx, { serverName: 'srv-1', toolCallTimeoutMs: 5_000, signal, registrar: srv1Reg }, s1)
     expect([...s1.keys()]).toEqual(['mcp__srv-1__search_tools', 'mcp__srv-1__call_tool'])
 
     for (const d of s1.values()) d()

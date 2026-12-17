@@ -75,6 +75,7 @@ export const CHAT_NODE_INJECT: ChatNodeInjected = {
     },
     disclosure: (_standard, { disclosureReset }) => bindDisclosure(disclosureReset),
     groupAction: (_standard, { useGroupAction }) => useGroupAction,
+    presentation: (_standard, { usePresentation }) => usePresentation,
   },
 }
 
@@ -208,14 +209,14 @@ export function apply(ctx: Context): void {
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
-  registerChatNodeRenderers(ctx, performanceUsage, presentation)
+  registerChatNodeRenderers(ctx, performanceUsage)
   ctx.slots.registerFactory({
     name: 'conversation.chat.user.content', scope: 'session', locale: NS,
     children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
   }, UserContent)
 
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item',
     id: 'performance-usage',
     order: 30,
     locale: NS,
@@ -384,7 +385,7 @@ export function apply(ctx: Context): void {
               : undefined
             const forked = ownerFork !== undefined
               ? ownerFork({ atSeq: seq, increaseTitle: true, onCreated, open: true })
-              : ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true, onCreated })
+              : ctx.uiWorkspace.forkSession(sessionId, onCreated, { atSeq: seq })
             forked
               .then((childId) => { ctx.uiWorkspace.openSession(childId) })
               .catch(() => {

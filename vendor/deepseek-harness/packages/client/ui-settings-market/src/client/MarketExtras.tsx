@@ -1,6 +1,6 @@
 /** Desktop-market discovery controls, catalog details, and operation history. */
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Modal, MarkdownText, SettingsSelect, Tag, Toast, IconRefreshOutline16, IconChevronLeftOutline14, IconChevronRightOutline14, IconDownloadOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, MarkdownText, SettingsSelect, Tag, Toast, IconRefreshOutline16, IconChevronLeftOutline14, IconChevronRightOutline14, IconDownloadOutline16 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarketSectionProps } from './MarketSection.tsx'
 import type { MarketItem, MarketOperation, MarketplaceDetails } from './desktop-shell.ts'
 import type { MarketLocaleKey } from './locales.ts'

@@ -6,8 +6,8 @@ import {
   Button, FishLogo, IconCopyOutline16, IconRightUpOutline14,
   SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow, SettingsSelect,
   Tag, Toast, Tooltip, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { desktopShell, type DownloadRoute, type UpdateInfo } from './desktop-shell.ts'
 import { UpdateCenterRow } from './UpdateCenterRow.tsx'
 import css from './AboutSection.module.css'

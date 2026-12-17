@@ -123,10 +123,11 @@ test('dsh-whale RPC memory/replace and memory/clear work end-to-end without Refe
 
 test('installMemoryToolGuard works on real Harness ToolsService + NativeToolExecutor + ToolExecutionPipeline (exec.arguments, replace_all, apply_patch, dual-dim shrink)', async () => {
   const { Context } = harnessRequire('@deepseek-ai/cordis');
+  const { MemorySessionDataService } = await import(toUrl('vendor/deepseek-harness/packages/test-support/agent-loop-testkit/lib/index.js'));
   const { default: SessionProjectionRegistry } = await import(toUrl('vendor/deepseek-harness/packages/session/session-projection/lib/index.js'));
   const { default: SystemPrompt } = await import(toUrl('vendor/deepseek-harness/packages/core/system-prompt/lib/index.js'));
   const { default: ToolsService, defineTool } = await import(toUrl('vendor/deepseek-harness/packages/core/tools/lib/index.js'));
-  const NativeToolExecutor = await import(toUrl('vendor/deepseek-harness/packages/core/tool-executor-native/lib/index.js'));
+  const NativeToolExecutor = await import(toUrl('vendor/deepseek-harness/packages/core/tool-registry-native/lib/index.js'));
   const { installMemoryToolGuard } = await import(toUrl('vendor/dsh-whale/lib/host-hooks.js'));
   const { memoryDirPath, memoryIndexPath, INDEX_MAX_LINES } = await import(toUrl('vendor/dsh-whale/lib/memory-store.js'));
 
@@ -138,6 +139,7 @@ test('installMemoryToolGuard works on real Harness ToolsService + NativeToolExec
     fs.writeFileSync(atomPath, 'body', 'utf8');
 
     const ctx = new Context();
+    await ctx.plugin(MemorySessionDataService);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(ToolsService);

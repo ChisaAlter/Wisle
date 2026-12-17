@@ -1,12 +1,21 @@
 'use strict';
 
 const { spawnSync } = require('node:child_process');
+const { readPin } = require('./harness-upstream');
 
 // Explicit, reviewed waivers for non-behavioral or non-text upstream changes
 // under vendor/deepseek-harness/. Every entry must specify a concrete file path
 // (or narrow RegExp pattern) and a non-empty rationale.
 /** @type {Array<{ file?: string, pattern?: RegExp, reason: string }>} */
 const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
+  { pattern: /^\.agents\/notes\/archived\/testing\/2026-09-26-review-diff-performance-gate(?:\.i18n\.yaml|(?:\.zh)?\.md)$/, reason: 'Archived review diff performance notes and translation metadata.' },
+  { file: '.agents/notes/README.i18n.yaml', reason: 'Translation metadata for the fork note index.' },
+  { pattern: /^\.agents\/notes\/implemented\/architecture\/2026-09-14-deepseek-account-login(?:\.zh)?\.md$/, reason: 'Desktop account login architecture notes.' },
+  { pattern: /^docs\/(?:config-catalog|tool-catalog|subsystems\/(?:core|persistence|session|skills|user-questions|workspace))(?:\.zh)?\.md$/, reason: 'Bilingual catalog and subsystem documentation for the desktop features.' },
+  { pattern: /^packages\/client\/ui-(?:agent-preset|approval|attachment|settings|settings-general|settings-models|settings-session-log|settings-subagent|sidebar-right|workspace)\/README(?:\.zh)?\.md$/, reason: 'Package guides for desktop controls and layout.' },
+  { pattern: /^packages\/(?:context\/harness-dev-context|core\/(?:agent|session|tools)|deliverables\/tool-present|extensions\/ui-cordis|host\/directory-picker|interaction\/user-approval|llm\/(?:llm-deepseek-account|llm-deepseek|llm|token-meter)|session-query\/session-log-export|session\/session-persistence-jsonl|test-support\/client-runtime|workspace\/workspace)\/README(?:\.zh)?\.md$/, reason: 'Package guides for desktop host services and plugin integration.' },
+  { pattern: /^packages\/(?:client\/ui-brand-official|session-query\/session-log-export)\/README\.i18n\.yaml$/, reason: 'Translation metadata for the desktop package guides.' },
+  { file: 'packages/preset/agent-preset/skills/dsh-doc/references/packages.md', reason: 'Package reference index includes the desktop package.' },
   { pattern: /^(?:(?:\.github|docs|examples|native\/system|packages(?:\/experimental|\/schedule|\/web)?|scripts|vendor|website)\/)?AGENTS\.md$/, reason: 'Module guidance uses the shared Wisle contribution workflow.' },
   { pattern: /^\.agents\/notes\/(?:(?:implemented\/)?AGENTS|README(?:\.zh)?)\.md$/, reason: 'Agent note navigation and maintenance guidance.' },
   { pattern: /^\.agents\/skills\/dsh-doc-writing\/references\/(?:review|website-sync)\.md$/, reason: 'Upstream documentation review and website instructions.' },
@@ -174,15 +183,37 @@ function resolveBaselineCommit(repoRoot, requestedBaseline, git) {
 }
 
 /**
+ * During sync the pin moves before its desktop commit exists. Only exclude
+ * exact upstream entries. An unstaged edit has a zero object ID in git diff
+ * and must still be reviewed, even if the staged copy matched upstream.
  * @param {string} repoRoot
  * @param {string} baseline
- * @param {(cwd: string, args: string[]) => { status: number, stdout: string, stderr: string }} git
+ * @param {typeof runGit} git
+ */
+function pendingUpstreamEntries(repoRoot, baseline, git) {
+  const entries = new Map();
+  if (git(repoRoot, ['diff', '--quiet', baseline, '--', UPSTREAM_PIN_PATH]).status !== 1) return entries;
+  const { sha } = readPin(repoRoot);
+  const tree = git(repoRoot, ['ls-tree', '-r', '-z', sha]);
+  if (tree.status !== 0) return entries;
+  for (const row of tree.stdout.split('\0')) {
+    if (!row) continue;
+    const tab = row.indexOf('\t');
+    const [mode, , oid] = row.slice(0, tab).split(' ');
+    entries.set(row.slice(tab + 1), `${mode} ${oid}`);
+  }
+  return entries;
+}
+
+/**
+ * @param {string} repoRoot
+ * @param {string} baseline
+ * @param {typeof runGit} git
  * @returns {Set<string>}
  */
 function collectChangedVendorFiles(repoRoot, baseline, git) {
   const diffResult = git(repoRoot, [
-    '-c', 'core.quotepath=false',
-    'diff', '--name-only', '--diff-filter=ACMR',
+    'diff', '--raw', '--no-abbrev', '--no-renames', '-z', '--diff-filter=ACMT',
     baseline, '--', 'vendor/deepseek-harness',
   ]);
   if (diffResult.status !== 0) {
@@ -190,20 +221,23 @@ function collectChangedVendorFiles(repoRoot, baseline, git) {
   }
 
   const untrackedResult = git(repoRoot, [
-    '-c', 'core.quotepath=false',
-    'ls-files', '--others', '--exclude-standard',
+    'ls-files', '-z', '--others', '--exclude-standard',
     '--', 'vendor/deepseek-harness',
   ]);
   if (untrackedResult.status !== 0) {
     throw new Error(`git ls-files under vendor/deepseek-harness failed: ${(untrackedResult.stderr || untrackedResult.stdout).trim()}`);
   }
 
+  const upstream = pendingUpstreamEntries(repoRoot, baseline, git);
   const changedSet = new Set();
-  const lines = [...diffResult.stdout.split(/\r?\n/), ...untrackedResult.stdout.split(/\r?\n/)];
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || !line.startsWith(VENDOR_HARNESS_PREFIX)) continue;
-    changedSet.add(line.slice(VENDOR_HARNESS_PREFIX.length));
+  const records = diffResult.stdout.split('\0');
+  for (let i = 0; i + 1 < records.length; i += 2) {
+    const [, mode, , oid] = records[i].split(' ');
+    const file = records[i + 1].slice(VENDOR_HARNESS_PREFIX.length);
+    if (upstream.get(file) !== `${mode} ${oid}`) changedSet.add(file);
+  }
+  for (const file of untrackedResult.stdout.split('\0')) {
+    if (file.startsWith(VENDOR_HARNESS_PREFIX)) changedSet.add(file.slice(VENDOR_HARNESS_PREFIX.length));
   }
   return changedSet;
 }

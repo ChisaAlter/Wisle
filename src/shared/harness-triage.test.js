@@ -179,12 +179,11 @@ test('classifyWisleDryRun classifies paths into 4 buckets with fork-marker prece
   });
 
   assert.deepEqual(result.conflicts.forkMarkerConflict, [
+    'packages/bundle/web-app/cordis.patch.yml',
     'packages/client/ui-theme/src/theme-settings.ts',
     'packages/client/ui-theme/tests/theme-family.client.spec.ts',
   ]);
-  assert.deepEqual(result.conflicts.desktopPackageOrComposition, [
-    'packages/bundle/web-app/cordis.patch.yml',
-  ]);
+  assert.deepEqual(result.conflicts.desktopPackageOrComposition, []);
   assert.deepEqual(result.conflicts.upstreamOnlyCode, [
     'packages/core/agent/src/new-feature.ts',
   ]);

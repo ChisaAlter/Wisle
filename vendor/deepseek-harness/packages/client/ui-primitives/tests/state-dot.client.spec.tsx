@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
-import { OngoingLoaderClock } from '../src/ongoingLoaderClock.ts'
+import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { OngoingLoaderClock } from '../src/client/ongoingLoaderClock.ts'
 
 afterEach(cleanup)
 afterEach(() => { Reflect.deleteProperty(document, 'timeline') })

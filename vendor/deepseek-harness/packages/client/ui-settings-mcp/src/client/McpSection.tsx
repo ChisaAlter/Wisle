@@ -2,7 +2,7 @@
  * Settings MCP page: searchable managed catalog plus read-only composition rows.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type ReactElement } from 'react'
 import type {
   McpServerEntry,
   McpServerRecord,
@@ -31,8 +31,8 @@ import {
   Toast,
   Tooltip,
   type StateDotState,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { McpSettingsKey } from './locales.ts'
 import styles from './McpSection.module.css'
 
@@ -1146,7 +1146,7 @@ function Field({ label, hint, error, id, children }: {
   hint?: string
   error?: string | undefined
   id: string
-  children: ReactElement
+  children: ComponentProps<typeof Tooltip>['children']
 }) {
   const baseId = id.replace(/-(?:id|serverName|command|args|env|cwd|url|headers|timeout)$/, '')
   const name = id.slice(baseId.length + 1)

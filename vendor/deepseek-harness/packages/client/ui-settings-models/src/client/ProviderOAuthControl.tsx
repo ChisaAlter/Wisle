@@ -13,7 +13,7 @@ import type {
   AuthorizationWirePrompt,
   CredentialRecordInfo,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, SettingsSelect } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelsOperations } from './operations.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'

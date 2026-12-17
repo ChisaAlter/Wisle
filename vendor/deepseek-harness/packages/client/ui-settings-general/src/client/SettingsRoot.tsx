@@ -17,7 +17,6 @@
  * open the shell before this component mounts.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
@@ -28,8 +27,8 @@ import {
   IconSkillOutline16, IconSlidersTwoOutlineRegular, IconSparkle16, IconUserOutlineMedium, IconUsersOutlineRegular,
   IconWorkspaceTreeOutlineRegular,
   usePresence,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ConnectionIndicatorState, PresenceState } from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ConnectionIndicatorState, PresenceState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
 import css from './SettingsRoot.module.css'
 import { DesktopUpdateIndicator } from './DesktopUpdateIndicator.tsx'
@@ -98,16 +97,21 @@ type PanelProps = {
 const MAX_SEARCH_HITS = 24
 
 /**
- * Body-portaled modal layer: full-viewport mask + centered panel. Close paths: the
- * header button, a mask click, and document-level Escape (mounted only while
- * open, so the listener lifetime is the panel's).
+ * Modal layer the root places in the application document's body: full-viewport
+ * mask + centered panel. Close paths: the header button, a mask click, and
+ * document-level Escape (mounted only while open, so the listener lifetime is
+ * the panel's).
  */
 function SettingsPanel({
   rows, renderSlot, renderFactorySlot, activeId, motionState, open, onSelect, onClose, resolveSearchEntries, t,
 }: PanelProps) {
-  // Entries can unmount underneath the requested id, so the render-time
+  // Opened without a requested section, the panel shows the first row and keeps showing that section when another
+  // row registers ahead of it, as the account section does once a sign-in completes.
+  const [openedOn] = useState(() => rows[0]?.id)
+  const wanted = activeId ?? openedOn
+  // Entries can unmount underneath the wanted id, so the render-time
   // projection falls back to the first row when the id is gone.
-  const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
+  const active = rows.find(r => r.id === wanted)?.id ?? rows[0]?.id
   const titleId = useId()
 
   const panel = useRef<HTMLDivElement>(null)
@@ -260,13 +264,12 @@ function SettingsPanel({
   // Portalled beside #root like the Modal primitive: a covering surface mounted
   // inside the root would precede the columns' chrome in document order, so a
   // chrome row that declares window drag after it would override its subtraction.
-  // Beside the root, base.css's `body > :not(#root)` rule subtracts it instead.
   const activeView = useMemo(
     () => (active === undefined ? null : renderFactorySlot('settings.section.view', { id: active, close: onClose })),
     [renderFactorySlot, active, onClose],
   )
 
-  return createPortal((
+  return (
     <div
       className={css.overlay}
       role="presentation"
@@ -366,7 +369,7 @@ function SettingsPanel({
         </div>
       </div>
     </div>
-  ), document.body)
+  )
 }
 
 /**
@@ -378,8 +381,9 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
     wide, reconnect, openSettings, closeSettings, resolveSearchEntries, useConnectionState, useNavigation,
     useSections, useOnboardingSteps, useLauncherOccupied, useSessions, renderSlot, renderFactorySlot, t,
-    useDesktopUpdate, openDesktopUpdate, useShortcuts,
+    useDesktopUpdate, openDesktopUpdate, useShortcuts, useDocumentPortal,
   } = props
+  const Portal = useDocumentPortal()
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'settings.open'))
   const [completedOnboarding, setCompletedOnboarding] = useState<ReadonlySet<string>>(() => new Set())
   const [explicitOnboarding, setExplicitOnboarding] = useState<string | undefined>()
@@ -594,18 +598,20 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
         </div>
       </div>
       {mounted && (
-        <SettingsPanel
-          rows={rows}
-          renderSlot={renderSlot}
-          renderFactorySlot={renderFactorySlot}
-          activeId={activeId}
-          motionState={state}
-          open={open}
-          onSelect={openSection}
-          onClose={close}
-          resolveSearchEntries={resolveSearchEntries}
-          t={t}
-        />
+        <Portal>
+          <SettingsPanel
+            rows={rows}
+            renderSlot={renderSlot}
+            renderFactorySlot={renderFactorySlot}
+            activeId={activeId}
+            motionState={state}
+            open={open}
+            onSelect={openSection}
+            onClose={close}
+            resolveSearchEntries={resolveSearchEntries}
+            t={t}
+          />
+        </Portal>
       )}
       {/* Dialog chrome and `#root` inert ownership live inside each step's
           visible branch. A step still deciding (private facts loading)

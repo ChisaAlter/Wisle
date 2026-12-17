@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Button, extractMarkdownPlainText, IconEditOutlineRegular, StateDot, Toast,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PendingQuestion, PlanReview, QuestionComposerProps } from './contract/slots.ts'
 import css from './PlanReviewPanel.module.css'
 
@@ -32,7 +32,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   const [busy, setBusy] = useState<'discuss' | 'approve' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedbackVisible, setFeedbackVisible] = useState(true)
-  const settle = (send: () => Promise<void>, remote = false, action: 'discuss' | 'approve' = 'approve'): void => {
+  const settle = useCallback((send: () => Promise<void>, remote = false, action: 'discuss' | 'approve' = 'approve'): void => {
     if (busy !== null) return
     setBusy(action)
     setError(null)
@@ -47,10 +47,12 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
         setBusy(null)
         setError(cause instanceof Error ? cause.message : String(cause))
       })
-  }
-  const decide = (label: string): void => {
+  }, [busy, pending, t])
+  const decide = useCallback((label: string): void => {
     settle(() => pending.answer({ answers: [{ id: review.id, selected: [label] }] }), pending.snapshot().channel === 'rpc')
-  }
+  }, [pending, review.id, settle])
+  const onDiscuss = useCallback((): void => { settle(() => pending.dismiss(), false, 'discuss') }, [pending, settle])
+  const onApprove = useCallback((): void => { decide(review.approve.label) }, [decide, review.approve.label])
   const summary = useMemo(() => {
     const title = extractMarkdownPlainText(review.plan, { mode: 'first-line' })
     const description = extractMarkdownPlainText(review.plan, { mode: 'first-paragraph' })
@@ -77,13 +79,13 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
           <div className={css.actions}>
             <Button
               variant="outline" className={css.discuss} icon={<IconEditOutlineRegular size={14} />}
-              loading={busy === 'discuss'} disabled={busy !== null} onClick={() => { settle(() => pending.dismiss(), false, 'discuss') }}
+              loading={busy === 'discuss'} disabled={busy !== null} onClick={onDiscuss}
             >
               {t('plan.discuss')}
             </Button>
             <Button
               variant="primary" {...tooltip(review.approve.description)}
-              loading={busy === 'approve'} disabled={busy !== null} onClick={() => { decide(review.approve.label) }}
+              loading={busy === 'approve'} disabled={busy !== null} onClick={onApprove}
             >
               {t('plan.approve')}
             </Button>

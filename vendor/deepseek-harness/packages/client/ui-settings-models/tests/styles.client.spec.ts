@@ -86,7 +86,7 @@ describe('ModelsSection theme styles', () => {
 
   it('lays thinking intensities in responsive equal columns while shared Checkbox owns control styling', () => {
     const editor = readFileSync(new URL('../src/client/ModelListEditor.tsx', import.meta.url), 'utf8')
-    expect(editor).toMatch(/import\s*\{[^}]*\bCheckbox\b[^}]*\}\s*from '@deepseek-ai\/dsh-client-ui-primitives'/)
+    expect(editor).toMatch(/import\s*\{[^}]*\bCheckbox\b[^}]*\}\s*from '@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?'/)
     expect(editor).toMatch(/<Checkbox\b[^>]*className=\{styles\['modelCheckbox'\]\}/)
     expect(block('.effortOptions')).toMatchObject({
       display: 'grid',
