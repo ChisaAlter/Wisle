@@ -143,6 +143,7 @@ describe('web e2e: right-panel titlebar fit', () => {
       }))
       expect(centers).toHaveLength(mode === 'classic' ? 2 : 3)
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+      expect(await page.locator('[data-dsh-sidebar-new]:visible').count(), `${mode} hides standalone sidebar new-session button`).toBe(0)
       await expect.poll(() => branch.evaluate(el => el.clientWidth)).toBeLessThan(66)
       const before = await positions()
       if (mode === 'classic') classic = before
