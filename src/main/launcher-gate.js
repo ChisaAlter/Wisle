@@ -3,6 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { MAX_SUMMARY_CHARS, capDiagnosticDetail, summarizeErrorText } = require('../shared/error-format');
+const { formatHostFailureMessage, formatHostFailureDetail } = require('./desktop-host-process');
+
+const LAST_START_DETAIL_MAX_CHARS = 8 * 1024;
 
 // Local copy of the blocked predicate so the gate can honor an unreadable
 // journal the same way the service/index admission paths do (fail closed),
@@ -21,10 +25,16 @@ function lastDesktopStartPath(userDataDir) {
 function readLastDesktopStart(userDataDir) {
   try {
     const raw = JSON.parse(fs.readFileSync(lastDesktopStartPath(userDataDir), 'utf8'));
+    const rawError = typeof raw.error === 'string' ? raw.error : '';
+    const error = rawError ? summarizeErrorText(rawError, { maxChars: MAX_SUMMARY_CHARS, fallback: '' }) : '';
+    const rawDetail = typeof raw.detail === 'string' && raw.detail.trim()
+      ? capDiagnosticDetail(raw.detail, LAST_START_DETAIL_MAX_CHARS)
+      : (rawError && rawError !== error ? capDiagnosticDetail(rawError, LAST_START_DETAIL_MAX_CHARS) : '');
     return {
       ok: raw.ok === true ? true : raw.ok === false ? false : null,
       at: typeof raw.at === 'string' ? raw.at : '',
-      error: typeof raw.error === 'string' ? raw.error : '',
+      error,
+      ...(rawDetail && rawDetail !== error ? { detail: rawDetail } : {}),
       // Bounded kernel-log tail captured at the failure instant — the slim
       // launcher's only window into plugin loader errors, since a packaged
       // runtime's console does not reliably reach a piped stderr.
@@ -64,13 +74,21 @@ function kernelLogTail(dsh, limit = LAST_START_LOG_TAIL) {
 function writeLastDesktopStart(userDataDir, payload) {
   fs.mkdirSync(userDataDir, { recursive: true });
   const file = lastDesktopStartPath(userDataDir);
+  const rawError = typeof payload.error === 'string' ? payload.error : (payload.error ? String(payload.error) : '');
+  const error = rawError ? summarizeErrorText(rawError, { maxChars: MAX_SUMMARY_CHARS, fallback: '' }) : '';
+  const explicitDetail = typeof payload.detail === 'string' ? payload.detail.trim() : '';
+  const detailSource = explicitDetail || (rawError && rawError !== error ? rawError : '');
+  const detail = payload.ok === true || !detailSource
+    ? ''
+    : capDiagnosticDetail(detailSource, LAST_START_DETAIL_MAX_CHARS);
   const logTail = Array.isArray(payload.logTail)
     ? payload.logTail.slice(-LAST_START_LOG_TAIL).map((/** @type {any} */ l) => String(l).slice(0, 240))
     : [];
   atomicWriteFileSync(file, `${JSON.stringify({
     ok: payload.ok === true,
     at: payload.at || new Date().toISOString(),
-    error: payload.error || '',
+    error,
+    ...(detail && detail !== error ? { detail } : {}),
     logTail,
     skipped: Array.isArray(payload.skipped)
       ? payload.skipped.slice(0, 12)
@@ -98,7 +116,8 @@ async function recordLastDesktopStart(userDataDir, work, evidence, skipped) {
   } catch (error) {
     writeLastDesktopStart(userDataDir, {
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: formatHostFailureMessage(error),
+      detail: formatHostFailureDetail(error),
       logTail: typeof evidence === 'function' ? evidence() : [],
     });
     throw error;

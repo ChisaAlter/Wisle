@@ -37,8 +37,7 @@ export function ArchiveToastEntry(props: ArchiveToastEntryProps) {
  */
 export function WorkspaceToast({ seq, text, tone, holdMs, actions, onDone }: WorkspaceToastProps) {
   return <Toast key={seq} text={text} onDone={onDone}
-    {...tone === 'success' ? { tone: 'success' as const } : {}}
-    {...tone === 'warning' ? { tone: 'warning' as const } : {}}
+    {...tone === 'success' || tone === 'warning' || tone === 'error' ? { tone } : {}}
     {...holdMs === undefined ? {} : { holdMs }}
     {...actions === undefined ? {} : { actions }} />
 }

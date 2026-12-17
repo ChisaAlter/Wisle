@@ -541,6 +541,7 @@ const CLIENT_FILES = [
   'packages/client/ui-workspace/src/client/SessionTabBar.tsx',
   'packages/client/ui-workspace/src/client/ShowArchivedListRow.tsx',
   'packages/client/ui-workspace/src/client/WorkspacePicker.tsx',
+  'packages/client/ui-workspace/src/client/contract/toast.ts',
   'packages/client/ui-workspace/src/client/locales.ts',
   'packages/client/ui-workspace/src/client/recent-views.ts',
   'packages/client/ui-workspace/src/client/rows/Rows.module.css',
@@ -558,6 +559,7 @@ const CLIENT_FILES = [
   'packages/client/ui-workspace/src/client/toast/register.ts',
   'packages/client/ui-workspace/src/client/tree.ts',
   'packages/client/web/src/base.css',
+  'packages/client/web/src/boot-page.module.css',
   'packages/client/web/src/boot-page.ts',
   'packages/client/web/src/window-drag/recall.ts',
 ];

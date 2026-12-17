@@ -23,7 +23,7 @@
   flex-direction: column-reverse;
   align-items: flex-end;
   gap: 8px;
-  padding: 2px;
+  padding: 6px;
 }
 
 .stack[data-dsh-avoid-gutter] .toast {
@@ -38,7 +38,7 @@
   flex: none;
   pointer-events: auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   width: max-content;
   min-width: 220px;
@@ -56,8 +56,19 @@
   box-shadow: 0 0 0 0.5px var(--dsw-elevation-stroke-color), var(--dsw-shadow-lv3);
   transform: none;
   animation:
-    dsh-toast-in 160ms ease-out,
+    dsh-toast-in var(--ds-duration-panel, 220ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
     dsh-toast-fade 1000ms ease calc(var(--dsh-toast-hold, 3000ms) - var(--dsh-toast-elapsed, 0ms)) forwards;
+}
+
+:global(body[data-ds-dark-theme]) .toast {
+  box-shadow:
+    0 0 0 0.5px var(--dsw-elevation-stroke-color),
+    var(--dsw-shadow-lv3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.toast[data-expanded='true'] {
+  width: min(420px, calc(100vw - 40px));
 }
 
 .toast[data-tone='error'] {
@@ -124,11 +135,79 @@
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
 }
 
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
 .text {
   min-width: 0;
   overflow-wrap: anywhere;
-  /* Long diagnostics remain selectable and scrollable in the bounded stack. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  /* Long diagnostics remain selectable and expandable via Details/Copy. */
   pointer-events: auto;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .toolButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.toolButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.detail {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  pointer-events: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
 .actions {
@@ -136,8 +215,40 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 4px;
+  margin: -3px 0 -3px 4px;
   flex: none;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -2px -6px -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-compact);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.close:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .visuallyHidden {

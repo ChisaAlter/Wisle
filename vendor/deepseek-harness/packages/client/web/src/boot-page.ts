@@ -105,10 +105,75 @@ export class BootPage {
       return
     }
     const report = div(css.failed)
-    report.append(div(css.failedTitle, this.zh ? '插件加载失败' : 'Failed to load plugins'))
-    for (const id of failed) report.append(div(css.failedItem, id))
-    if (this.failure !== undefined) report.append(div(css.failedItem, this.failure))
+    report.setAttribute('role', 'alert')
+
+    const header = div(css.failedHeader)
+    const dot = div(css.failedDot)
+    dot.setAttribute('aria-hidden', 'true')
+    header.append(dot, div(css.failedTitle, this.zh ? '插件加载失败' : 'Failed to load plugins'))
+    report.append(header)
+
+    const summary = this.buildFailureSummary(failed)
+    if (summary !== '') {
+      report.append(div(css.failedSummary, summary))
+    }
+
+    const detailLines = [
+      ...failed,
+      ...(this.failure !== undefined && this.failure.trim() !== '' ? [this.failure] : []),
+    ]
+    const detailText = detailLines.join('\n')
+    if (detailText !== '') {
+      const pre = document.createElement('pre')
+      pre.className = css.failedItem ?? ''
+      pre.textContent = detailText
+      report.append(pre)
+    }
+
+    const footer = div(css.failedActions)
+    if (detailText !== '') {
+      const copyBtn = document.createElement('button')
+      copyBtn.type = 'button'
+      copyBtn.className = css.failedButton ?? ''
+      copyBtn.textContent = this.zh ? '复制详情' : 'Copy details'
+      copyBtn.addEventListener('click', () => {
+        const write = navigator.clipboard?.writeText
+        if (typeof write !== 'function') return
+        void Promise.resolve(write.call(navigator.clipboard, detailText)).then(() => {
+          copyBtn.textContent = this.zh ? '已复制' : 'Copied'
+        }, () => {
+          /* Clipboard access may be denied in restricted contexts. */
+        })
+      })
+      footer.append(copyBtn)
+    }
+
+    const retryBtn = document.createElement('button')
+    retryBtn.type = 'button'
+    retryBtn.className = `${css.failedButton ?? ''} ${css.failedPrimary ?? ''}`.trim()
+    retryBtn.textContent = this.zh ? '重试' : 'Retry'
+    retryBtn.addEventListener('click', () => {
+      window.location.reload()
+    })
+    footer.append(retryBtn)
+    report.append(footer)
+
     this.card.replaceChildren(this.wordmark, report)
+  }
+
+  private buildFailureSummary(failed: readonly string[]): string {
+    if (this.failure !== undefined && this.failure.trim() !== '') {
+      const firstLine = this.failure.split(/\r?\n/).map(line => line.trim()).find(line => line !== '') ?? ''
+      if (firstLine !== '') {
+        return firstLine.length > 160 ? `${firstLine.slice(0, 159).trimEnd()}…` : firstLine
+      }
+    }
+    if (failed.length > 0) {
+      return this.zh
+        ? `${String(failed.length)} 个插件未能激活，可复制详情后重试。`
+        : `${String(failed.length)} ${failed.length === 1 ? 'plugin' : 'plugins'} failed to activate.`
+    }
+    return ''
   }
 
   /** Grow the rotating arc monotonically as loader entries activate. */

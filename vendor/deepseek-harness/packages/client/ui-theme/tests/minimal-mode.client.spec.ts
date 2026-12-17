@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -79,5 +81,11 @@ describe('Minimal mode', () => {
     vi.advanceTimersByTime(300)
     expect(host.set).toHaveBeenCalledWith('minimalModeSuggestions', false)
     expect(host.set).toHaveBeenCalledWith('minimalMode', true)
+  })
+
+  it('frames toasts with a 1px outline fallback in minimal mode', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/client/ui-theme/src/styles/minimal.css'), 'utf8')
+    expect(css).toContain(':root[data-dsh-minimal] [data-dsh-toast]')
+    expect(css).toContain('outline: 1px solid var(--dsw-alias-border-l3);')
   })
 })

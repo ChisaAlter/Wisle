@@ -137,6 +137,9 @@ const ERROR_LABELS = {
 
 /** @type {Array<[RegExp, string]>} */
 const ERROR_MESSAGE_PATTERNS = [
+  [/ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)/i, '桌面运行组件文件缺失，请重新构建或重新安装 Wisle。'],
+  [/startup failed:\s*\d+\s+required plugins?\s+did not activate/i, '桌面核心插件启动失败，请检查安装完整性或查看日志。'],
+  [/Desktop host exited unexpectedly/i, '桌面服务进程异常退出，请重试或查看插件排查。'],
   [/too many redirects/i, '下载跳转次数过多，请检查网络或更换下载线路。'],
   [/404|not found/i, '下载资源不存在（404），请刷新版本列表后重试。'],
   [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, '无法连接下载服务器，请检查网络后重试。'],
@@ -146,9 +149,21 @@ const ERROR_MESSAGE_PATTERNS = [
   [/ENOSPC/i, '磁盘空间不足，请清理后重试。'],
 ];
 
+/** @param {string} raw @param {number} [maxLen] */
+function compactErrorLine(raw, maxLen = 200) {
+  const lines = String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^at\s+\S/.test(line));
+  const picked = (lines[0] || String(raw ?? '').trim()).replace(/\s+/g, ' ').trim();
+  if (!picked) return '';
+  return picked.length > maxLen ? `${picked.slice(0, maxLen - 1).trimEnd()}…` : picked;
+}
+
 // One sanitizer for every user-visible failure surface: strips the IPC
 // "Error invoking remote method" prefix, prefers a real message sentence,
-// translates known technical text, and never leaks a bare machine code.
+// translates known technical text, and never leaks a bare machine code or stack dump.
 /** @param {any} input @param {string} [fallback] */
 function errText(input, fallback = '操作失败，请重试。') {
   const code = input && typeof input === 'object' ? String(input.error || input.code || '') : '';
@@ -167,8 +182,9 @@ function errText(input, fallback = '操作失败，请重试。') {
       return label;
     }
   }
-  if (text && !/^[A-Za-z][\w./:-]*$/.test(text)) {
-    return text;
+  const concise = compactErrorLine(text, 200);
+  if (concise && !/^[A-Za-z][\w./:-]*$/.test(concise)) {
+    return concise;
   }
   if (ERROR_LABELS[code]) {
     return ERROR_LABELS[code];
@@ -255,9 +271,15 @@ function appConfirm(options = {}) {
   return result;
 }
 
-/** @param {{ title?: string, body?: any, tone?: string, holdMs?: number | null }} options */
-function appNotice({ title = lt('feedback.noticeTitle', '提示'), body, tone = 'info', holdMs }) {
-  return window.shellFeedback.notice({ title, body, tone, ...(holdMs === undefined ? {} : { holdMs }) });
+/** @param {{ title?: string, body?: any, detail?: string, tone?: string, holdMs?: number | null }} options */
+function appNotice({ title = lt('feedback.noticeTitle', '提示'), body, detail, tone = 'info', holdMs }) {
+  return window.shellFeedback.notice({
+    title,
+    body,
+    ...(detail ? { detail } : {}),
+    tone,
+    ...(holdMs === undefined ? {} : { holdMs }),
+  });
 }
 
 const progressPanels = new Map();

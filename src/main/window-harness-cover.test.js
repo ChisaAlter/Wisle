@@ -506,8 +506,16 @@ test('boot download-log ghost button only stays disabled while saving', async ()
     await saving;
     assert.equal(button.disabled, false, 'every outcome restores log download');
     assert.equal(button.getAttribute('aria-busy'), null);
-    assert.equal(notices.length, outcome.message === null ? 0 : 1);
-    if (outcome.message !== null) assert.equal(notices[0].body, outcome.message);
+    assert.equal(notices.length, 0, 'boot page must route feedback into the bottom ticker without corner toasts');
+    if (outcome.message === null) {
+      assert.equal(elements.get('ticker-notice').hidden, true);
+    } else if (outcome.result?.ok) {
+      assert.equal(elements.get('ticker-notice').hidden, false);
+      assert.equal(elements.get('ticker-notice').textContent, outcome.message);
+    } else {
+      assert.equal(elements.get('ticker').dataset.mode, 'error');
+      assert.equal(elements.get('failure').textContent, outcome.message);
+    }
   }
 });
 

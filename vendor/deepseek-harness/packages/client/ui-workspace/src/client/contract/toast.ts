@@ -11,7 +11,7 @@ export type ToastNotice<K extends ToastKind> = Extract<RowToastState, { kind: K 
 /** Plain display fields consumed by the shared Factory. */
 export interface ToastDisplay {
   text: string
-  tone: 'plain' | 'warning' | 'success'
+  tone: 'plain' | 'warning' | 'success' | 'error'
   holdMs?: number
   actions?: readonly { label: string; prefix?: string; onClick: () => void }[]
 }

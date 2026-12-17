@@ -340,12 +340,12 @@
         void runAction(button.dataset.compAction, button.dataset.compId, button);
       });
     });
-    host.querySelectorAll('[data-comp-info]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const row = state.rows.get(button.dataset.compInfo);
-        if (row?.message) void window.appNotice({ title: `${row.name || row.id}状态`, body: errorText(row.message, '无法读取组件状态'), holdMs: 0 });
-      });
-    });
+    host.querySelectorAll('[data-comp-info]').forEach((button) => button.addEventListener('click', () => {
+      const row = state.rows.get(button.dataset.compInfo);
+      if (!row?.message) return;
+      const raw = String(row.message).trim(); const body = errorText(raw, '无法读取组件状态');
+      void window.appNotice({ title: `${row.name || row.id}状态`, body, ...(raw !== body || raw.length > 180 || raw.includes('\n') ? { detail: raw } : {}), holdMs: 0 });
+    }));
     host.querySelectorAll('.comp-manage-wrap').forEach((/** @type {any} */ wrap) => {
       const trigger = manageTrigger(wrap);
       trigger?.addEventListener('click', () => setManageMenuOpen(wrap, !isManageMenuOpen(wrap)));

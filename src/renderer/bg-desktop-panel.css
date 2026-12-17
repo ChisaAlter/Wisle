@@ -85,6 +85,10 @@ body {
 }
 
 .banner.error {
+  max-height: 140px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
   border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 38%, var(--dsw-alias-border-l2));
   color: var(--dsw-alias-label-primary);

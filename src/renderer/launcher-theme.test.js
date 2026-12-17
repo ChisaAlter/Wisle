@@ -337,7 +337,10 @@ test('feedback.js preserves holdMs: null/0 notices and avoids observing document
   persistZero.close();
   win.shellFeedback.notice({ body: '自动消失' });
   assert.equal(scheduledTimers.length, 1);
-  assert.equal(scheduledTimers[0].ms, 4000);
+  assert.equal(scheduledTimers[0].ms, 5200);
+  win.shellFeedback.notice({ body: '错误停留更久', tone: 'error' });
+  assert.equal(scheduledTimers.length, 2);
+  assert.equal(scheduledTimers[1].ms, 9000);
 });
 
 test('feedback.js avoids visible #app-confirm modal and active controls in narrow windows, then returns to bottom-right', () => {

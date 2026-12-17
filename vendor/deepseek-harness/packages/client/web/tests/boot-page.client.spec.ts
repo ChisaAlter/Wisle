@@ -75,4 +75,30 @@ describe('BootPage', () => {
     page.dispose()
     expect(el.childNodes).toHaveLength(0)
   })
+
+  it('renders a bounded failure detail block with copy and retry actions', async () => {
+    const { el, page } = mount()
+    const report = 'web boot: 1 entry did not activate\n  x: failed to import\n    at loader.ts:1:1'
+    let copied = ''
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied = text } },
+    })
+    try {
+      page.fail(report)
+      const alert = el.querySelector('[role="alert"]')
+      expect(alert).toBeTruthy()
+      const pre = el.querySelector('pre')
+      expect(pre?.textContent).toBe(report)
+      const buttons = [...el.querySelectorAll('button')]
+      expect(buttons.map(button => button.textContent)).toEqual(['Copy details', 'Retry'])
+      buttons[0]?.click()
+      await Promise.resolve()
+      expect(copied).toBe(report)
+      expect(buttons[0]?.textContent).toBe('Copied')
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+    }
+  })
 })

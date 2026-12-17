@@ -1,5 +1,7 @@
 'use strict';
 
+const { MAX_FATAL_DIALOG_SUMMARY_CHARS, summarizeErrorText } = require('../shared/error-format');
+
 const DEFAULT_FATAL_STARTUP_TIMEOUT_MS = 3000;
 
 /**
@@ -9,21 +11,41 @@ const DEFAULT_FATAL_STARTUP_TIMEOUT_MS = 3000;
  */
 function formatFailureDetail(error) {
   if (error instanceof Error) {
-    return error.stack || error.message || error.name;
+    const extra = /** @type {{ hostMessage?: unknown, diagnostic?: unknown }} */ (error);
+    const base = error.stack || error.message || error.name;
+    const parts = [base];
+    if (typeof extra.hostMessage === 'string' && extra.hostMessage && !base.includes(extra.hostMessage)) {
+      parts.push(extra.hostMessage);
+    }
+    if (typeof extra.diagnostic === 'string' && extra.diagnostic && !base.includes(extra.diagnostic)) {
+      parts.push(extra.diagnostic);
+    }
+    return parts.join('\n');
   }
   return String(error);
 }
 
 /**
- * Format a concise single-line summary for a native error dialog.
+ * Format a concise single-line summary for a native error dialog (capped at 280 chars, no stack frames).
  * @param {unknown} error
  * @returns {string}
  */
 function formatFailureSummary(error) {
   if (error instanceof Error) {
-    return error.message || error.name || 'Unknown error';
+    const extra = /** @type {{ summary?: unknown, diagnostic?: unknown }} */ (error);
+    const primary = typeof extra.summary === 'string' && extra.summary
+      ? extra.summary
+      : (error.message || error.name || 'Unknown error');
+    return summarizeErrorText(primary, {
+      diagnostic: typeof extra.diagnostic === 'string' ? extra.diagnostic : '',
+      maxChars: MAX_FATAL_DIALOG_SUMMARY_CHARS,
+      fallback: 'Unknown error',
+    });
   }
-  return String(error);
+  return summarizeErrorText(error, {
+    maxChars: MAX_FATAL_DIALOG_SUMMARY_CHARS,
+    fallback: 'Unknown error',
+  });
 }
 
 /**
@@ -189,5 +211,6 @@ function createFatalStartupHandler(deps) {
 
 module.exports = {
   DEFAULT_FATAL_STARTUP_TIMEOUT_MS,
+  formatFailureSummary,
   createFatalStartupHandler,
 };

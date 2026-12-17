@@ -772,7 +772,6 @@ export const InputBar = memo(function InputBar({
           key={toast.seq}
           tone={toast.level === 'error' ? 'error' : undefined}
           text={toast.text}
-          holdMs={toast.level === 'info' ? null : undefined}
           dismissLabel={t('input.dismissNotice')}
           anchor={cardRef.current}
           onDone={dismissToast}

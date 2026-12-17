@@ -19,6 +19,7 @@ const {
 } = require('../shared/dsh-install-anchor');
 const { resolveDesktopNodeBinDir } = require('./pnpm-runtime');
 const { attachLineStream } = require('./dsh-output-buffer');
+const { MAX_SUMMARY_CHARS, hasStackOrDiagnosticDump, summarizeErrorText } = require('../shared/error-format');
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
@@ -36,10 +37,18 @@ class DesktopHostFatalError extends Error {
    * @param {string} [diagnostic]
    */
   constructor(hostMessage, diagnostic = '') {
-    super(diagnostic ? `${hostMessage}\n${diagnostic}` : hostMessage);
+    const rawMessage = String(hostMessage || '');
+    const rawDiagnostic = String(diagnostic || '');
+    const summary = summarizeErrorText(rawMessage, {
+      diagnostic: rawDiagnostic,
+      maxChars: MAX_SUMMARY_CHARS,
+      fallback: 'Desktop host fatal error',
+    });
+    super(summary);
     this.name = 'DesktopHostFatalError';
-    this.hostMessage = hostMessage;
-    this.diagnostic = diagnostic;
+    this.hostMessage = rawMessage;
+    this.diagnostic = rawDiagnostic;
+    this.summary = summary;
   }
 }
 
@@ -51,12 +60,19 @@ class DesktopHostUncleanExitError extends Error {
    * @param {string} [output]
    */
   constructor(code, signal, output = '') {
+    const rawOutput = String(output || '');
     const status = signal ? `signal ${signal}` : `code ${code === null ? 'null' : code}`;
-    super(output ? `Desktop host exited unexpectedly (${status}): ${output}` : `Desktop host exited unexpectedly (${status})`);
+    const prefix = `Desktop host exited unexpectedly (${status})`;
+    const excerpt = rawOutput
+      ? summarizeErrorText(rawOutput, { maxChars: Math.max(80, MAX_SUMMARY_CHARS - prefix.length - 2), fallback: '' })
+      : '';
+    const summary = excerpt ? `${prefix}: ${excerpt}` : prefix;
+    super(summary);
     this.name = 'DesktopHostUncleanExitError';
     this.code = code;
     this.signal = signal;
-    this.output = output;
+    this.output = rawOutput;
+    this.summary = summary;
   }
 }
 
@@ -118,15 +134,92 @@ function resolveDshAnchors(harnessRoot) {
 }
 
 /**
- * Format a compact failure summary preserving fatal diagnostics when present.
+ * Extract non-empty trimmed `diagnostic` or `detail` string from an object/error.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function extractAttachedDetail(value) {
+  if (!value || typeof value !== 'object') return '';
+  const rec = /** @type {{ diagnostic?: unknown, detail?: unknown }} */ (value);
+  if (typeof rec.diagnostic === 'string' && rec.diagnostic.trim()) return rec.diagnostic.trim();
+  if (typeof rec.detail === 'string' && rec.detail.trim()) return rec.detail.trim();
+  return '';
+}
+
+/**
+ * Format a concise user-facing failure summary (without multi-KB diagnostic blobs or stack traces).
+ * @param {unknown} error
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+function formatHostFailureMessage(error, fallback = 'Unknown error') {
+  if (error instanceof DesktopHostFatalError || error instanceof DesktopHostUncleanExitError) {
+    return error.summary || error.message;
+  }
+  if (error instanceof Error) {
+    return summarizeErrorText(error.message || error.name, {
+      diagnostic: extractAttachedDetail(error),
+      maxChars: MAX_SUMMARY_CHARS,
+      fallback,
+    });
+  }
+  if (error && typeof error === 'object' && typeof /** @type {{ message?: unknown }} */ (error).message === 'string') {
+    return summarizeErrorText(/** @type {{ message: string }} */ (error).message, {
+      diagnostic: extractAttachedDetail(error),
+      maxChars: MAX_SUMMARY_CHARS,
+      fallback,
+    });
+  }
+  if (!error) return fallback;
+  return summarizeErrorText(error, { maxChars: MAX_SUMMARY_CHARS, fallback });
+}
+
+/**
+ * Format the full verbose diagnostic detail for logs, forensics, and collapsible UI drawers.
+ * Returns an empty string when the error has no extra detail beyond its concise summary.
  * @param {unknown} error
  * @returns {string}
  */
-function formatHostFailureMessage(error) {
+function formatHostFailureDetail(error) {
+  if (!error) return '';
   if (error instanceof DesktopHostFatalError) {
-    return error.diagnostic ? `${error.hostMessage}\n${error.diagnostic}` : error.hostMessage;
+    const full = [error.hostMessage, error.diagnostic].filter(Boolean).join('\n').trim();
+    return full && full !== (error.summary || error.message) ? full : '';
   }
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof DesktopHostUncleanExitError) {
+    const output = error.output.trim();
+    return output ? `${error.summary || error.message}\n${output}` : '';
+  }
+  const extraText = extractAttachedDetail(error);
+  const rawMsg = error instanceof Error
+    ? String(error.message || '').trim()
+    : (typeof error === 'object' && typeof /** @type {{ message?: unknown }} */ (error).message === 'string'
+      ? /** @type {{ message: string }} */ (error).message.trim()
+      : String(error).trim());
+  if (extraText) {
+    return rawMsg && !extraText.includes(rawMsg) ? `${rawMsg}\n${extraText}` : extraText;
+  }
+  const summary = formatHostFailureMessage(error);
+  return rawMsg && rawMsg !== summary ? rawMsg : '';
+}
+
+/**
+ * Format a compact recovery reason preserving short non-stack multi-line reports (e.g. web boot audits).
+ * @param {unknown} error
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+function formatPluginSkipReason(error, fallback = 'Harness 启动失败') {
+  if (error instanceof Error
+    && !(error instanceof DesktopHostFatalError)
+    && !(error instanceof DesktopHostUncleanExitError)
+    && typeof error.message === 'string'
+    && error.message.length > 0
+    && error.message.length <= MAX_SUMMARY_CHARS
+    && !hasStackOrDiagnosticDump(error.message)) {
+    return error.message;
+  }
+  return formatHostFailureMessage(error, fallback);
 }
 
 /** @returns {string} */
@@ -546,5 +639,7 @@ module.exports = {
   resolveWisleDesktopHostEntry,
   resolveDshAnchors,
   formatHostFailureMessage,
+  formatHostFailureDetail,
+  formatPluginSkipReason,
   buildDesktopHostOptions,
 };

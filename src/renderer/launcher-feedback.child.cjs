@@ -120,7 +120,7 @@ app.whenReady().then(async () => {
     await waitFor('document.activeElement !== window.__feedbackFocusSentinel');
   };
   try {
-    const result = { cases: [], errors: [] };
+    /** @type {any} */ const result = { cases: [], errors: [] };
     if (!bootOnly) {
     await win.loadFile(path.join(__dirname, 'launcher.html'));
     // Media emulation belongs to the debugger session; detaching restores the
@@ -365,21 +365,83 @@ app.whenReady().then(async () => {
     await boot.loadFile(path.join(__dirname, 'boot.html'));
     await bootWait("document.getElementById('failure').textContent === 'fixture startup failure'");
     result.boot = { before: await bootGeometry() };
-    boot.webContents.send('shell:state', { state: 'error', failure: { phase: 'startup', message: 'fixture long startup failure '.repeat(15) } });
-    await bootWait("document.getElementById('failure').textContent.length > 100");
+    const rawStack = [
+      'dsh: startup failed: 3 required plugins did not activate',
+      'Failed plugins (3):',
+      '  web-startup',
+      "    Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\\\fixture\\\\public-url-D_dMK-yI.js'",
+      ...Array.from({ length: 40 }, (_, i) => `    at frame${i} (file:///C:/fixture/stack-${i}.js:${i + 10}:5)`),
+    ].join('\n');
+    boot.webContents.send('shell:state', { state: 'error', error: rawStack, failure: { phase: 'startup', message: rawStack } });
+    await bootWait("document.getElementById('failure').textContent.includes('public-url-D_dMK-yI.js') && !document.getElementById('failure-toggle').hidden");
     result.boot.longFailure = await bootGeometry();
     result.boot.floatingFailure = await bootJs("!!document.getElementById('failure').closest('.shell-feedback-stack')");
+    result.boot.hasFailureCard = await bootJs("!!document.getElementById('failure-card')");
+    result.boot.errorToastCount = await bootJs("document.querySelectorAll('.shell-feedback-toast').length");
+    result.boot.failurePopup = await bootJs(`(() => {
+      const ticker = document.getElementById('ticker');
+      const inner = document.getElementById('ticker-inner');
+      const rect = inner.getBoundingClientRect();
+      const horizon = document.querySelector('.horizon').getBoundingClientRect();
+      const actions = document.getElementById('actions').getBoundingClientRect();
+      const summary = document.getElementById('failure').textContent;
+      const detail = document.getElementById('failure-detail');
+      const toggle = document.getElementById('failure-toggle');
+      return {
+        mode: ticker.dataset.mode,
+        expanded: ticker.dataset.expanded === 'true',
+        height: Math.round(rect.height),
+        width: Math.round(rect.width),
+        belowHorizon: rect.top >= horizon.bottom - 1,
+        belowActions: rect.top > actions.bottom,
+        anchoredBottom: window.innerHeight - rect.bottom <= 28,
+        summary,
+        summaryLen: summary.length,
+        detailHidden: detail.hidden,
+        toggleHidden: toggle.hidden,
+      };
+    })()`);
+    await bootJs("document.getElementById('failure-toggle').click()");
+    await bootWait("!document.getElementById('failure-detail').hidden");
+    result.boot.expandedFailure = await bootGeometry();
+    result.boot.expandedPopup = await bootJs(`(() => {
+      const rect = document.getElementById('ticker-inner').getBoundingClientRect();
+      const actions = document.getElementById('actions').getBoundingClientRect();
+      const detail = document.getElementById('failure-detail');
+      return {
+        height: Math.round(rect.height),
+        belowActions: rect.top > actions.bottom,
+        detailHidden: detail.hidden,
+        detailHasStack: detail.textContent.includes('ERR_MODULE_NOT_FOUND'),
+      };
+    })()`);
+    await bootJs("document.getElementById('failure-toggle').click()");
+    await bootWait("document.getElementById('failure-detail').hidden");
+    await bootJs("document.getElementById('ticker-collapse').click()");
+    await bootWait("document.getElementById('ticker').dataset.folded === 'true'");
+    result.boot.foldedFailure = await bootGeometry();
+    result.boot.foldedPopup = await bootJs(`(() => {
+      const rect = document.getElementById('ticker-inner').getBoundingClientRect();
+      return {
+        folded: document.getElementById('ticker').dataset.folded === 'true',
+        height: Math.round(rect.height),
+        line: document.getElementById('ticker-line').textContent,
+        expandVisible: !document.getElementById('ticker-expand').hidden,
+      };
+    })()`);
+    await bootJs("document.getElementById('ticker-expand').click()");
+    await bootWait("!document.getElementById('ticker').dataset.folded");
     await bootJs("document.getElementById('save-log').click()");
     await bootWait("document.getElementById('save-log').getAttribute('aria-busy') === 'true'");
     saveBootResolve({ ok: true, path: 'C:\\fixture\\boot.log' });
-    await bootWait("!!document.querySelector('.shell-feedback-toast')");
-    result.boot.saved = await bootJs("({text:document.querySelector('.shell-feedback-text').textContent,ticker:document.getElementById('ticker-line').textContent,logCount:document.getElementById('log').children.length})");
+    await bootWait("!document.getElementById('ticker-notice').hidden");
+    result.boot.saved = await bootJs("({text:document.getElementById('ticker-notice').textContent,ticker:document.getElementById('ticker-line').textContent,logCount:document.getElementById('log').children.length,toasts:document.querySelectorAll('.shell-feedback-toast').length})");
     result.boot.afterSave = await bootGeometry();
     if (bootOnly) {
       const buttonState = id => bootJs(`(() => {const b=document.getElementById(${JSON.stringify(id)}),r=b.getBoundingClientRect();return {busy:b.getAttribute('aria-busy'),disabled:b.disabled,hidden:b.hidden,width:r.width,height:r.height,text:(b.querySelector('.shell-button-label')?.textContent ?? b.textContent)}})()`);
-      const clearBootNotices = async () => {
-        await bootJs("document.querySelectorAll('.shell-feedback-toast').forEach(node => node.remove())");
-        await bootWait("!document.querySelector('.shell-feedback-toast')");
+      const dismissActionError = async () => {
+        await bootJs("(() => { const btn = document.getElementById('failure-dismiss'); if (btn && !btn.hidden) btn.click(); })()");
+        await bootWait("document.getElementById('failure-dismiss').hidden");
       };
       const startAction = async (id, calls) => {
         const before = await buttonState(id);
@@ -389,18 +451,17 @@ app.whenReady().then(async () => {
         return { before, pending: await buttonState(id), calls: calls() - count, geometry: await bootGeometry() };
       };
       await capture('boot-feedback-saved', boot);
-      await clearBootNotices();
       result.boot.saveCancelled = await startAction('save-log', () => saveBootCalls);
       await capture('boot-feedback-pending', boot);
       saveBootResolve({ canceled: true });
       await bootWait("!document.getElementById('save-log').hasAttribute('aria-busy')");
-      Object.assign(result.boot.saveCancelled, { after: await buttonState('save-log'), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
+      Object.assign(result.boot.saveCancelled, { after: await buttonState('save-log'), noticeHidden: await bootJs("document.getElementById('ticker-notice').hidden"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
       result.boot.saveFailed = await startAction('save-log', () => saveBootCalls);
       saveBootReject(new Error('fixture save disconnected'));
-      await bootWait("document.querySelector('.shell-feedback-text')?.textContent.includes('fixture save disconnected')");
-      Object.assign(result.boot.saveFailed, { after: await buttonState('save-log'), toast: await bootJs("document.querySelector('.shell-feedback-text').textContent"), afterGeometry: await bootGeometry() });
+      await bootWait("document.getElementById('failure')?.textContent.includes('fixture save disconnected')");
+      Object.assign(result.boot.saveFailed, { after: await buttonState('save-log'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), dismissVisible: await bootJs("!document.getElementById('failure-dismiss').hidden"), afterGeometry: await bootGeometry() });
       await capture('boot-feedback-failed', boot);
-      await clearBootNotices();
+      await dismissActionError();
       const scheduled = { state: 'error', failure: { phase: 'startup', message: 'fixture startup failure' }, recovery: { status: 'scheduled', nextRetryAt: Date.now() + 60000, attempt: 1, maxAttempts: 5 } };
       boot.webContents.send('shell:state', scheduled);
       await bootWait("document.getElementById('cancel-restart').checkVisibility()");
@@ -408,9 +469,9 @@ app.whenReady().then(async () => {
       boot.webContents.send('shell:state', { ...scheduled, failure: { phase: 'startup', message: 'fixture scheduled stream update' } });
       await bootWait("document.getElementById('failure').textContent === 'fixture scheduled stream update' && document.getElementById('cancel-restart').disabled");
       cancelBootReject(new Error('fixture cancellation disconnected'));
-      await bootWait("document.querySelector('.shell-feedback-text')?.textContent.includes('fixture cancellation disconnected')");
-      Object.assign(result.boot.cancelFailed, { after: await buttonState('cancel-restart'), toast: await bootJs("document.querySelector('.shell-feedback-text').textContent"), afterGeometry: await bootGeometry() });
-      await clearBootNotices();
+      await bootWait("document.getElementById('failure')?.textContent.includes('fixture cancellation disconnected')");
+      Object.assign(result.boot.cancelFailed, { after: await buttonState('cancel-restart'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
+      await dismissActionError();
       result.boot.cancelSucceeded = await startAction('cancel-restart', () => cancelBootCalls);
       cancelBootResolve({ ...scheduled, recovery: { status: 'cancelled', reason: 'user' } });
       await bootWait("!document.getElementById('cancel-restart').hasAttribute('aria-busy') && document.getElementById('cancel-restart').hidden");
@@ -418,9 +479,9 @@ app.whenReady().then(async () => {
       await bootWait("document.getElementById('open-launcher').checkVisibility()");
       result.boot.openFailed = await startAction('open-launcher', () => openBootCalls);
       openBootResolve({ ok: false, error: 'fixture launcher unavailable' });
-      await bootWait("document.querySelector('.shell-feedback-text')?.textContent.includes('fixture launcher unavailable')");
-      Object.assign(result.boot.openFailed, { after: await buttonState('open-launcher'), toast: await bootJs("document.querySelector('.shell-feedback-text').textContent"), afterGeometry: await bootGeometry() });
-      await clearBootNotices();
+      await bootWait("document.getElementById('failure')?.textContent.includes('fixture launcher unavailable')");
+      Object.assign(result.boot.openFailed, { after: await buttonState('open-launcher'), message: await bootJs("document.getElementById('failure').textContent"), toasts: await bootJs("document.querySelectorAll('.shell-feedback-toast').length"), afterGeometry: await bootGeometry() });
+      await dismissActionError();
       result.boot.openSucceeded = await startAction('open-launcher', () => openBootCalls);
       openBootResolve({ ok: true });
       await bootWait("!document.getElementById('open-launcher').hasAttribute('aria-busy')");

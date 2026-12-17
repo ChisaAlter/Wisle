@@ -1,6 +1,8 @@
 const EventEmitter = require('events');
 const { isPluginTreeFailure } = require('./plugin-tree-failure');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
+const { formatHostFailureMessage, formatHostFailureDetail, formatPluginSkipReason } = require('./desktop-host-process');
+const { capDiagnosticDetail } = require('../shared/error-format');
 const { resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const {
   resolveStartConfigPhase,
@@ -16,11 +18,8 @@ const STOP_DRAIN_MS = 2000;
 const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
 const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
-function errorMessage(error) {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === 'object' && typeof error.message === 'string') return error.message;
-  return String(error || 'Harness 启动失败');
-}
+const errorMessage = (/** @type {unknown} */ error) => formatHostFailureMessage(error, 'Harness 启动失败');
+const errorDetail = (/** @type {unknown} */ error) => formatHostFailureDetail(error);
 
 function operationCancelled(message = 'Harness 启动已取消') {
   const error = new Error(message);
@@ -276,21 +275,20 @@ class HarnessController extends EventEmitter {
 
   looksLikePluginTreeFailure(error = null) {
     const snapshot = this.dsh.snapshot();
-    return [
-      errorMessage(error),
-      snapshot?.error,
-      snapshot?.failure?.message,
-      ...kernelLogTail(this.dsh),
-    ].some((value) => isPluginTreeFailure(value));
+    const corpus = [error ? errorDetail(error) : '', error ? errorMessage(error) : '', snapshot?.error,
+      snapshot?.failure?.message, snapshot?.failure?.detail, ...kernelLogTail(this.dsh)].filter(Boolean).join('\n');
+    return isPluginTreeFailure(corpus);
   }
 
   writePluginSkip(error) {
+    const reason = formatPluginSkipReason(error);
+    const evidenceLines = (errorDetail(error) || reason).split(/\r?\n/).filter(Boolean);
     this.pluginRecovery = {
       skipUserPlugins: true,
-      reason: errorMessage(error),
+      reason,
       at: new Date(this.now()).toISOString(),
       appVersion: this.appVersion,
-      logTail: kernelLogTail(this.dsh).concat(errorMessage(error).split(/\r?\n/)).slice(-80),
+      logTail: kernelLogTail(this.dsh).concat(evidenceLines).slice(-80),
     };
     this.saveConfig({ pluginRecovery: this.pluginRecovery });
     return this.sendState();
@@ -509,22 +507,19 @@ class HarnessController extends EventEmitter {
 
   setStartupFailure(error) {
     const message = errorMessage(error);
+    const rawDetail = errorDetail(error);
+    const detail = rawDetail ? capDiagnosticDetail(rawDetail) : '';
     const current = this.dsh.snapshot();
-    if (current.failure?.phase === 'runtime') {
-      return;
-    }
+    if (current.failure?.phase === 'runtime') return;
     if (current.state !== 'error' || current.failure?.phase !== 'startup') {
       this.dsh.setState('error', {
         error: message,
         failure: {
-          phase: 'startup',
-          message,
-          code: null,
-          signal: null,
-          occurredAt: new Date(this.now()).toISOString(),
+          phase: 'startup', message, detail: detail && detail !== message ? detail : '',
+          code: null, signal: null, occurredAt: new Date(this.now()).toISOString(),
         },
       });
-      this.dsh.log(message, 'error');
+      for (const line of String(rawDetail || message).split(/\r?\n/)) { if (line) this.dsh.log(line, 'error'); }
     }
   }
 
