@@ -86,7 +86,7 @@
     "eslint": "^10.15.0",
     "fast-check": "4.10.2",
     "globals": "^17.14.0",
-    "knip": "6.44.2",
+    "knip": "6.45.1",
     "pnpm": "12.19.0",
     "typescript": "6.0.3",
     "undici-types": "8.12.3"
