@@ -562,7 +562,7 @@
     const hasTitle = Boolean(title && title !== '提示' && title !== 'Notice');
     text.textContent = hasTitle ? `${title}${fbLocale() === 'en' ? ': ' : '：'}${parsed.summary}` : parsed.summary;
     content.append(text);
-    let timer;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */ let timer;
     let closed = false; let remainingMs = hold + 1000; let timerStartedAt = 0;
     let hovered = false; let focused = false; let expanded = false; let paused = false;
     const entry = { node, close: () => {} };

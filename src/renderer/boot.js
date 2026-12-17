@@ -60,14 +60,14 @@ function bootT(key, vars) {
 
 /** @param {unknown} raw */
 function stripIpcErrorPrefix(raw) {
-  return globalThis.BootRecovery?.stripIpcErrorPrefix
-    ? globalThis.BootRecovery.stripIpcErrorPrefix(raw)
-    : String(raw ?? '').replace(/^Error invoking remote method '[^']*':\s*/i, '').replace(/^Error:\s*/i, '').trim();
+  const fn = (/** @type {any} */ (globalThis)).BootRecovery?.stripIpcErrorPrefix;
+  return fn ? fn(raw) : String(raw ?? '').replace(/^Error invoking remote method '[^']*':\s*/i, '').replace(/^Error:\s*/i, '').trim();
 }
 
 /** @param {string} text @param {number} [maxLen] */
 function firstMeaningfulLine(text, maxLen = 160) {
-  if (globalThis.BootRecovery?.firstMeaningfulLine) return globalThis.BootRecovery.firstMeaningfulLine(text, maxLen);
+  const fn = (/** @type {any} */ (globalThis)).BootRecovery?.firstMeaningfulLine;
+  if (fn) return fn(text, maxLen);
   const picked = String(text ?? '').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !/^at\s+\S/.test(s)) || '';
   return picked.length > maxLen ? `${picked.slice(0, maxLen - 1).trimEnd()}…` : picked;
 }
@@ -519,7 +519,8 @@ function renderPluginBoot(payload) {
 
 /** @param {any} failure @param {any} snapshot @returns {{ summary: string, detail: string }} */
 function describeBootFailure(failure, snapshot) {
-  if (globalThis.BootRecovery?.describeBootFailure) return globalThis.BootRecovery.describeBootFailure(failure, snapshot, bootT);
+  const fn = (/** @type {any} */ (globalThis)).BootRecovery?.describeBootFailure;
+  if (fn) return fn(failure, snapshot, bootT);
   const raw = stripIpcErrorPrefix(failure?.message || snapshot?.error || '');
   const detail = String(failure?.detail || '').trim();
   const summary = firstMeaningfulLine(raw || detail, 160);
@@ -688,7 +689,7 @@ function appendLog(line) {
   updateLogCount();
 }
 
-function makeStartupError(message) {
+function makeStartupError(message = '') {
   return { state: 'error', error: message, failure: { phase: 'startup', message } };
 }
 
@@ -747,7 +748,7 @@ if (retryEl) {
 
 bindBootAction(cancelRestartEl, 'boot.busy.cancelling', async () => {
   try { renderState(await invoke('cancelRestart')); } catch (error) {
-    actionFeedback(bootT('boot.error.cancelFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
+    actionFeedback(bootT('boot.error.cancelFailed', { message: stripIpcErrorPrefix(error instanceof Error ? error.message : error) }));
   }
 }, () => latestSnapshot?.recovery?.status === 'restarting');
 
@@ -758,7 +759,7 @@ bindBootAction(openLauncherEl, 'boot.busy.opening', async () => {
       actionFeedback(bootT('boot.error.openLauncherFailed', { message: stripIpcErrorPrefix(result.error || result.reason || bootT('boot.error.unknown')) }));
     }
   } catch (error) {
-    actionFeedback(bootT('boot.error.openLauncherFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
+    actionFeedback(bootT('boot.error.openLauncherFailed', { message: stripIpcErrorPrefix(error instanceof Error ? error.message : error) }));
   }
 });
 
@@ -769,7 +770,7 @@ bindBootAction(saveLogEl, 'boot.busy.saving', async () => {
     if (result.ok) actionFeedback(bootT('boot.notice.logSaved', { path: result.path }), 'success');
     else actionFeedback(bootT('boot.error.saveLogFailed', { message: stripIpcErrorPrefix(result.error || bootT('boot.error.unknown')) }));
   } catch (error) {
-    actionFeedback(bootT('boot.error.saveLogFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
+    actionFeedback(bootT('boot.error.saveLogFailed', { message: stripIpcErrorPrefix(error instanceof Error ? error.message : error) }));
   }
 });
 
@@ -780,9 +781,7 @@ invoke('getState')
 listen('onState', renderState);
 listen('onLog', (payload) => (Array.isArray(payload) ? payload : [payload]).forEach(appendLog));
 listen('onPluginBoot', renderPluginBoot);
-if (typeof window.watchShellTheme === 'function') {
-  window.watchShellTheme();
-}
+if (typeof window.watchShellTheme === 'function') window.watchShellTheme();
 updateLogCount();
 if ((/** @type {any} */ (window)).shellI18n) {
   (/** @type {any} */ (window)).shellI18n.watchLocale((/** @type {any} */ (window)).shell);

@@ -120,7 +120,7 @@ app.whenReady().then(async () => {
     await waitFor('document.activeElement !== window.__feedbackFocusSentinel');
   };
   try {
-    const result = { cases: [], errors: [] };
+    /** @type {any} */ const result = { cases: [], errors: [] };
     if (!bootOnly) {
     await win.loadFile(path.join(__dirname, 'launcher.html'));
     // Media emulation belongs to the debugger session; detaching restores the

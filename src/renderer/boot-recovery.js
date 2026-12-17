@@ -182,7 +182,7 @@ function describeBootFailure(failure, snapshot, translate) {
     const hasExtra = Boolean(rawDetail) || rawMessage !== concise || rawMessage.includes('\n') || rawMessage.length > 160;
     return { summary: concise, detail: hasExtra ? fullDetail : '' };
   }
-  return { summary: tr('boot.failure.generic'), detail: fullDetail };
+  return { summary: tr('boot.failure.generic', undefined), detail: fullDetail };
 }
 
 function isImportantBootLog(line) {

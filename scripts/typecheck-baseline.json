@@ -4004,7 +4004,6 @@
         "Property 'failure' does not exist on type '{}'.": 2,
         "Property 'isSafeToKill' does not exist on type '{}'.": 1,
         "Property 'killTree' does not exist on type '{}'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
         "Property 'port' does not exist on type '{}'.": 1,
         "Property 'processAlive' does not exist on type '{}'.": 1,
         "Property 'processStartTime' does not exist on type '{}'.": 1,
@@ -4371,7 +4370,7 @@
         "Parameter 'checkCurrent' implicitly has an 'any' type.": 1,
         "Parameter 'dshSnapshot' implicitly has an 'any' type.": 1,
         "Parameter 'ensure' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 4,
+        "Parameter 'error' implicitly has an 'any' type.": 3,
         "Parameter 'fn' implicitly has an 'any' type.": 1,
         "Parameter 'generation' implicitly has an 'any' type.": 3,
         "Parameter 'label' implicitly has an 'any' type.": 2,
@@ -6233,42 +6232,32 @@
       }
     },
     "src/renderer/boot.js": {
-      "TS18046": {
-        "'error' is of type 'unknown'.": 3
-      },
       "TS18047": {
         "'actionsEl' is possibly 'null'.": 1,
-        "'cancelRestartEl' is possibly 'null'.": 10,
-        "'failureEl' is possibly 'null'.": 2,
-        "'logCountEl' is possibly 'null'.": 1,
+        "'cancelRestartEl' is possibly 'null'.": 4,
         "'logEl' is possibly 'null'.": 7,
-        "'openLauncherEl' is possibly 'null'.": 7,
-        "'saveLogEl' is possibly 'null'.": 6,
+        "'openLauncherEl' is possibly 'null'.": 1,
         "'statusEl' is possibly 'null'.": 4,
-        "'statusTextEl' is possibly 'null'.": 4,
-        "'tickerCountEl' is possibly 'null'.": 1
+        "'statusTextEl' is possibly 'null'.": 4
       },
       "TS2339": {
-        "Property 'disabled' does not exist on type 'HTMLElement'.": 7,
+        "Property 'disabled' does not exist on type 'HTMLElement'.": 1,
         "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 2,
-        "Property 'shellFeedback' does not exist on type 'Window & typeof globalThis'.": 5,
+        "Property 'shellFeedback' does not exist on type 'Window & typeof globalThis'.": 1,
         "Property 'watchShellTheme' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2345": {
-        "Argument of type 'ChildNode | null' is not assignable to parameter of type 'Node'.": 1,
-        "Argument of type 'HTMLElement | null' is not assignable to parameter of type 'string | Node'.": 1
+        "Argument of type 'ChildNode | null' is not assignable to parameter of type 'Node'.": 1
       },
       "TS7005": {
         "Variable 'countdownTimer' implicitly has an 'any' type.": 1
       },
       "TS7006": {
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'failure' implicitly has an 'any' type.": 1,
         "Parameter 'handler' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 5,
         "Parameter 'method' implicitly has an 'any' type.": 2,
         "Parameter 'payload' implicitly has an 'any' type.": 3,
-        "Parameter 'snapshot' implicitly has an 'any' type.": 5,
+        "Parameter 'snapshot' implicitly has an 'any' type.": 4,
         "Parameter 'text' implicitly has an 'any' type.": 2
       },
       "TS7017": {
@@ -6499,45 +6488,6 @@
         "Type '{ name: string; disabled: true; }' is not assignable to type 'never'.": 1,
         "Type '{ name: string; suspect: true; }' is not assignable to type 'never'.": 3,
         "Type '{ name: string; }' is not assignable to type 'never'.": 2
-      },
-      "TS2339": {
-        "Property 'boot' does not exist on type '{ cases: never[]; errors: never[]; }'.": 17,
-        "Property 'checkCalls' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'confirmAfterToastEscape' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'confirmAnswer' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'confirmRetry' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'confirmSafe' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'importCalls' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'importCancelCalls' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'importRefused' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'importTerminal' does not exist on type '{ cases: never[]; errors: never[]; }'.": 2,
-        "Property 'installCancelCalls' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'installSummaryPending' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'installTabTargets' does not exist on type '{ cases: never[]; errors: never[]; }'.": 2,
-        "Property 'installTerminal' does not exist on type '{ cases: never[]; errors: never[]; }'.": 2,
-        "Property 'nonPluginFailure' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'outcomes' does not exist on type '{ cases: never[]; errors: never[]; }'.": 2,
-        "Property 'pluginFailure' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'pluginRestartFailure' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'pluginRestartRecovered' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryCancelled' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryInline' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryPending' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryPrompt' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryStickyConfirmed' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryStickyInline' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryStickyRefresh' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoveryStillSkipped' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'recoverySuccess' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'retryCalls' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'scan' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'settings' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'statusReadFailure' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1,
-        "Property 'stopFailure' does not exist on type '{ cases: never[]; errors: never[]; }'.": 1
-      },
-      "TS2345": {
-        "Argument of type 'string' is not assignable to parameter of type 'never'.": 1,
-        "Argument of type '{ scheme: string; width: number; before: any; pending: any; current: any; overflow: any; dismissed: any; }' is not assignable to parameter of type 'never'.": 1
       },
       "TS2349": {
         "This expression is not callable.": 1
