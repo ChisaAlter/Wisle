@@ -5398,6 +5398,3 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
 });
 
-
-
-
