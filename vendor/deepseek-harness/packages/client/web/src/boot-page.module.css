@@ -11,6 +11,8 @@
   --dsh-boot-error: #dc1212;
   --dsh-boot-error-border: rgb(220 18 18 / 28%);
   --dsh-boot-btn-hover: rgb(38 49 72 / 6%);
+  --dsh-boot-radius-md: 12px;
+  --dsh-boot-radius-sm: 8px;
 
   height: 100%;
   display: grid;
@@ -95,8 +97,10 @@
   gap: 10px;
   padding: 16px 18px;
   border: 0;
-  border-radius: var(--dsw-radius-md, 12px);
+  border-radius: var(--dsw-radius-md, var(--dsh-boot-radius-md));
   background: var(--dsw-alias-bg-layer-3, var(--dsh-boot-surface));
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   box-shadow:
     0 0 0 0.5px var(--dsh-boot-error-border),
     var(--dsw-shadow-lv3, 0 12px 32px rgb(0 0 0 / 8%));
@@ -113,6 +117,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-state-error-primary, var(--dsh-boot-error));
 }
 
@@ -140,7 +145,7 @@
   overflow: auto;
   padding: 10px 12px;
   border: 0.5px solid var(--dsw-alias-border-l2, var(--dsh-boot-border));
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--dsw-radius-sm, var(--dsh-boot-radius-sm));
   background: var(--dsw-alias-markdown-code-block, var(--dsh-boot-code-bg));
   font-family: var(
     --ds-font-family-code,
@@ -177,7 +182,7 @@
   height: 28px;
   padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l2, var(--dsh-boot-border));
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--dsw-radius-sm, var(--dsh-boot-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-primary, var(--dsh-boot-label-primary));
   font: inherit;
@@ -195,7 +200,7 @@
 }
 
 .failedButton:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary, #1d56e0);
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #1d56e0));
   outline-offset: 2px;
 }
 

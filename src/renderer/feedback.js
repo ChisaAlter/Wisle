@@ -232,25 +232,23 @@
   }
 
   /**
-   * @param {DOMRect[]} obstacleRects
-   * @param {number} minTop
-   * @param {number} maxBottom
-   * @param {number} renderedHeight
-   * @param {number} maxAllowedHeight
+   * @param {DOMRect[]} obstacleRects @param {number} minTop @param {number} maxBottom
+   * @param {number} renderedHeight @param {number} maxAllowedHeight @param {boolean} hasPane
    * @param {Array<[number, number]>} [bands]
    * @returns {{ side?: 'left' | 'right', gutter?: number, end?: number, maxHeight: number } | null}
    */
-  function pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, maxAllowedHeight, bands = []) {
+  function pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, maxAllowedHeight, hasPane, bands = []) {
     const minLeft = Math.min(...obstacleRects.map((r) => r.left));
     const maxRight = Math.max(...obstacleRects.map((r) => r.right));
-    const cappedHeight = Math.min(maxAllowedHeight, Math.max(0, maxBottom - minTop));
+    const fullBandHeight = Math.max(0, maxBottom - minTop);
+    const gutterHeight = hasPane ? Math.min(maxAllowedHeight, fullBandHeight) : fullBandHeight;
     const rightGutter = Math.max(0, innerWidth - 20 - (maxRight + 8));
-    if (rightGutter >= 260) {
-      return { side: 'right', gutter: Math.min(rightGutter, 440), maxHeight: cappedHeight };
+    if (rightGutter >= 140) {
+      return { side: 'right', gutter: Math.min(rightGutter, 440), maxHeight: gutterHeight };
     }
     const leftGutter = Math.max(0, (minLeft - 8) - 20);
-    if (leftGutter >= 260) {
-      return { side: 'left', gutter: Math.min(leftGutter, 440), maxHeight: cappedHeight };
+    if (leftGutter >= 140) {
+      return { side: 'left', gutter: Math.min(leftGutter, 440), maxHeight: gutterHeight };
     }
     const narrowBand = pickLargestAvoidanceSlot(bands);
     if (narrowBand) {
@@ -301,23 +299,24 @@
     const best = pickFittingAvoidanceSlot(bands, renderedHeight);
     if (best) {
       stack.style.top = 'auto';
-      stack.style.bottom = Math.max(0, innerHeight - best.end - 12) + 'px';
-      stack.style.maxHeight = Math.min(defaultMaxHeight, Math.max(0, best.end - best.start)) + 'px';
+      stack.style.bottom = Math.max(0, innerHeight - best.end) + 'px';
+      const bandHeight = Math.max(0, best.end - best.start);
+      stack.style.maxHeight = (hasPane ? Math.min(defaultMaxHeight, bandHeight) : bandHeight) + 'px';
       return;
     }
-    const fallback = pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, defaultMaxHeight, bands);
+    const fallback = pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, defaultMaxHeight, hasPane, bands);
     if (!fallback) return;
     stack.style.top = 'auto';
     if ((fallback.side === 'right' || fallback.side === 'left') && fallback.gutter) {
       stack.dataset.avoidGutter = 'true';
-      stack.style.right = fallback.side === 'right' ? '8px' : 'auto';
-      stack.style.left = fallback.side === 'left' ? '8px' : 'auto';
-      stack.style.bottom = '8px';
-      stack.style.width = (fallback.gutter + 24) + 'px';
-      stack.style.maxWidth = (fallback.gutter + 24) + 'px';
+      stack.style.right = fallback.side === 'right' ? '20px' : 'auto';
+      stack.style.left = fallback.side === 'left' ? '20px' : 'auto';
+      stack.style.bottom = '20px';
+      stack.style.width = fallback.gutter + 'px';
+      stack.style.maxWidth = fallback.gutter + 'px';
       stack.style.maxHeight = fallback.maxHeight + 'px';
     } else if (typeof fallback.end === 'number') {
-      stack.style.bottom = Math.max(0, innerHeight - fallback.end - 12) + 'px';
+      stack.style.bottom = Math.max(0, innerHeight - fallback.end) + 'px';
       stack.style.maxHeight = fallback.maxHeight + 'px';
     }
   }

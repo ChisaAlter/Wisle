@@ -1,7 +1,7 @@
 .shell-feedback-stack {
   position: fixed;
-  right: 8px;
-  bottom: 8px;
+  right: 20px;
+  bottom: 20px;
   left: auto;
   top: auto;
   z-index: 1200;
@@ -9,10 +9,11 @@
   flex-direction: column-reverse;
   align-items: flex-end;
   gap: 8px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(100vw - 40px);
   max-height: min(42vh, calc(100dvh - 96px));
   overflow-y: auto;
-  padding: 12px;
+  padding: 6px;
+  margin: -6px;
   pointer-events: none;
   -webkit-app-region: no-drag;
   font-family: var(--dsw-font-family);

@@ -365,6 +365,8 @@ it('coalesces repeated recording errors without extending the toast and immediat
       expect(recorder.getAttribute('aria-invalid')).toBe('true')
     }
     act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.getByRole('alert')).toBe(firstError)
+    act(() => { vi.advanceTimersByTime(5000) })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(f.edit).not.toHaveBeenCalled()
     press('i', 'KeyI')
