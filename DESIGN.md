@@ -29,6 +29,11 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 紧凑单行控件（顶栏、页签栏、胶囊/pill、按钮、工具条）须保证上下视觉留白均衡：补偿 `1px` 边框/描边偏移；在 SF Pro / Segoe UI / Inter 字体下不得出现 `padding-top > padding-bottom`（由 `scripts/check-regression-guards.mjs` 守卫）。
 
+### 2.3 输入框工具栏与弹出菜单交互 · Composer Controls & Menu Triggers
+
+- **次级工具控件静息态无框**：输入框底部工具栏的次级动作与选择器（如 `+` 菜单按钮、权限/模式选择、模型选择等）静息态保持透明无描边、自然融入输入框，仅主行动按钮（如发送/停止）保留实心填充；仅在 `hover` / `active` / 展开态（`aria-expanded="true"`）使用统一克制的柔和浅底（`--dsw-alias-interactive-bg-hover` / `--dsw-alias-interactive-bg-active`）并保留 `:focus-visible` 键盘焦点环；禁止在任何主题或背景材质（含 Solid 纯色背景）下给这些次级控件套静息态实心底色或边框/内描边。
+- **弹出菜单触发器支持二次点击收回**：点击触发按钮展开弹出菜单或浮层后，再次点击同一触发按钮必须立即收回，且 `aria-expanded` 与实际开闭状态保持严格同步，不得因编辑区聚焦、outside-click 竞态或异步状态追踪提前清掉触发源而无法收回。
+
 ---
 
 ## 3. Focus & Floating Elevation / 聚焦与悬浮阴影规范
@@ -136,6 +141,8 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 | 在带外 `box-shadow` 的元素上用 `border-inline: ... solid transparent` + `background-clip: padding-box` 做内缩 | 外阴影绘制在 border-box 外沿、与 padding-box 底块脱节，左右出现悬空黑线 | 使用 `margin-inline` 实现内缩，让外阴影紧贴卡片可视边缘 |
 | 在列表、折叠区或标签栏上贴边使用 `overflow: hidden` / `clip-path: inset(0)` 裁切子项外阴影 | 柔和模糊阴影被父容器边界生硬切断，形成暗边或残缺投影 | 在展开/可见态预留阴影溢出空间（padding 或负向 `clip-path` 留白），仅在收起动画态裁切 |
 | 在同一元素上同时叠画 CSS `border`、`box-shadow` 描边层（如 `--dsw-elevation-stroke`、`0 0 0 1px`）与 `:focus-visible` `outline` | 产生双重/三重加粗边线、双色描边或视觉脏边 | 统一单一描边来源（如 `border: 0` 配 `--dsw-elevation-stroke`，或单层 `border` + 克制底色/阴影） |
+| 在任何主题或背景材质（含 Solid）下给输入框底部次级控件（`+`、模式、模型选择）加静息态实心底色或描边框 | 整排选项被生硬圈起、视觉沉重杂乱，削弱主行动按钮层级 | 静息态透明无描边融入输入框，仅在 hover / active / `aria-expanded="true"` 显示柔和浅底并保留 `:focus-visible` |
+| 弹出菜单触发器无法二次点击收回，或因编辑区聚焦/异步状态追踪提前清掉触发源与 `aria-expanded` | 再次点击同一触发器反复重开而非收回，破坏交互直觉与无障碍状态同步 | 保持触发源及 `aria-expanded` 与实际开闭态严格同步，再次点击同一触发器立即收回菜单 |
 
 ---
 

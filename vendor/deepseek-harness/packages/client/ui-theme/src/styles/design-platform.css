@@ -762,9 +762,6 @@ html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body {
     0 3px 8px -2px rgba(15, 23, 42, 0.06),
     0 12px 28px -6px rgba(15, 23, 42, 0.11),
     0 22px 48px -12px rgba(15, 23, 42, 0.12);
-  --dsh-composer-chip-bg: #edf1f8;
-  --dsh-composer-chip-hover-bg: #e2e8f3;
-  --dsh-composer-chip-border: rgba(18, 32, 62, 0.15);
   --dsh-hero-chip-bg: rgba(255, 255, 255, 0.78);
   --dsh-hero-chip-hover-bg: #ffffff;
   --dsh-hero-chip-shadow: 0 0 0 0.5px rgba(18, 32, 62, 0.16), 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -939,9 +936,6 @@ html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body[data-ds-dark-theme] {
     0 14px 32px -8px rgba(0, 0, 0, 0.56),
     0 24px 52px -14px rgba(0, 0, 0, 0.46),
     inset 0 1px 0 rgba(232, 242, 255, 0.18);
-  --dsh-composer-chip-bg: rgba(186, 208, 255, 0.085);
-  --dsh-composer-chip-hover-bg: rgba(186, 208, 255, 0.15);
-  --dsh-composer-chip-border: rgba(186, 208, 255, 0.18);
   --dsh-hero-chip-bg: rgba(34, 42, 60, 0.72);
   --dsh-hero-chip-hover-bg: rgba(42, 52, 74, 0.92);
   --dsh-hero-chip-shadow: 0 0 0 0.5px rgba(186, 208, 255, 0.20), 0 1px 3px rgba(0, 0, 0, 0.28);
