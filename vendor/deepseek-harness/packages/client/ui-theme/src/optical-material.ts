@@ -426,7 +426,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   // assigning a restrained L0 frame/sidebar tint and the remaining incremental
   // alpha to L2 so L0 < L2 < L3 holds without double-darkening the workspace.
   const l2Total = Math.round((s ** 1.2) * 94)
-  const l0TintPercent = s >= 1 ? 84 : Math.round((s ** 1.2) * 56)
+  const l0TintPercent = s >= 1 ? 84 : Math.round((s ** 1.2) * 80)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
   const l2SurfaceAlpha = Math.max(

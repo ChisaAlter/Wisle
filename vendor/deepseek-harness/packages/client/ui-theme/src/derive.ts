@@ -313,10 +313,10 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   const frameLch = hexToOklch(frameBg)
   const surfaceLch = hexToOklch(surfaceBg)
   const gradientStart = isDark
-    ? oklchToHex({ L: Math.max(0.11, frameLch.L), C: achromaticTheme ? 0 : Math.min(frameC * 1.15, 0.028), H: surfaceHue })
+    ? oklchToHex({ L: Math.max(0.14, frameLch.L), C: achromaticTheme ? 0 : clamp(Math.max(frameC * 2.2, acLch.C * 0.28), 0.018, 0.048), H: surfaceHue })
     : mixOklch(frameBg, seeds.accent, achromaticTheme ? 0 : 0.03)
   const gradientEnd = isDark
-    ? oklchToHex({ L: Math.min(0.24, surfaceLch.L), C: achromaticTheme ? 0 : Math.min(frameC * 1.25, 0.032), H: (surfaceHue + 10) % 360 })
+    ? oklchToHex({ L: Math.min(0.26, Math.max(0.18, surfaceLch.L + 0.03)), C: achromaticTheme ? 0 : clamp(Math.max(frameC * 2.4, acLch.C * 0.34), 0.022, 0.056), H: (surfaceHue + 10) % 360 })
     : mixOklch(surfaceBg, frameBg, 0.55)
   const gradient1 = isDark
     ? oklchToHex({ L: clamp(acLch.L, 0.46, 0.70), C: achromaticTheme ? 0 : clamp(acLch.C * 0.95, 0.07, 0.21), H: acLch.H })

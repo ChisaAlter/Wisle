@@ -649,10 +649,10 @@ describe('ThemeRuntime', () => {
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe('transparent')
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 34%, transparent)`)
       theme.setGlassOpacity(40)
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 15%, transparent)`)
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 5%, transparent)`)
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 59%, transparent)`)
       theme.setGlassOpacity(70)
-      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 38%, transparent)`)
+      expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-1']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-1']} 19%, transparent)`)
       expect(theme.getTheme().active.tokens['--dsw-alias-bg-layer-2']).toBe(`color-mix(in srgb, ${solid['--dsw-alias-bg-layer-2']} 77%, transparent)`)
       theme.setWallpaper({ backgroundEffect: 'none' })
       theme.setGlassOpacity(100)
@@ -669,24 +669,24 @@ describe('ThemeRuntime', () => {
     expect(theme.getTheme().wallpaperPixelate).toBe(40)
     // L0 outer chrome carries calibrated translucent theme tinting over wallpaper while L2/terminal scale independently.
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 19%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 27%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 5%, transparent)')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #ffffff 75%, transparent)')
     // The pane keeps its own default (75%), not the 40% glass slider.
     theme.setTerminalOpacity(50)
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #ffffff 50%, transparent)')
     theme.setTheme('dark')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 19%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 15%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 27%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 5%, transparent)')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #181a1f 50%, transparent)')
     theme.setTheme('light')
     theme.setThemeHalf('light', 'celadon')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toContain('19%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toContain('27%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).not.toContain('#f0f2f5')
     expect(theme.getTheme().active.tokens['--dsw-alias-terminal-pane']).toContain('#f3faf7')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('15%')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('5%')
     flushWrites()
     expect(host.set).toHaveBeenCalledWith('wallpaperImage', png)
     expect(host.set).toHaveBeenCalledWith('terminalOpacity', 50)
@@ -703,7 +703,7 @@ describe('ThemeRuntime', () => {
     // Shipped default: the gradient is already on, L0 carries calibrated theme tint, and L2 mixes.
     expect(theme.getTheme().backgroundEffect).toBe('gradient')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 19%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #f0f2f5 27%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('color-mix')
     theme.setWallpaper({ backgroundEffect: 'none' })
     expect(theme.getTheme().backgroundEffect).toBe('none')
@@ -821,7 +821,7 @@ describe('ThemeRuntime', () => {
     // The gradient is not a wallpaper: the glass slider stays effective.
     expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('40%')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('15%')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('5%')
   })
 
   it('transparent theme drops L0-L2 surfaces to transparent while keeping L3 composer and terminal readable', () => {
@@ -978,7 +978,7 @@ describe('ThemeRuntime', () => {
     // frame canvas shows through; L0 sidebar fill carries calibrated theme tint
     // over wallpaper while L2 workspace card carries its calibrated optical mix.
     expect(theme.getTheme().active.tokens['--dsh-sidebar-rail-fill']).toBe('transparent')
-    expect(theme.getTheme().active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #f0f2f5 19%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #f0f2f5 27%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('color-mix')
     // Off restores whatever fill the theme and mix produce.
     theme.setSidebarMask(false)
