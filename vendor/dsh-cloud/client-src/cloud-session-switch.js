@@ -33,6 +33,9 @@ const SWITCH_ERROR_CODE_KEYS = Object.freeze({
   FAILOVER_POLICY_CONFLICT: 'transfer.switchFailoverPolicyConflict',
   CHANNEL_NOT_TAKEOVER_ELIGIBLE: 'transfer.switchChannelNotTakeoverEligible',
   OUTBOUND_PENDING_RECONCILE: 'transfer.switchOutboundPendingReconcile',
+  WORKSPACE_LOCAL_CONFLICT: 'transfer.switchWorkspaceConflict',
+  WORKSPACE_SYNC_TOO_LARGE: 'transfer.switchWorkspaceTooLarge',
+  WORKSPACE_SYNC_UNSUPPORTED: 'transfer.switchWorkspaceUnsupported',
 });
 
 /**
@@ -288,13 +291,25 @@ async function tryOpenCommittedSession(uiWorkspaceSvc, sessionId) {
   }
 }
 
-/** @param {Record<string, any>} state @param {'toCloud' | 'toLocal'} direction @param {string} explicitSpaceId @param {(key: string, vars?: Record<string, any>) => string} t */
-function validateSwitchReady(state, direction, explicitSpaceId, t) {
+/** @param {string} rawCwd */
+function isRealLocalProjectCwd(rawCwd) {
+  const clean = String(rawCwd || '').trim();
+  if (!clean) return false;
+  if (/(?:^|[\\/])no-workspace$/i.test(clean)) return false;
+  return !clean.startsWith('/home/wisle/') && !clean.startsWith('/workspace');
+}
+
+/** @param {Record<string, any>} state @param {'toCloud' | 'toLocal'} direction @param {string} explicitSpaceId @param {(key: string, vars?: Record<string, any>) => string} t @param {{ cwd?: string, isBot?: boolean }} [opts] */
+function validateSwitchReady(state, direction, explicitSpaceId, t, opts = {}) {
   const spaceId = String(explicitSpaceId || state?.activeSpaceId || '').trim();
   if (!spaceId) return { ok: false, error: t('transfer.noSpaceWarning'), spaceId: '' };
   if (direction === 'toCloud') {
     const unavailable = targetUnavailable(state, 'cloud-sandbox', '');
     if (unavailable) return { ok: false, error: t(unavailable), spaceId };
+    const caps = state?.serverInfo?.capabilities;
+    if (!opts.isBot && isRealLocalProjectCwd(opts.cwd || '') && caps && caps.workspaceSync !== true) {
+      return { ok: false, error: t('transfer.switchWorkspaceUnsupported'), spaceId };
+    }
   }
   return { ok: true, error: '', spaceId };
 }
@@ -369,6 +384,29 @@ function isPendingSwitchState(outcome, state) {
     || IN_PROGRESS_STATES.has(state);
 }
 
+/** @param {any} cloudStore @param {any} workspacesSvc @param {string} committedCwd */
+async function readoptLocalWorkspace(cloudStore, workspacesSvc, committedCwd) {
+  if (!isRealLocalProjectCwd(committedCwd) || typeof workspacesSvc?.create !== 'function') return;
+  try {
+    const createCall = () => workspacesSvc.create({ path: committedCwd });
+    await (typeof cloudStore?.runWithCreateTarget === 'function'
+      ? cloudStore.runWithCreateTarget({ backend: 'local', mode: 'local', endpoint: 'workspace/create', path: committedCwd }, createCall)
+      : createCall());
+  } catch {
+    /* Best-effort local workspace re-adoption; never block opening a committed session. */
+  }
+}
+
+/** @param {'toCloud' | 'toLocal'} direction @param {boolean} openedOk @param {Record<string, any>} outcome @param {(key: string, vars?: Record<string, any>) => string} t */
+function resolveCommittedToastText(direction, openedOk, outcome, t) {
+  if (!openedOk) return t('transfer.switchCommittedOpenFailed');
+  const syncedCode = outcome?.workspaceSync?.synced === true;
+  if (direction === 'toCloud') {
+    return t(syncedCode ? 'transfer.switchedToCloudWithCode' : 'transfer.switchedToCloud');
+  }
+  return t(syncedCode ? 'transfer.switchedToLocalWithCode' : 'transfer.switchedToLocal');
+}
+
 /** @param {Record<string, any>} opts */
 async function handleCommittedOutcome({
   outcome,
@@ -379,6 +417,7 @@ async function handleCommittedOutcome({
   cloudStore,
   sessionsSvc,
   uiWorkspaceSvc,
+  workspacesSvc,
   finishDirect,
   t,
 }) {
@@ -391,16 +430,15 @@ async function handleCommittedOutcome({
   const targetSessionId = extractCommittedSessionId(outcome, direction, resolvedSpaceId);
   if (direction === 'toCloud' && targetSessionId) {
     const target = resolveExportTargetMeta(outcome, resolvedSpaceId);
-    cloudStore.recordSessionTarget?.(targetSessionId, target.mode, {
-      spaceId: target.spaceId,
-      deviceId: target.deviceId,
-    });
+    cloudStore.recordSessionTarget?.(targetSessionId, target.mode, { spaceId: target.spaceId, deviceId: target.deviceId });
+  }
+  if (direction === 'toLocal') {
+    const committedCwd = firstNonEmpty([outcome?.workspaceSync?.localCwd, outcome?.activationResult?.cwd, outcome?.verifiedReceipt?.cwd]);
+    await readoptLocalWorkspace(cloudStore, workspacesSvc, committedCwd);
   }
   if (targetSessionId) await waitForSessionInList(sessionsSvc, targetSessionId);
   const opened = await tryOpenCommittedSession(uiWorkspaceSvc, targetSessionId);
-  const doneText = opened.ok
-    ? t(direction === 'toCloud' ? 'transfer.switchedToCloud' : 'transfer.switchedToLocal')
-    : t('transfer.switchCommittedOpenFailed');
+  const doneText = resolveCommittedToastText(direction, opened.ok, outcome, t);
   finishDirect(doneText, { operationId, phase: 'committed', sessionId: targetSessionId, openFailed: !opened.ok });
   return { ok: true, state: 'COMMITTED', operationId, sessionId: targetSessionId, openFailed: !opened.ok };
 }
@@ -443,6 +481,7 @@ async function settleSwitchOutcome(opts) {
  *   sessionMeta?: any,
  *   sessionsSvc?: any,
  *   uiWorkspaceSvc?: any,
+ *   workspacesSvc?: any,
  *   beginDirect: (spaceId: string, sessionId: string, direction: 'toCloud' | 'toLocal') => boolean,
  *   markConfirming?: (info: { operationId: string, spaceId: string, sessionId: string, direction: 'toCloud' | 'toLocal', resourceKind: 'session' | 'bot', resourceId: string, text: string }) => void,
  *   finishDirect: (text: string, meta?: Record<string, any>) => void,
@@ -461,6 +500,7 @@ async function performUnifiedSwitch(opts) {
     sessionMeta,
     sessionsSvc,
     uiWorkspaceSvc,
+    workspacesSvc,
     beginDirect,
     markConfirming,
     finishDirect,
@@ -470,7 +510,8 @@ async function performUnifiedSwitch(opts) {
   const decoded = decodeCloudId(sessionId);
   const meta = sessionMeta ?? readSessionMeta(sessionsSvc, sessionId);
   const state = cloudStore.getSnapshot();
-  const ready = validateSwitchReady(state, direction, decoded?.spaceId || '', t);
+  const isBot = Boolean(botId) || isManagedBotSession(meta);
+  const ready = validateSwitchReady(state, direction, decoded?.spaceId || '', t, { cwd, isBot });
   if (!ready.ok) {
     failDirect(ready.error);
     return { ok: false, state: 'ABORTED' };
@@ -521,6 +562,7 @@ async function performUnifiedSwitch(opts) {
     cloudStore,
     sessionsSvc,
     uiWorkspaceSvc,
+    workspacesSvc,
     markConfirming,
     finishDirect,
     failDirect,
@@ -540,6 +582,7 @@ async function performUnifiedSwitch(opts) {
  *   cloudStore: any,
  *   sessionsSvc?: any,
  *   uiWorkspaceSvc?: any,
+ *   workspacesSvc?: any,
  *   markConfirming?: (info: { operationId: string, spaceId: string, sessionId: string, direction: 'toCloud' | 'toLocal', resourceKind: 'session' | 'bot', resourceId: string, text: string }) => void,
  *   finishDirect: (text: string, meta?: Record<string, any>) => void,
  *   failDirect: (text: string, meta?: Record<string, any>) => void,
@@ -557,6 +600,7 @@ export async function reconcileCloudSwitch(opts) {
     cloudStore,
     sessionsSvc,
     uiWorkspaceSvc,
+    workspacesSvc,
     markConfirming,
     finishDirect,
     failDirect,
@@ -585,6 +629,7 @@ export async function reconcileCloudSwitch(opts) {
     cloudStore,
     sessionsSvc,
     uiWorkspaceSvc,
+    workspacesSvc,
     markConfirming,
     finishDirect,
     failDirect,

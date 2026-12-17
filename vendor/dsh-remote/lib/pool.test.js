@@ -246,6 +246,13 @@ test('concurrent exec on Windows waits for Git Bash detection before running raw
             }
             return cb(null, stream)
           }
+          if (/ -c "uname -s"$/.test(cmd)) {
+            queueMicrotask(() => {
+              stream.emit('data', Buffer.from('MINGW64_NT-10.0-22631\n'))
+              stream.emit('close', 0, null)
+            })
+            return cb(null, stream)
+          }
           cb(null, stream)
         }
         client.emit('ready')
@@ -273,6 +280,44 @@ test('concurrent exec on Windows waits for Git Bash detection before running raw
   pool.close()
 })
 
+test('Windows remote skips the WSL bash launcher from `where bash` and picks the MSYS Git Bash', async () => {
+  const probed = []
+  const pool = new SshPool(
+    { host: 'win-wsl.example', port: 22, username: 'alice', password: 'pw', hostKeyMode: 'off', commandTimeoutMs: 5000, maxOutputChars: 10000 },
+    {
+      Client: fakeClientFactory((client) => {
+        client.exec = (cmd, _execOpts, cb) => {
+          const stream = new EventEmitter()
+          stream.stderr = new EventEmitter()
+          stream.end = () => {}
+          stream.destroy = () => {}
+          const answer = (stdout, code = 0) => queueMicrotask(() => {
+            if (stdout) stream.emit('data', Buffer.from(stdout))
+            stream.emit('close', code, null)
+          })
+          if (cmd === 'cmd /c ver') answer('Microsoft Windows [Version 10.0.22631]\r\n')
+          else if (cmd === 'cmd /c where bash') {
+            answer('C:\\Users\\alice\\AppData\\Local\\Microsoft\\WindowsApps\\bash.exe\r\nC:\\Program Files\\Git\\bin\\bash.exe\r\n')
+          } else if (/ -c "uname -s"$/.test(cmd)) {
+            probed.push(cmd)
+            // WSL launcher stub (no distro): non-zero exit, UTF-16 noise, never an MSYS uname.
+            if (cmd.includes('WindowsApps')) answer('\u0002\u0000L\u0000i\u0000n\u0000u\u0000x\u0000', 1)
+            else answer('MINGW64_NT-10.0-22631\n')
+          } else answer('')
+          cb(null, stream)
+        }
+        client.emit('ready')
+      }),
+    },
+  )
+
+  await pool.detect()
+  assert.equal(pool.platform, 'windows')
+  assert.equal(pool.shellMode, 'git-bash')
+  assert.equal(pool.gitBashPath, 'C:\\Program Files\\Git\\bin\\bash.exe')
+  assert.equal(probed.length, 2, 'every `where bash` hit is verified as an MSYS shell before use')
+  pool.close()
+})
 test('SshPool.sftp reuses healthy c2 subsystem when c1 sftp fails late and shares one c2 sftp after invalidate', async () => {
   let connIdx = 0
   let releaseOldSftp = null

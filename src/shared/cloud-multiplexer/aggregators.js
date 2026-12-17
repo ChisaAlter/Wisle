@@ -55,6 +55,9 @@ function createAggregators(deps) {
   const { local, cloudBackends, router, eventsMux } = deps;
   const visibility = deps.visibility || createVisibilityTracker();
   const cloudListTimeoutMs = deps.cloudListTimeoutMs ?? 5_000;
+  const cloudListFastTimeoutMs = deps.cloudListTimeoutMs !== undefined
+    ? deps.cloudListTimeoutMs
+    : Math.min(cloudListTimeoutMs, 350);
 
   /** @type {Map<string, Map<string, Record<string, unknown>>>} */
   const cloudSessionCache = new Map();
@@ -99,6 +102,37 @@ function createAggregators(deps) {
   };
 
   /**
+   * Diff a cloud `session/list` result against `cloudSessionCache` and emit synthetic
+   * `api-session/added` / `api-session/removed` frames without resetting local sessions.
+   * @param {string} spaceId
+   * @param {import('./stream-utils.js').NormalizedBackend} backend
+   * @param {import('./stream-utils.js').RpcResult} res
+   */
+  function applyCloudSessionListDiff(spaceId, backend, res) {
+    if (!res?.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) return;
+    if (cloudBackends.get(spaceId) !== backend) return;
+    const rewritten = res.value.items
+      .filter(isPlainRecord)
+      .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
+    const prevMap = cloudSessionCache.get(spaceId) ?? new Map();
+    const nextIds = new Set(rewritten.map((s) => /** @type {string} */ (s.sessionId)));
+    for (const summary of rewritten) {
+      const sid = typeof summary.sessionId === 'string' ? summary.sessionId : undefined;
+      if (sid) visibility.observeSession(sid, summary);
+      if (visibility.shouldHide(sid, summary, { includeManagedOwners: false })) continue;
+      eventsMux.pushSyntheticFrame({ type: 'emit', event: 'api-session/added', args: [summary] });
+    }
+    for (const oldId of prevMap.keys()) {
+      if (nextIds.has(oldId)) continue;
+      router.remove('session', oldId);
+      cloudProjectionsCache.delete(oldId);
+      visibility.remove(oldId);
+      eventsMux.pushSyntheticFrame({ type: 'emit', event: 'api-session/removed', args: [oldId] });
+    }
+    updateCloudSessionCache(spaceId, rewritten);
+  }
+
+  /**
    * Synchronize cloud sessions after `$events` reconnects and push incremental
    * `api-session/added` / `api-session/removed` events without local reset.
    * @param {string} spaceId
@@ -112,40 +146,7 @@ function createAggregators(deps) {
         cloudListTimeoutMs,
         `cloud session/list reconnect sync (${spaceId})`,
       );
-      if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) return;
-      if (cloudBackends.get(spaceId) !== backend) return;
-      const rewritten = res.value.items
-        .filter(isPlainRecord)
-        .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
-      const prevMap = cloudSessionCache.get(spaceId) ?? new Map();
-      const nextIds = new Set(rewritten.map((s) => /** @type {string} */ (s.sessionId)));
-
-      for (const summary of rewritten) {
-        if (typeof summary.sessionId === 'string') {
-          visibility.observeSession(summary.sessionId, summary);
-        }
-        if (visibility.shouldHide(typeof summary.sessionId === 'string' ? summary.sessionId : undefined, summary, { includeManagedOwners: false })) {
-          continue;
-        }
-        eventsMux.pushSyntheticFrame({
-          type: 'emit',
-          event: 'api-session/added',
-          args: [summary],
-        });
-      }
-      for (const oldId of prevMap.keys()) {
-        if (!nextIds.has(oldId)) {
-          router.remove('session', oldId);
-          cloudProjectionsCache.delete(oldId);
-          visibility.remove(oldId);
-          eventsMux.pushSyntheticFrame({
-            type: 'emit',
-            event: 'api-session/removed',
-            args: [oldId],
-          });
-        }
-      }
-      updateCloudSessionCache(spaceId, rewritten);
+      applyCloudSessionListDiff(spaceId, backend, res);
     } catch {
       /* Cloud reconnect incremental sync failure is isolated; next list pull or reconnect will retry */
     }
@@ -440,23 +441,29 @@ function createAggregators(deps) {
 
   /**
    * 3) Aggregated `session/list` unary RPC.
-   * Local never waits on offline/failing cloud; cloud rows include `backend: 'cloud'` and `cloudState`.
+   * Local returns promptly without blocking on slow/unreachable cloud; when cloud exceeds
+   * `cloudListFastTimeoutMs`, cached cloud rows are served immediately while the slow cloud
+   * response finishes in the background and pushes incremental `api-session/added|removed` frames.
    * @param {unknown} payload
    * @param {AbortSignal} [signal]
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
    */
   async function callSessionList(payload, signal) {
     const localPromise = local.rpc.call('/api', 'session/list', payload, signal);
+    const includeManagedOwners = requestIncludesManagedOwners(payload);
     const cloudEntries = [...cloudBackends.entries()].map(([spaceId, backend]) => (async () => {
       if (!backend.isAvailable()) {
         return cachedSummariesWithState(spaceId, eventsMux.getCloudState(spaceId) || 'disconnected');
       }
+      const rawCall = Promise.resolve().then(() => backend.rpc.call('/api', 'session/list', payload, signal));
+      let settledWithinBudget = false;
       try {
         const res = await withOptionalTimeout(
-          backend.rpc.call('/api', 'session/list', payload, signal),
-          cloudListTimeoutMs,
+          rawCall,
+          cloudListFastTimeoutMs,
           `cloud session/list (${spaceId})`,
         );
+        settledWithinBudget = true;
         if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) {
           return cachedSummariesWithState(spaceId, 'reconnecting');
         }
@@ -467,11 +474,19 @@ function createAggregators(deps) {
         updateCloudSessionCache(spaceId, rewritten);
         return rewritten;
       } catch {
+        if (!settledWithinBudget) {
+          void withOptionalTimeout(
+            rawCall,
+            Math.max(cloudListTimeoutMs - cloudListFastTimeoutMs, 0) || cloudListTimeoutMs,
+            `cloud session/list background catch-up (${spaceId})`,
+          )
+            .then((lateRes) => { applyCloudSessionListDiff(spaceId, backend, lateRes); })
+            .catch(() => { /* Background catch-up failure is isolated. */ });
+        }
         return cachedSummariesWithState(spaceId, 'reconnecting');
       }
     })());
 
-    const includeManagedOwners = requestIncludesManagedOwners(payload);
     const localResult = await localPromise;
     if (!localResult.ok) return localResult;
     const localValue = isPlainRecord(localResult.value) ? localResult.value : {};

@@ -5,7 +5,12 @@
 import * as React from 'react';
 import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { SafeToast } from './SafeToast.js';
-import { targetUnavailable } from './execution-location.js';
+import {
+  formatRelativeOfflineTime,
+  partitionCloudDevices,
+  readDeviceLastSeenMs,
+  targetUnavailable,
+} from './execution-location.js';
 import { readSessionTitle } from './cloud-session-switch.js';
 import { getRoutableRemoteDevices } from './cloud-store.js';
 
@@ -14,13 +19,11 @@ import {
   CheckIcon,
   ChevronUpIcon,
   CloudOutlineIcon,
-  FolderIcon,
   LaptopIcon,
   ServerIcon,
 } from './HybridIcons.js';
 import {
   buildConversationMenuItems,
-  createAndOpenLocalWorkspace,
   createBoundBlankSession,
   extractActualSessionMeta,
   getDesktopShell,
@@ -29,7 +32,6 @@ import {
   needsTargetSessionRebind,
   openSettingsSection,
   openWorkspacePickerFlow,
-  pickDirectoryPath,
   pickExpectedSpaceId,
   readDesktopHostname,
   readSessionDirectory,
@@ -38,6 +40,7 @@ import {
   resolveHeroEnvironment,
 } from './hybrid-environment.js';
 import { resolveSessionBadgeKind } from './hybrid-session-controller.js';
+import { remoteHostRegistry } from './remote-host-registry.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
@@ -58,32 +61,47 @@ function snapshotTargetContext(state) {
   return `${signedFlag}|${state?.serverOrigin || ''}|${state?.user?.id || ''}|${state?.activeSpaceId || ''}|${target}|${String(state?.targetDeviceId || '')}`;
 }
 
-function buildCloudDeviceSubItem(dev, activeTarget, /** @type {Record<string, any>} */ state, t) {
+function buildOnlineCloudDeviceSubItem(dev, activeTarget, /** @type {Record<string, any>} */ state, t) {
   const devId = String(dev.deviceId || dev.id || '');
   const devLabel = String(dev.name || dev.hostname || devId);
   const reason = targetUnavailable(state, 'cloud-local-target', devId);
-  const devSub = reason ? t(reason) : [dev.model || dev.platform, t('machine.pairedFiles')].filter(Boolean).join(' · ');
   const presence = decodeDevicePresence(dev);
-  const online = presence.online;
+  const metaText = reason ? t(reason) : (presence.busy ? t('account.deviceState.busy') : '');
   const isSelected = activeTarget === 'cloud-local-target' && String(state.targetDeviceId || '') === devId;
+  const trailing = metaText || isSelected
+    ? h(
+      'span',
+      { className: 'dshc-menuRowTrailing' },
+      metaText ? h('span', { className: 'dshc-menuMeta' }, metaText) : null,
+      isSelected ? h(CheckIcon) : null,
+    )
+    : null;
   return {
     id: `cloud-dev:${devId}`,
+    icon: h(LaptopIcon, { size: 16 }),
     disabled: Boolean(reason),
     label: h(
       'span',
-      { className: 'dshc-menuSubItem' },
-      h(
-        'span',
-        { className: 'dshc-menuSubText' },
-        h('span', { className: 'dshc-menuRowTitle' }, devLabel),
-        h('span', { className: 'dshc-menuMeta' }, devSub),
-      ),
-      h(
-        'span',
-        { className: 'dshc-menuRowMain' },
-        h('span', { className: online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot' }),
-        isSelected ? h(CheckIcon) : null,
-      ),
+      { className: 'dshc-menuRow' },
+      h('span', { className: 'dshc-menuRowTitle' }, devLabel),
+      trailing,
+    ),
+  };
+}
+
+function buildOfflineCloudDeviceSubItem(dev, /** @type {Function} */ t) {
+  const devId = String(dev.deviceId || dev.id || '');
+  const devLabel = String(dev.name || dev.hostname || devId);
+  const relTime = formatRelativeOfflineTime(readDeviceLastSeenMs(dev), t);
+  return {
+    id: `cloud-dev:${devId}`,
+    icon: h(LaptopIcon, { size: 16 }),
+    disabled: true,
+    label: h(
+      'span',
+      { className: 'dshc-menuRow' },
+      h('span', { className: 'dshc-menuRowTitle' }, devLabel),
+      relTime ? h('span', { className: 'dshc-menuMeta' }, relTime) : null,
     ),
   };
 }
@@ -93,28 +111,68 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, /** @ty
   const mTitle = String(machine.name || machine.host || mId);
   const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : '';
   const userHost = `${machine.username ? `${machine.username}@` : ''}${machine.host || ''}${portPart}`;
-  const mSub = [userHost, machine.workspace].filter(Boolean).join(' · ') || t('machine.sshFiles');
+  const mSub = userHost || machine.workspace || t('machine.sshFiles');
   const isConnected = Boolean(remoteStatus?.connected && String(remoteStatus.machineId || '') === mId);
   const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
   return {
     id: `ssh:${mId}`,
+    icon: h(ServerIcon, { size: 16 }),
     label: h(
       'span',
-      { className: 'dshc-menuSubItem' },
+      { className: 'dshc-menuRow' },
+      h('span', { className: 'dshc-menuRowTitle' }, mTitle),
       h(
         'span',
-        { className: 'dshc-menuSubText' },
-        h('span', { className: 'dshc-menuRowTitle' }, mTitle),
+        { className: 'dshc-menuRowTrailing' },
         h('span', { className: 'dshc-menuMeta' }, mSub),
-      ),
-      h(
-        'span',
-        { className: 'dshc-menuRowMain' },
-        h('span', { className: isConnected ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot' }),
+        isConnected ? h('span', { className: 'dshc-machineDot dshc-machineDotOnline', 'aria-hidden': 'true' }) : null,
         isSelected ? h(CheckIcon) : null,
       ),
     ),
   };
+}
+
+/** @param {Record<string, any>} opts */
+function buildOtherDeviceSubItems({ otherCloudDevices, remoteMachines, remoteStatus, activeTarget, activeSshMachine, state, t }) {
+  const { onlineDevices, offlineDevices } = partitionCloudDevices(otherCloudDevices);
+  const validRemoteMachines = (Array.isArray(remoteMachines) ? remoteMachines : []).filter((m) => Boolean(m && m.id));
+  const totalOtherCount = onlineDevices.length + offlineDevices.length + validRemoteMachines.length;
+  /** @type {Array<Record<string, any>>} */
+  const subItems = onlineDevices.map((dev) => buildOnlineCloudDeviceSubItem(dev, activeTarget, state, t));
+
+  if (offlineDevices.length > 0) {
+    if (subItems.length > 0) subItems.push({ type: 'separator', id: 'other-offline-sep' });
+    subItems.push({
+      id: 'other-offline',
+      icon: h('span', { className: 'dshc-machineDot', 'aria-hidden': 'true' }),
+      label: h(
+        'span',
+        { className: 'dshc-menuRow' },
+        h('span', { className: 'dshc-menuRowTitle' }, t('machine.offlineGroup')),
+        h('span', { className: 'dshc-menuMeta' }, String(offlineDevices.length)),
+      ),
+      submenu: offlineDevices.map((dev) => buildOfflineCloudDeviceSubItem(dev, t)),
+    });
+  }
+
+  if (validRemoteMachines.length > 0) {
+    if (subItems.length > 0) subItems.push({ type: 'separator', id: 'other-ssh-sep' });
+    subItems.push({ type: 'label', id: 'other-ssh-label', text: t('machine.sshSection') });
+    for (const machine of validRemoteMachines) {
+      subItems.push(buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t));
+    }
+  }
+
+  if (totalOtherCount === 0) {
+    subItems.push({
+      id: 'other-empty',
+      label: h('span', { className: 'dshc-menuMeta' }, t('machine.noOtherDevices')),
+      disabled: true,
+    });
+  }
+  subItems.push({ type: 'separator', id: 'other-sep' });
+  subItems.push({ id: 'manage-remote', label: t('machine.manageRemote') });
+  return { subItems, totalOtherCount };
 }
 
 function buildHeroMenuItems({
@@ -128,26 +186,28 @@ function buildHeroMenuItems({
   t,
 }) {
   const sandboxReason = state.signedIn ? targetUnavailable(state, 'cloud-sandbox', '') : '';
-  const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state, t));
-  const localReason = targetUnavailable(state, 'cloud-local-target', '');
-  for (const machine of remoteMachines) {
-    if (machine && machine.id) {
-      otherSubItems.push(buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t));
-    }
-  }
-  const totalOtherCount = otherSubItems.length;
-  if (totalOtherCount === 0) {
-    otherSubItems.push({
-      id: 'other-empty',
-      label: h('span', { className: 'dshc-menuMeta' }, t('machine.noOtherDevices')),
-      disabled: true,
-    });
-  }
-  otherSubItems.push({ type: 'separator', id: 'other-sep' });
-  otherSubItems.push({ id: 'manage-remote', label: t('machine.manageRemote') });
+  const { subItems: otherSubItems, totalOtherCount } = buildOtherDeviceSubItems({
+    otherCloudDevices,
+    remoteMachines,
+    remoteStatus,
+    activeTarget,
+    activeSshMachine,
+    state,
+    t,
+  });
 
   return [
     { type: 'label', id: 'machine-label', text: t('machine.heading') },
+    {
+      id: 'local',
+      icon: h(LaptopIcon, { size: 16 }),
+      label: h(
+        'span',
+        { className: 'dshc-menuRow' },
+        h('span', { className: 'dshc-menuRowTitle' }, localHostname),
+        h('span', { className: 'dshc-menuMeta' }, t('machine.thisPc')),
+      ),
+    },
     {
       id: 'cloud-sandbox',
       disabled: Boolean(sandboxReason),
@@ -159,33 +219,7 @@ function buildHeroMenuItems({
         h('span', { className: 'dshc-menuMeta' }, t(state.signedIn ? sandboxReason || 'machine.cloudFiles' : 'machine.signedOut')),
       ),
     },
-    ...(state.signedIn && state.deviceState?.deviceId ? [{
-      id: 'cloud-this-pc',
-      icon: h(LaptopIcon, { size: 16 }),
-      disabled: Boolean(localReason),
-      label: h('span', { className: 'dshc-menuRow' },
-        h('span', { className: 'dshc-menuRowTitle' }, t('badge.cloudLocal')),
-        h('span', { className: 'dshc-menuMeta' }, t(localReason || 'machine.cloudLocalFiles'))),
-    }] : []),
-    {
-      id: 'local',
-      icon: h(LaptopIcon, { size: 16 }),
-      label: h(
-        'span',
-        { className: 'dshc-menuRow' },
-        h(
-          'span',
-          { className: 'dshc-menuRowMain' },
-          h('span', { className: 'dshc-menuRowTitle' }, localHostname),
-          h('span', { className: 'dshc-menuMeta' }, t('machine.localFiles')),
-        ),
-      ),
-    },
-    {
-      id: 'local:open-folder',
-      icon: h(FolderIcon, { size: 16 }),
-      label: t('machine.openFolder'),
-    },
+    { type: 'separator', id: 'machine-other-sep' },
     {
       id: 'other-devices',
       icon: h(ServerIcon, { size: 16 }),
@@ -250,7 +284,7 @@ async function applyRebindOutcome({
   }
   setSshError(actualMeta.mode === 'cloud-unconfirmed' ? t('machine.needsReview') : '');
   if (!outcome.sessionId) return;
-  if (!actualMeta.hasStoreRecord) {
+  if (!actualMeta.hasStoreRecord && decodeCloudId(outcome.sessionId)) {
     const receipt = actualMeta.mode || 'local';
     cloudStore.recordSessionTarget(outcome.sessionId, receipt, {
       spaceId: actualMeta.spaceId || nextSpaceId,
@@ -269,9 +303,7 @@ async function performSshMachineSelect({
   canFetch,
   cloudStore,
   setSshError,
-  setRemoteCurrentId,
-  setRemoteStatus,
-  refreshRemoteMachines,
+  registry,
   onOpenWorkspacePicker,
   t,
 }) {
@@ -281,12 +313,11 @@ async function performSshMachineSelect({
     if (seq !== selectionSeqRef.current) return;
     if (!switched.ok) {
       setSshError(switched.error);
-      void refreshRemoteMachines();
+      void registry.refreshIfStale({ force: true });
       return;
     }
     setSshError('');
-    setRemoteCurrentId(machineId);
-    setRemoteStatus((prev) => ({ ...(prev || {}), connected: true, machineId }));
+    registry.applySshSelection({ machineId, connected: true });
   }
   const latestState = cloudStore.getSnapshot();
   if (seq !== selectionSeqRef.current || snapshotTargetContext(latestState) !== startCtx) return;
@@ -297,101 +328,35 @@ async function performSshMachineSelect({
   openWorkspacePickerFlow(onOpenWorkspacePicker);
 }
 
-function useRemoteHostDiscovery({ canFetch, shouldFetchRemote, open }) {
-  const [presentHostName, setPresentHostName] = React.useState('');
-  const [remoteMachines, setRemoteMachines] = React.useState(/** @type {Array<Record<string, any>>} */ ([]));
-  const [remoteCurrentId, setRemoteCurrentId] = React.useState('');
-  const [remoteStatus, setRemoteStatus] = React.useState(/** @type {Record<string, any> | null} */ (null));
-  const hostProbeStarted = React.useRef(false);
-
-  React.useEffect(() => {
-    if (!canFetch || readDesktopHostname() || hostProbeStarted.current) return;
-    hostProbeStarted.current = true;
-    void fetch('/api/present.host')
-      .then((res) => (res && res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && typeof data.name === 'string' && data.name.trim()) {
-          setPresentHostName(data.name.trim());
-        }
-      })
-      .catch(() => { /* ignore optional host name probe */ });
-  }, [canFetch]);
-
-  const refreshRemoteMachines = React.useCallback(async () => {
-    if (!canFetch) return;
-    const [machinesRes, statusRes] = await Promise.allSettled([
-      fetch('/api/dsh-remote/machines').then((r) => (r && r.ok ? r.json() : null)),
-      fetch('/api/dsh-remote/status').then((r) => (r && r.ok ? r.json() : null)),
-    ]);
-    if (machinesRes.status === 'fulfilled' && Array.isArray(machinesRes.value?.machines)) {
-      setRemoteMachines(machinesRes.value.machines);
-      setRemoteCurrentId(String(machinesRes.value.currentId || ''));
-    }
-    if (statusRes.status === 'fulfilled' && statusRes.value && typeof statusRes.value === 'object') {
-      setRemoteStatus(statusRes.value);
-    }
-  }, [canFetch]);
-
-  React.useEffect(() => {
-    if (shouldFetchRemote) {
-      void refreshRemoteMachines();
-    }
-  }, [shouldFetchRemote, open, refreshRemoteMachines]);
-
-  return {
-    presentHostName,
-    remoteMachines,
-    remoteCurrentId,
-    setRemoteCurrentId,
-    remoteStatus,
-    setRemoteStatus,
-    refreshRemoteMachines,
-  };
-}
-
-function canDirectPickDirectory(uiWorkspaceSvc, workspacesSvc) {
-  const hasPicker = typeof uiWorkspaceSvc?.selectDirectory === 'function'
-    || typeof uiWorkspaceSvc?.pickDirectory === 'function';
-  return hasPicker && typeof workspacesSvc?.create === 'function';
-}
-
-async function performOpenFolder({
-  seq,
-  selectionSeqRef,
-  cloudStore,
-  uiWorkspaceSvc,
-  workspacesSvc,
-  onOpenWorkspacePicker,
-  setSshError,
-  clearActiveSsh,
-  t,
-}) {
-  if (!canDirectPickDirectory(uiWorkspaceSvc, workspacesSvc)) {
-    openWorkspacePickerFlow(onOpenWorkspacePicker);
-    return;
-  }
-  let opened;
-  try {
-    const chosenPath = await pickDirectoryPath(uiWorkspaceSvc);
-    if (!chosenPath || seq !== selectionSeqRef.current) return;
-    opened = await createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc });
-  } catch (err) {
-    if (seq === selectionSeqRef.current) setSshError(readErrorMessage(err, t('machine.switchFailed')));
-    return;
-  }
-  if (seq !== selectionSeqRef.current || !opened?.committed) return;
-  const latestState = cloudStore.getSnapshot();
-  if (latestState.signedIn && (latestState.executionTarget || 'local') !== 'local') {
-    cloudStore.setExecutionTarget('local');
-  }
-  await clearActiveSsh(seq);
+/**
+ * Subscribe to a single `sessionId` slice from `sessionsSvc.list` without re-rendering on unrelated sessions.
+ * @param {any} sessionsSvc
+ * @param {string | undefined} sessionId
+ */
+function useSessionMetaSlice(sessionsSvc, sessionId) {
+  const readRow = React.useCallback(
+    () => (sessionId ? sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId] : undefined),
+    [sessionsSvc, sessionId],
+  );
+  const subscribeRow = React.useCallback((listener) => {
+    if (!sessionId || typeof sessionsSvc?.list?.subscribe !== 'function') return noopSub();
+    let prevRow = sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId];
+    return sessionsSvc.list.subscribe(() => {
+      const nextRow = sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId];
+      if (nextRow !== prevRow) {
+        prevRow = nextRow;
+        listener();
+      }
+    });
+  }, [sessionsSvc, sessionId]);
+  return React.useSyncExternalStore(subscribeRow, readRow, () => undefined);
 }
 
 function resolveSelectorContext({
   isActiveConversation,
   sessionId,
   activeSessionDecoded,
-  sessionsSnap,
+  sessionMeta,
   state,
   localHostname,
   remoteMachines,
@@ -399,7 +364,6 @@ function resolveSelectorContext({
   remoteStatus,
   t,
 }) {
-  const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : undefined;
   const otherCloudDevices = isActiveConversation ? [] : getRoutableRemoteDevices(state);
   if (isActiveConversation) {
     const badgeKind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
@@ -472,8 +436,9 @@ async function dispatchTargetMenuItem(itemId, ctx) {
     await rebindTargetSession({ nextTarget: 'local', nextDeviceId: '', prevTarget, prevDeviceId, seq });
     return;
   }
-  if (itemId === 'cloud-this-pc' || itemId.startsWith('cloud-dev:')) {
-    const devId = itemId === 'cloud-this-pc' ? '' : itemId.slice('cloud-dev:'.length);
+  if (itemId.startsWith('cloud-dev:')) {
+    const devId = itemId.slice('cloud-dev:'.length).trim();
+    if (!devId) return;
     cloudStore.setExecutionTarget('cloud-local-target', { targetDeviceId: devId });
     await rebindTargetSession({ nextTarget: 'cloud-local-target', nextDeviceId: devId, prevTarget, prevDeviceId, seq });
     return;
@@ -485,8 +450,8 @@ async function dispatchTargetMenuItem(itemId, ctx) {
   if (itemId === 'manage-remote') openSettingsSection('remote-workspace');
 }
 
-/** @param {{ isSwitchingThisSession: boolean, isConfirmingThisSession: boolean, switchingDirection: 'toCloud' | 'toLocal' | null, env: Record<string, any>, envSubtitle: string, open: boolean, setOpen: Function, t: Function }} opts */
-function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSession, switchingDirection, env, envSubtitle, open, setOpen, t }) {
+/** @param {{ isSwitchingThisSession: boolean, isConfirmingThisSession: boolean, switchingDirection: 'toCloud' | 'toLocal' | null, env: Record<string, any>, envSubtitle: string, open: boolean, onToggleOpen: () => void, t: Function }} opts */
+function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSession, switchingDirection, env, envSubtitle, open, onToggleOpen, t }) {
   const StateDotComp = Primitives.StateDot;
   const isStateDot = typeof StateDotComp === 'function' || (typeof StateDotComp === 'object' && StateDotComp !== null && '$$typeof' in StateDotComp);
   const busyForSwitch = isSwitchingThisSession || isConfirmingThisSession;
@@ -511,7 +476,7 @@ function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSe
       'aria-label': t('target.label'),
       title: [triggerDisplayLabel, env.locationHint || envSubtitle].filter(Boolean).join(' · '),
       onPointerDown: (/** @type {any} */ e) => { e?.stopPropagation?.(); },
-      onClick: () => { if (!busyForSwitch) setOpen((/** @type {boolean} */ prev) => !prev); },
+      onClick: () => { if (!busyForSwitch) onToggleOpen(); },
     },
     triggerIconNode,
     h('span', { className: 'dshc-machineName' }, triggerDisplayLabel),
@@ -536,6 +501,7 @@ export function createHeroTargetSelector({
   cloudStore,
   useCloudState,
   sessionController = null,
+  remoteRegistry = remoteHostRegistry,
   getConnection,
   getSessions,
   getUiWorkspace,
@@ -550,15 +516,16 @@ export function createHeroTargetSelector({
     const selectionSeqRef = React.useRef(0);
 
     const sessionsSvc = typeof getSessions === 'function' ? getSessions() : null;
-    const sessionsSnap = React.useSyncExternalStore(
-      (listener) => (sessionsSvc?.list?.subscribe ? sessionsSvc.list.subscribe(listener) : noopSub()),
-      () => sessionsSvc?.list?.getSnapshot?.() || null,
-      () => null,
-    );
+    const sessionMeta = useSessionMetaSlice(sessionsSvc, sessionId);
     const controllerSnap = React.useSyncExternalStore(
       (/** @type {() => void} */ listener) => (typeof sessionController?.subscribe === 'function' ? sessionController.subscribe(listener) : noopSub()),
       () => (typeof sessionController?.getSnapshot === 'function' ? sessionController.getSnapshot() : null),
       () => null,
+    );
+    const remoteSnap = React.useSyncExternalStore(
+      remoteRegistry.subscribe,
+      remoteRegistry.getSnapshot,
+      remoteRegistry.getSnapshot,
     );
 
     const isActiveConversation = variant === 'composer' && Boolean(sessionId);
@@ -568,21 +535,24 @@ export function createHeroTargetSelector({
       isConfirmingThisSession,
       switchingDirection,
     } = deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap);
-    const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : undefined;
     const canFetch = typeof fetch === 'function' && Boolean(getWindowRef());
     const shouldFetchRemote = canFetch && (!isActiveConversation || !activeSessionDecoded);
-    const {
-      presentHostName,
-      remoteMachines,
-      remoteCurrentId,
-      setRemoteCurrentId,
-      remoteStatus,
-      setRemoteStatus,
-      refreshRemoteMachines,
-    } = useRemoteHostDiscovery({ canFetch, shouldFetchRemote, open });
+
+    React.useEffect(() => {
+      if (canFetch && !readDesktopHostname()) {
+        remoteRegistry.ensurePresentHostName();
+      }
+    }, [canFetch]);
+
+    React.useEffect(() => {
+      if (open && shouldFetchRemote) {
+        void remoteRegistry.refreshIfStale();
+      }
+    }, [open, shouldFetchRemote]);
 
     if (!cloudStore.isAvailable() && !hasDesktopShell) return null;
 
+    const { presentHostName, machines: remoteMachines, currentId: remoteCurrentId, status: remoteStatus } = remoteSnap;
     const localHostname = readDesktopHostname() || presentHostName || t('target.local');
     const {
       otherCloudDevices,
@@ -596,7 +566,7 @@ export function createHeroTargetSelector({
       isActiveConversation,
       sessionId,
       activeSessionDecoded,
-      sessionsSnap,
+      sessionMeta,
       state,
       localHostname,
       remoteMachines,
@@ -611,13 +581,12 @@ export function createHeroTargetSelector({
       if (seq !== selectionSeqRef.current) return false;
       if (!cleared.ok) {
         setSshError(cleared.error);
-        void refreshRemoteMachines();
+        void remoteRegistry.refreshIfStale({ force: true });
         return false;
       }
       setSshError('');
-      setRemoteCurrentId('');
-      setRemoteStatus((prev) => (prev ? { ...prev, connected: false, machineId: '' } : prev));
-      void refreshRemoteMachines();
+      remoteRegistry.applySshSelection({ machineId: '', connected: false });
+      void remoteRegistry.refreshIfStale({ force: true });
       return true;
     };
 
@@ -654,24 +623,6 @@ export function createHeroTargetSelector({
       });
     };
 
-    const handleOpenFolder = async (event) => {
-      event?.preventDefault?.();
-      event?.stopPropagation?.();
-      const seq = ++selectionSeqRef.current;
-      setOpen(false);
-      await performOpenFolder({
-        seq,
-        selectionSeqRef,
-        cloudStore,
-        uiWorkspaceSvc: getUiWorkspace?.(),
-        workspacesSvc: getWorkspaces?.(),
-        onOpenWorkspacePicker,
-        setSshError,
-        clearActiveSsh,
-        t,
-      });
-    };
-
     const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
     const sessionTitle = readSessionTitle(sessionsSvc, sessionId);
     const menuItems = isActiveConversation
@@ -698,10 +649,6 @@ export function createHeroTargetSelector({
       });
 
     const handleSelect = async (itemId) => {
-      if (itemId === 'local:open-folder') {
-        await handleOpenFolder();
-        return;
-      }
       const seq = ++selectionSeqRef.current;
       setOpen(false);
       if (typeof itemId === 'string' && itemId.startsWith('session:')) {
@@ -727,11 +674,19 @@ export function createHeroTargetSelector({
         clearActiveSsh,
         rebindTargetSession,
         setSshError,
-        setRemoteCurrentId,
-        setRemoteStatus,
-        refreshRemoteMachines,
+        registry: remoteRegistry,
         onOpenWorkspacePicker,
         t,
+      });
+    };
+
+    const handleToggleOpen = () => {
+      setOpen((/** @type {boolean} */ prev) => {
+        const next = !prev;
+        if (next && shouldFetchRemote) {
+          void remoteRegistry.refreshIfStale();
+        }
+        return next;
       });
     };
 
@@ -742,7 +697,7 @@ export function createHeroTargetSelector({
       env,
       envSubtitle,
       open,
-      setOpen,
+      onToggleOpen: handleToggleOpen,
       t,
     });
 

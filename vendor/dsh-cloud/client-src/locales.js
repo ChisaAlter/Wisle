@@ -673,7 +673,7 @@ export const en = Object.freeze({
   'sessionEnv.moveToCloud': 'Transfer to cloud…',
   'sessionEnv.moveToLocal': 'Retrieve from cloud…',
 
-  'machine.heading': 'Machines',
+  'machine.heading': 'Machine',
   'machine.cloud': 'Cloud',
   'machine.signedOut': 'Not signed in',
   'machine.thisPc': 'This computer',

@@ -50,11 +50,12 @@ export function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
 
 /**
  * Create `sidebar.session.row.badge` component.
+ * Pure local sessions exit immediately with zero `cloudStore` / `sessions` subscriptions.
  * @param {{ useCloudState: () => Record<string, any> }} deps
  */
 export function createSessionRowBadge({ useCloudState }) {
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
-  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
+  function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === 'function'
       ? useSessions((s) => s?.byId?.[sessionId])
@@ -69,6 +70,12 @@ export function createSessionRowBadge({ useCloudState }) {
     }[kind];
     const className = kind === 'cloud-local' || kind === 'cloud-device' ? 'dshc-badge dshc-badgeHybrid' : 'dshc-badge dshc-badgeCloud';
     return h('span', { className, title: t(titleKey), 'data-cloud-badge': kind }, t(labelKey));
+  }
+
+  /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
+  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
+    if (!sessionId || !decodeCloudId(sessionId)) return null;
+    return h(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };
 }
 
@@ -150,9 +157,9 @@ function unwrapBridgeData(res) {
 /**
  * Shared controller coordinating direct cloud switching, `SessionTransferModal`, and `SafeToast`
  * between composer environment popup, `session`/`sessionHeader` context menus, and cloud session header menu.
- * @param {{ cloudStore: any, translate?: (key: string, vars?: Record<string, any>) => string, getSessions?: () => any, getUiWorkspace?: () => any, onManagedTransfer?: (req: Record<string, any>) => any }} deps
+ * @param {{ cloudStore: any, translate?: (key: string, vars?: Record<string, any>) => string, getSessions?: () => any, getUiWorkspace?: () => any, getWorkspaces?: () => any, onManagedTransfer?: (req: Record<string, any>) => any }} deps
  */
-export function createCloudSessionController({ cloudStore, translate, getSessions, getUiWorkspace }) {
+export function createCloudSessionController({ cloudStore, translate, getSessions, getUiWorkspace, getWorkspaces }) {
   const tFn = typeof translate === 'function' ? translate : (k) => k;
   let seq = 0;
   let snapshot = {
@@ -282,6 +289,13 @@ export function createCloudSessionController({ cloudStore, translate, getSession
   };
 
   /** @param {Record<string, any>} [opts] */
+  const resolveActiveServices = (opts = {}) => ({
+    sessionsSvc: opts.sessionsSvc || (typeof getSessions === 'function' ? getSessions() : null),
+    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === 'function' ? getUiWorkspace() : null),
+    workspacesSvc: opts.workspacesSvc || (typeof getWorkspaces === 'function' ? getWorkspaces() : null),
+  });
+
+  /** @param {Record<string, any>} [opts] */
   const switchToCloud = async (opts = {}) => performDirectSwitchToCloud({
     cloudStore,
     sessionId: String(opts.sessionId || '').trim(),
@@ -289,8 +303,7 @@ export function createCloudSessionController({ cloudStore, translate, getSession
     cwd: typeof opts.cwd === 'string' ? opts.cwd : '',
     title: typeof opts.title === 'string' ? opts.title : '',
     sessionMeta: opts.sessionMeta,
-    sessionsSvc: opts.sessionsSvc || (typeof getSessions === 'function' ? getSessions() : null),
-    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === 'function' ? getUiWorkspace() : null),
+    ...resolveActiveServices(opts),
     beginDirect,
     markConfirming,
     finishDirect,
@@ -306,8 +319,7 @@ export function createCloudSessionController({ cloudStore, translate, getSession
     cwd: typeof opts.cwd === 'string' ? opts.cwd : '',
     title: typeof opts.title === 'string' ? opts.title : '',
     sessionMeta: opts.sessionMeta,
-    sessionsSvc: opts.sessionsSvc || (typeof getSessions === 'function' ? getSessions() : null),
-    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === 'function' ? getUiWorkspace() : null),
+    ...resolveActiveServices(opts),
     beginDirect,
     markConfirming,
     finishDirect,
@@ -315,13 +327,7 @@ export function createCloudSessionController({ cloudStore, translate, getSession
     t: tFn,
   });
 
-  /** @param {Record<string, any>} [opts] */
-  const resolveActiveServices = (opts = {}) => ({
-    sessionsSvc: opts.sessionsSvc || (typeof getSessions === 'function' ? getSessions() : null),
-    uiWorkspaceSvc: opts.uiWorkspaceSvc || (typeof getUiWorkspace === 'function' ? getUiWorkspace() : null),
-  });
-
-  /** @param {{ operationId?: string, spaceId?: string, sessionsSvc?: any, uiWorkspaceSvc?: any }} [opts] */
+  /** @param {{ operationId?: string, spaceId?: string, sessionsSvc?: any, uiWorkspaceSvc?: any, workspacesSvc?: any }} [opts] */
   const reconcilePendingSwitch = async (opts = {}) => {
     const pending = /** @type {Record<string, any>} */ (snapshot.pendingSwitch || {});
     const operationId = String(opts.operationId || pending.operationId || '').trim();
@@ -666,16 +672,16 @@ function resolveHeaderController(localHostRef, sessionController, cloudStore, us
 
 /**
  * Create `conversation.session.header.actions` cloud control:
- * - Local sessions return `null` (zero header chrome clutter; actions live in context menus).
+ * - Local sessions exit immediately with zero `cloudStore` / `sessions` subscriptions and return `null`.
  * - Cloud sessions render a single 28px ghost `Menu` trigger with handoff/migration actions.
  * @param {{ cloudStore: any, useCloudState: () => Record<string, any>, sessionController?: ReturnType<typeof createCloudSessionController>, getUiWorkspace?: () => any }} deps
  */
 export function createSessionHandoffActions({ cloudStore, useCloudState, sessionController, getUiWorkspace }) {
-  /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
-  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
+  /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
+  function CloudSessionHeaderActionsInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === 'function'
-      ? useSessions((s) => (sessionId ? s?.byId?.[sessionId] : undefined))
+      ? useSessions((s) => s?.byId?.[sessionId])
       : undefined;
     const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
     const localHostRef = React.useRef(null);
@@ -683,10 +689,7 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
     const uiSnap = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
     const [menuOpen, setMenuOpen] = React.useState(false);
 
-    if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
-
-    const decoded = decodeCloudId(sessionId);
-    if (!decoded) return null;
+    if (!cloudStore.isAvailable() || !state.signedIn) return null;
 
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
@@ -742,5 +745,11 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
       }),
       LocalOverlayHost ? h(LocalOverlayHost, { t }) : null,
     );
+  }
+
+  /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
+  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
+    if (!sessionId || !decodeCloudId(sessionId) || !cloudStore.isAvailable()) return null;
+    return h(CloudSessionHeaderActionsInner, { sessionId, useSessions, t });
   };
 }
