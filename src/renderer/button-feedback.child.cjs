@@ -107,7 +107,10 @@ app.whenReady().then(async () => {
       const imRestored = await readImReferences();
       themes.push({ theme, before, busy, edges, continuity, reduced, result, restored, imReferences: { before: imBefore, busy: imBusy, restored: imRestored } });
     }
-    console.log('BUTTON_RESULT:' + JSON.stringify({ themes, errors }));
+    const record = 'BUTTON_RESULT:' + JSON.stringify({ themes, errors }) + '\n';
+    await new Promise((resolve, reject) => {
+      process.stdout.write(record, error => error ? reject(error) : resolve());
+    });
   } catch (error) {
     console.error(error.stack || error);
     process.exitCode = 1;

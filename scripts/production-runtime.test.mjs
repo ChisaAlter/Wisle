@@ -20,7 +20,7 @@ const entries = pkg => new Map([
   ...Object.keys(pkg.peerDependencies || {}).map(name => [name, 'peer']),
 ]);
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-production-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-production-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const write = (name, manifest = {}) => {
     const dir = name === 'plugin' ? root : path.join(root, 'node_modules', name);

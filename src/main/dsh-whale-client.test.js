@@ -6258,6 +6258,3 @@ domTest('Bots client omits epoch=0 header, parses data.placement on 409 with toa
   const infoToasts = [...toastHost.querySelectorAll('[data-stub-ui-toast="info"]')];
   assert.equal(infoToasts.length, 1, 'repeated STALE_LEASE_EPOCH for the same bot must deduplicate convergence toast');
 });
-
-
-

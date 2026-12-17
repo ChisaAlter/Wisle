@@ -215,7 +215,9 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  const { code, signal, residue, interrupted, leftover, ownedPath } = await runSuite(globs);
+  // Concurrent Electron launches on macOS can stall before the first window is ready.
+  const nodeArgs = process.platform === 'darwin' ? ['--test-concurrency=2'] : [];
+  const { code, signal, residue, interrupted, leftover, ownedPath } = await runSuite(globs, { nodeArgs });
   if (leftover) {
     console.error(`\n测试运行的专属临时目录未能回收：${ownedPath}`);
   }

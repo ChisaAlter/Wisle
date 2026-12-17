@@ -135,12 +135,16 @@ def main():
     architecture = "x64" if args.arch == "x86_64" else "arm64"
     scratch = args.scratch_path or root / ".build" / f"runtime-{architecture}"
     output = args.output_directory or root / "bin" / f"darwin-{architecture}"
-    subprocess.run(["/usr/bin/xcrun", "swift", "build", "--package-path", str(root),
-                    "--scratch-path", str(scratch), "--configuration", "release",
-                    "--product", "dsh-cua-native", "--arch", args.arch], check=True)
-    companion_output = scratch / "app-cast"
-    subprocess.run(["node", str(root.parents[1] / "app-cast/native/build.mjs"), "--arch", architecture,
-                    "--output-directory", str(companion_output.resolve())], check=True)
+    # SwiftPM leaves per-build locks and scratch directories under TMPDIR.
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch.resolve()) as temporary:
+        build_env = {**os.environ, "TMPDIR": temporary}
+        subprocess.run(["/usr/bin/xcrun", "swift", "build", "--package-path", str(root),
+                        "--scratch-path", str(scratch), "--configuration", "release",
+                        "--product", "dsh-cua-native", "--arch", args.arch], check=True, env=build_env)
+        companion_output = scratch / "app-cast"
+        subprocess.run(["node", str(root.parents[1] / "app-cast/native/build.mjs"), "--arch", architecture,
+                        "--output-directory", str(companion_output.resolve())], check=True, env=build_env)
     executable = publish(scratch / "release/dsh-cua-native", output, args.identity, root / "Info.plist",
                          companion_output / "dsh-app-cast-helper", args.variant, args.keychain)
     print(executable)

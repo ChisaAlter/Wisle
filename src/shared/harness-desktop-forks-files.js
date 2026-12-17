@@ -83,6 +83,7 @@ const FORK_FILES = [
   'packages/compaction/compaction-tool-result-pruner/src/config.ts',
   'packages/compaction/compaction-tool-result-pruner/src/index.ts',
   'packages/compaction/compaction-tool-result-pruner/src/types.ts',
+  'packages/computer-use/cua-macos/native/build_app.py',
   'packages/computer-use/cua-windows/src/native-build.ts',
   'packages/context/file-reference-local/src/index.ts',
   'packages/context/file-reference/src/index.ts',
