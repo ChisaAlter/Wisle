@@ -149,3 +149,27 @@ test('unknown plugin failures offer explicit skip, while generic and built-in fa
   }
   assert.equal(startupRecoveryGuidance({ ...status, forensics: { ...status.forensics, desktopRuntimeDamage: true } }), null);
 });
+
+test('recoveryVerdict summarizes verbose multi-line lastStart errors and appends a log hint', () => {
+  const verboseError = [
+    'dsh: startup failed: 3 required plugins did not activate',
+    '',
+    'Failed plugins (3):',
+    '  web-startup',
+    "    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\repo\\lib\\public-url-D_dMK-yI.js'",
+    '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
+  ].join('\n');
+  const verdict = recoveryVerdict({ ok: false, error: verboseError }, null, null);
+  assert.match(verdict, /^上次启动失败：/);
+  assert.match(verdict, /public-url-D_dMK-yI\.js/);
+  assert.match(verdict, /完整诊断请查看日志/);
+  assert.doesNotMatch(verdict, /at finalizeResolution/);
+  assert.equal(verdict.includes('\n'), false);
+
+  const withSeparateDetail = recoveryVerdict(
+    { ok: false, error: 'plugin boot failed', detail: '--- startup composition ---\nmissing-plugin' },
+    null,
+    null,
+  );
+  assert.equal(withSeparateDetail, '上次启动失败：plugin boot failed（完整诊断请查看日志）');
+});

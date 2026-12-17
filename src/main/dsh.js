@@ -14,11 +14,8 @@ const { officeRuntimeEnv } = require('./office-runtime');
 const { taskControlToken } = require('./task-protection');
 const { platformToken } = require('./platform-session');
 const { resolvePnpmEntry } = require('./pnpm-runtime');
-const {
-  DesktopHostProcess,
-  resolveDshAnchors,
-  formatHostFailureMessage,
-} = require('./desktop-host-process');
+const { DesktopHostProcess, resolveDshAnchors, formatHostFailureMessage, formatHostFailureDetail } = require('./desktop-host-process');
+const { capDiagnosticDetail, summarizeErrorText } = require('../shared/error-format');
 const { missingDesktopForkPackages, missingDesktopForkPackagesAsync } = require('./desktop-fork-probe');
 const {
   createHostTransport,
@@ -599,10 +596,12 @@ function defaultReadPin() {
   throw lastError || new Error('vendor/harness-upstream.json is missing');
 }
 
-function failureRecord(phase, message, code, signal) {
+function failureRecord(phase, message, code, signal, detail = '') {
+  const boundedDetail = detail ? capDiagnosticDetail(detail) : '';
   return {
     phase,
     message,
+    detail: boundedDetail && boundedDetail !== message ? boundedDetail : '',
     code: code === undefined || code === null ? null : code,
     signal: signal || null,
     occurredAt: new Date().toISOString(),
@@ -919,7 +918,7 @@ class DshManager extends EventEmitter {
     return { promise, getError: () => pidRecordError };
   }
 
-  /** @param {number} gen @param {any} transport @param {{ code?: number | null, signal?: string | null, message?: string }} info */
+  /** @param {number} gen @param {any} transport @param {{ code?: number | null, signal?: string | null, message?: string, output?: string }} info */
   _onTransportExit(gen, transport, info) {
     if (gen !== this.generation || this._transport !== transport) return;
     this._transport = null;
@@ -928,10 +927,12 @@ class DshManager extends EventEmitter {
     this._revokeCaptainControlToken();
     this.sessionCookie = '';
     if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
-    const message = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
+    const rawMessage = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
+    const message = summarizeErrorText(rawMessage, { fallback: rawMessage });
+    const detail = [rawMessage !== message ? rawMessage : '', typeof info.output === 'string' ? info.output.trim() : ''].filter(Boolean).join('\n');
     this.error = message;
-    this.log(message, 'error');
-    this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null) });
+    for (const line of String(detail || message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
+    this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null, detail) });
   }
 
   /** @param {any} error @param {() => boolean} isCurrent @param {any} transport @param {any} spawnedChild */
@@ -946,10 +947,11 @@ class DshManager extends EventEmitter {
     }
     if (!this.failure) {
       const message = formatHostFailureMessage(error);
+      const detail = formatHostFailureDetail(error);
       this.error = message;
-      for (const line of String(message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
+      for (const line of String(detail || message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
       const { code, signal } = extractTransportExitStatus(error);
-      this.setState('error', { error: message, failure: failureRecord('startup', message, code, signal) });
+      this.setState('error', { error: message, failure: failureRecord('startup', message, code, signal, detail) });
     }
     await transport?.stop(false).catch(() => { /* cleanup after startup abort */ });
     if (this._transport === transport) this._transport = null;
@@ -1094,11 +1096,12 @@ class DshManager extends EventEmitter {
         }
       }
     } catch (error) {
-      const message = error?.message || String(error);
-      this.log(message, 'error');
+      const message = formatHostFailureMessage(error);
+      const detail = formatHostFailureDetail(error);
+      for (const line of String(detail || message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
       const fallbackPid = targetPid ?? pidFilePid(this._readPidFile());
       if (fallbackPid && !this._processAlive(fallbackPid)) return this._finishIdleStop(child);
-      this.setState('error', { error: message, failure: failureRecord('stop', message, null, null) });
+      this.setState('error', { error: message, failure: failureRecord('stop', message, null, null, detail) });
       throw error;
     }
     this._finishIdleStop(child);

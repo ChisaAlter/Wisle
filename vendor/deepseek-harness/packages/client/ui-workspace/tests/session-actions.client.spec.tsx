@@ -19,7 +19,7 @@ import type { GlobalStandardProps, PropsLocale, PropsRenderSlots, PropsRuntime }
 import { allowAllAccess, bindSnapshotSelector, makeTranslate, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { registerToasts } from '../src/client/toast/register.ts'
-import { ArchiveToastEntry } from '../src/client/toast/Toast.tsx'
+import { ArchiveToastEntry, WorkspaceToast } from '../src/client/toast/Toast.tsx'
 import type { ArchiveToastEntryProps } from '../src/client/contract/toast.ts'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -774,5 +774,13 @@ describe('RowActionToast', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('forwards error tone through WorkspaceToast', async () => {
+    render(<WorkspaceToast seq={1} text="Workspace error" tone="error" onDone={vi.fn()} />)
+    await act(async () => { await Promise.resolve() })
+    const alert = screen.getByRole('alert')
+    expect(alert.getAttribute('data-tone')).toBe('error')
+    expect(alert.textContent).toContain('Workspace error')
   })
 })

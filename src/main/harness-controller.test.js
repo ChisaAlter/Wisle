@@ -1772,3 +1772,53 @@ test('Phase B runs independent built-ins concurrently while preserving exact pat
     await f.controller.shutdown();
   }
 });
+
+test('HarnessController exposes failure.detail on snapshot and inspects detail for plugin-tree vs port-bind classification', async () => {
+  const { DesktopHostFatalError } = require('./desktop-host-process');
+  const f = fixture();
+  try {
+    // 1. Plugin-tree signal hidden only in failure.detail must still trigger looksLikePluginTreeFailure.
+    f.dsh.setState('error', {
+      error: 'plugin boot failed',
+      failure: {
+        phase: 'startup',
+        message: 'plugin boot failed',
+        detail: '--- startup composition ---\nERR_MODULE_NOT_FOUND: Cannot find package "broken-plugin"',
+        code: 1,
+        signal: null,
+        occurredAt: new Date().toISOString(),
+      },
+    });
+    const snap = f.controller.snapshot();
+    assert.equal(snap.error, 'plugin boot failed');
+    assert.equal(snap.failure.message, 'plugin boot failed');
+    assert.match(snap.failure.detail, /ERR_MODULE_NOT_FOUND/);
+    assert.equal(f.controller.looksLikePluginTreeFailure(), true);
+
+    // 2. Port-bind error in failure.detail must veto required-plugin startup classification.
+    f.dsh.setState('error', {
+      error: 'dsh: startup failed: 1 required plugin did not activate',
+      failure: {
+        phase: 'startup',
+        message: 'dsh: startup failed: 1 required plugin did not activate',
+        detail: 'dsh: startup failed: 1 required plugin did not activate\n  webserver (required)\n    Error: listen EADDRINUSE: address already in use 127.0.0.1:3080',
+        code: 1,
+        signal: null,
+        occurredAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(f.controller.looksLikePluginTreeFailure(), false);
+
+    // 3. writePluginSkip stores concise reason while keeping full detail lines in logTail.
+    const fatal = new DesktopHostFatalError(
+      'dsh: startup failed: 1 required plugin did not activate\n\nFailed plugins (1):\n  web-startup\n    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module "x.js"\n        at foo (bar.js:1:1)',
+      '--- startup entries ---\nverbose-entry-marker',
+    );
+    f.controller.writePluginSkip(fatal);
+    assert.ok(f.controller.pluginRecovery.reason.length <= 220);
+    assert.doesNotMatch(f.controller.pluginRecovery.reason, /verbose-entry-marker/);
+    assert.ok(f.controller.pluginRecovery.logTail.some((line) => line.includes('verbose-entry-marker')));
+  } finally {
+    await f.controller.shutdown();
+  }
+});

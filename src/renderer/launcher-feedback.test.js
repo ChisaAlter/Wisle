@@ -124,10 +124,32 @@ test('real Electron: floating results preserve layout, safe confirmation and tas
   assert.equal(result.importRefused.buttonBusy, 'true', 'a cancellation refusal does not finish the import');
   assert.equal(result.importCalls.length, 1);
   assert.deepEqual(result.importCancelCalls, result.importCalls, 'cancel names its actual operation');
-  assert.equal(result.boot.floatingFailure, true);
+  assert.equal(result.boot.floatingFailure, false, 'boot failure renders inside the unified bottom ticker, not a floating feedback pane');
+  assert.equal(result.boot.hasFailureCard, false, 'separate mid-ocean #failure-card is removed');
+  assert.equal(result.boot.errorToastCount, 0, 'boot failure spawns zero corner toasts');
   assert.deepEqual(result.boot.longFailure, result.boot.before, 'long failure copy leaves the boot brand in place');
+  assert.deepEqual(result.boot.expandedFailure, result.boot.before, 'expanding failure details leaves the boot brand in place');
+  assert.deepEqual(result.boot.foldedFailure, result.boot.before, 'folding the bottom error popup leaves the boot brand in place');
+  assert.equal(result.boot.failurePopup.mode, 'error');
+  assert.equal(result.boot.failurePopup.expanded, true);
+  assert.equal(result.boot.failurePopup.belowHorizon, true, 'bottom error popup anchors below the horizon hairline');
+  assert.equal(result.boot.failurePopup.belowActions, true, 'bottom error popup never overlaps action buttons');
+  assert.equal(result.boot.failurePopup.anchoredBottom, true, 'bottom error popup expands upward from the bottom pill');
+  assert.ok(result.boot.failurePopup.height < 160, `collapsed bottom error popup should stay compact (got ${result.boot.failurePopup.height}px)`);
+  assert.ok(result.boot.failurePopup.summaryLen < 180, 'boot failure summary must stay concise');
+  assert.equal(result.boot.failurePopup.detailHidden, true, 'raw stack details stay collapsed by default');
+  assert.equal(result.boot.failurePopup.toggleHidden, false, 'toggle button appears when stack details exist');
+  assert.equal(result.boot.expandedPopup.detailHidden, false);
+  assert.equal(result.boot.expandedPopup.detailHasStack, true);
+  assert.equal(result.boot.expandedPopup.belowActions, true, 'expanded diagnostic well never overlaps actions');
+  assert.ok(result.boot.expandedPopup.height < 320, `expanded bottom error popup should stay bounded (got ${result.boot.expandedPopup.height}px)`);
+  assert.equal(result.boot.foldedPopup.folded, true);
+  assert.ok(result.boot.foldedPopup.height <= 40, `folded bottom error pill should stay compact (got ${result.boot.foldedPopup.height}px)`);
+  assert.match(result.boot.foldedPopup.line, /public-url-D_dMK-yI\.js/);
+  assert.equal(result.boot.foldedPopup.expandVisible, true);
   assert.deepEqual(result.boot.afterSave, result.boot.before, 'log-save feedback leaves the boot scene in place');
   assert.match(result.boot.saved.text, /^日志已保存：C:\\fixture\\boot\.log$/);
+  assert.equal(result.boot.saved.toasts, 0, 'log-save confirmation renders inside bottom ticker with zero corner toasts');
   assert.doesNotMatch(result.boot.saved.ticker, /日志已保存/);
   assert.equal(result.boot.saved.logCount, 1, 'operation feedback does not alter business logs');
   assert.deepEqual(result.errors, []);
@@ -187,11 +209,16 @@ test('real Electron: boot controls keep async feedback in place and preserve can
     assert.equal(action.after.busy, null);
   }
   assert.equal(boot.saveCancelled.after.disabled, false);
-  assert.equal(boot.saveCancelled.toasts, 0, 'SaveDialog cancellation cannot claim a successful save');
-  for (const action of [boot.saveFailed, boot.cancelFailed, boot.openFailed]) assert.equal(action.after.disabled, false, 'failed operations allow the original retry');
-  assert.match(boot.saveFailed.toast, /保存日志失败：.*fixture save disconnected/);
-  assert.match(boot.cancelFailed.toast, /取消失败：.*fixture cancellation disconnected/);
-  assert.match(boot.openFailed.toast, /打开启动器失败：.*fixture launcher unavailable/);
+  assert.equal(boot.saveCancelled.noticeHidden, true, 'SaveDialog cancellation cannot claim a successful save');
+  assert.equal(boot.saveCancelled.toasts, 0, 'SaveDialog cancellation spawns zero toasts');
+  for (const action of [boot.saveFailed, boot.cancelFailed, boot.openFailed]) {
+    assert.equal(action.after.disabled, false, 'failed operations allow the original retry');
+    assert.equal(action.toasts, 0, 'boot action errors route into bottom ticker with zero corner toasts');
+  }
+  assert.equal(boot.saveFailed.dismissVisible, true, 'action error over startup failure exposes dismiss/back affordance');
+  assert.match(boot.saveFailed.message, /保存日志失败：.*fixture save disconnected/);
+  assert.match(boot.cancelFailed.message, /取消失败：.*fixture cancellation disconnected/);
+  assert.match(boot.openFailed.message, /打开启动器失败：.*fixture launcher unavailable/);
   assert.equal(boot.cancelSucceeded.after.hidden, true, 'accepted cancellation ends the scheduled recovery');
   assert.equal(boot.openSucceeded.after.disabled, false);
   assert.equal(boot.openSucceeded.toasts, 0);
@@ -441,4 +468,23 @@ test('transient error toasts expose a close button, dismiss on document Escape w
   // 4. Subsequent Escape with no mounted toasts reaches the modal listener.
   doc.dispatchKeydown('Escape');
   assert.equal(modalClosedCount, 1, 'Escape reaches modal once no toasts remain');
+
+  // 5. Verbose / stack-trace error toasts summarize into concise copy + collapsible detail well and pause while expanded.
+  const rawStack = 'TypeError: Cannot read properties of undefined\n    at foo (a.js:1:1)\n    at bar (b.js:2:2)\n    at baz (c.js:3:3)';
+  ctx.shellFeedback.notice({ body: rawStack, tone: 'error', holdMs: 5000 });
+  const verboseToast = stack.querySelector('.shell-feedback-toast');
+  assert.ok(verboseToast, 'verbose error toast mounted');
+  assert.equal(verboseToast.querySelector('.shell-feedback-text').textContent, 'TypeError: Cannot read properties of undefined');
+  const detailPre = verboseToast.querySelector('.shell-feedback-detail');
+  assert.ok(detailPre, 'collapsible detail <pre> rendered');
+  assert.equal(detailPre.hidden, true, 'detail starts collapsed');
+  assert.match(detailPre.textContent, /at foo \(a\.js:1:1\)/);
+  const toggleBtn = verboseToast.querySelector('.shell-feedback-detail-btn');
+  assert.ok(toggleBtn, 'details toggle button rendered');
+  toggleBtn.dispatch('click', {});
+  assert.equal(detailPre.hidden, false, 'clicking details expands <pre>');
+  assert.equal(verboseToast.classList.contains('shell-feedback-paused'), true, 'expanding details pauses auto-dismiss');
+  toggleBtn.dispatch('click', {});
+  assert.equal(detailPre.hidden, true, 'clicking details again collapses <pre>');
+  doc.dispatchKeydown('Escape');
 });

@@ -26,9 +26,41 @@
  * @typedef {Object} LauncherStatus
  * @property {LauncherForensics | null} [forensics]
  * @property {{ skipUserPlugins?: boolean } | null} [recovery]
- * @property {{ ok?: boolean | null, error?: string, skipped?: Array<{ label: string, error?: string }> } | null} [lastStart]
+ * @property {{ ok?: boolean | null, error?: string, detail?: string, skipped?: Array<{ label: string, error?: string }> } | null} [lastStart]
  * @property {{ state?: string, pluginRecovery?: { skipUserPlugins?: boolean } } | null} [desktop]
  */
+
+/** @type {{ summarizeErrorText?: (raw: unknown, opts?: { maxChars?: number, fallback?: string }) => string, isVerboseErrorText?: (raw: unknown, maxChars?: number) => boolean } | null} */
+const sharedErrorFormat = typeof require === 'function'
+  ? (() => { try { return require('./error-format'); } catch { return null; } })()
+  : null;
+
+const MAX_VERDICT_ERROR_CHARS = 220;
+
+/**
+ * Browser-safe fallback summarizer when launcher-recovery.js is loaded via <script>.
+ * @param {string} raw
+ * @returns {{ summary: string, truncated: boolean }}
+ */
+function summarizeLastStartError(raw) {
+  const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return { summary: '', truncated: false };
+  if (sharedErrorFormat && typeof sharedErrorFormat.summarizeErrorText === 'function') {
+    const summary = sharedErrorFormat.summarizeErrorText(text, { maxChars: MAX_VERDICT_ERROR_CHARS, fallback: '' });
+    const truncated = Boolean(sharedErrorFormat.isVerboseErrorText?.(text, MAX_VERDICT_ERROR_CHARS)) || summary !== text;
+    return { summary, truncated };
+  }
+  const lines = text
+    .split('\n')
+    .filter((line) => !/^\s*at\s+/.test(line) && !/^---\s+startup\b/i.test(line.trim()))
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const first = (lines[0] || text.split('\n')[0] || '').replace(/\s+/g, ' ').trim();
+  const clipped = first.length > MAX_VERDICT_ERROR_CHARS
+    ? `${first.slice(0, MAX_VERDICT_ERROR_CHARS - 1).trimEnd()}…`
+    : first;
+  return { summary: clipped, truncated: text.includes('\n') || text.length > MAX_VERDICT_ERROR_CHARS };
+}
 
 /** @returns {boolean} */
 function isEn() {
@@ -257,15 +289,23 @@ function suspectsVerdict(rawNames) {
     : '插件加载失败。可逐项禁用下列插件后重新启动。';
 }
 
-/** @param {string | undefined} error */
-function lastStartFailureVerdict(error) {
-  return isEn()
-    ? `Last startup failed: ${error || 'Unknown reason'}`
-    : `上次启动失败：${error || '原因未知'}`;
+/**
+ * @param {string | undefined} error
+ * @param {string | undefined} [detail]
+ */
+function lastStartFailureVerdict(error, detail) {
+  const { summary, truncated } = summarizeLastStartError(error || '');
+  const hasMore = truncated || Boolean(detail && String(detail).trim() && String(detail).trim() !== summary);
+  if (isEn()) {
+    const body = summary || 'Unknown reason';
+    return hasMore ? `Last startup failed: ${body} (see logs for full diagnostics)` : `Last startup failed: ${body}`;
+  }
+  const body = summary || '原因未知';
+  return hasMore ? `上次启动失败：${body}（完整诊断请查看日志）` : `上次启动失败：${body}`;
 }
 
 /**
- * @param {{ ok?: boolean|null, error?: string }|null|undefined} lastStart
+ * @param {{ ok?: boolean|null, error?: string, detail?: string }|null|undefined} lastStart
  * @param {{ skipUserPlugins?: boolean, reason?: string }|null|undefined} recovery
  * @param {LauncherForensics | null | undefined} forensics
  * @returns {string}
@@ -283,7 +323,7 @@ function recoveryVerdict(lastStart, recovery, forensics) {
   if (forensics?.pluginTreeFailure || (forensics?.suspects && forensics.suspects.length)) {
     return suspectsVerdict((forensics.suspects || []).map((row) => row.name));
   }
-  if (lastStart?.ok === false) return lastStartFailureVerdict(lastStart.error);
+  if (lastStart?.ok === false) return lastStartFailureVerdict(lastStart.error, lastStart.detail);
   if (skippedBuiltins(lastStart).length) return skippedBuiltinsVerdict(lastStart);
   return isEn()
     ? 'Desktop is not ready. Review the plugins below and restart.'

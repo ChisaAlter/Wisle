@@ -76,11 +76,13 @@ main#center header .close:active:not(:disabled) {
   flex: none;
   margin: 0 24px 16px;
   padding: 12px;
+  max-height: 160px;
+  overflow-y: auto;
   border-radius: var(--dsw-radius-md);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-layer-1));
   border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 38%, var(--dsw-alias-border-l2));
 }
-#problem p { padding: 0; font-size: 13px; line-height: 20px; }
+#problem p { padding: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
 #problem-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 #problem-actions button {
   height: 28px;

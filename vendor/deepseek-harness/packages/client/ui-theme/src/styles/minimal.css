@@ -57,7 +57,8 @@
 }
 
 :root[data-dsh-minimal] [role='dialog'],
-:root[data-dsh-minimal] [role='menu'] {
+:root[data-dsh-minimal] [role='menu'],
+:root[data-dsh-minimal] [data-dsh-toast] {
   outline: 1px solid var(--dsw-alias-border-l3);
   outline-offset: -1px;
 }

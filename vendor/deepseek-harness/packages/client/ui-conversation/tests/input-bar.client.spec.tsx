@@ -1142,6 +1142,8 @@ describe('image draft rail', () => {
       paste()
       expect(view.getByRole('alert').textContent).toContain('仅支持 PNG、JPG、WebP、GIF 格式的图片')
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(view.getByRole('alert').textContent).toContain('仅支持 PNG、JPG、WebP、GIF 格式的图片')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(view.queryByRole('alert')).toBeNull()
       // The identical rejection re-announces: the toast is keyed per show.
       paste()
@@ -2578,6 +2580,8 @@ describe('strips and variants', () => {
       expect(send.view.getByRole('alert').textContent).toContain('boom (session/agent-busy)')
       expect(send.view.queryByRole('button', { name: 'Retry' })).toBeNull()
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(send.view.getByRole('alert').textContent).toContain('boom (session/agent-busy)')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(send.view.queryByRole('alert')).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -2592,6 +2596,8 @@ describe('strips and variants', () => {
       expect(view.getByRole('alert').textContent).toContain('命令失败了')
       expect(view.queryByRole('status')).toBeNull()
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(view.getByRole('alert').textContent).toContain('命令失败了')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(view.queryByRole('alert')).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -2611,8 +2617,6 @@ describe('strips and variants', () => {
       expect(document.activeElement).toBe(textarea)
       expect(shell.snapshot.draft).toBe('保留的草稿')
       act(() => { vi.advanceTimersByTime(4000) })
-      expect(view.getByRole('alert')).toBe(toast)
-      act(() => { vi.advanceTimersByTime(3000) })
       expect(view.queryByRole('alert')).toBeNull()
       expect(shell.snapshot.draft).toBe('保留的草稿')
     } finally {

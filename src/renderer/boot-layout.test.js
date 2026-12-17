@@ -70,6 +70,29 @@ async function measure(width, height) {
     const subRect = subRange.getBoundingClientRect();
     const statusRect = document.getElementById('status').getBoundingClientRect();
     const horizonRect = document.querySelector('.horizon').getBoundingClientRect();
+    const actionsRect = document.getElementById('actions').getBoundingClientRect();
+    const tickerEl = document.getElementById('ticker');
+    const tickerRect = document.getElementById('ticker-inner').getBoundingClientRect();
+    const readBrand = () => {
+      const r = brand.getBoundingClientRect();
+      return { x: Number(r.x.toFixed(2)), y: Number(r.y.toFixed(2)), width: Number(r.width.toFixed(2)), height: Number(r.height.toFixed(2)) };
+    };
+    const brandInitial = readBrand();
+    // Simulate a verbose startup error with collapsible stack detail in the unified bottom popup.
+    const longStack = Array.from({ length: 30 }, (_, i) => '    at frame' + i + ' (file:///C:/app/chunk-' + i + '.js:' + (i + 1) + ':5)').join(String.fromCharCode(10));
+    if (typeof showFailure === 'function') {
+      showFailure('运行组件文件缺失（public-url-D_dMK-yI.js），请重新构建或重新安装 Wisle。', 'Error [ERR_MODULE_NOT_FOUND]' + String.fromCharCode(10) + longStack);
+    }
+    const tickerCollapsedRect = document.getElementById('ticker-inner').getBoundingClientRect();
+    const brandErrorCollapsed = readBrand();
+    const toggleBtn = document.getElementById('failure-toggle');
+    if (toggleBtn && !toggleBtn.hidden) toggleBtn.click();
+    const tickerExpandedRect = document.getElementById('ticker-inner').getBoundingClientRect();
+    const brandErrorExpanded = readBrand();
+    const collapseBtn = document.getElementById('ticker-collapse');
+    if (collapseBtn) collapseBtn.click();
+    const tickerFoldedRect = document.getElementById('ticker-inner').getBoundingClientRect();
+    const brandErrorFolded = readBrand();
     return {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -81,6 +104,18 @@ async function measure(width, height) {
       subTop: Number(subRect.top.toFixed(2)),
       statusBottom: Number(statusRect.bottom.toFixed(2)),
       horizonTop: Number(horizonRect.top.toFixed(2)),
+      actionsBottom: Number(actionsRect.bottom.toFixed(2)),
+      tickerMode: tickerEl ? tickerEl.dataset.mode : '',
+      tickerTop: Number(tickerRect.top.toFixed(2)),
+      tickerCollapsedTop: Number(tickerCollapsedRect.top.toFixed(2)),
+      tickerExpandedTop: Number(tickerExpandedRect.top.toFixed(2)),
+      tickerFoldedHeight: Number(tickerFoldedRect.height.toFixed(2)),
+      hasFailureCard: Boolean(document.getElementById('failure-card')),
+      toastCount: document.querySelectorAll('.shell-feedback-toast').length,
+      brandInitial,
+      brandErrorCollapsed,
+      brandErrorExpanded,
+      brandErrorFolded,
       fontSize: getComputedStyle(glyphs || brand).fontSize,
     };
   })()\`);
@@ -163,6 +198,23 @@ test('real Electron: boot page title Wisle renders wider than subtitle across re
     assert.ok(
       item.horizonTop > item.statusBottom,
       `expected status bottom (${item.statusBottom}px) above horizon (${item.horizonTop}px) at ${item.width}x${item.height}`,
+    );
+    assert.equal(item.hasFailureCard, false, 'mid-ocean #failure-card must not exist');
+    assert.equal(item.toastCount, 0, 'boot screen must not spawn separate corner toasts');
+    assert.deepEqual(item.brandErrorCollapsed, item.brandInitial, `brand geometry must stay immutable in error popup at ${item.width}x${item.height}`);
+    assert.deepEqual(item.brandErrorExpanded, item.brandInitial, `brand geometry must stay immutable with expanded detail at ${item.width}x${item.height}`);
+    assert.deepEqual(item.brandErrorFolded, item.brandInitial, `brand geometry must stay immutable when folded at ${item.width}x${item.height}`);
+    assert.ok(
+      item.tickerCollapsedTop > item.actionsBottom,
+      `expected bottom error popup top (${item.tickerCollapsedTop}px) below actions bottom (${item.actionsBottom}px) at ${item.width}x${item.height}`,
+    );
+    assert.ok(
+      item.tickerExpandedTop > item.actionsBottom,
+      `expected expanded detail bottom popup top (${item.tickerExpandedTop}px) below actions bottom (${item.actionsBottom}px) at ${item.width}x${item.height}`,
+    );
+    assert.ok(
+      item.tickerFoldedHeight <= 40,
+      `expected folded bottom error pill to stay compact (${item.tickerFoldedHeight}px) at ${item.width}x${item.height}`,
     );
   }
 });

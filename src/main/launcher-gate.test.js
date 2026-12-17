@@ -684,3 +684,33 @@ test('background startup passes inactive presentation only to the initial gate a
     }
   }
 });
+
+test('recordLastDesktopStart and writeLastDesktopStart store concise error summary separately from bounded detail', async () => {
+  const { DesktopHostFatalError } = require('./desktop-host-process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-last-start-summary-'));
+  try {
+    const rawHostMsg = [
+      'dsh: startup failed: 2 required plugins did not activate',
+      '',
+      'Failed plugins (2):',
+      '  web-startup',
+      "    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\app\\lib\\missing.js'",
+      '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
+    ].join('\n');
+    const hugeDiag = `--- startup composition ---\n${'z'.repeat(20_000)}`;
+    await assert.rejects(
+      () => recordLastDesktopStart(dir, async () => { throw new DesktopHostFatalError(rawHostMsg, hugeDiag); }),
+      /startup failed: 2 required plugins did not activate/,
+    );
+    const saved = readLastDesktopStart(dir);
+    assert.equal(saved.ok, false);
+    assert.ok(saved.error.length <= 220);
+    assert.equal(saved.error.includes('\n'), false);
+    assert.doesNotMatch(saved.error, /at finalizeResolution/);
+    assert.ok(typeof saved.detail === 'string' && saved.detail.length > saved.error.length);
+    assert.ok(saved.detail.length <= 8 * 1024);
+    assert.match(saved.detail, /--- startup composition ---/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

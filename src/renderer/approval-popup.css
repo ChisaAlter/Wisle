@@ -446,10 +446,12 @@ body {
   bottom: auto;
   z-index: 5;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   width: max-content;
   max-width: calc(100% - 24px);
+  max-height: 84px;
+  overflow: hidden;
   padding: 8px 12px;
   border: 0;
   border-radius: var(--dsw-radius-md);
@@ -483,6 +485,10 @@ body {
 
 .toast-text {
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
