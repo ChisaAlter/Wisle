@@ -190,7 +190,7 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsw-alias-illustration-background': '#1f2229',
     '--dsh-chrome-topbar-bg': '#111215',
     '--dsh-sidebar-bg': '#111215',
-    '--dsh-chrome-tab-active-bg': '#22252d',
+    '--dsh-chrome-tab-active-bg': '#181a1f',
     '--dsh-sidebar-row-selected-bg': '#1f2229',
     '--dsh-workspace-surface-bg': '#181a1f',
     '--dsh-composer-bg': '#22252d',
@@ -362,14 +362,11 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       : isCrystal
         ? (isDark ? Math.round(10 + 76 * s) : Math.round(18 + 74 * s))
         : (isDark ? Math.round(12 + 78 * s) : Math.round(22 + 72 * s))
-    const l2Total = s >= 1
-      ? 100
-      : isCrystal
-        ? (isDark ? Math.round(18 + 74 * s) : Math.round(28 + 66 * s))
-        : (isDark ? Math.round(22 + 72 * s) : Math.round(32 + 64 * s))
     const l2SurfaceAlpha = s >= 1
       ? 100
-      : Math.max(0, Math.round(((l2Total - l0TintPercent) / Math.max(1, 100 - l0TintPercent)) * 100))
+      : isCrystal
+        ? (isDark ? Math.round(16 + 72 * s) : Math.round(24 + 68 * s))
+        : (isDark ? Math.round(20 + 68 * s) : Math.round(30 + 62 * s))
     const l1TabAlpha = isDark ? Math.round(22 + 78 * s) : Math.round(52 + 48 * s)
     const l1RowAlpha = isDark ? Math.round(18 + 82 * s) : Math.round(44 + 56 * s)
     const l3ComposerAlpha = isDark ? Math.round(36 + 64 * s) : Math.round(52 + 48 * s)
@@ -422,10 +419,10 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   }
 
   // Painted backdrops (gradient / wallpaper): keep total effective L2 workspace
-  // opacity equal to the canonical `l2Total` curve (`(s ** 1.2) * 94`) while
+  // opacity equal to the canonical `l2Total` curve (`14 + 80 * s`) while
   // assigning a restrained L0 frame/sidebar tint and the remaining incremental
   // alpha to L2 so L0 < L2 < L3 holds without double-darkening the workspace.
-  const l2Total = Math.round((s ** 1.2) * 94)
+  const l2Total = Math.round(14 + 80 * s)
   const l0TintPercent = s >= 1 ? 84 : Math.round((s ** 1.2) * 80)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
@@ -664,7 +661,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
         : (isDark ? Math.round(74 + 24 * s) : Math.round(80 + 18 * s))
 
   const surfaceSolid = solidColor(base, mode, '--dsh-workspace-surface-bg')
-  const tabSolid = solidColor(base, mode, '--dsh-chrome-tab-active-bg')
+  const viewpillSolid = solidColor(base, mode, '--dsh-viewpill-active-bg', '--dsh-panel-elevated-bg')
   const rowSolid = solidColor(base, mode, '--dsh-sidebar-row-selected-bg')
   const composerSolid = solidColor(base, mode, '--dsh-composer-bg')
   const panelSolid = solidColor(base, mode, '--dsh-panel-bg')
@@ -696,7 +693,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     tokens['--dsh-sidebar-bg'] = 'transparent'
     tokens['--dsw-specific-sidebar-fill'] = 'transparent'
   }
-  const tabActiveBg = mode === 'dark' && s < 0.96
+  const elevatedPillBg = mode === 'dark' && s < 0.96
     ? (transparentLive
         ? 'rgba(255, 255, 255, 0.14)'
         : nativeWindowMaterial
@@ -704,12 +701,14 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
           : `rgba(255, 255, 255, ${(0.12 + 0.07 * s).toFixed(3)})`)
     : (mode === 'light' && transparentLive
         ? 'rgba(255, 255, 255, 0.56)'
-        : mixAlpha(tabSolid, mode === 'light' && s < 0.96 ? Math.max(m.l1TabAlpha, Math.round(62 + 36 * s)) : m.l1TabAlpha))
-  tokens['--dsh-chrome-tab-active-bg'] = tabActiveBg
+        : mixAlpha(viewpillSolid, mode === 'light' && s < 0.96 ? Math.max(m.l1TabAlpha, Math.round(62 + 36 * s)) : m.l1TabAlpha))
+  const workspaceSurfaceBg = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
+  tokens['--dsh-workspace-surface-bg'] = workspaceSurfaceBg
+  tokens['--dsh-chrome-tab-active-bg'] = workspaceSurfaceBg
   if (s < 0.96) {
     tokens['--dsh-chrome-tab-active-shadow'] = mode === 'dark'
-      ? '0 1px 2px rgba(0, 0, 0, 0.10)'
-      : '0 1px 2px rgba(15, 23, 42, 0.05)'
+      ? '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(0, 0, 0, 0.10)'
+      : '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(15, 23, 42, 0.05)'
   }
   tokens['--dsh-sidebar-row-selected-bg'] = mode === 'dark' && s < 0.96
     ? (transparentLive
@@ -720,7 +719,6 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     : (mode === 'light' && transparentLive
         ? 'rgba(255, 255, 255, 0.42)'
         : mixAlpha(rowSolid, m.l1RowAlpha))
-  tokens['--dsh-workspace-surface-bg'] = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
   tokens['--dsh-composer-bg'] = mixAlpha(composerSolid, m.l3ComposerAlpha)
   tokens['--dsh-panel-bg'] = mixAlpha(panelSolid, m.l3PanelAlpha)
   tokens['--dsh-modal-panel-bg'] = translucentSurface(panelSolid, m.l3ModalPanelAlpha, mode, darkOverlayLift)
@@ -757,7 +755,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ['--dsw-alias-settings-card-fill', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
     ['--dsw-alias-markdown-placeholder', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
     ['--dsw-alias-illustration-background', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
-    ['--dsw-alias-button-elevated-fill', '--dsh-chrome-tab-active-bg', buttonElevatedAlpha, darkCardLift * 0.8],
+    ['--dsw-alias-button-elevated-fill', '--dsh-panel-elevated-bg', buttonElevatedAlpha, darkCardLift * 0.8],
     ['--dsw-alias-button-floating-fill', '--dsh-panel-card-bg', buttonFloatingAlpha, darkCardLift],
     ['--dsw-alias-button-floating-hover', '--dsh-panel-card-bg', buttonFloatingHoverAlpha, Math.min(0.45, darkCardLift * 1.2)],
     ['--dsw-alias-button-ghost-active-fill', '--dsh-panel-rail-bg', tintWashAlpha, darkCardLift * 0.85],
@@ -767,7 +765,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ['--dsw-specific-sidebar-nav-item-active-accent', '--dsw-specific-bubble', transparentLive ? (isDark ? 34 : 52) : Math.round((isDark ? 36 : 56) + (nativeWindowMaterial ? 64 : 40) * s), darkSubtleLift * 0.7],
     ['--dsw-alias-markdown-code-block', '--dsh-codeblock-bg', codeblockAlpha, darkSubtleLift * 0.55],
     ['--dsh-codeblock-bg', '--dsw-alias-markdown-code-block', codeblockAlpha, darkSubtleLift * 0.55],
-    ['--dsw-alias-markdown-code-segment-selected', '--dsh-chrome-tab-active-bg', buttonElevatedAlpha, darkCardLift * 0.9],
+    ['--dsw-alias-markdown-code-segment-selected', '--dsh-panel-elevated-bg', buttonElevatedAlpha, darkCardLift * 0.9],
     ['--dsw-alias-markdown-citation', '--dsh-panel-card-bg', tintWashAlpha, darkCardLift],
     ['--dsw-alias-markdown-tag', '--dsh-panel-subtle-bg', tintWashAlpha, darkCardLift],
     ['--dsw-specific-input-major', '--dsh-composer-bg', m.l3ComposerAlpha, darkCardLift * 0.75],
@@ -795,7 +793,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     : (isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.055)')
   tokens['--dsh-viewpill-active-bg'] = transparentLive
     ? (isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.56)')
-    : tabActiveBg
+    : elevatedPillBg
   if (s < 0.96) {
     tokens['--dsh-viewpill-active-shadow'] = isDark
       ? '0 1px 2px rgba(0, 0, 0, 0.10)'

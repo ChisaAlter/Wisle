@@ -99,6 +99,7 @@ html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop=
 /* Full translucency wallpaper mode strips workspace card & outer chrome fills. */
 html:not([data-dsh-minimal])[data-dsh-transparent] body {
   --dsh-chrome-topbar-bg: transparent;
+  --dsh-chrome-tab-active-bg: transparent;
   --dsh-workspace-surface-bg: transparent;
   --dsh-sidebar-bg: transparent;
 }

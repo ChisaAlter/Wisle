@@ -46,7 +46,6 @@ html[data-dsh-skin='codex'] {
   --dsh-popover-radius: 10px;
   --dsh-popover-item-radius: 6px;
   --dsh-panel-card-radius: 10px;
-  --dsh-tab-radius: 7px;
   --dsh-row-radius: 6px;
   --dsh-sidebar-row-radius: var(--dsh-row-radius);
   --dsh-ctrl-radius: 6px;
@@ -275,7 +274,6 @@ html[data-dsh-skin='claude'] {
   --dsh-popover-radius: 14px;
   --dsh-popover-item-radius: 10px;
   --dsh-panel-card-radius: 14px;
-  --dsh-tab-radius: 10px;
   --dsh-row-radius: 10px;
   --dsh-sidebar-row-radius: var(--dsh-row-radius);
   --dsh-ctrl-radius: 10px;

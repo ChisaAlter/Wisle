@@ -489,28 +489,27 @@ const role = shellRole();
 const isMainFrame = process.isMainFrame === true;
 const api = isMainFrame ? buildShellApi(role, ipcRenderer) : null;
 
-// The shell owns native fullscreen state; the client uses this mark to clear
-// the macOS traffic-light inset when the system hides its window buttons.
+// Mirror native fullscreen/maximized/hidden state before first paint for
+// macOS traffic-light insets and window/workspace corner geometry.
 if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(role)
     && typeof window !== 'undefined' && typeof document !== 'undefined') {
-  let fullscreen = false;
-  // Ambient effects pause while the window is minimized or in the tray.
-  let hidden = false;
+  const windowState = { fullscreen: false, maximized: false, hidden: false };
   const isNativeFrame = nativeWindowFrameFlag();
   const markWindow = () => {
-    if (document.documentElement === null) return;
-    document.documentElement.dataset.platform = process.platform;
-    document.documentElement.toggleAttribute('data-fullscreen', fullscreen);
-    document.documentElement.toggleAttribute('data-dshd-window-hidden', hidden);
-    if (isNativeFrame) {
-      document.documentElement.toggleAttribute('data-native-window-frame', true);
-    }
+    const root = document.documentElement;
+    if (root === null) return;
+    root.dataset.platform = process.platform;
+    root.toggleAttribute('data-fullscreen', windowState.fullscreen);
+    root.toggleAttribute('data-window-maximized', windowState.maximized);
+    root.toggleAttribute('data-dshd-window-hidden', windowState.hidden);
+    if (isNativeFrame) root.toggleAttribute('data-native-window-frame', true);
   };
   /** @param {unknown} state */
   const applyWindowState = (state) => {
-    const view = /** @type {{ fullscreen?: unknown, visible?: unknown } | null | undefined} */ (state);
-    fullscreen = Boolean(view?.fullscreen);
-    if (typeof view?.visible === 'boolean') hidden = !view.visible;
+    const view = /** @type {{ fullscreen?: unknown, maximized?: unknown, visible?: unknown } | null | undefined} */ (state);
+    windowState.fullscreen = Boolean(view?.fullscreen);
+    windowState.maximized = Boolean(view?.maximized);
+    if (typeof view?.visible === 'boolean') windowState.hidden = !view.visible;
     markWindow();
   };
   if (document.documentElement === null) {

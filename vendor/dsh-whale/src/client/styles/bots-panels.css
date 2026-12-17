@@ -879,7 +879,7 @@
   padding: 0 6px;
   min-width: 0;
   border: none;
-  border-radius: var(--dsh-tab-radius, var(--dsw-radius-sm)) var(--dsh-tab-radius, var(--dsw-radius-sm)) 0 0;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)) var(--dsh-ctrl-radius, var(--dsw-radius-sm)) 0 0;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
