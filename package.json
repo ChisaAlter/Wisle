@@ -80,13 +80,13 @@
   "devDependencies": {
     "@types/ws": "^8.18.2",
     "dsh-shared": "file:vendor/dsh-shared",
-    "electron": "44.11.5",
+    "electron": "45.3.3",
     "electron-builder": "^26.18.0",
     "esbuild": "0.28.2",
     "eslint": "^10.15.0",
     "fast-check": "4.10.2",
     "globals": "^17.14.0",
-    "knip": "6.44.2",
+    "knip": "6.45.1",
     "pnpm": "12.19.0",
     "typescript": "6.0.3",
     "undici-types": "8.12.3"
