@@ -26,6 +26,7 @@ export const RPC_METHODS = Object.freeze({
   WORK_DIFF: sharedMethods.WORK_DIFF ?? 'bots.work.diff',
   WORK_MERGE: sharedMethods.WORK_MERGE ?? 'bots.work.merge',
   WORK_DISCARD: sharedMethods.WORK_DISCARD ?? 'bots.work.discard',
+  KICKOFF_DISMISS: sharedMethods.KICKOFF_DISMISS ?? 'bots.kickoff.dismiss',
 } as const);
 
 export type BotRpcMethodName = (typeof RPC_METHODS)[keyof typeof RPC_METHODS];
@@ -71,12 +72,28 @@ export interface BotKickoffScanItem {
   detail?: string;
 }
 
+export type BotKickoffFailureKind =
+  | 'model'
+  | 'quota'
+  | 'service'
+  | 'busy'
+  | 'request'
+  | 'interrupted';
+
 export interface BotKickoffState {
   status?: 'pending' | 'running' | 'ready' | 'failed';
   step?: 'create' | 'start' | 'first-message' | 'done';
-  error?: string;
-  failure?: 'model' | 'busy' | 'request' | 'service' | 'interrupted';
+  error?: string | null;
+  failure?: BotKickoffFailureKind | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  errorDetail?: string | null;
+  retryAfterMs?: number | null;
+  prompt?: string | null;
   attemptId?: string;
+  sessionId?: string | null;
+  startedAt?: number;
+  updatedAt?: number;
   scanItems?: BotKickoffScanItem[];
 }
 

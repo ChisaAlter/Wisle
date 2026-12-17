@@ -665,6 +665,7 @@ export function createSessionRuntime(deps) {
     startSideChat,
     sendKickoff: kickoffService.sendKickoff,
     retryKickoff: kickoffService.retryKickoff,
+    dismissKickoff: kickoffService.dismissKickoff,
     clearKickoff: kickoffService.clear,
     takeOverWorkspace,
     runSingleTurn,

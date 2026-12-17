@@ -420,6 +420,7 @@ export function buildRpcDispatchTable(runtime) {
     },
     'bots.delete': (p) => botsService.deleteBot(p?.botId ?? p?.id, { deleteFolder: p?.deleteFolder === true }),
     'bots.kickoff.retry': (p) => sessionRuntime.retryKickoff(p?.botId ?? p?.id, p),
+    'bots.kickoff.dismiss': (p) => sessionRuntime.dismissKickoff(p?.botId ?? p?.id, p),
     'bots.takeOver': (p) => sessionRuntime.takeOverWorkspace(p?.botId ?? p?.id, p),
     'bots.createOffer': (p) => botsService.createBot({
       ...p,
