@@ -76,7 +76,7 @@ const HOST_COMPILED_RUNTIME_MARKERS = [
   { pkg: '@deepseek-ai/dsh-spill', includes: ['sanitizeSpillText', 'SpillRedactionError'] },
   { pkg: '@deepseek-ai/dsh-spill-policy', includes: ['REDACTION_FAILURE_TEXT'] },
   { pkg: '@deepseek-ai/dsh-spill-local', includes: ['sanitizeSpillText'] },
-  { pkg: '@deepseek-ai/dsh-tool-executor-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)', '__ptcCatalog', 'ptc:dynamic-catalog-boundary'], excludes: ['logging the original settled content'] },
+  { pkg: '@deepseek-ai/dsh-tool-registry-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)', '__ptcCatalog', 'ptc:dynamic-catalog-boundary'], excludes: ['logging the original settled content'] },
   { pkg: '@deepseek-ai/dsh-mcp-client', includes: ['registerActiveSecret', 'unregisterActiveSecret', 'countInlineMcpTools'] },
   { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked', 'SubagentBriefTracker', 'prepareIsolatedWorktree'] },
   { pkg: '@deepseek-ai/dsh-tool-subagent', includes: ['worktree_base'] },
@@ -129,7 +129,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-chat/src/index.ts', includes: ['DSHD_WHALE_UI_ENABLED', 'whale-ui'] },
   { file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', includes: ['state-patch', 'whaleUiViewer'] },
   {
-    file: 'packages/client/ui-primitives/src/index.ts',
+    file: 'packages/client/ui-primitives/src/client/index.ts',
     exports: [
       'SettingsSelect', 'ReviewDiff', 'ResizeSeparator', 'DEFAULT_PROGRESSIVE_CHUNK_LINES',
       'SettingsPage', 'SettingsPageHeader', 'SettingsGroup', 'SettingsRow', 'SettingsFieldRow', 'SettingsTextarea', 'SettingsDirtyBar',
@@ -169,8 +169,8 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/core/tools/src/index.ts', includes: ['./redaction.ts', './end-turn.ts', 'setSessionAppendSanitizer'] },
   { file: 'packages/core/tools/src/redaction.ts', exports: ['redactContentBlocksWithStatus', 'redactToolResult', 'safeOutputPublish'] },
   { file: 'packages/core/tools/src/end-turn.ts', exports: ['createEndTurnTool', 'registerEndTurnTool'] },
-  { file: 'packages/core/tool-executor-ptc/src/ts-types.ts', includes: ['__ptcCatalog', 'ptc:dynamic-catalog-boundary'] },
-  { file: 'packages/core/tool-executor-ptc/src/ptc.ts', includes: ['ptc-program', 'safeOutputPublish'] },
+  { file: 'packages/core/tool-registry-ptc/src/ts-types.ts', includes: ['__ptcCatalog', 'ptc:dynamic-catalog-boundary'] },
+  { file: 'packages/core/tool-registry-ptc/src/ptc.ts', includes: ['ptc-program', 'safeOutputPublish'] },
   { file: 'packages/llm/llm/src/types.ts', includes: ['compactionThreshold', 'contextManagement'] },
   { file: 'packages/llm/llm/src/content.ts', exports: ['requireValidToolCallIdentity'] },
   { file: 'packages/llm/llm/src/retry-policy.ts', includes: ['STREAM_CLOSED'] },
@@ -206,7 +206,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/experimental/plugin-market-bundle/cordis.patch.yml', includes: ['DSHD_PLUGIN_MARKET_INDEX'] },
   { file: 'packages/shell/bash-local/src/index.ts', includes: ['GIT_TERMINAL_PROMPT'] },
   { file: 'packages/shell/pwsh-local/src/index.ts', includes: ['GIT_TERMINAL_PROMPT', 'PYTHONUTF8'] },
-  { file: 'patches/@earendil-works__pi-ai@1.3.0.patch', includes: ['subscription_sharing_workplace_individual_usage_limit_exceeded'] },
+  { file: 'patches/@earendil-works__pi-ai@1.9.0.patch', includes: ['forceDeveloperRole', 'openai-organization', 'buildRedirectUri'] },
 ];
 
 /**
