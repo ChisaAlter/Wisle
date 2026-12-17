@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { botItemQuestionLine } from '../../shared/bot-items.js';
 import { useBotsLocale } from '../store/bots-store';
 import { IconCheck, IconSend } from './Icons';
+import { isMacPlatform } from './bot-ui-helpers';
 
 export interface AskReplyOption {
   label: string;
@@ -352,9 +353,11 @@ export function BotItemQuestionStep({
         >
           <IconSend size={11} />
           <span>
-            {zh
-              ? `提交全部回答（已答 ${answeredCount}/${total}）`
-              : `${tr('bots.items.submitAnswers', 'Submit answers')} (${answeredCount}/${total})`}
+            {total === 1
+              ? (zh ? '提交回答' : tr('bots.items.submitAnswer', 'Submit answer'))
+              : zh
+                ? `提交全部回答（已答 ${answeredCount}/${total}）`
+                : `${tr('bots.items.submitAnswers', 'Submit answers')} (${answeredCount}/${total})`}
           </span>
         </button>
 
@@ -373,7 +376,9 @@ export function BotItemQuestionStep({
 
         {!locked && (
           <span className="dsh-bots-qstep-hint">
-            {tr('bots.items.shortcutSubmit', 'Cmd/Ctrl+Enter to send all')}
+            {zh
+              ? `${isMacPlatform() ? '⌘↩' : 'Ctrl+Enter'} ${total === 1 ? '提交' : '提交全部'}`
+              : `${isMacPlatform() ? '⌘↩' : 'Ctrl+Enter'} ${total === 1 ? 'to send' : 'to send all'}`}
           </span>
         )}
       </div>

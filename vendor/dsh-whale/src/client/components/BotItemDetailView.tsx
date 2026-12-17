@@ -25,7 +25,6 @@ import {
 } from '../../shared/bot-items.js';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -45,6 +44,8 @@ import {
   resolveItemQuestionEventId,
 } from './bot-quick-ask';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
+import { AccessibleMenu } from './Primitives';
+import { formatBotRelativeTime, toLocalDateTimeInputValue } from './bot-ui-helpers';
 import {
   BotItemQuestionStep,
   type AskQuestionShape,
@@ -220,7 +221,11 @@ function formatBytes(bytes: number): string {
 function eventSummaryText(ev: WorkItemEvent, zh: boolean): string {
   const data = ev.data ?? {};
   if (ev.kind === 'made') return zh ? '创建工作项' : 'Created this item';
-  if (ev.kind === 'linked') return zh ? '添加关联' : 'Added a link';
+  if (ev.kind === 'linked') {
+    return typeof data.ref === 'string' && data.ref.trim()
+      ? `${zh ? '添加关联' : 'Linked'}: ${data.ref.trim()}`
+      : (zh ? '添加关联' : 'Added a link');
+  }
   if (ev.kind === 'review') {
     if (data.action === 'submitted') return String(data.note || (zh ? '已提交验收' : 'Submitted for review'));
     if (data.action === 'rejected') return (zh ? '退回补充：' : 'Revision requested: ') + String(data.reason || '');
@@ -241,9 +246,6 @@ function eventSummaryText(ev: WorkItemEvent, zh: boolean): string {
   }
   if (ev.kind === 'unsnoozed') {
     return zh ? '已取消延后提醒' : 'Unsnoozed item';
-  }
-  if (ev.kind === 'linked' && typeof data.ref === 'string') {
-    return `${zh ? '关联' : 'Linked'}: ${data.ref}`;
   }
   if (ev.kind === 'reassigned') {
     if (data.assigneeKind === 'owner') {
@@ -344,8 +346,11 @@ export function BotItemDetailView({
   const inFlightAskRef = useRef<Set<string>>(new Set());
   const answeredAskRef = useRef<Set<string>>(new Set());
   const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [snoozeAnchor, setSnoozeAnchor] = useState<{ left: number; top: number; triggerEl: HTMLElement | null } | null>(null);
   const [customSnooze, setCustomSnooze] = useState('');
+  const [customSnoozeErr, setCustomSnoozeErr] = useState('');
   const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignAnchor, setReassignAnchor] = useState<{ left: number; top: number; triggerEl: HTMLElement | null } | null>(null);
   const [reassigning, setReassigning] = useState(false);
   const [closeBlockedReason, setCloseBlockedReason] = useState('');
   const [closeBlockedMsg, setCloseBlockedMsg] = useState<string | null>(null);
@@ -611,12 +616,18 @@ export function BotItemDetailView({
         return;
       }
 
-      // Type anywhere in detail pane (outside inputs) flows into comment composer.
+      // Type anywhere in detail pane (outside inputs & interactive controls) flows into comment composer.
+      const targetEl = event.target instanceof HTMLElement ? event.target : null;
+      const isInteractiveTarget = Boolean(
+        targetEl?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'),
+      );
       if (
         !event.ctrlKey
         && !event.metaKey
         && !event.altKey
         && event.key.length === 1
+        && !(event.key === ' ' && isInteractiveTarget)
+        && !isInteractiveTarget
         && !isEditableElement(event.target)
         && rootRef.current?.contains(event.target as Node)
         && composerRef.current
@@ -970,7 +981,7 @@ export function BotItemDetailView({
           typeof ev.data?.evidence === 'string' ? ev.data.evidence : '',
           typeof ev.data?.outputTail === 'string' ? ev.data.outputTail : '',
         ].filter(Boolean).join('\n'),
-        ts: ev.createdAt ? formatRelativeTime(ev.createdAt, now, locale) : '',
+        ts: ev.createdAt ? formatBotRelativeTime(ev.createdAt, now, locale) : '',
       })),
   ];
 
@@ -1149,37 +1160,56 @@ export function BotItemDetailView({
                   type="button"
                   className="dsh-bots-pbtn dsh-bots-pbtn-xs"
                   disabled={reassigning}
-                  onClick={() => {
+                  aria-haspopup="menu"
+                  aria-expanded={reassignOpen}
+                  onClick={(e) => {
                     setSnoozeOpen(false);
-                    setReassignOpen((prev) => !prev);
+                    if (reassignOpen) {
+                      setReassignOpen(false);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setReassignAnchor({ left: Math.max(8, rect.right - 196), top: rect.bottom + 4, triggerEl: e.currentTarget });
+                    setReassignOpen(true);
                   }}
                 >
                   <IconUsers size={11} />
                   <span>{tr('bots.items.reassign', 'Reassign owner')}</span>
                 </button>
                 {reassignOpen && (
-                  <div className="dsh-bots-pmenu" role="menu">
+                  <AccessibleMenu
+                    open
+                    onClose={() => setReassignOpen(false)}
+                    ariaLabel={tr('bots.items.reassign', 'Reassign owner')}
+                    triggerEl={reassignAnchor?.triggerEl}
+                    closeOnScroll
+                    className="dsh-bots-pmenu"
+                    data-dsh-bots-popover="item-reassign"
+                    style={{ position: 'fixed', left: reassignAnchor?.left ?? 16, top: reassignAnchor?.top ?? 48, minWidth: 188 }}
+                  >
                     <button
                       type="button"
+                      role="menuitem"
                       className="dsh-bots-pmenu-item"
                       onClick={() => void handleReassign({ assigneeKind: 'owner', label: tr('bots.items.reassignOwner', 'You (owner)') })}
                     >
                       {tr('bots.items.reassignOwner', 'You (owner)')}
                     </button>
-                    {allBots.filter((b) => b.id !== botId).length > 0 && <div className="dsh-bots-pmenu-sep" />}
+                    {allBots.filter((b) => b.id !== botId).length > 0 && <div className="dsh-bots-pmenu-sep" role="separator" />}
                     {allBots
                       .filter((b) => b.id !== botId)
                       .map((candidate) => (
                         <button
                           key={candidate.id}
                           type="button"
+                          role="menuitem"
                           className="dsh-bots-pmenu-item"
                           onClick={() => void handleReassign({ toBotId: candidate.id, assigneeKind: 'bot', label: candidate.name })}
                         >
                           {candidate.name}
                         </button>
                       ))}
-                  </div>
+                  </AccessibleMenu>
                 )}
               </div>
 
@@ -1187,44 +1217,75 @@ export function BotItemDetailView({
                 <button
                   type="button"
                   className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                  onClick={() => {
+                  aria-haspopup="menu"
+                  aria-expanded={snoozeOpen}
+                  onClick={(e) => {
                     setReassignOpen(false);
-                    setSnoozeOpen((prev) => !prev);
+                    if (snoozeOpen) {
+                      setSnoozeOpen(false);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setCustomSnoozeErr('');
+                    setSnoozeAnchor({ left: Math.max(8, rect.right - 216), top: rect.bottom + 4, triggerEl: e.currentTarget });
+                    setSnoozeOpen(true);
                   }}
                 >
                   <IconClock size={11} />
                   <span>{zh ? '延后' : 'Snooze'}</span>
                 </button>
                 {snoozeOpen && (
-                  <div className="dsh-bots-pmenu" role="menu">
+                  <AccessibleMenu
+                    open
+                    onClose={() => setSnoozeOpen(false)}
+                    ariaLabel={zh ? '延后提醒' : 'Snooze'}
+                    triggerEl={snoozeAnchor?.triggerEl}
+                    closeOnScroll
+                    className="dsh-bots-pmenu"
+                    data-dsh-bots-popover="detail-snooze"
+                    style={{ position: 'fixed', left: snoozeAnchor?.left ?? 16, top: snoozeAnchor?.top ?? 48, width: 216 }}
+                  >
                     {snoozePresets.map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
+                        role="menuitem"
                         className="dsh-bots-pmenu-item"
                         onClick={() => void applySnooze(preset.at)}
                       >
                         {botItemSnoozePresetName(preset, tr)}
                       </button>
                     ))}
-                    <div className="dsh-bots-pmenu-sep" />
+                    <div className="dsh-bots-pmenu-sep" role="separator" />
                     <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <input
                         type="datetime-local"
                         className="dsh-bots-pinput"
+                        aria-label={zh ? '自定义延后时间' : 'Custom snooze time'}
+                        min={toLocalDateTimeInputValue()}
                         style={{ fontSize: 11, padding: '3px 5px' }}
                         value={customSnooze}
-                        onChange={(e) => setCustomSnooze(e.target.value)}
+                        onChange={(e) => {
+                          setCustomSnooze(e.target.value);
+                          setCustomSnoozeErr('');
+                        }}
                       />
+                      {customSnoozeErr && (
+                        <div className="dsh-bots-error-text" role="alert" style={{ fontSize: 11 }}>
+                          {customSnoozeErr}
+                        </div>
+                      )}
                       <button
                         type="button"
                         className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
                         disabled={!customSnooze}
                         onClick={() => {
                           const ts = Date.parse(customSnooze);
-                          if (Number.isFinite(ts) && ts > Date.now()) {
-                            void applySnooze(ts);
+                          if (!Number.isFinite(ts) || ts <= Date.now()) {
+                            setCustomSnoozeErr(zh ? '请选择未来的时间' : 'Choose a future time');
+                            return;
                           }
+                          void applySnooze(ts);
                         }}
                       >
                         {zh ? '应用自定义时间' : 'Set custom time'}
@@ -1232,9 +1293,10 @@ export function BotItemDetailView({
                     </div>
                     {item.snoozedUntil && (
                       <>
-                        <div className="dsh-bots-pmenu-sep" />
+                        <div className="dsh-bots-pmenu-sep" role="separator" />
                         <button
                           type="button"
+                          role="menuitem"
                           className="dsh-bots-pmenu-item"
                           onClick={() => void applySnooze(null)}
                         >
@@ -1242,7 +1304,7 @@ export function BotItemDetailView({
                         </button>
                       </>
                     )}
-                  </div>
+                  </AccessibleMenu>
                 )}
               </div>
               </>}
@@ -1487,7 +1549,7 @@ export function BotItemDetailView({
                         <span style={{ fontWeight: 600, fontSize: 11.5 }}>
                           {ev.actor?.kind === 'owner' ? (zh ? '你' : 'You') : (ev.actor?.kind || (zh ? '队友' : 'Teammate'))}
                         </span>
-                        <span className="dsh-bots-muted">{formatRelativeTime(ev.createdAt, now, locale)}</span>
+                        <span className="dsh-bots-muted">{formatBotRelativeTime(ev.createdAt, now, locale)}</span>
                       </div>
                       <div style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{eventSummaryText(ev, zh)}</div>
                       {(evImages.length > 0 || evFiles.length > 0) && (

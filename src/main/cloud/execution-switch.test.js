@@ -1265,3 +1265,102 @@ test('cloud-to-local omits undefined sourceEpoch so control plane resolves autho
     }
   });
 });
+
+test('Phase 2 P0-1: bot switch terminal outcomes synchronize bots.db placement fencing (retire / unfreeze / activate)', async () => {
+  await withOwnedTempDir('wisle-switch-bot-fence-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const botHomeDir = path.join(tmpDir, 'bot-home');
+    fs.mkdirSync(botHomeDir, { recursive: true });
+    seedLocalSession(dshHome, { sessionId: 'ses_bot_home_1', cwd: botHomeDir, turns: [{ text: 'Bot turn 1' }] });
+
+    const fenceEvents = [];
+    const whaleCodec = {
+      async sealBotDomainState(ctx) {
+        fenceEvents.push({ op: 'seal', botId: ctx.botId, operationId: ctx.operationId });
+        return { version: 1, botId: ctx.botId, files: {} };
+      },
+      async hydrateBotDomainState(ctx) {
+        fenceEvents.push({ op: 'hydrate', botId: ctx.botId, operationId: ctx.operationId, staging: ctx.staging });
+        return { ok: true };
+      },
+      async retireBotAfterSwitch(ctx) {
+        fenceEvents.push({ op: 'retire', botId: ctx.botId, operationId: ctx.operationId, nextEpoch: ctx.nextEpoch, activeHostKind: ctx.activeHostKind });
+        return { retired: true };
+      },
+      async unfreezeBotIfAborted(ctx) {
+        fenceEvents.push({ op: 'unfreeze', botId: ctx.botId, operationId: ctx.operationId, sourceEpoch: ctx.sourceEpoch });
+        return { unfrozen: true };
+      },
+      async activateBotPlacement(ctx) {
+        fenceEvents.push({ op: 'activate', botId: ctx.botId, operationId: ctx.operationId, leaseEpoch: ctx.leaseEpoch, activeHostKind: ctx.activeHostKind });
+        return { retired: false, frozenOperationId: null };
+      },
+    };
+
+    let failPrepareOnce = true;
+    const cp = await startMockControlPlane({
+      onPrepare: async (_req, res) => {
+        if (failPrepareOnce) {
+          failPrepareOnce = false;
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'SANDBOX_PREPARE_FAILED', message: 'boom' } }));
+          return true;
+        }
+        return false;
+      },
+    });
+
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok-bot', userId: 'u_bot' }),
+        getActiveSpaceId: () => 'spc_bot',
+        whaleCodec,
+      });
+
+      // 1. Aborted local-to-cloud bot switch must call unfreezeBotIfAborted
+      await assert.rejects(() => engine.startSwitch({
+        requestId: 'sw_bot_abort_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: 'ses_bot_home_1',
+        spaceId: 'spc_bot',
+        target: 'cloud-sandbox',
+        cwd: botHomeDir,
+      }));
+      assert.equal(fenceEvents.some((e) => e.op === 'unfreeze' && e.botId === 'bot_fence_1' && e.operationId === 'sw_bot_abort_1'), true);
+
+      // 2. Committed local-to-cloud bot switch must call retireBotAfterSwitch
+      const toCloud = await engine.startSwitch({
+        requestId: 'sw_bot_l2c_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: 'ses_bot_home_1',
+        spaceId: 'spc_bot',
+        target: 'cloud-sandbox',
+        cwd: botHomeDir,
+      });
+      assert.equal(toCloud.state, 'COMMITTED');
+      assert.equal(fenceEvents.some((e) => e.op === 'retire' && e.botId === 'bot_fence_1' && e.activeHostKind === 'cloud-sandbox'), true);
+
+      // 3. Committed cloud-to-local bot switch must call activateBotPlacement
+      const cloudSid = toCloud.verifiedReceipt.rawSessionId;
+      const toLocal = await engine.startSwitch({
+        requestId: 'sw_bot_c2l_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: cloudSid,
+        spaceId: 'spc_bot',
+        source: 'cloud-sandbox',
+        target: 'local',
+        targetCwd: botHomeDir,
+      });
+      assert.equal(toLocal.state, 'COMMITTED');
+      assert.equal(toLocal.activated, true);
+      assert.equal(fenceEvents.some((e) => e.op === 'activate' && e.botId === 'bot_fence_1' && e.activeHostKind === 'local'), true);
+    } finally {
+      await cp.close();
+    }
+  });
+});

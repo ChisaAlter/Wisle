@@ -596,8 +596,13 @@ export function createResetHomeChatHelper(deps) {
       };
     }
     const nextSessionId = ensured.sessionId || requestedSessionId;
+    botsStore.upsertChat({
+      sessionId: nextSessionId, botId: bot.id, kind: 'home', origin: 'home',
+      title: 'Home Chat', createdAt: now, updatedAt: now,
+    }, now);
     let handover = null;
     if (previousSessionId && previousSessionId !== nextSessionId) {
+      await cancelSession(previousSessionId);
       if (options?.forceStopWorkers === true) {
         await stopChatOpenWorkers(bot.id, previousSessionId);
       } else {
@@ -607,10 +612,6 @@ export function createResetHomeChatHelper(deps) {
       }
       botsStore.closeChat(previousSessionId, now);
     }
-    botsStore.upsertChat({
-      sessionId: nextSessionId, botId: bot.id, kind: 'home', origin: 'home',
-      title: 'Home Chat', createdAt: now, updatedAt: now,
-    }, now);
     botsStore.updateBot(bot.id, { chatSessionId: nextSessionId }, now);
     eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'bot'] });
     return {

@@ -10,6 +10,7 @@ import { botLookAround, nextLookAroundAt } from '../../shared/bot-look-around.js
 import { botsStore, useBotsLocale } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotRecord } from '../store/rpc';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
+import { ConfirmDialogShell } from './BotConfirmDialogs';
 import {
   IconAlertTriangle,
   IconExternalLink,
@@ -238,6 +239,7 @@ export function BotActivityUpcoming({
   const [localUnreadIds, setLocalUnreadIds] = useState<Record<string, boolean>>({});
   const [busySuggestionIds, setBusySuggestionIds] = useState<Record<string, 'start' | 'dismiss'>>({});
   const [busyAutoActions, setBusyAutoActions] = useState<Record<string, 'run' | 'update' | 'delete'>>({});
+  const [pendingDeleteAuto, setPendingDeleteAuto] = useState<AutomationRow | null>(null);
   const markedSeenForBotRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const activeBotIdRef = useRef(bot.id);
@@ -639,8 +641,9 @@ export function BotActivityUpcoming({
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger"
               title={zh ? '删除' : 'Delete'}
+              aria-label={zh ? `删除定时任务 ${auto.name}` : `Delete automation ${auto.name}`}
               disabled={rowBusy}
-              onClick={() => void handleDeleteAutomation(auto)}
+              onClick={() => setPendingDeleteAuto(auto)}
             >
               <IconTrash size={11} />
             </button>
@@ -909,6 +912,30 @@ export function BotActivityUpcoming({
           })
         )}
       </div>
+      <ConfirmDialogShell
+        open={Boolean(pendingDeleteAuto)}
+        danger
+        busy={Boolean(pendingDeleteAuto && busyAutoActions[pendingDeleteAuto.id] === 'delete')}
+        title={pendingDeleteAuto
+          ? (zh ? `删除定时任务「${pendingDeleteAuto.name}」？` : `Delete scheduled task "${pendingDeleteAuto.name}"?`)
+          : ''}
+        description={zh
+          ? '删除后将停止后续自动巡视/定时执行，且无法撤销。'
+          : 'This permanently removes the scheduled task and cannot be undone.'}
+        confirmLabel={zh ? '删除任务' : 'Delete task'}
+        onCancel={() => {
+          if (!pendingDeleteAuto || busyAutoActions[pendingDeleteAuto.id] !== 'delete') {
+            setPendingDeleteAuto(null);
+          }
+        }}
+        onConfirm={() => {
+          const target = pendingDeleteAuto;
+          setPendingDeleteAuto(null);
+          if (target) {
+            void handleDeleteAutomation(target);
+          }
+        }}
+      />
     </>
   );
 }

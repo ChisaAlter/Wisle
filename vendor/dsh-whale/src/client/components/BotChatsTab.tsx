@@ -18,7 +18,6 @@ import { addressedBotWords } from '../../shared/bot-quiet-result.js';
 import { CHAT_TREE_CAPS, orderBotChats } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -32,8 +31,10 @@ import {
   type BotWorkerRow,
 } from '../store/rpc';
 import { CrewRulesChoice } from './CrewRulesChoice';
+import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, ModalDialog, SettingsSelect, SplitRow } from './Primitives';
+import { formatBotRelativeTime } from './bot-ui-helpers';
 import {
   IconExternalLink,
   IconHome,
@@ -248,6 +249,9 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
   const crewToggle = useRef<HTMLButtonElement | null>(null);
   const workerTooltipIdPrefix = useId();
   const adoptSessionInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingDeleteChat, setPendingDeleteChat] = useState<BotChatRow | null>(null);
+  const [adoptQuery, setAdoptQuery] = useState('');
+  const [adoptPickerOpen, setAdoptPickerOpen] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
 
@@ -557,7 +561,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       setConfirmDelete(chat);
       return;
     }
-    void executeDeleteChat(chat, false);
+    setPendingDeleteChat(chat);
   };
 
   const handleStopWorker = async (worker: ExtendedWorkerRow, event: ReactMouseEvent) => {
@@ -758,7 +762,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           trailing={(
             <div className="dsh-bots-chat-meta-slot">
               <span className="dsh-bots-chat-time">
-                {formatRelativeTime(chat.lastActiveAt ?? chat.updatedAt, now, locale)}
+                {formatBotRelativeTime(chat.lastActiveAt ?? chat.updatedAt, now, locale)}
               </span>
               <button
                 type="button"
@@ -943,6 +947,8 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             data-dsh-bots-adopt-trigger=""
             onClick={() => {
               setAdoptSessionId('');
+              setAdoptQuery('');
+              setAdoptPickerOpen(false);
               setShareRules(false);
               setAdoptModalOpen(true);
             }}
@@ -1316,25 +1322,103 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                   ? `将已有会话关联至「${bot.name}」，随时可解除，不影响原历史。`
                   : `Link an existing session to "${bot.name}". Reversible at any time.`}
               </div>
-              <label className="dsh-bots-field">
+              <div className="dsh-bots-field" style={{ position: 'relative' }}>
                 <span className="dsh-bots-muted">{zh ? '选择会话' : 'Conversation'}</span>
                 <input
                   ref={adoptSessionInputRef}
                   type="text"
                   className="dsh-bots-input"
-                  list={candidateListId}
-                  placeholder={zh ? '按标题选择，或粘贴会话 ID…' : 'Find by title or paste a session ID…'}
-                  value={adoptSessionId}
+                  aria-label={zh ? '搜索并选择会话' : 'Search and select conversation'}
+                  placeholder={zh ? '搜索会话标题、目录，或粘贴会话 ID…' : 'Search by title, directory, or paste a session ID…'}
+                  value={adoptQuery}
+                  onFocus={() => setAdoptPickerOpen(true)}
+                  onBlur={() => {
+                    window.setTimeout(() => setAdoptPickerOpen(false), 150);
+                  }}
                   onChange={(e) => {
-                    const id = e.target.value;
-                    setAdoptSessionId(id);
-                    setShareRules(candidates.find(c => c.sessionId === id)?.shareRules === true);
+                    const next = e.target.value;
+                    setAdoptQuery(next);
+                    setAdoptPickerOpen(true);
+                    const exact = candidates.find((c) => c.sessionId === next.trim() || c.title === next.trim());
+                    setAdoptSessionId(exact ? exact.sessionId : next.trim());
+                    setShareRules(exact?.shareRules === true);
                   }}
                 />
-                <datalist id={candidateListId}>
-                  {candidates.map(c => <option key={c.sessionId} value={c.sessionId} label={c.title || c.cwd || c.sessionId} />)}
-                </datalist>
-              </label>
+                {adoptSessionId && (() => {
+                  const matched = candidates.find((c) => c.sessionId === adoptSessionId);
+                  return matched ? (
+                    <div className="dsh-bots-muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {zh ? '已选会话：' : 'Selected: '}
+                      <strong>{matched.title || matched.cwd || matched.sessionId}</strong>
+                      {' · '}
+                      <code style={{ fontFamily: 'var(--ds-font-family-code)' }}>
+                        {matched.sessionId.length > 16 ? `${matched.sessionId.slice(0, 12)}…` : matched.sessionId}
+                      </code>
+                    </div>
+                  ) : null;
+                })()}
+                {adoptPickerOpen && candidates.length > 0 && (() => {
+                  const q = adoptQuery.trim().toLowerCase();
+                  const filtered = q
+                    ? candidates.filter((c) =>
+                      (c.title || '').toLowerCase().includes(q)
+                      || (c.cwd || '').toLowerCase().includes(q)
+                      || c.sessionId.toLowerCase().includes(q),
+                    )
+                    : candidates;
+                  const shown = filtered.slice(0, 8);
+                  return (
+                    <div
+                      role="listbox"
+                      aria-label={zh ? '候选会话列表' : 'Candidate sessions'}
+                      style={{
+                        maxHeight: 176,
+                        overflowY: 'auto',
+                        border: '0.5px solid var(--dsw-alias-border-l2)',
+                        borderRadius: 'var(--dsw-radius-sm)',
+                        background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-surface-popover))',
+                        padding: 4,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                      }}
+                    >
+                      {shown.length === 0 ? (
+                        <div className="dsh-bots-muted" style={{ padding: '6px 8px', fontSize: 12 }}>
+                          {zh ? '无匹配会话，可直接粘贴完整会话 ID' : 'No matching sessions; paste a session ID directly'}
+                        </div>
+                      ) : shown.map((c) => {
+                        const isPicked = adoptSessionId === c.sessionId;
+                        return (
+                          <button
+                            key={c.sessionId}
+                            type="button"
+                            role="option"
+                            aria-selected={isPicked}
+                            className="dsh-bots-menu-item"
+                            style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 1, padding: '6px 8px' }}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setAdoptSessionId(c.sessionId);
+                              setAdoptQuery(c.title || c.cwd || c.sessionId);
+                              setShareRules(c.shareRules === true);
+                              setAdoptPickerOpen(false);
+                            }}
+                          >
+                            <span className="dsh-bots-ellipsis" style={{ width: '100%', fontWeight: isPicked ? 600 : 500, fontSize: 12 }}>
+                              {c.title || c.cwd || c.sessionId}
+                            </span>
+                            <span className="dsh-bots-muted dsh-bots-ellipsis" style={{ width: '100%', fontSize: 11, fontFamily: 'var(--ds-font-family-code)' }}>
+                              {c.cwd ? `${c.cwd} · ` : ''}
+                              {c.sessionId.length > 18 ? `${c.sessionId.slice(0, 14)}…` : c.sessionId}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
               <CrewRulesChoice zh={zh} checked={shareRules} onChange={setShareRules} />
               <label className="dsh-bots-field">
                 <span className="dsh-bots-muted">{zh ? '协作标题（可选）' : 'Title (optional)'}</span>
@@ -1387,6 +1471,30 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           </>
         )}
       </ModalDialog>
+      <ConfirmDialogShell
+        open={Boolean(pendingDeleteChat)}
+        danger
+        busy={Boolean(pendingDeleteChat && deletingSessionId === pendingDeleteChat.sessionId)}
+        title={pendingDeleteChat
+          ? (zh ? `删除对话「${pendingDeleteChat.title || '支线对话'}」？` : `Delete chat "${pendingDeleteChat.title || 'Side chat'}"?`)
+          : ''}
+        description={zh
+          ? '删除后将移除该支线对话记录且无法恢复，不会影响队友主对话与长期记忆。'
+          : 'This removes the chat history and cannot be undone. Home chat and bot memory are unaffected.'}
+        confirmLabel={zh ? '删除对话' : 'Delete chat'}
+        onCancel={() => {
+          if (!deletingSessionId) {
+            setPendingDeleteChat(null);
+          }
+        }}
+        onConfirm={() => {
+          const target = pendingDeleteChat;
+          setPendingDeleteChat(null);
+          if (target) {
+            void executeDeleteChat(target, false);
+          }
+        }}
+      />
     </div>
   );
 }

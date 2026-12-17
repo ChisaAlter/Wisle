@@ -531,6 +531,14 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
     });
   }, [exportFiles, prepared, zh]);
 
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
   const handleCopy = async () => {
     if (!serialized) {
       return;
@@ -538,7 +546,13 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
     const ok = await botsStore.copyToClipboard(serialized);
     if (ok) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     }
   };
 
@@ -699,7 +713,15 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
   );
 }
 
-function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClose: () => void }) {
+function ImportShareBody({
+  initialJson,
+  onClose,
+  onBusyChange,
+}: {
+  initialJson?: string;
+  onClose: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -708,6 +730,13 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
   const [customName, setCustomName] = useState('');
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(importing);
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [importing, onBusyChange]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({});
   const [reviewedDigest, setReviewedDigest] = useState<string | null>(null);
@@ -870,6 +899,7 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
                 <input
                   type="text"
                   className="dsh-bots-input"
+                  aria-label={zh ? '导入队友名称' : 'Imported bot name'}
                   value={customName}
                   maxLength={64}
                   onChange={(e) => setCustomName(e.target.value)}
@@ -1002,12 +1032,20 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
 export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotShareDialogProps) {
   const { locale } = useBotsLocale();
   const bot = useBotById(botId);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setBusy(false);
+    }
+  }, [open, mode]);
 
   return (
     <ModalDialog
       open={open}
       onClose={onClose}
       dialogClassName="dsh-bots-modal-lg"
+      closeDisabled={busy}
     >
       {({ titleId }) => (
         <>
@@ -1020,7 +1058,7 @@ export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotS
                   : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import bot package')}
               </span>
             </div>
-            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
+            <button type="button" className="dsh-bots-icon-btn" disabled={busy} onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
               <IconX size={16} />
             </button>
           </div>
@@ -1028,7 +1066,7 @@ export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotS
           {mode === 'export' ? (
             <ExportShareBody bot={bot} onClose={onClose} />
           ) : (
-            <ImportShareBody initialJson={initialJson} onClose={onClose} />
+            <ImportShareBody initialJson={initialJson} onClose={onClose} onBusyChange={setBusy} />
           )}
         </>
       )}

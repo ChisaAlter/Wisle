@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   BOT_PRESET_ID,
   BOT_WORKER_PRESET_ID,
@@ -15,6 +16,35 @@ import {
   botWorkerPresetDefinition,
 } from '../preset.js';
 import { ensureBuiltinEndTurnTool, installSubagentBriefListener } from './runtime-live-wiring.js';
+
+const FAST_MASCOT_PREFIX = '/dsh-bots/assets/mascots/';
+const FAST_MASCOT_FILE_RE = /^(?:[A-Z][0-9](?:-rim)?\.(?:svg|webp)|manifest\.json)$/;
+const FAST_MASCOTS_DIR = path.resolve(fileURLToPath(new URL('../../assets/mascots/', import.meta.url)));
+
+/** @param {string} filename @param {any} res @param {string} [method] */
+function serveFastMascotAsset(filename, res, method = 'GET') {
+  if (!FAST_MASCOT_FILE_RE.test(filename)) {
+    res.writeHead(404);
+    res.end('not found');
+    return;
+  }
+  const target = path.resolve(FAST_MASCOTS_DIR, filename);
+  if (!target.startsWith(FAST_MASCOTS_DIR + path.sep) || !fs.existsSync(target)) {
+    res.writeHead(404);
+    res.end('not found');
+    return;
+  }
+  const data = fs.readFileSync(target);
+  const contentType = filename.endsWith('.svg')
+    ? 'image/svg+xml; charset=utf-8'
+    : (filename.endsWith('.webp') ? 'image/webp' : 'application/json; charset=utf-8');
+  res.writeHead(200, {
+    'content-type': contentType,
+    'cache-control': 'public, max-age=86400, immutable',
+    'content-length': data.byteLength,
+  });
+  res.end(method === 'HEAD' ? undefined : data);
+}
 
 /** @param {unknown} preset */
 function isBotPresetId(preset) {
@@ -187,10 +217,23 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     },
     /** @param {any} req @param {any} res @param {any} [peer] */
     async handler(req, res, peer) {
-      const rt = await ensureRuntimeAsync();
+      const pathname = new URL(req.url ?? '/', 'http://dsh.internal').pathname;
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith(FAST_MASCOT_PREFIX)) {
+        serveFastMascotAsset(pathname.slice(FAST_MASCOT_PREFIX.length), res, req.method);
+        return;
+      }
+      let rt = null;
+      try {
+        rt = await ensureRuntimeAsync();
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error ?? 'bots_runtime_unavailable');
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: { code: 'bots_runtime_unavailable', message: msg } }));
+        return;
+      }
       if (!rt) {
-        res.writeHead(503);
-        res.end('bots runtime unavailable');
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: { code: 'bots_runtime_unavailable', message: 'bots runtime unavailable' } }));
         return;
       }
       await rt.http.handler(req, res, peer);
@@ -199,11 +242,20 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
 
   ctx.inject?.(['tools'], (/** @type {any} */ host) => {
     const install = () => {
+      const offPreExecute = host.on?.('tools/pre-execute', async (/** @type {any} */ exec, /** @type {any} */ next) => {
+        if (disposed || !isBotExecution(exec)) return next();
+        if (!runtimeMod || !instance) await ensureRuntimeAsync().catch(() => null);
+        return next();
+      });
       const offGuard = host.tools?.guard?.((/** @type {any} */ exec) => {
         if (disposed) return undefined;
-        if (!runtimeMod) {
-          if (isBotExecution(exec)) void loadRuntimeMod();
-          return undefined;
+        if (!runtimeMod || !instance) {
+          if (!isBotExecution(exec)) return undefined;
+          void ensureRuntimeAsync().catch(() => null);
+          return {
+            reason: 'Bots runtime policy guard is initializing; retry this tool call once ready.',
+            info: { name: 'BotGuardNotReadyError', code: 'BOT_GUARD_NOT_READY' },
+          };
         }
         return runtimeMod.evaluateBotToolGuard(getRuntimeIfReady(), exec, { presetScoped: false });
       });
@@ -211,6 +263,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
       return () => {
         try { offEndTurn?.(); } catch { /* Best-effort end_turn teardown. */ }
         try { offGuard?.(); } catch { /* Best-effort tool guard teardown. */ }
+        try { offPreExecute?.(); } catch { /* Best-effort pre-execute teardown. */ }
       };
     };
     return typeof host.effect === 'function' ? host.effect(install, 'dsh-bots:tool-guard') : install();
@@ -307,6 +360,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     async delegateLegacyEndpoint(endpoint, input) {
       if (disposed || (!instance && !fs.existsSync(dbFile))) return undefined;
       const rt = instance ?? await ensureRuntimeAsync();
+      if (!rt || !runtimeMod) return undefined;
       return runtimeMod.delegateLegacyWhaleEndpoint(rt, endpoint, input);
     },
     close: disposeAll,

@@ -338,7 +338,12 @@ function buildMemoryAndGovernanceRpcHandlers(runtime) {
     'bots.memory.read': (p) => botsService.memoryList(p?.botId ?? p?.id),
     'bots.memory.add': (p) => botsService.memoryAdd(p?.botId ?? p?.id, p),
     'bots.memory.edit': (p) => botsService.memoryEdit(p?.botId ?? p?.id, p),
-    'bots.memory.forget': (p) => botsService.memoryForget(p?.botId ?? p?.id, p),
+    'bots.memory.forget': () => {
+      throw Object.assign(
+        new Error('bots.memory.forget has been retired; update NOTES.md via bots.memory.edit or bots.files.write'),
+        { code: 'method_retired' },
+      );
+    },
     'bots.memory.search': (p) => handleMemorySearchRpc(runtime, memoryService, p),
     'bots.memory.teamRead': readTeam,
     'bots.memory.team.read': readTeam,
@@ -537,10 +542,13 @@ export function buildRpcDispatchTable(runtime) {
     'bots.connectors.routes': () => connectorsService.listChannelBotRoutes(),
     'bots.connectors.webhooks.list': (p) => ({ webhooks: connectorsService.listWebhooks(p?.botId ?? p?.id) }),
     'bots.connectors.webhooks.create': (p) => connectorsService.createWebhook(p?.botId ?? p?.id, p),
-    'bots.connectors.webhooks.delete': (p) => connectorsService.deleteWebhook(
-      p?.botId ?? p?.id,
-      p?.webhookId ?? p?.id,
-    ),
+    'bots.connectors.webhooks.delete': (p) => {
+      const botId = typeof p?.botId === 'string' && p.botId.trim() ? p.botId.trim() : '';
+      if (!botId) {
+        throw Object.assign(new Error('botId is required'), { code: 'invalid_argument' });
+      }
+      return connectorsService.deleteWebhook(botId, p?.webhookId ?? p?.id);
+    },
     'bots.access.list': (p) => connectorsService.listAccessRequests(p),
     'bots.access.decide': (p) => connectorsService.decideAccessRequest(p),
     'bots.access.redeem': (p) => connectorsService.redeemAccessToken(p),

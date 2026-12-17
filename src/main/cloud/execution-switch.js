@@ -16,6 +16,7 @@ const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId } =
 const { computeBundleSha256, packLocalSessionToBundle } = require('./portable-bundle');
 const { buildImmutableRootManifest, computeRootDigest, stageBundleToLocalHiddenDir, activateLocalStagedSession, discardLocalStagedSession, validateImmutableRootManifest } = require('./portable-bundle-staging');
 const { sha256EqualHex } = require('./portable-bundle-jsonl');
+const { syncBotFenceOnCloudToLocalCommit, syncBotFenceOnConfirmedAbort, syncBotFenceOnLocalToCloudCommit } = require('./whale-switch-fencing');
 
 const STATE_FILE_REL = path.join('cloud-switches', 'state.json');
 const UNKNOWN_PENDING_STATE = 'UNKNOWN_PENDING_CONFIRMATION';
@@ -464,18 +465,20 @@ class ExecutionSwitchEngine {
   /** @param {string} resourceKind @param {string} resourceId */
   isResourceFrozen(resourceKind, resourceId) { return Boolean(this.store.getFreeze(resourceKind, resourceId)); }
   /** @param {Record<string, any>} localRecord @param {Record<string, any>} updatedBase @param {Record<string, any>} remoteOp */
-  _finalizeCommitted(localRecord, updatedBase, remoteOp) {
+  async _finalizeCommitted(localRecord, updatedBase, remoteOp) {
     let activated = Boolean(localRecord.activated);
     let activationResult = localRecord.activationResult || null;
+    const nextEpoch = Number.isInteger(remoteOp?.placement?.leaseEpoch) ? Number(remoteOp.placement.leaseEpoch) : localRecord.sourceEpoch + 1;
     if (localRecord.direction === 'local-to-cloud') {
       this.store.markFreezeRetired(localRecord.resourceKind, localRecord.resourceId, localRecord.operationId);
+      await syncBotFenceOnLocalToCloudCommit(this.deps.whaleCodec, localRecord, this.store.getDshHome(), nextEpoch, this.log);
     } else if (!activated) {
-      const nextEpoch = Number.isInteger(remoteOp?.placement?.leaseEpoch) ? Number(remoteOp.placement.leaseEpoch) : localRecord.sourceEpoch + 1;
       try {
         activationResult = this.localTransport.activate({
           operationId: localRecord.operationId, resourceKind: localRecord.resourceKind, resourceId: localRecord.resourceId,
           rootDigest: updatedBase.rootDigest, rawSessionId: updatedBase.verifiedReceipt?.rawSessionId || updatedBase.preallocatedTargetIds?.rawSessionId, leaseEpoch: nextEpoch,
         });
+        await syncBotFenceOnCloudToLocalCommit(this.deps.whaleCodec, localRecord, this.store.getDshHome(), nextEpoch, updatedBase.rootDigest);
         activated = true;
       } catch (err) {
         this.log(`switch ${localRecord.operationId} post-commit activation deferred: ${errorMessageOf(err)}`);
@@ -484,7 +487,7 @@ class ExecutionSwitchEngine {
     return this._formatView(this.store.saveOperation({ ...updatedBase, state: 'COMMITTED', confirmationPending: false, activated, activationResult }));
   }
   /** @param {Record<string, any>} localRecord @param {Record<string, any>} remoteOp */
-  _applyAuthoritativeState(localRecord, remoteOp) {
+  async _applyAuthoritativeState(localRecord, remoteOp) {
     const remoteState = trimStr(remoteOp?.state);
     const updatedBase = {
       ...localRecord, ...(remoteState ? { state: remoteState } : {}),
@@ -493,12 +496,13 @@ class ExecutionSwitchEngine {
       ...(asObj(remoteOp?.verifiedReceipt) ? { verifiedReceipt: remoteOp.verifiedReceipt } : {}),
       ...(asObj(remoteOp?.placement) ? { placement: remoteOp.placement } : {}), updatedAtMs: this.now(),
     };
-    if (remoteState === 'COMMITTED') return this._finalizeCommitted(localRecord, updatedBase, remoteOp);
+    if (remoteState === 'COMMITTED') return await this._finalizeCommitted(localRecord, updatedBase, remoteOp);
     if (remoteState === 'ABORTED') {
       this.localTransport.discard({
         operationId: localRecord.operationId, confirmedAborted: true,
         unfreezeSource: localRecord.direction === 'local-to-cloud' ? { resourceKind: localRecord.resourceKind, resourceId: localRecord.resourceId, sourceEpoch: localRecord.sourceEpoch } : null,
       });
+      await syncBotFenceOnConfirmedAbort(this.deps.whaleCodec, localRecord, this.store.getDshHome(), this.log);
       return this._formatView(this.store.saveOperation({
         ...updatedBase, state: 'ABORTED', confirmationPending: false,
         errorCode: trimStr(remoteOp?.errorCode) || localRecord.errorCode || null,
@@ -516,11 +520,11 @@ class ExecutionSwitchEngine {
       const aborted = await this._callCloud(auth, (a) => this.cloudTransport.abort(a, record.spaceId, record.operationId, {
         reason: errMsg, errorCode: errCode,
       }));
-      this._applyAuthoritativeState({ ...record, errorCode: errCode, errorMessage: errMsg }, { ...aborted, state: 'ABORTED' });
+      await this._applyAuthoritativeState({ ...record, errorCode: errCode, errorMessage: errMsg }, { ...aborted, state: 'ABORTED' });
     } catch (abortErr) {
       if (trimStr(/** @type {any} */ (abortErr)?.code) === CONTRACT.errorCodes.switchAlreadyCommitted) {
         const remoteOp = await this._callCloud(auth, (a) => this.cloudTransport.getOperation(a, record.spaceId, record.operationId));
-        return this._applyAuthoritativeState(record, { ...remoteOp, state: 'COMMITTED' });
+        return await this._applyAuthoritativeState(record, { ...remoteOp, state: 'COMMITTED' });
       }
       this.store.patchOperation(record.operationId, { confirmationPending: true, errorCode: errCode, errorMessage: errMsg, updatedAtMs: this.now() });
     }
@@ -534,7 +538,7 @@ class ExecutionSwitchEngine {
       const committed = await this._callCloud(auth, (a) => this.cloudTransport.commit(a, prepared.spaceId, prepared.operationId, {
         sourceEpoch: prepared.sourceEpoch, rootDigest: prepared.rootDigest, verifiedReceipt: prepared.verifiedReceipt,
       }));
-      return this._applyAuthoritativeState(prepared, { ...committed, state: 'COMMITTED' });
+      return await this._applyAuthoritativeState(prepared, { ...committed, state: 'COMMITTED' });
     } catch (commitErr) {
       if (!isUnknownOutcomeError(commitErr)
           && trimStr(/** @type {any} */ (commitErr)?.code) !== CONTRACT.errorCodes.switchAlreadyCommitted) {
@@ -636,12 +640,12 @@ class ExecutionSwitchEngine {
 
   /** @param {Record<string, any>} existing @param {ReturnType<typeof normalizeStartSwitchRequest>} req @param {Record<string, any>} auth */
   async _resumeMatchingOperation(existing, req, auth) {
-    if (existing.state === 'COMMITTED') return this._applyAuthoritativeState(existing, { state: 'COMMITTED', placement: existing.placement });
+    if (existing.state === 'COMMITTED') return await this._applyAuthoritativeState(existing, { state: 'COMMITTED', placement: existing.placement });
     if (existing.state === 'ABORTED') return this._formatView(existing, { ok: false });
     let current = existing;
     try {
       const remote = await this._callCloud(auth, (a) => this.cloudTransport.getOperation(a, existing.spaceId, existing.operationId));
-      if (remote?.state === 'COMMITTED' || remote?.state === 'ABORTED') return this._applyAuthoritativeState(existing, remote);
+      if (remote?.state === 'COMMITTED' || remote?.state === 'ABORTED') return await this._applyAuthoritativeState(existing, remote);
       if (remote?.state === 'PREPARED' && asObj(remote.verifiedReceipt)) {
         const verifiedReceipt = validateVerifiedReceipt(remote.verifiedReceipt, {
           operationId: existing.operationId, rawSessionId: existing.preallocatedTargetIds?.rawSessionId,
@@ -709,7 +713,7 @@ class ExecutionSwitchEngine {
     }));
     const record = this._buildInitialRecord(req, asObj(created) || {}, auth);
     return TERMINAL_STATES.has(record.state)
-      ? this._applyAuthoritativeState(record, created)
+      ? await this._applyAuthoritativeState(record, created)
       : await this._driveFromRecord(record, req, auth);
   }
 
@@ -739,7 +743,7 @@ class ExecutionSwitchEngine {
     }
     try {
       const remote = await this._callCloud(queryAuth, (a) => this.cloudTransport.getOperation(a, spaceId, operationId));
-      return local ? this._applyAuthoritativeState(local, remote) : { ok: remote?.state === 'COMMITTED', ...remote };
+      return local ? await this._applyAuthoritativeState(local, remote) : { ok: remote?.state === 'COMMITTED', ...remote };
     } catch {
       if (!local) throw createCloudError('SERVER_UNREACHABLE', `Unable to query switch ${operationId} from control plane`);
       return this._unknownPendingView(local);
@@ -783,15 +787,6 @@ class ExecutionSwitchEngine {
 }
 
 /** @param {ConstructorParameters<typeof ExecutionSwitchEngine>[0]} deps */
-function createExecutionSwitchEngine(deps) {
-  return new ExecutionSwitchEngine(deps);
-}
+function createExecutionSwitchEngine(deps) { return new ExecutionSwitchEngine(deps); }
 
-module.exports = {
-  UNKNOWN_PENDING_STATE,
-  validateVerifiedReceipt,
-  LocalDesktopHostTransport,
-  DockerSandboxHostTransport,
-  ExecutionSwitchEngine,
-  createExecutionSwitchEngine,
-};
+module.exports = { UNKNOWN_PENDING_STATE, validateVerifiedReceipt, LocalDesktopHostTransport, DockerSandboxHostTransport, ExecutionSwitchEngine, createExecutionSwitchEngine };

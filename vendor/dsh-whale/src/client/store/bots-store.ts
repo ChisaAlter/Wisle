@@ -130,6 +130,40 @@ export interface BotReconcileSummary {
   lastConfirmedCheckpointAtMs?: number | null;
 }
 
+export type BotSessionIndex = ReadonlyMap<string, BotRecord>;
+
+export function buildBotSessionIndex(
+  bots: readonly BotRecord[],
+  chatsByBot: Record<string, BotChatTree>,
+): BotSessionIndex {
+  const index = new Map<string, BotRecord>();
+  for (const bot of bots) {
+    if (!bot?.id) continue;
+    if (bot.chatSessionId) index.set(bot.chatSessionId, bot);
+    if (bot.homeSessionId) index.set(bot.homeSessionId, bot);
+    const tree = chatsByBot[bot.id];
+    if (tree && Array.isArray(tree.chats)) {
+      for (const chat of tree.chats) {
+        if (chat.sessionId) index.set(chat.sessionId, bot);
+        if (chat.chatId) index.set(chat.chatId, bot);
+        const recentWorkers = (chat as { recent?: Array<{ sessionId?: string }> }).recent;
+        for (const list of [chat.running, chat.finished, recentWorkers]) {
+          if (!Array.isArray(list)) continue;
+          for (const worker of list) {
+            if (worker?.sessionId) index.set(worker.sessionId, bot);
+          }
+        }
+      }
+    }
+    if (tree && Array.isArray(tree.workspaceChats)) {
+      for (const chat of tree.workspaceChats) {
+        if (chat?.sessionId) index.set(chat.sessionId, bot);
+      }
+    }
+  }
+  return index;
+}
+
 export interface BotsState extends BotGlobalSettings {
   loaded: boolean;
   loading: boolean;
@@ -137,6 +171,7 @@ export interface BotsState extends BotGlobalSettings {
   bots: BotRecord[];
   groups: BotGroupRecord[];
   chatsByBot: Record<string, BotChatTree>;
+  sessionToBotIndex: BotSessionIndex;
   models: BotModelOption[];
   needsYou: Record<string, number>;
   needsYouAt: number;
@@ -300,6 +335,8 @@ function normalizeHostState(value: unknown): BotHostState | null | undefined {
   if (value === null) return null;
   if (
     value === 'active'
+    || value === 'frozen'
+    || value === 'retired'
     || value === 'switching'
     || value === 'confirming'
     || value === 'taken_over'
@@ -308,6 +345,15 @@ function normalizeHostState(value: unknown): BotHostState | null | undefined {
     return value;
   }
   return undefined;
+}
+
+function hostStateRank(rawBot: BotRecord, normalizedHostState: BotHostState | null | undefined): number {
+  const isRetired = normalizedHostState === 'retired'
+    || rawBot.retired === true
+    || rawBot.placement?.retired === true;
+  if (isRetired) return 0;
+  if (normalizedHostState === 'frozen' || Boolean(rawBot.placement?.frozenOperationId)) return 1;
+  return 2;
 }
 
 export interface HostBotSnapshot {
@@ -327,6 +373,7 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
     hostKind: BotHostKind;
     spaceId: string | null;
     epoch: number;
+    stateRank: number;
     revision: number;
     updatedAt: number;
     chats?: BotChatTree;
@@ -357,11 +404,13 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
       const recordedPlacement = getBotHostPlacement(rawBot.id);
       const effectiveHostKind: BotHostKind = rawBot.activeHostKind ?? snap.hostKind;
       const effectiveSpaceId = effectiveHostKind === 'local' ? null : (rawBot.spaceId ?? spaceId);
-      const epoch = typeof rawBot.placementEpoch === 'number' && Number.isFinite(rawBot.placementEpoch)
-        ? rawBot.placementEpoch
+      const rawEpoch = rawBot.placementEpoch ?? rawBot.placement?.leaseEpoch ?? rawBot.placement?.placementEpoch;
+      const epoch = typeof rawEpoch === 'number' && Number.isFinite(rawEpoch)
+        ? rawEpoch
         : (recordedPlacement && recordedPlacement.hostKind === effectiveHostKind ? recordedPlacement.placementEpoch : 0);
-      const revision = typeof rawBot.snapshotRevision === 'number' && Number.isFinite(rawBot.snapshotRevision)
-        ? rawBot.snapshotRevision
+      const rawRevision = rawBot.snapshotRevision ?? rawBot.placement?.snapshotRevision;
+      const revision = typeof rawRevision === 'number' && Number.isFinite(rawRevision)
+        ? rawRevision
         : 0;
       const updatedAt = rawBot.lastActiveAt ?? rawBot.updatedAt ?? rawBot.createdAt ?? 0;
 
@@ -372,7 +421,8 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
         && Number.isFinite(rawBot.lastConfirmedCheckpointAtMs)
         ? rawBot.lastConfirmedCheckpointAtMs
         : (rawBot.lastConfirmedCheckpointAtMs === null ? null : undefined);
-      const normalizedHostState = normalizeHostState(rawBot.hostState);
+      const normalizedHostState = normalizeHostState(rawBot.hostState ?? rawBot.placement?.hostState);
+      const stateRank = hostStateRank(rawBot, normalizedHostState);
 
       const projectedBot: BotRecord = {
         ...rawBot,
@@ -411,6 +461,8 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
       if (prev) {
         if (epoch !== prev.epoch) {
           shouldReplace = epoch > prev.epoch;
+        } else if (stateRank !== prev.stateRank) {
+          shouldReplace = stateRank > prev.stateRank;
         } else if (matchesRecorded !== prevMatchesRecorded) {
           shouldReplace = matchesRecorded;
         } else if (revision !== prev.revision) {
@@ -425,6 +477,7 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
           hostKind: effectiveHostKind,
           spaceId: effectiveSpaceId,
           epoch,
+          stateRank,
           revision,
           updatedAt,
           chats: projectedTree,
@@ -524,7 +577,7 @@ function buildInitialState(): BotsState {
   const savedFolds = normalizeBotChatFolds(readStorageJson<Record<string, string>>(STORAGE_KEYS.chatFolds, {}));
   return {
     loaded: false, loading: false, error: null,
-    bots: [], groups: [], chatsByBot: {}, models: [],
+    bots: [], groups: [], chatsByBot: {}, sessionToBotIndex: new Map<string, BotRecord>(), models: [],
     needsYou: {}, needsYouAt: 0, needsYouStaleInMs: null,
     botsEnabled: true, skipNewHomeChatConfirm: false, hideBotCreatedWorkspaces: true,
     botSidebarView: { ...DEFAULT_BOT_SIDEBAR_VIEW } as BotSidebarView,
@@ -557,9 +610,19 @@ class BotsStore {
   private started = false;
   private editVersion = 0;
   private refreshGen = 0;
+  private selectionSeq = 0;
   private toastSeq = 0;
+  private readonly toastTimers = new Map<string, number>();
+  private readonly deletingBotIds = new Set<string>();
+  private readonly deletedBotTimestamps = new Map<string, number>();
+  private readonly staleToastAtByBot = new Map<string, number>();
 
   getState = (): BotsState => this.state;
+
+  getBotBySessionId = (sessionId: string | null | undefined): BotRecord | null => {
+    if (!sessionId) return null;
+    return this.state.sessionToBotIndex.get(sessionId) ?? null;
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -575,8 +638,12 @@ class BotsStore {
   getHost(): BotsHostBridge { return this.host; }
 
   private setState(updater: Partial<BotsState> | ((prev: BotsState) => BotsState)): void {
-    const next = typeof updater === 'function' ? updater(this.state) : { ...this.state, ...updater };
-    if (next === this.state) return;
+    const prev = this.state;
+    const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+    if (rawNext === prev) return;
+    const next = (rawNext.bots !== prev.bots || rawNext.chatsByBot !== prev.chatsByBot)
+      ? { ...rawNext, sessionToBotIndex: buildBotSessionIndex(rawNext.bots, rawNext.chatsByBot) }
+      : rawNext;
     this.state = next;
     for (const listener of [...this.listeners]) listener();
   }
@@ -672,9 +739,33 @@ class BotsStore {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
+    if (typeof window !== 'undefined') {
+      for (const timerId of this.toastTimers.values()) {
+        window.clearTimeout(timerId);
+      }
+    }
+    this.toastTimers.clear();
+    this.staleToastAtByBot.clear();
+    this.deletedBotTimestamps.clear();
+  }
+
+  private isBotDeletingOrRecentlyDeleted(botId?: string): boolean {
+    if (!botId) return false;
+    if (this.deletingBotIds.has(botId)) return true;
+    const deletedAt = this.deletedBotTimestamps.get(botId);
+    if (deletedAt === undefined) return false;
+    const now = Date.now();
+    if (now - deletedAt > 15_000) {
+      this.deletedBotTimestamps.delete(botId);
+      return false;
+    }
+    return !this.state.bots.some((b) => b.id === botId);
   }
 
   private handleStaleLeaseEpoch(info: StaleLeaseEpochInfo): void {
+    if (info.method !== RPC_METHODS.DELETE && this.isBotDeletingOrRecentlyDeleted(info.botId)) {
+      return;
+    }
     const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
     if (info.botId && (info.authoritativeHostKind || typeof info.authoritativeEpoch === 'number')) {
       const nextHostState = normalizeHostState(info.hostState)
@@ -690,12 +781,18 @@ class BotsStore {
     }
     const takenOver = info.hostState === 'taken_over'
       || (info.authoritativeHostKind === 'cloud-sandbox' && info.hostKind === 'local');
-    this.pushToast({
-      message: takenOver
-        ? (zh ? '本机离线后该队友已由云端接管，已自动切换到最新宿主' : 'Teammate was taken over by cloud while offline; switched to the authoritative host.')
-        : (zh ? '运行宿主代次已更新，已自动收敛到最新宿主' : 'Host placement epoch updated; converged to the authoritative host.'),
-      tone: 'info',
-    }, 5000);
+    const toastKey = info.botId ?? '__global__';
+    const now = Date.now();
+    const lastToastAt = this.staleToastAtByBot.get(toastKey) ?? 0;
+    if (now - lastToastAt >= 4000) {
+      this.staleToastAtByBot.set(toastKey, now);
+      this.pushToast({
+        message: takenOver
+          ? (zh ? '本机离线后该队友已由云端接管，已自动切换到最新宿主' : 'Teammate was taken over by cloud while offline; switched to the authoritative host.')
+          : (zh ? '运行宿主代次已更新，已自动收敛到最新宿主' : 'Host placement epoch updated; converged to the authoritative host.'),
+        tone: 'info',
+      }, 5000);
+    }
     if (this.started) {
       void this.refresh();
     }
@@ -736,9 +833,10 @@ class BotsStore {
       : (summary.spaceId !== undefined
         ? summary.spaceId
         : (prevBot?.spaceId ?? getBotHostPlacement(cleanId)?.spaceId ?? this.state.activeCloudSpaceId ?? null));
-    const nextEpoch = typeof summary.placementEpoch === 'number' && Number.isFinite(summary.placementEpoch)
-      ? Math.max(0, Math.floor(summary.placementEpoch))
-      : (prevBot?.placementEpoch ?? getBotHostPlacement(cleanId)?.placementEpoch ?? 0);
+    const rawEpoch = summary.placementEpoch ?? prevBot?.placementEpoch ?? getBotHostPlacement(cleanId)?.placementEpoch;
+    const nextEpoch = typeof rawEpoch === 'number' && Number.isFinite(rawEpoch) && rawEpoch >= 1
+      ? Math.floor(rawEpoch)
+      : undefined;
 
     const draftCount = normalizeNonNegativeCount(summary.pendingDraftCount) ?? prevBot?.pendingDraftCount ?? 0;
     const conflictCount = normalizeNonNegativeCount(summary.pendingConflictCount) ?? prevBot?.pendingConflictCount ?? 0;
@@ -771,7 +869,7 @@ class BotsStore {
       botId: cleanId,
       hostKind: nextHostKind,
       spaceId: nextSpaceId,
-      placementEpoch: nextEpoch,
+      ...(nextEpoch !== undefined ? { placementEpoch: nextEpoch } : {}),
       hostState: resolvedHostState ?? 'active',
       activeRawSessionId: nextRawSessionId,
     });
@@ -784,7 +882,7 @@ class BotsStore {
       ...prevBot,
       activeHostKind: nextHostKind,
       spaceId: nextSpaceId,
-      placementEpoch: nextEpoch,
+      ...(nextEpoch !== undefined ? { placementEpoch: nextEpoch } : {}),
       hostState: resolvedHostState ?? 'active',
       pendingDraftCount: draftCount,
       pendingConflictCount: conflictCount,
@@ -854,6 +952,21 @@ class BotsStore {
       const snapshots: HostBotSnapshot[] = [{ hostKind: 'local', spaceId: null, payload: localPayload }];
       if (cloudPayload && cfg.activeSpaceId) {
         snapshots.push({ hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId, payload: cloudPayload });
+      } else if (cfg.proxyBaseUrl && cfg.activeSpaceId && !cloudPayload) {
+        const preservedCloudBots = this.state.bots.filter(
+          (b) => b.activeHostKind && b.activeHostKind !== 'local' && b.spaceId === cfg.activeSpaceId,
+        );
+        if (preservedCloudBots.length > 0) {
+          const preservedChats: Record<string, BotChatTree> = {};
+          for (const b of preservedCloudBots) {
+            if (this.state.chatsByBot[b.id]) preservedChats[b.id] = this.state.chatsByBot[b.id];
+          }
+          snapshots.push({
+            hostKind: 'cloud-sandbox',
+            spaceId: cfg.activeSpaceId,
+            payload: { bots: preservedCloudBots, chatsByBot: preservedChats },
+          });
+        }
       }
       const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots) : localPayload;
       this.applyListPayload(merged);
@@ -864,44 +977,59 @@ class BotsStore {
   }
 
   private applyListPayload(payload: BotListPayload): void {
+    const resolveEpoch = (bot?: BotRecord | null): number | undefined => {
+      const raw = bot?.placementEpoch ?? bot?.placement?.leaseEpoch ?? bot?.placement?.placementEpoch;
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+      const floored = Math.floor(raw);
+      return floored >= 1 ? floored : undefined;
+    };
     const prevById = new Map(this.state.bots.map((b) => [b.id, b]));
     const deduped = new Map<string, BotRecord>();
     for (const bot of payload.bots ?? []) {
-      if (!bot?.id) continue;
+      if (!bot?.id || this.deletingBotIds.has(bot.id)) continue;
+      const botEpoch = resolveEpoch(bot);
+      const normalizedBot: BotRecord = botEpoch !== undefined && bot.placementEpoch !== botEpoch
+        ? { ...bot, placementEpoch: botEpoch }
+        : bot;
       const existing = deduped.get(bot.id);
-      if (!existing || (bot.placementEpoch ?? 0) >= (existing.placementEpoch ?? 0)) {
+      if (!existing || (botEpoch ?? 0) >= (resolveEpoch(existing) ?? 0)) {
         const prev = prevById.get(bot.id);
-        const sameEpoch = Boolean(prev && (prev.placementEpoch ?? 0) === (bot.placementEpoch ?? 0));
+        const sameEpoch = Boolean(prev && (resolveEpoch(prev) ?? 0) === (botEpoch ?? 0));
         const mergedBot: BotRecord = sameEpoch && prev
           ? {
-            ...bot,
-            hostState: bot.hostState !== undefined ? bot.hostState : prev.hostState,
-            pendingDraftCount: bot.pendingDraftCount !== undefined ? bot.pendingDraftCount : prev.pendingDraftCount,
-            pendingConflictCount: bot.pendingConflictCount !== undefined ? bot.pendingConflictCount : prev.pendingConflictCount,
-            pendingReconcileOutboundCount: bot.pendingReconcileOutboundCount !== undefined
-              ? bot.pendingReconcileOutboundCount
+            ...normalizedBot,
+            hostState: normalizedBot.hostState !== undefined ? normalizedBot.hostState : prev.hostState,
+            pendingDraftCount: normalizedBot.pendingDraftCount !== undefined ? normalizedBot.pendingDraftCount : prev.pendingDraftCount,
+            pendingConflictCount: normalizedBot.pendingConflictCount !== undefined ? normalizedBot.pendingConflictCount : prev.pendingConflictCount,
+            pendingReconcileOutboundCount: normalizedBot.pendingReconcileOutboundCount !== undefined
+              ? normalizedBot.pendingReconcileOutboundCount
               : prev.pendingReconcileOutboundCount,
-            lastConfirmedCheckpointAtMs: bot.lastConfirmedCheckpointAtMs !== undefined
-              ? bot.lastConfirmedCheckpointAtMs
+            lastConfirmedCheckpointAtMs: normalizedBot.lastConfirmedCheckpointAtMs !== undefined
+              ? normalizedBot.lastConfirmedCheckpointAtMs
               : prev.lastConfirmedCheckpointAtMs,
           }
-          : bot;
+          : normalizedBot;
         deduped.set(bot.id, mergedBot);
       }
     }
     const sortedBots = sortBotsBySidebarOrder([...deduped.values()]) as BotRecord[];
-    const placements: BotHostPlacement[] = sortedBots.map((bot) => ({
-      botId: bot.id,
-      hostKind: bot.activeHostKind ?? 'local',
-      spaceId: bot.activeHostKind && bot.activeHostKind !== 'local' ? (bot.spaceId ?? this.state.activeCloudSpaceId) : null,
-      hostId: bot.activeHostId ?? bot.hostId ?? null,
-      placementEpoch: typeof bot.placementEpoch === 'number' ? bot.placementEpoch : 0,
-      snapshotRevision: typeof bot.snapshotRevision === 'number' ? bot.snapshotRevision : undefined,
-      hostState: bot.hostState ?? null,
-      activeRawSessionId: bot.activeRawSessionId ?? null,
-      homeLogicalChatId: bot.homeLogicalChatId ?? null,
-      currentRootDigest: bot.currentRootDigest ?? null,
-    }));
+    const placements: BotHostPlacement[] = sortedBots.map((bot) => {
+      const epoch = resolveEpoch(bot);
+      return {
+        botId: bot.id,
+        hostKind: bot.activeHostKind ?? 'local',
+        spaceId: bot.activeHostKind && bot.activeHostKind !== 'local' ? (bot.spaceId ?? this.state.activeCloudSpaceId) : null,
+        hostId: bot.activeHostId ?? bot.hostId ?? null,
+        ...(epoch !== undefined ? { placementEpoch: epoch } : {}),
+        snapshotRevision: typeof bot.snapshotRevision === 'number'
+          ? bot.snapshotRevision
+          : (typeof bot.placement?.snapshotRevision === 'number' ? bot.placement.snapshotRevision : undefined),
+        hostState: bot.hostState ?? bot.placement?.hostState ?? null,
+        activeRawSessionId: bot.activeRawSessionId ?? null,
+        homeLogicalChatId: bot.homeLogicalChatId ?? null,
+        currentRootDigest: bot.currentRootDigest ?? bot.placement?.currentRootDigest ?? null,
+      };
+    });
     setBotHostPlacements(placements);
     const needs = extractNeedsYou(payload);
     this.scheduleInboxRefresh(needs.staleInMs);
@@ -1160,8 +1288,13 @@ class BotsStore {
     try {
       const tree = await callBotRpc<BotChatTree>(RPC_METHODS.CHAT_TREE, { botId });
       if (tree && Array.isArray(tree.chats)) {
-        this.setState((prev) => ({ ...prev, chatsByBot: { ...prev.chatsByBot, [botId]: { ...tree, botId } } }));
-        return tree;
+        const bot = this.state.bots.find((b) => b.id === botId);
+        const placement = getBotHostPlacement(botId);
+        const hostKind: BotHostKind = bot?.activeHostKind ?? placement?.hostKind ?? 'local';
+        const spaceId = hostKind === 'local' ? null : (bot?.spaceId ?? placement?.spaceId ?? null);
+        const projected = mapChatTreeForHost({ ...tree, botId }, botId, hostKind, spaceId) ?? { ...tree, botId };
+        this.setState((prev) => ({ ...prev, chatsByBot: { ...prev.chatsByBot, [botId]: projected } }));
+        return projected;
       }
       return null;
     } catch (err) {
@@ -1171,9 +1304,18 @@ class BotsStore {
   }
 
   async updateBot(botId: string, patch: Partial<BotRecord>): Promise<BotRecord | null> {
-    const prevBots = this.state.bots;
+    const prevBot = this.state.bots.find((bot) => bot.id === botId) ?? null;
+    const rollbackPatch: Partial<BotRecord> = {};
+    if (prevBot) {
+      for (const key of Object.keys(patch) as Array<keyof BotRecord>) {
+        (rollbackPatch as Record<string, unknown>)[key] = prevBot[key];
+      }
+    }
     this.editVersion += 1;
-    this.setState({ bots: prevBots.map((bot) => (bot.id === botId ? { ...bot, ...patch } : bot)) });
+    this.setState((prev) => ({
+      ...prev,
+      bots: prev.bots.map((bot) => (bot.id === botId ? { ...bot, ...patch } : bot)),
+    }));
     try {
       const res = await callBotRpc<{ bot?: BotRecord } | BotRecord>(RPC_METHODS.UPDATE, { botId, ...patch });
       const updated = (res && 'bot' in res && res.bot ? res.bot : res) as BotRecord | undefined;
@@ -1183,7 +1325,12 @@ class BotsStore {
       }
       return null;
     } catch (err) {
-      this.setState({ bots: prevBots });
+      if (prevBot) {
+        this.setState((prev) => ({
+          ...prev,
+          bots: prev.bots.map((b) => (b.id === botId ? { ...b, ...rollbackPatch } : b)),
+        }));
+      }
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
       return null;
     }
@@ -1202,50 +1349,103 @@ class BotsStore {
   }
 
   async reorderBots(orderedIds: string[]): Promise<void> {
-    const prevBots = this.state.bots;
+    const prevOrders = new Map(this.state.bots.map((b) => [b.id, b.sidebarOrder]));
     const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
     this.editVersion += 1;
-    this.setState({
-      bots: sortBotsBySidebarOrder(prevBots.map((b) => (orderMap.has(b.id) ? { ...b, sidebarOrder: orderMap.get(b.id) } : b))) as BotRecord[],
-    });
+    this.setState((prev) => ({
+      ...prev,
+      bots: sortBotsBySidebarOrder(prev.bots.map((b) => (orderMap.has(b.id) ? { ...b, sidebarOrder: orderMap.get(b.id) } : b))) as BotRecord[],
+    }));
     try {
       await Promise.all(orderedIds.map((botId, sidebarOrder) => callBotRpc(RPC_METHODS.UPDATE, { botId, sidebarOrder })));
     } catch (err) {
-      this.setState({ bots: prevBots });
+      this.setState((prev) => ({
+        ...prev,
+        bots: sortBotsBySidebarOrder(
+          prev.bots.map((b) => (prevOrders.has(b.id) ? { ...b, sidebarOrder: prevOrders.get(b.id) } : b)),
+        ) as BotRecord[],
+      }));
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
   }
 
   async createBot(params: Record<string, unknown>): Promise<BotRecord> {
+    const seq = ++this.selectionSeq;
     this.editVersion += 1;
     const res = await callBotRpc<{ bot?: BotRecord; sessionId?: string } | BotRecord>(RPC_METHODS.CREATE, params);
     const bot = (res && 'bot' in res && res.bot ? res.bot : res) as BotRecord;
-    const sessionId = (res && 'sessionId' in res && typeof res.sessionId === 'string'
+    const rawSessionId = (res && 'sessionId' in res && typeof res.sessionId === 'string'
       ? res.sessionId : bot.chatSessionId ?? bot.homeSessionId) ?? null;
+    const sessionId = resolveBotUiSessionId(bot, rawSessionId) ?? rawSessionId;
     this.setSectionCollapsed(false);
     this.setState((prev) => ({
       ...prev,
       bots: sortBotsBySidebarOrder([bot, ...prev.bots.filter((i) => i.id !== bot.id)]) as BotRecord[],
-      activeBotId: bot.id, activeGroupId: null, activeSessionId: sessionId,
+      ...(seq === this.selectionSeq ? { activeBotId: bot.id, activeGroupId: null, activeSessionId: sessionId } : {}),
     }));
-    if (sessionId) this.host.openSession?.(sessionId, { botId: bot.id });
+    if (sessionId && seq === this.selectionSeq) {
+      this.host.openSession?.(sessionId, buildOpenSessionOptions(bot, bot.id, 'dsh-bots:home'));
+    }
     void this.refresh();
     return bot;
   }
 
   async deleteBot(botId: string): Promise<{ deleted: boolean; folderPath?: string }> {
-    const prevBots = this.state.bots;
+    const prevBot = this.state.bots.find((bot) => bot.id === botId) ?? null;
+    const prevActiveBotId = this.state.activeBotId;
+    const prevActiveSessionId = this.state.activeSessionId;
+    const removedBotSessions = new Set<string>();
+    if (prevBot) {
+      const known = resolveBotUiSessionId(prevBot, resolveKnownBotSession(prevBot));
+      if (known) removedBotSessions.add(known);
+      if (prevBot.chatSessionId) removedBotSessions.add(prevBot.chatSessionId);
+      if (prevBot.homeSessionId) removedBotSessions.add(prevBot.homeSessionId);
+    }
+    this.deletingBotIds.add(botId);
     this.editVersion += 1;
     this.setState((prev) => ({
       ...prev,
       bots: prev.bots.filter((bot) => bot.id !== botId),
       activeBotId: prev.activeBotId === botId ? null : prev.activeBotId,
+      activeSessionId: prev.activeBotId === botId || (prev.activeSessionId && removedBotSessions.has(prev.activeSessionId))
+        ? null
+        : prev.activeSessionId,
     }));
     try {
       const result = await callBotRpc<{ deleted?: boolean; folderPath?: string }>(RPC_METHODS.DELETE, { botId });
+      this.deletingBotIds.delete(botId);
+      this.deletedBotTimestamps.set(botId, Date.now());
+      setBotHostPlacement(botId, null);
+      this.setState((prev) => {
+        const nextChatsByBot = { ...prev.chatsByBot };
+        delete nextChatsByBot[botId];
+        const nextNeedsYou = { ...prev.needsYou };
+        delete nextNeedsYou[botId];
+        const nextSwitching = { ...prev.switchingBotIds };
+        delete nextSwitching[botId];
+        return {
+          ...prev,
+          chatsByBot: nextChatsByBot,
+          needsYou: nextNeedsYou,
+          switchingBotIds: nextSwitching,
+          activeBotId: prev.activeBotId === botId ? null : prev.activeBotId,
+          activeSessionId: prev.activeBotId === botId || (prev.activeSessionId && removedBotSessions.has(prev.activeSessionId))
+            ? null
+            : prev.activeSessionId,
+          settingsRoute: prev.settingsRoute?.botId === botId ? null : prev.settingsRoute,
+        };
+      });
       return { deleted: result?.deleted !== false, folderPath: result?.folderPath };
     } catch (err) {
-      this.setState({ bots: prevBots });
+      this.deletingBotIds.delete(botId);
+      this.setState((prev) => ({
+        ...prev,
+        bots: prevBot && !prev.bots.some((b) => b.id === botId)
+          ? (sortBotsBySidebarOrder([...prev.bots, prevBot]) as BotRecord[])
+          : prev.bots,
+        activeBotId: prev.activeBotId === null && prevActiveBotId === botId ? botId : prev.activeBotId,
+        activeSessionId: prev.activeSessionId === null && prevActiveBotId === botId ? prevActiveSessionId : prev.activeSessionId,
+      }));
       throw err;
     }
   }
@@ -1271,13 +1471,20 @@ class BotsStore {
     try {
       await callBotRpc(RPC_METHODS.SETTINGS_SET, nextPatch as Record<string, unknown>);
     } catch (err) {
-      syncProjectsFirstAttribute(prevSnapshot.sidebarProjectsFirst);
-      this.setState(prevSnapshot);
+      const rollback: Partial<BotGlobalSettings> = {};
+      for (const key of Object.keys(nextPatch) as Array<keyof BotGlobalSettings>) {
+        (rollback as Record<string, unknown>)[key] = prevSnapshot[key];
+      }
+      if (nextPatch.sidebarProjectsFirst !== undefined) {
+        syncProjectsFirstAttribute(prevSnapshot.sidebarProjectsFirst);
+      }
+      this.setState(rollback);
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
   }
 
   async openBotHome(botId: string): Promise<void> {
+    const seq = ++this.selectionSeq;
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
     const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
@@ -1286,7 +1493,7 @@ class BotsStore {
     if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
     try {
       const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_OPEN, { botId });
-      if (this.state.activeBotId !== botId) return;
+      if (seq !== this.selectionSeq || this.state.activeBotId !== botId) return;
       const latestBot = this.state.bots.find((entry) => entry.id === botId) ?? bot;
       const sid = resolveBotUiSessionId(latestBot, res?.sessionId) ?? known;
       if (!sid) { this.setState({ activeBotId: null }); return; }
@@ -1296,12 +1503,13 @@ class BotsStore {
         void this.markChatSeen(botId, sid, true);
       }
     } catch (err) {
-      if (!known && this.state.activeBotId === botId) this.setState({ activeBotId: null });
+      if (!known && seq === this.selectionSeq && this.state.activeBotId === botId) this.setState({ activeBotId: null });
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
   }
 
   openBotChat(botId: string, sessionId: string): void {
+    this.selectionSeq += 1;
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
     const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
@@ -1311,6 +1519,7 @@ class BotsStore {
   }
 
   openGroup(groupId: string, threadId?: string): void {
+    this.selectionSeq += 1;
     this.setState({ activeGroupId: groupId, activeBotId: null, activeSessionId: null });
     this.host.selectPanel?.('dsh-bots:group', { groupId, ...(threadId ? { threadId } : {}) });
   }
@@ -1320,11 +1529,12 @@ class BotsStore {
       this.openModal({ kind: 'confirm-new-home', botId });
       return;
     }
+    const seq = ++this.selectionSeq;
     if (options.dontAskAgain) await this.updateGlobalSettings({ skipNewHomeChatConfirm: true });
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.CHAT_RESET, { botId });
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const uiSid = resolveBotUiSessionId(bot, res?.sessionId);
-    if (uiSid) {
+    if (uiSid && seq === this.selectionSeq) {
       this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
       this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, 'dsh-bots:home'));
     }
@@ -1332,12 +1542,15 @@ class BotsStore {
   }
 
   async startSideChat(botId: string, options: { title?: string; prompt?: string } = {}): Promise<string | null> {
+    const seq = ++this.selectionSeq;
     const res = await callBotRpc<{ sessionId?: string }>(RPC_METHODS.SESSION_START, { botId, ...options });
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const sessionId = resolveBotUiSessionId(bot, res?.sessionId);
     if (sessionId) {
-      this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
-      this.host.openSession?.(sessionId, buildOpenSessionOptions(bot, botId, 'dsh-bots:chat'));
+      if (seq === this.selectionSeq) {
+        this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: sessionId });
+        this.host.openSession?.(sessionId, buildOpenSessionOptions(bot, botId, 'dsh-bots:chat'));
+      }
       void this.refreshBotChatTree(botId);
     }
     return sessionId;
@@ -1409,7 +1622,8 @@ class BotsStore {
   }
 
   async deleteGroup(groupId: string): Promise<void> {
-    const prevGroups = this.state.groups;
+    const prevGroup = this.state.groups.find((g) => g.id === groupId) ?? null;
+    const prevActiveGroupId = this.state.activeGroupId;
     this.setState((prev) => ({
       ...prev,
       groups: prev.groups.filter((i) => i.id !== groupId),
@@ -1418,7 +1632,13 @@ class BotsStore {
     try {
       await callBotRpc(RPC_METHODS.GROUPS_DELETE, { groupId });
     } catch (err) {
-      this.setState({ groups: prevGroups });
+      this.setState((prev) => ({
+        ...prev,
+        groups: prevGroup && !prev.groups.some((g) => g.id === groupId)
+          ? [...prev.groups, prevGroup]
+          : prev.groups,
+        activeGroupId: prev.activeGroupId === null && prevActiveGroupId === groupId ? groupId : prev.activeGroupId,
+      }));
       throw err;
     }
   }
@@ -1528,12 +1748,41 @@ class BotsStore {
   pushToast(toast: Omit<BotToast, 'id'>, durationMs = 5000): string {
     this.toastSeq += 1;
     const id = `bot-toast-${this.toastSeq}`;
-    this.setState((prev) => ({ ...prev, toasts: [...prev.toasts.slice(-3), { id, ...toast }] }));
-    if (durationMs > 0 && typeof window !== 'undefined') window.setTimeout(() => this.dismissToast(id), durationMs);
+    let evictedIds: string[] = [];
+    this.setState((prev) => {
+      const kept = prev.toasts.slice(-3);
+      if (prev.toasts.length > 3) {
+        evictedIds = prev.toasts.slice(0, prev.toasts.length - 3).map((item) => item.id);
+      }
+      return { ...prev, toasts: [...kept, { id, ...toast }] };
+    });
+    if (typeof window !== 'undefined') {
+      for (const evictedId of evictedIds) {
+        const oldTimer = this.toastTimers.get(evictedId);
+        if (oldTimer !== undefined) {
+          window.clearTimeout(oldTimer);
+          this.toastTimers.delete(evictedId);
+        }
+      }
+      if (durationMs > 0) {
+        const timerId = window.setTimeout(() => {
+          this.toastTimers.delete(id);
+          this.dismissToast(id);
+        }, durationMs);
+        this.toastTimers.set(id, timerId);
+      }
+    }
     return id;
   }
 
   dismissToast(id: string): void {
+    const timerId = this.toastTimers.get(id);
+    if (timerId !== undefined) {
+      if (typeof window !== 'undefined') {
+        window.clearTimeout(timerId);
+      }
+      this.toastTimers.delete(id);
+    }
     this.setState((prev) => ({ ...prev, toasts: prev.toasts.filter((item) => item.id !== id) }));
   }
 
@@ -1683,15 +1932,7 @@ export function useBotById(botId: string | null | undefined): BotRecord | null {
 }
 
 export function useBotBySessionId(sessionId: string | null | undefined): BotRecord | null {
-  return useBotsState((state) => {
-    if (!sessionId) return null;
-    for (const bot of state.bots) {
-      if (bot.chatSessionId === sessionId || bot.homeSessionId === sessionId) return bot;
-      const tree = state.chatsByBot[bot.id];
-      if (tree?.chats.some((chat) => chat.sessionId === sessionId || chat.chatId === sessionId)) return bot;
-    }
-    return null;
-  });
+  return useBotsState((state) => (sessionId ? state.sessionToBotIndex.get(sessionId) ?? null : null));
 }
 
 export function useGroupById(groupId: string | null | undefined): BotGroupRecord | null {

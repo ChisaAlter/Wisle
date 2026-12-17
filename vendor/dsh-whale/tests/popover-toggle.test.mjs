@@ -942,11 +942,21 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
   assert.equal(workSubrow.getAttribute('data-active'), 'true');
   assert.equal(whaleWrap.querySelector('.dsh-bots-card')?.getAttribute('data-has-active-child'), 'true');
 
-  // Re-open menu and delete subrow chat.
+  // Re-open menu and delete subrow chat (protected by ConfirmDialogShell).
   await pressAndClick(workMoreBtn);
   const delItem = doc.querySelector('.dsh-bots-chat-row-menu .dsh-bots-menu-item-danger');
   assert.ok(delItem && !delItem.disabled);
   await pressAndClick(delItem);
+  assert.equal(
+    rpcCalls.some((c) => c.method === 'bots.chat.delete' && c.params?.sessionId === 'sess-whale-work-chat'),
+    false,
+    'subrow delete must wait for confirmation dialog',
+  );
+  const subrowConfirmDlg = doc.querySelector('[role="alertdialog"]');
+  assert.ok(subrowConfirmDlg, 'subrow delete must open confirmation alertdialog');
+  const subrowConfirmBtn = subrowConfirmDlg.querySelector('[data-variant="danger"]');
+  assert.ok(subrowConfirmBtn, 'subrow delete confirmation dialog must render danger confirm button');
+  await pressAndClick(subrowConfirmBtn);
   assert.ok(rpcCalls.some((c) => c.method === 'bots.chat.delete' && c.params?.botId === 'bot-whale' && c.params?.sessionId === 'sess-whale-work-chat'));
 
   // 5. Worker row '...' menu opens, toggles, stops running worker, and supports open/delete.
@@ -962,12 +972,17 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
   await pressAndClick(stopItem);
   assert.ok(rpcCalls.some((c) => c.method === 'bots.work.stop' && c.params?.botId === 'bot-whale' && c.params?.workId === 'work-home-1'));
 
-  // Worker row delete error must surface via error toast (never swallowed).
+  // Worker row delete error must surface via error toast (never swallowed) after confirmation.
   failNextDelete = true;
   await pressAndClick(workerMoreBtn);
   const workerDeleteItem = doc.querySelector('.dsh-bots-chat-row-menu .dsh-bots-menu-item-danger');
   assert.ok(workerDeleteItem, 'worker row menu with sessionId must include Delete chat action');
   await pressAndClick(workerDeleteItem);
+  const workerConfirmDlg = doc.querySelector('[role="alertdialog"]');
+  assert.ok(workerConfirmDlg, 'worker delete must open confirmation alertdialog');
+  const workerConfirmBtn = workerConfirmDlg.querySelector('[data-variant="danger"]');
+  assert.ok(workerConfirmBtn, 'worker delete confirmation dialog must render danger confirm button');
+  await pressAndClick(workerConfirmBtn);
   const errToast = doc.querySelector('.dsh-bots-toast[data-tone="error"]');
   assert.ok(errToast, 'delete failure on worker row must surface an error toast');
 });

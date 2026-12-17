@@ -24,7 +24,6 @@ import {
 } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
-  formatRelativeTime,
   isBotHostSwitchAvailable,
   useBotsLocale,
   useBotsState,
@@ -35,6 +34,12 @@ import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotHoverCard } from './BotHoverCard';
 import { BotSubChatList } from './BotSubChatList';
 import { AccessibleMenu, SplitRow } from './Primitives';
+import {
+  BOT_CLOSE_POPOVERS_EVENT,
+  formatBotRelativeTime,
+  isImeComposing,
+  stripMarkdownPreview,
+} from './bot-ui-helpers';
 import {
   IconBell,
   IconBellOff,
@@ -429,13 +434,28 @@ export function BotSidebarCard({
 
   useEffect(() => clearHoverTimers, [clearHoverTimers]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const closeHover = () => {
+      clearHoverTimers();
+      setHoverRect(null);
+    };
+    window.addEventListener(BOT_CLOSE_POPOVERS_EVENT, closeHover);
+    return () => window.removeEventListener(BOT_CLOSE_POPOVERS_EVENT, closeHover);
+  }, [clearHoverTimers]);
+
+  useEffect(() => {
+    clearHoverTimers();
+    setHoverRect(null);
+  }, [activeBotId, activeGroupId, activeSessionId, clearHoverTimers]);
+
   const scheduleHoverOpen = () => {
-    if (renaming || menuPos) {
+    if (renaming || menuPos || (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]'))) {
       return;
     }
     clearHoverTimers();
     openHoverTimer.current = window.setTimeout(() => {
-      if (cardRef.current) {
+      if (cardRef.current && !(typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]'))) {
         setHoverRect(cardRef.current.getBoundingClientRect());
       }
     }, 420);
@@ -480,7 +500,7 @@ export function BotSidebarCard({
           : bot.dotState === 'failed'
             ? 'error'
             : 'default';
-      return { lineText: bot.activityLine, lineTone: tone };
+      return { lineText: stripMarkdownPreview(bot.activityLine, 120), lineTone: tone };
     }
     const resolved = bot.activityLine && typeof bot.activityLine === 'object'
       ? bot.activityLine
@@ -502,7 +522,10 @@ export function BotSidebarCard({
       });
     const waitFormatter = (ts: number) =>
       new Intl.DateTimeFormat(locale, botWaitTimeFormat(ts, now) as Intl.DateTimeFormatOptions).format(new Date(ts));
-    const text = botRowLineText(resolved, tr, waitFormatter) || bot.description || bot.purpose || '';
+    const text = stripMarkdownPreview(
+      botRowLineText(resolved, tr, waitFormatter) || bot.description || bot.purpose || '',
+      120,
+    );
     const kind = resolved?.kind ?? '';
     const tone = kind === 'needYouElsewhere' || kind === 'usageLimit' || needsYouCount > 0
       ? 'attention'
@@ -621,7 +644,7 @@ export function BotSidebarCard({
 
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
-  const timeText = formatRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
+  const timeText = formatBotRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
   const avatarStatus = needsYouCount > 0 ? 'attention' : (bot.dotState ?? undefined);
 
   return (
@@ -647,6 +670,8 @@ export function BotSidebarCard({
         primaryInteractive={!renaming}
         primaryAriaCurrent={parentActive ? 'page' : undefined}
         onPrimaryClick={() => {
+          clearHoverTimers();
+          setHoverRect(null);
           if (!renaming) {
             void botsStore.openBotHome(bot.id);
           }
@@ -705,7 +730,7 @@ export function BotSidebarCard({
                 data-collapsed={collapsed ? 'true' : 'false'}
                 data-has-signal={foldSignal ? 'true' : 'false'}
                 aria-expanded={!collapsed}
-                aria-label={collapsed ? 'Expand chats' : 'Collapse chats'}
+                aria-label={collapsed ? (zh ? '展开对话' : 'Expand chats') : (zh ? '收起对话' : 'Collapse chats')}
                 onClick={(e) => {
                   e.stopPropagation();
                   botsStore.toggleBotCollapsed(bot.id);
@@ -747,7 +772,7 @@ export function BotSidebarCard({
                 onChange={(e) => setRenameText(e.target.value)}
                 onBlur={commitRename}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     e.preventDefault();
                     commitRename();
                   } else if (e.key === 'Escape') {

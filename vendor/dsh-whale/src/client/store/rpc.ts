@@ -172,7 +172,14 @@ export interface BotChatTree {
 
 export type BotHostKind = 'local' | 'cloud-sandbox' | 'cloud-local-target';
 
-export type BotHostState = 'active' | 'switching' | 'confirming' | 'taken_over' | 'reconcile_pending';
+export type BotHostState =
+  | 'active'
+  | 'frozen'
+  | 'retired'
+  | 'switching'
+  | 'confirming'
+  | 'taken_over'
+  | 'reconcile_pending';
 
 export interface BotHostPlacement {
   botId: string;
@@ -180,7 +187,7 @@ export interface BotHostPlacement {
   spaceId?: string | null;
   hostId?: string | null;
   targetInstanceId?: string | null;
-  placementEpoch: number;
+  placementEpoch?: number;
   snapshotRevision?: number;
   hostState?: BotHostState | string | null;
   activeRawSessionId?: string | null;
@@ -239,6 +246,18 @@ export interface BotRecord {
   spaceId?: string | null;
   placementEpoch?: number;
   snapshotRevision?: number;
+  placement?: {
+    leaseEpoch?: number;
+    placementEpoch?: number;
+    snapshotRevision?: number;
+    activeHostKind?: BotHostKind | null;
+    activeHostId?: string | null;
+    hostState?: BotHostState | string | null;
+    retired?: boolean;
+    frozenOperationId?: string | null;
+    currentRootDigest?: string | null;
+  } | null;
+  retired?: boolean;
   hostState?: BotHostState | string | null;
   activeRawSessionId?: string | null;
   homeLogicalChatId?: string | null;
@@ -593,7 +612,7 @@ interface RpcEnvelope<T> {
   result?: T;
   placementEpoch?: number;
   snapshotRevision?: number;
-  error?: { code?: string; message?: string; details?: unknown };
+  error?: { code?: string; message?: string; details?: unknown; data?: unknown };
 }
 
 interface InflightEntry {
@@ -759,6 +778,12 @@ export function setBotCloudProxyConfig(next: BotCloudProxyConfig): boolean {
   return true;
 }
 
+function normalizePositiveEpoch(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const floored = Math.floor(value);
+  return floored >= 1 ? floored : undefined;
+}
+
 export function setBotHostPlacement(botId: string, placement: BotHostPlacement | null): void {
   const cleanId = String(botId || '').trim();
   if (!cleanId) return;
@@ -771,23 +796,31 @@ export function setBotHostPlacement(botId: string, placement: BotHostPlacement |
     return;
   }
   const prev = botPlacements.get(cleanId);
-  const nextEpoch = Number.isFinite(placement.placementEpoch) ? Math.max(0, Math.floor(placement.placementEpoch)) : 0;
-  if (prev && nextEpoch < prev.placementEpoch) {
+  const prevEpoch = normalizePositiveEpoch(prev?.placementEpoch);
+  const incomingEpoch = normalizePositiveEpoch(placement.placementEpoch);
+  const sameHost = Boolean(
+    prev
+    && prev.hostKind === placement.hostKind
+    && (prev.spaceId ?? null) === (placement.spaceId ?? null),
+  );
+  if (prevEpoch !== undefined && incomingEpoch !== undefined && incomingEpoch < prevEpoch) {
     return;
   }
+  const nextEpoch = incomingEpoch ?? (sameHost ? prevEpoch : undefined);
   const normalized: BotHostPlacement = {
     ...placement,
     botId: cleanId,
-    placementEpoch: nextEpoch,
+    ...(nextEpoch !== undefined ? { placementEpoch: nextEpoch } : { placementEpoch: undefined }),
     snapshotRevision: typeof placement.snapshotRevision === 'number' && Number.isFinite(placement.snapshotRevision)
       ? Math.max(0, Math.floor(placement.snapshotRevision))
       : prev?.snapshotRevision,
   };
+  const epochChanged = prevEpoch !== undefined && nextEpoch !== undefined && prevEpoch !== nextEpoch;
   const hostChanged = Boolean(
     prev
     && (prev.hostKind !== normalized.hostKind
       || (prev.spaceId ?? null) !== (normalized.spaceId ?? null)
-      || prev.placementEpoch !== normalized.placementEpoch),
+      || epochChanged),
   );
   botPlacements.set(cleanId, normalized);
   if (hostChanged) {
@@ -873,6 +906,34 @@ function inferBotIdFromParams(params: Record<string, unknown>, options: BotRpcOp
   return '';
 }
 
+const CLOUD_WIRE_SESSION_PREFIX_RE = /^cloud:[^:]+:(.+)$/;
+const CLOUD_WIRE_SESSION_KEYS = ['sessionId', 'chatId', 'fromSessionId', 'toSessionId'] as const;
+const CLOUD_WIRE_SESSION_LIST_KEYS = ['sessionIds', 'chatIds', 'openTabSessionIds'] as const;
+
+function stripCloudWireSessionId(value: string): string {
+  const match = CLOUD_WIRE_SESSION_PREFIX_RE.exec(value);
+  return match ? match[1] : value;
+}
+
+function sanitizeCloudWireParams(params: Record<string, unknown>): Record<string, unknown> {
+  let next: Record<string, unknown> | null = null;
+  for (const key of CLOUD_WIRE_SESSION_KEYS) {
+    const raw = params[key];
+    if (typeof raw === 'string' && CLOUD_WIRE_SESSION_PREFIX_RE.test(raw)) {
+      if (!next) next = { ...params };
+      next[key] = stripCloudWireSessionId(raw);
+    }
+  }
+  for (const key of CLOUD_WIRE_SESSION_LIST_KEYS) {
+    const raw = params[key];
+    if (Array.isArray(raw) && raw.some((item) => typeof item === 'string' && CLOUD_WIRE_SESSION_PREFIX_RE.test(item))) {
+      if (!next) next = { ...params };
+      next[key] = raw.map((item) => (typeof item === 'string' ? stripCloudWireSessionId(item) : item));
+    }
+  }
+  return next ?? params;
+}
+
 export async function callBotRpc<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
@@ -886,7 +947,7 @@ export async function callBotRpc<T = unknown>(
   });
   const startGen = routingGeneration;
   const startHostKey = hostKeyOf(route.hostKind, route.spaceId);
-  const expectedEpoch = options.placementEpoch ?? route.placement?.placementEpoch;
+  const expectedEpoch = normalizePositiveEpoch(options.placementEpoch ?? route.placement?.placementEpoch);
   const expectedRev = options.snapshotRevision ?? route.placement?.snapshotRevision;
 
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -912,13 +973,14 @@ export async function callBotRpc<T = unknown>(
   }
 
   const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (typeof expectedEpoch === 'number' && Number.isFinite(expectedEpoch)) {
+  if (typeof expectedEpoch === 'number' && expectedEpoch >= 1) {
     headers['x-wisle-placement-epoch'] = String(expectedEpoch);
   }
   if (typeof expectedRev === 'number' && Number.isFinite(expectedRev)) {
     headers['x-wisle-snapshot-revision'] = String(expectedRev);
   }
 
+  const wireParams = route.isCloud ? sanitizeCloudWireParams(params) : params;
   const url = `${route.apiBase}/dsh-bots/rpc`;
   let response: Response;
   try {
@@ -926,7 +988,7 @@ export async function callBotRpc<T = unknown>(
       method: 'POST',
       credentials: route.isCloud ? 'omit' : 'include',
       headers,
-      body: JSON.stringify({ method, params }),
+      body: JSON.stringify({ method, params: wireParams }),
       signal: controller ? controller.signal : options.signal,
     });
   } finally {
@@ -942,9 +1004,10 @@ export async function callBotRpc<T = unknown>(
     const latestPlacement = getBotHostPlacement(targetBotId);
     if (latestPlacement) {
       const latestKey = hostKeyOf(latestPlacement.hostKind, latestPlacement.spaceId);
+      const latestEpoch = normalizePositiveEpoch(latestPlacement.placementEpoch);
       if (
         latestKey !== startHostKey
-        || (typeof expectedEpoch === 'number' && latestPlacement.placementEpoch > expectedEpoch)
+        || (typeof expectedEpoch === 'number' && typeof latestEpoch === 'number' && latestEpoch > expectedEpoch)
       ) {
         throw new BotRpcError('stale_host_response', `Discarded stale response for ${targetBotId}`, method);
       }
@@ -961,10 +1024,25 @@ export async function callBotRpc<T = unknown>(
     throw new BotRpcError('invalid_json', 'Malformed JSON response from bots RPC', method, parseErr);
   }
 
-  const respEpoch = readNumericHeader(response.headers, 'x-wisle-placement-epoch')
-    ?? (typeof payload?.placementEpoch === 'number' ? payload.placementEpoch : undefined);
+  const respEpoch = normalizePositiveEpoch(
+    readNumericHeader(response.headers, 'x-wisle-placement-epoch')
+    ?? (typeof payload?.placementEpoch === 'number' ? payload.placementEpoch : undefined),
+  );
   const respRev = readNumericHeader(response.headers, 'x-wisle-snapshot-revision')
     ?? (typeof payload?.snapshotRevision === 'number' ? payload.snapshotRevision : undefined);
+
+  if (
+    targetBotId
+    && respEpoch !== undefined
+    && expectedEpoch === undefined
+    && route.placement
+  ) {
+    setBotHostPlacement(targetBotId, {
+      ...route.placement,
+      placementEpoch: respEpoch,
+      ...(respRev !== undefined ? { snapshotRevision: respRev } : {}),
+    });
+  }
 
   if (
     (typeof respEpoch === 'number' && typeof expectedEpoch === 'number' && respEpoch > expectedEpoch)
@@ -991,7 +1069,12 @@ export async function callBotRpc<T = unknown>(
     const message = String(errObj?.message ?? rawPayload?.message ?? response.statusText ?? 'RPC failed');
     const detailSource = (errObj?.details && typeof errObj.details === 'object'
       ? errObj.details
-      : rawPayload) as Record<string, unknown> | undefined;
+      : errObj?.data && typeof errObj.data === 'object'
+        ? errObj.data
+        : rawPayload) as Record<string, unknown> | undefined;
+    const placementDetail = (detailSource?.placement && typeof detailSource.placement === 'object'
+      ? detailSource.placement
+      : undefined) as Record<string, unknown> | undefined;
 
     if (code === 'STALE_LEASE_EPOCH') {
       const authoritativeEpoch = parseOptionalNumber(
@@ -999,14 +1082,18 @@ export async function callBotRpc<T = unknown>(
         ?? detailSource?.currentEpoch
         ?? detailSource?.leaseEpoch
         ?? detailSource?.placementEpoch
+        ?? placementDetail?.leaseEpoch
+        ?? placementDetail?.placementEpoch
         ?? respEpoch,
       );
       const authoritativeHostKind = parseOptionalHostKind(
         detailSource?.activeHostKind
         ?? detailSource?.authoritativeHostKind
-        ?? detailSource?.hostKind,
+        ?? detailSource?.hostKind
+        ?? placementDetail?.activeHostKind
+        ?? placementDetail?.hostKind,
       );
-      const rawSpace = detailSource?.spaceId ?? detailSource?.authoritativeSpaceId;
+      const rawSpace = detailSource?.spaceId ?? detailSource?.authoritativeSpaceId ?? placementDetail?.spaceId;
       const authoritativeSpaceId = authoritativeHostKind === 'local'
         ? null
         : (typeof rawSpace === 'string' && rawSpace.trim()
@@ -1015,8 +1102,9 @@ export async function callBotRpc<T = unknown>(
       const activeRawSessionId = typeof detailSource?.activeRawSessionId === 'string' && detailSource.activeRawSessionId.trim()
         ? detailSource.activeRawSessionId.trim()
         : null;
-      const hostState = typeof detailSource?.hostState === 'string' && detailSource.hostState.trim()
-        ? detailSource.hostState.trim()
+      const rawHostState = detailSource?.hostState ?? placementDetail?.hostState;
+      const hostState = typeof rawHostState === 'string' && rawHostState.trim()
+        ? rawHostState.trim()
         : undefined;
 
       if (targetBotId) {
@@ -1069,7 +1157,7 @@ export async function callBotRpc<T = unknown>(
       });
     }
 
-    throw new BotRpcError(code, message, method, errObj?.details ?? detailSource, response.status);
+    throw new BotRpcError(code, message, method, errObj?.details ?? errObj?.data ?? detailSource, response.status);
   }
   return payload.result as T;
 }

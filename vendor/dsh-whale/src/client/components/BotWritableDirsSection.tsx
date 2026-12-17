@@ -7,6 +7,7 @@ import { botsStore, useBotsLocale } from '../store/bots-store';
 import { updateBotWritableDirs, type BotRecord } from '../store/rpc';
 import { IconAlertTriangle, IconFolder, IconPlus, IconTrash } from './Icons';
 import { Button } from './Primitives';
+import { isImeComposing } from './bot-ui-helpers';
 
 export interface BotWritableDirsSectionProps {
   bot: BotRecord;
@@ -139,7 +140,7 @@ export function BotWritableDirsSection({ bot }: BotWritableDirsSectionProps) {
             if (error) setError(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault();
               void handleAddPath(draft, true);
             }

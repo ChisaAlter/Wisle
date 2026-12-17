@@ -220,7 +220,19 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
                         </span>
                       )}
                       <span className="dsh-bots-muted">
-                        {member.paused ? tr('bots.row.paused', 'Paused') : tr('bots.panel.idle', 'Idle')}
+                        {member.paused
+                          ? tr('bots.row.paused', 'Paused')
+                          : member.disconnected
+                            ? tr('bots.avatar.status.disconnected', 'Disconnected')
+                            : member.usageLimit
+                              ? tr('bots.avatar.status.usageLimit', 'Usage limit reached')
+                              : member.dotState === 'working' || member.dotState === 'monitoring'
+                                ? tr('bots.avatar.status.working', 'Working')
+                                : member.dotState === 'failed'
+                                  ? tr('bots.avatar.status.failed', 'Action failed')
+                                  : member.dotState === 'permission' || member.dotState === 'unconfirmed'
+                                    ? tr('bots.avatar.status.attention', 'Needs your attention')
+                                    : tr('bots.panel.idle', 'Idle')}
                       </span>
                     </div>
                   </button>

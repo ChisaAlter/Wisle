@@ -1,10 +1,9 @@
 // Hover preview card for sidebar bot cards (56px avatar, SOUL summary, recent activity, needs-you items).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
 } from '../store/bots-store';
 import {
@@ -15,6 +14,11 @@ import {
 } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { IconArrowRight, IconHome } from './Icons';
+import {
+  BOT_CLOSE_POPOVERS_EVENT,
+  formatBotRelativeTime,
+  stripMarkdownPreview,
+} from './bot-ui-helpers';
 
 export interface BotHoverCardProps {
   bot: BotRecord;
@@ -39,17 +43,24 @@ export function BotHoverCard({
   onClose,
 }: BotHoverCardProps) {
   const { locale, tr } = useBotsLocale();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [snapshot, setSnapshot] = useState<BotActivitySnapshot | null>(() => {
     const cached = activityCache.get(bot.id);
     return cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.data : null;
   });
+  const [loading, setLoading] = useState<boolean>(() => !activityCache.has(bot.id));
 
   useEffect(() => {
     const cached = activityCache.get(bot.id);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
       setSnapshot(cached.data);
+      setLoading(false);
       return undefined;
     }
+    setLoading(true);
     const controller = new AbortController();
     void callBotRpc<BotActivitySnapshot>(RPC_METHODS.ACTIVITY, { botId: bot.id }, { signal: controller.signal })
       .then((data) => {
@@ -62,27 +73,102 @@ export function BotHoverCard({
         if (!controller.signal.aborted) {
           console.warn(`[dsh-bots] Failed to load hover activity for ${bot.id}`, err);
         }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
     return () => controller.abort();
   }, [bot.id]);
+
+  // Dismiss immediately on outside clicks, scroll, Escape, window blur, modal open, or global close bus.
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+    if (document.querySelector('[aria-modal="true"]')) {
+      onCloseRef.current();
+      return undefined;
+    }
+    const dismiss = () => onCloseRef.current();
+    const handlePointerDown = (event: Event) => {
+      const target = event.target as Node | null;
+      if (target && cardRef.current?.contains(target)) {
+        return;
+      }
+      onCloseRef.current();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+    const handleVisibility = () => {
+      if (document.hidden) {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener(BOT_CLOSE_POPOVERS_EVENT, dismiss);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('blur', dismiss);
+    window.addEventListener('resize', dismiss);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('mousedown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener(BOT_CLOSE_POPOVERS_EVENT, dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('blur', dismiss);
+      window.removeEventListener('resize', dismiss);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('mousedown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Clamp rendered hover card dynamically against viewport bounds after content loads.
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    const pad = 12;
+    let nextLeft = anchorRect.right + 10;
+    if (nextLeft + rect.width > window.innerWidth - pad) {
+      nextLeft = Math.max(pad, window.innerWidth - pad - rect.width);
+    }
+    let nextTop = anchorRect.top - 6;
+    if (nextTop + rect.height > window.innerHeight - pad) {
+      nextTop = Math.max(pad, window.innerHeight - pad - rect.height);
+    }
+    if (nextTop < pad) nextTop = pad;
+    el.style.left = `${Math.round(nextLeft)}px`;
+    el.style.top = `${Math.round(nextTop)}px`;
+  }, [anchorRect, snapshot, loading]);
 
   if (typeof document === 'undefined') {
     return null;
   }
 
   const cardWidth = 288;
-  const approxHeight = 250;
-  const left = Math.min(anchorRect.right + 10, window.innerWidth - cardWidth - 12);
-  const top = Math.max(12, Math.min(anchorRect.top - 6, window.innerHeight - approxHeight - 12));
+  const approxHeight = 220;
+  const initialLeft = Math.min(anchorRect.right + 10, window.innerWidth - cardWidth - 12);
+  const initialTop = Math.max(12, Math.min(anchorRect.top - 6, window.innerHeight - approxHeight - 12));
 
   const needsYouItems = (snapshot?.needsYou ?? snapshot?.items?.filter((item) => item.status === 'needs_you') ?? []).slice(0, 3);
   const recentLines = (snapshot?.recent ?? []).slice(0, 3);
-  const purpose = bot.purpose ?? bot.description ?? '';
+  const cleanStatusLine = stripMarkdownPreview(statusLine, 120);
+  const cleanPurpose = stripMarkdownPreview(bot.purpose ?? bot.description ?? '', 140);
 
   return createPortal(
     <div
+      ref={cardRef}
       className="dsh-bots-hovercard"
-      style={{ left, top }}
+      style={{ left: initialLeft, top: initialTop }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
@@ -126,12 +212,23 @@ export function BotHoverCard({
               <span>{locale === 'zh-CN' ? '打开' : 'Open'}</span>
             </button>
           </div>
-          {statusLine && (
-            <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', marginTop: 2 }}>
-              {statusLine}
+          {cleanStatusLine && (
+            <div
+              style={{
+                fontSize: 12,
+                lineHeight: '18px',
+                color: 'var(--dsw-alias-label-secondary)',
+                marginTop: 2,
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {cleanStatusLine}
             </div>
           )}
-          {purpose && (
+          {cleanPurpose && (
             <div
               style={{
                 fontSize: 12,
@@ -144,11 +241,22 @@ export function BotHoverCard({
                 overflow: 'hidden',
               }}
             >
-              {purpose}
+              {cleanPurpose}
             </div>
           )}
         </div>
       </div>
+
+      {loading && !snapshot && (
+        <div
+          className="dsh-bots-skeleton-list"
+          aria-busy="true"
+          style={{ marginTop: 12, paddingTop: 10, borderTop: '0.5px solid var(--dsw-alias-border-l1)' }}
+        >
+          <div className="dsh-bots-skeleton-bar dsh-bots-skeleton-bar-lg" />
+          <div className="dsh-bots-skeleton-bar dsh-bots-skeleton-bar-sm" />
+        </div>
+      )}
 
       {needsYouItems.length > 0 && (
         <div style={{ marginTop: 12, paddingTop: 10, borderTop: '0.5px solid var(--dsw-alias-border-l1)' }}>
@@ -169,7 +277,7 @@ export function BotHoverCard({
                 }}
               >
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.title}
+                  {stripMarkdownPreview(item.title, 80)}
                 </span>
                 <button
                   type="button"
@@ -197,28 +305,31 @@ export function BotHoverCard({
             {tr('bots.activity.tab', 'Activity')}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {recentLines.map((line, index) => (
-              <div
-                key={line.id ?? `${bot.id}-act-${index}`}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, lineHeight: '18px' }}
-              >
-                <span
-                  style={{
-                    color: 'var(--dsw-alias-label-secondary)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+            {recentLines.map((line, index) => {
+              const cleaned = stripMarkdownPreview(line.text, 96);
+              return (
+                <div
+                  key={line.id ?? `${bot.id}-act-${index}`}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, lineHeight: '18px' }}
                 >
-                  {line.place ? `${line.place} · ${line.text}` : line.text}
-                </span>
-                {line.at ? (
-                  <span style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 11, lineHeight: '14px', flexShrink: 0 }}>
-                    {formatRelativeTime(line.at, now, locale)}
+                  <span
+                    style={{
+                      color: 'var(--dsw-alias-label-secondary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {line.place ? `${line.place} · ${cleaned}` : cleaned}
                   </span>
-                ) : null}
-              </div>
-            ))}
+                  {line.at ? (
+                    <span style={{ color: 'var(--dsw-alias-label-tertiary)', fontSize: 11, lineHeight: '14px', flexShrink: 0 }}>
+                      {formatBotRelativeTime(line.at, now, locale)}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

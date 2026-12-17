@@ -936,3 +936,150 @@ test('409 STALE_LEASE_EPOCH & OUTBOUND_PENDING_RECONCILE auto-converge routing, 
   assert.equal(openedSessions[0].opts?.owner, 'dsh-bots:home');
   assert.equal(openedSessions[0].opts?.spaceId, 'spc_open_1');
 });
+
+test('Phase 2 P0-2 / P1-5 / P2-12: active cloud beats retired local, cloud prefix stripped on RPC & restored on refreshBotChatTree, quick-switch & field-scoped rollback', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  let activeFetch = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      fetch: (...args) => activeFetch(...args),
+      AbortController,
+      Headers,
+      Response,
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+    },
+    { filename: STORE_ENTRY },
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore, mergeHostBotLists } = storeMod.exports;
+
+  // 1. P0-2: Active cloud bot at epoch 2 rev 1 must beat retired local copy at epoch 2 rev 3.
+  const merged = mergeHostBotLists([
+    {
+      hostKind: 'local',
+      spaceId: null,
+      payload: {
+        bots: [{
+          id: 'bot-migrated',
+          name: '云迁鱼',
+          placementEpoch: 2,
+          snapshotRevision: 3,
+          hostState: 'retired',
+          retired: true,
+          chatSessionId: 'ses_old_local',
+        }],
+      },
+    },
+    {
+      hostKind: 'cloud-sandbox',
+      spaceId: 'spc_live',
+      payload: {
+        bots: [{
+          id: 'bot-migrated',
+          name: '云迁鱼',
+          placementEpoch: 2,
+          snapshotRevision: 1,
+          hostState: 'active',
+          chatSessionId: 'ses_cloud_live',
+        }],
+      },
+    },
+  ]);
+  assert.equal(merged.bots.length, 1);
+  assert.equal(merged.bots[0].activeHostKind, 'cloud-sandbox');
+  assert.equal(merged.bots[0].spaceId, 'spc_live');
+  assert.equal(merged.bots[0].chatSessionId, 'cloud:spc_live:ses_cloud_live');
+
+  // 2. P1-5: Cloud RPC wire params strip cloud:<spaceId>: prefix & refreshBotChatTree maps cloud prefix back.
+  botsStore.applyCloudRuntimeState({
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    activeSpaceId: 'spc_live',
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    deviceState: { canConnect: true },
+  });
+  botsStore.applyListPayload(merged);
+
+  const capturedBodies = [];
+  activeFetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    capturedBodies.push({ url: String(url), body });
+    if (body.method === 'bots.chatTree') {
+      return new Response(JSON.stringify({
+        ok: true,
+        result: { botId: 'bot-migrated', chats: [{ sessionId: 'ses_cloud_live', kind: 'home', title: 'Home' }] },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('cloud-proxy') && body.method === 'bots.list') {
+      return new Response('gateway timeout', { status: 504 });
+    }
+    if (body.method === 'bots.list') {
+      return new Response(JSON.stringify({
+        ok: true,
+        result: { bots: [{ id: 'bot-migrated', name: '云迁鱼', placementEpoch: 2, snapshotRevision: 3, hostState: 'retired', retired: true }] },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { sessionId: 'ses_side_slow' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  await botsStore.markChatSeen('bot-migrated', 'cloud:spc_live:ses_cloud_live', true);
+  const seenCall = capturedBodies.find((c) => c.body.method === 'bots.chats.seen');
+  assert.ok(seenCall, 'bots.chats.seen RPC must be issued');
+  assert.equal(seenCall.body.params.sessionId, 'ses_cloud_live', 'cloud prefix must be stripped on wire');
+
+  const tree = await botsStore.refreshBotChatTree('bot-migrated');
+  assert.equal(tree?.chats[0]?.sessionId, 'cloud:spc_live:ses_cloud_live', 'refreshBotChatTree must preserve cloud prefix');
+
+  // Transient cloud bots.list failure preserves existing cloud bots instead of wiping them.
+  await botsStore.refresh();
+  const afterOutage = botsStore.getState().bots.find((b) => b.id === 'bot-migrated');
+  assert.equal(afterOutage?.activeHostKind, 'cloud-sandbox');
+
+  // 3. P2-12: Field-scoped rollback in updateBot preserves concurrent updates to other fields.
+  botsStore.applyListPayload({ bots: [{ id: 'bot-local', name: '原名', muted: false }] });
+  let failUpdateResolve;
+  activeFetch = async (_url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (body.method === 'bots.update' && body.params.name === '失败新名') {
+      await new Promise((r) => { failUpdateResolve = r; });
+      return new Response(JSON.stringify({ ok: false, error: { message: 'denied' } }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { sessionId: 'ses_slow_side' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const p1 = botsStore.updateBot('bot-local', { name: '失败新名' });
+  botsStore.applyBotPatchLocal('bot-local', { muted: true });
+  failUpdateResolve();
+  await p1;
+  const afterRollback = botsStore.getState().bots.find((b) => b.id === 'bot-local');
+  assert.equal(afterRollback?.name, '原名', 'failed field should roll back');
+  assert.equal(afterRollback?.muted, true, 'concurrent unrelated field patch must survive rollback');
+
+  // 4. P2-12: Quick-switch away during startSideChat prevents hijacking activeBotId/openSession.
+  const opened = [];
+  botsStore.bindHost({ openSession: (sid, opts) => opened.push({ sid, opts }) });
+  let sideResolve;
+  activeFetch = async () => {
+    await new Promise((r) => { sideResolve = r; });
+    return new Response(JSON.stringify({ ok: true, result: { sessionId: 'ses_late_side' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const sidePromise = botsStore.startSideChat('bot-local', { title: 'Slow side' });
+  botsStore.openGroup('grp-target');
+  sideResolve();
+  await sidePromise;
+  assert.equal(botsStore.getState().activeGroupId, 'grp-target', 'late sideChat must not hijack activeGroupId');
+  assert.equal(opened.length, 0, 'late sideChat must not call host.openSession after switching away');
+});
