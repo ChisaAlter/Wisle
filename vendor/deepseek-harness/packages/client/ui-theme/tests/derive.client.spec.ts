@@ -917,11 +917,13 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       glassOpacity: 40,
       baseTokens: celadonLight,
     })
-    expect(amberGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-chrome-topbar-bg']} 42%, transparent)`)
-    expect(celadonGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${celadonLight['--dsh-chrome-topbar-bg']} 42%, transparent)`)
+    expect(amberGradient['--dsw-alias-bg-base']).toBe('transparent')
+    expect(amberGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-chrome-topbar-bg']} 19%, transparent)`)
+    expect(celadonGradient['--dsh-chrome-topbar-bg']).toBe(`color-mix(in srgb, ${celadonLight['--dsh-chrome-topbar-bg']} 19%, transparent)`)
     expect(amberGradient['--dsh-chrome-topbar-bg']).not.toBe(celadonGradient['--dsh-chrome-topbar-bg'])
-    expect(amberGradient['--dsh-sidebar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 42%, transparent)`)
-    expect(amberGradient['--dsw-specific-sidebar-fill']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 42%, transparent)`)
+    expect(amberGradient['--dsh-sidebar-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 19%, transparent)`)
+    expect(amberGradient['--dsw-specific-sidebar-fill']).toBe(`color-mix(in srgb, ${amberLight['--dsh-sidebar-bg']} 19%, transparent)`)
+    expect(amberGradient['--dsh-workspace-surface-bg']).toBe(`color-mix(in srgb, ${amberLight['--dsh-workspace-surface-bg']} 15%, transparent)`)
 
     // Full-transparent wallpaper and native acrylic/crystal preserve transparent L0 chrome bars.
     const transparentWallpaper = computeOpticalMaterial({
