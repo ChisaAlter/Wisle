@@ -7909,57 +7909,37 @@
         "Parameter 'activeTarget' implicitly has an 'any' type.": 1,
         "Parameter 'dev' implicitly has an 'any' type.": 2,
         "Parameter 'err' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'fallback' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 1,
         "Parameter 'itemId' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'machine' implicitly has an 'any' type.": 1,
-        "Parameter 'prev' implicitly has an 'any' type.": 2,
         "Parameter 'remoteStatus' implicitly has an 'any' type.": 1,
         "Parameter 'seq' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 1,
-        "Parameter 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
-        "Parameter 'workspacesSvc' implicitly has an 'any' type.": 1
+        "Parameter 't' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'activeSessionDecoded' implicitly has an 'any' type.": 1,
         "Binding element 'activeSshMachine' implicitly has an 'any' type.": 1,
         "Binding element 'activeTarget' implicitly has an 'any' type.": 1,
-        "Binding element 'canFetch' implicitly has an 'any' type.": 2,
-        "Binding element 'clearActiveSsh' implicitly has an 'any' type.": 1,
-        "Binding element 'cloudStore' implicitly has an 'any' type.": 3,
-        "Binding element 'isActiveConversation' implicitly has an 'any' type.": 1,
-        "Binding element 'localHostname' implicitly has an 'any' type.": 2,
-        "Binding element 'machineId' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
+        "Binding element 'localHostname' implicitly has an 'any' type.": 1,
         "Binding element 'nextDeviceId' implicitly has an 'any' type.": 2,
         "Binding element 'nextSpaceId' implicitly has an 'any' type.": 1,
         "Binding element 'nextTarget' implicitly has an 'any' type.": 2,
-        "Binding element 'onOpenWorkspacePicker' implicitly has an 'any' type.": 2,
-        "Binding element 'open' implicitly has an 'any' type.": 1,
         "Binding element 'openWithDraft' implicitly has an 'any' type.": 1,
         "Binding element 'otherCloudDevices' implicitly has an 'any' type.": 1,
         "Binding element 'outcome' implicitly has an 'any' type.": 1,
         "Binding element 'prevDeviceId' implicitly has an 'any' type.": 2,
         "Binding element 'prevTarget' implicitly has an 'any' type.": 2,
-        "Binding element 'refreshRemoteMachines' implicitly has an 'any' type.": 1,
-        "Binding element 'remoteCurrentId' implicitly has an 'any' type.": 1,
-        "Binding element 'remoteMachines' implicitly has an 'any' type.": 2,
-        "Binding element 'remoteStatus' implicitly has an 'any' type.": 2,
-        "Binding element 'selectionSeqRef' implicitly has an 'any' type.": 2,
-        "Binding element 'seq' implicitly has an 'any' type.": 3,
-        "Binding element 'sessionId' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionsSnap' implicitly has an 'any' type.": 1,
+        "Binding element 'remoteMachines' implicitly has an 'any' type.": 1,
+        "Binding element 'remoteStatus' implicitly has an 'any' type.": 1,
+        "Binding element 'seq' implicitly has an 'any' type.": 1,
         "Binding element 'sessionsSvc' implicitly has an 'any' type.": 1,
-        "Binding element 'setRemoteCurrentId' implicitly has an 'any' type.": 1,
-        "Binding element 'setRemoteStatus' implicitly has an 'any' type.": 1,
-        "Binding element 'setSshError' implicitly has an 'any' type.": 3,
-        "Binding element 'shouldFetchRemote' implicitly has an 'any' type.": 1,
-        "Binding element 'state' implicitly has an 'any' type.": 3,
-        "Binding element 't' implicitly has an 'any' type.": 5,
-        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 2,
-        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 1
+        "Binding element 'setSshError' implicitly has an 'any' type.": 1,
+        "Binding element 'state' implicitly has an 'any' type.": 1,
+        "Binding element 't' implicitly has an 'any' type.": 2,
+        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/HybridIcons.js": {
@@ -8202,7 +8182,6 @@
         "Parameter 'm' implicitly has an 'any' type.": 1,
         "Parameter 'machineId' implicitly has an 'any' type.": 1,
         "Parameter 'onOpenWorkspacePicker' implicitly has an 'any' type.": 1,
-        "Parameter 'openedSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'parsed' implicitly has an 'any' type.": 1,
         "Parameter 'raw' implicitly has an 'any' type.": 2,
         "Parameter 'rawMode' implicitly has an 'any' type.": 1,
@@ -8228,8 +8207,6 @@
         "Binding element 'activeSessionDecoded' implicitly has an 'any' type.": 2,
         "Binding element 'actualMeta' implicitly has an 'any' type.": 2,
         "Binding element 'badgeKind' implicitly has an 'any' type.": 1,
-        "Binding element 'chosenPath' implicitly has an 'any' type.": 1,
-        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
         "Binding element 'connectionSvc' implicitly has an 'any' type.": 1,
         "Binding element 'createdId' implicitly has an 'any' type.": 1,
         "Binding element 'envSubtitle' implicitly has an 'any' type.": 1,
@@ -8251,8 +8228,8 @@
         "Binding element 't' implicitly has an 'any' type.": 4,
         "Binding element 'triggerDotClass' implicitly has an 'any' type.": 1,
         "Binding element 'triggerLabel' implicitly has an 'any' type.": 1,
-        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 2,
-        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 2
+        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
+        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/hybrid-session-controller.js": {
@@ -8302,8 +8279,7 @@
       "TS7005": {
         "Variable 'injectedConnection' implicitly has an 'any' type.": 2,
         "Variable 'injectedSessions' implicitly has an 'any' type.": 1,
-        "Variable 'injectedUiWorkspace' implicitly has an 'any' type.": 1,
-        "Variable 'injectedWorkspaces' implicitly has an 'any' type.": 1
+        "Variable 'injectedUiWorkspace' implicitly has an 'any' type.": 1
       },
       "TS7006": {
         "Parameter 'conn' implicitly has an 'any' type.": 1,
@@ -8315,8 +8291,7 @@
       "TS7034": {
         "Variable 'injectedConnection' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'injectedSessions' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'injectedUiWorkspace' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'injectedWorkspaces' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Variable 'injectedUiWorkspace' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "vendor/dsh-cloud/client-src/multiplexer-boot.js": {
