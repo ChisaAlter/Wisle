@@ -1184,7 +1184,7 @@ describe('resolveThemeSettings background effect', () => {
     expect(resolveThemeSettings(undefined).backgroundEffect).toBe('gradient')
     expect(resolveThemeSettings(undefined).backgroundEffectPreset).toBe('default')
     expect(resolveThemeSettings(undefined).backgroundEffectColors).toEqual([])
-    expect(resolveThemeSettings({ ...DEFAULT_THEME_SETTINGS, backgroundEffectPreset: 'aurora', backgroundEffectColors: effectPreset('aurora')!.colors }).backgroundEffectPreset).toBe('aurora')
+    expect(resolveThemeSettings({ ...DEFAULT_THEME_SETTINGS, backgroundEffectPreset: 'aurora', backgroundEffectColors: [...effectPreset('aurora')!.colors] }).backgroundEffectPreset).toBe('aurora')
     desktop(true)
     expect(resolveThemeSettings(omitted).backgroundEffect).toBe('none')
     expect(resolveThemeSettings(undefined).backgroundEffect).toBe('none')

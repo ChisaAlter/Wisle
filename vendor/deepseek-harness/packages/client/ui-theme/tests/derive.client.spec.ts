@@ -1089,7 +1089,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
           mode,
           skin: family.skin ?? 'default',
           glassOpacity: 40,
-          baseTokens,
+          ...(baseTokens ? { baseTokens } : {}),
         })
         const effectiveTopbar = mat['--dsh-chrome-topbar-bg'] ?? baseTokens?.['--dsh-chrome-topbar-bg'] ?? 'css-deepseek'
         const effectiveSurface = mat['--dsh-workspace-surface-bg'] ?? baseTokens?.['--dsh-workspace-surface-bg'] ?? 'css-deepseek'
