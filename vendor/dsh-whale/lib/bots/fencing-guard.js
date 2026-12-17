@@ -9,7 +9,31 @@
  * - Deduplicates scheduled cron slots across epochs via stable `(bot_id, automation_id, slot_at)`.
  */
 import crypto from 'node:crypto';
-import { withTransaction } from './db.js';
+
+/**
+ * Run `fn` atomically inside a SQLite transaction/savepoint without importing
+ * `db.js` (keeping `node:sqlite` lazy-loaded until `/dsh-bots/*` is accessed).
+ * @template T
+ * @param {any} db
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function withTransaction(db, fn) {
+  if (typeof db?.transaction === 'function') {
+    return db.transaction(fn);
+  }
+  const sp = `fg_${crypto.randomBytes(4).toString('hex')}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  try {
+    const out = fn();
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
+    return out;
+  } catch (err) {
+    try { db.exec(`ROLLBACK TO SAVEPOINT ${sp}`); } catch { /* ignore savepoint rollback error */ }
+    try { db.exec(`RELEASE SAVEPOINT ${sp}`); } catch { /* ignore savepoint release error */ }
+    throw err;
+  }
+}
 
 export const STALE_LEASE_EPOCH = 'STALE_LEASE_EPOCH';
 
