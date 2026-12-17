@@ -109,7 +109,7 @@ app.whenReady().then(async () => {
     }
     const record = 'BUTTON_RESULT:' + JSON.stringify({ themes, errors }) + '\n';
     await new Promise((resolve, reject) => {
-      process.stdout.write(record, error => error ? reject(error) : resolve());
+      process.stdout.write(record, error => error ? reject(error) : resolve(undefined));
     });
   } catch (error) {
     console.error(error.stack || error);

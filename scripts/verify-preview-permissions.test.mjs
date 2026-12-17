@@ -16,6 +16,8 @@ const cleanupHelper = path.join(here, 'preview-profile-cleanup.cjs');
 const supervisorModule = path.join(here, 'lib', 'owned-dir-supervisor.cjs');
 // Under plain Node `require('electron')` returns the binary path.
 const electronBinary = require('electron');
+// AppKit can block app.whenReady() with a recovery prompt after an interrupted test.
+const launchArgs = process.platform === 'darwin' ? ['-ApplePersistenceIgnoreState', 'YES'] : [];
 const { shouldDisableElectronSandbox } = require('./lib/electron-sandbox.cjs');
 const runnerSource = fs.readFileSync(runner, 'utf8');
 const launcherSource = fs.readFileSync(launcher, 'utf8');
@@ -134,8 +136,9 @@ function runElectron(t, options = {}) {
   if (shouldDisableElectronSandbox(electronBinary)) {
     env.ELECTRON_DISABLE_SANDBOX = '1';
   }
-  const electronArgs = [launcher, '--json', ...args];
+  const electronArgs = [launcher, '--json', ...launchArgs, ...args];
   const result = spawnSync(electronBinary, electronArgs, {
+    killSignal: 'SIGKILL',
     cwd: root,
     encoding: 'utf8',
     env,
@@ -622,7 +625,8 @@ test('a failed supervisor start writes a retained receipt through the launcher',
     env.ELECTRON_DISABLE_SANDBOX = '1';
   }
 
-  const result = spawnSync(electronBinary, [launcher, '--json'], {
+  const result = spawnSync(electronBinary, [launcher, '--json', ...launchArgs], {
+    killSignal: 'SIGKILL',
     cwd: root,
     encoding: 'utf8',
     env,
@@ -660,7 +664,8 @@ test('standalone run cleans up only the root it created, after the owner exited'
     env.ELECTRON_DISABLE_SANDBOX = '1';
   }
 
-  const result = spawnSync(electronBinary, [launcher, '--json'], {
+  const result = spawnSync(electronBinary, [launcher, '--json', ...launchArgs], {
+    killSignal: 'SIGKILL',
     cwd: root,
     encoding: 'utf8',
     env,
