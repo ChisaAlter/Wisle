@@ -4697,7 +4697,6 @@
         "Parameter 'added' implicitly has an 'any' type.": 1,
         "Parameter 'after' implicitly has an 'any' type.": 1,
         "Parameter 'afterModules' implicitly has an 'any' type.": 1,
-        "Parameter 'args' implicitly has an 'any' type.": 1,
         "Parameter 'before' implicitly has an 'any' type.": 1,
         "Parameter 'beforeModules' implicitly has an 'any' type.": 1,
         "Parameter 'chunk' implicitly has an 'any' type.": 1,
@@ -4715,13 +4714,11 @@
         "Parameter 'keys' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'nodeBin' implicitly has an 'any' type.": 1,
-        "Parameter 'onProgress' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 4,
         "Parameter 'packageName' implicitly has an 'any' type.": 6,
-        "Parameter 'pinned' implicitly has an 'any' type.": 1,
         "Parameter 'pkg' implicitly has an 'any' type.": 1,
         "Parameter 'plugin' implicitly has an 'any' type.": 1,
-        "Parameter 'result' implicitly has an 'any' type.": 4,
+        "Parameter 'result' implicitly has an 'any' type.": 3,
         "Parameter 'row' implicitly has an 'any' type.": 3,
         "Parameter 'snapshot' implicitly has an 'any' type.": 3,
         "Parameter 'spec' implicitly has an 'any' type.": 7,
@@ -6320,7 +6317,7 @@
         "Cannot find module or type declarations for side-effect import of '../../vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css'.": 1
       },
       "TS6142": {
-        "Module '../../vendor/deepseek-harness/packages/client/ui-primitives/src/Button' was resolved to '<root>/vendor/deepseek-harness/packages/client/ui-primitives/src/Button.tsx', but '--jsx' is not set.": 1
+        "Module '../../vendor/deepseek-harness/packages/client/ui-primitives/src/client/Button' was resolved to '<root>/vendor/deepseek-harness/packages/client/ui-primitives/src/client/Button.tsx', but '--jsx' is not set.": 1
       },
       "TS7026": {
         "JSX element implicitly has type 'any' because no interface 'JSX.IntrinsicElements' exists.": 45

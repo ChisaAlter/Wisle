@@ -18,7 +18,9 @@
  * event loop alive despite unref, which is exactly why the lifeline is
  * POSIX-only.
  */
+import { existsSync } from 'node:fs'
 import * as nodeModule from 'node:module'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isResidentServiceArgs, watchParentLifeline, watchParentPid } from './parent-lifeline.mjs'
 
@@ -79,7 +81,26 @@ if (args[0] === 'web' && process.env[INTERNAL_SECRETS_ENV] === '1') {
 process.argv = [process.execPath, cli, ...args]
 const { runCli } = await import(pathToFileURL(cli).href)
 const packageManagerArgs = process.versions.electron ? ['--expose-internals', pnpm] : [pnpm]
-await runCli({ packageManager: { command: process.execPath, args: packageManagerArgs, env: {} } })
+const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path')
+  || (process.platform === 'win32' ? 'Path' : 'PATH')
+const shimName = process.platform === 'win32' ? 'node.cmd' : 'node'
+const inferredBinCandidates = [
+  process.env.DSH_DESKTOP_NODE_BIN_DIR,
+  resolve(dirname(pnpm), '..', '..', '..', '..', 'bin'),
+  process.resourcesPath ? join(process.resourcesPath, 'runtime', 'bin') : '',
+].filter((dir) => typeof dir === 'string' && dir.length > 0 && existsSync(join(dir, shimName)))
+const nodeBinDir = inferredBinCandidates[0] || ''
+/** @type {Record<string, string>} */
+const packageManagerEnv = {}
+if (process.versions.electron) {
+  packageManagerEnv.ELECTRON_RUN_AS_NODE = '1'
+  packageManagerEnv.DSH_DESKTOP_NODE_EXECUTABLE = process.execPath
+}
+if (nodeBinDir) {
+  const existingPath = process.env[pathKey] || ''
+  packageManagerEnv[pathKey] = existingPath ? `${nodeBinDir}${delimiter}${existingPath}` : nodeBinDir
+}
+await runCli({ packageManager: { command: process.execPath, args: packageManagerArgs, env: packageManagerEnv } })
 if (isResidentServiceArgs(args)) {
   scheduleCompileCacheFlush()
 }

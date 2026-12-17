@@ -134,6 +134,7 @@ export async function runProfile(options) {
     skipUserPlugins: options.skipUserPlugins,
     args: options.args,
     packageManager: options.packageManager,
+    hostPathValue: process.env[Object.keys(process.env).find((k) => k.toLowerCase() === 'path') || 'PATH'] || '',
     envPrimaryRuntime: process.env.DSH_PRIMARY_RUNTIME,
     layeredPrimaryRuntime: options.environment?.DSH_PRIMARY_RUNTIME,
     secretKeysInEnv,
@@ -615,4 +616,44 @@ test('wisle-desktop-host.mjs import closure is shipped via build.asarUnpack', ()
   for (const rel of reachable) {
     assert.ok(unpacked.has(rel), `${rel} is imported by wisle-desktop-host.mjs but missing from build.asarUnpack`);
   }
+});
+
+test('wisle-desktop-host keeps nodeBinDir out of global Host PATH and avoids duplicate Path/PATH keys in packageManager.env', async (t) => {
+  const tmp = makeTempDir('wisle-host-path-iso-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const harnessDir = path.join(tmp, 'harness');
+  const workspace = path.join(tmp, 'workspace');
+  const dshHome = path.join(tmp, 'dsh-home');
+  const nodeBinDir = path.join(tmp, 'runtime-bin');
+  const pnpmEntry = path.join(tmp, 'pnpm.mjs');
+  const recordFile = path.join(tmp, 'record.json');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.mkdirSync(nodeBinDir, { recursive: true });
+  fs.writeFileSync(pnpmEntry, 'export default {};\n');
+  const secretJsUrl = path.join(__dirname, '..', 'shared', 'secret.js');
+  writeStubHarnessPackages(harnessDir, { layout: 'packaged', recordFile, secretJsUrl });
+
+  const host = new DesktopHostProcess({
+    harnessRoot: harnessDir,
+    workspace,
+    dshHome,
+    nodeBinDir,
+    pnpmEntry,
+    nodeExecutable: process.execPath,
+    timeoutMs: 15_000,
+  });
+  try {
+    await host.start();
+  } finally {
+    await host.stop(true);
+  }
+
+  const recorded = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  assert.equal(recorded.hostPathValue.includes(nodeBinDir), false, 'nodeBinDir must not pollute global Host PATH');
+  const pmEnv = recorded.packageManager?.env || {};
+  const pmPathKeys = Object.keys(pmEnv).filter((k) => k.toLowerCase() === 'path');
+  assert.equal(pmPathKeys.length, 1, `expected single Path/PATH key in packageManager.env, got ${JSON.stringify(pmPathKeys)}`);
+  assert.ok(pmEnv[pmPathKeys[0]].startsWith(`${nodeBinDir}${path.delimiter}`), 'nodeBinDir must be prepended in packageManager.env PATH');
+  assert.equal(pmEnv.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(pmEnv.DSH_DESKTOP_NODE_EXECUTABLE, process.execPath);
 });

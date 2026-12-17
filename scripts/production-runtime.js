@@ -300,7 +300,7 @@ function verifyLibreOfficeKitClosure(harnessDest, target, options, helpers) {
     throw new Error(`安装包的 LibreOffice Kit 闭包不完整：dsh-office-kit 无法解析 kit/engine（kit=${kitDir || 'unresolved'} engine=${engineDir || 'unresolved'}）`);
   }
   const missingClosure = [
-    path.join(providerDir, 'package.json'), path.join(nm, 'dsh-tool-office', 'package.json'),
+    path.join(providerDir, 'package.json'),
     path.join(nm, 'dsh-skill-office', 'package.json'), path.join(nm, 'dsh-tool-workspace-dependencies', 'package.json'),
     path.join(kitDir, 'lib', 'cli.js'), path.join(engineDir, 'prebuilds.json'),
   ].filter(file => !fs.existsSync(file));
@@ -515,16 +515,121 @@ function assertPackagedNodeBinAndConpty(resources, arch = process.arch) {
 }
 
 /**
+ * Write a non-source `@deepseek-ai/dsh-desktop-runtime` manifest at the root of
+ * the staged Harness directory instead of copying `@deepseek-ai/dsh-root`.
+ * Prevents `sourceNativePackage()` and `officialBundleTargets()` from mistaking
+ * the packaged runtime for a monorepo source checkout.
+ * @param {string} harnessDest
+ * @param {Array<{ name: string, manifest?: { version?: string } }>} sources
+ * @param {{ npm?: string } | null} [pin]
+ */
+function writePackagedHarnessManifest(harnessDest, sources = [], pin = null) {
+  const version = (pin && typeof pin.npm === 'string' && pin.npm.trim()) || '0.0.0';
+  /** @type {Record<string, string>} */
+  const dependencies = {};
+  for (const pkg of [...sources].sort((a, b) => String(a.name).localeCompare(String(b.name), 'en'))) {
+    if (pkg && typeof pkg.name === 'string' && pkg.name) {
+      dependencies[pkg.name] = typeof pkg.manifest?.version === 'string' && pkg.manifest.version
+        ? pkg.manifest.version
+        : version;
+    }
+  }
+  const manifest = {
+    name: '@deepseek-ai/dsh-desktop-runtime',
+    private: true,
+    version,
+    type: 'module',
+    dependencies,
+  };
+  fs.mkdirSync(harnessDest, { recursive: true });
+  fs.writeFileSync(path.join(harnessDest, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+/**
+ * Verify a helper executable and its optional build record JSON (platform + sha256 + optional sdk).
+ * @param {string} helperExe
+ * @param {{ recordPath?: string, expectedPlatform: string, expectedSdk?: string, label: string }} spec
+ */
+function assertHelperWithRecord(helperExe, { recordPath, expectedPlatform, expectedSdk, label }) {
+  if (!fs.lstatSync(helperExe, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`安装包缺少 Windows 原生辅助程序（${label}）：${helperExe}`);
+  }
+  assertExecutableIntegrity(helperExe);
+  if (!recordPath) return;
+  if (!fs.existsSync(recordPath)) {
+    throw new Error(`安装包缺少 Windows 原生辅助程序构建记录（${label}）：${recordPath}`);
+  }
+  const record = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(helperExe)).digest('hex');
+  if (record?.platform !== expectedPlatform || record?.sha256 !== digest) {
+    throw new Error(`安装包 Windows 原生辅助程序（${label}）与构建记录不匹配：platform=${record?.platform} expected=${expectedPlatform}`);
+  }
+  if (expectedSdk && record?.sdk !== expectedSdk) {
+    throw new Error(`安装包 Windows 原生辅助程序（${label}）链接的 LibreOffice Kit SDK (${record?.sdk}) 与运行时 (${expectedSdk}) 不一致`);
+  }
+}
+
+/**
+ * Verify all three Windows native CUA / capture helper binaries inside the
+ * assembled Harness runtime before archiving.
+ * @param {string} harnessDest
+ * @param {{ platform?: string, arch?: string }} [target]
+ * @param {{ kitVersion?: string }} [options]
+ */
+function verifyWindowsNativeHelpers(harnessDest, target = {}, options = {}) {
+  const platform = target.platform || process.platform;
+  if (platform !== 'win32') return;
+  const arch = target.arch || process.arch;
+  const nm = path.join(harnessDest, 'node_modules', '@deepseek-ai');
+
+  const cuaWinDir = path.join(nm, 'dsh-cua-windows');
+  if (fs.existsSync(path.join(cuaWinDir, 'package.json'))) {
+    const cuaWinExe = path.join(cuaWinDir, 'native', 'bin', `win-${arch}`, 'dsh-cua-windows.exe');
+    assertHelperWithRecord(cuaWinExe, {
+      expectedPlatform: `win-${arch}`,
+      label: '@deepseek-ai/dsh-cua-windows',
+    });
+  }
+
+  const cuaAnimDir = path.join(nm, 'dsh-cua-animations');
+  if (fs.existsSync(path.join(cuaAnimDir, 'package.json'))) {
+    const animDir = path.join(cuaAnimDir, 'native', 'bin', `win32-${arch}`);
+    assertHelperWithRecord(path.join(animDir, 'dsh-cua-animator.exe'), {
+      recordPath: path.join(animDir, 'dsh-cua-animator.json'),
+      expectedPlatform: `win32-${arch}`,
+      label: '@deepseek-ai/dsh-cua-animations',
+    });
+  }
+
+  const appCastDir = path.join(nm, 'dsh-app-cast');
+  if (fs.existsSync(path.join(appCastDir, 'package.json'))) {
+    const castDir = path.join(appCastDir, 'native', 'bin', `win32-${arch}`);
+    assertHelperWithRecord(path.join(castDir, 'dsh-app-cast-helper.exe'), {
+      recordPath: path.join(castDir, 'dsh-app-cast-helper.json'),
+      expectedPlatform: `win32-${arch}`,
+      expectedSdk: options.kitVersion,
+      label: '@deepseek-ai/dsh-app-cast',
+    });
+  }
+}
+
+/**
  * Verify packaged Windows binaries without requiring a standalone `resources/node.exe`.
  * @param {{ context: any, resources: string, pnpmDest: string, target: { arch?: string }, extraFiles?: string[] }} params
  */
 function verifyPackagedWindowsBinaries({ context, resources, pnpmDest, target, extraFiles = [] }) {
   const productExe = resolvePackagedElectronExe(context, { platform: 'win32' });
+  const pnpmEntry = path.join(pnpmDest, 'bin', 'pnpm.mjs');
+  if (!fs.existsSync(pnpmEntry)) {
+    throw new Error(`安装包缺少内置 pnpm 入口：${pnpmEntry}`);
+  }
   const required = [
     productExe,
-    path.join(pnpmDest, 'pnpm-native.exe'),
     ...extraFiles.map(file => path.join(resources, file)),
   ];
+  const pnpmNative = path.join(pnpmDest, 'pnpm-native.exe');
+  if (fs.existsSync(pnpmNative)) required.push(pnpmNative);
   for (const binary of required) assertExecutableIntegrity(binary);
   assertPackagedNodeBinAndConpty(resources, target?.arch || process.arch);
   const pythonExe = path.join(resources, 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe');
@@ -534,4 +639,5 @@ function verifyPackagedWindowsBinaries({ context, resources, pnpmDest, target, e
 module.exports = { productionClosure, selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExclusion,
   pruneRuntimeFiles, isLicenseDocumentation, pruneOfficeRuntime, officePayloadDigest, verifyLibreOfficeKitClosure,
   copyNodeBinScripts, resolvePackagedElectronExe, createElectronAsNodeSpawnSync, assertPackagedDesktopHost,
-  assertDesktopHostElectronLoad, assertPackagedNodeBinAndConpty, verifyPackagedWindowsBinaries };
+  assertDesktopHostElectronLoad, assertPackagedNodeBinAndConpty, verifyPackagedWindowsBinaries,
+  writePackagedHarnessManifest, verifyWindowsNativeHelpers };

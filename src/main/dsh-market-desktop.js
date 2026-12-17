@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createAliasFilter, createOverlayInstaller } = require('./desktop-plugin-installer');
+const { pruneStaleProfileJunction } = require('./desktop-plugin-link');
 
 /** npm package name (the desktop fork package under the vendored harness). */
 const DSH_MARKET_PACKAGE = '@deepseek-ai/dsh-client-ui-settings-market';
@@ -43,6 +44,9 @@ const dshMarketInstaller = createOverlayInstaller({
       return { ok: false, sourceDir: null, error: 'missing-source:package.json' };
     }
     return { ok: true };
+  },
+  beforeLink: ({ profileDir, sourceDir }) => {
+    pruneStaleProfileJunction(profileDir, DSH_MARKET_DIR, sourceDir);
   },
   renderOverlay: () => [
     '# Desktop-managed overlay passed to EVERY start (full and skip) via',

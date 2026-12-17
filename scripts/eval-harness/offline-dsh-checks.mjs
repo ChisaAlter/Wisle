@@ -61,7 +61,6 @@ async function createCordisContext() {
  * @returns {Promise<{ matchedStages: string[], preservedBomAndCrlf: boolean }>}
  */
 export async function runEditOfflineCheck(workDir) {
-  const fsio = await importVendor('packages/fs/fs-local/src/fsio.ts');
   const fsLocal = await importVendor('packages/fs/fs-local/lib/index.js');
   const fsPatch = await importVendor('packages/fs/fs-patch/lib/index.js');
 
@@ -83,17 +82,26 @@ export async function runEditOfflineCheck(workDir) {
   assert.equal(hasBom, true, 'UTF-8 BOM must be preserved on disk');
   assert.equal(hasCrlf, true, 'CRLF line endings must be preserved on disk');
 
-  const stage2 = fsio.applyLiteralEdit('const a = 1;\nconst b = 2;\n', '   1: const a = 1;', 'const a = 10;', false, 'sample.ts');
-  const stage3 = fsio.applyLiteralEdit('    if (ok) {   \n      go();\n    }\n', '    if (ok) {\n      go();\n    }', '    if (ok) {\n      stop();\n    }', false, 'sample.ts');
-  const stage4 = fsio.applyLiteralEdit('const s = \u201Csmart\u201D;\n', 'const s = "smart";', 'const s = "plain";', false, 'sample.ts');
-  assert.equal(stage2.replacements, 1, 'stage 2 line-number-prefix strip replacements=1 expected');
+  /** @param {string} name @param {string} content @param {string} oldString @param {string} newString */
+  const editTemp = async (name, content, oldString, newString) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, content, 'utf8');
+    const resolved = await lfs.resolve(file);
+    const outcome = await lfs.editText(resolved, { oldString, newString, replaceAll: false });
+    return { outcome, content: fs.readFileSync(file, 'utf8') };
+  };
+
+  const stage2 = await editTemp('stage2.ts', 'const a = 1;\nconst b = 2;\n', '   1: const a = 1;', 'const a = 10;');
+  const stage3 = await editTemp('stage3.ts', '    if (ok) {   \n      go();\n    }\n', '    if (ok) {\n      go();\n    }', '    if (ok) {\n      stop();\n    }');
+  const stage4 = await editTemp('stage4.ts', 'const s = \u201Csmart\u201D;\n', 'const s = "smart";', 'const s = "plain";');
+  assert.equal(stage2.outcome.after, 'const a = 10;\nconst b = 2;\n', 'stage 2 line-number-prefix strip expected');
   assert.equal(stage2.content, 'const a = 10;\nconst b = 2;\n');
-  assert.equal(stage3.replacements, 1, 'stage 3 trimEnd replacements=1 expected');
+  assert.ok(stage3.outcome.after.includes('stop();'), 'stage 3 trimEnd match expected');
   assert.ok(stage3.content.includes('stop();'));
-  assert.equal(stage4.replacements, 1, 'stage 4 unicode replacements=1 expected');
+  assert.equal(stage4.outcome.after, 'const s = "plain";\n', 'stage 4 unicode match expected');
   assert.equal(stage4.content, 'const s = "plain";\n');
-  assert.throws(
-    () => fsio.applyLiteralEdit('    if (ok) {\n      go();\n    }\n', 'if (ok) {\n  go();\n}', 'stop();', false, 'sample.ts'),
+  await assert.rejects(
+    () => editTemp('miss.ts', '    if (ok) {\n      go();\n    }\n', 'if (ok) {\n  go();\n}', 'stop();'),
     /not found/u,
   );
 

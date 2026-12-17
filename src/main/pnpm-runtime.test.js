@@ -163,6 +163,7 @@ test('desktopPluginNodeEnv & resolvePluginNodeRunner configure ELECTRON_RUN_AS_N
   assert.equal(env.electron_run_as_node, undefined);
   assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
   assert.equal(env.DSH_DESKTOP_NODE_EXECUTABLE, runner.command);
+  assert.equal(env.DSH_DESKTOP_NODE_BIN_DIR, runner.nodeBinDir);
   assert.equal(env.CI, '1');
   const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
   assert.equal(pathKey, 'Path');
@@ -227,4 +228,19 @@ test('withProfilePackageLock serializes calls, supports re-entrancy, times out o
   const reclaimed = await withProfilePackageLock(profileDir, async () => 'reclaimed', { waitMs: 500 });
   assert.equal(reclaimed, 'reclaimed');
   assert.equal(fs.existsSync(lockFile), false);
+});
+
+test('resolvePnpmEntry prefers primary-runtime pnpm@11 over legacy resources/pnpm', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pnpm-priority-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const res = path.join(dir, 'resources');
+  const legacyPnpm = path.join(res, 'pnpm', 'bin', 'pnpm.mjs');
+  const primaryPnpm = path.join(res, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs');
+  fs.mkdirSync(path.dirname(legacyPnpm), { recursive: true });
+  fs.writeFileSync(legacyPnpm, '// legacy pnpm 12\n');
+  assert.equal(resolvePnpmEntry({ resourcesPath: res, projectRoot: dir }), legacyPnpm);
+
+  fs.mkdirSync(path.dirname(primaryPnpm), { recursive: true });
+  fs.writeFileSync(primaryPnpm, '// primary-runtime pnpm 11\n');
+  assert.equal(resolvePnpmEntry({ resourcesPath: res, projectRoot: dir }), primaryPnpm);
 });

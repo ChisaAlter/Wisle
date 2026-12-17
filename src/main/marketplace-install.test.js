@@ -1657,3 +1657,30 @@ test('installPlugin fails closed with FILE_LOCK_TIMEOUT when package.json.lock i
   assert.equal(ranCli, false);
   assert.match(result.error, /锁超时/);
 });
+
+test('installPlugin surfaces actionable error summary and timeout diagnosis instead of generic failure', async () => {
+  const errRes = await installPlugin('github:acme/broken', {
+    runPlugin: async () => ({
+      ok: false,
+      code: 1,
+      log: 'Progress: resolved 10\nERR_PNPM_FETCH_404 GET https://registry.npmjs.org/missing: Not Found - 404',
+      needsAllowBuilds: false,
+      allowBuilds: [],
+    }),
+  });
+  assert.equal(errRes.ok, false);
+  assert.match(errRes.error, /ERR_PNPM_FETCH_404/);
+
+  const timeoutRes = await installPlugin('github:acme/hang', {
+    runPlugin: async () => ({
+      ok: false,
+      code: 124,
+      timedOut: true,
+      log: '插件命令执行超时（>180s），已终止进程树',
+      needsAllowBuilds: false,
+      allowBuilds: [],
+    }),
+  });
+  assert.equal(timeoutRes.ok, false);
+  assert.match(timeoutRes.error, /安装超时/);
+});
