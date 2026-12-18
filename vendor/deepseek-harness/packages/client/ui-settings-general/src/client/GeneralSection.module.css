@@ -56,11 +56,11 @@
 /* Each registration owns its internal layout; only its final root receives a shared divider. */
 .card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,
 .card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error] {
-  border-bottom: var(--general-group-divider, 0.5px solid var(--dsw-alias-border-l2));
+  border-bottom: 0.5px var(--general-group-divider-style, solid) var(--dsw-alias-border-l2);
 }
 
 /* css-selector-gate: Only sibling output in this settings outlet determines the final registration; null entries retain empty wrappers. */
 .card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))),
 .card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {
-  --general-group-divider: none;
+  --general-group-divider-style: none;
 }

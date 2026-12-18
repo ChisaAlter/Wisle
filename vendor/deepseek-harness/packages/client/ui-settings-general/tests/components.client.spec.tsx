@@ -205,9 +205,9 @@ describe('GeneralSection', () => {
       resolve(import.meta.dirname, '../src/client/GeneralSection.module.css'), 'utf8',
     )
     expect(css).toContain(".card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,")
-    expect(css).toContain('border-bottom: var(--general-group-divider, 0.5px solid var(--dsw-alias-border-l2))')
+    expect(css).toContain('border-bottom: 0.5px var(--general-group-divider-style, solid) var(--dsw-alias-border-l2)')
     expect(css).toContain('[data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))),')
-    expect(css).toContain('[data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {\n  --general-group-divider: none;')
+    expect(css).toContain('[data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {\n  --general-group-divider-style: none;')
     expect(css).not.toContain(".section > [data-slot='settings.general.item']")
     expect(css).not.toContain(':global(')
   })
