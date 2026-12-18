@@ -165,6 +165,13 @@ describe('JobController Remote Session resources', () => {
     const args = { request: { jobId: 'bash-1' as JobId }, signal: NEVER }
     expect(resourcesOf(controller, ctx.typert, 'follow', ['request'], args)).toEqual([{ kind: 'global' }])
   })
+
+  it('resolves an omitted sessionId on job/list to the global resource (keeping LiveShare viewers session-scoped)', async () => {
+    const { ctx, controller } = await harness()
+    installSessionResolver(ctx)
+    expect(resourcesOf(controller, ctx.typert, 'list', ['request'], { request: {}, signal: NEVER }))
+      .toEqual([{ kind: 'global' }])
+  })
 })
 
 describe('JobController.kill', () => {

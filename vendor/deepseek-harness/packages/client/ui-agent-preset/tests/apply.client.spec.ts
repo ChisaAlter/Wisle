@@ -454,7 +454,8 @@ describe('ui-agent-preset apply', () => {
     const before = calls.length
 
     remote.emit('settings/document-updated', ['agent-preset-registry', 1])
-    await vi.waitFor(() => { expect(calls.length).toBe(before + 3) })
+    // Shared root controller + opened section reload once each; seats sync from controller.store with 0 extra RPCs.
+    await vi.waitFor(() => { expect(calls.length).toBe(before + 2) })
     const afterRelevant = calls.length
 
     remote.emit('settings/document-updated', ['llm-deepseek', 1])
@@ -480,7 +481,8 @@ describe('ui-agent-preset apply', () => {
     ctx.emit('connection/reset')
 
     // A reconnect can land on a host whose roster changed under the browser.
-    await vi.waitFor(() => { expect(calls.length).toBe(before + 3) })
+    // Shared root controller + opened section reload once each; seats sync from controller.store.
+    await vi.waitFor(() => { expect(calls.length).toBe(before + 2) })
     conversation()
   })
 
@@ -494,9 +496,8 @@ describe('ui-agent-preset apply', () => {
     remote.emit('settings/document-updated', ['agent-preset-registry', 1])
     await vi.waitFor(() => { expect(calls.length).toBeGreaterThan(before) })
 
-    // The directory and unbound seat reload: a section nobody opened has
-    // nothing to converge, and reading the roster for it would be wasted.
-    expect(calls.length - before).toBe(2)
+    // Only the shared root directory reloads; seats reuse controller.store and an unopened section stays idle.
+    expect(calls.length - before).toBe(1)
   })
 
   it('registers the new-session chip and the header label, and drops both on disposal', async () => {
@@ -581,8 +582,10 @@ describe('ui-agent-preset apply', () => {
 
     await first.load()
     const beforeRefresh = calls.length
+    // Mounting a second bound seat reuses the shared root controller with 0 extra `agentPresets.list()` calls.
+    expect(beforeRefresh).toBe(1)
     remote.emit('settings/document-updated', ['agent-preset-registry', 1])
-    await vi.waitFor(() => { expect(calls.length).toBeGreaterThan(beforeRefresh + 2) })
+    await vi.waitFor(() => { expect(calls.length).toBe(beforeRefresh + 1) })
 
     delete state.current
     sessions.notify()

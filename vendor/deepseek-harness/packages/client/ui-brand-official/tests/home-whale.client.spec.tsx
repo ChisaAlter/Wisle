@@ -230,36 +230,50 @@ describe('official home pixel whale', () => {
   })
 
   it('redraws for theme and size changes without decoding the atlas again', () => {
-    const s = scene()
-    s.click(); s.load(); s.step(100)
-    const draws = s.contexts[0]!.arc.mock.calls.length
-    s.theme()
-    s.theme()
-    expect(s.contexts[0]!.arc.mock.calls.length).toBe(draws)
-    s.step(150)
-    expect(s.contexts[0]!.arc.mock.calls.length).toBeGreaterThan(draws)
-    s.width(0)
-    s.step(200)
-    expect(s.frames.size).toBe(0)
-    s.width(390)
-    expect(s.canvas.width).not.toBe(780)
-    s.step(250)
-    expect(s.canvas.width).toBe(780)
-    expect(s.contexts).toHaveLength(2)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = scene()
+      s.click(); s.load(); s.step(100)
+      const draws = s.contexts[0]!.arc.mock.calls.length
+      s.theme()
+      s.theme()
+      expect(s.contexts[0]!.arc.mock.calls.length).toBe(draws)
+      s.step(150)
+      vi.advanceTimersByTime(120)
+      expect(s.contexts[0]!.arc.mock.calls.length).toBeGreaterThan(draws)
+      s.width(0)
+      s.step(200)
+      vi.advanceTimersByTime(120)
+      expect(s.frames.size).toBe(0)
+      s.width(390)
+      expect(s.canvas.width).not.toBe(780)
+      s.step(250)
+      vi.advanceTimersByTime(120)
+      expect(s.canvas.width).toBe(780)
+      expect(s.contexts).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('throttles to the artwork frame rate and relays out the code fill on resize', () => {
-    const s = scene()
-    s.click(); s.load(); s.step(100)
-    const draws = s.contexts[0]!.arc.mock.calls.length
-    s.step(110)
-    expect(s.contexts[0]!.arc).toHaveBeenCalledTimes(draws)
-    s.step(5800); s.click(); s.step(7300)
-    const lettering = s.contexts[2]!
-    const layouts = lettering.setTransform.mock.calls.length
-    s.width(900)
-    s.step(7320)
-    expect(lettering.setTransform.mock.calls.length).toBeGreaterThan(layouts)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = scene()
+      s.click(); s.load(); s.step(100)
+      const draws = s.contexts[0]!.arc.mock.calls.length
+      s.step(110)
+      expect(s.contexts[0]!.arc).toHaveBeenCalledTimes(draws)
+      s.step(5800); s.click(); s.step(7300)
+      const lettering = s.contexts[2]!
+      const layouts = lettering.setTransform.mock.calls.length
+      s.width(900)
+      s.step(7320)
+      vi.advanceTimersByTime(120)
+      expect(lettering.setTransform.mock.calls.length).toBeGreaterThan(layouts)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stops decoration when the code fill cannot allocate its canvases', () => {
@@ -331,10 +345,16 @@ describe('official home pixel whale', () => {
     expect(toGrayscaleColor('')).toBe('')
     expect(toGrayscaleColor('currentcolor')).toBe('currentcolor')
 
-    const s = scene()
-    s.canvas.style.color = 'rgb(65, 118, 230)'
-    s.theme()
-    s.step(16)
-    expect((s.contexts[0] as unknown as { fillStyle?: string }).fillStyle).toBe('rgb(115, 115, 115)')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = scene()
+      s.canvas.style.color = 'rgb(65, 118, 230)'
+      s.theme()
+      s.step(16)
+      vi.advanceTimersByTime(120)
+      expect((s.contexts[0] as unknown as { fillStyle?: string }).fillStyle).toBe('rgb(115, 115, 115)')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

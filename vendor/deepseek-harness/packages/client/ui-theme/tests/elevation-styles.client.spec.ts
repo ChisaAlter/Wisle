@@ -48,6 +48,11 @@ describe('elevation tokens', () => {
     // without forcing full-tree `body *` variable redeclaration on every text
     // and code token node.
     expect(rules.some(rule => rule.selectors.includes('body *'))).toBe(false)
+    // Containers opt in through explicit marks; a `[class*=…]` substring
+    // selector cannot be bucketed and is tested against every element.
+    expect(rules.flatMap(rule => rule.selectors).filter(selector => /\[class[*^$|~]?=/.test(selector))).toEqual([])
+    expect(rules.some(rule => rule.selectors.includes('[data-dsh-elevation-surface]')
+      && rule.selectors.includes('[data-menu-material]'))).toBe(true)
     expect(scopedElevation.get('--dsw-elevation-stroke')).toBe(`0 0 0 0.5px var(${STROKE_COLOR})`)
     for (const name of ['--dsw-elevation-panel', '--dsw-elevation-prominent', '--dsw-elevation-soft']) {
       expect(scopedElevation.get(name), name).toMatch(/^var\(--dsw-elevation-stroke\), 0 /)
@@ -65,9 +70,9 @@ describe('elevation tokens', () => {
     expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='solid'] body"))
       .toBe('blur(20px) saturate(150%)')
     expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='gradient'] body"))
-      .toBe('blur(22px) saturate(155%)')
+      .toBe('blur(40px) saturate(150%)')
     expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='wallpaper'] body"))
-      .toBe('blur(22px) saturate(155%)')
+      .toBe('blur(40px) saturate(150%)')
     expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='acrylic'] body"))
       .toBe('blur(16px) saturate(145%)')
     expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='crystal'] body"))

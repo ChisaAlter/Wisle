@@ -117,7 +117,10 @@ class PersonalizedPages {
       await Promise.allSettled([...this.operations])
       await Promise.allSettled([...this.jobs.values()].map(job => job.done))
     }, 'creation-recommendations: drain creation')
-    ctx.on('agent/created', async ({ agent }) => { await this.recoverOnOpen(agent) })
+    ctx.on('agent/created', ({ agent }) => {
+      if (!this.hasPendingRecovery(agent)) return
+      void this.tracked(this.recoverOnOpen(agent))
+    })
     ctx.on('agent/disposed', ({ agent }) => {
       for (const job of this.jobs.values()) if (job.parent === agent && this.cardOf(agent, job.card.cardId)?.phase !== 'installing') {
         job.abort.abort()
@@ -129,7 +132,11 @@ class PersonalizedPages {
         || z.object({ action: z.enum(['list_plugins', 'list_bundles', 'list_version_exemptions']) }).safeParse(exec.arguments).success) return undefined
       return this.underCreator(exec.agent) ? 'Generate the new bundle files only. The caller installs them after validation.' : undefined
     })
-    for (const agent of ctx.agents.list()) if (agent.session.header.origin !== 'subagent') await this.recoverOnOpen(agent)
+    for (const agent of ctx.agents.list()) {
+      if (agent.session.header.origin !== 'subagent' && this.hasPendingRecovery(agent)) {
+        await this.recoverOnOpen(agent)
+      }
+    }
   }
 
   /** Track an operation until it settles, so unloading waits for it. */
@@ -152,6 +159,12 @@ class PersonalizedPages {
 
   private cardOf(agent: Agent, cardId: ActionCardId): PageCard | undefined {
     return this.cardsOf(agent).find(card => card.cardId === cardId)
+  }
+
+  private hasPendingRecovery(agent: Agent): boolean {
+    return this.cardsOf(agent).some(card =>
+      ['creating', 'installing', 'interrupted', 'cancelled', 'failed', 'unconfirmed'].includes(card.phase)
+      && !this.jobs.has(JSON.stringify([agent.id, card.cardId])))
   }
 
   private async recover(agent: Agent): Promise<void> {

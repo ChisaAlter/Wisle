@@ -55,26 +55,6 @@ export function ServerIcon({ size = 16 }) {
   );
 }
 
-export function FolderIcon({ size = 16 } = {}) {
-  const Icon = Primitives.IconFolderOutline16;
-  if (isComponentType(Icon)) return h(Icon, { size });
-  return h(
-    'svg',
-    {
-      width: size,
-      height: size,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.35,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-    },
-    h('path', { d: 'M2.25 4.25a1.25 1.25 0 0 1 1.25-1.25h2.7l1.35 1.5h5a1.25 1.25 0 0 1 1.25 1.25v6a1.25 1.25 0 0 1-1.25 1.25h-9A1.25 1.25 0 0 1 2.25 11.75v-7.5Z' }),
-  );
-}
-
 export function ChevronDownIcon() {
   const Icon = Primitives.IconChevronDownOutlineRegular;
   if (isComponentType(Icon)) return h(Icon, { size: 12, className: 'dshc-machineChevron' });

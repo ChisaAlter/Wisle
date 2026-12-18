@@ -16,7 +16,6 @@ import {
 } from '../../shared/bot-items.js';
 import {
   botsStore,
-  formatRelativeTime,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -32,6 +31,8 @@ import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotItemDetailView, type WorkItemFull } from './BotItemDetailView';
 import { BotParkedBadge } from './BotWorkReviewPanel';
+import { AccessibleMenu, SplitRow } from './Primitives';
+import { formatBotRelativeTime, toLocalDateTimeInputValue } from './bot-ui-helpers';
 import {
   IconCheck,
   IconChevronLeft,
@@ -181,8 +182,14 @@ export function BotGroupItemsPanel({
     done: true,
     canceled: true,
   });
-  const [snoozeTargetUid, setSnoozeTargetUid] = useState<string | null>(null);
+  const [snoozeMenu, setSnoozeMenu] = useState<{
+    item: GroupWorkItem;
+    left: number;
+    top: number;
+    triggerEl: HTMLElement | null;
+  } | null>(null);
   const [customSnoozeVal, setCustomSnoozeVal] = useState('');
+  const [customSnoozeErr, setCustomSnoozeErr] = useState('');
 
   const memberMap = useMemo(() => new Map(memberBots.map((b) => [b.id, b])), [memberBots]);
   const memberIds = useMemo(() => (group.members ?? []).map(m => m.botId), [group.members]);
@@ -193,7 +200,7 @@ export function BotGroupItemsPanel({
     setSelectedBotId(null);
     setOnlyNeedsYou(false);
     setStatusFilter('all');
-    setSnoozeTargetUid(null);
+    setSnoozeMenu(null);
   }, [group.id]);
 
   // Open an item directly when clicked from a group room message chip
@@ -334,8 +341,9 @@ export function BotGroupItemsPanel({
   };
 
   const snoozeItem = async (item: GroupWorkItem, until: number | null) => {
-    setSnoozeTargetUid(null);
+    setSnoozeMenu(null);
     setCustomSnoozeVal('');
+    setCustomSnoozeErr('');
     try {
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_SNOOZE, {
         botId: item.botId,
@@ -571,19 +579,61 @@ export function BotGroupItemsPanel({
                       const snoozed = isBotItemSnoozed(item, now);
 
                       return (
-                        <div
+                        <SplitRow
                           key={`${item.botId}:${item.uid}`}
                           className="dsh-bots-item-row"
-                          tabIndex={0}
-                          role="button"
-                          onClick={() => setSelectedItem({ botId: item.botId, uid: item.uid })}
-                          onKeyDown={(e) => {
-                            if (e.target !== e.currentTarget) return;
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelectedItem({ botId: item.botId, uid: item.uid });
-                            }
-                          }}
+                          onPrimaryClick={() => setSelectedItem({ botId: item.botId, uid: item.uid })}
+                          trailing={status !== 'done' && status !== 'canceled' ? (
+                            <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
+                              <div className="dsh-bots-pmenu-wrap">
+                                <button
+                                  type="button"
+                                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                  title={zh ? '延后提醒' : 'Snooze'}
+                                  aria-label={zh ? '延后提醒' : 'Snooze'}
+                                  aria-haspopup="menu"
+                                  aria-expanded={snoozeMenu?.item.uid === item.uid}
+                                  onClick={(e) => {
+                                    if (snoozeMenu?.item.uid === item.uid) {
+                                      setSnoozeMenu(null);
+                                      return;
+                                    }
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    setCustomSnoozeErr('');
+                                    setSnoozeMenu({
+                                      item,
+                                      left: Math.max(8, rect.right - 212),
+                                      top: rect.bottom + 4,
+                                      triggerEl: e.currentTarget,
+                                    });
+                                  }}
+                                >
+                                  <IconClock size={12} />
+                                </button>
+                              </div>
+
+                              {item.status !== 'review' && (
+                                <button
+                                  type="button"
+                                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                  title={tr('bots.items.status.done', 'Done')}
+                                  aria-label={tr('bots.items.status.done', 'Done')}
+                                  onClick={() => void updateItemStatus(item, 'done')}
+                                >
+                                  <IconCheck size={12} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                title={tr('bots.items.status.canceled', 'Canceled')}
+                                aria-label={tr('bots.items.status.canceled', 'Canceled')}
+                                onClick={() => void updateItemStatus(item, 'canceled')}
+                              >
+                                <IconX size={12} />
+                              </button>
+                            </div>
+                          ) : undefined}
                         >
                           <BotAvatar
                             botId={item.botId}
@@ -627,92 +677,11 @@ export function BotGroupItemsPanel({
                                 </span>
                               )}
                               <span className="dsh-bots-muted">
-                                {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
+                                {formatBotRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
                               </span>
                             </div>
                           </div>
-
-                          {status !== 'done' && status !== 'canceled' && <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
-                            <div className="dsh-bots-pmenu-wrap">
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={zh ? '延后提醒' : 'Snooze'}
-                                onClick={() => setSnoozeTargetUid((prev) => (prev === item.uid ? null : item.uid))}
-                              >
-                                <IconClock size={12} />
-                              </button>
-                              {snoozeTargetUid === item.uid && (
-                                <div className="dsh-bots-pmenu" role="menu">
-                                  {snoozePresets.map((preset) => (
-                                    <button
-                                      key={preset.id}
-                                      type="button"
-                                      className="dsh-bots-pmenu-item"
-                                      onClick={() => void snoozeItem(item, preset.at)}
-                                    >
-                                      {botItemSnoozePresetName(preset, tr)}
-                                    </button>
-                                  ))}
-                                  <div className="dsh-bots-pmenu-sep" />
-                                  <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                    <input
-                                      type="datetime-local"
-                                      className="dsh-bots-pinput"
-                                      style={{ fontSize: 11, padding: '3px 5px' }}
-                                      value={customSnoozeVal}
-                                      onChange={(e) => setCustomSnoozeVal(e.target.value)}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-                                      disabled={!customSnoozeVal}
-                                      onClick={() => {
-                                        const ts = Date.parse(customSnoozeVal);
-                                        if (Number.isFinite(ts) && ts > Date.now()) {
-                                          void snoozeItem(item, ts);
-                                        }
-                                      }}
-                                    >
-                                      {zh ? '确认时间' : 'Apply'}
-                                    </button>
-                                  </div>
-                                  {item.snoozedUntil && (
-                                    <>
-                                      <div className="dsh-bots-pmenu-sep" />
-                                      <button
-                                        type="button"
-                                        className="dsh-bots-pmenu-item"
-                                        onClick={() => void snoozeItem(item, null)}
-                                      >
-                                        {zh ? '取消延后' : 'Clear snooze'}
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            {item.status !== 'review' && (
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={tr('bots.items.status.done', 'Done')}
-                                onClick={() => void updateItemStatus(item, 'done')}
-                              >
-                                <IconCheck size={12} />
-                              </button>
-                            )}
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={tr('bots.items.status.canceled', 'Canceled')}
-                                onClick={() => void updateItemStatus(item, 'canceled')}
-                              >
-                                <IconX size={12} />
-                              </button>
-                          </div>}
-                        </div>
+                        </SplitRow>
                       );
                     })}
                   </div>
@@ -724,6 +693,80 @@ export function BotGroupItemsPanel({
       )}
       {nextCursor != null && <button type="button" className="dsh-bots-pbtn" disabled={loading}
         onClick={() => void loadItems(false, nextCursor)}>{zh ? '加载更多工作项' : 'Load more items'}</button>}
+
+      {snoozeMenu && (
+        <AccessibleMenu
+          open
+          onClose={() => setSnoozeMenu(null)}
+          ariaLabel={zh ? '延后提醒' : 'Snooze'}
+          triggerEl={snoozeMenu.triggerEl}
+          closeOnScroll
+          className="dsh-bots-pmenu"
+          data-dsh-bots-popover="group-item-snooze"
+          style={{ position: 'fixed', left: snoozeMenu.left, top: snoozeMenu.top, width: 212 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {snoozePresets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              role="menuitem"
+              className="dsh-bots-pmenu-item"
+              onClick={() => void snoozeItem(snoozeMenu.item, preset.at)}
+            >
+              {botItemSnoozePresetName(preset, tr)}
+            </button>
+          ))}
+          <div className="dsh-bots-pmenu-sep" role="separator" />
+          <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <input
+              type="datetime-local"
+              className="dsh-bots-pinput"
+              aria-label={zh ? '自定义延后时间' : 'Custom snooze time'}
+              min={toLocalDateTimeInputValue()}
+              style={{ fontSize: 11, padding: '3px 5px' }}
+              value={customSnoozeVal}
+              onChange={(e) => {
+                setCustomSnoozeVal(e.target.value);
+                setCustomSnoozeErr('');
+              }}
+            />
+            {customSnoozeErr && (
+              <div className="dsh-bots-error-text" role="alert" style={{ fontSize: 11 }}>
+                {customSnoozeErr}
+              </div>
+            )}
+            <button
+              type="button"
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+              disabled={!customSnoozeVal}
+              onClick={() => {
+                const ts = Date.parse(customSnoozeVal);
+                if (!Number.isFinite(ts) || ts <= Date.now()) {
+                  setCustomSnoozeErr(zh ? '请选择未来的时间' : 'Choose a future time');
+                  return;
+                }
+                void snoozeItem(snoozeMenu.item, ts);
+              }}
+            >
+              {zh ? '确认时间' : 'Apply'}
+            </button>
+          </div>
+          {snoozeMenu.item.snoozedUntil && (
+            <>
+              <div className="dsh-bots-pmenu-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="dsh-bots-pmenu-item"
+                onClick={() => void snoozeItem(snoozeMenu.item, null)}
+              >
+                {zh ? '取消延后' : 'Clear snooze'}
+              </button>
+            </>
+          )}
+        </AccessibleMenu>
+      )}
     </div>
   );
 }

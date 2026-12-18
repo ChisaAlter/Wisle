@@ -53,6 +53,10 @@ import { SkillReference, type SkillReferenceInjected } from './SkillReference.ts
 import { skillReferenceRule } from './user-text-rules.ts'
 export type {} from './user-text-rules.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type SkillKey } from './locales.ts'
+import { SkillCatalogCache, resolveSkillScope } from './skill-catalog-cache.ts'
+
+export { SkillCatalogCache, resolveSkillScope, canonicalizeSkillWorkspacePath } from './skill-catalog-cache.ts'
+export type { SkillCapabilityStamp, SkillCatalogEntry, SkillScopeDescriptor } from './skill-catalog-cache.ts'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -66,14 +70,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** The dedicated skill tool row's copy. */
     skill: SkillKey
   }
-}
-
-/** One session's catalog fetch: the shared promise plus its own abort handle. */
-interface CatalogFetch {
-  readonly promise: Promise<readonly SkillEntry[]>
-  readonly abort: AbortController
-  /** Settled catalog for synchronous lexicon reads (unset while in flight or on failure). */
-  settled?: readonly SkillEntry[]
 }
 
 /** Required services: reference source faces plus the tool-row and locale registries. */
@@ -93,9 +89,6 @@ export function apply(ctx: ClientContext): void {
 
   const skills = ctx.remote.skills
   const sessions = ctx.sessions
-  // Session-keyed catalog cache; single-flight per key. Plugin-closure state:
-  // the fiber effect below is its teardown boundary.
-  const fetches = new Map<SessionId, CatalogFetch>()
   // Per-session lexicon invalidation listeners (subscribeLexicon consumers).
   const lexiconListeners = new Map<SessionId, Set<() => void>>()
 
@@ -112,52 +105,46 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
-  const fetchCatalog = (sessionId: SessionId): CatalogFetch => {
-    const existing = fetches.get(sessionId)
-    if (existing !== undefined) return existing
-    const abort = new AbortController()
-    const promise = (async () => {
+  const assertSessionReadable = (sessionId: SessionId): void => {
+    const binding = sessions.binding(sessionId)
+    if (binding === undefined) {
+      throw new Error(`skill catalog requires a retained session "${sessionId}"`)
+    }
+    const state = binding.session.getSnapshot()
+    if (state.openState === 'error') {
+      throw state.openError ?? new Error(`session "${sessionId}" is not open`)
+    }
+  }
+
+  // Scope-keyed catalog cache (WorkspaceCapabilityBase + SessionCapabilityDelta + CapabilityStamp).
+  // Plugin-closure state: the fiber effect below is its teardown boundary.
+  const cache = new SkillCatalogCache({
+    resolveScope: sessionId => resolveSkillScope(ctx, sessions, sessionId),
+    fetchSkills: async (sessionId, signal) => {
       if (sessions.binding(sessionId) === undefined) {
         throw new Error(`skill catalog requires a retained session "${sessionId}"`)
       }
-      return sessions.using(sessionId, { source: 'skillCatalog', signal: abort.signal }, async (reference) => {
-        abort.signal.throwIfAborted()
+      return sessions.using(sessionId, { source: 'skillCatalog', signal }, async (reference) => {
+        signal.throwIfAborted()
         const state = reference.binding.session.getSnapshot()
         if (state.openState !== 'open') {
           throw state.openError ?? new Error(`session "${sessionId}" is not open`)
         }
-        const result = await skills.list({ sessionId }, abort.signal)
-        abort.signal.throwIfAborted()
+        const result = await skills.list({ sessionId }, signal)
+        signal.throwIfAborted()
         if (!result.ok) throw new Error(`skills/list failed: ${result.error.code}: ${result.error.message}`)
         return result.value.skills
       })
-    })()
-    const entry: CatalogFetch = { promise, abort }
-    fetches.set(sessionId, entry)
-    promise.then(
-      // Settled snapshot backs the synchronous lexicon reads.
-      (skills) => {
-        entry.settled = skills
-        notifyLexicon(sessionId)
-      },
-      // A failed fetch must not poison the key: the next consumer retries.
-      () => {
-        if (fetches.get(sessionId) === entry) fetches.delete(sessionId)
-      },
-    )
-    return entry
-  }
+    },
+    onLexiconChanged: notifyLexicon,
+  })
 
   const invalidate = (key: SessionId): void => {
-    const entry = fetches.get(key)
-    if (entry === undefined) return
-    fetches.delete(key)
-    entry.abort.abort()
-    notifyLexicon(key)
+    cache.invalidateSession(key)
   }
 
   const clearAll = (): void => {
-    for (const key of [...fetches.keys()]) invalidate(key)
+    cache.clearAll()
   }
 
   // The bound translate resolves against the registered dictionaries with the
@@ -170,11 +157,12 @@ export function apply(ctx: ClientContext): void {
     order: 2,
     async candidates(session, { query, signal }) {
       if (sessions.subagentAddress(session.sessionId) !== undefined) return []
-      const skills = await fetchCatalog(session.sessionId).promise
+      assertSessionReadable(session.sessionId)
+      const catalog = cache.settledFor(session.sessionId) ?? await cache.getOrFetch(session.sessionId).promise
       // Superseded keystroke: the shared fetch stays warm, this caller yields.
       if (signal.aborted) return []
       // The same filter as the command group of this menu, over names only.
-      return new TextSearchIndex(skills, skill => ({ fuzzy: [skill.name] })).search(query)
+      return new TextSearchIndex(catalog, skill => ({ fuzzy: [skill.name] })).search(query)
         .map(skill => ({
           name: skill.name,
           // The user-only marker rides the description (the menu's only
@@ -183,13 +171,15 @@ export function apply(ctx: ClientContext): void {
         }))
     },
     warm(session) {
-      // Fire-and-forget scope-birth prewarm; the shared fetch reports
-      // through candidates.
+      // Reuse any already-warm WorkspaceCapabilityBase in O(1) without issuing a
+      // cold `skills/list` HTTP pull on the session-switch hot path; cold scopes
+      // load on demand when the user opens `/` candidates or previews a skill.
       if (sessions.subagentAddress(session.sessionId) !== undefined) return
-      fetchCatalog(session.sessionId).promise.catch(() => {})
+      cache.attachIfWarm(session.sessionId)
     },
     lexicon(session) {
-      return fetches.get(session.sessionId)?.settled?.map(skill => skill.name)
+      if (sessions.subagentAddress(session.sessionId) !== undefined) return undefined
+      return cache.settledFor(session.sessionId)?.map(skill => skill.name)
     },
     subscribeLexicon(session, listener) {
       const key = session.sessionId
@@ -210,9 +200,9 @@ export function apply(ctx: ClientContext): void {
         ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, cwd, path))
         return true
       }
-      const settled = fetches.get(session.sessionId)?.settled
+      const settled = cache.settledFor(session.sessionId)
       if (settled !== undefined) return open(settled)
-      const entry = fetchCatalog(session.sessionId)
+      const entry = cache.getOrFetch(session.sessionId)
       void entry.promise.then((catalog) => {
         if (!entry.abort.signal.aborted) open(catalog)
       }).catch((error: unknown) => {

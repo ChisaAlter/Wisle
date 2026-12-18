@@ -714,7 +714,9 @@ test('share-import-service: hard credential blocking on export/import, forced di
   assert.ok(autos.length >= 2);
   assert.ok(autos.every((a) => a.enabled === false), 'All imported automations must be forced enabled: false');
 
-  const importedMem = fs.readFileSync(path.join(h.mods.fsHome.botsRootDir(h.dshHome), imported.bot.folder, 'MEMORY.md'), 'utf8');
+  const importedHome = path.join(h.mods.fsHome.botsRootDir(h.dshHome), imported.bot.folder);
+  assert.equal(fs.existsSync(path.join(importedHome, 'MEMORY.md')), false);
+  const importedMem = fs.readFileSync(path.join(importedHome, 'NOTES.md'), 'utf8');
   assert.ok(importedMem.includes('Fact zero'));
   assert.ok(!importedMem.includes('Fact one'));
   assert.ok(importedMem.includes('Fact two'));

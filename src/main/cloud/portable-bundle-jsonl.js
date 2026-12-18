@@ -246,18 +246,36 @@ function lstatIfExists(targetPath) {
 }
 
 /**
+ * @param {string} cursor
+ * @param {string | null} rootReal
+ * @returns {import('node:fs').Stats | null}
+ */
+function verifyPathSegmentNoSymlink(cursor, rootReal) {
+  const st = lstatIfExists(cursor);
+  if (!st) return null;
+  if (st.isSymbolicLink()) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at path segment: ${cursor}`);
+  }
+  if (rootReal && !isRelativeInside(rootReal, fs.realpathSync.native(cursor))) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Realpath escapes container root: ${cursor}`);
+  }
+  return st;
+}
+
+/**
  * Walk every path segment under `rootDir` up to `targetPath` using `lstatSync`
  * (never `existsSync`, so dangling symlinks are caught too) and verify realpath containment.
  * @param {string} rootDir
  * @param {string} targetPath
- * @param {{ forbidTargetDirectory?: boolean }} [opts]
+ * @param {{ forbidTargetDirectory?: boolean, verifiedDirs?: Set<string> }} [opts]
  * @returns {{ safePath: string, targetStat: import('node:fs').Stats | null }}
  */
 function assertNoSymlinkSegmentsUnder(rootDir, targetPath, opts = {}) {
   const absRoot = path.resolve(rootDir);
   const absTarget = assertContainedPath(absRoot, targetPath);
+  const verifiedDirs = opts.verifiedDirs instanceof Set ? opts.verifiedDirs : null;
   const rootStat = lstatIfExists(absRoot);
-  if (rootStat && rootStat.isSymbolicLink()) {
+  if (rootStat?.isSymbolicLink()) {
     throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at container root: ${absRoot}`);
   }
   const rootReal = rootStat ? fs.realpathSync.native(absRoot) : null;
@@ -266,20 +284,17 @@ function assertNoSymlinkSegmentsUnder(rootDir, targetPath, opts = {}) {
   let lastStat = null;
   for (let i = 0; i < segments.length; i += 1) {
     cursor = path.join(cursor, segments[i]);
-    const st = lstatIfExists(cursor);
+    const isLast = i === segments.length - 1;
+    if (verifiedDirs && !isLast && verifiedDirs.has(cursor)) continue;
+    const st = verifyPathSegmentNoSymlink(cursor, rootReal);
     if (!st) {
       lastStat = null;
       break;
     }
-    if (st.isSymbolicLink()) {
-      throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at path segment: ${cursor}`);
-    }
-    if (rootReal && !isRelativeInside(rootReal, fs.realpathSync.native(cursor))) {
-      throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Realpath escapes container root: ${cursor}`);
-    }
-    if (i === segments.length - 1) lastStat = st;
+    if (verifiedDirs && !isLast && st.isDirectory()) verifiedDirs.add(cursor);
+    if (isLast) lastStat = st;
   }
-  if (opts.forbidTargetDirectory && lastStat && lastStat.isDirectory()) {
+  if (opts.forbidTargetDirectory && lastStat?.isDirectory()) {
     throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Directory forbidden at file target: ${absTarget}`);
   }
   return { safePath: absTarget, targetStat: lastStat };

@@ -396,10 +396,10 @@ describe('next-message suggestions through the Connection Fetch route', () => {
     expect(host.adapter.calls).toHaveLength(1)
   })
 
-  it('waits for the actual cold Session activation before generating its suggestion', async () => {
+  it('returns no suggestion for a cold Session without activating it via resolveAgent', async () => {
     const previous = await mounted()
     startTurn(previous.session)
-    const end = finishTurn(previous.session)
+    finishTurn(previous.session)
     const root = await mkdtemp(join(tmpdir(), 'next-prompt-cold-'))
     const ctx = new Context()
     cleanups.push(async () => {
@@ -433,10 +433,10 @@ describe('next-message suggestions through the Connection Fetch route', () => {
         method: NEXT_PROMPT_ENDPOINT, payload: { sessionId: previous.session.id } }),
     }), ctx.connection.browserPeer)
     expect(serverResponseSchema.parse(await response.json()).result).toEqual({
-      ok: true, value: { turn: 1, seq: end.seq, text: 'Run the focused tests' },
+      ok: true, value: { turn: null, seq: null, text: null },
     })
-    expect(ctx.sessions.get(previous.session.id)?.requestHeader()?.config.model).toBe('session-model')
-    expect(adapter.calls).toHaveLength(1)
+    expect(ctx.sessions.get(previous.session.id)).toBeUndefined()
+    expect(adapter.calls).toHaveLength(0)
   })
 
   it('counts streamed deltas and the final full block once', async () => {

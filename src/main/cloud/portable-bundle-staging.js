@@ -33,6 +33,11 @@ const {
   normalizeSessionIdMap,
   serializeEventsWithRemap,
 } = require('./portable-bundle-lineage');
+const {
+  applyStagedWorkspaceToLocal,
+  detectLocalWorkspaceConflicts,
+  verifyAndUnpackWorkspaceSnapshot,
+} = require('./workspace-sync');
 
 const BUNDLE_VERSION = '1.0';
 const STAGING_ROOT_NAME = '.wisle-switch-staging';
@@ -427,9 +432,43 @@ function verifyLocalStagedSession(dshHome, operationId, expected = {}) {
       cwd: String(meta.cwd),
       eventCount: Number(meta.eventCount),
       attachmentCount: stagedAttachments.length,
+      ...(meta.workspace ? {
+        workspaceSynced: true,
+        workspaceDigest: String(meta.workspace.workspaceDigest || ''),
+        workspaceFileCount: Number(meta.workspace.fileCount || 0),
+      } : {}),
       staged: true,
       stagingDir: opDir,
     },
+  };
+}
+
+/** @param {string} opDir @param {string} resolvedCwd @param {boolean} ensureScratchCwd @param {Record<string, any>} opts */
+function stageWorkspaceSnapshotIfProvided(opDir, resolvedCwd, ensureScratchCwd, opts) {
+  if (!asObj(opts.workspaceSnapshot) || ensureScratchCwd) return null;
+  const stageWsDir = path.join(opDir, 'workspace');
+  const unpacked = verifyAndUnpackWorkspaceSnapshot(opts.workspaceSnapshot, stageWsDir);
+  const conflictPolicy = opts.conflictPolicy === 'overwrite' ? 'overwrite' : 'fail';
+  const baselineFiles = asObj(opts.baselineFiles) || {};
+  const { conflicts } = detectLocalWorkspaceConflicts(resolvedCwd, baselineFiles, unpacked.entries);
+  if (conflicts.length > 0 && conflictPolicy !== 'overwrite') {
+    safeRemoveSync(opDir);
+    const err = createCloudError(
+      CONTRACT.errorCodes.workspaceLocalConflict || 'WORKSPACE_LOCAL_CONFLICT',
+      `Local workspace has conflicting changes in ${conflicts.length} file(s): ${conflicts.slice(0, 5).join(', ')}`,
+    );
+    /** @type {any} */ (err).conflicts = conflicts;
+    throw err;
+  }
+  return {
+    targetDir: resolvedCwd,
+    workspaceSlug: String(opts.workspaceSnapshot.workspaceSlug || ''),
+    workspaceDigest: unpacked.workspaceDigest,
+    fileCount: unpacked.fileCount,
+    totalBytes: unpacked.totalBytes,
+    baselineFiles,
+    cloudEntries: unpacked.entries,
+    conflictPolicy,
   };
 }
 
@@ -449,6 +488,9 @@ function verifyLocalStagedSession(dshHome, operationId, expected = {}) {
  *   parentSessionId?: string,
  *   sessionIdMap?: Record<string, string>,
  *   compression?: 'zstd' | 'none',
+ *   workspaceSnapshot?: Record<string, any> | null,
+ *   baselineFiles?: Record<string, string>,
+ *   conflictPolicy?: 'fail' | 'overwrite',
  *   now?: () => number,
  * }} opts
  */
@@ -503,6 +545,8 @@ function stageBundleToLocalHiddenDir(bundle, opts) {
     atomicWriteFileSync(attFile, att.bytes, { mode: 0o600 });
   }
 
+  const workspaceMeta = stageWorkspaceSnapshotIfProvided(opDir, resolvedCwd, ensureScratchCwd, opts);
+
   const targetInstanceId = pickTrimmedOrNull(opts.targetInstanceId) || 'local-desktop';
   const meta = {
     specVersion: CONTRACT.rootManifest.specVersion,
@@ -519,6 +563,7 @@ function stageBundleToLocalHiddenDir(bundle, opts) {
     sessionFileName,
     eventCount,
     attachments: preparedAttachments.map((a) => ({ sha: a.sha, bucket: a.bucket, bytes: a.bytes.byteLength })),
+    ...(workspaceMeta ? { workspace: workspaceMeta } : {}),
     stagedAtMs: nowFn(),
   };
   atomicWriteFileSync(metaPath, JSON.stringify(meta, null, 2), { mode: 0o600 });
@@ -583,6 +628,19 @@ function activateLocalStagedSession(opts) {
     expectedRootDigest: opts.expectedRootDigest,
     expectedRawSessionId: opts.expectedRawSessionId,
   });
+  let workspaceSync = null;
+  if (asObj(meta.workspace)) {
+    workspaceSync = applyStagedWorkspaceToLocal(
+      String(meta.workspace.targetDir),
+      path.join(opDir, 'workspace'),
+      {
+        baselineFiles: meta.workspace.baselineFiles,
+        cloudEntries: meta.workspace.cloudEntries,
+        workspaceDigest: String(meta.workspace.workspaceDigest || ''),
+        conflictPolicy: meta.workspace.conflictPolicy === 'overwrite' ? 'overwrite' : 'fail',
+      },
+    );
+  }
   promoteStagedAttachmentsToLive(dshHome, opDir, Array.isArray(meta.attachments) ? meta.attachments : []);
 
   const sessionsRoot = path.join(dshHome, 'sessions');
@@ -624,6 +682,7 @@ function activateLocalStagedSession(opts) {
     sessionPath: liveSessionFile,
     eventCount: Number(meta.eventCount),
     attachmentCount: Array.isArray(meta.attachments) ? meta.attachments.length : 0,
+    ...(workspaceSync ? { workspaceSync } : {}),
     leaseEpoch: Number.isInteger(opts.leaseEpoch) ? Number(opts.leaseEpoch) : null,
     activatedAtMs: nowFn(),
   };

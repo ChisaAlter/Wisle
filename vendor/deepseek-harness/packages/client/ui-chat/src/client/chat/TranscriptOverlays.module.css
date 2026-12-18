@@ -1,0 +1,187 @@
+/* Document-level floating find bar (Ctrl+F) and logical select-all banner (Ctrl+A).
+ * Follows Wisle DESIGN.md: calm restrained chrome, single stroke via elevation token,
+ * Light/Dark semantic tokens, optical vertical symmetry (padding-top <= padding-bottom),
+ * zero layout shift, and prefers-reduced-motion compliance. */
+
+.overlayAnchor {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+:global([data-conversation-scroll]) .overlayAnchor {
+  position: sticky;
+  height: 0;
+  overflow: visible;
+}
+
+.findBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 280px;
+  max-width: min(380px, calc(100% - 8px));
+  padding: 4px 6px 4px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-md, 10px);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  pointer-events: auto;
+  transition: box-shadow var(--ds-duration-panel, 220ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.findBar:focus-within {
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l4);
+}
+
+.findIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.findInput {
+  flex: 1 1 auto;
+  min-width: 96px;
+  height: 24px;
+  padding: 2px 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.findInput::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.findCounter {
+  flex: none;
+  padding: 2px 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.findCounterEmpty {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.findDivider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin-inline: 2px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition: background-color var(--ds-duration-micro, 120ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--ds-duration-micro, 120ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.iconButton:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .iconButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.iconButton:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.selectAllBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border: 0;
+  border-radius: var(--dsw-radius-md, 10px);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: auto;
+}
+
+.selectAllLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.selectAllAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--ds-duration-micro, 120ms) var(--ds-ease-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.selectAllActionPrimary {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+@media (hover: hover) {
+  .selectAllAction:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.selectAllAction:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .findBar,
+  .iconButton,
+  .selectAllAction {
+    transition: none;
+  }
+}

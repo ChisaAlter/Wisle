@@ -341,6 +341,11 @@ export function BotToolsSubpage({ bot }: SubpageProps) {
                   try {
                     await callBotRpc(RPC_METHODS.TOOLS_REMOVE, { botId: bot.id, name: srv.name });
                     await load();
+                  } catch (err) {
+                    botsStore.pushToast({
+                      message: err instanceof Error ? err.message : String(err),
+                      tone: 'error',
+                    });
                   } finally {
                     setBusyAction(null);
                   }

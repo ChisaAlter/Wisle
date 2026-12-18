@@ -301,3 +301,119 @@ test('boot.html removes aria-live from .ticker and boot.js routes transitions th
   assert.equal(announced.length, countAfterSchedule, '250ms countdown ticks must not fire live-region announcements');
 });
 
+test('boot.js routes startup and action errors into the unified bottom ticker without corner toasts', async () => {
+  class El {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.textContent = '';
+      this.className = '';
+      this.dataset = {};
+      this.listeners = new Map();
+      this.attrs = new Map();
+      const cls = new Set();
+      this.classList = {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      };
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatch(type, event = {}) {
+      const ev = { target: this, preventDefault() {}, ...event };
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+    }
+    focus() {}
+    appendChild(child) { this.children.push(child); return child; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+  }
+
+  const byId = new Map();
+  for (const id of [
+    'status', 'status-text', 'ticker', 'ticker-inner', 'ticker-pill-row', 'ticker-line',
+    'ticker-count', 'ticker-open', 'ticker-expand', 'ticker-pill-logs', 'ticker-error-panel',
+    'ticker-collapse', 'ticker-error-count', 'ticker-recovery', 'ticker-notice',
+    'failure', 'failure-detail', 'failure-toggle', 'failure-copy', 'failure-dismiss',
+    'failure-open-logs', 'actions', 'log', 'logdrawer', 'log-count', 'log-copy', 'log-close',
+    'retry', 'cancel-restart', 'open-launcher', 'save-log',
+  ]) {
+    byId.set(id, new El('div', id));
+  }
+  byId.get('logdrawer').hidden = true;
+  let onStateCb = null;
+  let noticeCalls = 0;
+  const win = {
+    shellFeedback: {
+      buttonBusy: () => () => {},
+      notice: () => { noticeCalls += 1; },
+      announce: () => true,
+    },
+    shell: {
+      getState: async () => ({ state: 'starting', logs: [] }),
+      onState: (cb) => { onStateCb = cb; return () => {}; },
+      onLog: () => () => {},
+      onPluginBoot: () => () => {},
+      openLauncher: async () => ({ ok: false, error: 'Error: launcher missing' }),
+      saveBootLog: async () => ({ ok: true, path: 'C:\\tmp\\boot.log' }),
+    },
+  };
+  const doc = {
+    activeElement: null,
+    documentElement: new El('html'),
+    body: new El('body'),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new El(tag),
+    querySelector: () => null,
+    addEventListener: () => {},
+  };
+  const sandbox = { document: doc, window: win, console, Date, setTimeout, clearTimeout, setInterval, clearInterval };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8'), sandbox);
+  await new Promise((r) => setImmediate(r));
+
+  onStateCb({ state: 'error', failure: { phase: 'startup', message: 'startup boom\n    at x (a.js:1:1)' }, logs: [] });
+  assert.equal(byId.get('ticker').dataset.mode, 'error');
+  assert.equal(byId.get('ticker').dataset.expanded, 'true');
+  assert.equal(byId.get('ticker-error-panel').hidden, false);
+  assert.equal(byId.get('ticker-pill-row').hidden, true);
+  assert.equal(byId.get('failure').textContent, 'startup boom');
+  assert.equal(byId.get('failure-detail').hidden, true);
+
+  // Fold and re-expand via bottom pill controls.
+  byId.get('ticker-collapse').dispatch('click');
+  assert.equal(byId.get('ticker').dataset.folded, 'true');
+  assert.equal(byId.get('ticker-error-panel').hidden, true);
+  assert.equal(byId.get('ticker-pill-row').hidden, false);
+  assert.equal(byId.get('ticker-line').textContent, 'startup boom');
+  assert.equal(byId.get('ticker-expand').hidden, false);
+  byId.get('ticker-expand').dispatch('click');
+  assert.equal(byId.get('ticker').dataset.folded, undefined);
+  assert.equal(byId.get('ticker-error-panel').hidden, false);
+
+  // Action error routes into the same bottom popup with back/dismiss button.
+  byId.get('open-launcher').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  assert.match(byId.get('failure').textContent, /打开启动器失败：launcher missing/);
+  assert.equal(byId.get('failure-dismiss').hidden, false);
+  byId.get('failure-dismiss').dispatch('click');
+  assert.equal(byId.get('failure').textContent, 'startup boom');
+  assert.equal(byId.get('failure-dismiss').hidden, true);
+
+  // Save log confirmation renders inline in ticker-notice, zero corner toasts.
+  byId.get('save-log').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(byId.get('ticker-notice').hidden, false);
+  assert.match(byId.get('ticker-notice').textContent, /日志已保存：C:\\tmp\\boot\.log/);
+  assert.equal(noticeCalls, 0, 'boot.js must never invoke shellFeedback.notice');
+});
+

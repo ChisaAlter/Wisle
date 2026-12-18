@@ -1,7 +1,7 @@
 // Orca-faithful rounded-rectangle BotAvatar with dual-track SVG tinting,
 // upload data URL loading, radial-gradient cutout status dot, and group collage avatar.
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { botFallback, parseBotAvatar } from '../../shared/bot-avatar.js';
 import {
   DEFAULT_BOT_AVATAR_COLOR,
@@ -112,6 +112,10 @@ function defaultStatusLabel(
   tr: (key: string, fallback: string) => string,
 ): string | undefined {
   switch (status) {
+    case 'attention':
+    case 'permission':
+    case 'unconfirmed':
+      return tr('bots.avatar.status.attention', 'Needs your attention');
     case 'failed':
       return tr('bots.avatar.status.failed', 'Action failed');
     case 'working':
@@ -139,7 +143,7 @@ export function AvatarCutoutDot({
   status: AvatarStatusKind;
   label?: string;
 }) {
-  if (!status || status === 'attention') {
+  if (!status) {
     return null;
   }
   const dotSize = size <= 24 ? 6 : size <= 44 ? 8 : 10;
@@ -256,12 +260,32 @@ export function BotAvatar({
   const borderRadius = radius ?? defaultRadiusForSize(size);
   const { src, mascotId, emoji } = useResolvedAvatarSrc(botId, avatar, dataUrlOverride);
   const fallbackChar = botFallback({ avatar: avatar ?? null, name: name ?? '' });
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [imgState, setImgState] = useState<'loading' | 'loaded' | 'error'>('loading');
+
+  useEffect(() => {
+    if (!src) {
+      setImgState('loading');
+      return;
+    }
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgState('loaded');
+    } else {
+      setImgState('loading');
+    }
+  }, [src]);
+
   const resolvedBg = normalizeBotAvatarColor(avatarColor) ?? DEFAULT_BOT_AVATAR_COLOR;
   const isTransparent = isTransparentBotAvatarColor(resolvedBg);
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
   const showWarningRing = effectiveStatus === 'attention' || effectiveStatus === 'usage-limit';
-  const hasCutoutDot = Boolean(effectiveStatus && effectiveStatus !== 'attention');
+  const hasCutoutDot = Boolean(effectiveStatus);
   const maskStyle = getAvatarMaskStyle(size, hasCutoutDot);
+  const showImage = Boolean(src && imgState !== 'error');
+  const showFallback = !src || imgState !== 'loaded';
+  // Render silent fallback placeholder while image is loading (no '?' flash); show glyph only when no src or image failed.
+  const showFallbackGlyph = !src || imgState === 'error';
 
   return (
     <span
@@ -287,7 +311,16 @@ export function BotAvatar({
           ...maskStyle,
         }}
       >
-        {src ? (
+        {showFallback && (
+          <span
+            className="dsh-bots-avatar-fallback"
+            aria-hidden={showImage ? 'true' : undefined}
+            style={{ fontSize: Math.max(10, Math.round(size * (emoji ? 0.56 : 0.44))) }}
+          >
+            {showFallbackGlyph ? (emoji ?? fallbackChar) : null}
+          </span>
+        )}
+        {showImage && src && (
           <>
             {mascotId && isDarkBg && (
               <img
@@ -295,23 +328,23 @@ export function BotAvatar({
                 alt=""
                 aria-hidden="true"
                 className="dsh-bots-avatar-rim"
+                decoding="async"
                 draggable={false}
+                style={imgState === 'loaded' ? undefined : { opacity: 0 }}
               />
             )}
             <img
+              ref={imgRef}
               src={src}
               alt={name ?? 'bot'}
               className="dsh-bots-avatar-img"
+              decoding="async"
               draggable={false}
+              onLoad={() => setImgState('loaded')}
+              onError={() => setImgState('error')}
+              style={imgState === 'loaded' ? undefined : { opacity: 0, position: 'absolute', inset: 0 }}
             />
           </>
-        ) : (
-          <span
-            className="dsh-bots-avatar-fallback"
-            style={{ fontSize: Math.max(10, Math.round(size * (emoji ? 0.56 : 0.44))) }}
-          >
-            {emoji ?? fallbackChar}
-          </span>
         )}
       </span>
       <AvatarCutoutDot size={size} status={effectiveStatus} label={resolvedStatusLabel} />
@@ -335,7 +368,8 @@ export function BotGroupAvatar({
   const visibleCount = members.length > 4 ? 3 : Math.min(4, members.length);
   const visible = members.slice(0, visibleCount);
   const overflow = members.length > 4 ? members.length - 3 : 0;
-  const cellSize = Math.floor((size - 5) / 2);
+  const isTwoMembers = members.length === 2;
+  const cellSize = isTwoMembers ? Math.floor((size - 3) / 2) : Math.floor((size - 5) / 2);
   const maskStyle = getAvatarMaskStyle(size, Boolean(unread));
 
   return (
@@ -345,7 +379,12 @@ export function BotGroupAvatar({
     >
       <span
         className="dsh-bots-group-collage"
-        style={{ width: size, height: size, ...maskStyle }}
+        style={{
+          width: size,
+          height: size,
+          ...(isTwoMembers ? { alignContent: 'center', gridTemplateRows: 'auto' } : undefined),
+          ...maskStyle,
+        }}
       >
         {visible.map((bot) => (
           <BotAvatar

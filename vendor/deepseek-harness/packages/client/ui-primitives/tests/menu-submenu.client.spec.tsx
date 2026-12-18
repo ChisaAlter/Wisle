@@ -667,4 +667,276 @@ describe('Menu submenus', () => {
     fireEvent.pointerDown(document.body)
     expect(close).toHaveBeenCalledOnce()
   })
+
+  describe('recursive 3-level submenus', () => {
+    const nestedEntries: MenuEntry[] = [
+      {
+        id: 'other-devices',
+        label: 'Other devices',
+        submenu: [
+          { id: 'mac-studio', label: 'Mac Studio' },
+          { type: 'separator', id: 'sep-offline' },
+          {
+            id: 'offline-group',
+            label: 'Offline 2',
+            submenu: [
+              { id: 'mac-mini', label: 'chisa Mac mini' },
+              { id: 'workstation', label: 'Workstation' },
+            ],
+          },
+        ],
+      },
+      { id: 'local', label: 'Local' },
+    ]
+
+    function NestedFixture({
+      items = nestedEntries,
+      onSelect = () => {},
+      onClose: onCloseProp,
+      backLabel,
+    }: {
+      items?: readonly MenuEntry[]
+      onSelect?: (id: string) => void
+      onClose?: () => void
+      backLabel?: string
+    }) {
+      const [open, setOpen] = useState(false)
+      return <Menu open={open} submenuBackLabel={backLabel}
+        anchor={<button onClick={() => { setOpen(true) }}>Machine</button>}
+        items={items}
+        onClose={() => { onCloseProp?.(); setOpen(false) }}
+        onSelect={(id) => { onSelect(id); setOpen(false) }} />
+    }
+
+    function openNested() {
+      const trigger = screen.getByRole('button', { name: 'Machine' })
+      act(() => { trigger.focus() })
+      fireEvent.click(trigger)
+      return trigger
+    }
+
+    it('opens 3rd-level submenu on hover with ascending z-index, keeps ancestors open across gap, and collapses cleanly', () => {
+      render(<NestedFixture />)
+      openNested()
+      const l0Trigger = screen.getByRole('menuitem', { name: 'Other devices' })
+      pointer(l0Trigger, 'pointerover', 'mouse')
+      const l1Trigger = screen.getByRole('menuitem', { name: 'Offline 2' })
+      expect(l1Trigger.getAttribute('aria-haspopup')).toBe('menu')
+      expect(l1Trigger.querySelector('[data-icon="dsw-icon-chevron-right-outline-regular"]')).not.toBeNull()
+      const l1Panel = l1Trigger.closest<HTMLElement>('[role="menu"]')!
+
+      pointer(l1Trigger, 'pointerover', 'mouse')
+      const l2Item = screen.getByRole('menuitem', { name: 'chisa Mac mini' })
+      const l2Panel = l2Item.closest<HTMLElement>('[role="menu"]')!
+      expect(l1Trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(Number(l2Panel.style.zIndex)).toBeGreaterThan(Number(l1Panel.style.zIndex))
+      const l1AnchorBox = l1Panel.querySelector<HTMLElement>(':scope > [aria-hidden="true"][style*="anchor-name"]')
+      expect(l1AnchorBox?.style.anchorName).toBe(l2Panel.style.getPropertyValue('--dsh-submenu-parent'))
+
+      // Crossing from L1 trigger -> out of L1 -> into L2 cancels ancestor close timers.
+      pointer(l1Trigger, 'pointerout', 'mouse', l2Panel)
+      pointer(l1Panel, 'pointerout', 'mouse', l2Panel)
+      pointer(l2Panel, 'pointerover', 'mouse', l1Panel)
+      act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS * 2) })
+      expect(screen.getByRole('menuitem', { name: 'chisa Mac mini' })).toBeDefined()
+      expect(screen.getByRole('menuitem', { name: 'Mac Studio' })).toBeDefined()
+
+      // Moving from L2 back to a sibling row in L1 closes L2 while keeping L1 open.
+      const sibling = screen.getByRole('menuitem', { name: 'Mac Studio' })
+      pointer(l2Panel, 'pointerout', 'mouse', l1Panel)
+      pointer(l1Panel, 'pointerover', 'mouse', l2Panel)
+      pointer(sibling, 'pointerover', 'mouse', l2Panel)
+      expect(screen.queryByRole('menuitem', { name: 'chisa Mac mini' })).toBeNull()
+      act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS * 2) })
+      expect(screen.getByRole('menuitem', { name: 'Mac Studio' })).toBeDefined()
+
+      // Re-open L2 and leave completely to document.body: both L2 and L1 close after grace.
+      pointer(l1Trigger, 'pointerover', 'mouse')
+      const l2Again = screen.getByRole('menuitem', { name: 'chisa Mac mini' }).closest<HTMLElement>('[role="menu"]')!
+      pointer(l2Again, 'pointerover', 'mouse')
+      pointer(l2Again, 'pointerout', 'mouse', document.body)
+      act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS) })
+      expect(screen.queryByRole('menuitem', { name: 'chisa Mac mini' })).toBeNull()
+      expect(screen.queryByRole('menuitem', { name: 'Mac Studio' })).toBeNull()
+    })
+
+    it('walks 3 levels with ArrowRight/ArrowDown and unwinds one level per ArrowLeft or Escape', () => {
+      render(<NestedFixture />)
+      const trigger = openNested()
+      const l0Trigger = screen.getByRole('menuitem', { name: 'Other devices' })
+      act(() => { l0Trigger.focus() })
+      fireEvent.keyDown(l0Trigger, { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Mac Studio' }))
+
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+      const l1Trigger = screen.getByRole('menuitem', { name: 'Offline 2' })
+      expect(document.activeElement).toBe(l1Trigger)
+
+      fireEvent.keyDown(l1Trigger, { key: 'ArrowRight' })
+      const firstLeaf = screen.getByRole('menuitem', { name: 'chisa Mac mini' })
+      expect(document.activeElement).toBe(firstLeaf)
+
+      fireEvent.keyDown(firstLeaf, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Workstation' }))
+
+      // ArrowLeft returns from L2 to L1 without closing L1.
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
+      expect(screen.queryByRole('menuitem', { name: 'chisa Mac mini' })).toBeNull()
+      expect(document.activeElement).toBe(l1Trigger)
+      expect(screen.getByRole('menuitem', { name: 'Mac Studio' })).toBeDefined()
+
+      // Re-enter L2 and unwind step-by-step with Escape: L2 -> L1 -> Root -> closed.
+      fireEvent.keyDown(l1Trigger, { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'chisa Mac mini' }))
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(screen.queryByRole('menuitem', { name: 'chisa Mac mini' })).toBeNull()
+      expect(document.activeElement).toBe(l1Trigger)
+
+      fireEvent.keyDown(l1Trigger, { key: 'Escape' })
+      expect(screen.queryByRole('menuitem', { name: 'Mac Studio' })).toBeNull()
+      expect(document.activeElement).toBe(l0Trigger)
+
+      fireEvent.keyDown(l0Trigger, { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+    })
+
+    it('opens via click without premature selection, ignores inside pointerdown, selects leaf, and dismisses on outside pointerdown', async () => {
+      const select = vi.fn()
+      const close = vi.fn()
+      render(<NestedFixture onSelect={select} onClose={close} />)
+      const trigger = openNested()
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Other devices' }))
+      const l1Trigger = screen.getByRole('menuitem', { name: 'Offline 2' })
+      fireEvent.pointerDown(l1Trigger)
+      fireEvent.click(l1Trigger)
+      expect(select).not.toHaveBeenCalled()
+      expect(close).not.toHaveBeenCalled()
+      expect(screen.getAllByRole('menu')).toHaveLength(3)
+
+      // Pointerdown inside depth-2 panel must keep all 3 panels open.
+      const leaf = screen.getByRole('menuitem', { name: 'chisa Mac mini' })
+      fireEvent.pointerDown(leaf)
+      expect(close).not.toHaveBeenCalled()
+      expect(screen.getAllByRole('menu')).toHaveLength(3)
+
+      // Clicking leaf selects it, closes the entire menu, and restores anchor focus.
+      fireEvent.click(leaf)
+      await act(async () => { await Promise.resolve() })
+      expect(select).toHaveBeenCalledExactlyOnceWith('mac-mini')
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+
+      // Re-open all 3 levels and press outside -> dismisses cleanly.
+      openNested()
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Other devices' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Offline 2' }))
+      expect(screen.getAllByRole('menu')).toHaveLength(3)
+      fireEvent.pointerDown(document.body)
+      expect(close).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('supports narrow-viewport single-panel page navigation through 3 levels including an all-disabled leaf list', () => {
+      vi.stubGlobal('innerWidth', 390)
+      panel = new DOMRect(170, 100, 200, 300)
+      const disabledLeafEntries: MenuEntry[] = [
+        {
+          id: 'other-devices',
+          label: 'Other devices',
+          submenu: [
+            { id: 'mac-studio', label: 'Mac Studio' },
+            {
+              id: 'offline-group',
+              label: 'Offline 1',
+              submenu: [
+                { id: 'mac-mini', label: 'chisa Mac mini 1天前', disabled: true },
+              ],
+            },
+          ],
+        },
+      ]
+      render(<NestedFixture items={disabledLeafEntries} backLabel="返回" />)
+      openNested()
+      const l0Trigger = screen.getByRole('menuitem', { name: 'Other devices' })
+      fireEvent.click(l0Trigger)
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+
+      const l1Trigger = screen.getByRole('menuitem', { name: 'Offline 1' })
+      fireEvent.click(l1Trigger)
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+      expect(screen.getByRole('menuitem', { name: 'chisa Mac mini 1天前' })).toBeDefined()
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '返回' }))
+
+      // Clicking Back in L2 returns to L1 with focus on Offline 1.
+      fireEvent.click(screen.getByRole('menuitem', { name: '返回' }))
+      expect(screen.queryByRole('menuitem', { name: 'chisa Mac mini 1天前' })).toBeNull()
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+      expect(document.activeElement).toBe(l1Trigger)
+
+      // Clicking Back in L1 returns to Root with focus on Other devices.
+      fireEvent.click(screen.getByRole('menuitem', { name: '返回' }))
+      expect(screen.queryByRole('menuitem', { name: 'Offline 1' })).toBeNull()
+      expect(screen.getAllByRole('menu')).toHaveLength(1)
+      expect(document.activeElement).toBe(l0Trigger)
+    })
+
+    it('does not trigger nested-update loop when hovering then clicking a portal submenu with fresh items (React #185 regression)', () => {
+      const select = vi.fn()
+      function PortalHeroMenu() {
+        const [open, setOpen] = useState(false)
+        const freshItems: MenuEntry[] = [
+          { type: 'label', id: 'machine-label', text: 'Machine' },
+          { id: 'local', label: 'AYASE Local' },
+          { type: 'separator', id: 'machine-other-sep' },
+          {
+            id: 'other-devices',
+            label: 'Other devices',
+            submenu: [
+              { id: 'other-empty', label: 'No other devices', disabled: true },
+              { type: 'separator', id: 'other-sep' },
+              { id: 'manage-remote', label: 'Manage remote workspaces…' },
+            ],
+          },
+        ]
+        return <Menu open={open} side="top" align="start" portal dense autoFocus
+          anchor={<button type="button" onClick={() => { setOpen(v => !v) }}>AYASE</button>}
+          items={freshItems} selectedId="local"
+          onSelect={(id) => { select(id); setOpen(false) }}
+          onClose={() => { setOpen(false) }} />
+      }
+      render(<PortalHeroMenu />)
+      fireEvent.click(screen.getByRole('button', { name: 'AYASE' }))
+      const other = screen.getByRole('menuitem', { name: 'Other devices' })
+      // Hover (ContinuousEventPriority) immediately followed by click (SyncLane) while portal Menu has no anchorRef.
+      pointer(other, 'pointerover', 'mouse')
+      fireEvent.click(other)
+      expect(screen.getAllByRole('menu')).toHaveLength(2)
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Manage remote workspaces…' }))
+      expect(select).not.toHaveBeenCalled()
+    })
+
+    it('keeps submenu open and suppresses selection when clicking an explained disabled row', () => {
+      const select = vi.fn()
+      const close = vi.fn()
+      render(<Menu open anchor={null} onSelect={select} onClose={close} items={[
+        {
+          id: 'other-devices',
+          label: 'Other devices',
+          submenu: [
+            { id: 'offline-dev', label: 'Offline Mac', disabled: true, hint: 'Device offline' },
+            { id: 'manage-remote', label: 'Manage remote workspaces…' },
+          ],
+        },
+      ]} />)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Other devices' }))
+      const disabledRow = screen.getByRole('menuitem', { name: 'Offline Mac' })
+      expect(disabledRow.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(disabledRow)
+      expect(select).not.toHaveBeenCalled()
+      expect(close).not.toHaveBeenCalled()
+      expect(screen.getAllByRole('menu')).toHaveLength(2)
+    })
+  })
 })

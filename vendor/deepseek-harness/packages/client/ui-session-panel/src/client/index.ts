@@ -80,6 +80,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.chat.aside', () => ctx.slots.register({
     name: 'conversation.chat.aside',
     locale: NS,
+    residency: 'rebind',
     children: {
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },

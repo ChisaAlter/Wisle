@@ -2,6 +2,7 @@
 
 import { hostname } from 'node:os'
 import { resolve } from 'node:path'
+import { scheduler } from 'node:timers/promises'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -13,7 +14,8 @@ import { canOpenNativePath, nativeFileManager, nativeFileApplications, openNativ
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type { SessionInspection } from '@deepseek-ai/dsh-session-persistence'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type {} from '@deepseek-ai/dsh-commands'
+import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -21,10 +23,18 @@ import type {} from '@deepseek-ai/dsh-api-remote-access'
 import {
   ApiSessionAgentController,
   ApiSessionNotFound,
+  apiSessionSubagentOwnershipError,
+  hasApiSessionSubagentOwner,
   inspectApiSession,
   type ApiSessionAgentResult,
 } from './agent.ts'
-import { canReuseBlankInspection, inspectAttachedSession } from './blank-reuse.ts'
+import {
+  BlankSessionCoordinator,
+  blankOperationKey,
+  canReuseBlankInspection,
+  inspectAttachedSession,
+  orderBlankCandidates,
+} from './blank-reuse.ts'
 import { SessionCommandController, hasPromptContent } from './commands.ts'
 import { resolveSessionResource } from './session-resource.ts'
 import { SessionControlController } from './control.ts'
@@ -59,6 +69,8 @@ import type {
   SessionPresentationValue,
   SessionDeleteRequest,
   SessionDeleteValue,
+  SessionEnsureBlankRequest,
+  SessionEnsureBlankValue,
   SessionFollowFrame,
   SessionFollowRequest,
   SessionForkRequest,
@@ -71,6 +83,10 @@ import type {
   SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue,
   SessionPromptRequest,
   SessionPromptValue,
+  SessionReadFrame,
+  SessionReadOpenRequest,
+  SessionReadPage,
+  SessionReadPageRequest,
   SessionRenameRequest,
   SessionRenameValue,
   SessionSearchRequest,
@@ -184,6 +200,14 @@ export class SessionController extends TypertRemoteService {
   private readonly canOpenPath: () => boolean
   private readonly listWorkSliceMs: number
   private readonly promotions = new Set<Promise<void>>()
+  private readonly blankCoordinator = new BlankSessionCoordinator()
+  private readonly warmupQueue: SessionId[] = []
+  private readonly warmupQueued = new Set<SessionId>()
+  private readonly warmupWarmed = new Set<SessionId>()
+  private warmupAbort: AbortController | undefined
+  private warmupRunning = false
+  private warmupTimer: ReturnType<typeof setTimeout> | undefined
+  private activeForegroundReads = 0
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -222,6 +246,45 @@ export class SessionController extends TypertRemoteService {
       if ('error' in result) throw result.error
       return result.agent
     }), 'session-controller: file-upload Agent resolver')
+    ctx.inject(['commands'], (commandCtx) => {
+      commandCtx.effect(() => commandCtx.commands.registerReadScopeResolver(async (sessionId) => {
+        const live = this.ctx.agents.get(sessionId)
+        if (live !== undefined) return { scope: live }
+        let agentPreset: string | undefined
+        try {
+          using observation = await this.ctx.sessionQuery.observeSession(sessionId)
+          if (observation.header.cwd === undefined) {
+            throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+          }
+          if (hasApiSessionSubagentOwner({ header: observation.header })) {
+            throw apiSessionSubagentOwnershipError(sessionId)
+          }
+          agentPreset = observation.projections?.values.agentPreset ?? observation.header.agentPreset ?? undefined
+        } catch (error: unknown) {
+          if (error instanceof RemoteError) throw error
+          if (error instanceof SessionQueryError
+            && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+            throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+          }
+          throw new RemoteError(
+            'gateway/internal',
+            `session "${sessionId}" could not be inspected: ${String(error)}`,
+            {},
+          )
+        }
+        const presets = this.ctx.get('agentPresets')
+        if (presets === undefined) return { scope: undefined }
+        try {
+          const lease = await presets.acquireScope(agentPreset)
+          return {
+            scope: lease.key,
+            [Symbol.asyncDispose]: async () => { await lease[Symbol.asyncDispose]() },
+          }
+        } catch {
+          return { scope: undefined }
+        }
+      }), 'session-controller: read-only command scope resolver')
+    })
     this.controlState = new SessionControlController(ctx)
     // Registered before history so reverse-order teardown closes every
     // follower before waiting for already-admitted promotions.
@@ -232,9 +295,20 @@ export class SessionController extends TypertRemoteService {
     // opening frame arriving during that await would otherwise have no listener.
     this.historyController = new HistoryController(ctx)
     this.stateController = new StateController(ctx, this.historyController)
+    this.warmupAbort = new AbortController()
+    ctx.effect(() => () => {
+      if (this.warmupTimer !== undefined) {
+        clearTimeout(this.warmupTimer)
+        this.warmupTimer = undefined
+      }
+      this.warmupAbort?.abort()
+      this.warmupQueue.length = 0
+      this.warmupQueued.clear()
+    }, 'session-controller.readModelWarmup')
     this.webController = new WebController(ctx, this.historyController,
       (observation) => { this.promote(observation) },
       sessionId => idleRelease.watch(sessionId),
+      (active) => { this.activeForegroundReads = Math.max(0, this.activeForegroundReads + (active ? 1 : -1)) },
     )
     this.listState = new ApiSessionList(ctx, this.listWorkSliceMs)
     await this.commands.initialize()
@@ -257,6 +331,8 @@ export class SessionController extends TypertRemoteService {
       // An idle release keeps the Session listed; only its resident Agent went away.
       if (this.lifecycle.releasingIds.has(session.id)) {
         ctx.emit('api-session/added', { ...this.listState.summaryFor(session), agentAvailable: false, running: false })
+        this.warmupWarmed.delete(session.id)
+        this.scheduleReadModelWarmup([session.id])
         return
       }
       ctx.emit('api-session/removed', session.id)
@@ -376,7 +452,66 @@ export class SessionController extends TypertRemoteService {
   @Remote('list')
   async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue> {
     const items = await this.listState.list(signal)
-    return { items: items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+    const allowed = items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }))
+    const coldIds = allowed
+      .filter(item => !item.agentAvailable && !item.blank && item.formatStatus !== 'migration-required')
+      .slice(0, 16)
+      .map(item => item.sessionId)
+    if (coldIds.length > 0) this.scheduleReadModelWarmup(coldIds)
+    return { items: allowed }
+  }
+
+  /**
+   * Non-blocking, interruptible background Versioned Read Model + deterministic projection checkpoint
+   * warmer for recent cold Sessions. Pauses whenever a foreground `readOpen` is active and cancels
+   * immediately on service disposal. Only activates when an indexed JSONL persistence backend is mounted.
+   */
+  private scheduleReadModelWarmup(sessionIds: readonly SessionId[]): void {
+    const persistence = this.ctx.get('sessionPersistence') as { readonly ensureReadModel?: unknown } | undefined
+    if (typeof persistence?.ensureReadModel !== 'function') return
+    if (this.warmupAbort?.signal.aborted === true) return
+    let added = false
+    for (const id of sessionIds) {
+      if (this.warmupWarmed.has(id) || this.warmupQueued.has(id)) continue
+      if (this.ctx.sessions.get(id) !== undefined) continue
+      this.warmupQueued.add(id)
+      this.warmupQueue.push(id)
+      added = true
+    }
+    if (!added || this.warmupRunning || this.warmupTimer !== undefined) return
+    this.warmupTimer = setTimeout(() => {
+      this.warmupTimer = undefined
+      void this.drainReadModelWarmup()
+    }, 60)
+  }
+
+  private async drainReadModelWarmup(): Promise<void> {
+    if (this.warmupRunning) return
+    const signal = this.warmupAbort?.signal
+    if (signal === undefined || signal.aborted) return
+    this.warmupRunning = true
+    try {
+      while (!signal.aborted && this.warmupQueue.length > 0) {
+        if (this.activeForegroundReads > 0) {
+          await new Promise<void>(resolve => { setTimeout(resolve, 40) })
+          continue
+        }
+        const id = this.warmupQueue.shift()!
+        this.warmupQueued.delete(id)
+        if (this.warmupWarmed.has(id) || this.ctx.sessions.get(id) !== undefined) continue
+        try {
+          await this.ctx.sessionQuery.warmReadModel(id, signal)
+          this.warmupWarmed.add(id)
+        } catch {
+          // Best-effort background warmup; never surface failures.
+        }
+        if (!signal.aborted && this.warmupQueue.length > 0) {
+          await scheduler.yield()
+        }
+      }
+    } finally {
+      this.warmupRunning = false
+    }
   }
 
   /**
@@ -401,6 +536,168 @@ export class SessionController extends TypertRemoteService {
   @Remote('create')
   create(request: SessionCreateRequest): Promise<SessionCreateValue> {
     return this.commands.create(request)
+  }
+
+  /**
+   * Single authoritative Host entry point (`BlankSessionPort.ensureBlank`) for resolving
+   * or creating an ordinary blank Session in a Workspace, explicit directory, or Host scratch
+   * no-directory location, returning its {@link SessionReadBaseline} in the same receipt.
+   * @param request - location, optional idempotency `operationId`, advisory candidate hint, and preset.
+   * @param signal - caller cancellation.
+   * @returns authoritative Session descriptor, reuse flag, and immediate bounded ReadBaseline.
+   */
+  @Remote('ensureBlank')
+  async ensureBlank(
+    request: SessionEnsureBlankRequest,
+    signal: AbortSignal,
+  ): Promise<SessionEnsureBlankValue> {
+    signal.throwIfAborted()
+    const locationFlags = [
+      request.workspaceId !== undefined,
+      request.cwd !== undefined,
+      request.noDirectory === true,
+    ].filter(Boolean).length
+    if (locationFlags > 1) {
+      throw new RemoteError(
+        'gateway/bad-request',
+        'session.ensureBlank accepts at most one of workspaceId, cwd, or noDirectory',
+        {},
+      )
+    }
+
+    const workspace = request.workspaceId === undefined
+      ? undefined
+      : this.ctx.workspaceRegistry.get(request.workspaceId)
+    if (request.workspaceId !== undefined && workspace === undefined) {
+      throw new RemoteError('workspace/not-found', `workspace "${request.workspaceId}" not found`, {
+        workspaceId: request.workspaceId,
+      })
+    }
+
+    const scratchCwd = (this.ctx.get('workspaceController' as never) as { readonly scratchCwd?: string } | undefined)?.scratchCwd
+    const targetCwd = workspace !== undefined
+      ? workspace.path
+      : request.noDirectory === true
+        ? (scratchCwd ?? process.cwd())
+        : (request.cwd ?? scratchCwd ?? process.cwd())
+    const locationKey = workspace !== undefined
+      ? `ws:${workspace.id}`
+      : request.noDirectory === true
+        ? `nodir:${targetCwd}`
+        : `cwd:${targetCwd}`
+    const opKey = blankOperationKey(request.operationId, locationKey, request.agentPreset)
+
+    return this.blankCoordinator.run(opKey, locationKey, async () => {
+      signal.throwIfAborted()
+      const archived = new Set(this.ctx.workspaceRegistry.archivedSessionIds)
+      let candidateIds: SessionId[]
+      if (workspace !== undefined) {
+        candidateIds = orderBlankCandidates(
+          request.preferredSessionId !== undefined && workspace.sessionIds.includes(request.preferredSessionId)
+            ? request.preferredSessionId
+            : undefined,
+          workspace.sessionIds,
+        )
+      } else {
+        const listed = await this.listState.list(signal)
+        signal.throwIfAborted()
+        const allWorkspaceMembers = request.noDirectory === true
+          ? new Set(this.ctx.workspaceRegistry.list().flatMap(item => item.sessionIds))
+          : new Set<SessionId>()
+        const matchingIds = listed
+          .filter(item =>
+            item.blank
+            && !item.running
+            && item.cwd === targetCwd
+            && item.origin === undefined
+            && item.parentSessionId === undefined
+            && item.presentation === undefined
+            && !archived.has(item.sessionId)
+            && !allWorkspaceMembers.has(item.sessionId)
+            && this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }),
+          )
+          .map(item => item.sessionId)
+        candidateIds = orderBlankCandidates(request.preferredSessionId, matchingIds)
+      }
+
+      let chosenCandidate: SessionId | undefined
+      for (const id of candidateIds) {
+        signal.throwIfAborted()
+        if (archived.has(id)) continue
+        if (!this.ctx.remoteAccess.allows({ kind: 'session', id })) continue
+        if (workspace !== undefined && !workspace.sessionIds.includes(id)) continue
+        if (request.noDirectory === true
+          && this.ctx.workspaceRegistry.list().some(item => item.sessionIds.includes(id))) continue
+
+        // Skip candidates running an active Agent turn
+        if (this.ctx.agents.get(id)?.status === 'running') continue
+
+        let inspection: SessionInspection | undefined
+        try {
+          const attached = this.ctx.sessions.get(id)
+          inspection = attached !== undefined
+            ? inspectAttachedSession(attached)
+            : await this.inspect(id, signal)
+        } catch (error: unknown) {
+          if (signal.aborted) {
+            throw new RemoteError('gateway/cancelled', 'session ensureBlank was aborted', {}, { cause: error })
+          }
+          if (error instanceof ApiSessionNotFound) continue
+          continue
+        }
+        if (inspection.meta.cwd !== targetCwd) continue
+        if (!canReuseBlankInspection(inspection)) continue
+        // When a specific preset was requested, skip candidates explicitly pinned to a different preset
+        // unless this was the caller's explicit preferredSessionId (which commands.create handles).
+        const existingPreset = this.ctx.sessions.get(id) !== undefined
+          ? this.agents.presetForSession(this.ctx.sessions.get(id)!)
+          : inspection.meta.agentPreset
+        if (request.agentPreset !== undefined
+          && id !== request.preferredSessionId
+          && existingPreset !== undefined
+          && existingPreset !== request.agentPreset) {
+          continue
+        }
+        chosenCandidate = id
+        break
+      }
+
+      signal.throwIfAborted()
+      const created = await this.commands.create({
+        ...(workspace !== undefined ? { workspaceId: workspace.id } : { cwd: targetCwd }),
+        ...(chosenCandidate === undefined ? {} : { sessionId: chosenCandidate }),
+        ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
+      })
+
+      const sessionId = created.sessionId
+      const reused = chosenCandidate !== undefined && sessionId === chosenCandidate
+      const liveSession = this.ctx.sessions.get(sessionId)
+      const summary = liveSession !== undefined
+        ? this.listState.summaryFor(liveSession)
+        : {
+          sessionId,
+          agentAvailable: this.ctx.agents.get(sessionId) !== undefined,
+          running: false,
+          blank: true,
+          cwd: targetCwd,
+          updatedAt: Date.now(),
+        }
+
+      const baseline = await this.historyController.readBaseline({
+        address: { kind: 'session', sessionId },
+        ...(request.budget === undefined ? {} : { budget: request.budget }),
+        ...(request.navigationId === undefined ? {} : { navigationId: request.navigationId }),
+        ...(request.trace === undefined ? {} : { trace: request.trace }),
+      }, signal)
+
+      return {
+        sessionId,
+        session: summary,
+        reused,
+        ...(created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset }),
+        baseline,
+      }
+    })
   }
 
   /**
@@ -732,6 +1029,30 @@ export class SessionController extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
     return this.webController.follow(request, signal)
+  }
+
+  /**
+   * Open a strictly read-only, bounded Session stream (`SessionReadPort.open`).
+   * Serves first-screen blocks and records from the Host Versioned Read Model
+   * without activating an Agent, followed by gap-free incremental events.
+   * @param request - durable address, anchor, byte/block budget, and optional assistant stream opt-in.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns one bounded `ReadBaseline` followed by ordered incremental frames.
+   */
+  @Remote({ mode: 'stream' })
+  readOpen(request: SessionReadOpenRequest, signal: AbortSignal): AsyncIterable<SessionReadFrame> {
+    return this.webController.readOpen(request, signal)
+  }
+
+  /**
+   * Read one bounded older history page or expand one truncated ReadBlock (`SessionReadPort.page`).
+   * @param request - durable address, optional cut/cursor, expansion target, and byte/block budget.
+   * @param signal - cancellation for persistence reads.
+   * @returns bounded blocks, records, and read cursors.
+   */
+  @Remote('readPage')
+  readPage(request: SessionReadPageRequest, signal: AbortSignal): Promise<SessionReadPage> {
+    return this.historyController.readPage(request, signal)
   }
 
   /**

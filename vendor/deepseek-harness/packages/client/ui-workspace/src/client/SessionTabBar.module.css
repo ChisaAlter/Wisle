@@ -73,15 +73,6 @@
   overflow: visible;
   font-family: inherit;
   text-align: left;
-  transition:
-    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    transform 180ms var(--ds-ease-spring-snappy);
-}
-
-.tab[data-entering='true'] {
-  animation: dsh-tab-enter 200ms var(--ds-ease-spring-smooth) both;
 }
 
 .tabClosing {
@@ -96,13 +87,6 @@
 
 .tabClosing::before {
   display: none;
-}
-
-@keyframes dsh-tab-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.95);
-  }
 }
 
 @keyframes dsh-tab-exit {
@@ -124,7 +108,6 @@
   transform: translateY(-50%);
   background: var(--dsh-chrome-tab-divider, var(--dsw-alias-border-l2));
   pointer-events: none;
-  transition: opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .tabActive::before,
@@ -242,7 +225,6 @@
   justify-content: center;
   flex: none;
   color: var(--dsw-alias-label-tertiary);
-  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .tabActive .leadingIcon {
@@ -462,7 +444,6 @@
     transition: none;
   }
 
-  .tab[data-entering='true'],
   .tabClosing,
   .tabDropBefore::after,
   .tabDropAfter::after,

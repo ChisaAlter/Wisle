@@ -14,14 +14,9 @@
   /** @type {{ polite: HTMLElement | null, assertive: HTMLElement | null }} */
   const fallbackRegions = { polite: null, assertive: null };
 
-  /**
-   * @param {'polite' | 'assertive'} politeness
-   * @returns {HTMLElement | null}
-   */
+  /** @param {'polite' | 'assertive'} politeness */
   function ensureFallbackRegion(politeness) {
-    if (fallbackRegions[politeness] && fallbackRegions[politeness].isConnected !== false) {
-      return fallbackRegions[politeness];
-    }
+    if (fallbackRegions[politeness] && fallbackRegions[politeness].isConnected !== false) return fallbackRegions[politeness];
     const target = document.body || document.documentElement;
     if (!target) return null;
     const node = document.createElement('div');
@@ -30,16 +25,10 @@
     node.setAttribute('role', politeness === 'assertive' ? 'alert' : 'status');
     node.setAttribute('aria-live', politeness);
     node.setAttribute('aria-atomic', 'true');
-    node.style.position = 'fixed';
-    node.style.width = '1px';
-    node.style.height = '1px';
-    node.style.padding = '0';
-    node.style.margin = '-1px';
-    node.style.overflow = 'hidden';
-    node.style.clip = 'rect(0, 0, 0, 0)';
-    node.style.whiteSpace = 'nowrap';
-    node.style.border = '0';
-    node.style.pointerEvents = 'none';
+    Object.assign(node.style, {
+      position: 'fixed', width: '1px', height: '1px', padding: '0', margin: '-1px',
+      overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: '0', pointerEvents: 'none',
+    });
     target.append(node);
     fallbackRegions[politeness] = node;
     return node;
@@ -247,23 +236,25 @@
    * @param {number} minTop
    * @param {number} maxBottom
    * @param {number} renderedHeight
+   * @param {number} maxAllowedHeight
    * @param {Array<[number, number]>} [bands]
    * @returns {{ side?: 'left' | 'right', gutter?: number, end?: number, maxHeight: number } | null}
    */
-  function pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, bands = []) {
+  function pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, maxAllowedHeight, bands = []) {
     const minLeft = Math.min(...obstacleRects.map((r) => r.left));
     const maxRight = Math.max(...obstacleRects.map((r) => r.right));
+    const cappedHeight = Math.min(maxAllowedHeight, Math.max(0, maxBottom - minTop));
     const rightGutter = Math.max(0, innerWidth - 20 - (maxRight + 8));
-    if (rightGutter >= 140) {
-      return { side: 'right', gutter: rightGutter, maxHeight: Math.max(0, maxBottom - minTop) };
+    if (rightGutter >= 260) {
+      return { side: 'right', gutter: Math.min(rightGutter, 440), maxHeight: cappedHeight };
     }
     const leftGutter = Math.max(0, (minLeft - 8) - 20);
-    if (leftGutter >= 140) {
-      return { side: 'left', gutter: leftGutter, maxHeight: Math.max(0, maxBottom - minTop) };
+    if (leftGutter >= 260) {
+      return { side: 'left', gutter: Math.min(leftGutter, 440), maxHeight: cappedHeight };
     }
     const narrowBand = pickLargestAvoidanceSlot(bands);
     if (narrowBand) {
-      return { end: narrowBand.end, maxHeight: Math.max(0, narrowBand.end - narrowBand.start) };
+      return { end: narrowBand.end, maxHeight: Math.min(maxAllowedHeight, Math.max(0, narrowBand.end - narrowBand.start)) };
     }
     const actions = document.querySelector('#app-confirm:not([hidden]) .modal-actions');
     if (actions && isVisibleNode(actions) && typeof actions.getBoundingClientRect === 'function') {
@@ -271,7 +262,7 @@
       if (actionRect && actionRect.width && actionRect.height) {
         const actionBands = computeFreeBands(rectsToIntervals([actionRect], minTop, maxBottom), minTop, maxBottom);
         const slot = pickFittingAvoidanceSlot(actionBands, renderedHeight) || pickLargestAvoidanceSlot(actionBands);
-        if (slot) return { end: slot.end, maxHeight: Math.max(0, slot.end - slot.start) };
+        if (slot) return { end: slot.end, maxHeight: Math.min(maxAllowedHeight, Math.max(0, slot.end - slot.start)) };
       }
     }
     return null;
@@ -290,7 +281,7 @@
     delete stack.dataset.avoidGutter;
     const hasPane = Boolean(stack.querySelector('.shell-feedback-pane:not([hidden])'));
     const defaultMaxHeight = hasPane
-      ? Math.max(0, innerHeight - 64)
+      ? Math.max(0, Math.min(420, innerHeight - 96))
       : Math.max(0, Math.min(Math.round(innerHeight * 0.42), innerHeight - 96));
     stack.style.maxHeight = defaultMaxHeight + 'px';
     const boxes = collectStackBoxes(stack);
@@ -310,31 +301,23 @@
     const best = pickFittingAvoidanceSlot(bands, renderedHeight);
     if (best) {
       stack.style.top = 'auto';
-      stack.style.bottom = Math.max(0, innerHeight - best.end) + 'px';
-      stack.style.maxHeight = Math.max(0, best.end - best.start) + 'px';
+      stack.style.bottom = Math.max(0, innerHeight - best.end - 12) + 'px';
+      stack.style.maxHeight = Math.min(defaultMaxHeight, Math.max(0, best.end - best.start)) + 'px';
       return;
     }
-    const fallback = pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, bands);
+    const fallback = pickGutterOrActionAvoidance(obstacleRects, minTop, maxBottom, renderedHeight, defaultMaxHeight, bands);
     if (!fallback) return;
     stack.style.top = 'auto';
-    if (fallback.side === 'right' && fallback.gutter) {
+    if ((fallback.side === 'right' || fallback.side === 'left') && fallback.gutter) {
       stack.dataset.avoidGutter = 'true';
-      stack.style.right = '20px';
-      stack.style.left = 'auto';
-      stack.style.bottom = '20px';
-      stack.style.width = fallback.gutter + 'px';
-      stack.style.maxWidth = fallback.gutter + 'px';
-      stack.style.maxHeight = fallback.maxHeight + 'px';
-    } else if (fallback.side === 'left' && fallback.gutter) {
-      stack.dataset.avoidGutter = 'true';
-      stack.style.left = '20px';
-      stack.style.right = 'auto';
-      stack.style.bottom = '20px';
-      stack.style.width = fallback.gutter + 'px';
-      stack.style.maxWidth = fallback.gutter + 'px';
+      stack.style.right = fallback.side === 'right' ? '8px' : 'auto';
+      stack.style.left = fallback.side === 'left' ? '8px' : 'auto';
+      stack.style.bottom = '8px';
+      stack.style.width = (fallback.gutter + 24) + 'px';
+      stack.style.maxWidth = (fallback.gutter + 24) + 'px';
       stack.style.maxHeight = fallback.maxHeight + 'px';
     } else if (typeof fallback.end === 'number') {
-      stack.style.bottom = Math.max(0, innerHeight - fallback.end) + 'px';
+      stack.style.bottom = Math.max(0, innerHeight - fallback.end - 12) + 'px';
       stack.style.maxHeight = fallback.maxHeight + 'px';
     }
   }
@@ -410,7 +393,8 @@
   function resolveNoticeHold(holdMs, tone, actions) {
     if (holdMs === null || holdMs === 0) return 0;
     if (typeof holdMs === 'number' && Number.isFinite(holdMs) && holdMs > 0) return holdMs;
-    return tone === 'error' || actions.length ? 6000 : 3000;
+    if (tone === 'error') return 8000;
+    return actions.length ? 6000 : 4200;
   }
 
   /** @type {Array<{ node: HTMLElement, close: () => void }>} */
@@ -466,64 +450,121 @@
     return raw === 'en' || raw.startsWith('en-') ? 'en' : 'zh';
   }
 
+  const FB_FALLBACK_EN = {
+    noticeTitle: 'Notice', closeNotice: 'Close notice', progressTitle: 'Operation progress',
+    closeProgress: 'Close progress', showDetails: 'Details', hideDetails: 'Hide details', copyError: 'Copy', copied: 'Copied',
+  };
+  const FB_FALLBACK_ZH = {
+    noticeTitle: '提示', closeNotice: '关闭提示', progressTitle: '操作进度',
+    closeProgress: '关闭进度提示', showDetails: '查看详情', hideDetails: '收起详情', copyError: '复制', copied: '已复制',
+  };
+
   /**
-   * @param {'noticeTitle' | 'closeNotice' | 'progressTitle' | 'closeProgress' | 'viewPrefix'} key
+   * @param {'noticeTitle' | 'closeNotice' | 'progressTitle' | 'closeProgress' | 'viewPrefix' | 'showDetails' | 'hideDetails' | 'copyError' | 'copied'} key
    * @param {Record<string, unknown>} [vars]
    */
   function fbText(key, vars) {
     const i18n = fbI18n();
-    if (i18n && typeof i18n.t === 'function') {
-      return i18n.t(`feedback.${key}`, vars);
-    }
+    if (i18n && typeof i18n.t === 'function') return i18n.t(`feedback.${key}`, vars);
     const en = fbLocale() === 'en';
-    const map = en
-      ? {
-          noticeTitle: 'Notice',
-          closeNotice: 'Close notice',
-          progressTitle: 'Operation progress',
-          closeProgress: 'Close progress',
-          viewPrefix: `View ${vars?.label ?? ''}`,
-        }
-      : {
-          noticeTitle: '提示',
-          closeNotice: '关闭提示',
-          progressTitle: '操作进度',
-          closeProgress: '关闭进度提示',
-          viewPrefix: `查看${vars?.label ?? ''}`,
-        };
-    return map[key];
+    if (key === 'viewPrefix') return en ? `View ${vars?.label ?? ''}` : `查看${vars?.label ?? ''}`;
+    return (en ? FB_FALLBACK_EN : FB_FALLBACK_ZH)[key];
   }
 
-  // One bottom-right notice. Pass `holdMs: null` or `holdMs: 0` for a
-  // persistent notice (`holdMs: null` or `holdMs: 0`); failures and notices
-  // with actions hold longer and always expose a focusable close button.
+  /** @param {string} rawBody @param {string} [explicitDetail] */
+  function splitNoticeContent(rawBody, explicitDetail = '') {
+    const cleaned = String(rawBody ?? '').replace(/\r\n/g, '\n')
+      .replace(/^Error invoking remote method '[^']*':\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    const explicit = String(explicitDetail ?? '').replace(/\r\n/g, '\n').trim();
+    if (!cleaned) return { summary: '', detail: '' };
+    const lines = cleaned.split('\n');
+    const isVerbose = /\n\s*at\s+\S/.test(cleaned) || lines.length > 3 || cleaned.length > 180;
+    if (!isVerbose) return { summary: cleaned, detail: explicit && explicit !== cleaned ? explicit : '' };
+    const head = (lines.map((l) => l.trim()).find((l) => l && !/^at\s+\S/.test(l)) || cleaned).replace(/\s+/g, ' ').trim();
+    return { summary: head.length > 160 ? `${head.slice(0, 159).trimEnd()}…` : head, detail: explicit || cleaned };
+  }
+
+  /** @param {HTMLElement} content @param {string} detailText @param {{ node: HTMLElement, onExpandChange: (expanded: boolean) => void, isClosed: () => boolean }} ctx */
+  function attachNoticeDetails(content, detailText, ctx) {
+    let expanded = false;
+    const detailPre = document.createElement('pre');
+    detailPre.className = 'shell-feedback-detail';
+    detailPre.hidden = true;
+    detailPre.tabIndex = 0;
+    detailPre.textContent = detailText;
+    const bar = document.createElement('div');
+    bar.className = 'shell-feedback-detail-bar';
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'shell-feedback-detail-btn';
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.textContent = fbText('showDetails');
+    toggleBtn.addEventListener('click', () => {
+      expanded = !expanded;
+      detailPre.hidden = !expanded;
+      toggleBtn.setAttribute('aria-expanded', String(expanded));
+      toggleBtn.textContent = fbText(expanded ? 'hideDetails' : 'showDetails');
+      if (expanded) ctx.node.dataset.expanded = 'true';
+      else delete ctx.node.dataset.expanded;
+      ctx.onExpandChange(expanded);
+      schedulePlacement();
+    });
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'shell-feedback-detail-btn';
+    copyBtn.textContent = fbText('copyError');
+    copyBtn.addEventListener('click', () => {
+      const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+      if (clip && typeof clip.writeText === 'function') {
+        void clip.writeText(detailText).then(() => {
+          copyBtn.textContent = fbText('copied');
+          setTimeout(() => { if (!ctx.isClosed()) copyBtn.textContent = fbText('copyError'); }, 1600);
+        }, () => {});
+      }
+    });
+    bar.append(toggleBtn, copyBtn);
+    content.append(detailPre, bar);
+  }
+
+  /** @param {Array<{ label: string, onClick: () => void }>} actions */
+  function buildNoticeActions(actions) {
+    const actionGroup = document.createElement('span');
+    actionGroup.className = 'shell-feedback-actions';
+    for (const action of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'shell-feedback-action';
+      button.textContent = action.label;
+      button.addEventListener('click', action.onClick);
+      actionGroup.append(button);
+    }
+    return actionGroup;
+  }
+
   /**
-   * @param {{ title?: string, body: string, tone?: string, holdMs?: number | null, actions?: Array<{ label: string, onClick: () => void }> }} options
+   * @param {{ title?: string, body: string, detail?: string, tone?: string, holdMs?: number | null, actions?: Array<{ label: string, onClick: () => void }> }} options
    */
-  function notice({ title = '', body, tone = 'info', holdMs, actions = [] }) {
-    if (!body) return { close() {} };
+  function notice({ title = '', body, detail = '', tone = 'info', holdMs, actions = [] }) {
+    const parsed = splitNoticeContent(body, detail);
+    if (!parsed.summary) return { close() {} };
     const hold = resolveNoticeHold(holdMs, tone, actions);
     const persistent = hold === 0;
-    const showClose = persistent || tone === 'error' || actions.length > 0;
     const node = document.createElement('div');
     node.className = 'shell-feedback-toast';
     node.dataset.tone = tone;
     node.setAttribute('role', tone === 'error' ? 'alert' : 'status');
     const icon = createNoticeIcon(tone);
     if (icon) node.append(icon);
+    const content = document.createElement('div');
+    content.className = 'shell-feedback-content';
     const text = document.createElement('span');
     text.className = 'shell-feedback-text';
-    const isDefaultTitle = !title || title === '提示' || title === 'Notice';
-    const sep = fbLocale() === 'en' ? ': ' : '：';
-    text.textContent = !isDefaultTitle ? title + sep + body : body;
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    const hasTitle = Boolean(title && title !== '提示' && title !== 'Notice');
+    text.textContent = hasTitle ? `${title}${fbLocale() === 'en' ? ': ' : '：'}${parsed.summary}` : parsed.summary;
+    content.append(text);
     let timer;
-    let closed = false;
-    let remainingMs = hold + 1000;
-    let timerStartedAt = 0;
-    let hovered = false;
-    let focused = false;
-    let paused = false;
+    let closed = false; let remainingMs = hold + 1000; let timerStartedAt = 0;
+    let hovered = false; let focused = false; let expanded = false; let paused = false;
     const entry = { node, close: () => {} };
     const close = () => {
       if (closed) return;
@@ -541,51 +582,41 @@
       paused = true;
       clearTimeout(timer);
       timer = undefined;
-      if (timerStartedAt > 0) {
-        remainingMs = Math.max(0, remainingMs - (Date.now() - timerStartedAt));
-      }
+      if (timerStartedAt > 0) remainingMs = Math.max(0, remainingMs - (Date.now() - timerStartedAt));
       node.classList.add('shell-feedback-paused');
     };
     const resumeTimer = () => {
-      if (persistent || closed || !paused || hovered || focused) return;
+      if (persistent || closed || !paused || hovered || focused || expanded) return;
       paused = false;
       node.classList.remove('shell-feedback-paused');
       timerStartedAt = Date.now();
       timer = setTimeout(close, Math.max(1000, remainingMs));
     };
+    if (parsed.detail) {
+      attachNoticeDetails(content, parsed.detail, {
+        node,
+        isClosed: () => closed,
+        onExpandChange: (on) => { expanded = on; if (on) pauseTimer(); else resumeTimer(); },
+      });
+    }
     node.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     if (!persistent) {
       node.addEventListener('mouseenter', () => { hovered = true; pauseTimer(); });
       node.addEventListener('mouseleave', () => { hovered = false; resumeTimer(); });
       node.addEventListener('focusin', () => { focused = true; pauseTimer(); });
       node.addEventListener('focusout', (event) => {
-        const next = /** @type {Node | null} */ (event.relatedTarget);
-        if (next && node.contains(next)) return;
+        if (event.relatedTarget && node.contains(/** @type {Node} */ (event.relatedTarget))) return;
         focused = false;
         resumeTimer();
       });
     }
-    node.append(text);
-    if (actions.length) {
-      const actionGroup = document.createElement('span');
-      actionGroup.className = 'shell-feedback-actions';
-      for (const action of actions) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'shell-feedback-action';
-        button.textContent = action.label;
-        button.addEventListener('click', action.onClick);
-        actionGroup.append(button);
-      }
-      node.append(actionGroup);
+    node.append(content);
+    if (actions.length) node.append(buildNoticeActions(actions));
+    if (persistent || tone === 'error' || actions.length > 0 || Boolean(parsed.detail)) {
+      node.append(closeButton(fbText('closeNotice'), close));
     }
-    if (showClose) node.append(closeButton(fbText('closeNotice'), close));
     host().append(node);
     activeToasts.push(entry);
     syncToastEscapeListener();

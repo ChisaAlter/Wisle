@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "description": "Real Electron desktop 80-session switch performance regression budgets (aligned with deep_session_perf_redesign_plan.md).",
+  "activeProfile": "final",
+  "profiles": {
+    "stage1": {
+      "cold_switch_4": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "cold_switch_30": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "cold_switch_80": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "cold_switch_160": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "warm_switch_30": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "warm_switch_160": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      },
+      "new_session_reuse_blank": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0
+      }
+    },
+    "final": {
+      "cold_switch_4": {
+        "paintedMs": 150,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowRttMs": 70
+      },
+      "cold_switch_30": {
+        "paintedMs": 150,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowRttMs": 70
+      },
+      "cold_switch_80": {
+        "paintedMs": 150,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowRttMs": 70
+      },
+      "cold_switch_160": {
+        "paintedMs": 150,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowRttMs": 70
+      },
+      "warm_switch_30": {
+        "paintedMs": 50,
+        "recalcStyleMs": 8,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "warm_switch_160": {
+        "paintedMs": 50,
+        "recalcStyleMs": 8,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "new_session_reuse_blank": {
+        "paintedMs": 67,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0,
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "warm_thrash_10": {
+        "p95PaintedMs": 50,
+        "domGrowthPct": 5,
+        "listenerGrowthPct": 5,
+        "longTaskCount": 0,
+        "findNextMatchSyncMs": 0
+      }
+    }
+  }
+}

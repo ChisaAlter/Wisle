@@ -109,7 +109,16 @@ export class AppWebEntry {
       // step with the rows that own them (electron#32341), so no chrome row has to
       // know that trap. It installs before the first mount, so the surface the
       // renderer draws is the one the first frame measures.
-      this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
+      this.stopDragRecall = installWindowDragRecall({
+        document: this.container.ownerDocument,
+        // Defer drag-region recollection past the critical switch/paint/settle frames so
+        // body-level `-webkit-app-region` pulses and `getBoundingClientRect` never
+        // stall first paint during session navigation.
+        scheduleFrame: (frame) => {
+          const timer = window.setTimeout(frame, 450)
+          return () => { window.clearTimeout(timer) }
+        },
+      })
       await mountClient(ctx, this.container)
     } catch (reason) {
       console.error(reason)

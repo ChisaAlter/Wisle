@@ -350,18 +350,24 @@ describe('catalog cache', () => {
     expect(payloads).toHaveLength(2)
   })
 
-  it('the scope-birth warm prewarms the session key fire-and-forget', async () => {
+  it('the scope-birth warm avoids cold HTTP on switch and reuses warm WorkspaceCapabilityBase in O(1)', async () => {
     const { list, payloads } = countingList()
-    const { source } = await bench(list)
+    const { source, sessions } = await bench(list)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/workspace-warm'
+      draft.byId[sid('s2')]!.cwd = '/workspace-warm'
+    })
+    // Cold switch: warm() does not trigger an eager skills/list HTTP pull.
     source.warm!(proj('s1'))
-    await vi.waitFor(() => { expect(payloads).toHaveLength(1) })
-    expect(payloads[0]).toEqual({ sessionId: 's1' })
-    // The prewarmed key serves candidates with zero further RPC; other
-    // sessions' keys stay untouched.
+    expect(payloads).toHaveLength(0)
+    // First explicit menu query populates the WorkspaceCapabilityBase once.
     await expect(source.candidates(proj('s1'), req(''))).resolves.toHaveLength(3)
+    expect(payloads).toEqual([{ sessionId: 's1' }])
+    // Switching to another session in the same workspace hits warm() synchronously with 0 RPCs.
+    source.warm!(proj('s2'))
+    expect(source.lexicon!(proj('s2'))).toEqual(['commit-helper', 'code-review', 'deploy'])
+    await expect(source.candidates(proj('s2'), req(''))).resolves.toHaveLength(3)
     expect(payloads).toHaveLength(1)
-    await source.candidates(proj('s2'), req(''))
-    expect(payloads).toHaveLength(2)
   })
 
   it('agent-preset/selected clears only the recomposed session', async () => {
@@ -604,5 +610,117 @@ describe('reference preview', () => {
     expect(source.openReference!(proj('child'), { ref: '/review' })).toBe(false)
     expect(list).not.toHaveBeenCalled()
     expect(openResource).not.toHaveBeenCalled()
+  })
+})
+
+describe('WorkspaceCapabilityBase + SessionCapabilityDelta + CapabilityStamp', () => {
+  it('shares WorkspaceCapabilityBase across sessions in the same canonical workspace and preset with 0 extra skills/list RPCs and immediate lexicon', async () => {
+    const { list, payloads } = countingList()
+    const { source, sessions } = await bench(list)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = 'C:\\Work\\Demo\\'
+      draft.byId[sid('s2')]!.cwd = 'c:/Work/Demo'
+      draft.byId[sid('first')]!.cwd = 'c:/Work/Demo'
+    })
+
+    await source.candidates(proj('s1'), req(''))
+    expect(payloads).toEqual([{ sessionId: 's1' }])
+
+    // Cold switch to s2 and new session 'first' in the same workspace: 0 extra RPCs, lexicon immediately hot.
+    source.warm!(proj('s2'))
+    source.warm!(proj('first'))
+    expect(source.lexicon!(proj('s2'))).toEqual(['commit-helper', 'code-review', 'deploy'])
+    const c2 = await source.candidates(proj('s2'), req('commit'))
+    expect(c2.map(c => c.name)).toEqual(['commit-helper'])
+    expect(payloads).toHaveLength(1)
+  })
+
+  it('deduplicates concurrent warm/candidates across same-workspace sessions and notifies every lexicon listener', async () => {
+    const gate = Promise.withResolvers<ListResult>()
+    const list = vi.fn(() => gate.promise)
+    const { source, sessions } = await bench(list)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/shared'
+      draft.byId[sid('s2')]!.cwd = '/shared'
+    })
+    const l1 = vi.fn()
+    const l2 = vi.fn()
+    source.subscribeLexicon!(proj('s1'), l1)
+    source.subscribeLexicon!(proj('s2'), l2)
+
+    const p1 = source.candidates(proj('s1'), req(''))
+    const p2 = source.candidates(proj('s2'), req(''))
+    await vi.waitFor(() => { expect(list).toHaveBeenCalledTimes(1) })
+    gate.resolve({ ok: true, value: { skills: CATALOG } })
+    await Promise.all([p1, p2])
+    expect(l1).toHaveBeenCalledOnce()
+    expect(l2).toHaveBeenCalledOnce()
+    expect(source.lexicon!(proj('s2'))).toEqual(['commit-helper', 'code-review', 'deploy'])
+  })
+
+  it('isolates catalogs across workspaces, presets, presentation owners, and restricted viewers', async () => {
+    const { list, payloads } = countingList()
+    const { ctx, source, sessions } = await bench(list)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/repo-a'
+      draft.byId[sid('s2')]!.cwd = '/repo-b'
+      draft.byId[sid('first')]!.cwd = '/repo-a'
+      draft.byId[sid('first')]!.projectionValues = { agentPreset: 'custom' }
+      draft.byId[sid('second')]!.cwd = '/repo-a'
+      draft.byId[sid('second')]!.presentation = { owner: 'dsh-whale:bot-9', title: 'Bot', composer: 'managed' }
+    })
+
+    await source.candidates(proj('s1'), req(''))
+    await source.candidates(proj('s2'), req(''))
+    await source.candidates(proj('first'), req(''))
+    await source.candidates(proj('second'), req(''))
+    expect(payloads).toEqual([
+      { sessionId: 's1' },
+      { sessionId: 's2' },
+      { sessionId: 'first' },
+      { sessionId: 'second' },
+    ])
+
+    // Non-owner LiveShare viewer fails closed to per-session isolation.
+    ctx.provide('remoteAccess' as never, {
+      whenAccess: () => () => {},
+      source: () => ({ getSnapshot: () => true }),
+    } as never)
+    sessions.list.update((draft) => {
+      draft.byId[sid('preview')]!.cwd = '/repo-a'
+    })
+    await source.candidates(proj('preview'), req(''))
+    expect(payloads.at(-1)).toEqual({ sessionId: 'preview' })
+  })
+
+  it('isolates agent-preset/selected into a SessionCapabilityDelta without invalidating peers on the old preset', async () => {
+    let call = 0
+    const list: ListFn = () => {
+      call += 1
+      return Promise.resolve({
+        ok: true as const,
+        value: {
+          skills: call === 1
+            ? CATALOG
+            : [{ name: 'preset-only-skill', description: 'new preset', modelInvocable: true }],
+        },
+      })
+    }
+    const { source, sessions, remote } = await bench(list)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/shared'
+      draft.byId[sid('s2')]!.cwd = '/shared'
+    })
+    await source.candidates(proj('s1'), req(''))
+    await source.candidates(proj('s2'), req(''))
+    expect(call).toBe(1)
+
+    remote.emit('agent-preset/selected', [sid('s1'), 'minimal'])
+    // s2 stays hot on the shared base; s1 pulls its new delta on demand.
+    expect(source.lexicon!(proj('s2'))).toEqual(['commit-helper', 'code-review', 'deploy'])
+    expect(source.lexicon!(proj('s1'))).toBeUndefined()
+    const nextS1 = await source.candidates(proj('s1'), req(''))
+    expect(nextS1.map(c => c.name)).toEqual(['preset-only-skill'])
+    expect(source.lexicon!(proj('s2'))).toEqual(['commit-helper', 'code-review', 'deploy'])
   })
 })

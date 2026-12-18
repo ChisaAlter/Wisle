@@ -112,12 +112,14 @@ describe('target-neutral Conversation apply wiring', () => {
     expect(b.runtime.slots.entries('main.conversation')).toHaveLength(1)
     const shell = b.runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
     expect(shell.inject.openWorkspace).toBeTypeOf('function')
-    expect(shell).toEqual({ kind: 'single', scope: 'session-maybe', inject: shell.inject })
+    expect(shell).toEqual({ kind: 'single', scope: 'root', inject: shell.inject })
     expect(b.runtime.factoryOf('conversation.content').slots)
-      .toMatchObject({ views: { scope: 'session' } })
+      .toMatchObject({ views: { scope: 'root' } })
+    expect(b.runtime.slots.spec('conversation.session')).toEqual({ kind: 'single', scope: 'root' })
+    expect(b.runtime.slots.spec('conversation.view.resident')).toEqual({ kind: 'list', scope: 'root' })
     expect(b.runtime.slots.entries('conversation.session')).toHaveLength(1)
     expect(b.runtime.slots.entries('conversation.session.header')).toHaveLength(1)
-    expect(b.runtime.slots.spec('conversation.header')).toEqual({ kind: 'single', scope: 'session-maybe' })
+    expect(b.runtime.slots.spec('conversation.header')).toEqual({ kind: 'single', scope: 'root' })
     expect(b.runtime.slots.spec('conversation.header.leading')).toEqual({ kind: 'single', scope: 'root' })
     expect(b.runtime.slots.entries('conversation.composer.bar')).toHaveLength(1)
     await b.runtime.dispose()
@@ -137,8 +139,19 @@ describe('target-neutral Conversation apply wiring', () => {
     const header = entry(b.runtime, 'conversation.session.header')
     expect(entry(b.runtime, 'main.conversation')?.store).toBeUndefined()
     expect(b.runtime.factoryOf('conversation.content').store).toBeUndefined()
-    expect(session?.store).toBeDefined()
-    expect(header?.store).toBe(session?.store)
+    expect(session?.store).toBeUndefined()
+    expect(header?.store).toBeUndefined()
+    await b.runtime.sessions.add({ id: SID })
+    using _ref = b.runtime.sessions.retain(SID)
+    const sessionInject = Reflect.apply(session!.inject!, undefined, [SID]) as {
+      surfaceSession?: { resolve(id: SessionId): { conversationStore: unknown } | undefined }
+    }
+    const headerInject = Reflect.apply(header!.inject!, undefined, [SID]) as {
+      hooks?: { store?: unknown }
+    }
+    const sharedStore = sessionInject.surfaceSession?.resolve(SID)?.conversationStore
+    expect(sharedStore).toBeDefined()
+    expect(headerInject.hooks?.store).toBe(sharedStore)
     expect(b.runtime.slots.spec('conversation.session.body'))
       .toEqual({ kind: 'chain', scope: 'session' })
     expect(b.runtime.slots.spec('conversation.composer'))

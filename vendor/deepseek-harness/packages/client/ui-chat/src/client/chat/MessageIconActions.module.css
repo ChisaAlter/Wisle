@@ -46,32 +46,24 @@
 /* Keep the clock visible across every turn and reveal only the action buttons
    on hover or focus-within, using a compact row height for earlier turns. */
 [data-actions-reveal='hover'] .actions,
-:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-) .actions {
+[data-has-later-user] .actions {
   height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
 [data-actions-reveal='hover'] .actions .action,
-:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-) .actions .action {
+[data-has-later-user] .actions .action {
   width: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
   padding: 3px;
 }
 
 [data-actions-reveal='hover'] .actions :is(.timeStart, .timeEnd),
-:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-) .actions :is(.timeStart, .timeEnd) {
+[data-has-later-user] .actions :is(.timeStart, .timeEnd) {
   line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
 [data-actions-reveal='hover'] .actions[data-clock='start'],
-:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-) .actions[data-clock='start'] {
+[data-has-later-user] .actions[data-clock='start'] {
   position: relative;
 }
 
@@ -87,18 +79,14 @@
 
 @media (hover: hover) {
   [data-actions-reveal='hover'] .actions .controls,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-    ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ) .actions .controls {
+  [data-has-later-user] .actions .controls {
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
   }
 
   [data-actions-reveal='hover'] .actions[data-clock='start'] .controls,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-    ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ) .actions[data-clock='start'] .controls {
+  [data-has-later-user] .actions[data-clock='start'] .controls {
     position: absolute;
     right: calc(100% + 4px);
     top: 50%;
@@ -107,12 +95,8 @@
 
   [data-actions-reveal='hover']:hover .actions .controls,
   [data-actions-reveal='hover']:focus-within .actions .controls,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-    ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ):hover .actions .controls,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-    ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ):focus-within .actions .controls {
+  [data-has-later-user]:hover .actions .controls,
+  [data-has-later-user]:focus-within .actions .controls {
     opacity: 1;
     pointer-events: auto;
   }

@@ -6,6 +6,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-skill'
+import { createScope } from '@deepseek-ai/dsh-scope'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionSkillCatalog } from '../src/skill-catalog.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -151,10 +152,43 @@ describe('SessionSkillCatalog', () => {
         modelInvocable: false,
       }],
     })
-    expect(scopedList).toHaveBeenCalledWith({ cwd: '/live/current', scope: agent })
+    expect(scopedList).toHaveBeenCalledWith({ cwd: '/live/current', scope: undefined })
     expect(ensureDirectory).toHaveBeenCalledWith(agent, expect.any(AbortSignal))
     expect(session.header.cwd).toBe('/live/project')
     expect(acquireScope).not.toHaveBeenCalled()
+  })
+
+  it('shares the stable preset generation ScopeKey across live Agents instead of passing individual Agent instances', async () => {
+    const ctx = await context()
+    const presetScope = { preset: 'shared-generation' }
+    const firstId = brandString<SessionId>('live-shared-1')
+    const secondId = brandString<SessionId>('live-shared-2')
+    const firstSession = ctx.sessions.create(firstId, { meta: { cwd: '/shared/project' } })
+    const secondSession = ctx.sessions.create(secondId, { meta: { cwd: '/shared/project' } })
+    const firstAgent = { id: firstId, session: firstSession, status: 'idle', ctx } as Agent
+    const secondAgent = { id: secondId, session: secondSession, status: 'idle', ctx } as Agent
+    const firstKey = createScope(ctx, firstAgent, { parent: presetScope })
+    const secondKey = createScope(ctx, secondAgent, { parent: presetScope })
+    const boundFirst = { ...firstAgent, ctx: firstKey.ctx } as Agent
+    const boundSecond = { ...secondAgent, ctx: secondKey.ctx } as Agent
+    await ctx.agents.register(boundFirst)
+    await ctx.agents.register(boundSecond)
+    vi.spyOn(ctx.workingDirectory, 'ensure').mockResolvedValue('/shared/project')
+    ctx.provide('sessionQuery', {
+      observeSession: (id: SessionId) => Promise.resolve(observation(id, { cwd: '/shared/project' })),
+    } as never)
+    const list = vi.fn(() => Promise.resolve([]))
+    ctx.provide('skills', { list } as never)
+    const catalog = new SessionSkillCatalog(ctx)
+
+    await catalog.list({ sessionId: firstId }, new AbortController().signal)
+    await catalog.list({ sessionId: secondId }, new AbortController().signal)
+
+    expect(list).toHaveBeenNthCalledWith(1, { cwd: '/shared/project', scope: presetScope })
+    expect(list).toHaveBeenNthCalledWith(2, { cwd: '/shared/project', scope: presetScope })
+    await firstKey.dispose()
+    await secondKey.dispose()
+    await ctx.fiber.dispose()
   })
 
   it('uses the recorded preset standing scope for a cold Session', async () => {
@@ -261,5 +295,43 @@ describe('SessionSkillCatalog', () => {
       .rejects.toMatchObject({
         code: 'gateway/internal', message: 'skill listing failed: Error: catalog offline',
       })
+  })
+
+  it('deduplicates concurrent in-flight requests in the same canonical workspace/preset scope and bumps CapabilityStamp on plugin-manager/changed', async () => {
+    const ctx = await context()
+    const s1 = brandString<SessionId>('concurrent-1')
+    const s2 = brandString<SessionId>('concurrent-2')
+    const s3 = brandString<SessionId>('concurrent-other-cwd')
+    ctx.provide('sessionQuery', {
+      observeSession: (id: SessionId) => Promise.resolve(observation(id, {
+        cwd: id === s1 ? 'C:\\Repo\\Project\\' : id === s2 ? 'c:/Repo/Project' : 'c:/Other/Project',
+      })),
+    } as never)
+    const gate = Promise.withResolvers<Array<{ name: string; description: string; invocation: { modelInvocable: boolean; userInvocable: boolean } }>>()
+    const list = vi.fn(({ cwd }: { cwd: string }) => (
+      cwd.toLowerCase().includes('other')
+        ? Promise.resolve([{ name: 'other-skill', description: 'other', invocation: { modelInvocable: true, userInvocable: true } }])
+        : gate.promise
+    ))
+    ctx.provide('skills', { list } as never)
+    const catalog = new SessionSkillCatalog(ctx)
+
+    const stampBefore = catalog.capabilityStampFor('C:\\Repo\\Project\\', undefined)
+    expect(stampBefore.workspaceRevision).toBe('c:/Repo/Project')
+
+    const p1 = catalog.list({ sessionId: s1 }, new AbortController().signal)
+    const p2 = catalog.list({ sessionId: s2 }, new AbortController().signal)
+    const p3 = catalog.list({ sessionId: s3 }, new AbortController().signal)
+    await vi.waitFor(() => { expect(list).toHaveBeenCalledTimes(2) })
+    gate.resolve([{ name: 'shared-skill', description: 'shared', invocation: { modelInvocable: true, userInvocable: true } }])
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3])
+    expect(r1.skills.map(s => s.name)).toEqual(['shared-skill'])
+    expect(r2.skills.map(s => s.name)).toEqual(['shared-skill'])
+    expect(r3.skills.map(s => s.name)).toEqual(['other-skill'])
+
+    ctx.emit('plugin-manager/changed' as never)
+    const stampAfter = catalog.capabilityStampFor('c:/Repo/Project', undefined)
+    expect(stampAfter.toolRevision).not.toBe(stampBefore.toolRevision)
+    await ctx.fiber.dispose()
   })
 })

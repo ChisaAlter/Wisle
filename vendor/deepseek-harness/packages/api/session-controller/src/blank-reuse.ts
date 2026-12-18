@@ -1,7 +1,8 @@
 /** Pure eligibility rules for reusing an otherwise blank Session. */
 
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionInspection } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionEnsureBlankValue } from './types.ts'
 
 // These optional domains can persist work before opening a turn. Compare their
 // event names without loading a goal/schedule plugin to inspect a cold Session.
@@ -54,4 +55,109 @@ export function canReuseBlankInspection(inspection: SessionInspection): boolean 
     }
   }
   return true
+}
+
+const COMPLETED_OPERATION_MAX_ENTRIES = 64
+
+/**
+ * Coordinates idempotent `operationId` replay and per-location serialization for
+ * `BlankSessionPort.ensureBlank()` on the Host.
+ */
+export class BlankSessionCoordinator {
+  private readonly inFlightByOp = new Map<string, Promise<SessionEnsureBlankValue>>()
+  private readonly completedByOp = new Map<string, SessionEnsureBlankValue>()
+  private readonly locationQueues = new Map<string, Promise<void>>()
+
+  /**
+   * Run one `ensureBlank` operation with deterministic `operationId` idempotency
+   * (scoped by location and preset so distinct targets never collide) and
+   * per-location mutual exclusion so concurrent callers serialize cleanly.
+   */
+  run(
+    operationKey: string | undefined,
+    locationKey: string,
+    work: () => Promise<SessionEnsureBlankValue>,
+  ): Promise<SessionEnsureBlankValue> {
+    if (operationKey !== undefined) {
+      const cached = this.completedByOp.get(operationKey)
+      if (cached !== undefined) return Promise.resolve(cached)
+      const inflight = this.inFlightByOp.get(operationKey)
+      if (inflight !== undefined) return inflight
+    }
+
+    const execute = async (): Promise<SessionEnsureBlankValue> => {
+      const result = await this.serializeLocation(locationKey, work)
+      if (operationKey !== undefined) {
+        this.rememberCompleted(operationKey, result)
+      }
+      return result
+    }
+
+    const promise = execute()
+    if (operationKey !== undefined) {
+      this.inFlightByOp.set(operationKey, promise)
+      void promise.finally(() => {
+        if (this.inFlightByOp.get(operationKey) === promise) {
+          this.inFlightByOp.delete(operationKey)
+        }
+      })
+    }
+    return promise
+  }
+
+  private async serializeLocation<T>(locationKey: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.locationQueues.get(locationKey) ?? Promise.resolve()
+    let release!: () => void
+    const current = new Promise<void>((resolve) => { release = resolve })
+    const tail = previous.then(() => current)
+    this.locationQueues.set(locationKey, tail)
+    await previous
+    try {
+      return await work()
+    } finally {
+      release()
+      if (this.locationQueues.get(locationKey) === tail) {
+        this.locationQueues.delete(locationKey)
+      }
+    }
+  }
+
+  private rememberCompleted(key: string, value: SessionEnsureBlankValue): void {
+    this.completedByOp.delete(key)
+    this.completedByOp.set(key, value)
+    for (const oldest of this.completedByOp.keys()) {
+      if (this.completedByOp.size <= COMPLETED_OPERATION_MAX_ENTRIES) break
+      this.completedByOp.delete(oldest)
+    }
+  }
+}
+
+/** Build a stable deduplication key for an `ensureBlank` operationId + location + preset. */
+export function blankOperationKey(
+  operationId: string | undefined,
+  locationKey: string,
+  agentPreset: string | undefined,
+): string | undefined {
+  if (operationId === undefined || operationId.length === 0) return undefined
+  return `${operationId}\u0000${locationKey}\u0000${agentPreset ?? ''}`
+}
+
+/** Order candidate blank session ids: explicit `preferredSessionId` hint first, then unique candidates. */
+export function orderBlankCandidates(
+  preferred: SessionId | undefined,
+  candidates: readonly SessionId[],
+): SessionId[] {
+  const ordered: SessionId[] = []
+  const seen = new Set<SessionId>()
+  if (preferred !== undefined) {
+    seen.add(preferred)
+    ordered.push(preferred)
+  }
+  for (const id of candidates) {
+    if (!seen.has(id)) {
+      seen.add(id)
+      ordered.push(id)
+    }
+  }
+  return ordered
 }

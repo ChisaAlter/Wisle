@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 
-import { readLayoutSignature } from '../src/client/chat/chat-cold-rows.ts'
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
@@ -1386,8 +1385,10 @@ describe('ChatView', () => {
     h.props.t = translate
     const view = render(<h.ChatView {...h.props} />)
     const allHeaders = [...view.container.querySelectorAll('[data-process-activity]')]
-    const headers = allHeaders.slice(0, 40)
-    expect(headers).toHaveLength(40)
+    // Initial virtualized window bounds mounted rows to <= 14 (settled tail + live running group).
+    expect(allHeaders.length).toBeGreaterThan(1)
+    expect(allHeaders.length).toBeLessThanOrEqual(14)
+    const headers = allHeaders.slice(0, -1)
     const titles = headers.map(header => header.textContent)
 
     for (const mode of ['standard', 'detailed', 'compact'] as const) {
@@ -1397,7 +1398,7 @@ describe('ChatView', () => {
       expect([...view.container.querySelectorAll('[data-process-activity]')]).toEqual(allHeaders)
       expect(headers.map(header => header.textContent)).toEqual(titles)
       const liveLabel = h.props.t('message.stepProcess.commands')
-      expect(allHeaders[40]?.textContent).toBe(mode === 'compact' ? liveLabel
+      expect(allHeaders.at(-1)?.textContent).toBe(mode === 'compact' ? liveLabel
         : `${liveLabel}${h.props.t('message.turnProcess.separator')}pwd`)
     }
     const running = groups[40]!
@@ -1524,33 +1525,28 @@ describe('ChatView', () => {
     expect(preview.textContent).toContain('first response')
   })
 
-  it('opens at the tail, keeps its seats mounted and reveals an earlier anchor before navigation', async () => {
-    vi.useFakeTimers()
-    const nodes = Array.from({ length: 12 }, (_, i) => [
-      userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
+  it('bounds mounted rows before creation on long transcripts and reveals an earlier turn on rail navigation', async () => {
+    // 40 turns x 3 rows = 120 entries (> 64 mounted block cap) -> pre-creation virtualization mounts bounded tail only.
+    const nodes = Array.from({ length: 40 }, (_, i) => [
+      userInTurn(4 * i + 1, `prompt ${i + 1}`, i + 1),
+      assistant(4 * i + 2, `reply ${i + 1} part A`, i + 1),
+      assistant(4 * i + 3, `reply ${i + 1} part B`, i + 1),
     ]).flat()
     const h = makeHarness({ nodes })
     const view = render(<h.ChatView {...h.props} />)
-    const tail = view.getByText('prompt 12')
+    expect(view.getByText('prompt 40')).toBeDefined()
     expect(view.queryByText('prompt 1')).toBeNull()
-    await act(async () => { await Promise.resolve() })
-    act(() => { vi.advanceTimersToNextFrame() })
-    expect(view.queryByText('prompt 9')).toBeNull()
-    act(() => { vi.advanceTimersByTime(1) })
-    expect(view.getByText('prompt 9')).toBeDefined()
-    act(() => { vi.advanceTimersToNextFrame(); vi.advanceTimersByTime(1) })
-    expect(view.getByText('prompt 7')).toBeDefined()
-    expect(view.queryByText('prompt 1')).toBeNull()
-    const jump = vi.spyOn(ChatViewport.prototype, 'scrollToTurn').mockImplementation(() => {
-      expect(view.getByText('prompt 1')).toBeDefined()
-      return null
-    })
-    fireEvent.click(view.getByRole('button', { name: '跳转到第 1 轮' }))
-    expect(jump).toHaveBeenCalledWith(1)
-    expect(view.getByText('prompt 12')).toBe(tail)
+    expect(view.queryByText('prompt 15')).toBeNull()
+    const mountedRows = view.container.querySelectorAll('[data-chat-flow-key]')
+    expect(mountedRows.length).toBeLessThanOrEqual(64)
+    expect(view.container.querySelector('[data-chat-virtual-spacer="top"]')).not.toBeNull()
+
+    fireEvent.click(await view.findByRole('button', { name: '跳转到第 15 轮' }))
+    expect(view.getByText('prompt 15')).toBeDefined()
+    expect(view.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(64)
   })
 
-  it('seals appended pages in place without reparenting the rows of a live turn', () => {
+  it('keeps live turn seats mounted without reparenting as turns append', () => {
     const turns = Array.from({ length: 13 }, (_, i) => [
       userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
     ])
@@ -1560,18 +1556,15 @@ describe('ChatView', () => {
     })
     const h = makeHarness(through(1))
     const view = render(<h.ChatView {...h.props} />)
-    act(() => { h.setChat(through(5)) })
-    const live = view.getByText('prompt 5')
-    const page = live.closest('[data-chat-page]')!
-    expect(page.hasAttribute('data-chat-end')).toBe(false)
-    act(() => { h.setChat(through(13)) })
-    expect(view.getByText('prompt 5')).toBe(live)
-    expect(page.getAttribute('data-chat-end')).toBe('9')
-    expect(view.getByText('reply 8').closest('[data-chat-page]')).toBe(page)
-    expect(view.getByText('reply 13').closest('[data-chat-page]')?.hasAttribute('data-chat-end')).toBe(false)
+    act(() => { h.setChat(through(11)) })
+    const live = view.getByText('prompt 11')
+    act(() => { h.setChat(through(12)) })
+    expect(view.getByText('prompt 11')).toBe(live)
+    expect(view.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(8)
+    expect(view.container.querySelector('[data-chat-page]')).toBeNull()
   })
 
-  it('keeps whole history turns in stable pages without remounting the live tail on prepend', async () => {
+  it('bounds mounted DOM on prepend while keeping the live tail stable and supporting rail jump', async () => {
     const turns = Array.from({ length: 40 }, (_, i) => [
       userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
     ])
@@ -1581,21 +1574,16 @@ describe('ChatView', () => {
     })
     const h = makeHarness(history(36), { hasMore: true })
     const view = render(<h.ChatView {...h.props} />)
-    const tail = view.getByText('prompt 37')
+    const tail = view.getByText('prompt 39')
     act(() => { h.setChat(history(19)) })
-    const earlier = view.getByText('prompt 20')
-    const page = earlier.closest('[data-chat-page]')
-    expect(page).not.toBeNull()
     act(() => { h.setChat(history(0)) })
-    expect(view.container.querySelectorAll('[data-chat-page]')).toHaveLength(9)
-    expect(view.getByText('prompt 20')).toBe(earlier)
-    expect(view.getByText('reply 20').closest('[data-chat-page]')).toBe(page)
-    expect(view.getByText('prompt 21').closest('[data-chat-page]')).not.toBe(page)
-    expect(view.getByText('prompt 37')).toBe(tail)
-    expect(tail.closest('[data-chat-page]')).toBeNull()
+    expect(view.getByText('prompt 39')).toBe(tail)
+    expect(view.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(8)
+    expect(view.container.querySelector('[data-chat-page]')).toBeNull()
     const jump = vi.spyOn(ChatViewport.prototype, 'scrollToTurn')
     fireEvent.click(await view.findByRole('button', { name: '跳转到第 20 轮' }))
     expect(jump).toHaveBeenCalledWith(20)
+    expect(view.getByText('prompt 20')).toBeDefined()
   })
 
   it('jumps to a turn anchor and reflows stable marks after an older page arrives', async () => {
@@ -1623,9 +1611,10 @@ describe('ChatView', () => {
         turnTimings: new Map([[1, { startTime: 1_000 }], [2, { startTime: 4_000 }], [3, { startTime: 7_000 }]]),
       })
     })
-    const movedSecond = view.getByRole('button', { name: '跳转到第 2 轮' })
-    expect(movedSecond).toBe(second)
-    expect(within(view.getByRole('navigation')).getAllByRole('button').map(mark => mark.getAttribute('aria-label'))).toEqual([
+    const buttons = within(view.getByRole('navigation')).getAllByRole('button')
+    // Pooled slot buttons are reused in place (0 unmounts) as older turns prepend.
+    expect(buttons).toContain(second)
+    expect(buttons.map(mark => mark.getAttribute('aria-label'))).toEqual([
       '跳转到第 1 轮', '跳转到第 2 轮', '跳转到第 3 轮',
     ])
   })
@@ -1669,137 +1658,40 @@ describe('ChatView', () => {
     expect(jump).not.toHaveBeenCalledWith(1, saved)
   })
 
-  it('reveals staged opening rows on upward wheel without snapping back to the bottom, and ignores touchstart taps', () => {
-    vi.useFakeTimers()
-    const nodes = Array.from({ length: 12 }, (_, i) => [
-      userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
-    ]).flat()
-    const h = makeHarness({ nodes })
-    const toBottom = vi.spyOn(ChatViewport.prototype, 'scrollToBottom')
-    const view = render(<h.ChatView {...h.props} />)
-    expect(view.queryByText('prompt 1')).toBeNull()
-    const scroller = view.container.querySelector<HTMLElement>('[data-chat-following-tail] > div')!
-    toBottom.mockClear()
-
-    // Plain tap (touchstart) must not force full reveal or snap to bottom.
-    fireEvent.touchStart(scroller)
-    expect(view.queryByText('prompt 1')).toBeNull()
-    expect(toBottom).not.toHaveBeenCalled()
-
-    // Downward wheel does not interrupt staged opening either.
-    fireEvent.wheel(scroller, { deltaY: 80 })
-    expect(view.queryByText('prompt 1')).toBeNull()
-    expect(toBottom).not.toHaveBeenCalled()
-
-    // Upward wheel synchronously reveals all loaded rows while preserving visual position (never forcing scrollToBottom).
-    fireEvent.wheel(scroller, { deltaY: -120 })
-    expect(view.getByText('prompt 1')).toBeDefined()
-    expect(toBottom).not.toHaveBeenCalled()
-  })
-
-  it('invalidates cross-session pageMemory when layout signature changes and keeps search proxy aria-hidden', () => {
-    const turns = Array.from({ length: 16 }, (_, i) => [
+  it('restores a middle-turn reading anchor inside a virtualized long transcript without full mount', () => {
+    const turns = Array.from({ length: 50 }, (_, i) => [
       userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
     ]).flat()
     const saved = { anchorKey: 'fixture:user:28', anchorTurn: 10, anchorTop: 12, scrollTop: 1800, history: { turn: 10, seq: SessionSeq(27) } }
-    const pages = new Map<SessionId, { position: typeof saved | null; signature?: string; mode?: string; pages: Map<number, { keys: string; height: number; text: string; tails: string }> }>()
-    const h = makeHarness({ nodes: turns })
-    h.props.chatScroll.pages = pages
-    h.chatScroll.save(saved)
-    const first = render(<h.ChatView {...h.props} />)
-    const column = first.container.querySelector<HTMLElement>('[data-chat-flow]')!
-    const signature = readLayoutSignature(column, 'compact:all')
-    const firstPage = first.container.querySelector<HTMLElement>('[data-chat-page="1"]')!
-    const pageKeys = JSON.stringify(
-      Array.from(firstPage.querySelectorAll<HTMLElement>('[data-chat-flow-key]'), row =>
-        row.dataset.chatGroupKey !== undefined
-          ? JSON.stringify(['group', row.dataset.chatGroupKey])
-          : JSON.stringify(['node', row.dataset.chatNodeKey, row.dataset.chatGroupPart ?? null])),
-    )
-    first.unmount()
-
-    // Seed valid cached parked page for turn 1..4 (far from turn 10) with matching signature.
-    h.chatScroll.save(saved)
-    const cachedPages = new Map([[1, { keys: pageKeys, height: 420, text: 'prompt 1\nreply 1', tails: '[]' }]])
-    pages.set(SID, { position: saved, signature, mode: 'compact:all', pages: new Map(cachedPages) })
-    const restored = render(<h.ChatView {...h.props} />)
-    const parkedProxy = restored.container.querySelector<HTMLElement>('[data-chat-page="1"] [data-chat-search-text]')
-    expect(parkedProxy).not.toBeNull()
-    expect(parkedProxy?.getAttribute('aria-hidden')).toBe('true')
-    restored.unmount()
-
-    // Reopen after a width signature change: stale pageMemory must be discarded so old heights are never reused.
-    h.chatScroll.save(saved)
-    pages.set(SID, { position: saved, signature: 'compact:all|999|14px|20px|100', mode: 'compact:all', pages: new Map(cachedPages) })
-    const afterWidthChange = render(<h.ChatView {...h.props} />)
-    expect(afterWidthChange.container.querySelector('[data-chat-page="1"] [data-chat-search-text]')).toBeNull()
-    expect(afterWidthChange.getByText('prompt 1')).toBeDefined()
-    afterWidthChange.unmount()
-
-    // Reopen after a presentation mode change: stale pageMemory must also be discarded.
-    h.chatScroll.save(saved)
-    pages.set(SID, { position: saved, signature, mode: 'compact:all', pages: new Map(cachedPages) })
-    h.setTranscriptView('verbose')
-    const afterModeChange = render(<h.ChatView {...h.props} />)
-    expect(afterModeChange.container.querySelector('[data-chat-page="1"] [data-chat-search-text]')).toBeNull()
-    expect(afterModeChange.getByText('prompt 1')).toBeDefined()
-    afterModeChange.unmount()
-  })
-
-  it('aligns middle-turn reading anchor after cross-session pageMemory signature invalidation wakes parked pages', () => {
-    const turns = Array.from({ length: 16 }, (_, i) => [
-      userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
-    ]).flat()
-    const saved = { anchorKey: 'fixture:user:28', anchorTurn: 10, anchorTop: 12, scrollTop: 1800, history: { turn: 10, seq: SessionSeq(27) } }
-    const pages = new Map<SessionId, { position: typeof saved | null; signature?: string; mode?: string; pages: Map<number, { keys: string; height: number; text: string; tails: string }> }>()
-    const h = makeHarness({ nodes: turns })
-    h.props.chatScroll.pages = pages
-    h.chatScroll.save(saved)
-    const first = render(<h.ChatView {...h.props} />)
-    const firstPage = first.container.querySelector<HTMLElement>('[data-chat-page="1"]')!
-    const pageKeys = JSON.stringify(
-      Array.from(firstPage.querySelectorAll<HTMLElement>('[data-chat-flow-key]'), row =>
-        row.dataset.chatGroupKey !== undefined
-          ? JSON.stringify(['group', row.dataset.chatGroupKey])
-          : JSON.stringify(['node', row.dataset.chatNodeKey, row.dataset.chatGroupPart ?? null])),
-    )
-    first.unmount()
-
     const scroller = document.createElement('div')
     scroller.setAttribute('data-conversation-scroll', '')
     document.body.appendChild(scroller)
-    installScrollMetrics(scroller, 3000, 400)
+    installScrollMetrics(scroller, 6000, 400)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this === scroller) return { top: 0, bottom: 400 } as DOMRect
       if (this.dataset.chatAnchorKey === 'fixture:user:28') {
-        const parked = scroller.querySelector('[data-chat-page="1"]')?.hasAttribute('data-chat-parked') ?? false
-        const offset = parked ? 1200 : 1680
-        const top = offset - scroller.scrollTop
+        const top = 1680 - scroller.scrollTop
         return { top, bottom: top + 40 } as DOMRect
       }
       return { top: 0, bottom: 40 } as DOMRect
     })
 
+    const h = makeHarness({ nodes: turns })
     h.chatScroll.save(saved)
-    pages.set(SID, {
-      position: saved,
-      signature: 'compact:all|999|14px|20px|100',
-      mode: 'compact:all',
-      pages: new Map([[1, { keys: pageKeys, height: 420, text: 'prompt 1\nreply 1', tails: '[]' }]]),
-    })
     const reopened = render(<h.ChatView {...h.props} />, { container: scroller })
     try {
-      expect(reopened.container.querySelector('[data-chat-page="1"] [data-chat-search-text]')).toBeNull()
-      const anchor = reopened.container.querySelector<HTMLElement>('[data-chat-anchor-key="fixture:user:28"]')!
+      const anchor = reopened.container.querySelector<HTMLElement>('[data-chat-anchor-key="fixture:user:28"]')
+      expect(anchor).not.toBeNull()
+      expect(reopened.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(64)
       expect(scroller.scrollTop).toBe(1668)
-      expect(anchor.getBoundingClientRect().top).toBe(12)
+      expect(anchor!.getBoundingClientRect().top).toBe(12)
     } finally {
       reopened.unmount()
       scroller.remove()
     }
   })
 
-  it('omits aria-expanded on disabled verbose TurnProcess controls and keeps page turn ranges contiguous when a boundary anchor is missing', () => {
+  it('omits aria-expanded on disabled verbose TurnProcess controls', () => {
     const h = makeCompletionHarness('verbose', 'completion')
     const view = render(<h.ChatView {...h.props} />)
     act(() => { h.complete() })
@@ -1807,24 +1699,6 @@ describe('ChatView', () => {
     expect(control.disabled).toBe(true)
     expect(control.getAttribute('aria-expanded')).toBeNull()
     view.unmount()
-
-    // If a boundary turn anchor is absent from top-level entries, the following page covers its turns contiguously.
-    const nodes = Array.from({ length: 12 }, (_, i) => [
-      userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
-    ]).flat()
-    const missingBoundary = nodes.filter(node => !(node.kind === 'user' && node.seq === 13))
-    const h2 = makeHarness({ nodes: missingBoundary })
-    h2.chatScroll.save({ anchorKey: 'fixture:user:1', anchorTurn: 1, anchorTop: 0, scrollTop: 0 })
-    const v2 = render(<h2.ChatView {...h2.props} />)
-    const pages = Array.from(v2.container.querySelectorAll<HTMLElement>('[data-chat-page]'))
-    const ranges = pages.map(page => [Number(page.dataset.chatPage), Number(page.dataset.chatEnd)])
-    expect(ranges.length).toBeGreaterThanOrEqual(2)
-    // Ensure contiguous coverage with no uncovered gap around turn 5.
-    for (let i = 1; i < ranges.length; i++) {
-      expect(ranges[i]![0]).toBe(ranges[i - 1]![1])
-    }
-    expect(ranges.some(([first, end]) => 5 >= first! && 5 < end!)).toBe(true)
-    v2.unmount()
   })
 
   it('extends the rail with unloaded outline turns, pages on click, and falls back when nothing lands', async () => {
@@ -1972,12 +1846,18 @@ describe('ChatView', () => {
     expect(within(nav).getAllByRole('button').length).toBeLessThan(60)
     expect(latest.getAttribute('aria-current')).toBe('true')
     scroller.scrollTop = 0
-    fireEvent.scroll(scroller)
+    await act(async () => {
+      fireEvent.scroll(scroller)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
     expect(scroller.className).toContain('fadeBottom')
     expect(scroller.className).not.toContain('fadeTop')
 
     scroller.scrollTop = 150
-    fireEvent.scroll(scroller)
+    await act(async () => {
+      fireEvent.scroll(scroller)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
     expect(scroller.className).toContain('fadeTop')
     expect(scroller.className).toContain('fadeBottom')
     fireEvent.pointerMove(within(nav).getByRole('button', { name: '加载并跳转到第 25 轮' }))
@@ -5317,14 +5197,15 @@ describe('ChatView', () => {
       const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
       const view = render(<h.ChatView {...h.props} />, { container: mount })
       const scrollList = mount.querySelector('[data-chat-flow]')!.parentElement as HTMLElement
-      expect(scrollList.style.getPropertyValue('--dsh-chat-composer-reserve')).toBe('130px')
-      expect(host.style.getPropertyValue('--dsh-chat-composer-reserve')).toBe('')
+      // Directly consumes inherited --dsh-composer-reserve without mirroring a duplicate CSS variable via MutationObserver.
+      expect(scrollList.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
+      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('130px')
 
       await act(async () => {
         host.style.setProperty('--dsh-composer-reserve', '160px')
         await Promise.resolve()
       })
-      expect(scrollList.style.getPropertyValue('--dsh-chat-composer-reserve')).toBe('160px')
+      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('160px')
 
       readerScroll(host, 100)
       const button = view.getByLabelText('回到底部')
@@ -5337,10 +5218,8 @@ describe('ChatView', () => {
         await Promise.resolve()
       })
       expect(readSeat).not.toHaveBeenCalled()
-      expect(scrollList.style.getPropertyValue('--dsh-chat-composer-reserve')).toBe('160px')
       view.unmount()
       expect([...observers].some(observer => observer.targets.has(seat))).toBe(false)
-      expect(scrollList.style.getPropertyValue('--dsh-chat-composer-reserve')).toBe('')
     } finally {
       host.remove()
     }

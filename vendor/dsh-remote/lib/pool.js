@@ -342,22 +342,15 @@ export class SshPool {
   /** On a Windows remote, locate Git Bash (config path → PATH → common installs) without publishing partial state. */
   async _resolveGitBash(targetEpoch = this.targetEpoch) {
     const cfg = String(this.config.shell || '').trim()
-    if (cfg && cfg !== 'git-bash' && cfg !== 'native') {
-      if (this._isSafeWindowsShellPath(cfg) && await this._cmdExists(cfg, { expectedTargetEpoch: targetEpoch })) {
-        return this.targetEpoch === targetEpoch ? { gitBashPath: cfg, shellMode: 'git-bash' } : null
-      }
-    }
     if (cfg === 'native') {
       return this.targetEpoch === targetEpoch ? { gitBashPath: '', shellMode: 'native' } : null
     }
-    try {
-      const r = await this._execRaw('cmd /c where bash', { timeoutMs: 8000, expectedTargetEpoch: targetEpoch })
-      if (this.targetEpoch !== targetEpoch) return null
-      const first = String(r.stdout || '').trim().split(/\r?\n/)[0].trim()
-      if (first && this._isSafeWindowsShellPath(first)) {
-        return { gitBashPath: first, shellMode: 'git-bash' }
-      }
-    } catch { /* The explicit path probe falls through to the existing Git Bash candidates. */ }
+    if (cfg && cfg !== 'git-bash' && this._isSafeWindowsShellPath(cfg) && await this._cmdExists(cfg, { expectedTargetEpoch: targetEpoch })) {
+      return this.targetEpoch === targetEpoch ? { gitBashPath: cfg, shellMode: 'git-bash' } : null
+    }
+    const fromPath = await this._findMsysBashInPath(targetEpoch)
+    if (this.targetEpoch !== targetEpoch) return null
+    if (fromPath) return { gitBashPath: fromPath, shellMode: 'git-bash' }
     const candidates = [
       'C:\\Program Files\\Git\\bin\\bash.exe',
       'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
@@ -369,6 +362,31 @@ export class SshPool {
       }
     }
     return this.targetEpoch === targetEpoch ? { gitBashPath: '', shellMode: 'git-bash' } : null
+  }
+
+  /** Probe `where bash` candidates and accept only an MSYS/MinGW/Cygwin bash (skipping WSL launcher stubs). */
+  async _findMsysBashInPath(targetEpoch = this.targetEpoch) {
+    try {
+      const r = await this._execRaw('cmd /c where bash', { timeoutMs: 8000, expectedTargetEpoch: targetEpoch })
+      if (this.targetEpoch !== targetEpoch) return ''
+      for (const line of String(r.stdout || '').split(/\r?\n/)) {
+        const candidate = line.trim()
+        if (!candidate || !this._isSafeWindowsShellPath(candidate)) continue
+        if (await this._isMsysBash(candidate, targetEpoch)) return candidate
+        if (this.targetEpoch !== targetEpoch) return ''
+      }
+    } catch { /* Fall through to standard Git for Windows install paths. */ }
+    return ''
+  }
+
+  /** True when `p` is an MSYS/MinGW/Cygwin bash (Git for Windows), not the WSL launcher stub. */
+  async _isMsysBash(p, targetEpoch = this.targetEpoch) {
+    try {
+      const r = await this._execRaw(`"${p}" -c "uname -s"`, { timeoutMs: 8000, expectedTargetEpoch: targetEpoch })
+      return r.code === 0 && /mingw|msys|cygwin/i.test(String(r.stdout || ''))
+    } catch {
+      return false
+    }
   }
 
   async _cmdExists(p, opts = {}) {

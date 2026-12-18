@@ -1,4 +1,5 @@
 /** Session pin hover button over the workspace owner’s shared callbacks. */
+import { memo, useLayoutEffect, useRef } from 'react'
 import {
   IconPinFillRegular, IconPinOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -26,13 +27,25 @@ function usePinState({ sessionId, usePinned, useArchived, useSessionAccess }: Pi
  * @param props - owner share, the access Hook, and the pin share.
  * @returns the button, or null for an archived or refused Session.
  */
-export function PinSessionRowButton(props: SessionRowActionProps<PinSessionInjected>) {
+export const PinSessionRowButton = memo(function PinSessionRowButton(props: SessionRowActionProps<PinSessionInjected>) {
   const { sessionId, pinSession, unpinSession, t } = props
   const { pinned, archived, allowed } = usePinState(props)
-  if (archived || !allowed) return null
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const visible = !archived && allowed
+  useLayoutEffect(() => {
+    const row = buttonRef.current?.closest('[data-row-key]')
+    if (row === null || row === undefined) return
+    if (visible && pinned) {
+      row.setAttribute('data-has-pinned-action', 'true')
+      return () => { row.removeAttribute('data-has-pinned-action') }
+    }
+    row.removeAttribute('data-has-pinned-action')
+  }, [visible, pinned])
+  if (!visible) return null
   return (
     <Tooltip label={t(pinned ? 'actions.unpin' : 'actions.pin')} side="bottom" align="end" delayMs={500} portal>
       <button
+        ref={buttonRef}
         type="button"
         className={clsx(css.iconButton, pinned && css.pinnedAction)}
         aria-label={t(pinned ? 'menu.unpinSession' : 'menu.pinSession')}
@@ -42,4 +55,4 @@ export function PinSessionRowButton(props: SessionRowActionProps<PinSessionInjec
       </button>
     </Tooltip>
   )
-}
+})

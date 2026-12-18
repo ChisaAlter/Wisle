@@ -354,7 +354,9 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     if (endpoint === 'session/list') return fork().annotateSessionList(answer, shareId, actor)
     // A branch page states its own branch facts: the projection value a page learned from the session
     // list is replaced by this Session's own baseline when the page opens it.
-    const requested = endpoint === 'session/page' ? requestedAddressSession(body) : undefined
+    const requested = (endpoint === 'session/page' || endpoint === 'session/readPage')
+      ? requestedAddressSession(body)
+      : undefined
     const lineage = requested === undefined ? undefined : fork().lineageFor(shareId, requested, actor)
     return lineage === undefined ? answer : fork().withLineageAnswer(answer, lineage)
   }

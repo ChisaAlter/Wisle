@@ -197,7 +197,11 @@ describe('Chat apply wiring', () => {
     expect(assistant?.children?.['conversation.chat.message.images']).toMatchObject({ kind: 'single', scope: 'session' })
     expect(userContent.store).toBeUndefined()
     expect(userContent.inject).toBeUndefined()
-    expect(view?.children?.['conversation.chat.flow']).toBeDefined()
+    const surface = b.runtime.factoryOf('conversation.chat.surface')
+    expect(surface.children?.['conversation.chat.flow']).toBeDefined()
+    expect(surface.children?.['conversation.chat.node']).toBeUndefined()
+    expect(surface.children?.['conversation.chat.message.images']).toBeUndefined()
+    expect(surface.children?.['conversation.chat.user.images']).toBeUndefined()
     expect(view?.children?.['conversation.chat.node']).toBeUndefined()
     expect(view?.children?.['conversation.chat.message.images']).toBeUndefined()
     expect(view?.children?.['conversation.chat.user.images']).toBeUndefined()
@@ -325,11 +329,11 @@ describe('Chat apply wiring', () => {
 
   it('shares one Chat store while keeping it distinct from Conversation state', async () => {
     const b = await bench()
-    const conversationStore = storeOf(b.runtime, 'conversation.session')
+    const conversationHeaderStore = storeOf(b.runtime, 'conversation.session.header')
     const chatStore = storeOf(b.runtime, 'conversation.view')
-    expect(storeOf(b.runtime, 'conversation.session.header')).toBe(conversationStore)
+    expect(b.runtime.slots.entries('conversation.view.resident').some(e => e.options.id === 'chat')).toBe(true)
     expect(chatStore).toBeDefined()
-    expect(chatStore).not.toBe(conversationStore)
+    expect(chatStore).not.toBe(conversationHeaderStore)
     await b.runtime.dispose()
   })
 

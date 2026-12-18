@@ -2,7 +2,7 @@
  * Pure normalization, validation, and error-formatting helpers for `cloud-store.js`.
  */
 
-import { enrichDeviceWithPresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
+import { decodeDevicePresence, enrichDeviceWithPresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 import { getActiveCloudLocale, translateCloud } from './locales.js';
 
 const EXECUTION_TARGETS = Object.freeze([
@@ -636,6 +636,7 @@ export function getRoutableRemoteDevices(state) {
   const serverDevices = Array.isArray(state.serverDevices) ? state.serverDevices : [];
   return serverDevices.filter((dev) => {
     if (!dev || dev.isCurrent || dev.current || (dev.spaceId && dev.spaceId !== state.activeSpaceId)) return false;
+    if (decodeDevicePresence(dev).revoked) return false;
     const devId = deviceKeyOf(dev);
     if (!devId) return false;
     if (currentDeviceId && devId === currentDeviceId) return false;

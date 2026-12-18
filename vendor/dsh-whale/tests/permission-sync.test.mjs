@@ -204,8 +204,10 @@ test('installAgentPermissionSync pins look-around agents to read-only, resolves 
     { id: 'side-sess', preset: 'danger-full-access' },
     { id: 'cold-beta', preset: 'workspace-write' },
   ]);
+  assert.equal(runtimeHints.length, 3);
   assert.equal(runtimeHints[0].forceForBotPreset, true);
-  assert.equal(runtimeHints[3].forceForBotPreset, false);
+  assert.equal(runtimeHints[1].forceForBotPreset, true);
+  assert.equal(runtimeHints[2].forceForBotPreset, true);
 
   dispose();
   assert.equal(listenerCount('agent/created'), 0);

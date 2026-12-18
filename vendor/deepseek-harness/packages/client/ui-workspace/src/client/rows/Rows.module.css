@@ -12,6 +12,9 @@
   -webkit-user-select: none;
   user-select: none;
   color: var(--dsw-alias-label-primary);
+}
+
+.projectRow {
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
@@ -36,7 +39,6 @@
   :global([data-desktop-tabs]) .sessionRow:not(.selected):hover,
   :global([data-dsh-sidebar]) .searchResultRow:not(.selected):hover {
     background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
-    transition-duration: var(--ds-duration-micro, 140ms);
   }
 }
 
@@ -44,6 +46,9 @@
 .sessionRow:not(.selected):active,
 .searchResultRow:not(.selected):active {
   background-color: var(--dsw-alias-interactive-bg-active);
+}
+
+.projectRow:active {
   transition-duration: var(--ds-duration-instant, 80ms);
 }
 
@@ -81,9 +86,6 @@
   cursor: pointer;
   text-align: left;
   color: var(--dsw-alias-label-primary);
-  transition:
-    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
@@ -464,7 +466,7 @@
 
   /* Only update timestamps disappear; pending-interaction labels remain visible. */
   .sessionRow .timestamp,
-  .sessionRow:has(.pinnedAction) .pinIndicator,
+  .sessionRow[data-has-pinned-action='true'] .pinIndicator,
   .sessionRow .rowQuickActions > :global([data-slot]) > :not(.pinnedAction),
   .projectRow[aria-expanded='false'] .rowActions {
     display: none;
@@ -646,8 +648,25 @@
   min-height: 20px;
 }
 
-.cardSlot:empty,
-.cardSlot:has(> :global([data-slot='sidebar.session.row.leading']):empty) {
+.cardSlot:empty {
+  display: none;
+}
+
+.cardSlot[data-leading-slot='true'] {
+  display: contents;
+}
+
+.cardSlot[data-leading-slot='true'] > :global([data-slot='sidebar.session.row.leading']) {
+  flex: none;
+  width: 16px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cardSlot[data-leading-slot='true'] > :global([data-slot='sidebar.session.row.leading']):empty {
   display: none;
 }
 
@@ -657,7 +676,6 @@
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
-  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .sessionRow.sessionCard:not(.archived):not(.selected) .title {

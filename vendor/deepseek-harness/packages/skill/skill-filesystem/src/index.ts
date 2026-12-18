@@ -195,25 +195,24 @@ export class FileSystemSkillProvider implements SkillProvider {
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const roots = await this.roots(options.cwd)
-    let complete = true
-    try {
-      await this.watchManager.observeRoots(roots)
-    } catch (error) {
-      if (this.disposal !== undefined) throw error
-      complete = false
-    }
-    const candidates: SkillCandidate[] = []
-    for (const root of roots) {
+    let complete = !this.watchManager.hasFailedWatch(roots)
+    this.watchManager.observeRootsInBackground(roots)
+    const discoveredByRoot = await Promise.all(roots.map(async (root) => {
       options.signal?.throwIfAborted()
       try {
         const discovered = await discoverRoot(root, this.ctx, this.name)
         options.signal?.throwIfAborted()
-        candidates.push(...discovered)
+        return { ok: true as const, discovered }
       } catch (error) {
         options.signal?.throwIfAborted()
-        complete = false
         this.ctx.logger.warn(`skill root "${root.path}" skipped: ${errorMessage(error)}. Other roots remain available; check this directory's permissions and symlinks. Discovery retries on the next lookup.`)
+        return { ok: false as const, discovered: [] as SkillCandidate[] }
       }
+    }))
+    const candidates: SkillCandidate[] = []
+    for (const result of discoveredByRoot) {
+      if (!result.ok) complete = false
+      candidates.push(...result.discovered)
     }
     return complete ? candidates : { candidates, complete }
   }
@@ -308,6 +307,7 @@ interface RootWatchState {
   watcher: WatchHandle | undefined
   opening: Promise<void> | undefined
   unhealthy: boolean
+  failed: boolean
 }
 
 interface WatchHandle {
@@ -319,6 +319,7 @@ interface WatchHandle {
 class SkillWatchManager {
   private readonly roots = new Map<string, RootWatchState>()
   private readonly projects = new Map<string, Set<string>>()
+  private readonly pendingObservations = new Set<Promise<void>>()
   private readonly lifecycle = new AbortController()
   private closing = false
   private invalidationQueued = false
@@ -328,6 +329,52 @@ class SkillWatchManager {
     private readonly invalidate: () => void,
     private readonly config: ResolvedWatchConfig,
   ) {}
+
+  hasFailedWatch(roots: readonly SkillRoot[]): boolean {
+    if (!this.config.enabled) return false
+    return roots.some(root => this.roots.get(root.path)?.failed === true)
+  }
+
+  observeRootsInBackground(roots: readonly SkillRoot[]): void {
+    if (this.closing) return
+    const projectRoots = new Map<string, SkillRoot[]>()
+    const pending: Promise<void>[] = []
+    for (const root of roots) {
+      if (root.projectRoot === undefined) {
+        pending.push(this.retainRoot(root, `shared:${root.path}`))
+        continue
+      }
+      const grouped = projectRoots.get(root.projectRoot) ?? []
+      grouped.push(root)
+      projectRoots.set(root.projectRoot, grouped)
+    }
+    for (const [projectRoot, grouped] of projectRoots) {
+      const owner = `project:${projectRoot}`
+      this.projects.delete(projectRoot)
+      const paths = new Set(grouped.map(root => root.path))
+      this.projects.set(projectRoot, paths)
+      for (const root of grouped) pending.push(this.retainRoot(root, owner))
+    }
+    let evictedProject = false
+    while (this.projects.size > this.config.maxProjects) {
+      const oldest = this.projects.entries().next()
+      /* v8 ignore next -- the loop condition proves one project exists. */
+      if (oldest.done) break
+      const [projectRoot, paths] = oldest.value
+      this.projects.delete(projectRoot)
+      const owner = `project:${projectRoot}`
+      for (const path of paths) pending.push(this.releaseRoot(path, owner))
+      evictedProject = true
+    }
+    if (evictedProject) this.invalidate()
+    const task = Promise.all(pending).then(() => undefined, () => {
+      if (!this.closing) this.queueInvalidation()
+    })
+    this.pendingObservations.add(task)
+    void task.finally(() => {
+      this.pendingObservations.delete(task)
+    })
+  }
 
   async observeRoots(roots: readonly SkillRoot[]): Promise<void> {
     if (this.closing) return
@@ -374,6 +421,7 @@ class SkillWatchManager {
   async dispose(): Promise<void> {
     this.closing = true
     this.lifecycle.abort(new Error('skill-filesystem watcher disposed'))
+    await Promise.allSettled([...this.pendingObservations])
     const states = [...this.roots.values()]
     this.roots.clear()
     this.projects.clear()
@@ -388,7 +436,7 @@ class SkillWatchManager {
   private async retainRoot(root: SkillRoot, owner: string): Promise<void> {
     let state = this.roots.get(root.path)
     if (state === undefined) {
-      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true }
+      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true, failed: false }
       this.roots.set(root.path, state)
     }
     state.owners.add(owner)
@@ -456,10 +504,12 @@ class SkillWatchManager {
       /* v8 ignore stop */
       state.watcher = watcher
       state.unhealthy = false
+      state.failed = false
     } catch (error) {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- teardown can race awaited watcher startup
       if (!this.closing) {
         state.unhealthy = true
+        state.failed = true
         this.ctx.logger.warn(`skill-filesystem: failed to watch ${state.root.path}: ${errorMessage(error)}`)
       }
       throw error
@@ -760,17 +810,23 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
-  const skills: SkillCandidate[] = []
-  const entries = await listSkillRootEntries(root, ctx)
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  const entries = (await listSkillRootEntries(root, ctx)).sort((a, b) => a.name.localeCompare(b.name))
+  const locators: LocalLocator[] = []
+  for (const entry of entries) {
     if (root.skipSystem && entry.name === '.system') continue
     const locator = entry.type === 'directory'
       ? { path: join(entry.path, 'SKILL.md'), directory: entry.path }
       : entry.type === 'file' && entry.name.endsWith('.md')
         ? { path: entry.path, directory: root.path }
         : undefined
-    if (locator === undefined) continue
-    const parsed = await parseSkillFile(locator.path, ctx, undefined, root.trustedHost === true)
+    if (locator !== undefined) locators.push(locator)
+  }
+  const parsedEntries = await Promise.all(locators.map(async locator => ({
+    locator,
+    parsed: await parseSkillFile(locator.path, ctx, undefined, root.trustedHost === true),
+  })))
+  const skills: SkillCandidate[] = []
+  for (const { locator, parsed } of parsedEntries) {
     if (parsed === undefined) continue
     skills.push({
       name: parsed.name,

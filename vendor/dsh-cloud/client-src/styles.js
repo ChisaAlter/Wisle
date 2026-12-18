@@ -443,12 +443,15 @@ const CSS = `
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
-.dshc-machineMenu .dshc-menuRow > .dshc-menuRowTitle { flex: none; }
-.dshc-machineMenu .dshc-menuRow .dshc-menuMeta { flex: 0 1 auto; }
-.dshc-locationHint, .dshc-machineMenu .dshc-menuMeta, .dshc-menuSubText .dshc-menuMeta {
+.dshc-machineMenu .dshc-menuRow > .dshc-menuRowTitle { flex: 0 1 auto; }
+.dshc-machineMenu .dshc-menuRow .dshc-menuMeta { flex: none; }
+.dshc-locationHint, .dshc-machineMenu .dshc-menuMeta {
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 16px;
+  white-space: nowrap;
+}
+.dshc-locationHint {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -460,20 +463,18 @@ const CSS = `
   width: 100%;
   min-width: 0;
 }
-.dshc-menuRowMain {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
 .dshc-menuRowTitle {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dshc-menuRowTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 .dshc-menuMeta {
   flex: none;
@@ -482,20 +483,6 @@ const CSS = `
   line-height: 16px;
   font-weight: 400;
   white-space: nowrap;
-}
-.dshc-menuSubItem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-width: 180px;
-}
-.dshc-menuSubText {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
 }
 .dshc-headerActions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .dshc-headerMenuTrigger {

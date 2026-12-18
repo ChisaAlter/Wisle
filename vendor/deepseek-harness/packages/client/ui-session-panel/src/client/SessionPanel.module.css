@@ -48,7 +48,7 @@
    moves the transcript and the composer into the start gutter for it
    (ui-conversation's end reserve) and makes no room when the start gutter
    cannot give it. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve]) {
+:global([data-conversation-content][data-session-panel-reserve]) {
   --dsh-chat-end-reserve: calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width));
 }
 

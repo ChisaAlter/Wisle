@@ -232,6 +232,99 @@ describe('UiSession bindings', () => {
     expect(changed).toHaveBeenCalledTimes(3)
   })
 
+  it('consumes sessions.mainSessionId in O(1) without subscribing to sessions.list when provided', () => {
+    const ctx = new Context()
+    const bench = createSessionsBench(ctx)
+    const first = bench.reference(bench.binding(sessionId('s1')))
+    const second = bench.reference(bench.binding(sessionId('s2')))
+    const mainSessionId = createSnapshotStore<SessionId | undefined>(undefined)
+    const listSubscribe = vi.spyOn(bench.list, 'subscribe')
+    const sessionsWithMain: ISessions = { ...bench.sessions, mainSessionId }
+    ctx.provide('slots', { bindStoreScope: vi.fn() } as never)
+    const service = new UiSession(ctx, sessionsWithMain)
+    const firstSource = service.bindingSource(first)
+    const secondSource = service.bindingSource(second)
+    const changed = vi.fn()
+    service.adapter.current.subscribe(changed)
+
+    expect(listSubscribe).not.toHaveBeenCalled()
+    expect(service.adapter.current.getSnapshot().key).toBeUndefined()
+
+    mainSessionId.set(first.sessionId)
+    expect(service.adapter.current.getSnapshot()).toBe(firstSource.getSnapshot())
+    mainSessionId.set(second.sessionId)
+    expect(service.adapter.current.getSnapshot()).toBe(secondSource.getSnapshot())
+    mainSessionId.set(undefined)
+    expect(service.adapter.current.getSnapshot().key).toBeUndefined()
+    expect(changed).toHaveBeenCalledTimes(3)
+  })
+
+  it('defers current binding handoff on cold switch and splits materialization from publish across macrotasks', async () => {
+    const ctx = new Context()
+    const bench = createSessionsBench(ctx)
+    const first = bench.binding(sessionId('s1'))
+    const coldBinding = bench.binding(sessionId('s2'))
+    const third = bench.binding(sessionId('s3'))
+    let openState: SessionSnapshot['openState'] = 'loading'
+    const listeners = new Set<() => void>()
+    const baseSnapshot = coldBinding.session.getSnapshot()
+    vi.spyOn(coldBinding.session, 'getSnapshot').mockImplementation(() => ({ ...baseSnapshot, openState }))
+    vi.spyOn(coldBinding.session, 'subscribe').mockImplementation((listener) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    })
+
+    const bindStoreScope = vi.fn()
+    const mainSessionId = createSnapshotStore<SessionId | undefined>(undefined)
+    const sessionsWithMain: ISessions = { ...bench.sessions, mainSessionId }
+    ctx.provide('slots', { bindStoreScope } as never)
+    const service = new UiSession(ctx, sessionsWithMain)
+    const changed = vi.fn()
+    service.adapter.current.subscribe(changed)
+
+    mainSessionId.set(first.sessionId)
+    expect(service.adapter.current.getSnapshot().key).toBe(first.sessionId)
+    expect(changed).toHaveBeenCalledTimes(1)
+    bindStoreScope.mockClear()
+
+    // Cold switch: keep showing previous binding without rendering a transient loading shell.
+    mainSessionId.set(coldBinding.sessionId)
+    expect(service.adapter.current.getSnapshot().key).toBe(first.sessionId)
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(bindStoreScope).not.toHaveBeenCalled()
+
+    // Opening completes: Task 1 materializes the binding, Task 2 publishes adapter.current.
+    openState = 'open'
+    for (const listener of listeners) listener()
+    expect(bindStoreScope).toHaveBeenCalledTimes(1)
+    expect(service.adapter.current.getSnapshot().key).toBe(first.sessionId)
+    expect(changed).toHaveBeenCalledTimes(1)
+
+    await new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+    expect(service.adapter.current.getSnapshot().key).toBe(coldBinding.sessionId)
+    expect(changed).toHaveBeenCalledTimes(2)
+
+    // Superseding during the split window drops the stale publish task.
+    const cold2 = bench.binding(sessionId('s4'))
+    let openState2: SessionSnapshot['openState'] = 'loading'
+    const listeners2 = new Set<() => void>()
+    const baseSnapshot2 = cold2.session.getSnapshot()
+    vi.spyOn(cold2.session, 'getSnapshot').mockImplementation(() => ({ ...baseSnapshot2, openState: openState2 }))
+    vi.spyOn(cold2.session, 'subscribe').mockImplementation((listener) => {
+      listeners2.add(listener)
+      return () => { listeners2.delete(listener) }
+    })
+
+    mainSessionId.set(cold2.sessionId)
+    openState2 = 'open'
+    for (const listener of listeners2) listener()
+    // Switch to already-open third session before cold2's publish macrotask runs.
+    mainSessionId.set(third.sessionId)
+    expect(service.adapter.current.getSnapshot().key).toBe(third.sessionId)
+    await new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+    expect(service.adapter.current.getSnapshot().key).toBe(third.sessionId)
+  })
+
   it('shares one stable source between references to the same generation', () => {
     const ctx = new Context()
     const bench = createSessionsBench(ctx)

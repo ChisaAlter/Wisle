@@ -826,12 +826,8 @@ export function applyNextPrompt(
       } else {
         try {
           const sessionId = SessionId(payload.data.sessionId)
-          let session = ctx.sessions.get(sessionId)
-          if (session === undefined && enabled()) {
-            const resolved = await ctx.sessionController.resolveAgent(sessionId)
-            if ('error' in resolved) throw resolved.error
-            session = resolved.agent.session
-          }
+          // Strictly read-only: never call `resolveAgent` to activate a cold Session or append audit events.
+          const session = ctx.sessions.get(sessionId)
           const value = session === undefined
             ? noSuggestion()
             : await requestSuggestion(session, request.signal, {

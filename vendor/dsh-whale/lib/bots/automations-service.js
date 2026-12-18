@@ -684,14 +684,15 @@ export function createAutomationsService(deps) {
     return { ok: true, waitId: wait.id };
   }
 
-  /** @param {{ runId: string, automationId: string }} params @param {number} [now] */
-  async function sendRunAgain({ runId, automationId }, now = nowFn()) {
+  /** @param {{ runId: string, automationId: string, placementEpoch?: number, leaseEpoch?: number }} params @param {number} [now] */
+  async function sendRunAgain({ runId, automationId, placementEpoch = undefined, leaseEpoch = undefined }, now = nowFn()) {
     if (!runId || !automationId) {
       throw invalidArg('runId and automationId are required');
     }
     const auto = workStore.getAutomation(automationId);
     if (!auto) throw Object.assign(new Error(`Automation not found: ${automationId}`), { code: 'not_found' });
     const bot = requireBot(auto.botId);
+    if (db) assertBotLeaseActive(db, bot.id, placementEpoch ?? leaseEpoch);
     const sessionId = bot.chatSessionId || `auto-${auto.id}`;
     const guard = workStore.recordRunResend(runId, sessionId, now);
     if (!guard.recorded) {

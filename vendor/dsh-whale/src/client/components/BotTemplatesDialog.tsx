@@ -1,6 +1,6 @@
 // Two-pane Orca bot template browser dialog (6 categories, search, live detail preview).
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { mascotAvatar } from '../../shared/bot-avatar.js';
 import {
   BOT_CONNECTOR_NAMES,
@@ -64,11 +64,24 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
     return match ?? filtered[0] ?? null;
   }, [filtered, selectedId]);
 
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => (
+    typeof window !== 'undefined' ? window.innerWidth < 740 : false
+  ));
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      return undefined;
+    }
+    const syncNarrow = () => setIsNarrow(window.innerWidth < 740);
+    syncNarrow();
+    window.addEventListener('resize', syncNarrow);
+    return () => window.removeEventListener('resize', syncNarrow);
+  }, [open]);
+
   if (!open || typeof document === 'undefined') {
     return null;
   }
 
-  const isNarrow = window.innerWidth < 740;
   const showList = !isNarrow || !narrowDetail;
   const showDetail = !isNarrow || narrowDetail;
 

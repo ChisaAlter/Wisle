@@ -404,10 +404,27 @@ function writeDraft(shell: SessionInputShell, text: string): void {
 
 describe('built-in next-prompt suggestions', () => {
   function readySession(session: ReturnType<typeof createSnapshotStore<SessionSnapshot>>): void {
-    act(() => { session.set({ ...session.getSnapshot(), blank: false, openState: 'open' }) })
+    const initial = session.getSnapshot()
+    if (initial.running) {
+      act(() => { session.set({ ...initial, blank: false, openState: 'open' }) })
+      return
+    }
+    act(() => { session.set({ ...initial, blank: false, openState: 'open', running: true }) })
+    act(() => { session.set({ ...session.getSnapshot(), running: false }) })
   }
 
   const suggestion = { turn: 1, seq: 12, text: '请补充一个具体例子' }
+
+  it('never auto-requests next-prompt when opening a historical idle session', () => {
+    vi.useFakeTimers()
+    try {
+      const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))
+      const { session } = bench({ requestNextPrompt })
+      act(() => { session.set({ ...session.getSnapshot(), blank: false, openState: 'open', running: false }) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(requestNextPrompt).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
 
   it.each(['', '  \n'])('offers the completed-turn suggestion for an empty draft and Tab only adopts it (%j)', async (draft) => {
     const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))
@@ -1142,6 +1159,8 @@ describe('image draft rail', () => {
       paste()
       expect(view.getByRole('alert').textContent).toContain('仅支持 PNG、JPG、WebP、GIF 格式的图片')
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(view.getByRole('alert').textContent).toContain('仅支持 PNG、JPG、WebP、GIF 格式的图片')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(view.queryByRole('alert')).toBeNull()
       // The identical rejection re-announces: the toast is keyed per show.
       paste()
@@ -2578,6 +2597,8 @@ describe('strips and variants', () => {
       expect(send.view.getByRole('alert').textContent).toContain('boom (session/agent-busy)')
       expect(send.view.queryByRole('button', { name: 'Retry' })).toBeNull()
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(send.view.getByRole('alert').textContent).toContain('boom (session/agent-busy)')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(send.view.queryByRole('alert')).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -2592,6 +2613,8 @@ describe('strips and variants', () => {
       expect(view.getByRole('alert').textContent).toContain('命令失败了')
       expect(view.queryByRole('status')).toBeNull()
       act(() => { vi.advanceTimersByTime(4000) })
+      expect(view.getByRole('alert').textContent).toContain('命令失败了')
+      act(() => { vi.advanceTimersByTime(5000) })
       expect(view.queryByRole('alert')).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -2611,8 +2634,6 @@ describe('strips and variants', () => {
       expect(document.activeElement).toBe(textarea)
       expect(shell.snapshot.draft).toBe('保留的草稿')
       act(() => { vi.advanceTimersByTime(4000) })
-      expect(view.getByRole('alert')).toBe(toast)
-      act(() => { vi.advanceTimersByTime(3000) })
       expect(view.queryByRole('alert')).toBeNull()
       expect(shell.snapshot.draft).toBe('保留的草稿')
     } finally {
@@ -2747,8 +2768,8 @@ describe('command launcher chrome and control seats', () => {
     expect(beam).not.toBeNull()
     expect(beam?.getAttribute('data-beam-direction')).toBe('counterclockwise')
     expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-period')).toBe('3.25s')
-    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-stroke-opacity')).toBe('1')
-    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-bloom-opacity')).toBe('0.5952')
+    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-stroke-opacity')).toBe('0.72')
+    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-bloom-opacity')).toBe('0.3456')
     expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-hue-offset')).toBe('45deg')
     const command = view.getByLabelText('添加文件或调用指令') as HTMLButtonElement
     const access = view.getByLabelText(/^访问模式/) as HTMLButtonElement

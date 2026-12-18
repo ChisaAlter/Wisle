@@ -8,6 +8,7 @@ import path from 'node:path';
 import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
 import { isSilentTurnEndReason } from './runtime-live-wiring.js';
+import { getOrCreateBotAgentLifecycleGate } from './agent-lifecycle-gate.js';
 import { createSessionHandoverOps } from './session-handover.js';
 
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
@@ -532,13 +533,21 @@ export function pruneStaleItemMailFromInbox(liveAgent, itemsStore) {
   return removed;
 }
 
-/** @param {{ ctx: any, botsStore: any, itemsStore: any }} deps */
-export function installStaleInboxMailPruner({ ctx, botsStore, itemsStore }) {
+/** @param {{ ctx: any, botsStore: any, itemsStore: any, eventBus?: any }} deps */
+export function installStaleInboxMailPruner({ ctx, botsStore, itemsStore, eventBus = null }) {
+  const gate = getOrCreateBotAgentLifecycleGate(ctx);
+  if (gate && botsStore) {
+    gate.bindBotsStore(botsStore, eventBus);
+  }
   /** @param {string} sid */
-  const isBotSession = (sid) => Boolean(sid && (botsStore.getChat(sid) || botsStore.listBots().some((/** @type {any} */ bot) => bot.chatSessionId === sid)));
-  /** @param {any} agent */
-  const pruneAgent = (agent) => {
-    if (!isBotSession(String(agent?.id ?? ''))) return 0;
+  const isBotSession = (sid) => {
+    if (!sid) return false;
+    if (gate) return gate.isKnownBotSession(sid);
+    return Boolean(botsStore.getChat(sid) || botsStore.listBots().some((/** @type {any} */ bot) => bot.chatSessionId === sid));
+  };
+  /** @param {any} agent @param {boolean} [knownBot] */
+  const pruneAgent = (agent, knownBot = false) => {
+    if (!knownBot && !isBotSession(String(agent?.id ?? ''))) return 0;
     try { return pruneStaleItemMailFromInbox(agent, itemsStore); } catch { return 0; }
   };
   const pruneAll = () => {
@@ -548,8 +557,8 @@ export function installStaleInboxMailPruner({ ctx, botsStore, itemsStore }) {
     for (const agent of agentsMap.values()) removed += pruneAgent(agent);
     return removed;
   };
-  const off = typeof ctx?.on === 'function'
-    ? ctx.on('agent/created', (/** @type {any} */ payload) => { pruneAgent(payload?.agent ?? payload); }, { global: true })
+  const off = gate && typeof ctx?.on === 'function'
+    ? gate.registerHandler('stale-inbox-pruner', ({ agent }) => { pruneAgent(agent, true); })
     : null;
   pruneAll();
   return { pruneAll, dispose: () => { try { off?.(); } catch { /* Ignore cleanup error. */ } } };

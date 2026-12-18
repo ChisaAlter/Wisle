@@ -1,5 +1,6 @@
 /** Browser terminal identities, metadata and screen-stream frames. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteUplinkWindow } from '@deepseek-ai/dsh-typert-protocol'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -52,6 +53,8 @@ export type TerminalSandboxMode = 'read-only' | 'workspace-write' | 'danger-full
 /** Host-owned terminal state; process exit never creates a replacement shell. */
 export interface WebTerminalInfo {
   readonly id: WebTerminalId
+  /** Owning Session identity, populated on connection-wide global activity feeds. */
+  readonly sessionId?: SessionId
   readonly title: string
   readonly shell: TerminalShell
   /** Initial working directory; shell directory changes do not update this field. */
@@ -67,6 +70,14 @@ export interface WebTerminalInfo {
   readonly control: TerminalParty
   /** Sandbox mode an agent terminal started under; user terminals run with system-user permissions and omit it. */
   readonly sandboxMode?: TerminalSandboxMode
+}
+
+/** Lightweight per-session terminal activity counters derived from the global activity feed. */
+export interface SessionTerminalActivitySummary {
+  readonly sessionId: SessionId
+  readonly terminalCount: number
+  readonly activeTerminalCount: number
+  readonly agentTerminalCount: number
 }
 
 /** A newest-relative page of rendered screen lines. */

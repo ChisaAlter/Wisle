@@ -18,6 +18,7 @@ import { BotConnectorsTab } from './BotConnectorsTab';
 import type { SubpageProps } from './BotSettingsSubpagesA';
 import { IconFileText, IconPlus, IconSearch, IconTrash } from './Icons';
 import { Button, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
+import { isImeComposing } from './bot-ui-helpers';
 
 export {
   BotSharingSubpage,
@@ -135,7 +136,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
             if (!e.target.value.trim()) setSearchHits(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposing(e)) {
               e.preventDefault();
               void runMemorySearch();
             }
@@ -246,12 +247,19 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
                 size="sm"
                 shape="pill"
                 onClick={async () => {
-                  const res = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
-                    botId: bot.id,
-                    path: relPath,
-                    relPath,
-                  });
-                  setFilePreview({ relPath, content: res?.content ?? '' });
+                  try {
+                    const res = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
+                      botId: bot.id,
+                      path: relPath,
+                      relPath,
+                    });
+                    setFilePreview({ relPath, content: res?.content ?? '' });
+                  } catch (err) {
+                    botsStore.pushToast({
+                      message: err instanceof Error ? err.message : String(err),
+                      tone: 'error',
+                    });
+                  }
                 }}
               >
                 <IconFileText size={11} />
@@ -353,6 +361,11 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     try {
                       await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'granted' });
                       await Promise.all([loadRequests(), botsStore.refresh()]);
+                    } catch (err) {
+                      botsStore.pushToast({
+                        message: err instanceof Error ? err.message : String(err),
+                        tone: 'error',
+                      });
                     } finally {
                       setDecidingReq(null);
                     }
@@ -373,6 +386,11 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     try {
                       await callBotRpc(RPC_METHODS.ACCESS_DECIDE, { id: req.id, decision: 'declined' });
                       await loadRequests();
+                    } catch (err) {
+                      botsStore.pushToast({
+                        message: err instanceof Error ? err.message : String(err),
+                        tone: 'error',
+                      });
                     } finally {
                       setDecidingReq(null);
                     }

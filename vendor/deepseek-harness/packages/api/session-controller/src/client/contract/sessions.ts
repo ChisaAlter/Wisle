@@ -68,6 +68,19 @@ export interface ISessions {
   /** Host catalog and local reference-source counts; navigation belongs to view owners. */
   readonly list: ObservableSnapshot<SessionListState>
   /**
+   * O(1) atomic read-only identity of the Session currently holding a `mainView`
+   * reference, or `undefined` when none is selected. Updated atomically at the
+   * end of retention transactions so observers never see two simultaneous `mainView`s.
+   */
+  readonly mainSessionId?: ObservableSnapshot<SessionId | undefined>
+  /**
+   * Batch multiple `retain()` / `release()` operations so `list`, `retainInfo`,
+   * and `mainSessionId` publish at most once when the outermost transaction commits.
+   * @param fn - synchronous retention transition.
+   * @returns the callback's return value.
+   */
+  transactRetention?<T>(fn: () => T): T
+  /**
    * Retain an exact Client generation and start its shared initial history opening.
    * @param target - known identity or durable direct-parent address.
    * @param options - required consumer source and optional independent waiter cancellation.
@@ -96,6 +109,22 @@ export interface ISessions {
    * (fixture included) reports the same number.
    */
   readonly searchResultLimit: number
+  /**
+   * Single authoritative blank-session resolution (`BlankSessionPort.ensureBlank`).
+   * Host resolves reuse vs creation, validates archive/cwd/preset/log state,
+   * and returns an immediate ReadBaseline hydrated into the client Session.
+   */
+  ensureBlank?(
+    opts?: {
+      readonly operationId?: string
+      readonly workspaceId?: WorkspaceId
+      readonly cwd?: string
+      readonly noDirectory?: boolean
+      readonly preferredSessionId?: SessionId
+      readonly agentPreset?: string
+    },
+    signal?: AbortSignal,
+  ): Promise<{ readonly sessionId: SessionId; readonly reused: boolean; readonly agentPreset?: string }>
   /**
    * Create a Session for a new conversation on the Host. The Host reuses the
    * named blank Session while it is reusable and otherwise creates another; the

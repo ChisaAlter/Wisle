@@ -6,7 +6,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createMainFailureReporter } = require('./crash-report');
-const { DEFAULT_FATAL_STARTUP_TIMEOUT_MS, createFatalStartupHandler } = require('./fatal-startup');
+const {
+  DEFAULT_FATAL_STARTUP_TIMEOUT_MS,
+  formatFailureSummary,
+  createFatalStartupHandler,
+} = require('./fatal-startup');
 
 const tempDirs = [];
 test.after(() => {
@@ -234,4 +238,52 @@ test('fatal startup handler latches so repeated or recursive errors exit immedia
   assert.equal(dialogCalls, 0);
   assert.equal(lockReleases, 1);
   assert.deepEqual(exitCodes, [1]);
+});
+
+test('formatFailureSummary caps verbose stack-trace errors for native dialogs without losing crash report details', async () => {
+  const dir = tempDir('wisle-fatal-summary-');
+  const dialogs = [];
+  const report = createMainFailureReporter({
+    directory: () => dir,
+    isReady: () => false,
+    describeApp: () => ({
+      name: 'Wisle',
+      version: '0.3.17',
+      platform: 'win32',
+      arch: 'x64',
+      electron: '45.0.0',
+      node: '24.0.0',
+      locale: 'zh-CN',
+    }),
+    now: () => new Date('2026-12-09T10:05:00.000Z'),
+  });
+
+  const hugeError = new Error([
+    'dsh: startup failed: 3 required plugins did not activate',
+    'Failed plugins (3):',
+    '  web-startup',
+    `    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '${'a'.repeat(400)}.js'`,
+    '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
+    '        at moduleResolve (node:internal/modules/esm/resolve:864:18)',
+  ].join('\n'));
+
+  const summary = formatFailureSummary(hugeError);
+  assert.ok(summary.length <= 280);
+  assert.equal(summary.includes('\n'), false);
+  assert.doesNotMatch(summary, /at finalizeResolution/);
+
+  const handleFatal = createFatalStartupHandler({
+    productName: 'Wisle',
+    report: async (err) => report(err),
+    isAppReady: () => true,
+    isDialogSuppressed: () => false,
+    showErrorDialog: async (options) => dialogs.push(options),
+    exit: () => {},
+    timeoutMs: 2000,
+  });
+
+  await handleFatal(hugeError, 'whenReady');
+  assert.equal(dialogs.length, 1);
+  assert.doesNotMatch(dialogs[0].detail, /at finalizeResolution/);
+  assert.ok(dialogs[0].detail.includes('诊断报告：'));
 });

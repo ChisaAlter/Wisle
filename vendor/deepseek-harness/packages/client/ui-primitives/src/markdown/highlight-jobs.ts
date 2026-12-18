@@ -22,6 +22,8 @@ export interface HighlightJobRequest {
   readonly code: string
   /** The language hint a file extension produced. */
   readonly lang?: string
+  /** Keep a terminal empty line when `code` ends with `\n` (used by Markdown CodeBlock). */
+  readonly preserveTrailingEmptyLine?: boolean
 }
 
 /** Per-dispatch callbacks; every invocation is checked against `cancelled` first. */
@@ -83,7 +85,14 @@ function dispatchNext(run: number): void {
   if (index === undefined) return
   const job = state.jobs[index]!
   state.active = { job: index, phase: 'worker' }
-  worker.postMessage({ op: 'job', run, job: index, code: job.code, lang: job.lang })
+  worker.postMessage({
+    op: 'job',
+    run,
+    job: index,
+    code: job.code,
+    lang: job.lang,
+    ...(job.preserveTrailingEmptyLine === true ? { preserveTrailingEmptyLine: true } : {}),
+  })
 }
 
 /** Settle one side before advancing its run; applying a result may cancel it. */
@@ -130,7 +139,14 @@ function onWorkerMessage(event: MessageEvent<WorkerReply>): void {
     const job = live.jobs[message.job]!
     live.active = { job: message.job, phase: 'worker' }
     worker.postMessage({ op: 'langs', registrations: registrations satisfies LangModule['default'] })
-    worker.postMessage({ op: 'job', run: message.run, job: message.job, code: job.code, lang: job.lang })
+    worker.postMessage({
+      op: 'job',
+      run: message.run,
+      job: message.job,
+      code: job.code,
+      lang: job.lang,
+      ...(job.preserveTrailingEmptyLine === true ? { preserveTrailingEmptyLine: true } : {}),
+    })
   })
 }
 
@@ -225,4 +241,19 @@ export function dispatchHighlightJobs(
       runs.delete(run)
     },
   }
+}
+
+/** Eagerly start the shared highlight Worker during idle so first code-block render avoids worker startup. */
+export function warmHighlightWorker(): void {
+  if (typeof Worker !== 'function' || typeof URL.createObjectURL !== 'function' || workerFailed) return
+  void acquireWorker()
+}
+
+/** Reset the shared highlight Worker singleton state between unit tests. */
+export function resetHighlightWorkerForTests(): void {
+  worker?.terminate()
+  worker = undefined
+  workerPromise = undefined
+  workerFailed = false
+  runs.clear()
 }

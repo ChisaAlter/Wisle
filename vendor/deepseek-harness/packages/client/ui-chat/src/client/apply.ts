@@ -28,13 +28,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {
   ChatFlowDataInjected, ChatFlowInjected, ChatNodeInjected, ChatScrollPosition, ChatViewInjected, OpenFileOptions,
-  QuotaNoticeInjected, QuotaNoticeState,
+  QuotaNoticeInjected, QuotaNoticeState, ResidentChatSessionBinding, ResidentChatViewInjected,
 } from './contract/slots.ts'
+import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { sessionFilePath } from './file-path.ts'
-import { ChatView } from './chat/ChatView.tsx'
+import { ResidentChatView } from './chat/ResidentChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
@@ -172,9 +173,22 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-chat: dictionaries')
   const t = ctx.locale.bind(NS)
-  const chatStore = createChatStore()
+  const rawChatStore = createChatStore()
+  const chatStoreBySession = new Map<string, ReturnType<typeof rawChatStore.create>>()
+  const chatStore: ReturnType<typeof createChatStore> = {
+    ...rawChatStore,
+    create: (scopeKey?: string) => {
+      if (scopeKey === undefined) return rawChatStore.create()
+      let instance = chatStoreBySession.get(scopeKey)
+      if (instance === undefined) {
+        instance = rawChatStore.create(scopeKey)
+        chatStoreBySession.set(scopeKey, instance)
+      }
+      return instance
+    },
+  }
+  ctx.effect(() => () => { chatStoreBySession.clear() })
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
-  const recentPages: NonNullable<ChatViewInjected['chatScroll']['pages']> = new Map()
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const linkOpening = createSnapshotStore(chatSettings.getSnapshot().value?.linkOpening ?? DEFAULT_LINK_OPENING)
   ctx.effect(() => chatSettings.subscribe(() => {
@@ -268,134 +282,205 @@ export function apply(ctx: Context): void {
     },
   }, ChatFlow))
 
-  ctx.slots.inject('conversation.view', () => {
-    const disposeView = ctx.slots.register({
-      name: 'conversation.view',
-      id: 'chat',
-      order: 0,
-      label: () => t('view.chat'),
-      locale: NS,
-      children: {
-        'conversation.chat.flow': { kind: 'single', scope: 'session', inject: CHAT_FLOW_INJECT },
-        'conversation.image.preview': { kind: 'single', scope: 'session' },
-        'conversation.chat.text-interaction': { kind: 'keyed', scope: 'session' },
-        'conversation.chat.markdown.fence': { kind: 'hoc', scope: 'session' },
-        'conversation.chat.aside': { kind: 'single', scope: 'session' },
+  const buildSessionCallbacks = (binding: SessionBinding) => {
+    const sessionId = binding.sessionId
+    const session = binding.session
+    const chat = chatSource(binding)
+    return {
+      dispatchInteraction: (gesture: Parameters<ChatViewInjected['dispatchInteraction']>[0]) =>
+        ctx.uiConversation.interactions.dispatch(sessionId, gesture),
+      openFile: async (path: string, options?: OpenFileOptions) => {
+        const directory = sessionDirectory(ctx.sessions, sessionId)
+        const workspaces = ctx.workspaces as IWorkspaces & WorkspacePathOpener
+        const openPath = workspaces.openPath
+        if (typeof openPath !== 'function') throw new Error('workspace path opener is unavailable')
+        await openPath.call(workspaces, resolveWorkspacePath(directory, path), {
+          ...options,
+          sessionId,
+        })
       },
-      store: chatStore,
-      inject: (sessionId: SessionId): ChatViewInjected => {
-        const binding = ctx.sessions.binding(sessionId)
-        if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
-        const session = binding.session
-        const chat = chatSource(binding)
-        return {
-          ...nodeSources(binding),
-          fileDrag: ctx.fileDrag.actions,
-          hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
-          dispatchInteraction: gesture => ctx.uiConversation.interactions.dispatch(sessionId, gesture),
-          // Every chat file open funnels through the shared `workspaces.openPath`
-          // seam, so the desktop surfaces intercept (Files tab, Browser for
-          // html/pdf, mini player, Office preview) sees tool rows and mentions
-          // alike. A relative path resolves from the Session's current directory
-          // at click time via `sessionDirectory`, and a line travels as an option
-          // so the opened file can reveal it.
-          openFile: async (path, options) => {
-            const directory = sessionDirectory(ctx.sessions, sessionId)
-            const workspaces = ctx.workspaces as IWorkspaces & WorkspacePathOpener
-            const openPath = workspaces.openPath
-            if (typeof openPath !== 'function') throw new Error('workspace path opener is unavailable')
-            await openPath.call(workspaces, resolveWorkspacePath(directory, path), {
-              ...options,
-              sessionId,
-            })
-          },
-          resolveFilePath: sessionFilePath(ctx, sessionId),
-          openExternalLink: (url) => {
-            const desktopShell = (window as Window & { shell?: { previewOpen?: unknown } }).shell
-            if (linkOpening.getSnapshot() === 'sidebar' && typeof desktopShell?.previewOpen === 'function') {
-              // Desktop: the surfaces listener opens the Browser occupant; the
-              // pending key launches the URL on mount and the event a live one.
-              try {
-                sessionStorage.setItem('dshd-pending-preview-url', url)
-                sessionStorage.removeItem('dshd-pending-preview-presentation')
-                sessionStorage.setItem('dshd-pending-preview-session', sessionId)
-              } catch { /* Browser also receives the event. */ }
-              window.dispatchEvent(new CustomEvent('dshd-open-surface', { detail: { kind: 'preview', url, sessionId } }))
-              return
-            }
-            if (linkOpening.getSnapshot() === 'sidebar' && ctx.get('sidebarRightTabs')?.get('browser') !== undefined) {
-              ctx.sidebarRight.openTab('browser', { params: { url } })
-            } else {
-              window.open(url, '_blank', 'noopener,noreferrer')
-            }
-          },
-          loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
-          consumeOlder: () => session.consumeOlder(),
-          loadThrough: seq => session.loadThrough(seq),
-          loadImage: Object.assign(
-            (attachment: ImageAttachmentRef) => ctx.uiConversation.imageUrl(sessionId, attachment),
-            { peek: (attachment: ImageAttachmentRef) => ctx.uiConversation.peekImageUrl(sessionId, attachment) },
-          ),
-          chatScroll: {
-            pages: recentPages,
-            save: (position) => {
-              if (position === null) chatScrollPositions.delete(sessionId)
-              else {
-                const snapshot = chat.getSnapshot()
-                const location = snapshot.nodes.get(position.anchorKey)?.location
-                const turn = location?.kind === 'step' || location?.kind === 'turn' ? location.turn
-                  : position.anchorTurn === undefined ? undefined : snapshot.timeline.turns.get(position.anchorTurn)
-                const seq = turn?.start?.seq ?? turn?.end?.seq
-                if (turn !== undefined && seq !== undefined) {
-                  chatScrollPositions.set(sessionId, {
-                    ...position, history: { turn: turn.turn, seq },
-                  })
-                } else {
-                  const previous = chatScrollPositions.get(sessionId)
-                  const inherited = position.history ?? (
-                    previous?.history !== undefined
-                      && (previous.anchorKey === position.anchorKey
-                        || (position.anchorTurn !== undefined && previous.history.turn === position.anchorTurn))
-                      ? previous.history
-                      : undefined
-                  )
-                  chatScrollPositions.set(sessionId, inherited === undefined ? position : { ...position, history: inherited })
-                }
-              }
-            },
-            read: () => chatScrollPositions.get(sessionId) ?? null,
-          },
-          forkAt: (seq) => {
-            const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)
-            const messageId = turn?.data.get('turn-tail')?.closing?.finalNode.messageId
-            const onCreated = (childId: SessionId) => {
-              ctx.get('productAnalytics')?.track('branch_session_click', { session_id: childId, parent_session_id: sessionId, ...messageId === undefined ? {} : { parent_message_id: messageId }, click_position: 'footer' })
-            }
-            const resolveSessionFork = (ctx.uiWorkspace as {
-              resolveSessionFork?: (id: SessionId) => ((options?: {
-                atSeq?: number
-                increaseTitle?: boolean
-                onCreated?: (childId: SessionId) => void
-                open?: boolean
-              }) => Promise<SessionId>) | undefined
-            }).resolveSessionFork
-            const ownerFork = typeof resolveSessionFork === 'function'
-              ? resolveSessionFork.call(ctx.uiWorkspace, sessionId)
-              : undefined
-            const forked = ownerFork !== undefined
-              ? ownerFork({ atSeq: seq, increaseTitle: true, onCreated, open: true })
-              : ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true, onCreated })
-            forked
-              .then((childId) => { ctx.uiWorkspace.openSession(childId) })
-              .catch(() => {
-                // Fork or child-title failure leaves the source view unchanged.
-              })
-          },
+      resolveFilePath: sessionFilePath(ctx, sessionId),
+      openExternalLink: (url: string) => {
+        const desktopShell = (window as Window & { shell?: { previewOpen?: unknown } }).shell
+        if (linkOpening.getSnapshot() === 'sidebar' && typeof desktopShell?.previewOpen === 'function') {
+          try {
+            sessionStorage.setItem('dshd-pending-preview-url', url)
+            sessionStorage.removeItem('dshd-pending-preview-presentation')
+            sessionStorage.setItem('dshd-pending-preview-session', sessionId)
+          } catch { /* Browser also receives the event. */ }
+          window.dispatchEvent(new CustomEvent('dshd-open-surface', { detail: { kind: 'preview', url, sessionId } }))
+          return
+        }
+        if (linkOpening.getSnapshot() === 'sidebar' && ctx.get('sidebarRightTabs')?.get('browser') !== undefined) {
+          ctx.sidebarRight.openTab('browser', { params: { url } })
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer')
         }
       },
-    }, ChatView)
-    return disposeView
-  })
+      loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
+      consumeOlder: () => session.consumeOlder(),
+      loadThrough: (seq: Parameters<ChatViewInjected['loadThrough']>[0]) => session.loadThrough(seq),
+      loadImage: Object.assign(
+        (attachment: ImageAttachmentRef) => ctx.uiConversation.imageUrl(sessionId, attachment),
+        { peek: (attachment: ImageAttachmentRef) => ctx.uiConversation.peekImageUrl(sessionId, attachment) },
+      ),
+      chatScroll: {
+        save: (position: ChatScrollPosition | null) => {
+          if (position === null) chatScrollPositions.delete(sessionId)
+          else {
+            const snapshot = chat.getSnapshot()
+            const location = snapshot.nodes.get(position.anchorKey)?.location
+            const turn = location?.kind === 'step' || location?.kind === 'turn' ? location.turn
+              : position.anchorTurn === undefined ? undefined : snapshot.timeline.turns.get(position.anchorTurn)
+            const seq = turn?.start?.seq ?? turn?.end?.seq
+            if (turn !== undefined && seq !== undefined) {
+              chatScrollPositions.set(sessionId, {
+                ...position, history: { turn: turn.turn, seq },
+              })
+            } else {
+              const previous = chatScrollPositions.get(sessionId)
+              const inherited = position.history ?? (
+                previous?.history !== undefined
+                  && (previous.anchorKey === position.anchorKey
+                    || (position.anchorTurn !== undefined && previous.history.turn === position.anchorTurn))
+                  ? previous.history
+                  : undefined
+              )
+              chatScrollPositions.set(sessionId, inherited === undefined ? position : { ...position, history: inherited })
+            }
+          }
+        },
+        read: () => chatScrollPositions.get(sessionId) ?? null,
+      },
+      forkAt: (seq: number) => {
+        const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)
+        const messageId = turn?.data.get('turn-tail')?.closing?.finalNode.messageId
+        const onCreated = (childId: SessionId) => {
+          ctx.get('productAnalytics')?.track('branch_session_click', { session_id: childId, parent_session_id: sessionId, ...messageId === undefined ? {} : { parent_message_id: messageId }, click_position: 'footer' })
+        }
+        const resolveSessionFork = (ctx.uiWorkspace as {
+          resolveSessionFork?: (id: SessionId) => ((options?: {
+            atSeq?: number
+            increaseTitle?: boolean
+            onCreated?: (childId: SessionId) => void
+            open?: boolean
+          }) => Promise<SessionId>) | undefined
+        }).resolveSessionFork
+        const ownerFork = typeof resolveSessionFork === 'function'
+          ? resolveSessionFork.call(ctx.uiWorkspace, sessionId)
+          : undefined
+        const forked = ownerFork !== undefined
+          ? ownerFork({ atSeq: seq, increaseTitle: true, onCreated, open: true })
+          : ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true, onCreated })
+        forked
+          .then((childId) => { ctx.uiWorkspace.openSession(childId) })
+          .catch(() => {
+            // Fork or child-title failure leaves the source view unchanged.
+          })
+      },
+    }
+  }
+
+  const residentBindings = new WeakMap<SessionBinding, ResidentChatSessionBinding>()
+  const resolveChatSession = (sessionId: SessionId | undefined): ResidentChatSessionBinding | undefined => {
+    if (sessionId === undefined) return undefined
+    const binding = ctx.sessions.binding(sessionId)
+    if (binding === undefined) return undefined
+    let cached = residentBindings.get(binding)
+    if (cached === undefined) {
+      const storeInstance = chatStore.create(sessionId)
+      const callbacks = buildSessionCallbacks(binding)
+      cached = {
+        sessionId,
+        session: binding.session,
+        chat: chatSource(binding),
+        conversation: ctx.uiConversation.binding(binding).snapshot,
+        projection: (key: string) => binding.session.projections.faceOf(key as never) as never,
+        store: storeInstance.store,
+        actions: storeInstance.actions,
+        ...callbacks,
+      }
+      residentBindings.set(binding, cached)
+    }
+    return cached
+  }
+  const subscribeChatSessions = (listener: () => void): (() => void) => {
+    const offMain = ctx.uiSession.adapter.current.subscribe(listener)
+    const offList = ctx.sessions.list.subscribe(listener)
+    return () => {
+      offMain()
+      offList()
+    }
+  }
+
+  ctx.slots.registerFactory({
+    name: 'conversation.chat.surface',
+    scope: 'root',
+    locale: NS,
+    children: {
+      'conversation.chat.flow': { kind: 'single', scope: 'session', inject: CHAT_FLOW_INJECT },
+      'conversation.image.preview': { kind: 'single', scope: 'session' },
+      'conversation.chat.text-interaction': { kind: 'keyed', scope: 'session' },
+      'conversation.chat.markdown.fence': { kind: 'hoc', scope: 'session' },
+      'conversation.chat.aside': { kind: 'single', scope: 'session' },
+    },
+    inject: (): ResidentChatViewInjected => ({
+      fileDrag: ctx.fileDrag.actions,
+      hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
+      resolveChatSession,
+      subscribeChatSessions,
+      FreezeScopeBinding: ctx.slots.FreezeScopeBinding,
+    }),
+  }, ResidentChatView)
+
+  function ResidentChatViewEntry(props: PropsRuntime<'conversation.view.resident'> & PropsRenderFactories) {
+    return props.renderFactorySlot('conversation.chat.surface', {
+      sessionId: props.sessionId,
+      active: props.active,
+      inspectCall: props.inspectCall,
+      viewRequest: props.viewRequest,
+      openView: props.openView,
+      completeViewRequest: props.completeViewRequest,
+    })
+  }
+
+  function LegacyChatViewEntry(props: PropsRuntime<'conversation.view'> & PropsRenderFactories) {
+    return props.renderFactorySlot('conversation.chat.surface', {
+      sessionId: props.sessionId,
+      active: true,
+      inspectCall: props.inspectCall,
+      viewRequest: props.viewRequest,
+      openView: props.openView,
+      completeViewRequest: props.completeViewRequest,
+    })
+  }
+
+  ctx.slots.inject('conversation.view.resident', () => ctx.slots.register({
+    name: 'conversation.view.resident',
+    id: 'chat',
+    order: 0,
+    label: () => t('view.chat'),
+    locale: NS,
+  }, ResidentChatViewEntry))
+
+  ctx.slots.inject('conversation.view', () => ctx.slots.register({
+    name: 'conversation.view',
+    id: 'chat',
+    order: 0,
+    label: () => t('view.chat'),
+    locale: NS,
+    store: chatStore,
+    inject: (sessionId: SessionId): ChatViewInjected => {
+      const binding = ctx.sessions.binding(sessionId)
+      if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
+      return {
+        ...nodeSources(binding),
+        fileDrag: ctx.fileDrag.actions,
+        hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
+        ...buildSessionCallbacks(binding),
+      }
+    },
+  }, LegacyChatViewEntry))
   registerFenceLayers(ctx)
 
   // The quota notice host lives in the frame-wide layer so a notice outlives
@@ -421,10 +506,10 @@ export function apply(ctx: Context): void {
   const statPillInject = () => ({ hooks: { performanceUsage } })
   ctx.slots.inject('conversation.composer.dock', function* () {
     yield ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'activity', order: 0, locale: NS, inject: statPillInject,
+      name: 'conversation.composer.dock', id: 'activity', order: 0, locale: NS, residency: 'rebind', inject: statPillInject,
     }, ActivityPill)
     yield ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, inject: statPillInject,
+      name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, residency: 'rebind', inject: statPillInject,
     }, UsagePill)
   })
 

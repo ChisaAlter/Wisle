@@ -13,6 +13,7 @@ import {
   IconRefreshOutline16,
 } from './primitives.js';
 import { BUILTIN_REGISTRY_IDS, copyTextToClipboard, maskEmail, safeHttpsIconUrl, unwrapSwitchChecked } from './utils.js';
+import { acpCatalogStore } from './catalog-store.js';
 import {
   syncDraftFromAgent as syncAgentDraft,
   patchCatalogAgent,
@@ -326,6 +327,7 @@ export function AgentsSettingsSection({ rpc, t }) {
     if (expectedSeq !== undefined && catalogSeqRef.current !== expectedSeq) return catalogSeqRef.current;
     catalogSeqRef.current += 1;
     setCatalog(next);
+    acpCatalogStore.setCatalog(next);
     return catalogSeqRef.current;
   }, []);
 
@@ -336,6 +338,7 @@ export function AgentsSettingsSection({ rpc, t }) {
       const next = await rpc('catalog', { refreshAccounts });
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {
         setCatalog(next);
+        acpCatalogStore.setCatalog(next);
       }
     } catch (err) {
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {

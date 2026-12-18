@@ -502,6 +502,7 @@ code {
 .row-meta.evidence {
   margin-top: 4px;
   font-family: var(--ds-font-family-code);
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1082,7 +1083,7 @@ details.comp-manage[open] > summary svg,
   line-height: 18px;
 }
 .comp-row .row-meta { overflow-wrap: anywhere; }
-.comp-failure, .update-fail { margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
+.comp-failure, .update-fail { margin: 4px 0 0; max-height: 120px; overflow-y: auto; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
 .comp-failure[hidden], .update-fail[hidden] { display: none; }
 .home-component .comp-failure { margin: 0 0 8px; }
 
@@ -1357,6 +1358,8 @@ details.comp-manage[open] > summary svg,
 
 .recovery-verdict {
   margin: 12px 0;
+  max-height: 160px;
+  overflow-y: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   color: var(--dsw-alias-label-secondary);

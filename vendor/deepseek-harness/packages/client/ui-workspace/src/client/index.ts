@@ -422,6 +422,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       }]
     }),
   }), 'workspace: directory action menu items')
+  const mainSessionIdSource: HostObservable<SessionId | undefined> = sessions.mainSessionId ?? {
+    getSnapshot: () => {
+      const state = sessions.list.getSnapshot()
+      for (const id of state.ids) {
+        if ((state.byId[id]?.retainedBy.mainView ?? 0) > 0) return id
+      }
+      return undefined
+    },
+    subscribe: listener => sessions.list.subscribe(listener),
+  }
   const browserInjected = (): WorkspaceBrowserInjected => ({
     settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
     requestSessionDelete: (sessionId, title) => { sessionDeleteRequest.set({ sessionId, title }) },
@@ -464,7 +474,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, sessionDeleteRequest, directoryActionFailure, contextMenuTarget: ctx.contextMenus.active, directoryFlow: browserFlowSource, hostInfo,
       workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog,
-      sessionNavigation: uiWorkspace.sessionNavigation, directoryActions: uiWorkspace.directoryActions },
+      sessionNavigation: uiWorkspace.sessionNavigation, directoryActions: uiWorkspace.directoryActions,
+      mainSessionId: mainSessionIdSource },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),
@@ -532,6 +543,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     }, RowActionToast)
   })
   const sessionTabBarInjected = (): SessionTabBarInjected => ({
+    hooks: { mainSessionId: mainSessionIdSource },
     openSession: (sessionId) => { uiWorkspace.openSession(sessionId) },
     startSession: () => { uiWorkspace.startSession() },
     focusConversation: () => { ctx.layout.selectPanel(null) },

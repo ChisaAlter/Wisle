@@ -4313,12 +4313,16 @@ function start(ctx) {
   }, "dsh-pad: styles");
   const client = new PadClient();
   const Dock = createDock(client);
+  function DockEntranceActive({ t, useSessions, snapshot }) {
+    const blank = useSessions((state) => Object.values(state.byId).some((session) => (session.retainedBy.mainView ?? 0) > 0 && !session.presentation && session.blank && !session.running));
+    if (blank) return null;
+    const resetKey = JSON.stringify([snapshot.layout, snapshot.panels.map((panel) => [panel.id, panel.version])]);
+    return (0, import_react6.createElement)(RenderBoundary, { t, resetKey, dock: true }, (0, import_react6.createElement)(Dock, { t }));
+  }
   function DockEntrance(props) {
     const snapshot = (0, import_react6.useSyncExternalStore)(client.subscribe, client.getSnapshot);
-    const blank = props.useSessions((state) => Object.values(state.byId).some((session) => (session.retainedBy.mainView ?? 0) > 0 && !session.presentation && session.blank && !session.running));
-    if (blank || snapshot.panels.length === 0) return null;
-    const resetKey = JSON.stringify([snapshot.layout, snapshot.panels.map((panel) => [panel.id, panel.version])]);
-    return (0, import_react6.createElement)(RenderBoundary, { t: props.t, resetKey, dock: true }, (0, import_react6.createElement)(Dock, { t: props.t }));
+    if (snapshot.panels.length === 0) return null;
+    return (0, import_react6.createElement)(DockEntranceActive, { t: props.t, useSessions: props.useSessions, snapshot });
   }
   recoverableSlot(ctx, "shell.overlay", "dsh-pad", () => ctx.slots.register({
     name: "shell.overlay",

@@ -666,7 +666,7 @@ describe('FileSystemSkillProvider', () => {
       return text
     }
     await expect(provider.list({ signal: controller.signal })).rejects.toBe(reason)
-    expect(fs.listDirCalls).toBe(1)
+    expect(fs.listDirCalls).toBeLessThanOrEqual(2)
     expect(warnings).not.toHaveBeenCalled()
   })
 

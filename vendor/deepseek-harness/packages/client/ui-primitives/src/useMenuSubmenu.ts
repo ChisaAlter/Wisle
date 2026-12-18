@@ -1,6 +1,6 @@
 /** Owns one menu's child layout mode, pointer grace, and focus transitions. */
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { RefObject, SyntheticEvent } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { MutableRefObject, RefObject, SyntheticEvent } from 'react'
 import type { MenuEntry, MenuItem } from './Menu.tsx'
 import { submenuNeedsPage } from './menu-submenu-position.ts'
 import { usePointerGrace } from './pointer-grace.ts'
@@ -14,10 +14,20 @@ export function menuHoverAllowed(event: { pointerType: string }): boolean {
   return event.pointerType !== 'touch' && window.matchMedia('(any-hover: hover)').matches
 }
 
-interface MenuSubmenu {
+/** Narrow recursive handle a mounted child SubmenuPanel registers with its parent. */
+export interface SubmenuChildHandle {
+  contains: (node: Node | null) => boolean
+  activeList: (focused: Node | null) => HTMLDivElement | null
+  returnToParent: () => boolean
+  hasPageDescendant: () => boolean
+}
+
+export interface MenuSubmenu {
   entry: (MenuItem & { submenu: readonly MenuEntry[] }) | undefined
   panelRef: RefObject<HTMLDivElement>
-  /** CSS anchor name of the root card's anchor box; the child card is placed against it. */
+  /** Registered recursive child handle for nested submenus (depth >= 2). */
+  childHandle: MutableRefObject<SubmenuChildHandle | null>
+  /** CSS anchor name of the parent card's anchor box; the child card is placed against it. */
   parentAnchor: string
   /** Whether the layout mode for the current child is known; the card stays hidden until it is. */
   measured: boolean
@@ -25,17 +35,22 @@ interface MenuSubmenu {
   hidden: boolean
   contains: (node: Node | null) => boolean
   activeList: (focused: Node | null) => HTMLDivElement | null
+  /** Whether this submenu or any deeper nested submenu is currently in single-panel page layout. */
+  hasPageDescendant: () => boolean
   /** Returns false when no visible child can handle the navigation. */
   returnToParent: () => boolean
   openChild: (id: string, target: HTMLButtonElement, enter?: boolean) => void
   focusParent: (id: string, target: HTMLButtonElement) => void
+  /** Arm close for leaving a parent trigger row (stays scoped to this level). */
   leave: () => void
+  /** Arm close for leaving the child panel itself (propagates to ancestor panels). */
+  leavePanel: () => void
   cancelClose: () => void
   collapseFrom: (event: SyntheticEvent<HTMLDivElement>) => void
 }
 
-/** Manage a single child card without owning the root menu's document listeners.
- * @param options - current entries, root lifetime, and fallback focus destination.
+/** Manage a child card (and delegate recursively to deeper nested submenus) without owning the root menu's document listeners.
+ * @param options - current entries, parent lifetime, ancestor grace hooks, and fallback focus destination.
  * @returns child rendering data and narrow interaction operations.
  */
 export function useMenuSubmenu(options: {
@@ -45,10 +60,17 @@ export function useMenuSubmenu(options: {
   listRef: RefObject<HTMLDivElement>
   searchRowsRef: RefObject<HTMLDivElement>
   refocusAnchor: () => void
+  onCancelParentClose?: (() => void) | undefined
+  onLeaveParent?: (() => void) | undefined
 }): MenuSubmenu {
-  const { open, items, footer, listRef, searchRowsRef, refocusAnchor } = options
+  const { open, items, footer, listRef, searchRowsRef, refocusAnchor, onCancelParentClose, onLeaveParent } = options
   const [expanded, setExpanded] = useState<{ id: string; trigger: HTMLButtonElement; activated: boolean } | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const childHandle = useRef<SubmenuChildHandle | null>(null)
+  const onCancelParentCloseRef = useRef(onCancelParentClose)
+  onCancelParentCloseRef.current = onCancelParentClose
+  const onLeaveParentRef = useRef(onLeaveParent)
+  onLeaveParentRef.current = onLeaveParent
   // A DOM target suppresses its focus-open handler until focus restoration completes.
   const pendingFocus = useRef<'child' | HTMLButtonElement | null>(null)
   const entry = [...items, ...(footer ?? [])].find((item): item is MenuItem & { submenu: readonly MenuEntry[] } =>
@@ -59,15 +81,21 @@ export function useMenuSubmenu(options: {
   const parentAnchor = `--dsh-submenu-parent-${anchorId}`
   // Null until the active child has been measured against the layout viewport.
   const [needsPage, setNeedsPage] = useState<boolean | null>(null)
-  const contains = (node: Node | null): boolean => panelRef.current?.contains(node) === true
+  const needsPageRef = useRef<boolean | null>(needsPage)
+  needsPageRef.current = needsPage
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+  const contains = (node: Node | null): boolean =>
+    panelRef.current?.contains(node) === true || childHandle.current?.contains(node) === true
   const invalidated = expanded !== null && entry === undefined
   // These reads precede React removing an invalidated panel or a page's return row.
   const active = document.activeElement
   const restoreInvalidatedFocus = open && invalidated && (contains(active) || trigger === active)
-  const backWasFocused = contains(active) && active?.hasAttribute('data-menu-back') === true
+  const backWasFocused = panelRef.current?.contains(active) === true && active?.hasAttribute('data-menu-back') === true
   const measured = needsPage !== null
   const page = entry !== undefined && expanded?.activated === true && needsPage === true
   const hidden = !measured || (needsPage && !page)
+  const hasPageDescendant = (): boolean => page || childHandle.current?.hasPageDescendant() === true
   // CSS anchors place the card against the parent card. JavaScript selects the layout and
   // supplies two lengths: the card's natural height and the active row's offset from the
   // parent card's top. Both are relative sizes, so page zoom and panning leave them valid.
@@ -75,7 +103,10 @@ export function useMenuSubmenu(options: {
   useLayoutEffect(() => {
     const panel = panelRef.current
     const parent = listRef.current
-    if (!visible || panel === null || parent === null || trigger === null) { setNeedsPage(null); return }
+    if (!visible || panel === null || parent === null || trigger === null) {
+      if (needsPageRef.current !== null) setNeedsPage(null)
+      return
+    }
     const measureRow = (): void => {
       panel.style.setProperty('--dsh-submenu-row-offset', `${trigger.getBoundingClientRect().top - parent.getBoundingClientRect().top}px`)
     }
@@ -88,7 +119,8 @@ export function useMenuSubmenu(options: {
       if (layout !== null) panel.setAttribute('data-submenu-layout', layout)
       measureRow()
       const viewport = document.documentElement.clientWidth || window.innerWidth
-      setNeedsPage(submenuNeedsPage(parent.getBoundingClientRect(), width, viewport))
+      const nextNeedsPage = submenuNeedsPage(parent.getBoundingClientRect(), width, viewport)
+      if (needsPageRef.current !== nextNeedsPage) setNeedsPage(nextNeedsPage)
     }
     measure()
     window.addEventListener('resize', measure)
@@ -107,17 +139,21 @@ export function useMenuSubmenu(options: {
       ?? panel?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     first?.focus()
   }
+  const { arm: armClose, cancel: cancelOwnClose } = usePointerGrace(() => { if (!hasPageDescendant()) collapse() })
+  const cancelClose = useCallback((): void => {
+    cancelOwnClose()
+    onCancelParentCloseRef.current?.()
+  }, [cancelOwnClose])
   const returnToParent = (): void => {
     cancelClose()
     pendingFocus.current = trigger
     setExpanded(null)
   }
   const collapse = (): void => {
-    cancelClose()
+    cancelOwnClose()
     if (contains(document.activeElement)) returnToParent()
     else setExpanded(null)
   }
-  const { arm: armClose, cancel: cancelClose } = usePointerGrace(() => { if (!page) collapse() })
   const openChild = (id: string, target: HTMLButtonElement, enter = false): void => {
     cancelClose()
     if (trigger !== target && contains(document.activeElement)) {
@@ -133,9 +169,9 @@ export function useMenuSubmenu(options: {
   }
   useLayoutEffect(() => {
     if (!open || invalidated) {
-      cancelClose()
+      cancelOwnClose()
       pendingFocus.current = null
-      setExpanded(null)
+      if (expandedRef.current !== null) setExpanded(null)
       if (restoreInvalidatedFocus && (document.activeElement === document.body || document.activeElement === trigger)) {
         const target = trigger?.isConnected === true && !trigger.disabled ? trigger
           : listRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
@@ -156,7 +192,7 @@ export function useMenuSubmenu(options: {
       focusFirstChild()
       pendingFocus.current = null
     }
-  }, [open, entry, needsPage, page, hidden, invalidated, restoreInvalidatedFocus, backWasFocused, cancelClose])
+  }, [open, entry, needsPage, page, hidden, invalidated, restoreInvalidatedFocus, backWasFocused, cancelOwnClose])
 
   const collapseFrom = (event: SyntheticEvent<HTMLDivElement>): void => {
     // React DOM normalizes text-node event targets to their parent element.
@@ -165,11 +201,26 @@ export function useMenuSubmenu(options: {
     const rootRows = searchRowsRef.current ?? listRef.current
     if (rootRows !== null && row.closest(menuPopupSelector) === rootRows) collapse()
   }
+  const leave = (): void => { if (!hasPageDescendant()) armClose() }
+  const leavePanel = (): void => {
+    if (!hasPageDescendant()) {
+      armClose()
+      onLeaveParentRef.current?.()
+    }
+  }
   return {
-    entry, panelRef, parentAnchor, measured, page, hidden,
+    entry, panelRef, childHandle, parentAnchor, measured, page, hidden,
     contains,
-    activeList: (focused: Node | null) => page || contains(focused) ? panelRef.current : searchRowsRef.current ?? listRef.current,
+    hasPageDescendant,
+    activeList: (focused: Node | null) => {
+      const child = childHandle.current
+      if (child !== null && (child.hasPageDescendant() || child.contains(focused))) {
+        return child.activeList(focused)
+      }
+      return page || panelRef.current?.contains(focused) === true ? panelRef.current : searchRowsRef.current ?? listRef.current
+    },
     returnToParent: (): boolean => {
+      if (childHandle.current?.returnToParent() === true) return true
       if (entry === undefined || hidden) return false
       returnToParent()
       return true
@@ -178,7 +229,8 @@ export function useMenuSubmenu(options: {
     focusParent: (id: string, target: HTMLButtonElement): void => {
       if (pendingFocus.current !== target) openChild(id, target)
     },
-    leave: (): void => { if (!page) armClose() },
+    leave,
+    leavePanel,
     cancelClose,
     collapseFrom,
   }

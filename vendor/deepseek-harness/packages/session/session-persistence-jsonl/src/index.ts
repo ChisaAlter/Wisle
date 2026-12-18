@@ -45,6 +45,25 @@ import {
 import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
+import {
+  buildReadModelIndex,
+  compressBoundedZstdEventFrames,
+  computeBoundaryDigestFromBuffer,
+  computeBoundaryDigestFromFile,
+  computePaginatedCutFromIndex,
+  computeReadModelIntegrityDigest,
+  loadReadModelFile,
+  publishReadModelAtomic,
+  READ_MODEL_DIR_NAME,
+  readEventsFromIndexedFrames,
+  readModelPath,
+  tryIncrementalCatchUp,
+  verifyReadModelIndex,
+  type IndexedPageReadOptions,
+  type IndexedPageReadResult,
+  type ReadModelProjectionCheckpoint,
+  type SessionReadModelIndex,
+} from './read-model.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
 import { prepareCatalogFacts } from './catalog-migration.ts'
@@ -71,13 +90,47 @@ interface PreparedLegacySession {
 }
 
 export type { JsonlCompression } from './format.ts'
+export {
+  buildReadModelIndex,
+  compressBoundedZstdEventFrames,
+  computeBoundaryDigestFromBuffer,
+  computeBoundaryDigestFromFile,
+  computePaginatedCutFromIndex,
+  computeReadModelIntegrityDigest,
+  MAX_ZSTD_FRAME_EVENTS,
+  MAX_ZSTD_FRAME_UNCOMPRESSED_BYTES,
+  READ_MODEL_DIR_NAME,
+  READ_MODEL_LARGE_PAYLOAD_THRESHOLD_BYTES,
+  READ_MODEL_MAX_CATCHUP_BYTES,
+  READ_MODEL_MAX_CATCHUP_FRAMES,
+  READ_MODEL_SCHEMA_VERSION,
+  READ_MODEL_TAIL_CACHE_MAX_BYTES,
+  READ_MODEL_TAIL_CACHE_MAX_EVENTS,
+  readModelPath,
+  splitEventsForZstdFrames,
+  verifyReadModelIndex,
+} from './read-model.ts'
+export type {
+  IndexedPageReadOptions,
+  IndexedPageReadResult,
+  PersistenceReadTrace,
+  ReadContextSeed,
+  ReadModelCheckpoint,
+  ReadModelFrameEntry,
+  ReadModelLargePayload,
+  ReadModelMessageEntry,
+  ReadModelProjectionCheckpoint,
+  ReadModelTailCache,
+  ReadModelTurnEntry,
+  SessionReadModelIndex,
+} from './read-model.ts'
 
 /**
- * Internal handoff-reuse policy, not deployment configuration: a cold
- * observation and the resume that immediately follows it reuse one parsed
- * log, so the memo only needs the sessions in flight between those steps.
+ * Internal handoff-reuse policy, not deployment configuration: retains
+ * recently decoded current/prepared logs across session switches and
+ * follow-to-resume handoffs so cold switches avoid redundant decompression.
  */
-const COLD_LOG_MEMO_MAX_ENTRIES = 2
+const COLD_LOG_MEMO_MAX_ENTRIES = 16
 
 const DEFAULT_COMPRESSION: JsonlCompression = 'zstd'
 /**
@@ -212,6 +265,51 @@ interface ResolvedJsonlGeneration {
   readonly sourcePath: string
   readonly sourceVersion: number
   readonly currentPath: string
+}
+
+/** Cached location of one discovered Session artifact in {@link SessionCatalogIndex}. */
+interface SessionCatalogEntry extends ResolvedJsonlGeneration {
+  readonly dir: string
+}
+
+/**
+ * In-memory O(1) index mapping Session ids to their resolved artifact locations.
+ * Populated by `list()`, `materialize()`, `publishStoredMigration()`, and `findLog()`,
+ * and invalidated on `delete()` or ENOENT mismatch so callers fall back to full scan.
+ */
+class SessionCatalogIndex {
+  private readonly entries = new Map<SessionId, SessionCatalogEntry>()
+
+  get(id: SessionId): SessionCatalogEntry | undefined {
+    return this.entries.get(id)
+  }
+
+  set(id: SessionId, resolved: ResolvedJsonlGeneration): void {
+    this.entries.set(id, {
+      dir: dirname(resolved.sourcePath),
+      sourcePath: resolved.sourcePath,
+      sourceVersion: resolved.sourceVersion,
+      currentPath: resolved.currentPath,
+    })
+  }
+
+  delete(id: SessionId): void {
+    this.entries.delete(id)
+  }
+
+  syncListed(
+    listed: Iterable<readonly [SessionId, ResolvedJsonlGeneration]>,
+    scannedSourcePaths: ReadonlySet<string>,
+  ): void {
+    for (const [id, entry] of this.entries) {
+      if (!scannedSourcePaths.has(entry.sourcePath)) {
+        this.entries.delete(id)
+      }
+    }
+    for (const [id, resolved] of listed) {
+      this.set(id, resolved)
+    }
+  }
 }
 
 /** One listed generation header and the file revision it was read from. */
@@ -370,6 +468,12 @@ export class JsonlSessionPersistence extends SessionPersistence {
   private listedHeaders = new Map<string, ListedHeader>()
   /** One joinable decode/migration operation per selected historical Session file revision. */
   private readonly migrationPreparations = new Map<SessionId, MigrationPreparation>()
+  /** O(1) in-memory catalog of resolved Session log paths avoiding repeated full-root scans. */
+  private readonly catalogIndex = new SessionCatalogIndex()
+  /** Monotonic per-session local write counter guarding one-shot primed read handles. */
+  private readonly localWriteVersions = new Map<SessionId, number>()
+  /** Bounded in-memory LRU of verified Versioned Read Model sidecars keyed by session id. */
+  private readonly readModelCache = new Map<SessionId, SessionReadModelIndex>()
 
   /**
    * @param ctx - context used for scoped diagnostics and filesystem reads.
@@ -501,6 +605,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       if (pending !== undefined) {
         return this.tracker.adopt(new JsonlSessionHandle(this, id, pending.header, 'read', { cursor: 0, materialized: false, inheritedEventCount: pending.inheritedEventCount }))
       }
+      const writeVersion = this.localWriteVersionOf(id)
       let stored: StoredLog
       try {
         stored = await this.requireStoredLog(id, options?.signal)
@@ -515,12 +620,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
           materialized: true,
           inheritedEventCount: stored.inheritedEventCount,
           primed: stored,
+          primedStatus: 'prepared',
         }
       } else {
         state = {
           cursor: 0,
           materialized: true,
           inheritedEventCount: stored.inheritedEventCount,
+          primed: stored,
+          primedStatus: 'current',
+          primedWriteVersion: writeVersion,
         }
       }
       return this.tracker.adopt(new JsonlSessionHandle(this, id, stored.meta, 'read', state))
@@ -591,11 +700,19 @@ export class JsonlSessionPersistence extends SessionPersistence {
     if (selected === undefined) {
       if (!wasPending) throw new SessionPersistenceNotFoundError(id)
       this.coldLogMemo.delete(id)
+      this.readModelCache.delete(id)
+      this.catalogIndex.delete(id)
+      this.bumpLocalWriteVersion(id)
+      await rm(readModelPath(this.root, id), { force: true }).catch(() => {})
       this.ctx.emit('session-persistence/deleted', id)
       return
     }
     const dir = dirname(selected.sourcePath)
     this.coldLogMemo.delete(id)
+    this.readModelCache.delete(id)
+    this.catalogIndex.delete(id)
+    this.bumpLocalWriteVersion(id)
+    await rm(readModelPath(this.root, id), { force: true }).catch(() => {})
     await rm(dir, { recursive: true, force: true })
     try {
       await rm(dirname(dir))
@@ -640,7 +757,10 @@ export class JsonlSessionPersistence extends SessionPersistence {
       }
     } catch (error: unknown) {
       options?.signal?.throwIfAborted()
-      if (isENOENT(error)) return undefined
+      if (isENOENT(error)) {
+        this.catalogIndex.delete(id)
+        return undefined
+      }
       throw error
     }
   }
@@ -886,6 +1006,12 @@ export class JsonlSessionPersistence extends SessionPersistence {
       inheritedEventCount: stored.inheritedEventCount,
       revision: fileRevision(identity),
     }
+    this.catalogIndex.set(id, {
+      sourcePath: migration.source.currentPath,
+      sourceVersion: SESSION_FORMAT_VERSION,
+      currentPath: migration.source.currentPath,
+    })
+    this.bumpLocalWriteVersion(id)
     this.memoizeStoredLog(id, published)
     return published
   }
@@ -922,7 +1048,13 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   async readStoredLog(path: string, expectedId: SessionId, signal?: AbortSignal): Promise<CurrentStoredLog> {
     signal?.throwIfAborted()
-    const probe = fileRevision(await stat(path, { bigint: true }))
+    let probe: PersistenceRevision
+    try {
+      probe = fileRevision(await stat(path, { bigint: true }))
+    } catch (error: unknown) {
+      if (isENOENT(error)) this.catalogIndex.delete(expectedId)
+      throw error
+    }
     const memoized = this.coldLogMemo.get(expectedId)
     if (memoized?.status === 'current' && memoized.revision === probe) {
       this.coldLogMemo.delete(expectedId)
@@ -993,6 +1125,528 @@ export class JsonlSessionPersistence extends SessionPersistence {
     return stored
   }
 
+  /**
+   * Read a bounded history page using the persistent, rebuildable Versioned Read Model.
+   * Falls back Fail-Closed to full V4 log validation and rebuilds the sidecar whenever
+   * the index is missing, stale beyond safe catch-up bounds, version-mismatched, or tampered.
+   * Never mutates the durable V4 log and never counts logical closers as durable seqs.
+   */
+  async readIndexedPage(
+    id: SessionId,
+    options: IndexedPageReadOptions,
+  ): Promise<IndexedPageReadResult> {
+    const { signal } = options
+    signal?.throwIfAborted()
+    await this.ensureRootEncoding()
+    signal?.throwIfAborted()
+    await this.tracker.closeCompletion(id)
+    signal?.throwIfAborted()
+
+    const tStat0 = performance.now()
+    const pending = this.tracker.pendingOf(id)
+    if (pending !== undefined) {
+      const persistenceStatMs = performance.now() - tStat0
+      return {
+        header: pending.header,
+        inheritedEventCount: pending.inheritedEventCount,
+        persistedEventCount: SessionLogOffset(0),
+        durableCommittedSeq: -1,
+        cursor: -1,
+        revision: pending.revision,
+        events: [],
+        hasMore: false,
+        contextSeed: {
+          ...(pending.header.agentPreset === undefined ? {} : { agentPreset: pending.header.agentPreset }),
+          blank: true,
+          pendingToolCallIds: [],
+          hasPendingInteraction: false,
+          continuationEnding: null,
+        },
+        largePayloadRanges: [],
+        trace: {
+          source: 'read-model',
+          persistenceStatMs,
+          logReadMs: 0,
+          decodeMs: 0,
+          framesRead: 0,
+          totalFrames: 0,
+          bytesRead: 0,
+          usedTailCache: true,
+        },
+      }
+    }
+
+    const selected = await this.findLog(id, signal)
+    if (selected === undefined) throw new SessionPersistenceNotFoundError(id)
+    if (selected.sourceVersion !== SESSION_FORMAT_VERSION) {
+      return this.readIndexedPageFullFallback(id, selected, options, tStat0, `non-current-v${selected.sourceVersion}`)
+    }
+
+    let identity: JsonlPhysicalIdentity
+    try {
+      identity = await stat(selected.sourcePath, { bigint: true })
+    } catch (error: unknown) {
+      if (isENOENT(error)) {
+        this.catalogIndex.delete(id)
+        throw new SessionPersistenceNotFoundError(id)
+      }
+      throw error
+    }
+    signal?.throwIfAborted()
+    const revision = fileRevision(identity)
+    const sizeBytes = Number(identity.size)
+    const boundaryDigest = await computeBoundaryDigestFromFile(selected.sourcePath, sizeBytes, signal)
+    const persistenceStatMs = performance.now() - tStat0
+
+    const sidecarPath = readModelPath(this.root, id)
+    let index: SessionReadModelIndex | undefined
+    let source: 'read-model' | 'read-model-catchup' = 'read-model'
+    let fallbackReason = 'missing'
+    let deferredPersist: (() => Promise<void>) | undefined
+
+    const memCached = this.readModelCache.get(id)
+    if (memCached !== undefined) {
+      const verified = verifyReadModelIndex(memCached, {
+        sessionId: id,
+        compression: this.compression,
+        sourceRevision: revision,
+        sourceSizeBytes: sizeBytes,
+        sourceBoundaryDigest: boundaryDigest,
+      })
+      if (verified.ok) {
+        index = verified.index
+      } else {
+        fallbackReason = verified.reason
+      }
+    }
+
+    if (index === undefined) {
+      const loaded = await loadReadModelFile(sidecarPath, signal)
+      if (loaded.parsed !== undefined) {
+        const verified = verifyReadModelIndex(loaded.parsed, {
+          sessionId: id,
+          compression: this.compression,
+          sourceRevision: revision,
+          sourceSizeBytes: sizeBytes,
+          sourceBoundaryDigest: boundaryDigest,
+        })
+        if (verified.ok) {
+          index = verified.index
+          this.memoizeReadModel(id, index)
+        } else {
+          // Try bounded incremental catch-up only when revision/size moved forward cleanly
+          const maybePrev = loaded.parsed as Partial<SessionReadModelIndex>
+          if ((verified.reason === 'revision-mismatch' || verified.reason === 'size-mismatch' || verified.reason === 'boundary-digest-mismatch')
+            && maybePrev.schemaVersion === 1
+            && maybePrev.formatVersion === SESSION_FORMAT_VERSION
+            && maybePrev.compression === this.compression
+            && maybePrev.sessionId === id
+            && typeof maybePrev.sourceSizeBytes === 'number'
+            && sizeBytes > maybePrev.sourceSizeBytes) {
+            const caughtUp = await tryIncrementalCatchUp(
+              selected.sourcePath,
+              maybePrev as SessionReadModelIndex,
+              { sourceRevision: revision, sourceSizeBytes: sizeBytes, sourceBoundaryDigest: boundaryDigest },
+              signal,
+            )
+            if (caughtUp !== undefined) {
+              index = caughtUp
+              source = 'read-model-catchup'
+              this.memoizeReadModel(id, index)
+              if (options.deferSidecarWrite === true) {
+                deferredPersist = () => publishReadModelAtomic(sidecarPath, caughtUp).catch(() => {})
+              } else {
+                await publishReadModelAtomic(sidecarPath, caughtUp).catch(() => {})
+              }
+            } else {
+              fallbackReason = `catchup-declined:${verified.reason}`
+            }
+          } else {
+            fallbackReason = verified.reason
+          }
+        }
+      } else {
+        fallbackReason = loaded.errorReason ?? 'missing'
+      }
+    }
+
+    if (index === undefined) {
+      return this.readIndexedPageFullFallback(id, selected, options, tStat0, fallbackReason)
+    }
+
+    try {
+      const served = await this.serveFromVerifiedReadModel(selected.sourcePath, index, options, source, persistenceStatMs)
+      return deferredPersist === undefined ? served : { ...served, persistSidecar: deferredPersist }
+    } catch (error: unknown) {
+      if (signal?.aborted) signal.throwIfAborted()
+      this.readModelCache.delete(id)
+      return this.readIndexedPageFullFallback(
+        id,
+        selected,
+        options,
+        tStat0,
+        `indexed-read-error:${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
+  /**
+   * Build and atomically publish a fresh Versioned Read Model sidecar for one current V4 Session.
+   * Useful for background index warmup and tests; never mutates the V4 log.
+   */
+  async ensureReadModel(
+    id: SessionId,
+    signal?: AbortSignal,
+    projectionCheckpoint?: ReadModelProjectionCheckpoint,
+  ): Promise<SessionReadModelIndex> {
+    signal?.throwIfAborted()
+    await this.ensureRootEncoding()
+    const selected = await this.findLog(id, signal)
+    if (selected === undefined) throw new SessionPersistenceNotFoundError(id)
+    if (selected.sourceVersion !== SESSION_FORMAT_VERSION) {
+      throw new Error(`cannot build read model for non-current session "${id}" (v${selected.sourceVersion})`)
+    }
+    const stable = await readStableJsonlFile(selected.sourcePath, signal)
+    const rev = fileRevision(stable.identity)
+    const stored = await this.decodeStoredLog(selected.sourcePath, id, stable.bytes, rev, signal)
+    const index = buildReadModelIndex({
+      header: stored.meta,
+      inheritedEventCount: stored.inheritedEventCount,
+      events: stored.events,
+      compression: this.compression,
+      sourceRevision: rev,
+      sourceSizeBytes: stable.bytes.byteLength,
+      sourceBoundaryDigest: computeBoundaryDigestFromBuffer(stable.bytes),
+      rawBuffer: stable.bytes,
+      ...(projectionCheckpoint === undefined ? {} : { projectionCheckpoint }),
+    })
+    this.memoizeReadModel(id, index)
+    await publishReadModelAtomic(readModelPath(this.root, id), index)
+    return index
+  }
+
+  /**
+   * Attach a verified projection snapshot to an existing Versioned Read Model sidecar
+   * strictly enforcing `asOfSeq <= durableCommittedSeq`. Fail-soft on I/O errors.
+   */
+  async updateReadModelProjections(
+    id: SessionId,
+    expectedRevision: string,
+    checkpoint: ReadModelProjectionCheckpoint,
+  ): Promise<boolean> {
+    const sidecarPath = readModelPath(this.root, id)
+    let index = this.readModelCache.get(id)
+    if (index === undefined || index.sourceRevision !== expectedRevision) {
+      const loaded = await loadReadModelFile(sidecarPath)
+      if (loaded.parsed === undefined) return false
+      const candidate = loaded.parsed as Partial<SessionReadModelIndex>
+      if (candidate.sourceRevision !== expectedRevision || candidate.sessionId !== id) return false
+      index = candidate as SessionReadModelIndex
+    }
+    if (checkpoint.asOfSeq > index.durableCommittedSeq) return false
+    const { integrityDigest: _old, ...rest } = index
+    const updatedBase: Omit<SessionReadModelIndex, 'integrityDigest'> = {
+      ...rest,
+      projectionCheckpoint: checkpoint,
+    }
+    const updated: SessionReadModelIndex = {
+      ...updatedBase,
+      integrityDigest: computeReadModelIntegrityDigest(updatedBase),
+    }
+    this.memoizeReadModel(id, updated)
+    try {
+      await publishReadModelAtomic(sidecarPath, updated)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private async serveFromVerifiedReadModel(
+    filePath: string,
+    index: SessionReadModelIndex,
+    options: IndexedPageReadOptions,
+    source: 'read-model' | 'read-model-catchup',
+    persistenceStatMs: number,
+  ): Promise<IndexedPageReadResult> {
+    const logicalMaxCursor = index.durableCommittedSeq + index.logicalClosers.length
+    if (options.throughSeq !== undefined && options.throughSeq > logicalMaxCursor) {
+      throw new Error(`requested throughSeq ${options.throughSeq} exceeds log cursor ${logicalMaxCursor}`)
+    }
+
+    // Single-event expansion request (for oversized ReadBlocks)
+    if (options.expandSeq !== undefined) {
+      const targetSeq = options.expandSeq
+      let events: SessionEvent[] = []
+      let framesRead = 0
+      let bytesRead = 0
+      let logReadMs = 0
+      let decodeMs = 0
+      let usedTailCache = false
+      if (targetSeq > index.durableCommittedSeq) {
+        const closer = index.logicalClosers.find(ev => ev.seq === targetSeq)
+        if (closer !== undefined) events = [closer]
+        usedTailCache = true
+      } else if (index.tailCache !== undefined && targetSeq >= index.tailCache.startSeq && targetSeq <= index.tailCache.endSeq) {
+        const found = index.tailCache.events[targetSeq - index.tailCache.startSeq]
+        if (found !== undefined && found.seq === targetSeq) events = [found]
+        usedTailCache = true
+      } else {
+        const read = await readEventsFromIndexedFrames(filePath, index, targetSeq, targetSeq, options.signal)
+        events = read.events
+        framesRead = read.framesRead
+        bytesRead = read.bytesRead
+        logReadMs = read.logReadMs
+        decodeMs = read.decodeMs
+      }
+      const checkpoint = index.checkpoints.at(-1)
+      return {
+        header: index.header,
+        inheritedEventCount: SessionLogOffset(index.inheritedEventCount),
+        persistedEventCount: SessionLogOffset(index.durableCommittedSeq + 1),
+        durableCommittedSeq: index.durableCommittedSeq,
+        cursor: options.throughSeq ?? logicalMaxCursor,
+        revision: index.sourceRevision,
+        events,
+        hasMore: targetSeq > 0,
+        contextSeed: checkpoint?.context ?? {
+          ...(index.header.agentPreset === undefined ? {} : { agentPreset: index.header.agentPreset }),
+          blank: index.turns.length === 0,
+          pendingToolCallIds: [],
+          hasPendingInteraction: false,
+          continuationEnding: null,
+        },
+        ...(checkpoint === undefined ? {} : { checkpoint }),
+        ...(index.projectionCheckpoint === undefined ? {} : { projectionCheckpoint: index.projectionCheckpoint }),
+        largePayloadRanges: index.largePayloadRanges,
+        trace: {
+          source,
+          persistenceStatMs,
+          logReadMs,
+          decodeMs,
+          framesRead,
+          totalFrames: index.frames.length,
+          bytesRead,
+          usedTailCache,
+        },
+      }
+    }
+
+    const { logicalCursor, cut, end, hasMore } = computePaginatedCutFromIndex(index, {
+      ...(options.beforeSeq === undefined ? {} : { beforeSeq: options.beforeSeq }),
+      ...(options.throughSeq === undefined ? {} : { throughSeq: options.throughSeq }),
+      maxMessages: options.maxMessages,
+      ...(options.turnWindow === undefined ? {} : { turnWindow: options.turnWindow }),
+      ...(options.anchor === undefined ? {} : { anchor: options.anchor }),
+    })
+
+    const durableEndInclusive = Math.min(end - 1, index.durableCommittedSeq)
+    let durableEvents: SessionEvent[] = []
+    let framesRead = 0
+    let bytesRead = 0
+    let logReadMs = 0
+    let decodeMs = 0
+    let usedTailCache = false
+
+    if (durableEndInclusive >= cut) {
+      if (index.tailCache !== undefined
+        && cut >= index.tailCache.startSeq
+        && durableEndInclusive <= index.tailCache.endSeq) {
+        const startOffset = cut - index.tailCache.startSeq
+        const endOffset = durableEndInclusive - index.tailCache.startSeq + 1
+        durableEvents = index.tailCache.events.slice(startOffset, endOffset)
+        usedTailCache = true
+      } else {
+        const read = await readEventsFromIndexedFrames(
+          filePath,
+          index,
+          cut,
+          durableEndInclusive,
+          options.signal,
+        )
+        durableEvents = read.events
+        framesRead = read.framesRead
+        bytesRead = read.bytesRead
+        logReadMs = read.logReadMs
+        decodeMs = read.decodeMs
+      }
+    }
+
+    // Attach any logical interrupted-turn closers falling within [cut, end)
+    let pageEvents: SessionEvent[] = durableEvents
+    if (end - 1 > index.durableCommittedSeq && index.logicalClosers.length > 0) {
+      const closersInRange = index.logicalClosers.filter(ev => ev.seq >= cut && ev.seq < end)
+      if (closersInRange.length > 0) {
+        pageEvents = [...durableEvents, ...closersInRange]
+      }
+    }
+
+    // Pick nearest checkpoint <= cut (or latest checkpoint for tail context)
+    const checkpoint = index.checkpoints.at(-1)
+    return {
+      header: index.header,
+      inheritedEventCount: SessionLogOffset(index.inheritedEventCount),
+      persistedEventCount: SessionLogOffset(index.durableCommittedSeq + 1),
+      durableCommittedSeq: index.durableCommittedSeq,
+      cursor: logicalCursor,
+      revision: index.sourceRevision,
+      events: pageEvents,
+      hasMore,
+      contextSeed: checkpoint?.context ?? {
+        ...(index.header.agentPreset === undefined ? {} : { agentPreset: index.header.agentPreset }),
+        blank: index.turns.length === 0,
+        pendingToolCallIds: [],
+        hasPendingInteraction: false,
+        continuationEnding: null,
+      },
+      ...(checkpoint === undefined ? {} : { checkpoint }),
+      ...(index.projectionCheckpoint === undefined ? {} : { projectionCheckpoint: index.projectionCheckpoint }),
+      largePayloadRanges: index.largePayloadRanges,
+      trace: {
+        source,
+        persistenceStatMs,
+        logReadMs,
+        decodeMs,
+        framesRead,
+        totalFrames: index.frames.length,
+        bytesRead,
+        usedTailCache,
+      },
+    }
+  }
+
+  /** Fail-Closed full V4 read + validation + atomic sidecar rebuild. */
+  private async readIndexedPageFullFallback(
+    id: SessionId,
+    selected: ResolvedJsonlGeneration,
+    options: IndexedPageReadOptions,
+    tStat0: number,
+    fallbackReason: string,
+  ): Promise<IndexedPageReadResult> {
+    const tRead0 = performance.now()
+    const persistenceStatMs = tRead0 - tStat0
+    let stored: StoredLog
+    let rawBuffer: Buffer | undefined
+    let sourceSizeBytes = 0
+    let sourceBoundaryDigest = ''
+    let logReadMs = 0
+    let decodeMs = 0
+
+    if (selected.sourceVersion === SESSION_FORMAT_VERSION) {
+      const stable = await readStableJsonlFile(selected.sourcePath, options.signal)
+      logReadMs = performance.now() - tRead0
+      const tDecode0 = performance.now()
+      rawBuffer = stable.bytes
+      sourceSizeBytes = stable.bytes.byteLength
+      sourceBoundaryDigest = computeBoundaryDigestFromBuffer(stable.bytes)
+      stored = await this.decodeStoredLog(
+        selected.sourcePath,
+        id,
+        stable.bytes,
+        fileRevision(stable.identity),
+        options.signal,
+      )
+      decodeMs = performance.now() - tDecode0
+    } else {
+      stored = await this.requireStoredLog(id, options.signal)
+      decodeMs = performance.now() - tRead0
+    }
+
+    const index = buildReadModelIndex({
+      header: stored.meta,
+      inheritedEventCount: stored.inheritedEventCount,
+      events: stored.events,
+      compression: this.compression,
+      sourceRevision: stored.revision,
+      sourceSizeBytes,
+      sourceBoundaryDigest,
+      ...(rawBuffer === undefined ? {} : { rawBuffer }),
+    })
+
+    // Only publish persistent sidecars for durable current V4 artifacts with no torn tail.
+    let persistSidecar: (() => Promise<void>) | undefined
+    if (stored.status === 'current' && stored.tornTruncateTo === undefined && rawBuffer !== undefined) {
+      this.memoizeReadModel(id, index)
+      const targetPath = readModelPath(this.root, id)
+      if (options.deferSidecarWrite === true) {
+        persistSidecar = () => publishReadModelAtomic(targetPath, index).catch(() => {})
+      } else {
+        await publishReadModelAtomic(targetPath, index).catch(() => {})
+      }
+    }
+
+    const allEvents = index.logicalClosers.length > 0
+      ? [...stored.events, ...index.logicalClosers]
+      : stored.events
+    const logicalMaxCursor = allEvents.length - 1
+    if (options.throughSeq !== undefined && options.throughSeq > logicalMaxCursor) {
+      throw new Error(`requested throughSeq ${options.throughSeq} exceeds log cursor ${logicalMaxCursor}`)
+    }
+
+    let pageEvents: SessionEvent[]
+    let hasMore: boolean
+    let logicalCursor: number
+    if (options.expandSeq !== undefined) {
+      const found = allEvents[options.expandSeq]
+      pageEvents = found === undefined ? [] : [found]
+      hasMore = options.expandSeq > 0
+      logicalCursor = options.throughSeq ?? logicalMaxCursor
+    } else {
+      const cutResult = computePaginatedCutFromIndex(index, {
+        ...(options.beforeSeq === undefined ? {} : { beforeSeq: options.beforeSeq }),
+        ...(options.throughSeq === undefined ? {} : { throughSeq: options.throughSeq }),
+        maxMessages: options.maxMessages,
+        ...(options.turnWindow === undefined ? {} : { turnWindow: options.turnWindow }),
+        ...(options.anchor === undefined ? {} : { anchor: options.anchor }),
+      })
+      logicalCursor = cutResult.logicalCursor
+      pageEvents = allEvents.slice(cutResult.cut, cutResult.end)
+      hasMore = cutResult.hasMore
+    }
+
+    const checkpoint = index.checkpoints.at(-1)
+    return {
+      header: stored.meta,
+      inheritedEventCount: stored.inheritedEventCount,
+      persistedEventCount: SessionLogOffset(stored.events.length),
+      durableCommittedSeq: index.durableCommittedSeq,
+      cursor: logicalCursor,
+      revision: stored.revision,
+      events: pageEvents,
+      hasMore,
+      contextSeed: checkpoint?.context ?? {
+        ...(stored.meta.agentPreset === undefined ? {} : { agentPreset: stored.meta.agentPreset }),
+        blank: index.turns.length === 0,
+        pendingToolCallIds: [],
+        hasPendingInteraction: false,
+        continuationEnding: null,
+      },
+      ...(checkpoint === undefined ? {} : { checkpoint }),
+      largePayloadRanges: index.largePayloadRanges,
+      ...(persistSidecar === undefined ? {} : { persistSidecar }),
+      trace: {
+        source: 'full-fallback',
+        fallbackReason,
+        persistenceStatMs,
+        logReadMs,
+        decodeMs,
+        framesRead: index.frames.length,
+        totalFrames: index.frames.length,
+        bytesRead: sourceSizeBytes,
+        usedTailCache: false,
+      },
+    }
+  }
+
+  private memoizeReadModel(id: SessionId, index: SessionReadModelIndex): void {
+    this.readModelCache.delete(id)
+    this.readModelCache.set(id, index)
+    for (const oldest of this.readModelCache.keys()) {
+      if (this.readModelCache.size <= 128) break
+      this.readModelCache.delete(oldest)
+    }
+  }
+
   /** Insert one parsed log into the bounded handoff cache. */
   private memoizeStoredLog(id: SessionId, stored: StoredLog): void {
     this.coldLogMemo.delete(id)
@@ -1037,6 +1691,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
     inheritedEventCount: SessionLogOffsetType,
   ): Promise<void> {
     this.coldLogMemo.delete(header.id)
+    this.readModelCache.delete(header.id)
+    this.bumpLocalWriteVersion(header.id)
     await this.ensureRootEncoding()
     if (isMaterialized) {
       await this.appendLines(header, events)
@@ -1053,6 +1709,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   async persistHeader(header: SessionHeader, inheritedEventCount: SessionLogOffsetType): Promise<void> {
     this.coldLogMemo.delete(header.id)
+    this.readModelCache.delete(header.id)
+    this.bumpLocalWriteVersion(header.id)
     await this.ensureRootEncoding()
     await this.materialize(header, inheritedEventCount, [])
     this.tracker.materialized(header.id)
@@ -1065,8 +1723,20 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   async truncateTornTail(header: SessionHeader, truncateTo: number): Promise<void> {
     this.coldLogMemo.delete(header.id)
+    this.readModelCache.delete(header.id)
+    this.bumpLocalWriteVersion(header.id)
     await this.repair(header, truncateTo)
+    await rm(readModelPath(this.root, header.id), { force: true }).catch(() => {})
     this.ctx.logger.warn(`${name}: session "${header.id}" recovered from a torn tail; incomplete tail bytes were discarded`)
+  }
+
+  /** Monotonic per-session local write counter guarding one-shot primed read handles. */
+  localWriteVersionOf(id: SessionId): number {
+    return this.localWriteVersions.get(id) ?? 0
+  }
+
+  private bumpLocalWriteVersion(id: SessionId): void {
+    this.localWriteVersions.set(id, (this.localWriteVersions.get(id) ?? 0) + 1)
   }
 
   /**
@@ -1293,6 +1963,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
     const artifacts: Array<GenerationHeader & { path: string; sourceVersion: number; identity: JsonlPhysicalIdentity }> = []
     const revisions: Array<readonly [string, string]> = []
     const ids = new Set<SessionId>()
+    const listedCatalog: Array<readonly [SessionId, ResolvedJsonlGeneration]> = []
+    const scannedSourcePaths = new Set<string>()
     for (const outcome of headers) {
       if (outcome.status === 'rejected') throw outcome.reason
       const { selected, revision, identity, metadata } = outcome.value
@@ -1302,10 +1974,13 @@ export class JsonlSessionPersistence extends SessionPersistence {
         throw new Error(`duplicate JSONL session id "${metadata.header.id}" appears in multiple project directories`)
       }
       ids.add(metadata.header.id)
+      scannedSourcePaths.add(selected.sourcePath)
+      listedCatalog.push([metadata.header.id, selected])
       artifacts.push({ ...metadata, path: selected.sourcePath, sourceVersion: selected.sourceVersion, identity })
     }
     signal?.throwIfAborted()
     this.listedHeaders = listed
+    this.catalogIndex.syncListed(listedCatalog, scannedSourcePaths)
     return { artifacts, revisions }
   }
 
@@ -1433,6 +2108,29 @@ export class JsonlSessionPersistence extends SessionPersistence {
     } else {
       await this.materializePosix(project, dir, finalPath, meta.id, content)
     }
+    this.catalogIndex.set(meta.id, {
+      sourcePath: finalPath,
+      sourceVersion: SESSION_FORMAT_VERSION,
+      currentPath: finalPath,
+    })
+    const rawBuffer = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8')
+    try {
+      const identity = await stat(finalPath, { bigint: true })
+      const index = buildReadModelIndex({
+        header: meta,
+        inheritedEventCount,
+        events,
+        compression: this.compression,
+        sourceRevision: fileRevision(identity),
+        sourceSizeBytes: rawBuffer.byteLength,
+        sourceBoundaryDigest: computeBoundaryDigestFromBuffer(rawBuffer),
+        rawBuffer,
+      })
+      this.memoizeReadModel(meta.id, index)
+      await publishReadModelAtomic(readModelPath(this.root, meta.id), index)
+    } catch {
+      // Derived read-model publication is fail-soft; V4 log durability already succeeded.
+    }
   }
 
   /* v8 ignore start -- Windows uses the Win32 durable-publish path; POSIX coverage exercises this peer. */
@@ -1535,17 +2233,21 @@ export class JsonlSessionPersistence extends SessionPersistence {
     if (events.length === 0) {
       return this.compression === 'none' ? header : compressZstdFrame(header)
     }
-    const body = eventLines(events) + '\n'
-    if (this.compression === 'none') return header + body
+    if (this.compression === 'none') {
+      const body = eventLines(events) + '\n'
+      return header + body
+    }
     const headerFrame = await compressZstdFrame(header)
-    const eventFrame = await compressZstdFrame(body)
-    return Buffer.concat([headerFrame, eventFrame])
+    const eventFrames = await compressBoundedZstdEventFrames(events)
+    return Buffer.concat([headerFrame, eventFrames])
   }
 
   /** Encode one durable append batch in the configured physical representation. */
   private async encodeEventBatch(events: readonly SessionEvent[]): Promise<Buffer | string> {
-    const body = eventLines(events) + '\n'
-    return this.compression === 'zstd' ? compressZstdFrame(body) : body
+    if (this.compression === 'zstd') {
+      return compressBoundedZstdEventFrames(events)
+    }
+    return eventLines(events) + '\n'
   }
 
   /** fsync a POSIX directory so a just-created/renamed entry is crash-durable. */
@@ -1728,6 +2430,31 @@ export class JsonlSessionPersistence extends SessionPersistence {
 
   /** Find the unique authoritative generation for an id across project directories. */
   private async findLog(id: SessionId, signal?: AbortSignal): Promise<ResolvedJsonlGeneration | undefined> {
+    const cached = this.catalogIndex.get(id)
+    if (cached !== undefined) {
+      if (cached.sourceVersion === SESSION_FORMAT_VERSION) {
+        try {
+          await stat(cached.sourcePath)
+          signal?.throwIfAborted()
+          return {
+            sourcePath: cached.sourcePath,
+            sourceVersion: cached.sourceVersion,
+            currentPath: cached.currentPath,
+          }
+        } catch (error: unknown) {
+          signal?.throwIfAborted()
+          if (!isENOENT(error)) throw error
+          this.catalogIndex.delete(id)
+        }
+      } else {
+        const refreshed = await this.resolveGenerationInDirectory(cached.dir, signal)
+        if (refreshed !== undefined) {
+          this.catalogIndex.set(id, refreshed)
+          return refreshed
+        }
+        this.catalogIndex.delete(id)
+      }
+    }
     const projects = await this.listProjectDirs(signal)
     const selected = settledValues(await settleLimited(this.listLimit, projects, async (project) => {
       signal?.throwIfAborted()
@@ -1740,7 +2467,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
       throw new Error(`duplicate JSONL session id "${id}" appears in multiple project directories`)
     }
     signal?.throwIfAborted()
-    return matches[0]
+    const match = matches[0]
+    if (match !== undefined) this.catalogIndex.set(id, match)
+    return match
   }
 
   /** Require an existing configured root to be a readable directory. */
@@ -1827,7 +2556,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
       signal?.throwIfAborted()
       const entries = await readdir(this.root, { withFileTypes: true })
       signal?.throwIfAborted()
-      return entries.filter(e => e.isDirectory()).map(e => join(this.root, e.name))
+      return entries
+        .filter(e => e.isDirectory() && e.name !== READ_MODEL_DIR_NAME)
+        .map(e => join(this.root, e.name))
     } catch (error) {
       // Only an absent root means no sessions; rethrow every other I/O failure.
       if (isENOENT(error)) return []

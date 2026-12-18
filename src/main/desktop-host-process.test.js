@@ -20,6 +20,7 @@ const {
   resolveWisleDesktopHostEntry,
   resolveDshAnchors,
   formatHostFailureMessage,
+  formatHostFailureDetail,
 } = require('./desktop-host-process');
 const {
   missingDesktopForkPackages,
@@ -370,7 +371,10 @@ process.send({ type: 'starting', runId: 'run-fatal' });
     () => fatalHost.start(),
     (error) => {
       assert.equal(error instanceof DesktopHostFatalError, true);
-      assert.match(formatHostFailureMessage(error), /missing-plugin/);
+      assert.equal(formatHostFailureMessage(error), 'plugin boot failed');
+      assert.equal(error.message, 'plugin boot failed');
+      assert.match(formatHostFailureDetail(error), /--- startup composition ---/);
+      assert.match(formatHostFailureDetail(error), /missing-plugin/);
       return true;
     },
   );
@@ -615,4 +619,41 @@ test('wisle-desktop-host.mjs import closure is shipped via build.asarUnpack', ()
   for (const rel of reachable) {
     assert.ok(unpacked.has(rel), `${rel} is imported by wisle-desktop-host.mjs but missing from build.asarUnpack`);
   }
+});
+
+test('DesktopHostFatalError and DesktopHostUncleanExitError separate concise summary from verbose diagnostic detail', () => {
+  const hostMessage = [
+    'dsh: startup failed: 3 required plugins did not activate',
+    '',
+    'Failed plugins (3):',
+    '  web-startup',
+    '    Package: @deepseek-ai/dsh-web-app/startup',
+    "    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\repo\\lib\\public-url-D_dMK-yI.js' imported from C:\\repo\\lib\\startup.js",
+    '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
+    '        at moduleResolve (node:internal/modules/esm/resolve:864:18)',
+  ].join('\n');
+  const hugeDiagnostic = `--- startup entries ---\n${'x'.repeat(60_000)}`;
+
+  const fatal = new DesktopHostFatalError(hostMessage, hugeDiagnostic);
+  assert.equal(fatal.hostMessage, hostMessage);
+  assert.equal(fatal.diagnostic, hugeDiagnostic);
+  assert.equal(fatal.message, fatal.summary);
+  assert.equal(formatHostFailureMessage(fatal), fatal.summary);
+  assert.ok(fatal.summary.length <= 220);
+  assert.equal(fatal.summary.includes('\n'), false);
+  assert.match(fatal.summary, /startup failed: 3 required plugins did not activate/);
+  assert.match(fatal.summary, /public-url-D_dMK-yI\.js/);
+  assert.doesNotMatch(fatal.summary, /at finalizeResolution/);
+  assert.doesNotMatch(fatal.summary, /--- startup entries ---/);
+  const fatalDetail = formatHostFailureDetail(fatal);
+  assert.ok(fatalDetail.includes(hostMessage));
+  assert.ok(fatalDetail.includes('--- startup entries ---'));
+
+  const outputTail = Array.from({ length: 40 }, (_, i) => `stderr line ${i + 1}`).join('\n');
+  const unclean = new DesktopHostUncleanExitError(1, null, `Error: boom\n    at main (app.js:1:1)\n${outputTail}`);
+  assert.equal(unclean.message, unclean.summary);
+  assert.ok(formatHostFailureMessage(unclean).length <= 220);
+  assert.equal(formatHostFailureMessage(unclean).includes('\n'), false);
+  assert.match(formatHostFailureMessage(unclean), /Desktop host exited unexpectedly \(code 1\): Error: boom/);
+  assert.match(formatHostFailureDetail(unclean), /stderr line 40/);
 });

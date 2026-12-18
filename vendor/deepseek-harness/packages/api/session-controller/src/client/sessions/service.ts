@@ -230,7 +230,8 @@ async function waitForOpen(opening: Promise<void>, signal?: AbortSignal): Promis
 }
 
 class ClientSessionReference implements SessionReference {
-  private readonly released = new AbortController()
+  private released: AbortController | undefined
+  private isReleased = false
   private readonly readiness = Promise.withResolvers<SessionBinding>()
   readonly ready = this.readiness.promise
 
@@ -247,10 +248,24 @@ class ClientSessionReference implements SessionReference {
     return this.record.binding
   }
 
+  resolveImmediately(signal?: AbortSignal): void {
+    try {
+      signal?.throwIfAborted()
+      if (this.isReleased) throw new Error(`Session reference "${this.sessionId}" is released`)
+      this.readiness.resolve(this.binding)
+    } catch (error: unknown) {
+      this.readiness.reject(error)
+    }
+  }
+
   attachOpening(opening: Promise<void>, signal?: AbortSignal): void {
+    const controller = this.released ??= new AbortController()
+    if (this.isReleased && !controller.signal.aborted) {
+      controller.abort(new Error(`Session reference "${this.sessionId}" is released`))
+    }
     const waitSignal = signal === undefined
-      ? this.released.signal
-      : AbortSignal.any([this.released.signal, signal])
+      ? controller.signal
+      : AbortSignal.any([controller.signal, signal])
     void waitForOpen(opening, waitSignal).then(
       () => {
         try {
@@ -267,7 +282,8 @@ class ClientSessionReference implements SessionReference {
   release(): void {
     const reason = new Error(`Session reference "${this.sessionId}" is released`)
     const release = this.releaseReference
-    this.released.abort(reason)
+    this.isReleased = true
+    this.released?.abort(reason)
     this.readiness.reject(reason)
     this.record = undefined
     this.releaseReference = undefined
@@ -290,12 +306,20 @@ export class ClientSessions implements ISessions {
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
   /** Catalog metadata and local reference-source projection. */
   readonly list: SnapshotStore<SessionListState>
+  /** O(1) atomic identity of the Session currently holding a `mainView` reference. */
+  readonly mainSessionId: ObservableSnapshot<SessionId | undefined>
   /** The object-layer instance cluster and frame dispatch entry. */
   private readonly manager: SessionManager
   private readonly scopes = new Map<SessionId, ScopeRecord>()
   /** Stable per-id sources retained for the Client root lifetime, including across generation replacement. */
   private readonly retainObservers = new Map<SessionId, RetentionObserver>()
   private readonly scopeDrops = new Set<Promise<void>>()
+  private readonly mainViewIds = new Set<SessionId>()
+  private mainSessionIdValue: SessionId | undefined
+  private readonly mainSessionIdListeners = new Set<() => void>()
+  private retentionTxDepth = 0
+  private pendingListProjection = false
+  private readonly pendingRetentionIds = new Set<SessionId>()
   private closed = false
 
   /**
@@ -310,25 +334,47 @@ export class ClientSessions implements ISessions {
     this.list = createSnapshotStore<SessionListState>({
       ids: [], byId: {}, phase: 'pending', projectionsBySession: {},
     })
+    this.mainSessionId = {
+      getSnapshot: () => this.mainSessionIdValue,
+      subscribe: (listener) => {
+        this.mainSessionIdListeners.add(listener)
+        return () => { this.mainSessionIdListeners.delete(listener) }
+      },
+    }
     const disposeManagerProjection = this.manager.subscribe(() => { this.projectList() })
     rootCtx.effect(() => async () => {
       this.closed = true
       disposeManagerProjection()
       const scopes = [...this.scopes]
       this.scopes.clear()
+      this.mainViewIds.clear()
       for (const [, record] of scopes) {
         record.live = false
         record.session.unbindScope()
       }
       const managerDisposal = this.manager.dispose()
-      for (const [id, record] of scopes) {
-        this.startScopeDrop(id, record)
-        this.publishRetention(id)
-      }
+      this.transactRetention(() => {
+        for (const [id, record] of scopes) {
+          this.startScopeDrop(id, record)
+          this.publishRetention(id)
+        }
+      })
       await this.drainScopeDrops()
       await managerDisposal
     }, 'session-controller.client.sessions')
     rootCtx.reflect.provide('sessions', this, undefined)
+  }
+
+  transactRetention<T>(fn: () => T): T {
+    this.retentionTxDepth += 1
+    try {
+      return fn()
+    } finally {
+      this.retentionTxDepth -= 1
+      if (this.retentionTxDepth === 0) {
+        this.flushRetentionTx()
+      }
+    }
   }
 
   retain(target: SessionTarget, options: SessionRetainOptions): SessionReference {
@@ -339,7 +385,16 @@ export class ClientSessions implements ISessions {
     const id = this.manager.resolveTarget(target)
     const reference = this.retainScope(id, source, heldFacets(facets), connected)
     try {
-      reference.attachOpening(connected ? this.manager.get(id).open() : Promise.resolve(), signal)
+      if (!connected) {
+        reference.resolveImmediately(signal)
+      } else {
+        const session = this.manager.get(id)
+        if (session.getSnapshot().openState === 'open') {
+          reference.resolveImmediately(signal)
+        } else {
+          reference.attachOpening(session.open(), signal)
+        }
+      }
       return reference
     } catch (error) {
       reference.release()
@@ -487,6 +542,27 @@ export class ClientSessions implements ISessions {
   /** Rebuild the Session baseline and every opened window after connection. */
   handleConnected(): void {
     this.manager.handleConnected()
+  }
+
+  /**
+   * Authoritatively resolve or create one blank Session on the Host (`BlankSessionPort.ensureBlank`)
+   * and hydrate its returned `ReadBaseline` immediately without a second opening follow.
+   */
+  async ensureBlank(
+    opts: {
+      readonly operationId?: string
+      readonly workspaceId?: WorkspaceId
+      readonly cwd?: string
+      readonly noDirectory?: boolean
+      readonly preferredSessionId?: SessionId
+      readonly agentPreset?: string
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<{ readonly sessionId: SessionId; readonly reused: boolean; readonly agentPreset?: string }> {
+    const result = await this.manager.ensureBlank(opts, signal)
+    if (!result.ok) throw new SessionCreateError(result.error, opts.preferredSessionId)
+    this.projectList()
+    return result.value
   }
 
   /**
@@ -642,10 +718,12 @@ export class ClientSessions implements ISessions {
     const record = this.scopes.get(id) ?? this.materializeScope(id)
     const use = { source, facets, connected }
     record.retention = shiftRetention(record.retention, use, 1)
+    this.updateMainViewMembership(id, record.retention)
     const reference = new ClientSessionReference(id, record, () => {
       if (!record.live) return
       const before = record.retention
       record.retention = shiftRetention(before, use, -1)
+      this.updateMainViewMembership(id, record.retention)
       if (record.retention.referenceCount === 0) {
         this.retireScope(id, record)
         return
@@ -654,7 +732,7 @@ export class ClientSessions implements ISessions {
       releaseConnectionWork(record.session, before, record.retention)
     })
     if (this.list.getSnapshot().byId[id] === undefined && this.manager.subagentAddress(id) !== undefined) {
-      this.projectList()
+      this.pendingListProjection = true
     }
     this.publishRetention(id)
     return reference
@@ -664,27 +742,83 @@ export class ClientSessions implements ISessions {
     return this.scopes.get(id)?.retention ?? EMPTY_RETAIN_INFO
   }
 
-  private publishRetention(id: SessionId): void {
-    const state = this.list.getSnapshot()
-    const row = state.byId[id]
-    const retainedBy = this.retentionSnapshot(id).retainedBy
-    if (row !== undefined && row.retainedBy !== retainedBy) {
-      this.list.set({ ...state, byId: { ...state.byId, [id]: { ...row, retainedBy } } })
+  private updateMainViewMembership(id: SessionId, retention: SessionRetainInfo): void {
+    const hasMain = (retention.retainedBy['mainView' as SessionReferenceSource] ?? 0) > 0
+    if (hasMain) {
+      // Re-insert so the most recently acquired mainView stays last if ever overlapped.
+      this.mainViewIds.delete(id)
+      this.mainViewIds.add(id)
+    } else {
+      this.mainViewIds.delete(id)
     }
-    const observer = this.retainObservers.get(id)
-    const snapshot = this.retentionSnapshot(id)
-    if (observer === undefined || observer.published === snapshot) return
-    observer.published = snapshot
-    notifySubscribers(observer.listeners, '[session-controller] reference sources')
+  }
+
+  private computeMainSessionId(): SessionId | undefined {
+    let latest: SessionId | undefined
+    for (const id of this.mainViewIds) latest = id
+    return latest
+  }
+
+  private publishRetention(id: SessionId): void {
+    this.pendingRetentionIds.add(id)
+    if (this.retentionTxDepth === 0) {
+      this.flushRetentionTx()
+    }
+  }
+
+  private flushRetentionTx(): void {
+    while (this.pendingListProjection || this.pendingRetentionIds.size > 0
+      || this.computeMainSessionId() !== this.mainSessionIdValue) {
+      const needsProjection = this.pendingListProjection
+      const dirtyIds = this.pendingRetentionIds.size > 0 ? [...this.pendingRetentionIds] : []
+      this.pendingListProjection = false
+      this.pendingRetentionIds.clear()
+
+      const nextMainId = this.computeMainSessionId()
+      const mainChanged = nextMainId !== this.mainSessionIdValue
+      this.mainSessionIdValue = nextMainId
+
+      if (needsProjection) {
+        this.projectListNow()
+      } else if (dirtyIds.length > 0) {
+        const state = this.list.getSnapshot()
+        let nextById: Record<SessionId, SessionSummary> | undefined
+        for (const id of dirtyIds) {
+          const row = state.byId[id]
+          if (row === undefined) continue
+          const retainedBy = this.retentionSnapshot(id).retainedBy
+          if (row.retainedBy === retainedBy) continue
+          nextById ??= { ...state.byId }
+          nextById[id] = { ...row, retainedBy }
+        }
+        if (nextById !== undefined) {
+          this.list.set({ ...state, byId: nextById })
+        }
+      }
+
+      for (const id of dirtyIds) {
+        const observer = this.retainObservers.get(id)
+        if (observer === undefined) continue
+        const snapshot = this.retentionSnapshot(id)
+        if (observer.published === snapshot) continue
+        observer.published = snapshot
+        notifySubscribers(observer.listeners, '[session-controller] reference sources')
+      }
+
+      if (mainChanged) {
+        notifySubscribers(this.mainSessionIdListeners, '[session-controller] mainSessionId')
+      }
+    }
   }
 
   private retireScope(id: SessionId, record: ScopeRecord, disposeFiber = true): void {
     if (!record.live) return
     record.live = false
     if (this.scopes.get(id) === record) this.scopes.delete(id)
+    this.mainViewIds.delete(id)
     record.session.unbindScope()
     const sessionDisposal = this.manager.drop(id, record.session)
-    this.projectList()
+    this.pendingListProjection = true
     this.publishRetention(id)
     this.startScopeDrop(id, record, disposeFiber, sessionDisposal)
   }
@@ -712,6 +846,14 @@ export class ClientSessions implements ISessions {
 
   /** Project the manager's list snapshot into the store (title derivation is display-only). */
   private projectList(): void {
+    if (this.retentionTxDepth > 0) {
+      this.pendingListProjection = true
+      return
+    }
+    this.projectListNow()
+  }
+
+  private projectListNow(): void {
     const previousById = this.list.getSnapshot().byId
     const {
       items, phase, projectionsBySession,

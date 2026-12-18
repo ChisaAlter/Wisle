@@ -134,18 +134,20 @@ describe('TurnNavigator', () => {
     }
     expect(scrollTo).not.toHaveBeenCalled()
 
-    await act(async () => { view.rerender(<TurnNavigator {...props} activeTurn={63} />) })
-    expect(scroller.scrollTop).toBe(482)
-    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 482 }))
-    scrollTo.mockClear()
-
-    await act(async () => { view.rerender(<TurnNavigator {...props} activeTurn={51} />) })
+    act(() => { view.rerender(<TurnNavigator {...props} activeTurn={63} />) })
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     expect(scroller.scrollTop).toBe(482)
     expect(scrollTo).not.toHaveBeenCalled()
 
-    await act(async () => { view.rerender(<TurnNavigator {...props} activeTurn={50} />) })
+    act(() => { view.rerender(<TurnNavigator {...props} activeTurn={51} />) })
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    expect(scroller.scrollTop).toBe(482)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    act(() => { view.rerender(<TurnNavigator {...props} activeTurn={50} />) })
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     expect(scroller.scrollTop).toBe(352)
-    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 352 }))
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it('does not let scroll-induced pointer entry replace a hover or focused preview', async () => {
@@ -161,7 +163,10 @@ describe('TurnNavigator', () => {
     expect(view.getByRole('tooltip').textContent).toBe('prompt 20')
 
     scroller.scrollTop = 100
-    fireEvent.scroll(scroller)
+    await act(async () => {
+      fireEvent.scroll(scroller)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
     fireEvent.pointerEnter(view.getByRole('button', { name: '跳转到第 30 轮' }))
     expect(view.getByRole('tooltip').textContent).toBe('prompt 20')
 
@@ -169,7 +174,10 @@ describe('TurnNavigator', () => {
     act(() => { focused.focus() })
     const previewId = view.getByRole('tooltip').id
     scroller.scrollTop = 600
-    fireEvent.scroll(scroller)
+    await act(async () => {
+      fireEvent.scroll(scroller)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
     const underPointer = view.getByRole('button', { name: '跳转到第 70 轮' })
     fireEvent.pointerEnter(underPointer)
     expect(document.activeElement).toBe(focused)
@@ -179,5 +187,49 @@ describe('TurnNavigator', () => {
     fireEvent.pointerMove(underPointer)
     expect(view.getByRole('tooltip').textContent).toBe('prompt 70')
     expect(underPointer.getAttribute('aria-describedby')).toBe(previewId)
+  })
+
+  it('reuses pooled mark buttons across session item switches and delegates clicks', async () => {
+    installTurnNavigatorObserver(300)
+    const onNavigate = vi.fn()
+    const otherItems: readonly TurnRailItem[] = Array.from({ length: 120 }, (_, index) => ({
+      turn: index + 501,
+      prompt: `other ${String(index + 501)}`,
+      response: '',
+      anchor: { kind: 'loaded', key: `other:${String(index + 501)}` },
+    }))
+    const view = render(<TurnNavigator items={items} activeTurn={1} busyTurn={null} onNavigate={onNavigate} t={t} />)
+    await view.findByRole('button', { name: '跳转到第 1 轮' })
+    const nav = view.getByRole('navigation')
+    const beforeButtons = within(nav).getAllByRole('button')
+    expect(beforeButtons.length).toBeGreaterThan(10)
+
+    await act(async () => {
+      view.rerender(<TurnNavigator items={otherItems} activeTurn={501} busyTurn={null} onNavigate={onNavigate} t={t} />)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    const afterButtons = within(nav).getAllByRole('button')
+    expect(afterButtons[0]).toBe(beforeButtons[0])
+    expect(afterButtons[1]).toBe(beforeButtons[1])
+
+    fireEvent.click(view.getByRole('button', { name: '跳转到第 505 轮' }))
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(otherItems[4])
+  })
+
+  it('keeps pooled marks mounted when parked inactive or resized to zero height', async () => {
+    const observer = installTurnNavigatorObserver(300)
+    const view = render(<TurnNavigator items={items} activeTurn={1} busyTurn={null} active onNavigate={vi.fn()} t={t} />)
+    await view.findByRole('button', { name: '跳转到第 1 轮' })
+    const nav = view.getByRole('navigation')
+    const beforeButtons = within(nav).getAllByRole('button')
+    expect(beforeButtons.length).toBeGreaterThan(10)
+
+    act(() => {
+      view.rerender(<TurnNavigator items={items} activeTurn={1} busyTurn={null} active={false} onNavigate={vi.fn()} t={t} />)
+      observer.resize(0)
+    })
+    const parkedButtons = within(nav).getAllByRole('button')
+    expect(parkedButtons.length).toBe(beforeButtons.length)
+    expect(parkedButtons[0]).toBe(beforeButtons[0])
   })
 })

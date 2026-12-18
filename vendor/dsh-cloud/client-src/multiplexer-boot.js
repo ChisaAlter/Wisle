@@ -274,12 +274,13 @@ async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callO
 function settleSessionCreateCall({ context, response, getEffectiveState, store }) {
   if (!response?.ok || !response?.value?.sessionId || !store) return response;
   const parsed = decodeCloudId(response.value.sessionId);
-  if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+  if (!parsed) return response;
+  if (!sameAuthContext(context, authContextOf(getEffectiveState()))) {
     return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
   }
-  const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: 'local', deviceId: '' };
+  const { mode, deviceId } = reportedTarget(response.value);
   store.recordSessionTarget(response.value.sessionId, mode, {
-    spaceId: parsed?.spaceId || '',
+    spaceId: parsed.spaceId,
     deviceId,
   });
   return response;
@@ -323,6 +324,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
     return {
       isActive: () => false,
       getMux: () => null,
+      applyState: () => false,
       sync: async () => false,
       dispose: () => undefined,
     };
@@ -495,14 +497,26 @@ export function bootstrapCloudMultiplexer(options = {}) {
     return true;
   };
 
-  const sync = async () => {
-    try {
-      const raw = await cloudApi.getState();
-      return applyState(raw);
-    } catch {
-      /* Preserve local transport on failed state probe. */
-      return false;
-    }
+  /** @type {Promise<boolean> | null} */
+  let syncInFlight = null;
+
+  const sync = () => {
+    if (syncInFlight) return syncInFlight;
+    /** @type {Promise<boolean> | null} */
+    let req = null;
+    req = (async () => {
+      try {
+        const raw = await cloudApi.getState();
+        return applyState(raw);
+      } catch {
+        /* Preserve local transport on failed state probe. */
+        return false;
+      } finally {
+        if (syncInFlight === req) syncInFlight = null;
+      }
+    })();
+    syncInFlight = req;
+    return req;
   };
 
   if (typeof cloudApi.onStateChanged === 'function') {

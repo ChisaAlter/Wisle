@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -80,7 +80,7 @@ export type PermissionSelectProps =
 const PICK_SETTLE_TIMEOUT_MS = 5_000
 
 export function PermissionSelect({
-  locked, select, usePermissionCatalog, useProjection, t,
+  sessionId, locked, select, usePermissionCatalog, useProjection, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
@@ -91,6 +91,23 @@ export function PermissionSelect({
   const [failure, setFailure] = useState<string | null>(null)
   const [showFailure, setShowFailure] = useState(false)
   const submission = useRef(0)
+
+  // Rebinding seat: clear transient menu, optimistic pick, confirmation, and
+  // failure state when the bound Session changes, and invalidate any in-flight
+  // submission token from the previous Session.
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setPick(null)
+    setOpen(false)
+    setConfirmation(null)
+    setAcknowledged(false)
+    setFailure(null)
+    setShowFailure(false)
+  }
+  useLayoutEffect(() => {
+    submission.current += 1
+  }, [sessionId])
 
   useEffect(() => {
     if (!locked && selection !== undefined && catalog !== null

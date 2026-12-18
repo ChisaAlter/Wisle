@@ -34,5 +34,5 @@ const SessionView = memo(function SessionView({ view, visible, SessionProvider, 
 export function RightbarRoot({ usePanelInfo, useViews, ...props }: RootProps) {
   const visible = usePanelInfo(info => info.activePanelId === null)
   const views = useViews(value => value)
-  return <>{views.map(view => <SessionView key={view.sessionId} {...props} view={view} visible={visible} />)}</>
+  return <>{views.map(view => <SessionView key={view.slotKey} {...props} view={view} visible={visible} />)}</>
 }

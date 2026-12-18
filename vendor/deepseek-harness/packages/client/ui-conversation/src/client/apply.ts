@@ -6,7 +6,7 @@ import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { ConversationConfig } from '../types.ts'
 import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import { IconPaperclipOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 import type { LayoutChromeSnapshot, ShellModeSnapshot } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -40,6 +40,7 @@ import type { ComposerBlock } from './contract/composer-blocks.ts'
 import { ComposerModelCatalogRegistry, ComposerModelFactRegistry } from './input/model-facts.ts'
 import { InputHub } from './input/hub.ts'
 import { createComposerFileIntake } from './input/file-intake.ts'
+import { ConversationDrafts } from './input/drafts.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { queueDockEntry } from './queue/QueueDock.tsx'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
@@ -64,12 +65,15 @@ import { TypingFxRow } from './settings/TypingFxRow.tsx'
 import type { TypingFxRowInjected } from './settings/TypingFxRow.tsx'
 import { PeakValleyRow, type PeakValleyRowInjected } from './chat/PeakValleyRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
-import { ConversationContent } from './skeleton/ConversationContent.tsx'
+import { ConversationContent, ConversationSurfaceScopeBridge } from './skeleton/ConversationContent.tsx'
 import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
 import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
 import { InputBar } from './skeleton/InputBar.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
+import type {
+  ConversationStoreInstance, SurfaceComposerSessionFace, SurfaceSessionResolver, SurfaceSessionSources,
+} from './skeleton/surface-session.ts'
 import { installStopShortcut } from './stop-shortcut.ts'
 import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
 import { createViewPins } from './view-pins.ts'
@@ -135,11 +139,6 @@ const ABSENT_LEXICON = {
 }
 const ABSENT_MENU_LAUNCHER = {
   getSnapshot: (): string | null => null,
-  subscribe: () => () => {},
-}
-/** No session, therefore the composer beam stays on; same one-identity rule as above. */
-const ABSENT_BEAM = {
-  getSnapshot: (): boolean => true,
   subscribe: () => () => {},
 }
 const EMPTY_FILE_UPLOADS: DraftFileUploads = {}
@@ -273,6 +272,15 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-conversation: dictionaries')
   const t = ctx.locale.bind(NS)
   const conversationStore = createConversationStore()
+  const sessionStores = new Map<SessionId, ConversationStoreInstance>()
+  const storeForSession = (sessionId: SessionId): ConversationStoreInstance => {
+    let instance = sessionStores.get(sessionId)
+    if (instance === undefined) {
+      instance = conversationStore.create(sessionId)
+      sessionStores.set(sessionId, instance)
+    }
+    return instance
+  }
   const submissionPolicy = new ComposerSubmissionPolicy(
     ctx.configForms.get<ConversationSettings>(CONVERSATION_SETTINGS_NAMESPACE),
   )
@@ -441,16 +449,30 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
 
   const viewTabs = (): ViewTab[] => {
     const tabs: ViewTab[] = []
-    for (const entry of slots.entries('conversation.view')) {
+    const seen = new Set<string>()
+    const candidates = [
+      ...slots.entries('conversation.view.resident'),
+      ...slots.entries('conversation.view'),
+    ].sort((a, b) => (a.options.order ?? 0) - (b.options.order ?? 0))
+    for (const entry of candidates) {
+      const id = entry.options.id
       /* v8 ignore next -- list registration validates id at load. */
-      if (entry.options.id === undefined) continue
-      if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue
+      if (id === undefined || seen.has(id)) continue
+      if (!ctx.configForms.developerTools.enabled.getSnapshot() && id === TRAJECTORY_VIEW_ID) continue
+      seen.add(id)
       tabs.push({
-        id: entry.options.id,
-        label: resolveSlotLabel(entry.options.label) ?? entry.options.id,
+        id,
+        label: resolveSlotLabel(entry.options.label) ?? id,
       })
     }
     return tabs
+  }
+  const collectResidentViewIds = (): readonly string[] => {
+    const ids: string[] = []
+    for (const entry of slots.entries('conversation.view.resident')) {
+      if (entry.options.id !== undefined) ids.push(entry.options.id)
+    }
+    return ids
   }
   const activateView = (sessionId: SessionId, preferred: string | null): void => {
     const active = resolveActiveView(viewTabs(), preferred)
@@ -460,6 +482,7 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     activateView(sessionId, readConversationViewPreference(sessionId))
   }
   const conversationViews = createSnapshotStore<readonly ViewTab[]>(viewTabs())
+  const residentViewIds = createSnapshotStore<readonly string[]>(collectResidentViewIds())
   const viewPins = createViewPins()
   const viewActions = {
     getSnapshot: () => slots.entriesOfSlot('conversation.session.header.views.actions').length > 0,
@@ -471,7 +494,10 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     if (trackedBindings.has(binding)) return
     trackedBindings.add(binding)
     bindings.add(binding)
-    binding.ctx.effect(() => () => { bindings.delete(binding) }, 'ui-conversation: active Provider binding')
+    binding.ctx.effect(() => () => {
+      bindings.delete(binding)
+      sessionStores.delete(binding.sessionId)
+    }, 'ui-conversation: active Provider binding')
   }
   const refreshViews = (): void => {
     const current = conversationViews.getSnapshot()
@@ -482,15 +508,22 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
         return candidate !== undefined && tab.id === candidate.id && tab.label === candidate.label
       })
     if (!unchanged) conversationViews.set(next)
+    const currentResident = residentViewIds.getSnapshot()
+    const nextResident = collectResidentViewIds()
+    const residentUnchanged = currentResident.length === nextResident.length
+      && currentResident.every((id, index) => id === nextResident[index])
+    if (!residentUnchanged) residentViewIds.set(nextResident)
     for (const binding of bindings) restoreView(binding.sessionId)
   }
   ctx.effect(() => {
     const disposeViews = slots.subscribe('conversation.view', refreshViews)
+    const disposeResidentViews = slots.subscribe('conversation.view.resident', refreshViews)
     const disposeLocale = ctx.locale.subscribe(refreshViews)
     const disposeDeveloperTools = ctx.configForms.developerTools.enabled.subscribe(refreshViews)
     return () => {
       disposeDeveloperTools()
       disposeLocale()
+      disposeResidentViews()
       disposeViews()
     }
   }, 'ui-conversation: View selection')
@@ -571,25 +604,178 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     },
   })
 
+  const drafts = new ConversationDrafts(sessions, inputHub, (nextId, ids, ordinary) => {
+    concreteConversation(ctx).rebindDraftFiles(nextId, ids, ordinary)
+  })
+
+  const buildComposerSessionFace = (sessionId: SessionId): SurfaceComposerSessionFace => {
+    const conversation = concreteConversation(ctx)
+    const shell = inputHub.shell(sessionId)
+    const inputTriggers = inputHub.inputTriggers(sessionId)
+    const bridge = hostPathBridge()
+    return {
+      keyboard: shell,
+      requestNextPrompt: async (signal, options) => {
+        const connection = ctx.get('connection') as ConnectionHandle
+        const payload: NextPromptRequest = {
+          sessionId,
+          ...(options?.force === true ? { force: true } : {}),
+          ...(options?.skipped !== undefined && options.skipped.length > 0 ? { skipped: options.skipped } : {}),
+        }
+        const response = await connection.rpc.call('/api', NEXT_PROMPT_ENDPOINT, payload, signal)
+        if (!response.ok) throw new Error(response.error.message)
+        return nextPromptResultSchema.parse(response.value)
+      },
+      addFiles: (files, directories = new Set()) => {
+        if (sessions.binding(sessionId) === undefined) return t('file.sessionUnavailable')
+        const { phase } = shell.snapshot
+        if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
+          return t('attachment.dropBlocked')
+        }
+        const uploads: File[] = []
+        const references: ReferenceInsert[] = []
+        for (const file of files) {
+          const directory = directories.has(file)
+          if (bridge === undefined && directory) return t('attachment.directoryDesktopOnly')
+          const path = bridge?.pathFor(file) ?? ''
+          if (directory && path === '') return t('attachment.pathUnavailable')
+          if (path === '' || (!directory && isImageMediaType(file.type))) {
+            uploads.push(file)
+            continue
+          }
+          // The dropped path stays absolute, so the sent text names the same file after the Session's directory moves.
+          // A completed directory chip needs closed quotes; the directory grammar keeps them open for drill.
+          const mention = formatFileMention({ path: directory ? `${path}/` : path, kind: 'file' }, false)
+          if (mention === undefined) return t('attachment.pathUnsupported')
+          const label = workspaceTitleOf(path) || file.name
+          references.push({
+            source: 'reference', ref: mention, label: directory ? `${label}/` : label,
+            appearance: directory ? 'folder' : 'file', clipboardText: mention,
+          })
+        }
+        try {
+          // The Host stages uploads for ordinary Sessions only; a subagent continuation's images travel inline.
+          const ordinary = sessions.binding(sessionId)?.session.getSnapshot().subagent === null
+          const created = conversation.createDrafts(sessionId, uploads, ordinary)
+          if (!shell.addFiles(references, created.map(draft => draft.id))) {
+            conversation.releaseDraftAttachments(created)
+            return t('attachment.dropBlocked')
+          }
+          return null
+        } catch (error: unknown) {
+          if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')
+          return error instanceof Error ? error.message : String(error)
+        }
+      },
+      removeAttachment: (id) => {
+        if (shell.removeAttachment(id)) conversation.releaseDraftAttachment(id)
+      },
+      resolveDraftAttachments: ids => conversation.resolveDraftAttachments(ids),
+      retryFileUpload: (id) => {
+        if (sessions.binding(sessionId) !== undefined) conversation.retryFileUpload(sessionId, id)
+      },
+      toggleCommandMenu: inputTriggers === undefined
+        ? undefined
+        : (selection) => {
+          shell.dismissPopup()
+          const snapshot = shell.snapshot
+          inputTriggers.toggleSource('command', {
+            trigger: '/',
+            query: '',
+            quoted: false,
+            position: snapshot.draft.slice(0, selection.start).trim() === '' ? 'leading' : 'inline',
+            span: { ...selection, draftRev: snapshot.draftRev },
+          })
+        },
+      stop: () => { stop(sessionId) },
+      retry: (failureSeq) => { inputHub.retry(sessionId, failureSeq) },
+      notices: shell.notices,
+      lexicon: shell.lexicon,
+      menuLauncher: inputTriggers?.launcher ?? ABSENT_MENU_LAUNCHER,
+    }
+  }
+
+  const surfaceSourcesCache = new WeakMap<SessionBinding, SurfaceSessionSources>()
+  const mainSessionIdSource: HostObservable<SessionId | undefined> = {
+    getSnapshot: () => ctx.uiSession.adapter.current.getSnapshot().key as SessionId | undefined,
+    subscribe: listener => ctx.uiSession.adapter.current.subscribe(listener),
+  }
+
+  const moveDraftBetween = (fromId: SessionId | undefined, nextId: SessionId): void => {
+    if (fromId === undefined || fromId === nextId) return
+    drafts.move(fromId, nextId)
+  }
+
+  const surfaceSession: SurfaceSessionResolver = {
+    mainSessionId: mainSessionIdSource,
+    resolve: (sessionId) => {
+      if (sessionId === undefined) return undefined
+      const binding = sessions.binding(sessionId)
+      if (binding === undefined) return undefined
+      const cached = surfaceSourcesCache.get(binding)
+      if (cached !== undefined) return cached
+      trackBinding(binding)
+      const shell = inputHub.shellFor(binding)
+      const conversation = uiConversation.binding(binding)
+      restoreView(binding.sessionId)
+      const remoteAccess = ctx.get('remoteAccess') as {
+        source(kind: 'session', id: SessionId, action: string): HostObservable<boolean>
+      } | undefined
+      const sessionStore = storeForSession(binding.sessionId)
+      const openViewForSession = (view: string, focus: string): void => {
+        if (!viewTabs().some(tab => tab.id === view)) return
+        activateView(binding.sessionId, view)
+        sessionStore.actions.openView(view, focus)
+      }
+      const resolved: SurfaceSessionSources = {
+        sessionId: binding.sessionId,
+        session: binding.session,
+        conversation: conversation.snapshot,
+        input: shell.state,
+        inputActions: shell.actions,
+        projection: key => binding.session.projections.faceOf(key as never),
+        access: action => remoteAccess?.source('session', binding.sessionId, action),
+        composerBlock: composerBlocks.storeFor(binding.sessionId),
+        composerBar: buildComposerSessionFace(binding.sessionId),
+        conversationStore: sessionStore,
+        bindDraftPersistence: write => shell.bindDraftPersistence(write),
+        openView: openViewForSession,
+      }
+      surfaceSourcesCache.set(binding, resolved)
+      return resolved
+    },
+    subscribeBindings: (listener) => {
+      const offMain = ctx.uiSession.adapter.current.subscribe(listener)
+      const offList = sessions.list.subscribe(listener)
+      return () => {
+        offMain()
+        offList()
+      }
+    },
+    moveDraft: moveDraftBetween,
+  }
+
   const shellInjected: ConversationShellInjected = {
     openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
+    surfaceSession,
   }
 
   const registerConversationRoot = () => slots.register({
     name: 'main.conversation',
     children: {
-      'conversation.header': { kind: 'single', scope: 'session-maybe' },
+      'conversation.header': { kind: 'single', scope: 'root' },
     },
   }, ConversationRoot)
 
   const registerConversationContent = () => slots.registerFactory({
     name: 'conversation.content',
-    scope: 'session-maybe',
+    scope: 'root',
     locale: NS,
     children: {
-      'conversation.session': { kind: 'single', scope: 'session' },
+      'conversation.session': { kind: 'single', scope: 'root' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
-      'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
+      'conversation.composer.bar': { kind: 'single', scope: 'root' },
+      'conversation.surface.scope': { kind: 'single', scope: 'session-maybe' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
       'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
       'conversation.hero.brand.mark': { kind: 'single', scope: 'root' },
@@ -598,62 +784,52 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       'conversation.hero.options': { kind: 'list', scope: 'session-maybe' },
     },
     slots: {
-      views: { scope: 'session' },
+      views: { scope: 'root' },
       widthControls: { scope: 'root' },
     },
-    inject: (sessionId: SessionId | undefined): ConversationInjected => {
-      // Picking a target from the hero carries the typed draft (and staged
-      // images) into the Session that pick lands in, then opens it.
+    inject: (legacySessionId?: SessionId): ConversationInjected => {
+      const resolveFromId = (explicit?: SessionId): SessionId | undefined =>
+        explicit ?? legacySessionId ?? mainSessionIdSource.getSnapshot()
       const moveDraft = (nextId: SessionId): void => {
-        if (sessionId !== undefined && nextId !== sessionId) {
-          const from = inputHub.shell(sessionId)
-          // A draft with a submission in flight stays with the Session that is admitting it.
-          if (from.snapshot.restoringImages || (from.snapshot.phase !== 'plain' && from.snapshot.phase !== 'claimed')) return
-          const draft = from.draftSnapshot
-          const attachmentIds = from.snapshot.attachmentIds
-          const next = inputHub.shell(nextId)
-          if (next.snapshot.restoringImages) return
-          if (attachmentIds.length === 0 || next.addAttachments(attachmentIds)) {
-            const binding = sessions.binding(nextId)
-            if (binding === undefined) {
-              throw new Error(`ui-conversation: session "${nextId}" resolved no binding`)
-            }
-            // The same rule as intake: only an ordinary Session stages image uploads.
-            const ordinary = binding.session.getSnapshot().subagent === null
-            concreteConversation(ctx).rebindDraftFiles(nextId, attachmentIds, ordinary)
-            if (draft.text !== '') {
-              next.setDraft(draft)
-              from.setDraft('')
-            }
-            if (attachmentIds.length > 0) {
-              for (const id of attachmentIds) from.removeAttachment(id)
-            }
-          }
-        }
+        moveDraftBetween(resolveFromId(), nextId)
       }
       return {
+        surfaceSession,
         hooks: {
-          composerBlock: sessionId === undefined ? ABSENT_BLOCK : composerBlocks.storeFor(sessionId),
+          composerBlock: legacySessionId === undefined ? ABSENT_BLOCK : composerBlocks.storeFor(legacySessionId),
         },
         moveDraft,
-        selectNoDirectory: () => workspaceNavigation.openNoDirectory(moveDraft),
-        openWithDraft: (nextId) => { workspaceNavigation.openSession(nextId, moveDraft) },
+        selectNoDirectory: (fromId?: SessionId) => workspaceNavigation.openNoDirectory((nextId) => {
+          moveDraftBetween(resolveFromId(fromId), nextId)
+        }),
+        openWithDraft: (nextId, fromId?: SessionId) => {
+          workspaceNavigation.openSession(nextId, (targetId) => {
+            moveDraftBetween(resolveFromId(fromId), targetId)
+          })
+        },
       }
     },
   }, ConversationContent)
+
+  const registerSurfaceScopeBridge = () => slots.register({
+    name: 'conversation.surface.scope',
+  }, ConversationSurfaceScopeBridge)
 
   const registerConversationSession = () => slots.register({
     name: 'conversation.session',
     children: {
       'conversation.session.body': { kind: 'chain', scope: 'session' },
       'conversation.view': { kind: 'list', scope: 'session' },
+      'conversation.view.resident': { kind: 'list', scope: 'root' },
     },
-    store: conversationStore,
-    inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionInjected => {
+    inject: (legacySessionId?: SessionId): ConversationSessionInjected => {
+      const resolveSessionId = (): SessionId | undefined =>
+        legacySessionId ?? mainSessionIdSource.getSnapshot()
       const openView = (view: string, focus: string): void => {
-        if (!viewTabs().some(tab => tab.id === view)) return
-        activateView(sessionId, view)
-        actions.openView(view, focus)
+        const targetId = resolveSessionId()
+        if (targetId === undefined || !viewTabs().some(tab => tab.id === view)) return
+        activateView(targetId, view)
+        storeForSession(targetId).actions.openView(view, focus)
       }
       const inspectionTarget = () => uiConversation.views.entries().find(definition =>
         definition.toolCallFocus !== undefined
@@ -664,8 +840,10 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
         if (target?.toolCallFocus !== undefined) openView(target.target, target.toolCallFocus(callId))
       }
       return {
+        surfaceSession,
         hooks: {
           conversationViews,
+          residentViewIds,
           inspectCall: {
             getSnapshot: () => inspectionTarget() === undefined ? undefined : inspectCall,
             subscribe: (listener) => {
@@ -675,7 +853,10 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
             },
           },
         },
-        bindDraftPersistence: write => inputHub.shell(sessionId).bindDraftPersistence(write),
+        bindDraftPersistence: (write) => {
+          const targetId = resolveSessionId()
+          return targetId === undefined ? () => {} : inputHub.shell(targetId).bindDraftPersistence(write)
+        },
         openView,
       }
     },
@@ -688,6 +869,7 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       'conversation.session.header': { kind: 'single', scope: 'session' },
     },
     inject: (): ConversationHeaderInjected => ({
+      surfaceSession,
       hooks: {
         shellMode: ctx.get('layout')?.shellMode ?? FALLBACK_SHELL_MODE_OBSERVABLE,
       },
@@ -696,6 +878,7 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
 
   const registerSessionHeader = () => slots.register({
     name: 'conversation.session.header',
+    residency: 'rebind',
     locale: NS,
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
@@ -705,11 +888,12 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       'conversation.session.header.corner': { kind: 'single', scope: 'session' },
       'conversation.session.header.views.actions': { kind: 'list', scope: 'root' },
     },
-    store: conversationStore,
-    inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionHeaderInjected => {
+    inject: (sessionId?: SessionId): ConversationSessionHeaderInjected => {
       const layout = ctx.get('layout')
+      const sessionStore = sessionId === undefined ? undefined : storeForSession(sessionId)
       return {
         hooks: {
+          ...(sessionStore === undefined ? {} : { store: sessionStore }),
           conversationViews,
           viewTabs: submissionPolicy.viewTabs,
           entryPins: viewPins.unpinned,
@@ -720,8 +904,9 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
         setPinned: viewPins.setPinned,
         open: (id) => { workspaceNavigation.openSession(id) },
         selectView: (view) => {
+          if (sessionId === undefined || sessionStore === undefined) return
           activateView(sessionId, view)
-          actions.setView(view)
+          sessionStore.actions.setView(view)
         },
         renderDesktopTrailing: only => ctx.get('layout')?.renderDesktopTrailing?.(only) ?? null,
       }
@@ -740,9 +925,11 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
         inject: { hooks: { statsLine: submissionPolicy.statsLine } },
       },
     },
-    inject: (sessionId: SessionId | undefined): ComposerBarInjected => {
-      if (sessionId === undefined) {
+    inject: (legacySessionId?: SessionId): ComposerBarInjected => {
+      const conversation = ctx.get('conversation') as ConversationController | undefined
+      if (legacySessionId === undefined) {
         return {
+          surfaceSession,
           registerFileIntake: fileIntake,
           keyboard: undefined,
           requestNextPrompt: undefined,
@@ -757,11 +944,11 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
             stopShortcut,
             busyEnter: submissionPolicy.busyEnter,
             nextPrompt: submissionPolicy.nextPrompt,
-            fileUploads: ABSENT_FILE_UPLOADS,
+            fileUploads: conversation?.fileUploads ?? ABSENT_FILE_UPLOADS,
             notices: ABSENT_NOTICES,
             lexicon: ABSENT_LEXICON,
             menuLauncher: ABSENT_MENU_LAUNCHER,
-            composerBeam: ABSENT_BEAM,
+            composerBeam: submissionPolicy.composerBeam,
             composerBeamStyle: submissionPolicy.composerBeamStyle,
             composerResize: submissionPolicy.composerResize,
             composerResizeHeight: submissionPolicy.composerResizeHeight,
@@ -772,95 +959,27 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
           setComposerResizeSize: (size) => { submissionPolicy.setComposerResizeSize(size) },
         }
       }
-      const conversation = concreteConversation(ctx)
-      const shell = inputHub.shell(sessionId)
-      const inputTriggers = inputHub.inputTriggers(sessionId)
-      const bridge = hostPathBridge()
+      const face = buildComposerSessionFace(legacySessionId)
       return {
+        surfaceSession,
         registerFileIntake: fileIntake,
-        keyboard: shell,
-        requestNextPrompt: async (signal, options) => {
-          const connection = ctx.get('connection') as ConnectionHandle
-          const payload: NextPromptRequest = {
-            sessionId,
-            ...(options?.force === true ? { force: true } : {}),
-            ...(options?.skipped !== undefined && options.skipped.length > 0 ? { skipped: options.skipped } : {}),
-          }
-          const response = await connection.rpc.call('/api', NEXT_PROMPT_ENDPOINT, payload, signal)
-          if (!response.ok) throw new Error(response.error.message)
-          return nextPromptResultSchema.parse(response.value)
-        },
-        addFiles: (files, directories = new Set()) => {
-          if (sessions.binding(sessionId) === undefined) return t('file.sessionUnavailable')
-          const { phase } = shell.snapshot
-          if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
-            return t('attachment.dropBlocked')
-          }
-          const uploads: File[] = []
-          const references: ReferenceInsert[] = []
-          for (const file of files) {
-            const directory = directories.has(file)
-            if (bridge === undefined && directory) return t('attachment.directoryDesktopOnly')
-            const path = bridge?.pathFor(file) ?? ''
-            if (directory && path === '') return t('attachment.pathUnavailable')
-            if (path === '' || (!directory && isImageMediaType(file.type))) {
-              uploads.push(file)
-              continue
-            }
-            // The dropped path stays absolute, so the sent text names the same file after the Session's directory moves.
-            // A completed directory chip needs closed quotes; the directory grammar keeps them open for drill.
-            const mention = formatFileMention({ path: directory ? `${path}/` : path, kind: 'file' }, false)
-            if (mention === undefined) return t('attachment.pathUnsupported')
-            const label = workspaceTitleOf(path) || file.name
-            references.push({
-              source: 'reference', ref: mention, label: directory ? `${label}/` : label,
-              appearance: directory ? 'folder' : 'file', clipboardText: mention,
-            })
-          }
-          try {
-            // The Host stages uploads for ordinary Sessions only; a subagent continuation's images travel inline.
-            const ordinary = sessions.binding(sessionId)?.session.getSnapshot().subagent === null
-            const drafts = conversation.createDrafts(sessionId, uploads, ordinary)
-            if (!shell.addFiles(references, drafts.map(draft => draft.id))) {
-              conversation.releaseDraftAttachments(drafts)
-              return t('attachment.dropBlocked')
-            }
-            return null
-          } catch (error: unknown) {
-            if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')
-            return error instanceof Error ? error.message : String(error)
-          }
-        },
-        removeAttachment: (id) => {
-          if (shell.removeAttachment(id)) conversation.releaseDraftAttachment(id)
-        },
-        resolveDraftAttachments: ids => conversation.resolveDraftAttachments(ids),
-        retryFileUpload: (id) => {
-          if (sessions.binding(sessionId) !== undefined) conversation.retryFileUpload(sessionId, id)
-        },
-        toggleCommandMenu: inputTriggers === undefined
-          ? undefined
-          : (selection) => {
-            shell.dismissPopup()
-            const snapshot = shell.snapshot
-            inputTriggers.toggleSource('command', {
-              trigger: '/',
-              query: '',
-              quoted: false,
-              position: snapshot.draft.slice(0, selection.start).trim() === '' ? 'leading' : 'inline',
-              span: { ...selection, draftRev: snapshot.draftRev },
-            })
-          },
-        stop: () => { stop(sessionId) },
-        retry: (failureSeq) => { inputHub.retry(sessionId, failureSeq) },
+        keyboard: face.keyboard,
+        requestNextPrompt: face.requestNextPrompt,
+        addFiles: face.addFiles,
+        removeAttachment: face.removeAttachment,
+        resolveDraftAttachments: face.resolveDraftAttachments,
+        retryFileUpload: face.retryFileUpload,
+        toggleCommandMenu: face.toggleCommandMenu,
+        stop: face.stop,
+        retry: face.retry,
         hooks: {
           stopShortcut,
           busyEnter: submissionPolicy.busyEnter,
           nextPrompt: submissionPolicy.nextPrompt,
-          fileUploads: conversation.fileUploads,
-          notices: shell.notices,
-          lexicon: shell.lexicon,
-          menuLauncher: inputTriggers?.launcher ?? ABSENT_MENU_LAUNCHER,
+          fileUploads: concreteConversation(ctx).fileUploads,
+          notices: face.notices,
+          lexicon: face.lexicon,
+          menuLauncher: face.menuLauncher,
           composerBeam: submissionPolicy.composerBeam,
           composerBeamStyle: submissionPolicy.composerBeamStyle,
           composerResize: submissionPolicy.composerResize,
@@ -878,10 +997,11 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     yield slots.register({
       name: 'main',
       key: 'conversation',
-      children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
+      children: { 'main.conversation': { kind: 'single', scope: 'root', inject: shellInjected } },
     }, ConversationPanel)
     yield registerConversationRoot()
     yield registerConversationContent()
+    yield registerSurfaceScopeBridge()
     yield registerConversationSession()
     yield registerHeader()
     yield registerSessionHeader()
@@ -910,6 +1030,7 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     blocks: composerBlocks,
     modelFacts: composerModelFacts,
     modelCatalog: composerModelCatalog,
+    drafts,
     maxConcurrentFileUploads: fileUploadLimit,
   })
   ctx.plugin(todoDockEntry)

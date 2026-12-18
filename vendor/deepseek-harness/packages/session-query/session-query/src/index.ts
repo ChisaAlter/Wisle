@@ -55,6 +55,12 @@ import {
   type SessionObservation,
   type SessionObservationOptions,
 } from './observation.ts'
+import {
+  observeBoundedSessionPage,
+  warmSessionReadModel,
+  type SessionBoundedPageRequest,
+  type SessionBoundedPageResult,
+} from './read-model.ts'
 import { buildSessionEventSearchDocuments } from './documents.ts'
 import {
   filterSessionEventDocuments,
@@ -85,7 +91,16 @@ export {
   materializeSessionResultFilters,
 } from './filters.ts'
 export { assertSessionHeadersCompatible } from './sources.ts'
-export type { SessionObservation, SessionObservationOptions } from './observation.ts'
+export type { SessionObservation, SessionObservationOptions, SessionObservationTrace } from './observation.ts'
+export { observeBoundedSessionPage, warmSessionReadModel } from './read-model.ts'
+export type {
+  IndexedLargePayloadRange,
+  IndexedProjectionCheckpoint,
+  SessionBoundedPageRequest,
+  SessionBoundedPageResult,
+  SessionBoundedReadTrace,
+  SessionReadContextSeed,
+} from './read-model.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -162,6 +177,35 @@ export abstract class SessionQueryEngine extends Service {
     options: SessionObservationOptions = {},
   ): Promise<SessionObservation> {
     return this._observations.read(sessionId, options)
+  }
+
+  /**
+   * Read one bounded page via the live Session or persistent Versioned Read Model
+   * without activating an Agent or decoding outside the requested page when indexed.
+   * @param sessionId - logical Session identity.
+   * @param request - page window, anchor, projection selection, and optional cancellation.
+   * @returns exact bounded page records, projections, durable cursor, and read trace.
+   */
+  observeBoundedPage(
+    sessionId: SessionId,
+    request: SessionBoundedPageRequest,
+  ): Promise<SessionBoundedPageResult> {
+    return observeBoundedSessionPage(this.ctx, this._observations, sessionId, request)
+  }
+
+  /**
+   * Passively warm a cold Session's Versioned Read Model sidecar and deterministic
+   * projection checkpoint off the foreground critical path so subsequent cold
+   * `observeBoundedPage` calls hit `read-model` with zero full-log projection replay.
+   * @param sessionId - logical Session identity.
+   * @param signal - optional cancellation signal.
+   * @returns `true` if the sidecar or projection checkpoint was freshly built/updated.
+   */
+  warmReadModel(
+    sessionId: SessionId,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return warmSessionReadModel(this.ctx, this._observations, sessionId, signal)
   }
 
   /**

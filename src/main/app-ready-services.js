@@ -112,7 +112,7 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
  * @param {import('./dsh').DshManager} [dsh]
  */
 function createDesktopWhaleCodec(dsh) {
-  /** @type {Promise<{ codec: any, fencing: any, dbMod: any }> | null} */
+  /** @type {Promise<{ codec: any, fencing: any, dbMod: any, botsStoreMod: any }> | null} */
   let loaded = null;
   const loadModules = () => {
     if (!loaded) {
@@ -120,12 +120,13 @@ function createDesktopWhaleCodec(dsh) {
         const whaleRoot = resolveProjectSourceDir('vendor', 'dsh-whale')
           || path.resolve(__dirname, '../../vendor/dsh-whale');
         const botsDir = path.join(whaleRoot, 'lib', 'bots');
-        const [codec, fencing, dbMod] = await Promise.all([
+        const [codec, fencing, dbMod, botsStoreMod] = await Promise.all([
           import(pathToFileURL(path.join(botsDir, 'whale-domain-codec.js')).href),
           import(pathToFileURL(path.join(botsDir, 'fencing-guard.js')).href),
           import(pathToFileURL(path.join(botsDir, 'db.js')).href),
+          import(pathToFileURL(path.join(botsDir, 'db-bots-store.js')).href),
         ]);
-        return { codec, fencing, dbMod };
+        return { codec, fencing, dbMod, botsStoreMod };
       })().catch((err) => {
         loaded = null;
         throw err;
@@ -135,15 +136,50 @@ function createDesktopWhaleCodec(dsh) {
   };
   /** @param {Record<string, any> | undefined} ctx */
   const resolveHome = (ctx) => (typeof ctx?.dshHome === 'string' && ctx.dshHome.trim() ? ctx.dshHome.trim() : tryGetDesktopDshHome());
+  /** @param {any} db @param {any} botsStoreMod @param {string} botId @param {any} fence */
+  const syncBotPlacementRecord = (db, botsStoreMod, botId, fence) => {
+    if (!fence || typeof botsStoreMod?.createBotsStore !== 'function') return;
+    const botsStore = botsStoreMod.createBotsStore(db);
+    const bot = botsStore.getBot(botId);
+    if (!bot) return;
+    const hostState = fence.retired ? 'retired' : (fence.frozenOperationId ? 'frozen' : 'active');
+    botsStore.updateBot(botId, {
+      placement: {
+        ...(bot.placement && typeof bot.placement === 'object' ? bot.placement : {}),
+        activeHostKind: fence.activeHostKind,
+        activeHostId: fence.activeHostId,
+        targetInstanceId: fence.targetInstanceId ?? null,
+        leaseEpoch: fence.leaseEpoch,
+        frozenOperationId: fence.frozenOperationId ?? null,
+        retired: Boolean(fence.retired),
+        hostState,
+        currentRootDigest: fence.currentRootDigest ?? null,
+        snapshotRevision: fence.snapshotRevision,
+      },
+    });
+  };
+  /** @template T @param {Record<string, any>} ctx @param {(mods: any, db: any) => T} fn */
+  const withBotsDb = async (ctx, fn) => {
+    const mods = await loadModules();
+    const dshHome = resolveHome(ctx);
+    if (!dshHome) return null;
+    const opened = mods.dbMod.openBotsDatabase({ dshHome });
+    try {
+      return fn(mods, opened.db);
+    } finally {
+      opened.close();
+    }
+  };
   return {
     /** @param {Record<string, any>} ctx */
     async sealBotDomainState(ctx) {
-      const { codec, fencing, dbMod } = await loadModules();
+      const { codec, fencing, dbMod, botsStoreMod } = await loadModules();
       const dshHome = resolveHome(ctx);
       if (dshHome && ctx?.botId && ctx?.operationId && typeof fencing?.freezeBotForSwitch === 'function') {
         const opened = dbMod.openBotsDatabase({ dshHome });
         try {
-          fencing.freezeBotForSwitch(opened.db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
+          const fence = fencing.freezeBotForSwitch(opened.db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
+          syncBotPlacementRecord(opened.db, botsStoreMod, String(ctx.botId), fence);
         } catch (err) {
           dsh?.log?.(`bot fencing freeze warning: ${err instanceof Error ? err.message : String(err)}`, 'app');
           throw err;
@@ -158,6 +194,48 @@ function createDesktopWhaleCodec(dsh) {
       const { codec } = await loadModules();
       const dshHome = resolveHome(ctx);
       return await codec.hydrateBotDomainState({ ...ctx, ...(dshHome ? { dshHome } : {}) });
+    },
+    /** @param {Record<string, any>} ctx */
+    async activateBotPlacement(ctx) {
+      if (!ctx?.botId) return null;
+      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
+        const fence = fencing.activateBotPlacement(db, {
+          botId: String(ctx.botId),
+          activeHostKind: ctx.activeHostKind || 'local',
+          activeHostId: ctx.activeHostId || 'local',
+          targetInstanceId: ctx.targetInstanceId ?? 'local-desktop',
+          leaseEpoch: Number(ctx.leaseEpoch || 1),
+          frozenOperationId: null,
+          retired: false,
+          currentRootDigest: ctx.rootDigest ?? null,
+        });
+        syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), fence);
+        return fence;
+      });
+    },
+    /** @param {Record<string, any>} ctx */
+    async retireBotAfterSwitch(ctx) {
+      if (!ctx?.botId || !ctx?.operationId) return null;
+      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
+        const fence = fencing.retireBotAfterSwitch(db, String(ctx.botId), String(ctx.operationId), Number(ctx.nextEpoch || 1), {
+          activeHostKind: ctx.activeHostKind || 'cloud',
+          activeHostId: ctx.activeHostId || 'cloud',
+          targetInstanceId: ctx.targetInstanceId ?? null,
+        });
+        syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), fence);
+        return fence;
+      });
+    },
+    /** @param {Record<string, any>} ctx */
+    async unfreezeBotIfAborted(ctx) {
+      if (!ctx?.botId || !ctx?.operationId) return null;
+      return await withBotsDb(ctx, ({ fencing, botsStoreMod }, db) => {
+        const res = fencing.unfreezeBotIfAborted(db, String(ctx.botId), String(ctx.operationId), Number(ctx.sourceEpoch || 1));
+        if (res?.unfrozen && res.fence) {
+          syncBotPlacementRecord(db, botsStoreMod, String(ctx.botId), res.fence);
+        }
+        return res;
+      });
     },
   };
 }

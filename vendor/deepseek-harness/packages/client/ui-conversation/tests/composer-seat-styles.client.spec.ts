@@ -30,8 +30,8 @@ describe('docked composer seat styles', () => {
     const ranked = [...conversationCss.matchAll(/([^{}]*\.composerSeat[^{}]*)\{([^}]*)\}/g)]
       .filter(([, , body]) => body !== undefined && /z-index/.test(body))
     expect(ranked).toHaveLength(2)
-    expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat:has([data-trigger-menu])")).toMatch(/z-index:\s*9;/)
-    expect(conversationCss).toContain(".embeddedBody[data-content-phase='active'] .composerSeat:has([data-trigger-menu])")
+    expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat[data-has-trigger-menu]")).toMatch(/z-index:\s*9;/)
+    expect(conversationCss).toContain(".embeddedBody[data-content-phase='active'] .composerSeat[data-has-trigger-menu]")
   })
 
   it('keeps embedded composer seats transparent over wallpaper, gradient, and transparent themes', () => {

@@ -160,6 +160,8 @@ function mount(
     viewTabsChrome?: boolean
     /** The selected session's list-summary cwd (defaults to the fixture Workspace path). */
     summaryCwd?: string
+    /** The selected session's backend metadata (`local` | `cloud`). */
+    summaryBackend?: SessionSummary['backend']
     /** No-directory pick callback injected by apply. */
     selectNoDirectory?: () => Promise<void>
     /** Draft-carrying open injected by apply. */
@@ -193,6 +195,7 @@ function mount(
     id: activeId, displayTitle: summaryTitle, parentId: options.nestedSubagent === true ? parent : root,
     cwd: options.summaryCwd ?? '/projects/one', running: false, blank: options.summaryBlank ?? false, updatedAt: 3,
     retainedBy: { mainView: 1 },
+    ...(options.summaryBackend === undefined ? {} : { backend: options.summaryBackend }),
     ...(options.summaryOrigin === undefined ? {} : { origin: options.summaryOrigin }),
     ...(options.summaryPresentation === undefined ? {} : {
       title: summaryTitle,
@@ -412,12 +415,9 @@ function mount(
   const renderSlotChain = ((_key, _owner, opts) => (
     options.overlayTakeover === true
       ? (
-        <>
-          <div data-chain-overlay-fallback="conversation.composer" style={{ display: 'none' }}>
-            {opts?.fallback ?? null}
-          </div>
+        <div data-slot="conversation.composer">
           <div data-testid="composer-takeover">TAKEOVER</div>
-        </>
+        </div>
       )
       : (opts?.fallback ?? null)
   )) as ConversationContentProps['renderSlotChain']
@@ -734,13 +734,15 @@ describe('ConversationRoot resident composer', () => {
     }
   })
 
-  it('viewport composer seat wraps the whole overlay chain, not only the fallback stack', () => {
+  it('viewport composer seat keeps resident composer outside the takeover chain slot', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, { overlayTakeover: true })
     const seat = b.view.container.querySelector('[data-composer-seat]')
     const takeover = b.view.getByTestId('composer-takeover')
-    const fallback = b.view.container.querySelector('[data-chain-overlay-fallback="conversation.composer"]')
+    const resident = b.view.container.querySelector('[data-composer-resident]')
+    const chainSlot = b.view.container.querySelector('[data-slot="conversation.composer"]')
     expect(seat?.contains(takeover)).toBe(true)
-    expect(seat?.contains(fallback)).toBe(true)
+    expect(seat?.contains(resident)).toBe(true)
+    expect(chainSlot?.contains(resident)).toBe(false)
   })
 
   it('preserves transcript wheel scrolling over a viewport-anchored takeover', () => {
@@ -888,7 +890,7 @@ describe('ConversationRoot resident composer', () => {
 
   it('removes the ordinary blank canvas from flex layout when a plugin body owns the composer overlay', () => {
     expect(rootCss).toMatch(
-      /\.scrollBody:has\(\[data-conversation-composer-overlay\]\)\s*>\s*:global\(\[data-plugin-session-canvas\]\)\s*\{\s*display:\s*none;/,
+      /\.scrollBody\[data-has-composer-overlay\]\s*>\s*:global\(\[data-plugin-session-canvas\]\)\s*\{\s*display:\s*none;/,
     )
   })
 
@@ -1401,7 +1403,7 @@ describe('ConversationRoot resident composer', () => {
       sessionSnapshotOf({ sessionId: cloudId, blank: true }),
       [],
       undefined,
-      { sessionId: cloudId, summaryBlank: true, summaryCwd: '/workspace' },
+      { sessionId: cloudId, summaryBlank: true, summaryCwd: '/workspace', summaryBackend: 'cloud' },
     )
     const cloudBox = within(cloudSession.view.container).getByRole('textbox')
     expect(cloudBox.getAttribute('aria-disabled')).not.toBe('true')
@@ -1567,80 +1569,64 @@ describe('ConversationRoot resident composer', () => {
     }
   })
 
-  it('seeds persisted user width and center seat reserve on first paint when switching sessions in the center column', () => {
+  it('keeps persisted user width and seat reserve across session switches on the resident surface', () => {
     vi.useFakeTimers()
-    const center = document.createElement('div')
-    center.setAttribute('data-dsh-frame-region', 'center')
-    const slotA = document.createElement('div')
-    const slotB = document.createElement('div')
-    center.append(slotA, slotB)
-    document.body.appendChild(center)
     localStorage.setItem('dsh.conversation.contentWidth', '930')
     try {
-      const first = mount(sessionSnapshotOf(), undefined, undefined, { container: slotA })
-      const firstBody = first.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
-      const firstScroll = first.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
-      const firstSeat = first.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
-      Object.defineProperty(firstScroll, 'clientHeight', { value: 600, configurable: true })
-      Object.defineProperty(firstScroll, 'clientWidth', { value: 1580, configurable: true })
+      const surface = mount(sessionSnapshotOf())
+      const body = surface.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const scroll = surface.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const seat = surface.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      Object.defineProperty(scroll, 'clientHeight', { value: 600, configurable: true })
+      Object.defineProperty(scroll, 'clientWidth', { value: 1580, configurable: true })
       act(() => {
-        fireResize(firstBody, 1600, 600)
-        fireResize(firstScroll, 1600, 600)
-        fireResize(firstSeat, 740, 148)
+        fireResize(body, 1600, 600)
+        fireResize(scroll, 1600, 600)
+        fireResize(seat, 740, 148)
         vi.advanceTimersByTime(20)
       })
-      first.view.unmount()
 
-      // A brand-new session mounting into the same center column immediately receives both seeds before RO delivers.
-      const second = mount(sessionSnapshotOf(), undefined, undefined, { container: slotB })
-      const secondBody = second.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
-      const secondScroll = second.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
-      expect(secondBody.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
-      expect(secondBody.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
-      expect(secondScroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('148px')
-      expect(secondScroll.style.getPropertyValue('--dsh-composer-height')).toBe('148px')
+      // Switching sessions on the resident surface preserves all geometry variables with 0 unmount.
+      act(() => { surface.rerender({ sessionId: sid('s2') }) })
+      expect(surface.view.container.querySelector('[data-conversation-content]')).toBe(body)
+      expect(body.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
+      expect(body.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
+      expect(scroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('148px')
+      expect(scroll.style.getPropertyValue('--dsh-composer-height')).toBe('148px')
       // Hidden container reporting 0px must not clobber column width or user width.
-      act(() => { fireResize(secondBody, 0, 0) })
-      expect(secondBody.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
-      expect(secondBody.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
-      second.view.unmount()
+      act(() => { fireResize(body, 0, 0) })
+      expect(body.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
+      expect(body.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
+      surface.view.unmount()
     } finally {
-      center.remove()
       vi.useRealTimers()
     }
   })
 
   it('does not let a full-viewport hero seat pollute the docked reserve of the next active session', () => {
     vi.useFakeTimers()
-    const center = document.createElement('div')
-    center.setAttribute('data-dsh-frame-region', 'center')
-    const heroSlot = document.createElement('div')
-    const activeSlot = document.createElement('div')
-    center.append(heroSlot, activeSlot)
-    document.body.appendChild(center)
     try {
-      const hero = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { container: heroSlot })
-      const heroBody = hero.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
-      const heroScroll = hero.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
-      const heroSeat = hero.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
-      Object.defineProperty(heroScroll, 'clientHeight', { value: 824, configurable: true })
-      Object.defineProperty(heroScroll, 'clientWidth', { value: 1132, configurable: true })
+      const surface = mount(sessionSnapshotOf({ blank: true }))
+      const body = surface.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const scroll = surface.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const seat = surface.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      Object.defineProperty(scroll, 'clientHeight', { value: 824, configurable: true })
+      Object.defineProperty(scroll, 'clientWidth', { value: 1132, configurable: true })
       act(() => {
-        fireResize(heroBody, 1132, 824)
-        fireResize(heroScroll, 1132, 824)
-        fireResize(heroSeat, 1132, 824)
+        fireResize(body, 1132, 824)
+        fireResize(scroll, 1132, 824)
+        fireResize(seat, 1132, 824)
         vi.advanceTimersByTime(20)
       })
-      hero.view.unmount()
 
-      const active = mount(sessionSnapshotOf(), undefined, undefined, { container: activeSlot })
-      const activeScroll = active.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
-      expect(activeScroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
-      expect(activeScroll.style.getPropertyValue('--dsh-composer-height')).toBe('')
-      expect(activeScroll.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('824px')
-      active.view.unmount()
+      // Transition to an active session on the same resident surface.
+      act(() => {
+        surface.session.set(sessionSnapshotOf({ blank: false }))
+      })
+      expect(scroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
+      expect(scroll.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('824px')
+      surface.view.unmount()
     } finally {
-      center.remove()
       vi.useRealTimers()
     }
   })
@@ -2130,7 +2116,7 @@ describe('ConversationRoot resident composer', () => {
     expect(buttons()).toEqual(['Branch', 'Commit', 'Git actions', 'session-panel', 'panel-toggles'])
     activeView.view.unmount()
     const heroView = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { desktopTabs: true, renderDesktopTrailing })
-    expect(heroView.view.container.querySelector('[data-desktop-trailing-bar]')).toBeNull()
+    expect(heroView.view.container.querySelector<HTMLElement>('[data-desktop-trailing-bar]')?.hidden).toBe(true)
     expect(heroView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')).toBeNull()
     expect(heroView.view.container.querySelector('[data-desktop-header-rightbar-btn="true"]')).toBeNull()
     expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()

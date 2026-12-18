@@ -2190,3 +2190,61 @@ test('DshManager.stop retries tree cleanup after a failed stop attempt and trans
   assert.equal(h.manager.child, null);
   assert.ok(h.calls.clearPid > clearsBefore);
 });
+
+test('DshManager separates concise error/failure.message from bounded failure.detail while logging every diagnostic line', async (t) => {
+  const { DesktopHostFatalError } = require('./desktop-host-process');
+  const { isPluginTreeFailure } = require('./plugin-tree-failure');
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-detail-split-'));
+  const desktopHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-detail-home-'));
+  setDesktopDshHome(desktopHome);
+  t.after(() => {
+    clearDesktopDshHome();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(desktopHome, { recursive: true, force: true });
+  });
+
+  const hostMessage = [
+    'dsh: startup failed: 3 required plugins did not activate',
+    '',
+    'Failed plugins (3):',
+    '  web-startup',
+    '    Package: @deepseek-ai/dsh-web-app/startup',
+    "    failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\repo\\lib\\public-url-D_dMK-yI.js' imported from C:\\repo\\lib\\startup.js",
+    '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
+  ].join('\n');
+  const giantDiagnostic = `--- startup entries ---\n${'diag-line\n'.repeat(3000)}`;
+
+  const manager = new DshManager({
+    loadConfig: () => ({ workspace, host: '127.0.0.1', port: 3080 }),
+    ensurePackagedHarness: async () => 'C:/harness',
+    sourceHarnessStatus: () => ({ present: true, installed: true, built: true, root: 'C:/harness', bin: 'C:/harness/bin.js' }),
+    resolveNodeBin: () => null,
+    ensureGhosttyAssetsInHarness: () => ({ ok: true, roots: ['C:/harness'], detail: 'ok' }),
+    missingDesktopForkPackages: () => [],
+    createDesktopHostProcess: () => ({
+      pid: 9012,
+      child: makeFakeChild(9012),
+      start() {
+        return Promise.reject(new DesktopHostFatalError(hostMessage, giantDiagnostic));
+      },
+      async stop() {},
+    }),
+    processStartTime: async () => 't-detail',
+    writePidFile: () => {},
+    clearPidFile: () => {},
+  });
+
+  const outcome = await settle(manager.start());
+  assert.equal(outcome.ok, false);
+  assert.equal(manager.state, 'error');
+  assert.ok(manager.error.length <= 220);
+  assert.equal(manager.error.includes('\n'), false);
+  assert.equal(manager.failure.message, manager.error);
+  assert.ok(manager.failure.detail.length > manager.failure.message.length);
+  assert.ok(manager.failure.detail.length <= 16 * 1024);
+  assert.match(manager.failure.detail, /at finalizeResolution/);
+  assert.match(manager.failure.detail, /--- startup entries ---/);
+  assert.equal(isPluginTreeFailure(manager.failure.message), true);
+  assert.equal(isPluginTreeFailure(manager.failure.detail), true);
+  assert.ok(manager.logs.some((line) => line.includes('diag-line')));
+});

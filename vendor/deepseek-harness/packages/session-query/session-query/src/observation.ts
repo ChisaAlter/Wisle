@@ -1,5 +1,6 @@
 /** Shared live/prepared observations for Session page and lifecycle consumers. */
 
+import { performance } from 'node:perf_hooks'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId , SessionLogOffset as SessionLogOffsetType , SessionSeqCursor } from '@deepseek-ai/dsh-session'
@@ -46,12 +47,23 @@ export interface SessionObservation extends Disposable {
   retain(): SessionObservation
 }
 
+/** Optional mutable timing sink populated by {@link SessionObservationReader.read}. */
+export interface SessionObservationTrace {
+  persistenceStatMs: number
+  logReadMs: number
+  decodeMs: number
+  prepareMs: number
+  projectionsMs: number
+}
+
 /** Projection work and cancellation requested for one exact observation. */
 export interface SessionObservationOptions {
   /** Optional cancellation while resolving a cold source. */
   readonly signal?: AbortSignal
   /** Whether to compute every projection or leave projection state untouched. */
   readonly projectionMode?: 'all' | 'none'
+  /** Optional timing accumulator for end-to-end navigation diagnostics. */
+  readonly traceOut?: SessionObservationTrace
 }
 
 /**
@@ -106,29 +118,47 @@ export class SessionObservationReader {
     sessionId: SessionId,
     options: SessionObservationOptions = {},
   ): Promise<SessionObservation> {
-    const { signal, projectionMode = 'all' } = options
+    const { signal, projectionMode = 'all', traceOut } = options
     for (;;) {
       throwIfObservationAborted(signal)
       const live = this.ctx.sessions.get(sessionId)
-      if (live !== undefined) return this.live(live, projectionMode)
+      if (live !== undefined) {
+        const tProj0 = traceOut === undefined ? 0 : performance.now()
+        const obs = this.live(live, projectionMode)
+        if (traceOut !== undefined) traceOut.projectionsMs += performance.now() - tProj0
+        return obs
+      }
       const persistence = this.ctx.get('sessionPersistence')
       if (persistence === undefined) throw notFound(sessionId)
 
+      const tStat0 = traceOut === undefined ? 0 : performance.now()
       const snapshot = await this.statSource(persistence, sessionId, signal)
+      if (traceOut !== undefined) traceOut.persistenceStatMs += performance.now() - tStat0
       const attachedDuringStat = this.ctx.sessions.get(sessionId)
       if (attachedDuringStat !== undefined) {
-        return this.live(attachedDuringStat, projectionMode)
+        const tProj0 = traceOut === undefined ? 0 : performance.now()
+        const obs = this.live(attachedDuringStat, projectionMode)
+        if (traceOut !== undefined) traceOut.projectionsMs += performance.now() - tProj0
+        return obs
       }
       let entry = this.cachedEntry(persistence.identity, sessionId, snapshot.revision)
       if (entry === undefined) {
+        const tLoad0 = traceOut === undefined ? 0 : performance.now()
         const loaded = await this.loadSource(persistence, sessionId, signal)
+        if (traceOut !== undefined) traceOut.logReadMs += performance.now() - tLoad0
         throwIfObservationAborted(signal)
         const attached = this.ctx.sessions.get(sessionId)
-        if (attached !== undefined) return this.live(attached, projectionMode)
+        if (attached !== undefined) {
+          const tProj0 = traceOut === undefined ? 0 : performance.now()
+          const obs = this.live(attached, projectionMode)
+          if (traceOut !== undefined) traceOut.projectionsMs += performance.now() - tProj0
+          return obs
+        }
         // The handle marks persisted events as adoptable; synthetic closers
         // are owned by this read, so the combined seed needs no copy.
         const seed = loaded.events
         let session: Session
+        const tPrep0 = traceOut === undefined ? 0 : performance.now()
         try {
           session = this.ctx.sessions.prepare(sessionId, {
             seed,
@@ -147,6 +177,7 @@ export class SessionObservationReader {
             { cause: error },
           )
         }
+        if (traceOut !== undefined) traceOut.prepareMs += performance.now() - tPrep0
         entry = {
           persistedEventCount: loaded.persistedEventCount,
           persistenceIdentity: persistence.identity,
@@ -159,6 +190,7 @@ export class SessionObservationReader {
       }
 
       let projections: ProjectionSnapshot | undefined
+      const tProj0 = traceOut === undefined ? 0 : performance.now()
       try {
         projections = projectionMode === 'none' ? undefined : this.preparedProjections(entry)
       } catch (error: unknown) {
@@ -168,6 +200,7 @@ export class SessionObservationReader {
           { cause: error },
         )
       }
+      if (traceOut !== undefined) traceOut.projectionsMs += performance.now() - tProj0
       return this.preparedLease(sessionId, entry, projections)
     }
   }

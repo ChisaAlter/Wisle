@@ -93,7 +93,7 @@ describe('SessionPanel.module.css docking geometry', () => {
   })
 
   it('asks the Conversation body for exactly the gutter that docks the panel while the probe carries the mark', () => {
-    const request = declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve])')
+    const request = declarationsOf(':global([data-conversation-content][data-session-panel-reserve])')
     expect(request).toEqual({ '--dsh-chat-end-reserve': 'calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width))' })
   })
 

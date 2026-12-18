@@ -10,7 +10,6 @@ import type {
   SessionReference,
   SessionTarget,
   SessionListState,
-  SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: pulls the `agentPreset` Session projection value into this program.
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
@@ -285,6 +284,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap {
+    blankPrewarm: unknown
+  }
+}
+
 /** Structured directory failure exposed to directory UI consumers. */
 export class DirectoryBrowseError extends Error {
   override readonly name = 'DirectoryBrowseError'
@@ -304,18 +309,21 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   private readonly directoryActionStore = createSnapshotStore<readonly WorkspaceDirectoryAction[]>([])
   readonly directoryActions: HostObservable<readonly WorkspaceDirectoryAction[]> = this.directoryActionStore
   private composedPicker: (() => Promise<string | null>) | undefined
-  /** In-flight no-directory inspection and create; callers share one Session. */
+  /** In-flight no-directory ensureBlank; callers share one Session. */
   private connectingNoDirectory: { agentPreset: string | undefined; attempt: Promise<SessionId> } | undefined
   /** The latest in-flight connection per Workspace; a request joins it only when both name the same preset. */
   private readonly connecting = new Map<WorkspaceId, {
     readonly agentPreset: string | undefined
     readonly attempt: Promise<SessionId>
   }>()
+  private blankOperationSeq = 0
   private readonly lifetime = new AbortController()
   private readonly selection = createSnapshotStore<MainSelection>(
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
   private mainReference: SessionReference | undefined
+  private blankPrewarmRef: SessionReference | undefined
+  private cancelBlankPrewarmIdle: (() => void) | undefined
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
   private readonly groupByStore = createSnapshotStore<SessionGroupBy>('flat')
@@ -375,6 +383,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         stopViewState?.()
         stop()
         this.lifetime.abort()
+        this.clearBlankPrewarm()
         const reference = this.mainReference
         this.mainReference = undefined
         reference?.release()
@@ -478,27 +487,47 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const inflight = this.connecting.get(workspaceId)
     if (inflight !== undefined && inflight.agentPreset === reuse.agentPreset) return inflight.attempt
 
-    const attempt = this.createInWorkspace(workspace, reuse).finally(() => {
+    const attempt = this.ensureWorkspaceBlank(workspace, reuse).finally(() => {
       if (this.connecting.get(workspaceId)?.attempt === attempt) this.connecting.delete(workspaceId)
     })
     this.connecting.set(workspaceId, { agentPreset: reuse.agentPreset, attempt })
     return attempt
   }
 
-  /** Name the first reusable member blank; a requested preset also skips blanks listing another preset. */
-  private createInWorkspace(workspace: WorkspaceView, options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+  /**
+   * Single-RPC authoritative blank resolution (`BlankSessionPort.ensureBlank`) for a Workspace.
+   * Host decides reuse vs creation, validates archive/cwd/preset/log state, and hydrates
+   * the returned ReadBaseline directly into the Session before resolving.
+   */
+  private async ensureWorkspaceBlank(
+    workspace: WorkspaceView,
+    options: Pick<StartSessionOptions, 'agentPreset'>,
+  ): Promise<SessionId> {
+    if (this.sessions.ensureBlank !== undefined) {
+      const operationId = `blank-ws-${Date.now().toString(36)}-${++this.blankOperationSeq}`
+      const receipt = await this.sessions.ensureBlank({
+        operationId,
+        workspaceId: workspace.workspaceId,
+        ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
+      }, this.lifetime.signal)
+      return receipt.sessionId
+    }
+    // Compatibility fallback for legacy unit-test fakes that stub only `sessions.create`.
     const archived = this.workspaces.list.getSnapshot().archivedSessionIds
     const sessions = this.sessions.list.getSnapshot()
-    const blank = sessions.ids.find((id) => {
+    const candidate = sessions.ids.find((id) => {
       const summary = sessions.byId[id]
       const listed = summary?.projectionValues?.agentPreset
-      return isOrdinaryBlank(summary) && summary.cwd === workspace.path
+      return summary !== undefined && summary.blank && !summary.running
+        && summary.title === undefined && summary.parentId === undefined
+        && summary.origin === undefined && summary.presentation === undefined
+        && summary.cwd === workspace.path
         && workspace.sessionIds.includes(id) && !archived.includes(id)
         && (options.agentPreset === undefined || typeof listed !== 'string' || listed === options.agentPreset)
     })
     return this.createNamed({
       workspaceId: workspace.workspaceId,
-      ...(blank === undefined ? {} : { sessionId: blank }),
+      ...(candidate === undefined ? {} : { sessionId: candidate }),
       ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
     })
   }
@@ -514,6 +543,22 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     readonly sessionId?: SessionId
     readonly agentPreset?: string
   }): Promise<SessionId> {
+    if (this.sessions.ensureBlank !== undefined) {
+      const operationId = `blank-named-${Date.now().toString(36)}-${++this.blankOperationSeq}`
+      const receipt = await this.sessions.ensureBlank({
+        operationId,
+        ...(request.workspaceId === undefined ? {} : { workspaceId: request.workspaceId }),
+        ...(request.cwd === undefined ? {} : { cwd: request.cwd }),
+        ...(request.sessionId === undefined ? {} : { preferredSessionId: request.sessionId }),
+        ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
+      }, this.lifetime.signal)
+      if (request.sessionId !== undefined && request.sessionId !== receipt.sessionId) {
+        void this.sessions.refreshProjections(request.sessionId).catch((reason: unknown) => {
+          console.warn('declined blank Session projection reload failed:', reason)
+        })
+      }
+      return receipt.sessionId
+    }
     const sessionId = await this.sessions.create(request)
     const named = request.sessionId
     if (named !== undefined && named !== sessionId) {
@@ -573,6 +618,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       throw error
     }
     if (navigation.aborted) return
+    if (typeof MessageChannel === 'function') {
+      await nextMacrotask()
+      if (navigation.aborted) return
+    }
     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
   }
 
@@ -698,16 +747,30 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (this.connectingNoDirectory?.attempt === attempt) this.connectingNoDirectory = undefined
     })
     this.connectingNoDirectory = { agentPreset: options.agentPreset, attempt }
-    void this.resolveNoDirectory(options).then(pending.resolve, pending.reject)
+    void this.ensureNoDirectoryBlank(options).then(pending.resolve, pending.reject)
     return attempt
   }
 
-  private async resolveNoDirectory(options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+  /** Single-RPC authoritative blank resolution (`BlankSessionPort.ensureBlank`) for no-directory sessions. */
+  private async ensureNoDirectoryBlank(options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+    if (this.sessions.ensureBlank !== undefined) {
+      const operationId = `blank-nodir-${Date.now().toString(36)}-${++this.blankOperationSeq}`
+      const receipt = await this.sessions.ensureBlank({
+        operationId,
+        noDirectory: true,
+        ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
+      }, this.lifetime.signal)
+      return receipt.sessionId
+    }
+    // Compatibility fallback for legacy unit-test fakes that stub only `canReuseBlank` + `create`.
     const cwd = await this.connectScratchCwd()
     const eligible = (id: SessionId): boolean => {
       const workspace = this.workspaces.list.getSnapshot()
       const summary = this.sessions.list.getSnapshot().byId[id]
-      return isOrdinaryBlank(summary) && summary.cwd === cwd
+      return summary !== undefined && summary.blank && !summary.running
+        && summary.title === undefined && summary.parentId === undefined
+        && summary.origin === undefined && summary.presentation === undefined
+        && summary.cwd === cwd
         && !workspace.items.some(item => item.sessionIds.includes(id))
         && !workspace.archivedSessionIds.includes(id)
     }
@@ -837,6 +900,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
       if (this.mainReference !== undefined) {
         initial = 'done'
+        this.scheduleBlankPrewarm()
         return
       }
       initial = 'connecting'
@@ -869,7 +933,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const summary = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
     const workspace = summary === undefined ? undefined
       : workspaces.items.find(item => item.sessionIds.includes(summary.id))
-    if (summary !== undefined && (!isOrdinaryBlank(summary) || workspace === undefined)) {
+    const looksBlank = summary !== undefined && summary.blank && !summary.running
+      && summary.title === undefined && summary.parentId === undefined
+      && summary.origin === undefined && summary.presentation === undefined
+    if (summary !== undefined && (!looksBlank || workspace === undefined)) {
       this.replaceMain(summary.id, this.lifetime.signal, 'preserve')
       return
     }
@@ -910,12 +977,22 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     return true
   }
 
+  private runRetentionTransaction(fn: () => void): void {
+    if (this.sessions.transactRetention !== undefined) {
+      this.sessions.transactRetention(fn)
+    } else {
+      fn()
+    }
+  }
+
   private clearMain(): void {
-    const previous = this.mainReference
-    this.mainReference = undefined
-    this.selection.set({})
-    this.recentViews.show(undefined)
-    previous?.release()
+    this.runRetentionTransaction(() => {
+      const previous = this.mainReference
+      this.mainReference = undefined
+      this.selection.set({})
+      this.recentViews.show(undefined)
+      previous?.release()
+    })
     this.ctx.layout.selectPanel(null)
   }
 
@@ -926,31 +1003,122 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     beforeOpen?: (sessionId: SessionId) => void,
   ): void {
     signal.throwIfAborted()
-    const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true } })
-    try {
-      signal.throwIfAborted()
-      beforeOpen?.(reference.sessionId)
-      if (signal.aborted) {
+    let committed = false
+    this.runRetentionTransaction(() => {
+      const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true } })
+      try {
+        signal.throwIfAborted()
+        beforeOpen?.(reference.sessionId)
+        if (signal.aborted) {
+          reference.release()
+          return
+        }
+        const subagentAddress = typeof target === 'string'
+          ? this.sessions.subagentAddress(reference.sessionId)
+          : target
+        this.selection.set({
+          sessionId: reference.sessionId,
+          ...(subagentAddress === undefined ? {} : { subagentAddress }),
+        })
+      } catch (error: unknown) {
         reference.release()
-        return
+        throw error
       }
-      const subagentAddress = typeof target === 'string'
-        ? this.sessions.subagentAddress(reference.sessionId)
-        : target
-      this.selection.set({
-        sessionId: reference.sessionId,
-        ...(subagentAddress === undefined ? {} : { subagentAddress }),
-      })
-    } catch (error: unknown) {
-      reference.release()
-      throw error
+      const previous = this.mainReference
+      this.mainReference = reference
+      if (this.blankPrewarmRef?.sessionId === reference.sessionId) {
+        const prewarmed = this.blankPrewarmRef
+        this.blankPrewarmRef = undefined
+        prewarmed.release()
+      }
+      // Both main references are held inside this transaction, so the previous Session moves to recent views without a gap
+      // and external observers see only a single atomic list/mainSessionId publication.
+      this.recentViews.show(reference.sessionId, { deferSync: true })
+      previous?.release()
+      committed = true
+    })
+    if (committed && panel === 'reveal') this.ctx.layout.selectPanel(null)
+    if (committed) this.scheduleBlankPrewarm()
+  }
+
+  /**
+   * Pre-materialize the reusable blank Session's cordis scope and UiSession binding during idle time
+   * with `connection: false` (zero RPC/WS traffic) so New Session reuse skips cold store materialization.
+   */
+  private scheduleBlankPrewarm(): void {
+    if (this.lifetime.signal.aborted) return
+    const idleCallback = (globalThis as {
+      readonly requestIdleCallback?: (cb: () => void, opts?: { readonly timeout: number }) => number
+      readonly cancelIdleCallback?: (id: number) => void
+    }).requestIdleCallback
+    if (typeof idleCallback !== 'function') return
+    this.cancelBlankPrewarmIdle?.()
+    let cancelled = false
+    const id = idleCallback(() => {
+      if (cancelled) return
+      this.cancelBlankPrewarmIdle = undefined
+      this.prewarmReusableBlank()
+    }, { timeout: 600 })
+    const cancelIdle = (globalThis as { readonly cancelIdleCallback?: (handle: number) => void }).cancelIdleCallback
+    this.cancelBlankPrewarmIdle = () => {
+      cancelled = true
+      cancelIdle?.(id)
     }
-    const previous = this.mainReference
-    this.mainReference = reference
-    // Both main references are held here, so the previous Session moves to the recent views without a gap.
-    this.recentViews.show(reference.sessionId)
-    previous?.release()
-    if (panel === 'reveal') this.ctx.layout.selectPanel(null)
+  }
+
+  private prewarmReusableBlank(): void {
+    if (this.lifetime.signal.aborted) return
+    const uiSession = this.ctx.get('uiSession') as {
+      bindingSource?(ref: SessionReference | undefined): unknown
+    } | undefined
+    if (uiSession?.bindingSource === undefined) return
+    const workspaces = this.workspaces.list.getSnapshot()
+    const sessions = this.sessions.list.getSnapshot()
+    if (workspaces.phase !== 'ready' || sessions.phase !== 'ready') return
+    const currentId = this.mainReference?.sessionId
+    const targetWorkspace = (currentId === undefined
+      ? undefined
+      : workspaces.items.find(item => item.sessionIds.includes(currentId)))
+      ?? (() => {
+        const recentId = recentWorkspace(workspaces.items, sessions.byId)
+        return recentId === undefined ? undefined : workspaces.items.find(item => item.workspaceId === recentId)
+      })()
+    const archived = workspaces.archivedSessionIds
+    const candidate = targetWorkspace === undefined ? undefined : sessions.ids.find((id) => {
+      if (id === currentId) return false
+      const summary = sessions.byId[id]
+      return summary !== undefined && summary.blank && !summary.running
+        && summary.title === undefined && summary.parentId === undefined
+        && summary.origin === undefined && summary.presentation === undefined
+        && summary.cwd === targetWorkspace.path
+        && targetWorkspace.sessionIds.includes(id) && !archived.includes(id)
+    })
+    if (candidate === undefined) {
+      this.releaseBlankPrewarm()
+      return
+    }
+    if (this.blankPrewarmRef?.sessionId === candidate) return
+    this.releaseBlankPrewarm()
+    try {
+      const ref = this.sessions.retain(candidate, { source: 'blankPrewarm', connection: false })
+      this.blankPrewarmRef = ref
+      uiSession.bindingSource(ref)
+    } catch {
+      this.releaseBlankPrewarm()
+    }
+  }
+
+  private releaseBlankPrewarm(): void {
+    const ref = this.blankPrewarmRef
+    this.blankPrewarmRef = undefined
+    ref?.release()
+  }
+
+  private clearBlankPrewarm(): void {
+    const cancel = this.cancelBlankPrewarmIdle
+    this.cancelBlankPrewarmIdle = undefined
+    cancel?.()
+    this.releaseBlankPrewarm()
   }
 
 }
@@ -998,11 +1166,16 @@ function recentWorkspace(
   return selected
 }
 
-export { UiWorkspaceService }
-
-/** List metadata can reject a candidate, but Host history confirms reuse. */
-function isOrdinaryBlank(summary: SessionSummary | undefined): summary is SessionSummary {
-  return summary !== undefined && summary.blank && !summary.running
-    && summary.title === undefined && summary.parentId === undefined
-    && summary.origin === undefined && summary.presentation === undefined
+function nextMacrotask(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.onmessage = null
+      channel.port1.close()
+      resolve()
+    }
+    channel.port2.postMessage(undefined)
+  })
 }
+
+export { UiWorkspaceService }

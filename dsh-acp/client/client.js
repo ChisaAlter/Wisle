@@ -2123,6 +2123,96 @@ function injectCss() {
   };
 }
 
+// client-src/catalog-store.js
+var ACP_CATALOG_TTL_MS = 6e4;
+var INITIAL_SNAPSHOT = Object.freeze({
+  agents: Object.freeze([]),
+  catalog: null,
+  fetchedAt: 0
+});
+function createAcpCatalogStore(options = {}) {
+  const ttlMs = Number.isFinite(options.ttlMs) && Number(options.ttlMs) >= 0 ? Number(options.ttlMs) : ACP_CATALOG_TTL_MS;
+  const now = typeof options.now === "function" ? options.now : () => Date.now();
+  let snapshot = INITIAL_SNAPSHOT;
+  const listeners = /* @__PURE__ */ new Set();
+  let inFlight = null;
+  const emit = () => {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  };
+  const commit = (next) => {
+    snapshot = next;
+    emit();
+  };
+  const getSnapshot = () => snapshot;
+  const subscribe = (listener) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const setCatalog = (nextCatalog) => {
+    if (!nextCatalog || !Array.isArray(nextCatalog.agents)) return;
+    commit({
+      agents: nextCatalog.agents,
+      catalog: nextCatalog,
+      fetchedAt: now()
+    });
+  };
+  const refreshIfStale = async (rpc, { force = false, refreshAccounts = false } = {}) => {
+    if (typeof rpc !== "function") return snapshot;
+    const age = snapshot.fetchedAt > 0 ? now() - snapshot.fetchedAt : Infinity;
+    if (!force && age >= 0 && age < ttlMs) {
+      return snapshot;
+    }
+    if (inFlight && !force) {
+      return inFlight;
+    }
+    const request = (async () => {
+      try {
+        const res = refreshAccounts ? await rpc("catalog", { refreshAccounts: true }) : await rpc("catalog");
+        if (res && Array.isArray(res.agents)) {
+          commit({
+            agents: res.agents,
+            catalog: res,
+            fetchedAt: now()
+          });
+        }
+      } catch (error) {
+        console.warn("[dsh-acp-agents] background operation failed", error);
+      } finally {
+        if (inFlight === request) inFlight = null;
+      }
+      return snapshot;
+    })();
+    inFlight = request;
+    return request;
+  };
+  const invalidate = () => {
+    if (snapshot.fetchedAt !== 0) {
+      snapshot = { ...snapshot, fetchedAt: 0 };
+    }
+  };
+  const reset = () => {
+    snapshot = INITIAL_SNAPSHOT;
+    inFlight = null;
+    emit();
+  };
+  return {
+    getSnapshot,
+    subscribe,
+    setCatalog,
+    refreshIfStale,
+    invalidate,
+    reset
+  };
+}
+var acpCatalogStore = createAcpCatalogStore();
+
 // client-src/settings-actions.js
 var envRowSeq = 0;
 function createEnvRow(key = "", value = "") {
@@ -3835,6 +3925,7 @@ function AgentsSettingsSection({ rpc, t }) {
     if (expectedSeq !== void 0 && catalogSeqRef.current !== expectedSeq) return catalogSeqRef.current;
     catalogSeqRef.current += 1;
     setCatalog(next);
+    acpCatalogStore.setCatalog(next);
     return catalogSeqRef.current;
   }, []);
   const loadCatalog = useCallback(async (refreshAccounts = false) => {
@@ -3844,6 +3935,7 @@ function AgentsSettingsSection({ rpc, t }) {
       const next = await rpc("catalog", { refreshAccounts });
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {
         setCatalog(next);
+        acpCatalogStore.setCatalog(next);
       }
     } catch (err) {
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {
@@ -5041,7 +5133,7 @@ function usePickerEffects({ refs, state, actions, host }) {
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
   const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
   const { setToast, setFailedAction, setOpen, setOptionState, setMenuPos } = actions;
-  const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
+  const { available, directory, sessionId, rpc, loadRef } = host;
   const editableOptionsCount = editableOptions.length;
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
@@ -5054,9 +5146,8 @@ function usePickerEffects({ refs, state, actions, host }) {
   useEffect(() => {
     if (available) {
       loadRef.current();
-      refreshAcpCatalog();
     }
-  }, [available, directory, refreshAcpCatalog]);
+  }, [available, directory]);
   useEffect(() => {
     let active = true;
     if (open && sessionId && previewCategory?.acpAgentId && editableOptionsCount > 0) {
@@ -5281,7 +5372,7 @@ function createPickerActions({ refs, state, actions, host }) {
     lastActionRef.current = "load";
     setToast((current) => current?.catalog === true ? null : current);
     load();
-    refreshAcpCatalog();
+    refreshAcpCatalog({ force: true });
   };
   const close = (restoreFocus = false) => {
     setOpen(false);
@@ -5304,7 +5395,10 @@ function createPickerActions({ refs, state, actions, host }) {
     setDetailPane(null);
     setActiveTab(filterTabs.some((tab) => tab.id === currentProviderId) ? currentProviderId : filterTabs[0]?.id ?? "builtin");
     setOpen(true);
-    reload();
+    lastActionRef.current = "load";
+    setToast((current) => current?.catalog === true ? null : current);
+    load();
+    refreshAcpCatalog({ force: false });
     queueMicrotask(() => searchRef.current?.focus());
   };
   const announceFailure = (error) => {
@@ -5431,7 +5525,7 @@ function AgentModelSelect(props) {
   const [open, setOpen] = useState(false);
   const { mounted, state: motionState } = usePresence2(open);
   const [activeTab, setActiveTab] = useState("builtin");
-  const [acpCatalog, setAcpCatalog] = useState([]);
+  const [acpCatalog, setAcpCatalog] = useState(() => acpCatalogStore.getSnapshot().agents);
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(null);
   const [selectionFocus, setSelectionFocus] = useState(false);
@@ -5457,19 +5551,24 @@ function AgentModelSelect(props) {
   loadRef.current = load;
   useEffect(() => {
     mountedRef.current = true;
+    const syncFromStore = () => {
+      if (mountedRef.current) {
+        setAcpCatalog(acpCatalogStore.getSnapshot().agents);
+      }
+    };
+    const unsub = acpCatalogStore.subscribe(syncFromStore);
     return () => {
       mountedRef.current = false;
+      unsub();
     };
   }, []);
-  const refreshAcpCatalog = useCallback(() => {
+  const refreshAcpCatalog = useCallback(({ force = false } = {}) => {
     if (typeof rpc !== "function") return;
     const seq = ++catalogSeqRef.current;
-    rpc("catalog").then((res) => {
-      if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(res?.agents)) {
-        setAcpCatalog(res.agents);
+    void acpCatalogStore.refreshIfStale(rpc, { force }).then((snap) => {
+      if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(snap?.agents)) {
+        setAcpCatalog(snap.agents);
       }
-    }).catch((error) => {
-      console.warn("[dsh-acp-agents] background operation failed", error);
     });
   }, [rpc]);
   useEffect(() => {

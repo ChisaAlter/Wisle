@@ -1,6 +1,6 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
@@ -34,11 +34,14 @@ const useLayoutChromeFallback: UseLayoutChrome = selector => selector(FALLBACK_L
 type ViewsMoreMenuProps =
   Omit<ConversationViewActionsOwnerProps, 'onDismiss'>
   & Pick<ConversationSessionHeaderSlotProps, 'renderSlot'>
-  & { readonly label: string; readonly current: boolean }
+  & { readonly sessionId: SessionId; readonly label: string; readonly current: boolean }
 
 /** The View tab row's More launcher; its menu rows come from `conversation.session.header.views.actions`. */
-function ViewsMoreMenu({ label, current, entries, onOpen, onPinnedChange, renderSlot }: ViewsMoreMenuProps) {
+function ViewsMoreMenu({ sessionId, label, current, entries, onOpen, onPinnedChange, renderSlot }: ViewsMoreMenuProps) {
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    setOpen(false)
+  }, [sessionId])
   const onDismiss = (): void => { setOpen(false) }
   return (
     <Menu open={open} onClose={onDismiss} portal autoFocus className={css.viewsMoreAnchor} listClassName={css.viewsMoreMenu}
@@ -143,6 +146,7 @@ type WorkspaceToolsProps = Pick<ConversationSessionHeaderProps,
 function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDesktopTrailing, renderSlot, renderFactorySlot, t }: WorkspaceToolsProps) {
   const [open, setOverflowOpen] = useState(false)
   const overflowOpen = compact && open
+  const inlineRef = useRef<HTMLDivElement>(null)
   const overflowBtnRef = useRef<HTMLButtonElement>(null)
   const overflowMenuRef = useRef<HTMLDivElement>(null)
   const menuStyle = useAnchoredPosition({
@@ -171,6 +175,63 @@ function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDe
   useEffect(() => {
     if (!compact) setOverflowOpen(false)
   }, [compact])
+
+  useEffect(() => {
+    setOverflowOpen(false)
+  }, [sessionId])
+
+  useLayoutEffect(() => {
+    if (compact) return
+    const el = inlineRef.current
+    if (el === null) return
+    const syncToolsState = (): void => {
+      const hasInteractive = el.querySelector('button, a, [role="button"]') !== null
+      if (!hasInteractive) {
+        if (!el.hasAttribute('data-tools-empty')) el.setAttribute('data-tools-empty', '')
+      } else if (el.hasAttribute('data-tools-empty')) {
+        el.removeAttribute('data-tools-empty')
+      }
+      const prev = el.previousElementSibling
+      if (prev !== null) {
+        const isEmpty = el.childNodes.length === 0
+        if (isEmpty) {
+          if (!prev.hasAttribute('data-utilities-empty')) prev.setAttribute('data-utilities-empty', '')
+        } else if (prev.hasAttribute('data-utilities-empty')) {
+          prev.removeAttribute('data-utilities-empty')
+        }
+      }
+    }
+    syncToolsState()
+    if (typeof MutationObserver !== 'function') return
+    const observer = new MutationObserver(syncToolsState)
+    observer.observe(el, { childList: true, subtree: true })
+    return () => { observer.disconnect() }
+  }, [compact, showGit, showContextMenu])
+
+  useLayoutEffect(() => {
+    if (!overflowOpen) return
+    const menu = overflowMenuRef.current
+    if (menu === null) return
+    const syncOpenTarget = (): void => {
+      const slot = menu.querySelector('[data-slot="conversation.session.header.utilities"]')
+      if (slot === null) return
+      for (let child = slot.firstElementChild; child !== null; child = child.nextElementSibling) {
+        if (child.tagName === 'SPAN') {
+          const hasTarget = child.querySelector('[data-open-target]') !== null
+          if (hasTarget) {
+            if (!child.hasAttribute('data-has-open-target')) child.setAttribute('data-has-open-target', '')
+          } else if (child.hasAttribute('data-has-open-target')) {
+            child.removeAttribute('data-has-open-target')
+          }
+        }
+      }
+    }
+    syncOpenTarget()
+    if (typeof MutationObserver !== 'function') return
+    const observer = new MutationObserver(syncOpenTarget)
+    observer.observe(menu, { childList: true, subtree: true })
+    return () => { observer.disconnect() }
+  }, [overflowOpen])
 
   // Move focus into the portaled command palette when opened so keyboard users
   // immediately navigate inside it rather than tabbing past the trigger button.
@@ -229,7 +290,7 @@ function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDe
     </>
   ) : null
   if (!compact) {
-    return <div className={css.headerUtilities} data-workspace-tools="inline">{git}{utilities}</div>
+    return <div ref={inlineRef} className={css.headerUtilities} data-workspace-tools="inline">{git}{utilities}</div>
   }
   return (
     <>
@@ -394,9 +455,25 @@ export function ConversationSessionHeader({
 
   const desktop = desktopTabs || document.documentElement.hasAttribute('data-windows-titlebar')
     || ['win32', 'darwin', 'linux'].includes(document.documentElement.dataset.platform ?? '')
-  const workspaceTools = !managed && !hideChrome && (
+  const headerRef = useRef<HTMLElement>(null)
+  const hasTabs = !desktopTabs && !hideChrome && showTabStrip
+  useLayoutEffect(() => {
+    const outer = headerRef.current?.parentElement?.closest<HTMLElement>('[data-dsh-header]')
+    if (outer === null || outer === undefined) return
+    if (hasTabs) {
+      if (!outer.hasAttribute('data-has-tabs')) outer.setAttribute('data-has-tabs', '')
+    } else if (outer.hasAttribute('data-has-tabs')) {
+      outer.removeAttribute('data-has-tabs')
+    }
+    return () => {
+      outer.removeAttribute('data-has-tabs')
+    }
+  }, [hasTabs])
+  // Keep WorkspaceTools mounted across blank/non-blank flips in desktop single-row
+  // mode (hidden via parent .singleRowTrailing[hidden]) so switching to/from a
+  // blank session avoids tearing down and rebuilding 50+ header nodes.
+  const workspaceTools = !managed && (desktopTabs || !hideChrome) && (
     <WorkspaceTools
-      key={sessionId}
       compact={desktop && hasWorkingDir && compact}
       showGit={desktop && hasWorkingDir}
       sessionId={sessionId}
@@ -414,6 +491,7 @@ export function ConversationSessionHeader({
     const rootSummary = !showSubagentCrumbs && !managed ? ancestry.at(-1) : undefined
     return (
       <header
+        ref={headerRef}
         className={clsx(css.header, hideChrome && css.headerBlank, !showTabStrip && css.headerNoTabs)}
         aria-hidden={hideChrome || undefined}
         data-desktop-single-header="true"
@@ -422,140 +500,138 @@ export function ConversationSessionHeader({
           <div className={css.headerLeading} data-conversation-header-leading="">
             {renderSlot('conversation.session.header.leading', {})}
           </div>
-          {hideChrome ? (
-            <div className={css.blankCaption} data-dshd-caption="blank" />
-          ) : (
-            <>
-              <div ref={tabRow} className={css.singleRowLeft}>
-                {showSubagentCrumbs && (
-                  <>
-                    <nav className={css.crumbs} aria-label={t('session.hierarchy')}>
-                      {ancestry.map((summary, index) => {
-                        const last = index === ancestry.length - 1
-                        const title = last
-                          ? <span className={clsx(css.crumb, css.crumbCurrent)}>{summary.displayTitle}</span>
-                          : (
-                            <button type="button" className={css.crumb} onClick={() => { open(summary.id) }}>
-                              {summary.displayTitle}
-                            </button>
-                          )
-                        const lineage = last || summary.subagent
-                        const hideManagedLineage = last && summary.managed
-                        const lineageOwner = {
-                          lineageSessionId: summary.id,
-                          displayTitle: summary.displayTitle,
-                          ...last ? {} : { openTitle: () => { open(summary.id) } },
-                        }
-                        return (
-                          <span key={summary.id} className={css.crumbSeg} {...getTriggerProps({ kind: 'session', value: { sessionId: summary.id, displayTitle: summary.displayTitle } })}>
-                            {index > 0 && <span className={css.crumbSep}>/</span>}
-                            {hideManagedLineage
-                              ? title
-                              : lineage
-                                ? summary.subagent
-                                  ? renderSlot(
-                                    'conversation.session.header.lineage',
-                                    lineageOwner,
-                                    { fallback: title },
-                                  )
-                                  : (
-                                    <>
-                                      {title}
-                                      {renderSlot(
-                                        'conversation.session.header.lineage',
-                                        lineageOwner,
-                                        { fallback: null },
-                                      )}
-                                    </>
-                                  )
-                                : title}
-                          </span>
-                        )
-                      })}
-                    </nav>
-                    <span className={css.singleRowDivider} aria-hidden="true" />
-                  </>
-                )}
-                {managed && !showSubagentCrumbs && (
-                  <span className={clsx(css.crumb, css.crumbCurrent)}>
-                    {ancestry.at(-1)?.displayTitle ?? sessionId}
-                  </span>
-                )}
-                {rootSummary !== undefined && !rootSummary.managed && renderSlot(
-                  'conversation.session.header.lineage',
-                  {
-                    lineageSessionId: rootSummary.id,
-                    displayTitle: rootSummary.displayTitle,
-                  },
-                  { fallback: null },
-                )}
-                {showTabStrip && (
-                  <div className={css.viewPills} role="tablist" data-conversation-tabs="">
-                    {visibleTabs.map((viewTab) => {
-                      const selected = viewTab.id === active?.id
-                      return (
-                        <button
-                          key={viewTab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={selected}
-                          className={clsx(css.viewPill, selected && css.viewPillActive)}
-                          onClick={() => { selectView(viewTab.id) }}
-                        >
-                          <ViewTabLabel label={viewTab.label} />
+          {hideChrome && <div className={css.blankCaption} data-dshd-caption="blank" />}
+          <div ref={tabRow} className={css.singleRowLeft} hidden={hideChrome}>
+            {showSubagentCrumbs && (
+              <>
+                <nav className={css.crumbs} aria-label={t('session.hierarchy')}>
+                  {ancestry.map((summary, index) => {
+                    const last = index === ancestry.length - 1
+                    const title = last
+                      ? <span className={clsx(css.crumb, css.crumbCurrent)}>{summary.displayTitle}</span>
+                      : (
+                        <button type="button" className={css.crumb} onClick={() => { open(summary.id) }}>
+                          {summary.displayTitle}
                         </button>
                       )
-                    })}
-                    {hasEntryActions && (
-                      <ViewsMoreMenu
-                        label={t('session.moreViews')}
-                        current={currentInMore}
-                        entries={moreTabs.map(viewTab => ({
-                          id: viewTab.id, label: viewTab.label,
-                          pinned: !unpinned.includes(viewTab.id), active: viewTab.id === active?.id,
-                        }))}
-                        onOpen={selectView}
-                        onPinnedChange={setPinned}
-                        renderSlot={renderSlot}
-                      />
-                    )}
-                  </div>
-                )}
-                {singleViewPill !== undefined && (
-                  <div className={css.viewPills} role="tablist" data-conversation-tabs="">
+                    const lineage = last || summary.subagent
+                    const hideManagedLineage = last && summary.managed
+                    const lineageOwner = {
+                      lineageSessionId: summary.id,
+                      displayTitle: summary.displayTitle,
+                      ...last ? {} : { openTitle: () => { open(summary.id) } },
+                    }
+                    return (
+                      <span key={summary.id} className={css.crumbSeg} {...getTriggerProps({ kind: 'session', value: { sessionId: summary.id, displayTitle: summary.displayTitle } })}>
+                        {index > 0 && <span className={css.crumbSep}>/</span>}
+                        {hideManagedLineage
+                          ? title
+                          : lineage
+                            ? summary.subagent
+                              ? renderSlot(
+                                'conversation.session.header.lineage',
+                                lineageOwner,
+                                { fallback: title },
+                              )
+                              : (
+                                <>
+                                  {title}
+                                  {renderSlot(
+                                    'conversation.session.header.lineage',
+                                    lineageOwner,
+                                    { fallback: null },
+                                  )}
+                                </>
+                              )
+                            : title}
+                      </span>
+                    )
+                  })}
+                </nav>
+                <span className={css.singleRowDivider} aria-hidden="true" />
+              </>
+            )}
+            {managed && !showSubagentCrumbs && (
+              <span className={clsx(css.crumb, css.crumbCurrent)}>
+                {ancestry.at(-1)?.displayTitle ?? sessionId}
+              </span>
+            )}
+            {rootSummary !== undefined && !rootSummary.managed && renderSlot(
+              'conversation.session.header.lineage',
+              {
+                lineageSessionId: rootSummary.id,
+                displayTitle: rootSummary.displayTitle,
+              },
+              { fallback: null },
+            )}
+            {showTabStrip && (
+              <div className={css.viewPills} role="tablist" data-conversation-tabs="">
+                {visibleTabs.map((viewTab) => {
+                  const selected = viewTab.id === active?.id
+                  return (
                     <button
+                      key={viewTab.id}
                       type="button"
                       role="tab"
-                      aria-selected="true"
-                      className={clsx(css.viewPill, css.viewPillActive)}
-                      onClick={() => { selectView(singleViewPill.id) }}
+                      aria-selected={selected}
+                      className={clsx(css.viewPill, selected && css.viewPillActive)}
+                      onClick={() => { selectView(viewTab.id) }}
                     >
-                      <ViewTabLabel label={singleViewPill.label} />
+                      <ViewTabLabel label={viewTab.label} />
                     </button>
-                  </div>
-                )}
-                {!managed && (
-                  <div className={css.headerActions}>
-                    {renderSlot('conversation.session.header.actions', {})}
-                  </div>
+                  )
+                })}
+                {hasEntryActions && (
+                  <ViewsMoreMenu
+                    sessionId={sessionId}
+                    label={t('session.moreViews')}
+                    current={currentInMore}
+                    entries={moreTabs.map(viewTab => ({
+                      id: viewTab.id, label: viewTab.label,
+                      pinned: !unpinned.includes(viewTab.id), active: viewTab.id === active?.id,
+                    }))}
+                    onOpen={selectView}
+                    onPinnedChange={setPinned}
+                    renderSlot={renderSlot}
+                  />
                 )}
               </div>
-              <div className={css.singleRowTrailing} data-desktop-trailing-bar="" data-window-drag-controls=""
-                data-rightbar-shown={chrome.rightbarShown || undefined} data-terminal-open={chrome.terminalDrawerOpen || undefined}>
-                {renderSlot('conversation.session.header.corner', {})}
-                {workspaceTools}
-                {!managed && renderDesktopTrailing?.('session-panel')}
-                {renderDesktopTrailing?.('panel-toggles')}
+            )}
+            {singleViewPill !== undefined && (
+              <div className={css.viewPills} role="tablist" data-conversation-tabs="">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  className={clsx(css.viewPill, css.viewPillActive)}
+                  onClick={() => { selectView(singleViewPill.id) }}
+                >
+                  <ViewTabLabel label={singleViewPill.label} />
+                </button>
               </div>
-            </>
-          )}
+            )}
+            {!managed && (
+              <div className={css.headerActions}>
+                {renderSlot('conversation.session.header.actions', {})}
+              </div>
+            )}
+          </div>
+          <div className={css.singleRowTrailing} hidden={hideChrome} data-desktop-trailing-bar="" data-window-drag-controls=""
+            data-rightbar-shown={chrome.rightbarShown || undefined} data-terminal-open={chrome.terminalDrawerOpen || undefined}>
+            {renderSlot('conversation.session.header.corner', {})}
+            {workspaceTools}
+            {!managed && renderDesktopTrailing?.('session-panel')}
+            {renderDesktopTrailing?.('panel-toggles')}
+          </div>
         </div>
       </header>
     )
   }
   return (
     <header
+      ref={headerRef}
       className={clsx(css.header, hideChrome && css.headerBlank, !showTabStrip && css.headerNoTabs)}
+      data-has-tabs={hasTabs ? '' : undefined}
       aria-hidden={hideChrome || undefined}
     >
       <div ref={titleRow} className={css.titleRow} data-dshd-caption={hideChrome ? undefined : 'title'}>
@@ -657,6 +733,7 @@ export function ConversationSessionHeader({
           </div>
           {hasEntryActions && (
             <ViewsMoreMenu
+              sessionId={sessionId}
               label={t('session.moreViews')}
               current={currentInMore}
               entries={moreTabs.map(viewTab => ({

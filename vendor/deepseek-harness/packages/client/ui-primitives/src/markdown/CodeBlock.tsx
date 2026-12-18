@@ -1,36 +1,70 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import clsx from 'clsx'
 import { writeClipboard } from '../clipboard.ts'
 import { CodeToolbar, type CodeToolbarLabels } from '../CodeToolbar.tsx'
 import {
-  diffFenceTokens, isDiffContent, isDiffFenceLanguage, parseDiffFence,
+  assembleDiffFenceTokens, isDiffContent, isDiffFenceLanguage, parseDiffFence, planDiffFenceJobs,
 } from './diff-fence.ts'
 import type { DiffRow } from './diff-fence.ts'
-import {
-  StreamingHighlightSession, grammarLoadCount, highlightToHtml, subscribeGrammarLoaded, supportsHighlighting,
-} from './highlight.ts'
-import type { HighlightSpan, StreamingHighlightFrame } from './highlight.ts'
+import { grammarForHint, type HighlightSpan } from './highlight-engine.ts'
+import { dispatchHighlightJobs } from './highlight-jobs.ts'
 import { useViewportHighlighting } from './useViewportHighlighting.ts'
 import css from './CodeBlock.module.css'
 
 export const CODE_HIGHLIGHT_MAX_CHARS = 128 * 1024
 export const CODE_HIGHLIGHT_MAX_LINES = 3000
 export const CODE_HIGHLIGHT_MAX_LINE_CHARS = 4096
-export const CODE_ASYNC_HIGHLIGHT_CHARS = 16 * 1024
-export const CODE_ASYNC_HIGHLIGHT_LINES = 250
-export const MAX_CODE_CACHE_ENTRIES = 64
-export const MAX_CODE_CACHE_BYTES = 2 * 1024 * 1024
-const MAX_CODE_CACHE_ENTRY_BYTES = 512 * 1024
-const ASYNC_HIGHLIGHT_SLICE_MS = 12
-const ASYNC_HIGHLIGHT_STEP_LINES = 80
+export const MAX_CODE_CACHE_ENTRIES = 512
+export const MAX_CODE_CACHE_BYTES = 8 * 1024 * 1024
+const MAX_CODE_CACHE_ENTRY_BYTES = 2 * 1024 * 1024
 
 type CachedCodeHighlight =
-  | { kind: 'html'; html: string; bytes: number }
-  | { kind: 'node'; node: ReactNode; bytes: number }
+  | { kind: 'lines'; lines: readonly (readonly HighlightSpan[])[]; bytes: number }
+  | { kind: 'diff'; tokens: ReadonlyMap<number, readonly HighlightSpan[]>; bytes: number }
 
 const codeHighlightCache = new Map<string, CachedCodeHighlight>()
 let codeHighlightCacheBytes = 0
+
+/** Reset the module-level Worker highlight LRU cache (used by unit tests). */
+export function clearCodeHighlightCacheForTests(): void {
+  codeHighlightCache.clear()
+  codeHighlightCacheBytes = 0
+}
+
+/** Dual 32-bit FNV/Murmur-mixed content hash + exact UTF-16 length (decoupled from global grammar counters). */
+function hashCodeContent(text: string): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 0x01000193)
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}-${text.length.toString(36)}`
+}
+
+function estimateLinesBytes(lines: readonly (readonly HighlightSpan[])[]): number {
+  let bytes = 64
+  for (const line of lines) {
+    bytes += 32
+    for (const span of line) {
+      bytes += span.text.length * 2 + 48
+    }
+  }
+  return bytes
+}
+
+function estimateDiffTokensBytes(tokens: ReadonlyMap<number, readonly HighlightSpan[]>): number {
+  let bytes = 64
+  for (const line of tokens.values()) {
+    bytes += 40
+    for (const span of line) {
+      bytes += span.text.length * 2 + 48
+    }
+  }
+  return bytes
+}
 
 function touchCodeCache(key: string): CachedCodeHighlight | undefined {
   const entry = codeHighlightCache.get(key)
@@ -42,7 +76,9 @@ function touchCodeCache(key: string): CachedCodeHighlight | undefined {
 
 function storeCodeCache(
   key: string,
-  entry: { kind: 'html'; html: string } | { kind: 'node'; node: ReactNode },
+  entry:
+    | { kind: 'lines'; lines: readonly (readonly HighlightSpan[])[] }
+    | { kind: 'diff'; tokens: ReadonlyMap<number, readonly HighlightSpan[]> },
   estimatedBytes: number,
 ): void {
   const bytes = Math.max(64, estimatedBytes)
@@ -95,16 +131,6 @@ function measureCodeBlock(text: string): CodeBlockMetrics {
   return { chars, lines, exceedsMaxLine }
 }
 
-function advanceLineOffset(text: string, fromOffset: number, lineCount: number): number {
-  let offset = fromOffset
-  for (let i = 0; i < lineCount && offset < text.length; i++) {
-    const nextBreak = text.indexOf('\n', offset)
-    if (nextBreak === -1) return text.length
-    offset = nextBreak + 1
-  }
-  return offset
-}
-
 export interface CodeBlockProps {
   /** The source text, rendered verbatim (trailing newline trimmed for display). */
   code: string
@@ -118,12 +144,10 @@ export interface CodeBlockProps {
    */
   diff?: boolean | undefined
   /**
-   * The code is still growing (a streaming markdown fence): highlight through
-   * a per-instance {@link StreamingHighlightSession}, which re-tokenizes only
-   * appended text and keeps completed line groups (and DOM) untouched. The
-   * caller must keep the component instance stable across growth (a
-   * stream-stable React key); an unchanged streamed fence also retains that
-   * tree when it settles. Cold settled callers get shiki's HTML.
+   * The code is still growing (a streaming markdown fence). Highlighting runs
+   * off the main thread in the shared Worker; completed lines preserve DOM
+   * stability while appended text renders immediately as plain text until the
+   * Worker reply lands.
    */
   streaming?: boolean | undefined
   /** Extra class merged onto the wrapper (callers position; this component draws). */
@@ -145,10 +169,8 @@ export interface CodeBlockProps {
 }
 
 /**
- * The `pre` attributes shiki's HTML arm emits for the css-variables theme,
- * mirrored so the streaming arm's tree is interchangeable with the settled
- * swap (`tests/streaming-code-block.client.spec.tsx` pins the two arms'
- * parity).
+ * The `pre` attributes matching shiki's css-variables theme so Worker-tokenized
+ * trees preserve full visual parity with shiki themes.
  */
 const SHIKI_PRE_PROPS = {
   className: 'shiki css-variables',
@@ -199,42 +221,63 @@ function renderLine(line: readonly HighlightSpan[], index: number): ReactNode {
   )
 }
 
-interface HighlightLineTree {
-  code: string
-  lang: string | undefined
-  generation: number
-  frame: StreamingHighlightFrame
-  groups: ReactNode[]
-  pending: ReactNode[]
-  nextLine: number
-  body: ReactNode
+function renderPlainLine(line: string, index: number): ReactNode {
+  return (
+    <Fragment key={index}>
+      {index > 0 && '\n'}
+      <span className="line">{line}</span>
+    </Fragment>
+  )
 }
 
-function buildHighlightTree(
-  previous: HighlightLineTree | null,
-  frame: StreamingHighlightFrame,
-  code: string,
-  lang: string | undefined,
-): HighlightLineTree {
-  if (previous?.frame === frame && previous.code === code && previous.lang === lang) {
-    return previous
+function renderGroupedHighlightLines(
+  highlightedLines: readonly (readonly HighlightSpan[])[],
+  plainTailLines?: readonly string[],
+): ReactNode {
+  const groups: ReactNode[] = []
+  let pending: ReactNode[] = []
+  let lineIndex = 0
+
+  for (const line of highlightedLines) {
+    pending.push(renderLine(line, lineIndex))
+    lineIndex += 1
+    if (pending.length === STREAMING_LINE_GROUP_SIZE) {
+      const start = lineIndex - pending.length
+      groups.push(<Fragment key={start}>{pending}</Fragment>)
+      pending = []
+    }
   }
-  const sameGeneration = previous?.generation === frame.generation
-  const groups = sameGeneration ? [...previous.groups] : []
-  let pending = sameGeneration ? [...previous.pending] : []
-  let nextLine = sameGeneration ? previous.nextLine : 0
-  for (const line of frame.appended) {
-    pending.push(renderLine(line, nextLine))
-    nextLine += 1
-    if (pending.length !== STREAMING_LINE_GROUP_SIZE) continue
-    const start = nextLine - pending.length
+
+  if (plainTailLines !== undefined) {
+    for (const raw of plainTailLines) {
+      pending.push(renderPlainLine(raw, lineIndex))
+      lineIndex += 1
+      if (pending.length === STREAMING_LINE_GROUP_SIZE) {
+        const start = lineIndex - pending.length
+        groups.push(<Fragment key={start}>{pending}</Fragment>)
+        pending = []
+      }
+    }
+  }
+
+  if (pending.length > 0) {
+    const start = lineIndex - pending.length
     groups.push(<Fragment key={start}>{pending}</Fragment>)
-    pending = []
   }
-  const tail = frame.tail.map((line, index) => renderLine(line, nextLine + index))
-  const tailGroup = <Fragment key={nextLine - pending.length}>{[...pending, ...tail]}</Fragment>
-  const body = <pre {...SHIKI_PRE_PROPS}><code>{groups}{tailGroup}</code></pre>
-  return { code, lang, generation: frame.generation, frame, groups, pending, nextLine, body }
+
+  return <pre {...SHIKI_PRE_PROPS}><code>{groups}</code></pre>
+}
+
+interface WorkerCodeState {
+  readonly key: string
+  readonly lang: string
+  readonly code: string
+  readonly lines: readonly (readonly HighlightSpan[])[]
+}
+
+interface WorkerDiffState {
+  readonly key: string
+  readonly tokens: ReadonlyMap<number, readonly HighlightSpan[]>
 }
 
 export function CodeBlock({
@@ -245,158 +288,144 @@ export function CodeBlock({
   const withinHighlightLimits = metrics.chars <= CODE_HIGHLIGHT_MAX_CHARS
     && metrics.lines <= CODE_HIGHLIGHT_MAX_LINES
     && !metrics.exceedsMaxLine
-  const preferAsyncHighlight = withinHighlightLimits
-    && (metrics.chars > CODE_ASYNC_HIGHLIGHT_CHARS || metrics.lines > CODE_ASYNC_HIGHLIGHT_LINES)
   const diffRows = useMemo(() => ((diff ?? isDiffFenceLanguage(lang)) ? parseDiffFence(trimmed) : undefined),
     [trimmed, lang, diff])
   const sourceLines = lineNumbers ? trimmed.split('\n') : undefined
   const rootRef = useRef<HTMLDivElement>(null)
   // Diff rows join the same viewport gate as grammar-highlighted fences, so an
-  // off-screen fence paints its row colors without tokenizing the body.
+  // off-screen fence paints its row colors without dispatching Worker jobs.
   const highlighting = useViewportHighlighting(rootRef, diffRows === undefined ? lang : 'diff')
-  // Re-render when a lazy grammar finishes loading, so a fence that showed plain
-  // text while its language's grammar imported picks up highlighting. The
-  // snapshot value is opaque; only its change across renders drives the memo.
-  const loaded = useSyncExternalStore(subscribeGrammarLoaded, grammarLoadCount, grammarLoadCount)
-  const [asyncDiffTokens, setAsyncDiffTokens] = useState<{
-    code: string
-    loaded: number
-    tokens: ReturnType<typeof diffFenceTokens> | undefined
-  } | null>(null)
+  const resolvedLang = useMemo(() => (diffRows === undefined ? grammarForHint(lang) : undefined), [diffRows, lang])
+  const contentHash = useMemo(() => hashCodeContent(trimmed), [trimmed])
+  const cacheKey = diffRows !== undefined
+    ? `diff\0${contentHash}`
+    : `${resolvedLang ?? ''}\0${contentHash}`
+
+  const [workerCode, setWorkerCode] = useState<WorkerCodeState | null>(null)
+  const [workerDiff, setWorkerDiff] = useState<WorkerDiffState | null>(null)
+
+  const cachedEntry = useMemo(() => {
+    if (!highlighting || !withinHighlightLimits) return undefined
+    if (diffRows === undefined && resolvedLang === undefined) return undefined
+    return touchCodeCache(cacheKey)
+  }, [highlighting, withinHighlightLimits, diffRows, resolvedLang, cacheKey])
+
+  // Dispatch Diff Fence tokenization strictly off-thread via the shared highlight Worker.
   useEffect(() => {
-    if (diffRows === undefined || !highlighting || !withinHighlightLimits || !preferAsyncHighlight) {
-      setAsyncDiffTokens(null)
-      return
-    }
+    if (diffRows === undefined || !highlighting || !withinHighlightLimits) return
+    if (cachedEntry?.kind === 'diff') return
+    if (workerDiff?.key === cacheKey) return
+
+    const plans = planDiffFenceJobs(diffRows)
+    if (plans.length === 0) return
+
     let cancelled = false
-    const timer = window.setTimeout(() => {
-      if (cancelled) return
-      setAsyncDiffTokens({ code: trimmed, loaded, tokens: diffFenceTokens(diffRows) })
-    }, 0)
+    const results: Array<readonly HighlightSpan[][] | undefined> = new Array(plans.length)
+    let completed = 0
+    const run = dispatchHighlightJobs(
+      plans.map(plan => ({ code: plan.code, lang: plan.lang, preserveTrailingEmptyLine: true })),
+      {
+        cancelled: () => cancelled,
+        apply: (job, spans) => {
+          if (cancelled) return
+          results[job] = spans
+          completed += 1
+          if (completed < plans.length) return
+          const assembled = assembleDiffFenceTokens(plans, results)
+          if (assembled === undefined) return
+          storeCodeCache(cacheKey, { kind: 'diff', tokens: assembled }, estimateDiffTokensBytes(assembled))
+          setWorkerDiff({ key: cacheKey, tokens: assembled })
+        },
+        failed: () => {
+          // Graceful plain-text degradation: never fall back to main-thread Shiki.
+        },
+      },
+    )
+    if (run === undefined) return
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
+      run.cancel()
     }
-  }, [diffRows, highlighting, withinHighlightLimits, preferAsyncHighlight, trimmed, loaded])
-  const diffTokens = useMemo(
-    () => {
-      if (diffRows === undefined || !highlighting || !withinHighlightLimits) return undefined
-      if (preferAsyncHighlight) {
-        return asyncDiffTokens?.code === trimmed && asyncDiffTokens.loaded === loaded
-          ? asyncDiffTokens.tokens
-          : undefined
-      }
-      return diffFenceTokens(diffRows)
-    },
-    [diffRows, highlighting, withinHighlightLimits, preferAsyncHighlight, asyncDiffTokens, trimmed, loaded],
-  )
-  // Streaming state lives in refs mutated inside the memo (the MarkdownText
-  // streaming-cache pattern): the session's caches carry across chunks only
-  // because the owner keys this instance stably while the fence grows.
-  const sessionRef = useRef<StreamingHighlightSession | null>(null)
-  const lineCacheRef = useRef<HighlightLineTree | null>(null)
-  const settledRef = useRef(false)
-  const streamedBody = useMemo(() => {
-    // A diff fence draws its own rows; the session's single-language stream is unused.
-    if (!highlighting || diffRows !== undefined || !withinHighlightLimits) {
-      sessionRef.current = null
-      lineCacheRef.current = null
-      settledRef.current = false
-      return undefined
-    }
-    if (streaming !== true) {
-      const previous = lineCacheRef.current
-      if (previous !== null && previous.code === trimmed && previous.lang === lang) {
-        settledRef.current = true
-        return previous.body
-      }
-      sessionRef.current = null
-      lineCacheRef.current = null
-      settledRef.current = true
-      return undefined
-    }
-    if (settledRef.current) {
-      sessionRef.current = null
-      lineCacheRef.current = null
-      settledRef.current = false
-    }
-    sessionRef.current ??= new StreamingHighlightSession()
-    const frame = sessionRef.current.updateFrame(trimmed, lang)
-    if (frame === undefined) {
-      lineCacheRef.current = null
-      return undefined
-    }
-    const nextTree = buildHighlightTree(lineCacheRef.current, frame, trimmed, lang)
-    lineCacheRef.current = nextTree
-    return nextTree.body
-  }, [streaming, highlighting, diffRows, withinHighlightLimits, trimmed, lang, loaded])
-  const cacheKey = `${loaded}:${lang ?? ''}\0${trimmed}`
-  const [asyncBody, setAsyncBody] = useState<{ key: string; node: ReactNode } | null>(null)
-  const cachedSettled = useMemo(() => {
-    if (diffRows !== undefined || !highlighting || streaming === true || streamedBody !== undefined || !withinHighlightLimits) {
-      return undefined
-    }
-    const cached = touchCodeCache(cacheKey)
-    if (cached !== undefined) return cached
-    if (preferAsyncHighlight) return undefined
-    const computed = highlightToHtml(trimmed, lang)
-    if (computed === undefined) return undefined
-    storeCodeCache(cacheKey, { kind: 'html', html: computed }, (cacheKey.length + computed.length) * 2)
-    return { kind: 'html' as const, html: computed }
-  }, [diffRows, highlighting, streaming, streamedBody, withinHighlightLimits, preferAsyncHighlight, cacheKey, trimmed, lang])
+  }, [diffRows, highlighting, withinHighlightLimits, cachedEntry, workerDiff, cacheKey])
 
+  // Dispatch standard & streaming CodeBlock tokenization strictly off-thread via the shared Worker.
   useEffect(() => {
+    if (diffRows !== undefined || !highlighting || !withinHighlightLimits || resolvedLang === undefined) return
+    if (cachedEntry?.kind === 'lines') return
+    if (workerCode?.key === cacheKey) {
+      if (streaming !== true) {
+        storeCodeCache(cacheKey, { kind: 'lines', lines: workerCode.lines }, estimateLinesBytes(workerCode.lines))
+      }
+      return
+    }
+
+    let cancelled = false
+    const run = dispatchHighlightJobs(
+      [{ code: trimmed, lang: resolvedLang, preserveTrailingEmptyLine: true }],
+      {
+        cancelled: () => cancelled,
+        apply: (_job, spans) => {
+          if (cancelled || spans === undefined) return
+          if (streaming !== true) {
+            storeCodeCache(cacheKey, { kind: 'lines', lines: spans }, estimateLinesBytes(spans))
+          }
+          setWorkerCode({ key: cacheKey, lang: resolvedLang, code: trimmed, lines: spans })
+        },
+        failed: () => {
+          // Graceful plain-text degradation: never fall back to main-thread Shiki.
+        },
+      },
+    )
+    if (run === undefined) return
+    return () => {
+      cancelled = true
+      run.cancel()
+    }
+  }, [diffRows, highlighting, withinHighlightLimits, resolvedLang, cachedEntry, workerCode, cacheKey, trimmed, streaming])
+
+  const diffTokens = useMemo(() => {
+    if (diffRows === undefined || !highlighting || !withinHighlightLimits) return undefined
+    if (cachedEntry?.kind === 'diff') return cachedEntry.tokens
+    if (workerDiff?.key === cacheKey) return workerDiff.tokens
+    return undefined
+  }, [diffRows, highlighting, withinHighlightLimits, cachedEntry, workerDiff, cacheKey])
+
+  const highlightedBody = useMemo<ReactNode | undefined>(() => {
+    if (diffRows !== undefined || !highlighting || !withinHighlightLimits || resolvedLang === undefined) {
+      return undefined
+    }
+    const exactLines = cachedEntry?.kind === 'lines'
+      ? cachedEntry.lines
+      : (workerCode?.key === cacheKey ? workerCode.lines : undefined)
+    if (exactLines !== undefined) {
+      return renderGroupedHighlightLines(exactLines)
+    }
+    // While a streaming fence grows and awaits the latest Worker reply, keep
+    // already-highlighted completed prefix lines mounted and append the new tail as plain text
+    // inside the same `<pre class="shiki">` tree so completed lines never remount.
     if (
-      diffRows !== undefined
-      || !highlighting
-      || streaming === true
-      || streamedBody !== undefined
-      || !withinHighlightLimits
-      || !preferAsyncHighlight
-      || cachedSettled !== undefined
-      || !supportsHighlighting(lang)
+      streaming === true
+      && workerCode !== null
+      && workerCode.lang === resolvedLang
+      && trimmed.startsWith(workerCode.code)
+      && workerCode.lines.length > 0
     ) {
-      return
-    }
-    let cancelled = false
-    let timer = 0
-    const session = new StreamingHighlightSession()
-    let tree: HighlightLineTree | null = null
-    let cursor = 0
-
-    const step = (): void => {
-      timer = 0
-      if (cancelled) return
-      const sliceStart = performance.now()
-      while (!cancelled && cursor < trimmed.length) {
-        cursor = advanceLineOffset(trimmed, cursor, ASYNC_HIGHLIGHT_STEP_LINES)
-        const slice = cursor >= trimmed.length ? trimmed : trimmed.slice(0, cursor)
-        const frame = session.updateFrame(slice, lang)
-        if (frame === undefined) return
-        tree = buildHighlightTree(tree, frame, slice, lang)
-        if (cursor >= trimmed.length) {
-          storeCodeCache(cacheKey, { kind: 'node', node: tree.body }, (cacheKey.length + trimmed.length * 2) * 2)
-          setAsyncBody({ key: cacheKey, node: tree.body })
-          return
-        }
-        if (performance.now() - sliceStart >= ASYNC_HIGHLIGHT_SLICE_MS) break
+      if (trimmed.charCodeAt(workerCode.code.length) === 10) {
+        const tailPlainLines = trimmed.slice(workerCode.code.length + 1).split('\n')
+        return renderGroupedHighlightLines(workerCode.lines, tailPlainLines)
       }
-      if (!cancelled && cursor < trimmed.length) {
-        timer = window.setTimeout(step, 0)
-      }
+      const completedPrefixEnd = workerCode.code.lastIndexOf('\n')
+      const completedCount = completedPrefixEnd >= 0
+        ? workerCode.code.slice(0, completedPrefixEnd).split('\n').length
+        : 0
+      const prefixLines = completedCount > 0 ? workerCode.lines.slice(0, completedCount) : []
+      const tailText = completedPrefixEnd >= 0 ? trimmed.slice(completedPrefixEnd + 1) : trimmed
+      const tailPlainLines = tailText.split('\n')
+      return renderGroupedHighlightLines(prefixLines, tailPlainLines)
     }
+    return undefined
+  }, [diffRows, highlighting, withinHighlightLimits, resolvedLang, cachedEntry, workerCode, cacheKey, streaming, trimmed])
 
-    timer = window.setTimeout(step, 0)
-    return () => {
-      cancelled = true
-      if (timer !== 0) window.clearTimeout(timer)
-    }
-  }, [diffRows, highlighting, streaming, streamedBody, withinHighlightLimits, preferAsyncHighlight, cachedSettled, cacheKey, trimmed, lang])
-
-  const html = cachedSettled?.kind === 'html' ? cachedSettled.html : undefined
-  const asyncNode = cachedSettled?.kind === 'node'
-    ? cachedSettled.node
-    : (asyncBody?.key === cacheKey ? asyncBody.node : undefined)
   const [copied, setCopied] = useState(false)
   const [localWrapped, setWrapped] = useState(true)
   const wrapped = wrap ?? localWrapped
@@ -429,26 +458,17 @@ export function CodeBlock({
     })
   }, [copied, trimmed])
 
-  // shiki's HTML output is a static span tree it generated from `code` (no
-  // user HTML passes through), the sanctioned innerHTML consumption path per
-  // shiki's own docs.
   const body = diffRows !== undefined
     ? (
       <pre className={css.plain}><code>{diffRows.rows.map((row, index) => renderDiffRow(row, index, diffTokens?.get(index)))}</code></pre>
     )
-    : streamedBody !== undefined
-      ? streamedBody
-      : asyncNode !== undefined
-        ? asyncNode
-        : html === undefined
-          ? (
-            <pre className={css.plain}><code>{sourceLines === undefined ? trimmed : sourceLines.map((line, index) => (
-              <Fragment key={index}>{index > 0 && '\n'}<span className="line">{line}</span></Fragment>
-            ))}</code></pre>
-          )
-          : (
-            <div dangerouslySetInnerHTML={{ __html: html }} />
-          )
+    : highlightedBody !== undefined
+      ? highlightedBody
+      : (
+        <pre className={css.plain}><code>{sourceLines === undefined ? trimmed : sourceLines.map((line, index) => (
+          <Fragment key={index}>{index > 0 && '\n'}<span className="line">{line}</span></Fragment>
+        ))}</code></pre>
+      )
 
   return (
     <div ref={rootRef} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}

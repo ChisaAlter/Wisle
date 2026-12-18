@@ -132,7 +132,7 @@ export function apply(ctx: ClientContext): void {
   }
   ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
     name: 'conversation.session.header.utilities',
-    id: 'open-in-app', order: -10, locale: NS, inject: directoryInjected,
+    id: 'open-in-app', order: -10, locale: NS, residency: 'rebind', inject: directoryInjected,
   }, SessionOpenInAppAction))
   ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
     name: 'sidebar.right.tab.files.actions',

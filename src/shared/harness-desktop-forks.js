@@ -42,7 +42,7 @@ const COMPOSITION_ROWS = [
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'dsh-deepseek-tools', name: 'dsh-deepseek-tools' },
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'llm-vision-fallback', name: '@deepseek-ai/dsh-llm-vision-fallback', config: { maxOutputTokens: 2048, timeoutMs: 120000 } },
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'mcp-servers-file', name: '@deepseek-ai/dsh-mcp-servers-file' },
-  { file: 'packages/bundle/base/cordis.patch.yml', id: 'session-query-sqlite', name: '@deepseek-ai/dsh-session-query-sqlite', config: { preparedSessionCacheSize: 1 } },
+  { file: 'packages/bundle/base/cordis.patch.yml', id: 'session-query-sqlite', name: '@deepseek-ai/dsh-session-query-sqlite', config: { preparedSessionCacheSize: 16 } },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'visual-replies', name: '@deepseek-ai/dsh-client-ui-visual-replies' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'directory-picker', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'mcp-servers', name: '@deepseek-ai/dsh-host-mcp-servers' },

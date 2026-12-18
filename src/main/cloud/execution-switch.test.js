@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +10,7 @@ const CONTRACT = require('../../shared/execution-switch-contract.json');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { readBodyLimited } = require('../../shared/secret');
 const { createCloudApiClient } = require('./cloud-api');
+const { packLocalWorkspace, verifyAndUnpackWorkspaceSnapshot } = require('./workspace-sync');
 const {
   DockerSandboxHostTransport,
   ExecutionSwitchEngine,
@@ -1263,5 +1264,504 @@ test('cloud-to-local omits undefined sourceEpoch so control plane resolves autho
     } finally {
       await cp.close();
     }
+  });
+});
+
+test('workspace code sync roundtrip: local -> cloud -> cloud edits -> local auto-restores cwd & code while preserving .git/node_modules, plus multi-round & fail-closed guards', async () => {
+  await withOwnedTempDir('wisle-switch-ws-sync-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const projectDir = path.join(tmpDir, 'my-code-app');
+    const cloudSandboxRoot = path.join(tmpDir, 'mock-cloud-sandboxes');
+    fs.mkdirSync(path.join(projectDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(projectDir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(projectDir, 'node_modules', 'dep'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'src', 'main.js'), 'export const version = 1;\n');
+    fs.writeFileSync(path.join(projectDir, 'src', 'obsolete.js'), 'export const old = true;\n');
+    fs.writeFileSync(path.join(projectDir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    fs.writeFileSync(path.join(projectDir, 'node_modules', 'dep', 'index.js'), 'module.exports = 1;\n');
+
+    seedLocalSession(dshHome, {
+      sessionId: 'ses_code_local_1',
+      cwd: projectDir,
+      title: 'Code Sync Session',
+      turns: [{ text: 'Initial local coding turn' }],
+    });
+
+    /** @type {Map<string, string>} */
+    const cloudSessionWorkspaces = new Map();
+    let simulateUnsupportedServer = false;
+
+    const cp = await startMockControlPlane({
+      onRequest: async (req, res, body, ctx) => {
+        const prepMatch = /^\/api\/v1\/spaces\/([^/]+)\/switches\/([^/]+)\/prepare$/.exec(req.url || '');
+        if (req.method === 'POST' && prepMatch) {
+          const spaceId = decodeURIComponent(prepMatch[1]);
+          const opId = decodeURIComponent(prepMatch[2]);
+          const record = ctx.ops.get(opId);
+          if (record && record.targetHost.kind === 'cloud-sandbox') {
+            const rawSessionId = record.preallocatedTargetIds.rawSessionId;
+            const bundle = body.bundle;
+            const uncompressed = zlib.gunzipSync(Buffer.from(bundle.eventsGzipBase64, 'base64')).toString('utf8');
+            const parsedEvents = uncompressed.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+            ctx.cloudSessions.set(rawSessionId, {
+              bundle,
+              events: parsedEvents,
+              attachments: bundle.manifest.attachments || [],
+              blobs: { ...(bundle.blobs || {}) },
+              title: bundle.manifest.title,
+              agentPreset: bundle.manifest.lineage?.agentPreset || undefined,
+            });
+            let wsReceipt = {};
+            if (!simulateUnsupportedServer && body.workspaceSnapshot) {
+              const sbxWsDir = path.join(cloudSandboxRoot, rawSessionId, body.workspaceSnapshot.workspaceSlug);
+              const unpacked = verifyAndUnpackWorkspaceSnapshot(body.workspaceSnapshot, sbxWsDir);
+              cloudSessionWorkspaces.set(rawSessionId, sbxWsDir);
+              wsReceipt = {
+                workspaceSynced: true,
+                workspaceDigest: unpacked.workspaceDigest,
+                workspaceFileCount: unpacked.fileCount,
+              };
+            }
+            record.verifiedReceipt = {
+              ok: true,
+              verified: true,
+              operationId: opId,
+              rawSessionId,
+              sessionId: rawSessionId,
+              rootDigest: body.rootDigest,
+              targetMode: record.targetHost.kind,
+              targetInstanceId: record.targetInstanceId,
+              cwd: `/home/wisle/.dsh/workspaces/${spaceId}/${body.workspaceSnapshot?.workspaceSlug || 'default'}`,
+              staged: true,
+              ...wsReceipt,
+            };
+            record.state = 'PREPARED';
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, data: { ...record, verifiedReceipt: record.verifiedReceipt } }));
+            return true;
+          }
+        }
+        const exportMatch = /^\/api\/v1\/spaces\/([^/]+)\/sessions\/([^/]+)\/export-active$/.exec(req.url || '');
+        if (req.method === 'POST' && exportMatch) {
+          const spaceId = decodeURIComponent(exportMatch[1]);
+          const sessionId = decodeURIComponent(exportMatch[2]);
+          const live = ctx.cloudSessions.get(sessionId);
+          if (!live) return false;
+          const freshBundle = buildCloudBundle({
+            sessionId,
+            spaceId,
+            title: live.title,
+            events: live.events,
+            attachments: live.attachments,
+            blobs: live.blobs,
+            agentPreset: live.agentPreset,
+          });
+          const sbxWsDir = cloudSessionWorkspaces.get(sessionId);
+          const workspaceSnapshot = body.includeWorkspace && sbxWsDir
+            ? packLocalWorkspace(sbxWsDir).snapshot
+            : undefined;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            ok: true,
+            data: {
+              bundle: freshBundle,
+              tailSeq: live.events.length - 1,
+              eventCount: live.events.length,
+              ...(workspaceSnapshot ? { workspaceSnapshot } : {}),
+            },
+          }));
+          return true;
+        }
+        return false;
+      },
+    });
+
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok-ws', userId: 'u_ws' }),
+        getActiveSpaceId: () => 'spc_ws',
+        getDeviceId: () => 'dev_ws_1',
+      });
+
+      // 1) Fail-closed when cloud server does not confirm workspaceSynced: true
+      simulateUnsupportedServer = true;
+      await assert.rejects(
+        () => engine.startSwitch({
+          requestId: 'sw_ws_unsupported',
+          resourceId: 'ses_code_local_1',
+          spaceId: 'spc_ws',
+          target: 'cloud-sandbox',
+          cwd: projectDir,
+        }),
+        (/** @type {any} */ err) => err?.code === CONTRACT.errorCodes.workspaceSyncUnsupported,
+      );
+      assert.equal(engine.isResourceFrozen('session', 'ses_code_local_1'), false, 'unsupported abort must unfreeze local source');
+
+      // 2) Full local -> cloud switch syncs project source files (without .git / node_modules)
+      simulateUnsupportedServer = false;
+      const toCloud = await engine.startSwitch({
+        requestId: 'sw_ws_l2c_1',
+        resourceId: 'ses_code_local_1',
+        spaceId: 'spc_ws',
+        target: 'cloud-sandbox',
+        cwd: projectDir,
+      });
+      assert.equal(toCloud.state, 'COMMITTED');
+      assert.equal(toCloud.workspaceSync?.synced, true);
+      assert.equal(toCloud.workspaceSync?.localCwd, path.resolve(projectDir));
+      const cloudSessionId = toCloud.verifiedReceipt.rawSessionId;
+      const sbxDir = cloudSessionWorkspaces.get(cloudSessionId);
+      assert.ok(sbxDir, 'cloud sandbox must materialize workspace snapshot');
+      assert.equal(fs.readFileSync(path.join(sbxDir, 'src', 'main.js'), 'utf8'), 'export const version = 1;\n');
+      assert.equal(fs.existsSync(path.join(sbxDir, '.git')), false);
+      assert.equal(fs.existsSync(path.join(sbxDir, 'node_modules')), false);
+
+      // 3) Simulate edits in cloud sandbox (modify main.js, delete obsolete.js, add feature.js)
+      fs.writeFileSync(path.join(sbxDir, 'src', 'main.js'), 'export const version = 2;\n');
+      fs.rmSync(path.join(sbxDir, 'src', 'obsolete.js'));
+      fs.writeFileSync(path.join(sbxDir, 'src', 'feature.js'), 'export const feat = "cloud";\n');
+
+      // 4) Local concurrent edit triggers fail-closed WORKSPACE_LOCAL_CONFLICT before commit
+      //    and sends unfreezeSessionId = sourceRawSessionId (NOT logical resourceId) to /abort
+      fs.writeFileSync(path.join(projectDir, 'src', 'main.js'), 'export const version = 999;\n');
+      await assert.rejects(
+        () => engine.startSwitch({
+          requestId: 'sw_ws_c2l_conflict',
+          resourceId: 'ses_code_local_1',
+          sourceRawSessionId: cloudSessionId,
+          spaceId: 'spc_ws',
+          source: 'cloud-sandbox',
+          target: 'local',
+        }),
+        (/** @type {any} */ err) => err?.code === CONTRACT.errorCodes.workspaceLocalConflict,
+      );
+      const conflictAbortCall = cp.callLog.find((c) => c.method === 'POST' && c.url.endsWith('/sw_ws_c2l_conflict/abort'));
+      assert.equal(conflictAbortCall?.body?.unfreezeSessionId, cloudSessionId, 'cloud-to-local abort must pass unfreezeSessionId = sourceRawSessionId');
+      // Local files remain completely intact after aborted conflict
+      assert.equal(fs.readFileSync(path.join(projectDir, 'src', 'main.js'), 'utf8'), 'export const version = 999;\n');
+      assert.equal(fs.existsSync(path.join(projectDir, 'src', 'obsolete.js')), true);
+
+      // 5) Restore clean baseline locally (and add an untracked local note), then cloud -> local WITHOUT targetCwd
+      fs.writeFileSync(path.join(projectDir, 'src', 'main.js'), 'export const version = 1;\n');
+      fs.writeFileSync(path.join(projectDir, 'local-untracked.md'), 'do not delete\n');
+      const toLocal = await engine.startSwitch({
+        requestId: 'sw_ws_c2l_1',
+        resourceId: cloudSessionId,
+        sourceRawSessionId: cloudSessionId,
+        spaceId: 'spc_ws',
+        source: 'cloud-sandbox',
+        target: 'local',
+      });
+      assert.equal(toLocal.state, 'COMMITTED');
+      assert.equal(toLocal.workspaceSync?.synced, true);
+      assert.equal(path.resolve(toLocal.verifiedReceipt.cwd), path.resolve(projectDir), 'original localCwd must be auto-restored from workspaceBindings');
+      assert.equal(fs.readFileSync(path.join(projectDir, 'src', 'main.js'), 'utf8'), 'export const version = 2;\n');
+      assert.equal(fs.readFileSync(path.join(projectDir, 'src', 'feature.js'), 'utf8'), 'export const feat = "cloud";\n');
+      assert.equal(fs.existsSync(path.join(projectDir, 'src', 'obsolete.js')), false);
+      assert.equal(fs.readFileSync(path.join(projectDir, 'local-untracked.md'), 'utf8'), 'do not delete\n');
+      assert.equal(fs.readFileSync(path.join(projectDir, '.git', 'HEAD'), 'utf8'), 'ref: refs/heads/main\n');
+      assert.equal(fs.readFileSync(path.join(projectDir, 'node_modules', 'dep', 'index.js'), 'utf8'), 'module.exports = 1;\n');
+
+      // 6) Second round-trip: edit locally and switch back to cloud using the restored local session
+      fs.writeFileSync(path.join(projectDir, 'src', 'main.js'), 'export const version = 3;\n');
+      const toCloud2 = await engine.startSwitch({
+        requestId: 'sw_ws_l2c_2',
+        resourceId: toLocal.verifiedReceipt.rawSessionId,
+        spaceId: 'spc_ws',
+        target: 'cloud-sandbox',
+        cwd: projectDir,
+      });
+      assert.equal(toCloud2.state, 'COMMITTED');
+      assert.equal(toCloud2.workspaceSync?.synced, true);
+      const sbxDir2 = cloudSessionWorkspaces.get(toCloud2.verifiedReceipt.rawSessionId);
+      assert.ok(sbxDir2);
+      assert.equal(fs.readFileSync(path.join(sbxDir2, 'src', 'main.js'), 'utf8'), 'export const version = 3;\n');
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('Phase 2 P0-1: bot switch terminal outcomes synchronize bots.db placement fencing (retire / unfreeze / activate)', async () => {
+  await withOwnedTempDir('wisle-switch-bot-fence-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const botHomeDir = path.join(tmpDir, 'bot-home');
+    fs.mkdirSync(botHomeDir, { recursive: true });
+    seedLocalSession(dshHome, { sessionId: 'ses_bot_home_1', cwd: botHomeDir, turns: [{ text: 'Bot turn 1' }] });
+
+    const fenceEvents = [];
+    const whaleCodec = {
+      async sealBotDomainState(ctx) {
+        fenceEvents.push({ op: 'seal', botId: ctx.botId, operationId: ctx.operationId });
+        return { version: 1, botId: ctx.botId, files: {} };
+      },
+      async hydrateBotDomainState(ctx) {
+        fenceEvents.push({ op: 'hydrate', botId: ctx.botId, operationId: ctx.operationId, staging: ctx.staging });
+        return { ok: true };
+      },
+      async retireBotAfterSwitch(ctx) {
+        fenceEvents.push({ op: 'retire', botId: ctx.botId, operationId: ctx.operationId, nextEpoch: ctx.nextEpoch, activeHostKind: ctx.activeHostKind });
+        return { retired: true };
+      },
+      async unfreezeBotIfAborted(ctx) {
+        fenceEvents.push({ op: 'unfreeze', botId: ctx.botId, operationId: ctx.operationId, sourceEpoch: ctx.sourceEpoch });
+        return { unfrozen: true };
+      },
+      async activateBotPlacement(ctx) {
+        fenceEvents.push({ op: 'activate', botId: ctx.botId, operationId: ctx.operationId, leaseEpoch: ctx.leaseEpoch, activeHostKind: ctx.activeHostKind });
+        return { retired: false, frozenOperationId: null };
+      },
+    };
+
+    let failPrepareOnce = true;
+    const cp = await startMockControlPlane({
+      onPrepare: async (_req, res) => {
+        if (failPrepareOnce) {
+          failPrepareOnce = false;
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'SANDBOX_PREPARE_FAILED', message: 'boom' } }));
+          return true;
+        }
+        return false;
+      },
+    });
+
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok-bot', userId: 'u_bot' }),
+        getActiveSpaceId: () => 'spc_bot',
+        whaleCodec,
+      });
+
+      // 1. Aborted local-to-cloud bot switch must call unfreezeBotIfAborted
+      await assert.rejects(() => engine.startSwitch({
+        requestId: 'sw_bot_abort_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: 'ses_bot_home_1',
+        spaceId: 'spc_bot',
+        target: 'cloud-sandbox',
+        cwd: botHomeDir,
+      }));
+      assert.equal(fenceEvents.some((e) => e.op === 'unfreeze' && e.botId === 'bot_fence_1' && e.operationId === 'sw_bot_abort_1'), true);
+
+      // 2. Committed local-to-cloud bot switch must call retireBotAfterSwitch
+      const toCloud = await engine.startSwitch({
+        requestId: 'sw_bot_l2c_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: 'ses_bot_home_1',
+        spaceId: 'spc_bot',
+        target: 'cloud-sandbox',
+        cwd: botHomeDir,
+      });
+      assert.equal(toCloud.state, 'COMMITTED');
+      assert.equal(fenceEvents.some((e) => e.op === 'retire' && e.botId === 'bot_fence_1' && e.activeHostKind === 'cloud-sandbox'), true);
+
+      // 3. Committed cloud-to-local bot switch must call activateBotPlacement
+      const cloudSid = toCloud.verifiedReceipt.rawSessionId;
+      const toLocal = await engine.startSwitch({
+        requestId: 'sw_bot_c2l_1',
+        resourceKind: 'bot',
+        resourceId: 'bot_fence_1',
+        sourceRawSessionId: cloudSid,
+        spaceId: 'spc_bot',
+        source: 'cloud-sandbox',
+        target: 'local',
+        targetCwd: botHomeDir,
+      });
+      assert.equal(toLocal.state, 'COMMITTED');
+      assert.equal(toLocal.activated, true);
+      assert.equal(fenceEvents.some((e) => e.op === 'activate' && e.botId === 'bot_fence_1' && e.activeHostKind === 'local'), true);
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('BUG-008: deterministic commit rejection (409 STALE_LEASE_EPOCH) aborts the PREPARED op and releases server + local freeze', async () => {
+  await withOwnedTempDir('wisle-switch-stale-commit-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const sourceCwd = path.join(tmpDir, 'repo');
+    fs.mkdirSync(sourceCwd, { recursive: true });
+    seedLocalSession(dshHome, { sessionId: 'ses_stale_1', cwd: sourceCwd, turns: [{ text: 'hello' }] });
+    const cp = await startMockControlPlane({
+      onCommit: async (_req, res) => {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: { code: CONTRACT.errorCodes.staleLeaseEpoch, message: 'Stale lease epoch' } }));
+        return true;
+      },
+    });
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok', userId: 'usr' }),
+        getActiveSpaceId: () => 'spc_stale',
+        getDeviceId: () => 'dev_stale',
+      });
+      await assert.rejects(
+        () => engine.startSwitch({ requestId: 'sw_stale_commit', resourceId: 'ses_stale_1', spaceId: 'spc_stale', target: 'cloud-sandbox', cwd: sourceCwd, allowSessionOnlyFallback: true }),
+        (/** @type {any} */ err) => err?.code === CONTRACT.errorCodes.staleLeaseEpoch,
+      );
+      assert.equal(cp.ops.get('sw_stale_commit')?.state, 'ABORTED', 'server-side op must be aborted, not left PREPARED');
+      assert.ok(cp.callLog.some((c) => c.method === 'POST' && c.url.endsWith('/sw_stale_commit/abort')), 'engine must call /abort');
+      assert.equal(engine.isResourceFrozen('session', 'ses_stale_1'), false, 'local source must be unfrozen after confirmed abort');
+      assert.equal(engine.store.getOperation('sw_stale_commit')?.state, 'ABORTED');
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('BUG-009: concurrent startSwitch with the same requestId shares one in-flight run (no drift abort)', async () => {
+  await withOwnedTempDir('wisle-switch-inflight-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const sourceCwd = path.join(tmpDir, 'repo');
+    fs.mkdirSync(sourceCwd, { recursive: true });
+    seedLocalSession(dshHome, { sessionId: 'ses_inflight_1', cwd: sourceCwd, turns: [{ text: 'hello' }] });
+    const cp = await startMockControlPlane();
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok', userId: 'usr' }),
+        getActiveSpaceId: () => 'spc_inflight',
+        getDeviceId: () => 'dev_inflight',
+      });
+      const payload = { requestId: 'sw_inflight_same', resourceId: 'ses_inflight_1', spaceId: 'spc_inflight', target: 'cloud-sandbox', cwd: sourceCwd, allowSessionOnlyFallback: true };
+      const [a, b] = await Promise.all([engine.startSwitch(payload), engine.startSwitch({ ...payload })]);
+      assert.equal(a.state, 'COMMITTED');
+      assert.equal(b.state, 'COMMITTED');
+      assert.equal(a.operationId, b.operationId);
+      const creates = cp.callLog.filter((c) => c.method === 'POST' && c.url === '/api/v1/spaces/spc_inflight/switches');
+      const seals = cp.callLog.filter((c) => c.method === 'POST' && c.url.endsWith('/sw_inflight_same/seal'));
+      assert.equal(creates.length, 1, 'only one create');
+      assert.equal(seals.length, 1, 'only one freeze/seal pass');
+      // conflicting spec on the same in-flight id is rejected, not merged
+      seedLocalSession(dshHome, { sessionId: 'ses_inflight_2', cwd: sourceCwd, turns: [{ text: 'second' }] });
+      const slow = engine.startSwitch({ ...payload, requestId: 'sw_inflight_other', resourceId: 'ses_inflight_2' });
+      await assert.rejects(
+        () => engine.startSwitch({ ...payload, requestId: 'sw_inflight_other', resourceId: 'ses_other_resource' }),
+        (/** @type {any} */ err) => err?.code === CONTRACT.errorCodes.idempotencyDigestMismatch,
+      );
+      await slow;
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('BUG-010: cloud->local fails closed (WORKSPACE_TARGET_CWD_MISSING) when the bound local project dir was renamed/deleted, before touching the cloud session', async () => {
+  await withOwnedTempDir('wisle-switch-missing-cwd-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    fs.mkdirSync(dshHome, { recursive: true });
+    const cp = await startMockControlPlane();
+    try {
+      const engine = createExecutionSwitchEngine({
+        apiClient: createCloudApiClient(),
+        getDefaultDshHome: () => dshHome,
+        getActiveSession: () => ({ serverOrigin: cp.origin, accessToken: 'tok', userId: 'usr' }),
+        getActiveSpaceId: () => 'spc_missing',
+        getDeviceId: () => 'dev_missing',
+      });
+      const goneDir = path.join(tmpDir, 'project-renamed-away');
+      engine.store.saveWorkspaceBinding({
+        spaceId: 'spc_missing', localCwd: goneDir, workspaceSlug: 'project-12345678', baselineFiles: { 'a.js': '1'.repeat(64) },
+        workspaceDigest: '2'.repeat(64), cloudRawSessionId: 'cloud_ses_gone', logicalSessionId: 'lses_gone', localSessionId: 'ses_local_gone', updatedAtMs: 1,
+      });
+      await assert.rejects(
+        () => engine.startSwitch({ requestId: 'sw_missing_cwd', resourceId: 'cloud_ses_gone', sourceRawSessionId: 'cloud_ses_gone', logicalSessionId: 'lses_gone', spaceId: 'spc_missing', source: 'cloud-sandbox', target: 'local' }),
+        (/** @type {any} */ err) => err?.code === 'WORKSPACE_TARGET_CWD_MISSING' && String(err.message).includes(path.resolve(goneDir)),
+      );
+      assert.equal(cp.callLog.length, 0, 'must fail before any control-plane call: cloud session untouched, nothing frozen or created');
+      assert.equal(engine.store.getOperation('sw_missing_cwd'), null);
+      // A binding pointing at a regular file is equally rejected
+      const fileNotDir = path.join(tmpDir, 'now-a-file');
+      fs.writeFileSync(fileNotDir, 'x');
+      engine.store.saveWorkspaceBinding({
+        spaceId: 'spc_missing', localCwd: fileNotDir, baselineFiles: {}, workspaceDigest: '3'.repeat(64),
+        cloudRawSessionId: 'cloud_ses_file', logicalSessionId: 'lses_file', localSessionId: 'ses_local_file', updatedAtMs: 2,
+      });
+      await assert.rejects(
+        () => engine.startSwitch({ requestId: 'sw_missing_cwd_file', resourceId: 'cloud_ses_file', sourceRawSessionId: 'cloud_ses_file', logicalSessionId: 'lses_file', spaceId: 'spc_missing', source: 'cloud-sandbox', target: 'local' }),
+        (/** @type {any} */ err) => err?.code === 'WORKSPACE_TARGET_CWD_MISSING',
+      );
+      assert.equal(cp.callLog.length, 0);
+    } finally {
+      await cp.close();
+    }
+  });
+});
+
+test('BUG-012: re-targeting cloud->local to a different directory never reuses the old directory baseline (no bogus conflicts); same directory keeps it', async () => {
+  const { normalizeStartSwitchRequest } = require('./execution-switch');
+  await withOwnedTempDir('wisle-switch-retarget-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const oldDir = path.join(tmpDir, 'old-project');
+    const newDir = path.join(tmpDir, 'new-project');
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.mkdirSync(newDir, { recursive: true });
+    const binding = { spaceId: 'spc_rt', localCwd: oldDir, baselineFiles: { 'src/a.js': 'a'.repeat(64), 'README.md': 'b'.repeat(64) }, cloudRawSessionId: 'cloud_ses_rt', logicalSessionId: 'lses_rt' };
+    const deps = { getActiveSpaceId: () => 'spc_rt', getWorkspaceBinding: () => ({ ...binding }), getDshHome: () => dshHome };
+    const base = { requestId: 'sw_rt_1', resourceId: 'cloud_ses_rt', sourceRawSessionId: 'cloud_ses_rt', logicalSessionId: 'lses_rt', spaceId: 'spc_rt', source: 'cloud-sandbox', target: 'local' };
+    const retargeted = normalizeStartSwitchRequest({ ...base, targetCwd: newDir }, deps);
+    assert.equal(path.resolve(retargeted.targetCwd), path.resolve(newDir));
+    assert.deepEqual(retargeted.workspaceBinding.baselineFiles, {}, 'old-dir baseline must not leak into a different target directory');
+    const sameDir = normalizeStartSwitchRequest({ ...base, requestId: 'sw_rt_2', targetCwd: oldDir }, deps);
+    assert.deepEqual(Object.keys(sameDir.workspaceBinding.baselineFiles).sort(), ['README.md', 'src/a.js']);
+    const implicit = normalizeStartSwitchRequest({ ...base, requestId: 'sw_rt_3' }, deps);
+    assert.equal(path.resolve(implicit.targetCwd), path.resolve(oldDir));
+    assert.deepEqual(Object.keys(implicit.workspaceBinding.baselineFiles).sort(), ['README.md', 'src/a.js']);
+  });
+});
+
+test('BUG-019: bot cloud-to-local without explicit targetCwd derives authoritative <dshHome>/data/bots/<folder>', async () => {
+  await withOwnedTempDir('wisle-switch-bot-c2l-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    fs.mkdirSync(dshHome, { recursive: true });
+    const transport = new LocalDesktopHostTransport({ store: /** @type {any} */ ({ getDshHome: () => dshHome }) });
+    const botId = '87b19849-dc7b-4288-b99e-a55eea1e55c8';
+    const rawSessionId = 'ses_bot_home_local_1';
+    const bundle = buildCloudBundle({
+      sessionId: 'ses_bot_cloud_1',
+      spaceId: 'spc_bot_1',
+      title: 'TaskPulse-QA',
+      events: [{ type: 'session/title', seq: 0, time: 1700000001000, data: { title: 'TaskPulse-QA' } }],
+    });
+    const rootManifest = {
+      specVersion: CONTRACT.rootManifest.specVersion,
+      resourceKind: 'bot',
+      resourceId: botId,
+      bundleSha256: computeBundleSha256(bundle.manifest),
+      whaleDomain: { folder: botId, name: 'TaskPulse-QA' },
+    };
+    const rootDigest = sha256Hex(JSON.stringify(rootManifest));
+    let hydrated = false;
+    const receipt = await transport.prepareAndVerify({
+      operationId: 'sw_bot_c2l_bug019',
+      resourceKind: 'bot',
+      resourceId: botId,
+      bundle,
+      rootManifest,
+      rootDigest,
+      preallocatedTargetIds: { rawSessionId, botFolder: botId },
+      targetHost: { kind: 'local', hostId: 'dev_local' },
+      targetCwd: undefined,
+      compression: 'none',
+      whaleCodec: {
+        hydrateBotDomainState: async () => { hydrated = true; },
+      },
+    });
+    assert.equal(hydrated, true);
+    const normalizedCwd = String(receipt.cwd || '').replace(/\\/g, '/');
+    assert.ok(
+      normalizedCwd.endsWith(`/data/bots/${botId}`),
+      `expected bot targetCwd to end with /data/bots/${botId}, got ${receipt.cwd}`,
+    );
   });
 });

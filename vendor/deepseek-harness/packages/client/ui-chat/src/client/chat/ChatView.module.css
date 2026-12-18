@@ -1,3 +1,22 @@
+.residentHost {
+  display: contents;
+  contain: style;
+}
+
+.residentSlotActive {
+  display: contents;
+}
+
+.residentSlotHidden {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  content-visibility: hidden;
+  contain: strict;
+  pointer-events: none;
+  z-index: -1;
+}
+
 .frame {
   position: relative;
   display: flex;
@@ -56,19 +75,13 @@
 }
 
 .scroll,
-:global([data-conversation-scroll]):has(.root) {
+:global([data-conversation-scroll][data-chat-active]) {
   overscroll-behavior-y: none;
 }
 
 .root[data-chat-following-tail] .scroll,
-:global([data-conversation-scroll]):has(.root[data-chat-following-tail]) {
+:global([data-conversation-scroll][data-chat-following-tail]) {
   overflow-anchor: none;
-}
-
-@property --dsh-chat-composer-reserve {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
 }
 
 :global([data-conversation-scroll]) .frame,
@@ -86,31 +99,18 @@
   contain: style;
   flex: 0 0 auto;
   min-height: auto;
-  /* Reserve the composer height inside .scroll (non-inherited property) so
-     .frame reaches the scrollport floor and sticky .toBottomSlot never clamps. */
-  padding-bottom: calc(16px + var(--dsh-chat-composer-reserve));
+  /* Directly consume the inherited --dsh-composer-reserve from the host
+     scrollport (SurfaceGeometry) with zero MutationObserver mirroring. */
+  padding-bottom: calc(16px + var(--dsh-composer-reserve, 0px));
 }
 
 /* Message column: shared chat width (ConversationRoot --dsh-chat-content-width,
    driven by the unified #8858 --dsh-chat-user-width axis for both gutter handles
    and composer edge drags), centered on the same axis as the input box. */
-
-/* Rows far from the reader (chat-cold-rows.ts marks them) skip style, layout and
-   paint of their contents. The intrinsic size is the row's last measured height, so
-   the transcript keeps its length and every scroll position; the registered,
-   non-inherited property keeps a write from restyling the row's subtree. */
-@property --dsh-chat-cold-height {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 180px;
-}
-
-:global([data-slot="conversation.chat.flow"]) > :global([data-chat-cold]) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto var(--dsh-chat-cold-height);
-}
-
 .column {
+  /* Stop --dsh-composer-reserve inheritance at the column boundary so composer
+     height changes never trigger style recalculation across transcript rows. */
+  --dsh-composer-reserve: 0px;
   position: relative;
   max-width: var(--dsh-chat-content-width);
   width: 100%;
@@ -119,48 +119,39 @@
   flex-direction: column;
 }
 
-/* History pages share the column's flex layout. Skipping a measured page
-   keeps its text searchable while shielding all its rows from tail updates. */
-[data-chat-page] {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  contain: style;
-}
-
-/* Chromium's window.find collapses a range inside hidden=until-found to the
-   enclosing box. Keep one selectable text run, out of flow and clipped to
-   the measured page, so the exact offsets survive until its seats return. */
-[data-chat-parked] {
-  position: relative;
-  overflow: clip;
-}
-
-[data-chat-search-text] {
-  position: absolute;
-  inset: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow: clip;
-  opacity: 0;
+/* Bounded virtualizer spacers representing unmounted history height. */
+.virtualSpacer {
+  flex: 0 0 auto;
+  width: 100%;
   pointer-events: none;
+  contain: strict;
+}
+
+/* Restrained logical select-all tint (Ctrl+A) and active find match outline (Ctrl+F). */
+.column[data-chat-document-selected="true"] [data-chat-flow-key] {
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent);
+}
+
+.column [data-chat-find-active-match="true"] {
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
+}
+
+:global(::highlight(dsh-chat-find-active)) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+  color: inherit;
 }
 
 /* The flow slot's display:contents anchor preserves layout but not selector ancestry.
    `hidden="until-found"` retains a searchable zero-height box; hidden and empty
-   Seats do not contribute spacing. The older-history row precedes the flow
-   anchor, so a sibling combinator states "column has .older" without :has().
-   The spaced elements are named (flow seats, the running status, slot
-   anchors) rather than matched as any element: when a row's content mounts,
-   its :has() state changes, and a featureless right-hand side after `~` made
-   Chromium restyle the whole subtree of every following row (and, merged with
-   the other :has() rules, the whole transcript on each composer keystroke). */
-:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > :not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))
-  ~ :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))),
-:is([data-chat-page] + [data-chat-page], [data-chat-flow-key] + [data-chat-page], .column > .older + :global([data-slot="conversation.chat.flow"]) > [data-chat-page])
-  > [data-chat-flow-key]:not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))),
+   Seats do not contribute spacing. Empty seats carry `data-chat-empty` and
+   steering batch starts carry `data-chat-steering-batch-start`, avoiding pseudo-selector
+   invalidation storms across the transcript. */
+:is(.column, :global([data-slot="conversation.chat.flow"])) > :not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty])
+  ~ :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]),
 .column > .older + :global([data-slot="conversation.chat.flow"])
-  > :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))) {
+  > :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]) {
   margin-top: var(--dsh-chat-flow-gap, 4px);
 }
 
@@ -170,12 +161,8 @@
   --dsh-chat-flow-gap: 12px;
 }
 
-[data-chat-page]:has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is([data-chat-group-part="response"]))
-  + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])),
-[data-chat-page]:has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is([data-chat-group-part="response"]))
-  + [data-chat-page] > [data-chat-flow-key]:nth-child(1 of :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])),
-:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
-  + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty):not([data-chat-empty])
+  + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not([data-chat-virtual-spacer]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-steering-batch-start]) {
   --dsh-chat-flow-gap: 12px;
 }
 
@@ -183,6 +170,7 @@
    measurement/mount unit for a virtualizer without changing the column gap. */
 .flowItem {
   min-width: 0;
+  contain: layout style;
 }
 
 /* Bottom room: sized by the viewport owner while rows above the reader close,
@@ -196,13 +184,11 @@
    every Turn start and end, and a featureless right-hand side restyled the
    whole transcript each time. */
 .column[data-chat-motion] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-.column[data-chat-motion] [data-chat-page] > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]),
 .column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]) {
   transition: margin-top var(--ds-duration-panel-out) var(--ds-ease-spring-smooth);
 }
 
 .column[data-input-fold] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-.column[data-input-fold] [data-chat-page] > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]),
 .column[data-input-fold] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]) {
   transition: none;
 }
@@ -210,14 +196,12 @@
 /* A Turn's duration control renders empty until the Turn closes; its gap appears with it in the same
    frame, so the layout below changes once instead of sliding after the control's own height. */
 .column[data-chat-motion] > [data-chat-flow-kind="turn-process"],
-.column[data-chat-motion] [data-chat-page] > [data-chat-flow-kind="turn-process"],
 .column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > [data-chat-flow-kind="turn-process"] {
   transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .column[data-chat-motion] > :is([data-slot], [data-chat-running], .older):not([data-chat-motion]),
-  .column[data-chat-motion] [data-chat-page] > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]),
   .column[data-chat-motion] > :global([data-slot="conversation.chat.flow"]) > :is([data-chat-flow-key], [data-chat-running]):not([data-chat-motion]) {
     transition: none;
   }
@@ -227,8 +211,8 @@
    running Turn's control renders empty until the Turn closes; an echo after it
    is still an opening input of that Turn, so it keeps the input gap. */
 .flowItem[data-chat-flow-kind="turn-process"],
-:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > [data-chat-flow-kind="turn-process"]:not(:empty, :has(> [data-slot="conversation.chat.node"]:empty)) + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])),
-:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > [data-chat-flow-kind="turn-process"] + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not([data-submission-echo], [data-pending-steering]):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not(:empty):not([data-chat-empty]) + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-chat-steering-batch-start]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.flowItem:empty):not([data-chat-empty]):not(.running):not([data-submission-echo], [data-pending-steering]):not([data-chat-steering-batch-start]) {
   --dsh-chat-flow-gap: 16px;
 }
 
@@ -241,7 +225,7 @@
    echo sits directly below the running status, so admission swaps the two
    without moving any bubble. Neighbour gap rules exclude the batch start so
    this slot always applies. */
-:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > .flowItem:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch="start"]) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > .flowItem[data-chat-steering-batch-start] {
   --dsh-chat-flow-gap: calc(44px + var(--dsh-content-font-delta, 0px));
 }
 
@@ -251,8 +235,7 @@
 
 /* A completed Turn's actions row owns the tail slot; the status can trail it
    for one frame before the Session stops running, or between queued Turns. */
-.flowItem[data-chat-flow-kind="turn-tail"] + .running,
-[data-chat-page]:not([data-chat-end]):has(> :nth-last-child(1 of :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))):is(.flowItem[data-chat-flow-kind="turn-tail"])) + .running {
+.flowItem[data-chat-flow-kind="turn-tail"] + .running {
   display: none;
 }
 
@@ -262,7 +245,7 @@
    below the status's previous position by the admitted rows' height; the
    fade-in covers that difference, so this entrance approximates the move. */
 @media (prefers-reduced-motion: no-preference) {
-  :where(.column > :global([data-slot="conversation.chat.flow"]) > [data-chat-page]:not([data-chat-end]):has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is(.flowItem[data-chat-flow-kind="steering"])), .column > :global([data-slot="conversation.chat.flow"]) > .flowItem[data-chat-flow-kind="steering"]) + .running {
+  :where(.column > :global([data-slot="conversation.chat.flow"]) > .flowItem[data-chat-flow-kind="steering"]) + .running {
     animation: running-enters-slot var(--ds-duration-micro) var(--ds-ease-spring-smooth);
   }
 
@@ -288,7 +271,8 @@
 
 /* Empty Seats, including retained empty slot anchors, preserve Turn lookup
    without contributing height or the sibling gap. */
-.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)) {
+.flowItem:empty,
+.flowItem[data-chat-empty] {
   height: 0;
 }
 
@@ -338,16 +322,8 @@
 }
 
 /* The last visible row before the status must contain output, not an input.
-   Hidden and empty seats do not separate a user message from the status, and
-   the steering/Inbox echoes after the status are outside the count. */
-:is(.column, :global([data-slot="conversation.chat.flow"])) > :nth-last-child(2 of :not([hidden]):not([data-pending-steering]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))):is(
-  .flowItem:not([data-chat-flow-kind="user"]):not([data-chat-flow-kind="steering"]):not([data-chat-flow-kind="turn-trigger"]),
-  [data-chat-group-key]
-) ~ .running > .runningDivider,
-[data-chat-page]:not([data-chat-end]):has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is(
-  .flowItem:not([data-chat-flow-kind="user"]):not([data-chat-flow-kind="steering"]):not([data-chat-flow-kind="turn-trigger"]),
-  [data-chat-group-key]
-)) + .running > .runningDivider {
+   ChatFlow computes data-running-divider during render without complex sibling selectors. */
+.running[data-running-divider] > .runningDivider {
   opacity: 1;
 }
 

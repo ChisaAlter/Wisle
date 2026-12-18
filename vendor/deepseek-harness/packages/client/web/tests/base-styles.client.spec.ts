@@ -44,16 +44,31 @@ describe('web shell base.css', () => {
     // scoped to `[data-window-drag]` or `[data-window-drag-controls]` so
     // overflow-clipped scrollable controls outside chrome rows never erase the
     // caption band on Windows/Linux or macOS.
-    const unscoped = /(?:^|\})\s*:is\([^)]*\):where\(:not\(\[data-window-drag-exclude\] \*\)\)\s*\{[^}]*app-region:\s*no-drag/.exec(normalizedCss)
+    const unscoped = /(?:^|[{},])\s*:(?:is|where)\([^)]*\):where\(:not\(\[data-window-drag-exclude\] \*\)\)\s*[{,]/.exec(normalizedCss)
     expect(unscoped, 'base.css must not declare an unscoped global interactive no-drag rule').toBeNull()
-    const rule = /(?:^|\})\s*:where\(\[data-window-drag\],\s*\[data-window-drag-controls\]\)\s*:is\(([^)]*)\):where\(:not\(\[data-window-drag-exclude\] \*\)\)\s*\{[^}]*app-region:\s*no-drag/.exec(normalizedCss)
+    // Each scope is a plain top-level ancestor compound (selector-filter
+    // rejectable, no `:where(a, b)` list), and the control list stays in
+    // `:where()` so the rule's specificity is the scope attribute alone.
+    const scoped = (scope: string) => `\\[${scope}\\] :where\\(([^)]*)\\):where\\(:not\\(\\[data-window-drag-exclude\\] \\*\\)\\)`
+    const rule = new RegExp(`(?:^|\\})\\s*${scoped('data-window-drag')},\\s*${scoped('data-window-drag-controls')}\\s*\\{[^}]*app-region:\\s*no-drag`).exec(normalizedCss)
     expect(rule, 'base.css declares no scoped cross-platform interactive no-drag rule').not.toBeNull()
-    const declared = rule![1]!.split(',').map(part => part.trim()).join(', ')
-    expect(declared).toBe(INTERACTIVE_SELECTOR)
+    for (const list of [rule![1]!, rule![2]!]) {
+      expect(list.split(',').map(part => part.trim()).join(', ')).toBe(INTERACTIVE_SELECTOR)
+    }
   })
 
-  it('resets inherited app-region and excludes explicit non-drag viewports across integrated shells', () => {
-    expect(normalizedCss).toContain(':where(html:not([data-windows-titlebar]) *) { -webkit-app-region: initial; }')
+  it('resets inherited app-region per element without an ancestor walk', () => {
+    // The reset sits in the lowest cascade layer so every unlayered owner wins
+    // regardless of specificity, and it is a bare `*`: an ancestor-qualified
+    // universal reset walks to the root for every element on each recalc.
+    // Windows titlebar shells revert the layer and keep native inheritance.
+    expect(normalizedCss).toContain(
+      '@layer dsh-app-region-reset { * { -webkit-app-region: initial; } html[data-windows-titlebar] * { -webkit-app-region: revert-layer; } }',
+    )
+    expect(normalizedCss).not.toMatch(/html:not\(\[data-windows-titlebar\]\) \*\)?\s*\{/)
+  })
+
+  it('excludes explicit non-drag viewports across integrated shells', () => {
     expect(normalizedCss).toContain('html:not([data-windows-titlebar]) [data-window-drag-exclude] { -webkit-app-region: no-drag; }')
   })
 

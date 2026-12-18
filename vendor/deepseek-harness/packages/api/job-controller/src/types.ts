@@ -11,9 +11,21 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 export type { JobChunk, JobView } from '@deepseek-ai/dsh-jobs/view'
 
-/** Target of one `job.list` stream: the session whose visible jobs the stream mirrors. */
+/**
+ * Target of one `job.list` stream.
+ * Supply `sessionId` to mirror one session's visible jobs (required for
+ * session-scoped LiveShare viewers). Omit `sessionId` to subscribe to the
+ * owner-only connection-wide global job activity feed.
+ */
 export interface JobListRequest {
+  readonly sessionId?: SessionId
+}
+
+/** Lightweight per-session job activity summary derived from the global activity feed. */
+export interface SessionJobActivitySummary {
   readonly sessionId: SessionId
+  readonly runningJobCount: number
+  readonly totalJobCount: number
 }
 
 /**

@@ -9,19 +9,23 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { AttachmentError, admitEncodedImages } from '@deepseek-ai/dsh-attachment'
 import type { EncodedImageAttachment, FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { FileBlock, ImageBlock } from '@deepseek-ai/dsh-llm'
-import { NamedEntries, ScopedLayers } from '@deepseek-ai/dsh-scope'
+import { NamedEntries, ScopedLayers, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import { SessionSeq } from '@deepseek-ai/dsh-session'
-import type { Session, SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionEventMap, SessionId } from '@deepseek-ai/dsh-session'
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId, CommandId } from './brand.ts'
 import type {
+  CapabilityStamp,
   CommandDescriptor,
   CommandExecution,
   CommandInputDescriptor,
   CommandResult,
   CommandSubmitAttachment,
+  EffectiveCapabilitySet,
+  SessionCapabilityDelta,
+  WorkspaceCapabilityBase,
 } from './types.ts'
 
 export { CommandDefinitionId, CommandId } from './brand.ts'
@@ -36,6 +40,15 @@ const NO_ATTACHMENTS: readonly (ImageBlock | FileBlock)[] = Object.freeze([])
 
 /** Host resolver for Session-scoped staged file-upload receipts. */
 export type CommandFileReceiptResolver = (agent: Agent, receiptId: string) => FileAttachmentRef | undefined
+
+/** Read-only scope lease resolved for one Session without activating a cold Agent. */
+export interface CommandReadScopeResolution {
+  readonly scope: ScopeKey | undefined
+  readonly [Symbol.asyncDispose]?: (() => PromiseLike<void> | void) | undefined
+}
+
+/** Host resolver for read-only command catalog scope lookup without activating cold Agents. */
+export type CommandReadScopeResolver = (sessionId: SessionId) => Promise<CommandReadScopeResolution>
 
 /** Invocation passed to one registered command handler. */
 export interface CommandInvocation {
@@ -268,10 +281,18 @@ export class CommandRuntime extends TypertRemoteService {
 
   /** Monotonic per-instance counter behind {@link mintCommandId}. */
   private commandSeq = 0
+  /** Monotonic registry revision bumped whenever any global or scoped command layer changes. */
+  private toolRevision = 0
+  /** Cached frozen base descriptor list for the global (unscoped) layer at {@link toolRevision}. */
+  private globalBaseCache: { readonly revision: number; readonly items: readonly CommandDescriptor[] } | undefined
+  /** Cached frozen base descriptor lists keyed by scope key at {@link toolRevision}. */
+  private scopedBaseCache = new WeakMap<ScopeKey, { readonly revision: number; readonly items: readonly CommandDescriptor[] }>()
   /** Instance token keeping minted ids unique across process restarts over one resumed log. */
   private readonly instanceToken = randomUUID().slice(0, 8)
   /** Optional provider installed by the Session upload owner. */
   private readonly fileReceipts: { resolver: CommandFileReceiptResolver | undefined } = { resolver: undefined }
+  /** Optional read-only scope resolver installed by the Session controller for cold `commands/list`. */
+  private readonly readScopes: { resolver: CommandReadScopeResolver | undefined } = { resolver: undefined }
 
   constructor(ctx: Context) {
     super(ctx, 'commands')
@@ -307,16 +328,125 @@ export class CommandRuntime extends TypertRemoteService {
   }
 
   /**
+   * Register the sole authority that resolves read-only command scopes for cold Sessions.
+   * @param resolver - Session-aware read-only scope resolver.
+   * @returns disposer that removes this exact resolver.
+   */
+  registerReadScopeResolver(resolver: CommandReadScopeResolver): () => void {
+    if (this.readScopes.resolver !== undefined) {
+      throw new Error('commands: a read scope resolver is already registered')
+    }
+    this.readScopes.resolver = resolver
+    return () => {
+      if (this.readScopes.resolver === resolver) this.readScopes.resolver = undefined
+    }
+  }
+
+  /**
    * List the effective immutable command descriptors for one agent.
    * @param agent - exact receiving agent and scoped-layer key.
    * @returns name-sorted descriptors after scoped shadowing.
    */
-  @Remote
   list(agent: Agent): readonly CommandDescriptor[] {
-    return Object.freeze([...this.view(agent).values()]
+    return this.listForScope(agent)
+  }
+
+  /**
+   * List the effective immutable command descriptors for one Session over Remote
+   * without activating a cold Agent.
+   * @param agentId - target Session identity on the wire.
+   * @returns name-sorted descriptors after scoped shadowing.
+   */
+  @Remote({ name: 'list', resources: { session: agentId => agentId } })
+  async remoteExportList(agentId: SessionId): Promise<readonly CommandDescriptor[]> {
+    const live = (this.ctx.get('agents' as never) as { get(id: SessionId): Agent | undefined } | undefined)?.get(agentId)
+    if (live !== undefined) return this.listForScope(live)
+    const resolver = this.readScopes.resolver
+    if (resolver === undefined) return this.listForScope(undefined)
+    const resolved = await resolver(agentId)
+    try {
+      return this.listForScope(resolved.scope)
+    } finally {
+      await resolved[Symbol.asyncDispose]?.()
+    }
+  }
+
+  /**
+   * Inspect the effective command catalog decomposed into its shared
+   * {@link WorkspaceCapabilityBase}, any exact-scope {@link SessionCapabilityDelta},
+   * and a {@link CapabilityStamp}.
+   * @param scope - viewing scope key (live Agent, preset scope, or `undefined` for global).
+   * @param meta - optional external workspace/preset/permission revision labels.
+   * @returns composed effective capability set reusing cached base arrays when unchanged.
+   */
+  inspectCatalog(
+    scope?: ScopeKey,
+    meta?: {
+      readonly workspaceRevision?: string
+      readonly presetRevision?: string
+      readonly permissionRevision?: string
+      readonly sessionRevision?: string
+    },
+  ): EffectiveCapabilitySet<CommandDescriptor> {
+    const toolRev = String(this.toolRevision)
+    const ownLayer = scope === undefined ? undefined : this.layers.peek(scope)
+    const hasOwnDelta = ownLayer !== undefined && !ownLayer.isEmpty()
+    const baseScope = hasOwnDelta && scope !== undefined ? scopeParentOf(scope) : scope
+    const baseItems = this.cachedSortedDescriptors(baseScope)
+    const stamp: CapabilityStamp = Object.freeze({
+      workspaceRevision: meta?.workspaceRevision ?? 'global',
+      presetRevision: meta?.presetRevision ?? (baseScope === undefined ? 'global' : 'scoped'),
+      toolRevision: toolRev,
+      permissionRevision: meta?.permissionRevision ?? 'default',
+      ...hasOwnDelta || meta?.sessionRevision !== undefined
+        ? { sessionRevision: meta?.sessionRevision ?? `delta:${toolRev}` }
+        : {},
+    })
+    const base: WorkspaceCapabilityBase<CommandDescriptor> = Object.freeze({
+      stamp,
+      items: baseItems,
+    })
+    if (!hasOwnDelta || ownLayer === undefined) {
+      const delta: SessionCapabilityDelta<CommandDescriptor> = Object.freeze({ added: Object.freeze([]) })
+      return Object.freeze({ stamp, base, delta, effective: baseItems })
+    }
+    const deltaItems = Object.freeze([...ownLayer.commands.values()]
       .map(command => command.descriptor)
-      // Names are unique in the effective view, so equality is impossible.
       .sort((left, right) => left.name < right.name ? -1 : 1))
+    const merged = new Map<string, CommandDescriptor>()
+    for (const item of baseItems) merged.set(item.name, item)
+    for (const item of deltaItems) merged.set(item.name, item)
+    const effective = Object.freeze([...merged.values()]
+      .sort((left, right) => left.name < right.name ? -1 : 1))
+    const delta: SessionCapabilityDelta<CommandDescriptor> = Object.freeze({
+      ...(stamp.sessionRevision === undefined ? {} : { sessionRevision: stamp.sessionRevision }),
+      added: deltaItems,
+    })
+    return Object.freeze({ stamp, base, delta, effective })
+  }
+
+  /** Materialize sorted immutable descriptors for an explicit or global scope. */
+  private listForScope(scope: ScopeKey | undefined): readonly CommandDescriptor[] {
+    return this.inspectCatalog(scope).effective
+  }
+
+  /** Return a revision-cached sorted descriptor list for a base scope key. */
+  private cachedSortedDescriptors(scope: ScopeKey | undefined): readonly CommandDescriptor[] {
+    if (scope === undefined) {
+      if (this.globalBaseCache?.revision === this.toolRevision) return this.globalBaseCache.items
+      const items = Object.freeze([...this.view(undefined).values()]
+        .map(command => command.descriptor)
+        .sort((left, right) => left.name < right.name ? -1 : 1))
+      this.globalBaseCache = { revision: this.toolRevision, items }
+      return items
+    }
+    const cached = this.scopedBaseCache.get(scope)
+    if (cached?.revision === this.toolRevision) return cached.items
+    const items = Object.freeze([...this.view(scope).values()]
+      .map(command => command.descriptor)
+      .sort((left, right) => left.name < right.name ? -1 : 1))
+    this.scopedBaseCache.set(scope, { revision: this.toolRevision, items })
+    return items
   }
 
   /**
@@ -467,12 +597,14 @@ export class CommandRuntime extends TypertRemoteService {
   }
 
   /** Resolve global definitions followed by exact scoped shadows. */
-  private view(agent: Agent): Map<string, RegisteredCommand> {
-    return this.layers.merge(agent, layer => layer.commands)
+  private view(scope: ScopeKey | undefined): Map<string, RegisteredCommand> {
+    return this.layers.merge(scope, layer => layer.commands)
   }
 
   /** Notify every registry observer without making UI refresh load-bearing. */
   private notifyChange(): void {
+    this.toolRevision += 1
+    this.globalBaseCache = undefined
     // Cordis emit uses Array.map: one synchronous throw starves later listeners,
     // and returned promises are discarded. Registry notifications are
     // non-vetoing, so contain each callback independently.

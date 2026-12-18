@@ -260,44 +260,53 @@ export function apply(ctx: Context): void {
   // plugin's own scheduling tasks settle.
   ctx.effect(function* () {
     ctx.on('agent/error', ({ agent }) => {
-      const state = stateFor(agent)
-      disarm(state)
+      const state = states.get(agent)
+      if (state !== undefined) {
+        disarm(state)
+      } else if (ctx.agents.get(agent.id) === agent && ctx.goals.get(agent)?.activation === 'armed') {
+        ctx.goals.disarm(agent)
+      }
     })
 
     ctx.on('agent/disposed', ({ agent }) => { states.delete(agent) })
     ctx.on('agent/created', ({ agent }) => {
-      const state = stateFor(agent)
+      const state = states.get(agent)
+      if (state === undefined) return
       state.attempt = undefined
       state.competingQueued = false
       state.needsCheckpoint = false
     })
     ctx.on('agent/status', ({ agent, status }) => {
-      const state = stateFor(agent)
-      if (status === 'idle') {
-        state.competingQueued = false
-        const attempt = state.attempt
-        const goal = currentGoal(state)
-        // Fence the pause to the exact dropped attempt's ref. A resume bumps
-        // the revision, so a host pause followed by an immediate resume (before
-        // the aborted turn converges to idle) must not re-pause the resumed goal.
-        const pause = attempt !== undefined
-          && (attempt.phase === 'queued' || attempt.phase === 'claimed' || attempt.cancelled)
-          && goal !== undefined && goal.phase === 'active' && goal.activation === 'armed'
-          && attempt.goalId === goal.id && attempt.revision === goal.revision
-        // A reservation still queued when the agent reaches idle cannot run:
-        // withdraw it so human input queued behind it is not stranded.
-        if (pause || attempt?.phase === 'queued') {
-          state.attempt = undefined
-          try {
-            if (attempt.phase === 'queued') agent.inbox.remove(attempt.messageId)
-            if (pause) ctx.goals.pause(agent, goalRef(goal))
-          } catch (error: unknown) {
-            ctx.logger.warn(`goal-round-driver: could not settle cancelled goal round for agent "${agent.id}": ${renderThrown(error)}`)
-            disarm(state)
-          }
-        }
-        requestDrive(state)
+      if (status !== 'idle') return
+      const existing = states.get(agent)
+      if (existing === undefined) {
+        const goal = ctx.agents.get(agent.id) === agent ? ctx.goals.get(agent) : undefined
+        if (!drivable(goal)) return
       }
+      const state = existing ?? stateFor(agent)
+      state.competingQueued = false
+      const attempt = state.attempt
+      const goal = currentGoal(state)
+      // Fence the pause to the exact dropped attempt's ref. A resume bumps
+      // the revision, so a host pause followed by an immediate resume (before
+      // the aborted turn converges to idle) must not re-pause the resumed goal.
+      const pause = attempt !== undefined
+        && (attempt.phase === 'queued' || attempt.phase === 'claimed' || attempt.cancelled)
+        && goal !== undefined && goal.phase === 'active' && goal.activation === 'armed'
+        && attempt.goalId === goal.id && attempt.revision === goal.revision
+      // A reservation still queued when the agent reaches idle cannot run:
+      // withdraw it so human input queued behind it is not stranded.
+      if (pause || attempt?.phase === 'queued') {
+        state.attempt = undefined
+        try {
+          if (attempt.phase === 'queued') agent.inbox.remove(attempt.messageId)
+          if (pause) ctx.goals.pause(agent, goalRef(goal))
+        } catch (error: unknown) {
+          ctx.logger.warn(`goal-round-driver: could not settle cancelled goal round for agent "${agent.id}": ${renderThrown(error)}`)
+          disarm(state)
+        }
+      }
+      requestDrive(state)
     })
     ctx.on('goal/changed', ({ agent, change }) => {
       const state = stateFor(agent)
@@ -314,21 +323,28 @@ export function apply(ctx: Context): void {
 
     ctx.on('agent/inbox/inserted', ({ agent, message }) => {
       if (!agent.inbox.nextTurn.some(candidate => candidate.id === message.id)) return
-      const state = stateFor(agent)
+      const existing = states.get(agent)
+      if (existing === undefined) {
+        const goal = ctx.agents.get(agent.id) === agent ? ctx.goals.get(agent) : undefined
+        if (!drivable(goal)) return
+      }
+      const state = existing ?? stateFor(agent)
       const attempt = state.attempt
       if (attempt !== undefined && sameQueued(message.content, message.source, attempt)) return
       state.competingQueued = true
       if (attempt?.phase === 'queued') attempt.stale = true
     })
     ctx.on('agent/inbox/claimed', ({ agent, message }) => {
-      const state = stateFor(agent)
+      const state = states.get(agent)
+      if (state === undefined) return
       const attempt = state.attempt
       if (attempt !== undefined && sameQueued(message.content, message.source, attempt)) {
         attempt.phase = 'claimed'
       }
     })
     ctx.on('agent/inbox/discarded', ({ agent, message }) => {
-      const state = stateFor(agent)
+      const state = states.get(agent)
+      if (state === undefined) return
       const attempt = state.attempt
       if (attempt !== undefined && sameQueued(message.content, message.source, attempt)) {
         attempt.cancelled = true
@@ -336,18 +352,20 @@ export function apply(ctx: Context): void {
     })
 
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
+      if (event.type !== 'user/message' && event.type !== 'turn/end') return
       const agent = ctx.agents.get(session.id)
       if (agent === undefined || agent.session !== session) return
-      const state = stateFor(agent)
+      const state = states.get(agent)
       switch (event.type) {
         case 'user/message':
-          if (state.attempt !== undefined && event.data.id === state.attempt.messageId) {
+          if (state?.attempt !== undefined && event.data.id === state.attempt.messageId) {
             state.attempt.phase = 'admitted'
           }
           return
         case 'turn/end':
           if (event.data.reason.kind === 'max-tokens') {
-            disarm(state)
+            if (state !== undefined) disarm(state)
+            else if (ctx.goals.get(agent)?.activation === 'armed') ctx.goals.disarm(agent)
             return
           }
           if (event.data.reason.kind !== 'aborted') return
@@ -355,15 +373,15 @@ export function apply(ctx: Context): void {
           // Agent disposal aborts the round without a pause decision, so continuation
           // is only disarmed and the durable phase stays active, as on driver unload.
           if (abortReason.kind === 'disposed') {
-            disarm(state)
+            if (state !== undefined) disarm(state)
+            else if (ctx.goals.get(agent)?.activation === 'armed') ctx.goals.disarm(agent)
             return
           }
-          if (state.attempt?.phase === 'claimed' || state.attempt?.phase === 'admitted') {
+          if (state?.attempt?.phase === 'claimed' || state?.attempt?.phase === 'admitted') {
             state.attempt.cancelled = true
           }
-          else disarm(state)
-          return
-        default:
+          else if (state !== undefined) disarm(state)
+          else if (ctx.goals.get(agent)?.activation === 'armed') ctx.goals.disarm(agent)
           return
       }
     })

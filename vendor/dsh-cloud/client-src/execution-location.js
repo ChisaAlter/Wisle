@@ -51,3 +51,67 @@ function sandboxUnavailable(state) {
   if (plan.remainingComputeMinutes === 0 && summary.status === 'exhausted') return 'machine.noQuota';
   return '';
 }
+
+/** @param {unknown} raw @returns {number | null} */
+function parseTimestampMs(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.trunc(raw);
+  if (typeof raw === 'string' && raw.trim()) {
+    const parsed = Date.parse(raw.trim());
+    if (Number.isFinite(parsed) && parsed > 0) return Math.trunc(parsed);
+  }
+  return null;
+}
+
+/**
+ * Extract the best available last-seen / last-disconnected epoch timestamp (ms) from a device record.
+ * @param {Record<string, any> | null | undefined} dev
+ * @returns {number | null}
+ */
+export function readDeviceLastSeenMs(dev) {
+  if (!dev || typeof dev !== 'object') return null;
+  for (const candidate of [dev.lastDisconnectedAtMs, dev.lastSeenAtMs, dev.updatedAtMs, dev.lastSeenAt]) {
+    const ms = parseTimestampMs(candidate);
+    if (ms !== null) return ms;
+  }
+  return null;
+}
+
+/**
+ * Format an offline timestamp into compact relative time copy without fabricating missing timestamps.
+ * @param {number | null | undefined} timestampMs
+ * @param {Function} t
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function formatRelativeOfflineTime(timestampMs, t, nowMs = Date.now()) {
+  if (typeof timestampMs !== 'number' || !Number.isFinite(timestampMs) || timestampMs <= 0) return '';
+  const diffMs = Math.max(0, nowMs - timestampMs);
+  if (diffMs < 60_000) return t('machine.justNow');
+  if (diffMs < 3_600_000) return t('machine.minutesAgo', { n: Math.floor(diffMs / 60_000) });
+  if (diffMs < 86_400_000) return t('machine.hoursAgo', { n: Math.floor(diffMs / 3_600_000) });
+  return t('machine.daysAgo', { n: Math.floor(diffMs / 86_400_000) });
+}
+
+/**
+ * Partition routable cloud devices into online (`online_idle` before `busy`) and offline (most recent first).
+ * @param {readonly Record<string, any>[]} devices
+ * @returns {{ onlineDevices: Array<Record<string, any>>, offlineDevices: Array<Record<string, any>> }}
+ */
+export function partitionCloudDevices(devices) {
+  const idle = [];
+  const busy = [];
+  const offline = [];
+  for (const dev of Array.isArray(devices) ? devices : []) {
+    if (!dev || typeof dev !== 'object') continue;
+    const presence = decodeDevicePresence(dev);
+    if (presence.revoked) continue;
+    if (presence.online) {
+      if (presence.busy) busy.push(dev);
+      else idle.push(dev);
+    } else {
+      offline.push(dev);
+    }
+  }
+  offline.sort((a, b) => (readDeviceLastSeenMs(b) ?? -1) - (readDeviceLastSeenMs(a) ?? -1));
+  return { onlineDevices: [...idle, ...busy], offlineDevices: offline };
+}

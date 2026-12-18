@@ -48,7 +48,7 @@ interface DraftViewGate {
  */
 export function revealDraftSelection(scrollRef: RefObject<HTMLDivElement>): void {
   const scrollEl = scrollRef.current
-  if (scrollEl === null) return
+  if (scrollEl === null || scrollEl.textContent === '') return
   const selection = window.getSelection()
   if (selection === null || selection.rangeCount === 0 || !scrollEl.contains(selection.anchorNode)) return
   if (scrollEl.scrollHeight <= scrollEl.clientHeight) return
@@ -119,43 +119,50 @@ export function installDraftFilePicker(
 }
 
 /**
- * Bind editor gestures to the view's live guards and Session operations.
- * @param editor - the borrowed Session-owned editor.
- * @param keyboard - the existing composer keyboard operations.
+ * Bind editor gestures to the view's live guards and active Session operations.
+ * Accepts either a fixed keyboard face or a getter/ref so a resident surface
+ * installs keymap listeners exactly once across session switches.
+ * @param editor - the resident or borrowed editor.
+ * @param keyboard - the active composer keyboard operations or a resolver returning it.
  * @param gate - live view values read by the installed handlers.
  * @returns the keymap disposer.
  */
 export function installDraftKeymap(
   editor: LexicalEditor,
-  keyboard: ComposerKeyboard,
+  keyboard: ComposerKeyboard | (() => ComposerKeyboard | undefined),
   gate: MutableRefObject<DraftViewGate>,
 ): () => void {
+  const resolveKeyboard = typeof keyboard === 'function' ? keyboard : () => keyboard
   return registerComposerKeymap(editor, {
-    arbitrate: (key, composing) => keyboard.arbitrate(key, composing),
+    arbitrate: (key, composing) => resolveKeyboard()?.arbitrate(key, composing) ?? 'pass',
     space: () => {
-      if (gate.current.machineBusy || gate.current.locked) return false
-      return keyboard.space()
+      const active = resolveKeyboard()
+      if (active === undefined || gate.current.machineBusy || gate.current.locked) return false
+      return active.space()
     },
-    dismissPopup: () => { keyboard.dismissPopup() },
+    dismissPopup: () => { resolveKeyboard()?.dismissPopup() },
     recallHistory: (direction) => {
-      if (gate.current.machineBusy || gate.current.locked) return false
-      return keyboard.recallHistory(direction)
+      const active = resolveKeyboard()
+      if (active === undefined || gate.current.machineBusy || gate.current.locked) return false
+      return active.recallHistory(direction)
     },
-    canSubmit: () => !gate.current.locked && !gate.current.machineBusy,
+    canSubmit: () => resolveKeyboard() !== undefined && !gate.current.locked && !gate.current.machineBusy,
     submit: (accelerated) => {
+      const active = resolveKeyboard()
+      if (active === undefined) return
       const g = gate.current
       // Empty-draft accelerated Enter acts on the queue instead of the
       // (empty) draft: the machine rejects empty drafts, so the gesture
       // steers every still-pending queued message into the running turn.
       if (accelerated && g.canSteerQueue) {
-        keyboard.steerQueue()
+        active.steerQueue()
         return
       }
       if (g.uploadsPending) {
         g.showToast(g.uploadsHeldText)
         return
       }
-      keyboard.submit(resolveSubmitMode(
+      active.submit(resolveSubmitMode(
         g.busyEnter,
         g.running,
         accelerated ? 'accelerated' : 'enter',
@@ -164,13 +171,15 @@ export function installDraftKeymap(
     },
     intakeFiles: (files, directories) => { gate.current.intakeFiles(files, directories) },
     pasteText: (text) => {
-      if (gate.current.machineBusy || gate.current.locked) return
-      keyboard.paste(text)
+      const active = resolveKeyboard()
+      if (active === undefined || gate.current.machineBusy || gate.current.locked) return
+      active.paste(text)
     },
     cancelEdit: () => {
-      if (gate.current.machineBusy || gate.current.locked) return false
-      if (keyboard.snapshot.edit === undefined) return false
-      keyboard.cancelEdit()
+      const active = resolveKeyboard()
+      if (active === undefined || gate.current.machineBusy || gate.current.locked) return false
+      if (active.snapshot.edit === undefined) return false
+      active.cancelEdit()
       return true
     },
   })

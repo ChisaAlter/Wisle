@@ -7,7 +7,8 @@
  */
 import path from 'node:path';
 import { mapBotPermissionModeToHarnessPreset } from '../../src/shared/index.js';
-import { BOT_PRESET_ID, BOT_WORKER_PRESET_ID } from '../preset.js';
+import { BOT_PRESET_ID } from '../preset.js';
+import { getOrCreateBotAgentLifecycleGate } from './agent-lifecycle-gate.js';
 import { botsRootDir } from './fs-home.js';
 
 /** @param {any} ctx @param {string} key */
@@ -211,15 +212,6 @@ function resolveBotModeForSession(botsStore, sid, header, dshHome) {
   };
 }
 
-/** @param {any} payload */
-function extractAgentInfo(payload) {
-  const agent = payload && payload.agent ? payload.agent : payload;
-  const session = agent ? (agent.session ?? null) : null;
-  const sid = String((agent && agent.id) || (session && session.id) || '').trim();
-  const header = session ? (session.header ?? null) : null;
-  return { session, sid, header };
-}
-
 /**
  * Keep lazily restored or newly activated Bot agents synchronized with the Bot's
  * current `permissionMode` (restoring Harness `defaultPreset` when `permissionMode`
@@ -230,17 +222,19 @@ function extractAgentInfo(payload) {
  */
 export function installAgentPermissionSync({ ctx, botsStore = null, dshHome = '', getRuntime = null }) {
   if (typeof ctx?.on !== 'function') return () => {};
-  const off = ctx.on('agent/created', (/** @type {any} */ payload) => {
-    const { session, sid, header } = extractAgentInfo(payload);
+  const gate = getOrCreateBotAgentLifecycleGate(ctx);
+  if (!gate) return () => {};
+  if (botsStore) gate.bindBotsStore(botsStore);
+  const off = gate.registerHandler('permission-sync', ({ session, sid, header, isBotPreset }) => {
     if (!sid) return;
-    const isBotPreset = header?.agentPreset === BOT_PRESET_ID || header?.agentPreset === BOT_WORKER_PRESET_ID;
     const runtime = typeof getRuntime === 'function' ? getRuntime({ forceForBotPreset: isBotPreset }) : null;
     const store = runtime?.botsStore ?? botsStore;
     if (!store) return;
+    gate.bindBotsStore(store, runtime?.eventBus ?? null);
     const resolved = resolveBotModeForSession(store, sid, header, runtime?.dshHome ?? dshHome);
     if (!resolved) return;
     applySessionPermissionPreset({ ctx, sessionId: sid, mode: resolved.mode, session, fallbackDefault: true });
-  }, { global: true });
+  });
   return () => {
     try { off?.(); } catch { /* Best-effort agent permission sync teardown. */ }
   };

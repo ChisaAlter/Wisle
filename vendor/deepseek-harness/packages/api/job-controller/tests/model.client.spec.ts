@@ -247,7 +247,7 @@ interface StreamOptions {
   ended: (accepted: boolean) => Error
 }
 
-function bench() {
+function bench(options: { canWatchGlobal?: () => boolean } = {}) {
   const ctx = new Context()
   const model = new ClientJobsModel()
   const streams: { options: StreamOptions; stream: FakeStream<JobFollowFrame> & FakeStream<JobListFrame> }[] = []
@@ -255,9 +255,9 @@ function bench() {
   const rowsCalls: unknown[] = []
   const killCalls: unknown[] = []
   const remote = {
-    $stream: (options: StreamOptions) => {
+    $stream: (streamOptions: StreamOptions) => {
       const stream = new FakeStream<never>()
-      streams.push({ options, stream })
+      streams.push({ options: streamOptions, stream })
       return stream
     },
     job: {
@@ -275,7 +275,7 @@ function bench() {
       },
     },
   }
-  const jobs = new ClientJobs(ctx, remote as never, model)
+  const jobs = new ClientJobs(ctx, remote as never, model, options)
   return { ctx, model, jobs, streams, observeCalls, rowsCalls, killCalls }
 }
 
@@ -289,8 +289,66 @@ describe('ClientJobs roster streams', () => {
     expect(killCalls).toEqual([{ sessionId: 'alice', jobId: ID }])
   })
 
-  it('shares one roster stream per session and drops the rows after the last release', async () => {
+  it('shares one global activity feed across sessions with 0 WS open/cancel on switch and isolates per-session rows', async () => {
+    const { ctx, model, jobs, streams, rowsCalls } = bench()
+    const first = jobs.watchRows(S1)
+    const second = jobs.watchRows(S1)
+    const bobStop = jobs.watchRows(S2)
+    expect(streams.map(entry => entry.options.name)).toEqual(['job global activity feed'])
+    streams[0]!.options.open(new AbortController().signal)
+    expect(rowsCalls).toEqual([{}])
+
+    const sharedJob = view({ id: 'bash-shared' as JobId, label: 'shared' })
+    const aliceJob = view({ id: 'bash-alice' as JobId, owner: S1, label: 'alice-work' })
+    const bobJob = view({ id: 'bash-bob' as JobId, owner: S2, label: 'bob-work', status: 'completed' })
+    const { stream } = streams[0]!
+    stream.push({ type: 'rows', jobs: [sharedJob, aliceJob, bobJob] })
+    await tick()
+    expect(model.getSnapshot().rows[S1]?.map(j => j.label)).toEqual(['shared', 'alice-work'])
+    expect(model.getSnapshot().rows[S2]?.map(j => j.label)).toEqual(['shared', 'bob-work'])
+    expect(jobs.activitySummary(S1)).toEqual({ sessionId: S1, runningJobCount: 2, totalJobCount: 2 })
+    expect(jobs.activitySummary(S2)).toEqual({ sessionId: S2, runningJobCount: 1, totalJobCount: 2 })
+    expect(stream.accepts).toHaveLength(1)
+
+    // Unwatching S1 drops S1 from rows without cancelling the shared global stream.
+    first()
+    first()
+    expect(S1 in model.getSnapshot().rows).toBe(true)
+    second()
+    expect(stream.disposed).toBe(false)
+    expect(S1 in model.getSnapshot().rows).toBe(false)
+
+    // Re-watching S1 immediately projects cached global jobs with 0 new streams.
+    const third = jobs.watchRows(S1)
+    expect(streams).toHaveLength(1)
+    expect(model.getSnapshot().rows[S1]?.map(j => j.label)).toEqual(['shared', 'alice-work'])
+    third()
+    bobStop()
+    expect(stream.disposed).toBe(false)
+    await ctx.fiber.dispose()
+    expect(stream.disposed).toBe(true)
+  })
+
+  it('falls back seamlessly to per-session job/list streams when global feed fails with access denied', async () => {
     const { model, jobs, streams, rowsCalls } = bench()
+    const stop = jobs.watchRows(S1)
+    expect(streams).toHaveLength(1)
+    streams[0]!.stream.poison(new Error('remote access: job/list: access denied (liveshare/read-only)'))
+    await tick()
+    expect(streams).toHaveLength(2)
+    expect(streams[1]!.options.name).toBe('job rows alice')
+    streams[1]!.options.open(new AbortController().signal)
+    expect(rowsCalls.at(-1)).toEqual({ sessionId: 'alice' })
+    streams[1]!.stream.push({ type: 'rows', jobs: [view({ owner: S1 })] })
+    await tick()
+    expect(model.getSnapshot().rows[S1]).toHaveLength(1)
+    stop()
+    await tick()
+    expect(streams[1]!.stream.disposed).toBe(true)
+  })
+
+  it('shares one roster stream per session in restricted session-only mode and drops rows after last release', async () => {
+    const { model, jobs, streams, rowsCalls } = bench({ canWatchGlobal: () => false })
     const first = jobs.watchRows(S1)
     const second = jobs.watchRows(S1)
     jobs.watchRows(S2)
@@ -338,22 +396,19 @@ describe('ClientJobs roster streams', () => {
   })
 
   it('stays silent when the carrier teardown itself throws after the last release', async () => {
-    const { model, jobs, streams } = bench()
+    const { model, jobs, streams } = bench({ canWatchGlobal: () => false })
     const stop = jobs.watchRows(S1)
     const { stream } = streams[0]!
     stream.throwOnDispose = true
     stream.push({ type: 'rows', jobs: [view()] })
     await tick()
-    // The releaser drops the rows and marks the entry stopped, then its
-    // dispose surfaces as an iterator throw — which the consumer swallows for
-    // a stopped entry instead of dropping twice or failing loud.
     stop()
     await tick()
     expect(model.getSnapshot().rows).toEqual({})
   })
 
-  it('a re-watch inside the dispose round-trip keeps its fresh rows', async () => {
-    const { model, jobs, streams } = bench()
+  it('a re-watch inside the dispose round-trip keeps its fresh rows in session-only mode', async () => {
+    const { model, jobs, streams } = bench({ canWatchGlobal: () => false })
     const stop = jobs.watchRows(S1)
     const first = streams[0]!.stream
     first.deferDispose = true

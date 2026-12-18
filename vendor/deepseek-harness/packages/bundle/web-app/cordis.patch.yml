@@ -28,6 +28,7 @@
   config:
     path: ':memory:'
     openAt: never
+    preparedSessionCacheSize: 16
 
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 

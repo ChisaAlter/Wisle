@@ -86,9 +86,16 @@ export function owningGroupKey(
 export type SessionPendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 type SessionStatuses = SessionStatusSnapshot
 
-function mainSessionId(list: SessionListState): SessionId | undefined {
-  return Object.values(list.byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+function resolveMainSessionId(list: SessionListState, explicit?: SessionId): SessionId | undefined {
+  if (explicit !== undefined) return explicit
+  for (const id of list.ids) {
+    if ((list.byId[id]?.retainedBy.mainView ?? 0) > 0) return id
+  }
+  for (const key in list.byId) {
+    const session = list.byId[key as SessionId]
+    if (session !== undefined && (session.retainedBy.mainView ?? 0) > 0) return session.id
+  }
+  return undefined
 }
 
 /** One top-level session row in a group or the flat list. */
@@ -393,8 +400,10 @@ function groupByWorkspace(
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
   scratchCwd: string | undefined,
+  currentMainId?: SessionId,
+  hasExplicitMain?: boolean,
 ): Group[] {
-  const current = mainSessionId(list)
+  const current = hasExplicitMain ? currentMainId : resolveMainSessionId(list)
   const groups: Group[] = []
   const accounted = accountedIds(workspaces)
   for (const workspace of workspaces) {
@@ -449,8 +458,10 @@ export function currentGroupKey(
   list: SessionListState,
   workspaces: readonly WorkspaceView[],
   scratchCwd: string | undefined,
+  currentMainId?: SessionId,
+  hasExplicitMain?: boolean,
 ): string | undefined {
-  const current = mainSessionId(list)
+  const current = hasExplicitMain ? currentMainId : resolveMainSessionId(list)
   if (current === undefined) return undefined
   if (list.byId[current]?.presentation !== undefined && !navigationOwned(list.byId[current])) return undefined
   const owner = workspaces.find(w => w.sessionIds.includes(current))
@@ -558,17 +569,20 @@ export function deriveGroups(
   statuses: SessionStatuses,
   view: TreeView,
   scratchCwd: string | undefined,
-  options: { hoistPinned?: boolean } = {},
+  options: { hoistPinned?: boolean; currentMainId?: SessionId | undefined; hasExplicitMain?: boolean } = {},
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const expandedGroups = new Set(view.expandedGroups)
-  const current = mainSessionId(list)
+  const current = options.hasExplicitMain ? options.currentMainId : resolveMainSessionId(list)
   const currentGroup = current === undefined
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd)) {
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd,
+    current, options.hasExplicitMain === true,
+  )) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -619,12 +633,14 @@ export function derivePinned(
   statuses: SessionStatuses,
   scratchCwd: string | undefined,
   ungroupedLabel: string,
+  currentMainId?: SessionId,
+  hasExplicitMain?: boolean,
 ): SessionNode[] {
   if (rowState.archivedFilter === 'only') return []
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const accounted = accountedIds(workspaces)
-  const current = mainSessionId(list)
+  const current = hasExplicitMain ? currentMainId : resolveMainSessionId(list)
   const owners = new Map<SessionId, string>()
   for (const workspace of workspaces) {
     for (const id of workspace.sessionIds) owners.set(id, workspace.title)
@@ -647,8 +663,9 @@ export function derivePinned(
  */
 export function sessionMemberIds(
   list: SessionListState, workspaces: readonly WorkspaceView[] = [], scratchCwd?: string,
+  currentMainId?: SessionId, hasExplicitMain?: boolean,
 ): SessionId[] {
-  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd)
+  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd, currentMainId, hasExplicitMain)
 }
 
 /**
@@ -665,10 +682,12 @@ export function visibleSessionIds(
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
   scratchCwd?: string,
+  currentMainId?: SessionId,
+  hasExplicitMain?: boolean,
 ): SessionId[] {
   const archived = new Set(archivedSessionIds)
   const accounted = accountedIds(workspaces)
-  const current = mainSessionId(list)
+  const current = hasExplicitMain ? currentMainId : resolveMainSessionId(list)
   return list.ids.filter((id) => {
     const s = list.byId[id]
     return s !== undefined && listed(s, accounted, scratchCwd)
@@ -691,10 +710,12 @@ export function deriveFlat(
   rowState: SessionRowState,
   statuses: SessionStatuses,
   workspaces: readonly WorkspaceView[] = [],
+  currentMainId?: SessionId,
+  hasExplicitMain?: boolean,
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
-  const current = mainSessionId(list)
+  const current = hasExplicitMain ? currentMainId : resolveMainSessionId(list)
   const labelOf = workspaces.length > 0 ? workspaceLabels(workspaces) : undefined
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
@@ -744,7 +765,7 @@ export function sessionSearchIndex(
   previous?: TextSearchIndex<SessionSummary>,
 ): TextSearchIndex<SessionSummary> {
   const archived = new Set(archivedSessionIds)
-  const current = mainSessionId(list)
+  const current = undefined
   const accounted = accountedIds(workspaces)
   const labelOf = workspaceLabels(workspaces)
   const visible = list.ids.filter((id) => {
@@ -789,7 +810,7 @@ export function deriveSearchResults(
 ): SearchResultSet {
   if (query.trim() === '') return { items: [], hasMore: false }
   const archived = new Set(archivedSessionIds)
-  const current = mainSessionId(list)
+  const current = undefined
   const accounted = accountedIds(workspaces)
   const labelOf = workspaceLabels(workspaces)
   const contentBySession = new Map<SessionId, SessionSearchResultItem>()

@@ -141,37 +141,38 @@ describe('chat flow font-size axis', () => {
   it('non-latest turn tails keep their clock visible while hiding action controls until hover or focus', () => {
     const css = read('MessageIconActions.module.css')
     expect(css).toContain("[data-actions-reveal='hover'] .actions .controls,")
-    expect(css).toMatch(/\) \.actions \.controls \{\s*opacity: 0/)
+    expect(css).toMatch(/\[data-has-later-user\] \.actions \.controls \{\s*opacity: 0/)
     expect(css).toContain("[data-actions-reveal='hover']:hover .actions .controls,")
     expect(css).toContain("[data-actions-reveal='hover']:focus-within .actions .controls,")
-    expect(css).toMatch(/\):focus-within \.actions \.controls \{\s*opacity: 1/)
+    expect(css).toMatch(/\[data-has-later-user\]:focus-within \.actions \.controls \{\s*opacity: 1/)
     expect(css).not.toContain("[data-actions-reveal='always']")
+    expect(css).not.toContain(':has(')
   })
 
-  it('uses flow sibling selectors to keep earlier user clocks shown while revealing controls only on hover', () => {
+  it('uses data-has-later-user to keep earlier user clocks shown while revealing controls only on hover', () => {
     const css = read('MessageIconActions.module.css')
-    const userKinds = ":is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])"
     expect(css).toContain("[data-actions-reveal='hover'] .actions[data-clock='start'],")
     expect(css).toContain('position: relative;')
-    expect(css).toContain(`${userKinds}:has(\n    ~ ${userKinds}\n  ) .actions .controls`)
+    expect(css).toContain('[data-has-later-user] .actions .controls')
     expect(css).toContain("[data-actions-reveal='hover'] .actions[data-clock='start'] .controls,")
     expect(css).toContain('position: absolute;')
     expect(css).toContain('right: calc(100% + 4px);')
-    expect(css).toContain('):hover .actions .controls')
-    expect(css).toContain('):focus-within .actions .controls')
+    expect(css).toContain('[data-has-later-user]:hover .actions .controls')
+    expect(css).toContain('[data-has-later-user]:focus-within .actions .controls')
   })
 
   it('keeps empty outer Seats in flow without adding height or sibling gaps', () => {
     const css = read('ChatView.module.css')
-    const emptySelector = '.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))'
-    const empty = declarationsFrom(css, emptySelector)
+    expect(css).not.toContain(':has(')
+    const empty = declarationsFrom(css, '.flowItem:empty,\n.flowItem[data-chat-empty]')
     expect(empty).toContain('height: 0')
     expect(empty).not.toContain('display: none')
-    expect(css).toContain(`:is(.column, :global([data-slot="conversation.chat.flow"]), [data-chat-page]) > :not([hidden]):not(.textInteraction):not(${emptySelector})`)
-    expect(css).toContain('[data-chat-page] + [data-chat-page]')
+    const emptyNot = ':not(.flowItem:empty):not([data-chat-empty])'
+    expect(css).toContain(`:is(.column, :global([data-slot="conversation.chat.flow"])) > :not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer])${emptyNot}`)
+    expect(css).not.toContain('[data-chat-page]')
     // The spaced siblings are named, not featureless: after `~` a featureless
     // right-hand side restyles the whole subtree of every following row.
-    expect(css).toContain(`~ :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not(${emptySelector})`)
+    expect(css).toContain(`~ :is([data-chat-flow-key], [data-chat-running], [data-slot]):not([hidden]):not(.textInteraction):not([data-chat-virtual-spacer])${emptyNot}`)
     expect(css).not.toMatch(/~\s*:not\(\[hidden\]\)/)
   })
 

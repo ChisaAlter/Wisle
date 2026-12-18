@@ -39,6 +39,11 @@ export type {
 } from './contract/groups.ts'
 export { ConversationController, UnsupportedImageMediaTypeError } from './service.ts'
 export type { IConversation } from './service.ts'
+export type { DraftCommand, DraftMergePolicy, DraftResult, Drafts } from './input/drafts.ts'
+export { SurfaceGeometryController, useSurfaceGeometry } from './skeleton/surface-geometry.ts'
+export type { SurfaceGeometrySnapshot } from './skeleton/surface-geometry.ts'
+export { deriveConversationPresentation } from './skeleton/conversation-presentation.ts'
+export type { ConversationPresentation } from './skeleton/conversation-presentation.ts'
 export type {
   ConversationContextReader, ConversationLocation,
   ConversationLocationData, ConversationLocationDataScope, ConversationLocationDataSource,
@@ -95,6 +100,7 @@ export type {
   ConversationViewActionEntry, ConversationViewActionsOwnerProps, ConversationViewsProps,
   ConversationWidthControlsInputProps, ConversationWidthControlsProps,
   ConversationStore, ConvViewOwnerProps, ConvViewProps, EmptyWorkspaceOwnerProps,
+  ResidentConvViewOwnerProps, ResidentConvViewProps,
   HeroAgentPresetOwnerProps, HeroBrandMarkOwnerProps, HeroFrameOwnerProps, InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone,
   MessageImageLabels, MessageImageLoader, MessageImageSource, MessageImagesContentInput, MessageImagesOwnerProps, UseConversation,
   UserTextInput, UserTextInjected, UserTextNodeOwnerProps, UserTextNodeProps,

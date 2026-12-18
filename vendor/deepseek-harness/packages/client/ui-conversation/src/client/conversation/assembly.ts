@@ -1,25 +1,22 @@
-/** Per-Session target-neutral Conversation assembly. */
+/** Per-Session target-neutral Conversation assembly backed by a 32 MiB pure-data ConversationDocument pool. */
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {
-  ISessions, SessionBinding, SessionEventSource, SessionEventWindow,
+  ISessions, SessionBinding,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
-import {
-  createSnapshotStore, type ObservableSnapshot, type SnapshotStore,
-} from '@deepseek-ai/dsh-client-store'
-import type {
-  ConversationPublication, ConversationViewSnapshotMap,
-  ConversationViewSnapshotStore,
-} from '../contract/conversation.ts'
-import type { ConversationSnapshot } from '../contract/snapshot.ts'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   ConversationPromptSnapshot, RequestPromptInspection, SystemPromptNode,
 } from '../contract/request-inspection.ts'
 import { inspectRequestPrompt } from '../contract/request-inspection.ts'
 import { inspectSystemPrompt, type SystemPromptState } from '../contract/system-prompt.ts'
-import { ConversationNodeAssembler, ConversationUpdateError } from './assembler.ts'
+import { ConversationNodeAssembler } from './assembler.ts'
+import {
+  ConversationDocument, ConversationDocumentPool, DEFAULT_INACTIVE_DOCUMENT_BUDGET_BYTES,
+  type ConversationBinding, type ConversationDocumentPoolStats, type ConversationDocumentStats,
+} from './document.ts'
 import { ConversationEventRegistry } from './event-registry.ts'
 import { HistoricalImageCache } from './historical-images.ts'
 import { ConversationViewRegistry } from './view-registry.ts'
@@ -27,267 +24,28 @@ import { ConversationGroupRegistry } from './group-registry.ts'
 import { ConversationInteractionRegistry } from './interaction-registry.ts'
 import { UserTextRegistry } from './user-text-registry.ts'
 
+export type { ConversationBinding, ConversationDocumentPoolStats, ConversationDocumentStats }
+export { ConversationDocument, ConversationDocumentPool, DEFAULT_INACTIVE_DOCUMENT_BUDGET_BYTES }
+
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionRetainFacetMap {
     /**
-     * Conversation assembly of the Session's event window. While a reference retains it, the binding folds the
-     * window and follows its changes; when the last such reference is released, the binding drops the fold and
-     * publishes the empty result, and retaining it again folds the current window once.
+     * Active view subscription to the Session's ConversationDocument. While retained, the document
+     * follows live feed updates; when the last reference is released, the document stops feed
+     * observation and parks its folded pure-data state inside the 32 MiB inactive LRU pool for
+     * zero-refold warm reuse.
      */
     conversation: unknown
   }
 }
 
-/**
- * Observable faces published for one Session's Conversation assembly. Every face follows the
- * Session only while a reference retains the `conversation` facet.
- */
-export interface ConversationBinding {
-  readonly snapshot: ObservableSnapshot<ConversationSnapshot>
-  /**
-   * Identity-stable source of the latest turn number, undefined unless its start is loaded and it remains open.
-   * Turn changes publish synchronously while the facet is retained, including without an active View.
-   */
-  readonly openTurn: ObservableSnapshot<number | undefined>
-  /**
-   * Add one selected target to the Session's monotonic active set; while the facet is not retained,
-   * the target's view stays empty until retention folds the window.
-   * @param target - registered or subsequently registered Conversation target.
-   */
-  activate(target: string): void
-  /**
-   * Resolve one target-owned snapshot source.
-   * The first subscriber activates the target unless shell selection already
-   * activated it; activation lasts for the remaining Session lifetime.
-   * @param target - registered Conversation target.
-   * @returns identity-stable source following the target.
-   */
-  target<Target extends Extract<keyof ConversationViewSnapshotMap, string>>(
-    target: Target,
-  ): ObservableSnapshot<ConversationViewSnapshotMap[Target] | undefined>
-}
-
-class BoundConversation implements ConversationBinding {
-  readonly snapshot: SnapshotStore<ConversationSnapshot>
-  readonly openTurn: SnapshotStore<number | undefined>
-  private readonly viewStore: ConversationViewSnapshotStore
-  private readonly targetSources = new Map<string, ObservableSnapshot<unknown>>()
-  private revision = -1
-  private frame: number | undefined
-  private following = false
-  /** Whether the assembler holds the window at `revision`; a failed fold leaves nothing to extend incrementally. */
-  private folded = false
-  private disposeFeed: () => void = () => {}
-  private disposeRetained: () => void = () => {}
-
-  /**
-   * @param feed - the Session's contiguous event window.
-   * @param assembler - this binding's Node assembler.
-   * @param retained - whether any reference retains the `conversation` facet; assembly follows the feed only while true.
-   */
-  constructor(
-    private readonly feed: SessionEventSource,
-    private readonly assembler: ConversationNodeAssembler,
-    private readonly retained: ObservableSnapshot<boolean>,
-    private readonly onRetainedChange?: (retained: boolean) => void,
-  ) {
-    this.viewStore = assembler
-    this.snapshot = createSnapshotStore(this.currentSnapshot())
-    this.openTurn = createSnapshotStore(assembler.openTurn())
-  }
-
-  /**
-   * Begin following facet retention; the owner registers this binding's disposal first,
-   * so subscriptions acquired before a failed initial fold still have an owner.
-   */
-  start(): void {
-    this.disposeRetained = this.retained.subscribe(() => { this.follow(this.retained.getSnapshot()) })
-    this.follow(this.retained.getSnapshot())
-  }
-
-  target<Target extends Extract<keyof ConversationViewSnapshotMap, string>>(
-    target: Target,
-  ): ObservableSnapshot<ConversationViewSnapshotMap[Target] | undefined> {
-    let source = this.targetSources.get(target)
-    if (source === undefined) {
-      const views = this.viewStore as { get(key: string): unknown }
-      source = {
-        getSnapshot: () => views.get(target),
-        subscribe: (listener) => {
-          const unsubscribe = this.snapshot.subscribe(listener)
-          this.activate(target)
-          return unsubscribe
-        },
-      }
-      this.targetSources.set(target, source)
-    }
-    return source as ObservableSnapshot<ConversationViewSnapshotMap[Target] | undefined>
-  }
-
-  activate(target: string): void {
-    this.publishing(() => this.assembler.activateTarget(target))
-  }
-
-  rebuild(): void {
-    // A binding that does not follow holds no fold; following again rebuilds against the current registry.
-    if (!this.following) return
-    this.publish(this.assembler.rebuildRegistry())
-  }
-
-  dispose(): void {
-    this.following = false
-    this.folded = false
-    this.revision = -1
-    this.disposeRetained()
-    this.cancelFrame()
-    this.disposeFeed()
-    this.targetSources.clear()
-    this.onRetainedChange?.(false)
-    try {
-      this.assembler.rebuildRegistry([], false)
-      this.assembler.flush()
-    } catch {
-      // Teardown clears folded assembler state best-effort without reviving subscribers.
-    }
-  }
-
-  /**
-   * Start or stop following the feed. Starting folds the whole current window and publishes it at once;
-   * stopping drops the fold and publishes the empty result.
-   */
-  private follow(retained: boolean): void {
-    if (retained === this.following) return
-    this.following = retained
-    this.cancelFrame()
-    if (!retained) {
-      this.disposeFeed()
-      this.disposeFeed = () => {}
-      this.folded = false
-      this.publishing(() => {
-        this.assembler.rebuildRegistry([], false)
-        return this.assembler.flush()
-      })
-      this.onRetainedChange?.(false)
-      return
-    }
-    this.onRetainedChange?.(true)
-    // A dispatch already in progress keeps a copy of its listeners, so the callback checks
-    // whether the binding still follows rather than relying on unsubscription alone.
-    this.disposeFeed = this.feed.subscribe(() => {
-      if (this.following) this.accept(this.feed.getSnapshot())
-    })
-    this.foldWindow()
-  }
-
-  /** Fold the whole current window against the current registry and publish it synchronously. */
-  private foldWindow(): void {
-    const window = this.feed.getSnapshot()
-    this.folded = false
-    this.cancelFrame()
-    this.publishing(() => {
-      this.assembler.rebuildRegistry(window.entries, window.hasMore)
-      this.revision = window.revision
-      this.folded = true
-      return this.assembler.flush()
-    })
-  }
-
-  private replace(window: SessionEventWindow): void {
-    this.revision = window.revision
-    this.publish(this.assembler.replaceWindow(window.entries, window.hasMore))
-  }
-
-  private accept(window: SessionEventWindow): void {
-    if (!this.folded) {
-      this.foldWindow()
-      return
-    }
-    if (window.revision === this.revision) return
-    if (window.revision !== this.revision + 1 || window.change.kind === 'replace') {
-      this.replace(window)
-      return
-    }
-    this.revision = window.revision
-    switch (window.change.kind) {
-      case 'prepend':
-        this.publish(this.assembler.prepend(window.change.entries, window.hasMore))
-        return
-      case 'append': {
-        let publication: ConversationPublication = 'none'
-        for (const event of window.change.entries) {
-          const next = this.assembler.append(event)
-          if (next === 'immediate' || publication === 'none') publication = next
-        }
-        this.publish(publication)
-        return
-      }
-      case 'settle-assistant':
-        this.publish(this.assembler.settleAssistant(
-          window.change.attemptId,
-          window.change.entry,
-        ))
-        return
-    }
-  }
-
-  private publish(publication: ConversationPublication): void {
-    if (publication === 'none') return
-    if (publication === 'animation-frame' && typeof requestAnimationFrame === 'function') {
-      if (this.frame !== undefined) return
-      // Coalesce burst stream updates to publish on the next animation frame.
-      this.frame = requestAnimationFrame(() => {
-        this.frame = undefined
-        this.flush()
-      })
-      return
-    }
-    this.cancelFrame()
-    this.flush()
-  }
-
-  private cancelFrame(): void {
-    if (this.frame !== undefined && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.frame)
-    }
-    this.frame = undefined
-  }
-
-  private flush(): void {
-    this.publishing(() => this.assembler.flush())
-  }
-
-  /** Publish an assembler result, including a complete rebuild that the assembler finished before it reported a failure. */
-  private publishing(operation: () => boolean): void {
-    let changed: boolean
-    try {
-      changed = operation()
-    } catch (error: unknown) {
-      if (error instanceof ConversationUpdateError && error.rebuilt) this.publishSnapshot(true)
-      throw error
-    }
-    this.publishSnapshot(changed)
-  }
-
-  private publishSnapshot(changed: boolean): void {
-    if (changed) this.snapshot.set(this.currentSnapshot())
-    this.openTurn.set(this.assembler.openTurn())
-  }
-
-  private currentSnapshot(): ConversationSnapshot {
-    return {
-      views: this.viewStore,
-      activeTargets: this.assembler.activityTargets(),
-    }
-  }
-}
-
-interface BindingRecord {
+interface DocumentRecord {
   readonly source: SessionBinding
-  readonly binding: BoundConversation
+  readonly document: ConversationDocument
   disposeScope: () => void
 }
 
-/** Root service owning Conversation registries and per-Session bindings. */
+/** Root service owning Conversation registries and the pure-data ConversationDocument pool. */
 export class UiConversation extends Service {
   /** Registry of event matchers and target snapshot builders. */
   readonly events: ConversationEventRegistry
@@ -299,23 +57,32 @@ export class UiConversation extends Service {
   readonly userText: UserTextRegistry
   /** Plugin-owned handlers for selection and context-menu gestures. */
   readonly interactions: ConversationInteractionRegistry
-  private readonly bindings = new WeakMapWithValues<SessionBinding, BindingRecord>()
+  private readonly documents = new WeakMapWithValues<SessionBinding, DocumentRecord>()
+  private readonly documentPool: ConversationDocumentPool
   private readonly images: HistoricalImageCache
+  private registryVersion = 0
 
   /**
    * @param ctx - owning Client context.
    * @param sessions - Session Controller object layer.
+   * @param inactiveBudgetBytes - byte budget for inactive pure-data ConversationDocuments (defaults to 32 MiB).
    */
-  constructor(ctx: Context, private readonly sessions: ISessions) {
+  constructor(
+    ctx: Context,
+    private readonly sessions: ISessions,
+    inactiveBudgetBytes: number = DEFAULT_INACTIVE_DOCUMENT_BUDGET_BYTES,
+  ) {
     super(ctx, 'uiConversation')
     this.events = new ConversationEventRegistry(ctx)
     this.views = new ConversationViewRegistry(ctx)
     this.groups = new ConversationGroupRegistry(ctx, this.views)
     this.userText = new UserTextRegistry(ctx)
     this.interactions = new ConversationInteractionRegistry(ctx)
+    this.documentPool = new ConversationDocumentPool(inactiveBudgetBytes)
     this.images = new HistoricalImageCache(ctx, sessions)
     const rebuild = (): void => {
-      for (const record of this.bindings.values) record.binding.rebuild()
+      this.registryVersion += 1
+      for (const record of this.documents.values) record.document.rebuildForRegistryChange()
     }
     let rebuildQueued = false
     const scheduleRebuild = (): void => {
@@ -334,7 +101,7 @@ export class UiConversation extends Service {
         disposeGroups()
         disposeViews()
         disposeEvents()
-        for (const record of [...this.bindings.values]) this.drop(record, true)
+        for (const record of [...this.documents.values]) this.drop(record, true)
       }
     }, 'ui-conversation assembly')
   }
@@ -342,7 +109,7 @@ export class UiConversation extends Service {
   /**
    * Resolve the Conversation binding for one Controller binding or Session id.
    * @param source - Session binding or identity.
-   * @returns stable Conversation binding.
+   * @returns stable Conversation binding backed by a pure-data ConversationDocument.
    * @throws if the Session is unknown or its binding is no longer current.
    */
   binding(source: SessionBinding | SessionId): ConversationBinding {
@@ -352,14 +119,16 @@ export class UiConversation extends Service {
     if (this.sessions.binding(sessionId) !== owner) {
       throw new Error(`uiConversation.binding: inactive session "${sessionId}"`)
     }
-    const current = this.bindings.get(owner)
-    if (current !== undefined) return current.binding
-    const binding = new BoundConversation(
+    const current = this.documents.get(owner)
+    if (current !== undefined) return current.document
+    const document = new ConversationDocument(
       owner.eventSource,
       new ConversationNodeAssembler(this.events, this.views, this.groups),
-      this.retainedConversation(owner),
-      (retained) => {
-        if (retained) {
+      this.createDocumentActiveSource(owner),
+      this.documentPool,
+      () => this.registryVersion,
+      (active) => {
+        if (active) {
           this.images.setBindingRetained(owner, true)
           return
         }
@@ -367,28 +136,40 @@ export class UiConversation extends Service {
         this.images.releaseSettledBinding(owner)
       },
     )
-    const record: BindingRecord = { source: owner, binding, disposeScope: () => {} }
-    this.bindings.set(owner, record)
+    const record: DocumentRecord = { source: owner, document, disposeScope: () => {} }
+    this.documents.set(owner, record)
     const disposeScope = owner.ctx.effect(
       () => () => { this.drop(record, false) },
       'ui-conversation binding',
     )
     record.disposeScope = () => { void disposeScope() }
     try {
-      binding.start()
+      document.start()
     } catch (error: unknown) {
       // A failed initial fold leaves no binding behind, so the next resolution starts afresh.
       this.drop(record, true)
       throw error
     }
-    return binding
+    return document
+  }
+
+  /** Read inactive document pool occupancy and eviction statistics. */
+  poolStats(): ConversationDocumentPoolStats {
+    return this.documentPool.stats()
+  }
+
+  /** Read per-session ConversationDocument cache diagnostics, when initialized. */
+  documentStats(source: SessionBinding | SessionId): ConversationDocumentStats | undefined {
+    const owner = typeof source === 'string' ? this.sessions.binding(source) : source
+    if (owner === undefined) return undefined
+    return this.documents.get(owner)?.document.stats()
   }
 
   /**
-   * Whether a reference retains the `conversation` facet of this exact binding; a same-id
-   * replacement generation's counts do not apply to a binding that is no longer current.
+   * Whether a view reference currently activates this exact Session binding's document;
+   * a same-id replacement generation's counts do not apply to a stale binding.
    */
-  private retainedConversation(owner: SessionBinding): ObservableSnapshot<boolean> {
+  private createDocumentActiveSource(owner: SessionBinding): ObservableSnapshot<boolean> {
     const info = this.sessions.retainInfo(owner.sessionId)
     return {
       getSnapshot: () => this.sessions.binding(owner.sessionId) === owner
@@ -461,10 +242,10 @@ export class UiConversation extends Service {
     return inspectRequestPrompt(previous, event, system)
   }
 
-  private drop(record: BindingRecord, releaseScope: boolean): void {
-    if (this.bindings.get(record.source) !== record) return
-    this.bindings.delete(record.source)
-    record.binding.dispose()
+  private drop(record: DocumentRecord, releaseScope: boolean): void {
+    if (this.documents.get(record.source) !== record) return
+    this.documents.delete(record.source)
+    record.document.dispose()
     this.images.releaseBinding(record.source)
     if (releaseScope) record.disposeScope()
   }

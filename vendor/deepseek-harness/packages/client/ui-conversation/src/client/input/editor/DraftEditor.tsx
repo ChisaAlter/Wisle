@@ -57,8 +57,8 @@ export function DraftEditor({
     <div ref={scrollRef} className={css.scroll} data-input-scroll>
       <HoverCardGroup className={css.grow}>
         <ComposerContentEditable
-          editor={workspaceTrigger ? null : editor}
-          editable={editable}
+          editor={editor}
+          editable={editable && !workspaceTrigger}
           className={clsx(css.input, editorDisabled && css.inputDisabled)}
           data-phase={phase}
           aria-disabled={editorDisabled || undefined}
@@ -81,7 +81,7 @@ export function DraftEditor({
               : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
           </div>
         )}
-        <DecoratorPortals editor={workspaceTrigger ? null : editor} />
+        <DecoratorPortals editor={editor} />
         {layers}
       </HoverCardGroup>
     </div>

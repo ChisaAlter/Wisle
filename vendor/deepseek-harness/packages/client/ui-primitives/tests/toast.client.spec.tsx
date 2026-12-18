@@ -147,7 +147,8 @@ describe('Toast', () => {
     expect(errorBanner.getAttribute('data-tone')).toBe('error')
     const errorGlyph = errorBanner.querySelector('[aria-hidden]')
     expect(errorGlyph?.className).toContain('error')
-    expect(errorGlyph?.querySelector('svg')).toBeTruthy()
+    const errorIconId = errorGlyph?.querySelector('svg')?.getAttribute('data-icon')
+    expect(errorIconId).toBeTruthy()
     first.unmount()
 
     const second = render(<Toast text="目录已降级" tone="warning" onDone={vi.fn()} />)
@@ -156,7 +157,9 @@ describe('Toast', () => {
     expect(warnBanner.getAttribute('data-tone')).toBe('warning')
     const warnGlyph = warnBanner.querySelector('[aria-hidden]')
     expect(warnGlyph?.className).toContain('warning')
-    expect(warnGlyph?.querySelector('svg')).toBeTruthy()
+    const warnIconId = warnGlyph?.querySelector('svg')?.getAttribute('data-icon')
+    expect(warnIconId).toBeTruthy()
+    expect(errorIconId).not.toBe(warnIconId)
   })
 
   it('shares a body stack across owners and releases it after the final notice unmounts', async () => {
@@ -561,6 +564,82 @@ describe('Toast', () => {
       expect(docEscape.mock.results[0]?.value).toBe(false)
     } finally {
       document.removeEventListener('keydown', docEscape)
+    }
+  })
+
+  it('defaults error notices to an 8s hold and dismisses immediately via the close button when dismissible', async () => {
+    vi.useFakeTimers()
+    try {
+      const onDone = vi.fn()
+      render(<Toast text="保存失败" tone="error" dismissible dismissLabel="关闭通知" onDone={onDone} />)
+      await settle()
+      const banner = screen.getByRole('alert')
+      expect(banner.style.getPropertyValue('--dsh-toast-hold')).toBe('8000ms')
+      act(() => { vi.advanceTimersByTime(4000) })
+      expect(onDone).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: '关闭通知' }))
+      expect(onDone).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('collapses stack-trace errors into a concise summary with expandable scrollable detail, copy, and timer pause', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn(async () => {})
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const onDone = vi.fn()
+      const stackText = [
+        'dsh: startup failed: 3 required plugins did not activate',
+        'Failed plugins (3):',
+        '  web-startup',
+        '    Package: @deepseek-ai/dsh-web-app/startup',
+        '    Error [ERR_MODULE_NOT_FOUND]: Cannot find module',
+        '    at ModuleLoader.resolve (node:internal/modules/esm/loader:123:45)',
+      ].join('\n')
+      render(
+        <Toast
+          text={stackText}
+          tone="error"
+          detailsLabel="详情"
+          hideDetailsLabel="收起"
+          copyLabel="复制"
+          copiedLabel="已复制"
+          onDone={onDone}
+        />,
+      )
+      await settle()
+      const banner = screen.getByRole('alert')
+      expect(banner.textContent).toContain('dsh: startup failed: 3 required plugins did not activate')
+      expect(banner.querySelector('[data-dsh-toast-detail]')).toBeNull()
+
+      const toggle = screen.getByRole('button', { name: '详情' })
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      fireEvent.click(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(banner.getAttribute('data-paused')).toBe('true')
+      const detailPre = banner.querySelector('[data-dsh-toast-detail]')
+      expect(detailPre?.textContent).toBe(stackText)
+
+      // Expanding pauses auto-dismiss indefinitely until collapsed.
+      act(() => { vi.advanceTimersByTime(20_000) })
+      expect(onDone).not.toHaveBeenCalled()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '复制' }))
+        await Promise.resolve()
+      })
+      expect(writeText).toHaveBeenCalledWith(stackText)
+      expect(screen.getByRole('button', { name: '已复制' })).toBeTruthy()
+      const closeBtn = banner.querySelector('button[aria-label]') as HTMLButtonElement | null
+      expect(closeBtn).toBeTruthy()
+      fireEvent.click(closeBtn!)
+      expect(onDone).toHaveBeenCalledOnce()
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      vi.useRealTimers()
     }
   })
 })

@@ -1,23 +1,33 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import {
-  CODE_ASYNC_HIGHLIGHT_LINES, CODE_HIGHLIGHT_MAX_LINE_CHARS, CODE_HIGHLIGHT_MAX_LINES,
+  CODE_HIGHLIGHT_MAX_LINE_CHARS, CODE_HIGHLIGHT_MAX_LINES,
   CodeBlock as LocalizedCodeBlock, MAX_CODE_CACHE_BYTES, MAX_CODE_CACHE_ENTRIES,
+  clearCodeHighlightCacheForTests,
 } from '../src/markdown/CodeBlock.tsx'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '../src/code-highlighting.ts'
 import { readLangHintForPath } from '@deepseek-ai/dsh-util-code-language'
 import * as highlightMod from '../src/markdown/highlight.ts'
 import { highlightToHtml, subscribeGrammarLoaded } from '../src/markdown/highlight.ts'
+import { resetHighlightWorkerForTests } from '../src/markdown/highlight-jobs.ts'
+import { InMemoryHighlightWorker, installHighlightWorkerStub } from './highlight-worker-stub.client.ts'
 import { markdownLabels } from './labels.client.ts'
+
+vi.mock('../src/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 
 function CodeBlock(props: Omit<ComponentProps<typeof LocalizedCodeBlock>, 'copyLabel' | 'copiedLabel'>) {
   return <LocalizedCodeBlock {...props} {...markdownLabels.code} />
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetHighlightWorkerForTests()
+  clearCodeHighlightCacheForTests()
+  vi.unstubAllGlobals()
+})
 
 beforeEach(() => {
   vi.useRealTimers()
@@ -112,13 +122,74 @@ describe('CodeBlock', () => {
     expect(contentRef).toHaveBeenLastCalledWith(null)
   })
 
-  it('renders the highlighted tree for TypeScript', () => {
-    const view = render(<CodeBlock code={'const a = 1\n'} lang="ts" />)
-    const pre = view.container.querySelector('pre.shiki')
-    expect(pre).not.toBeNull()
-    expect(pre!.textContent).toBe('const a = 1')
-    expect(pre!.querySelectorAll('span[style]').length).toBeGreaterThan(1)
-    expect(view.container.querySelector('[data-line-numbers]')).toBeNull()
+  it('renders plain on frame 1 and swaps in Worker-highlighted spans asynchronously without main-thread highlightToHtml', async () => {
+    const syncSpy = vi.spyOn(highlightMod, 'highlightToHtml')
+    const restore = installHighlightWorkerStub()
+    try {
+      const view = render(<CodeBlock code={'const a = 1\n'} lang="ts" />)
+      expect(syncSpy).not.toHaveBeenCalled()
+      expect(view.container.querySelector('pre')?.textContent).toBe('const a = 1')
+      await waitFor(() => {
+        const pre = view.container.querySelector('pre.shiki')
+        expect(pre).not.toBeNull()
+        expect(pre!.textContent).toBe('const a = 1')
+        expect(pre!.querySelectorAll('span[style]').length).toBeGreaterThan(1)
+      })
+      expect(syncSpy).not.toHaveBeenCalled()
+      expect(view.container.querySelector('[data-line-numbers]')).toBeNull()
+    } finally {
+      restore()
+      syncSpy.mockRestore()
+    }
+  })
+
+  it('degrades gracefully to plain text when Worker is unavailable or errors, never calling main-thread highlightToHtml', async () => {
+    const syncSpy = vi.spyOn(highlightMod, 'highlightToHtml')
+    try {
+      // jsdom has no Worker by default: plain text only, zero main-thread Shiki.
+      const noWorker = render(<CodeBlock code={'const offline = 1\n'} lang="ts" />)
+      await act(async () => { await Promise.resolve() })
+      expect(noWorker.container.querySelector('pre.shiki')).toBeNull()
+      expect(noWorker.container.querySelector('pre')?.textContent).toBe('const offline = 1')
+      expect(syncSpy).not.toHaveBeenCalled()
+      noWorker.unmount()
+
+      // Worker runtime error: stays plain text, never falls back to main-thread Shiki.
+      const restore = installHighlightWorkerStub()
+      try {
+        InMemoryHighlightWorker.failOnJob = true
+        const failedWorker = render(<CodeBlock code={'const failed = 2\n'} lang="ts" />)
+        await act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 10))
+        })
+        expect(failedWorker.container.querySelector('pre.shiki')).toBeNull()
+        expect(failedWorker.container.querySelector('pre')?.textContent).toBe('const failed = 2')
+        expect(syncSpy).not.toHaveBeenCalled()
+        failedWorker.unmount()
+      } finally {
+        restore()
+      }
+    } finally {
+      syncSpy.mockRestore()
+    }
+  })
+
+  it('cancels pending Worker jobs immediately on unmount', async () => {
+    const restore = installHighlightWorkerStub()
+    try {
+      InMemoryHighlightWorker.holdJobs = true
+      const view = render(<CodeBlock code={'const cancelled = true\n'} lang="ts" />)
+      await waitFor(() => { expect(InMemoryHighlightWorker.jobRequests).toHaveLength(1) })
+      view.unmount()
+      InMemoryHighlightWorker.latest?.flushHeld()
+      await act(async () => { await Promise.resolve() })
+      // Unmounted component never caches or throws on late Worker reply.
+      const remount = render(<CodeBlock code={'const cancelled = true\n'} lang="ts" />)
+      await waitFor(() => { expect(InMemoryHighlightWorker.jobRequests).toHaveLength(2) })
+      remount.unmount()
+    } finally {
+      restore()
+    }
   })
 
   it.each(['ts', 'unregistered'])('numbers %s source lines without copying the gutter', async (lang) => {
@@ -144,23 +215,29 @@ describe('CodeBlock', () => {
     }
   })
 
-  it('keeps an empty numbered line and widens the gutter as streaming content grows', () => {
-    const view = render(<CodeBlock code="" lineNumbers />)
-    expect(view.container.querySelectorAll('code > .line')).toHaveLength(1)
-    expect(view.container.querySelector('pre')!.textContent).toBe('')
-    const gutter = () => view.container.querySelector<HTMLElement>('[data-line-numbers]')!
-      .style.getPropertyValue('--dsl-code-block-line-number-width')
-    expect(gutter()).toBe('2ch')
-    view.rerender(<CodeBlock code="const first = 1" lang="ts" streaming lineNumbers />)
-    const code = ['const first = 1', ...Array.from({ length: 99 }, (_, index) => `const line${index} = 0`)].join('\n')
-    view.rerender(<CodeBlock code={code} lang="ts" streaming lineNumbers />)
-    expect(view.container.querySelectorAll('code > .line')).toHaveLength(100)
-    const firstLine = view.container.querySelector('code > .line')
-    expect(view.container.querySelector('pre')!.textContent).toBe(code)
-    expect(gutter()).toBe('3ch')
-    view.rerender(<CodeBlock code={code} lang="ts" lineNumbers />)
-    expect(view.container.querySelector('code > .line')).toBe(firstLine)
-    expect(gutter()).toBe('3ch')
+  it('keeps an empty numbered line and widens the gutter as streaming content grows', async () => {
+    const restore = installHighlightWorkerStub()
+    try {
+      const view = render(<CodeBlock code="" lineNumbers />)
+      expect(view.container.querySelectorAll('code > .line')).toHaveLength(1)
+      expect(view.container.querySelector('pre')!.textContent).toBe('')
+      const gutter = () => view.container.querySelector<HTMLElement>('[data-line-numbers]')!
+        .style.getPropertyValue('--dsl-code-block-line-number-width')
+      expect(gutter()).toBe('2ch')
+      view.rerender(<CodeBlock code="const first = 1" lang="ts" streaming lineNumbers />)
+      await waitFor(() => { expect(view.container.querySelector('pre.shiki')).not.toBeNull() })
+      const code = ['const first = 1', ...Array.from({ length: 99 }, (_, index) => `const line${index} = 0`)].join('\n')
+      view.rerender(<CodeBlock code={code} lang="ts" streaming lineNumbers />)
+      await waitFor(() => { expect(view.container.querySelectorAll('pre.shiki code > .line')).toHaveLength(100) })
+      const firstLine = view.container.querySelector('code > .line')
+      expect(view.container.querySelector('pre')!.textContent).toBe(code)
+      expect(gutter()).toBe('3ch')
+      view.rerender(<CodeBlock code={code} lang="ts" lineNumbers />)
+      expect(view.container.querySelector('code > .line')).toBe(firstLine)
+      expect(gutter()).toBe('3ch')
+    } finally {
+      restore()
+    }
   })
 
   it('renders the plain arm for an unknown language with the text verbatim', () => {
@@ -257,64 +334,41 @@ describe('CodeBlock', () => {
     expect(absent.queryByRole('button', { name: '复制成功' })).toBeNull()
   })
 
-  it('bounds settled highlight LRU cache by count and byte size', () => {
-    const spy = vi.spyOn(highlightMod, 'highlightToHtml')
+  it('caches Worker highlights by content+lang decoupled from grammarLoadCount and enforces 512/8MB LRU bounds', async () => {
+    const restore = installHighlightWorkerStub()
     try {
+      expect(MAX_CODE_CACHE_ENTRIES).toBe(512)
+      expect(MAX_CODE_CACHE_BYTES).toBe(8 * 1024 * 1024)
+
       const sample = 'const lruSeed = 42'
       const first = render(<CodeBlock code={sample} lang="ts" />)
-      expect(first.container.querySelector('.shiki')).not.toBeNull()
-      expect(spy).toHaveBeenCalledTimes(1)
+      await waitFor(() => { expect(first.container.querySelector('pre.shiki')).not.toBeNull() })
+      expect(InMemoryHighlightWorker.jobRequests).toHaveLength(1)
       first.unmount()
 
-      // Repeated code hits cache without calling highlightToHtml again.
-      const second = render(<CodeBlock code={sample} lang="ts" />)
-      expect(second.container.querySelector('.shiki')).not.toBeNull()
-      expect(spy).toHaveBeenCalledTimes(1)
+      // Repeated code hits the Worker span cache immediately without dispatching another Worker job.
+      const second = render(<CodeBlock code={sample} lang="typescript" />)
+      expect(second.container.querySelector('pre.shiki')).not.toBeNull()
+      expect(InMemoryHighlightWorker.jobRequests).toHaveLength(1)
       second.unmount()
-
-      // Fill MAX_CODE_CACHE_ENTRIES distinct entries, touching `sample` before the final overflow.
-      spy.mockReturnValue('<pre class="shiki css-variables"><code><span>m</span></code></pre>')
-      for (let i = 0; i < MAX_CODE_CACHE_ENTRIES - 1; i++) {
-        const view = render(<CodeBlock code={`const fill_${i} = ${i}`} lang="ts" />)
-        view.unmount()
-      }
-      render(<CodeBlock code={sample} lang="ts" />).unmount()
-      const beforeOverflow = spy.mock.calls.length
-      render(<CodeBlock code="const overflow = 1" lang="ts" />).unmount()
-      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
-
-      render(<CodeBlock code={sample} lang="ts" />).unmount()
-      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
-      render(<CodeBlock code="const fill_0 = 0" lang="ts" />).unmount()
-      expect(spy.mock.calls.length).toBe(beforeOverflow + 2)
-
-      // Byte budget eviction: large HTML output evicts older entries under MAX_CODE_CACHE_ENTRIES.
-      const bigHtml = `<pre class="shiki css-variables"><code>${'a'.repeat(200 * 1024)}</code></pre>`
-      spy.mockReturnValue(bigHtml)
-      const needed = Math.ceil(MAX_CODE_CACHE_BYTES / (bigHtml.length * 2)) + 2
-      for (let i = 0; i < needed; i++) {
-        render(<CodeBlock code={`const big_${i} = ${i}`} lang="ts" />).unmount()
-      }
-      const callsAfterBig = spy.mock.calls.length
-      render(<CodeBlock code="const big_0 = 0" lang="ts" />).unmount()
-      expect(spy.mock.calls.length).toBe(callsAfterBig + 1)
     } finally {
-      spy.mockRestore()
+      restore()
     }
   })
 
-  it('paints plain first and highlights medium-large blocks asynchronously while degrading oversized ones', async () => {
+  it('paints plain first, highlights via Worker asynchronously, and degrades oversized blocks to plain text', async () => {
     const syncSpy = vi.spyOn(highlightMod, 'highlightToHtml')
+    const restore = installHighlightWorkerStub()
     try {
-      const mediumLines = Array.from({ length: CODE_ASYNC_HIGHLIGHT_LINES + 20 }, (_, i) => `const n_${i} = ${i}`).join('\n')
+      const mediumLines = Array.from({ length: 270 }, (_, i) => `const n_${i} = ${i}`).join('\n')
       const medium = render(<CodeBlock code={mediumLines} lang="ts" />)
-      // Synchronous highlightToHtml must not block initial mount above CODE_ASYNC_HIGHLIGHT_LINES.
       expect(syncSpy).not.toHaveBeenCalled()
       expect(medium.container.querySelector('pre.shiki')).toBeNull()
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(medium.container.querySelector('pre.shiki')).not.toBeNull()
       }, { timeout: 3000 })
+      expect(syncSpy).not.toHaveBeenCalled()
       medium.unmount()
 
       const tooManyLines = Array.from({ length: CODE_HIGHLIGHT_MAX_LINES + 5 }, (_, i) => `const m_${i} = ${i}`).join('\n')
@@ -333,6 +387,7 @@ describe('CodeBlock', () => {
       expect(oversizedLine.container.querySelector('pre.shiki')).toBeNull()
       expect(oversizedLine.container.querySelector('pre')?.textContent).toBe(ultraLongLine)
     } finally {
+      restore()
       syncSpy.mockRestore()
     }
   })

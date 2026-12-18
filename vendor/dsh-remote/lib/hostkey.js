@@ -36,17 +36,32 @@ export function keyFingerprint(key) {
   return createHash('sha256').update(blob).digest('base64')
 }
 
+const knownHostsCache = new Map()
+
+export function invalidateKnownHostsCache(file) {
+  if (file) knownHostsCache.delete(file)
+  else knownHostsCache.clear()
+}
+
 export function loadKnownHosts(file) {
   if (!file) return {}
+  if (knownHostsCache.has(file)) return { ...knownHostsCache.get(file) }
   try {
     const j = JSON.parse(readFileSync(file, 'utf8'))
-    if (j && typeof j === 'object' && !Array.isArray(j)) return j
+    if (j && typeof j === 'object' && !Array.isArray(j)) {
+      knownHostsCache.set(file, j)
+      return { ...j }
+    }
   } catch { /* Unreadable or malformed records are untrusted; the existing host-key policy still verifies the peer. */ }
+  knownHostsCache.set(file, {})
   return {}
 }
 
 export function isHostKeyKnown(file, host, port) {
-  return Object.prototype.hasOwnProperty.call(loadKnownHosts(file), `${host}:${port}`)
+  if (!file) return false
+  if (!knownHostsCache.has(file)) loadKnownHosts(file)
+  const cached = knownHostsCache.get(file)
+  return Boolean(cached && Object.prototype.hasOwnProperty.call(cached, `${host}:${port}`))
 }
 
 /** Build an ssh2 `hostVerifier` bound to the current config + known_hosts file. */
@@ -63,7 +78,9 @@ export function createHostKeyGuard(config, knownHostsFile) {
     try {
       writeFileSync(tmp, JSON.stringify(kh, null, 2), { encoding: 'utf8', mode: 0o600 })
       renameSync(tmp, knownHostsFile)
+      knownHostsCache.set(knownHostsFile, { ...kh })
     } catch (err) {
+      knownHostsCache.delete(knownHostsFile)
       try { unlinkSync(tmp) } catch { /* ignore */ }
       throw err
     }

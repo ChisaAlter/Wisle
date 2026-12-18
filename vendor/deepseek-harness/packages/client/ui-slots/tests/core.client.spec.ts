@@ -431,4 +431,12 @@ describe('subscription API', () => {
     core.register({ name: 'test.list', id: 'b' }, Comp)
     expect(keys).toHaveLength(1)
   })
+
+  it('records residency: rebind on session registrations and rejects it on root-scoped slots', () => {
+    const core = new SlotCore()
+    mountFrame(core)
+    core.register({ name: 'test.session', residency: 'rebind' }, Comp)
+    expect(core.entries('test.session')[0]?.residency).toBe('rebind')
+    expect(() => core.register({ name: 'test.single', residency: 'rebind' }, Comp)).toThrow(/root-scoped/)
+  })
 })

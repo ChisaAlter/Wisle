@@ -1,32 +1,50 @@
-const statusEl = document.getElementById('status');
-const statusTextEl = document.getElementById('status-text');
-const failureEl = document.getElementById('failure');
-const actionsEl = document.getElementById('actions');
-const logEl = document.getElementById('log');
+const $id = (/** @type {string} */ id) => document.getElementById(id);
+const statusEl = $id('status');
+const statusTextEl = $id('status-text');
+const tickerEl = $id('ticker');
 const tickerInnerEl = document.getElementById('ticker-inner');
+const tickerPillRowEl = $id('ticker-pill-row');
 const tickerLineEl = document.getElementById('ticker-line');
 const tickerCountEl = document.getElementById('ticker-count');
+const tickerOpenEl = $id('ticker-open');
+const tickerExpandEl = $id('ticker-expand');
+const tickerPillLogsEl = $id('ticker-pill-logs');
+const tickerErrorPanelEl = $id('ticker-error-panel');
+const tickerCollapseEl = $id('ticker-collapse');
+const tickerErrorCountEl = $id('ticker-error-count');
+const tickerRecoveryEl = $id('ticker-recovery');
+const tickerNoticeEl = $id('ticker-notice');
+const failureEl = $id('failure');
+const failureDetailEl = $id('failure-detail');
+const failureToggleEl = $id('failure-toggle');
+const failureCopyEl = $id('failure-copy');
+const failureDismissEl = $id('failure-dismiss');
+const failureOpenLogsEl = $id('failure-open-logs');
+const actionsEl = $id('actions');
+const logEl = $id('log');
 const drawerEl = document.getElementById('logdrawer');
 const logCountEl = document.getElementById('log-count');
+const logCopyEl = $id('log-copy');
 const logCloseEl = document.getElementById('log-close');
-const retryEl = /** @type {HTMLButtonElement | null} */ (document.getElementById('retry'));
-const cancelRestartEl = document.getElementById('cancel-restart');
-const openLauncherEl = document.getElementById('open-launcher');
-const saveLogEl = document.getElementById('save-log');
+const retryEl = /** @type {HTMLButtonElement | null} */ ($id('retry'));
+const cancelRestartEl = $id('cancel-restart');
+const openLauncherEl = $id('open-launcher');
+const saveLogEl = $id('save-log');
 const BOOT_FALLBACK_ZH = {
-  'boot.failure.detailsTitle': '启动详情',
-  'boot.drawer.lineCount': '{count} 行',
-  'boot.busy.saving': '保存中…',
-  'boot.busy.restarting': '正在重启…',
-  'boot.busy.cancelling': '正在取消…',
-  'boot.busy.opening': '打开中…',
-  'boot.notice.logSaved': '日志已保存：{path}',
-  'boot.error.saveLogFailed': '保存日志失败：{message}',
-  'boot.error.restartRejected': '重启失败，请稍后重试',
-  'boot.error.cancelFailed': '取消自动重启失败：{message}',
-  'boot.error.openLauncherFailed': '打开启动器失败：{message}',
-  'boot.error.unknown': '未知错误',
-  'boot.ticker.warning': '警告',
+  'boot.failure.showDetails': '详情', 'boot.failure.hideDetails': '收起详情', 'boot.failure.copyDetails': '复制诊断',
+  'boot.failure.copied': '已复制', 'boot.failure.back': '返回', 'boot.failure.dismiss': '关闭',
+  'boot.failure.moduleNotFound': '运行组件文件缺失（{target}），请重新构建或重新安装 Wisle。',
+  'boot.failure.moduleNotFoundGeneric': '运行组件文件缺失，请重新构建或重新安装 Wisle。',
+  'boot.failure.pluginsNotActivated': '核心插件未能启动（{plugins}），请检查安装完整性或重试。',
+  'boot.failure.pluginsNotActivatedCount': '{count} 个核心插件未能启动，请查看诊断详情或日志。',
+  'boot.failure.hostExited': '桌面服务进程异常退出，可重试或查看诊断详情。',
+  'boot.ticker.viewAllTitle': '查看全部日志', 'boot.ticker.allLogs': '全部日志', 'boot.ticker.collapse': '收起',
+  'boot.ticker.expand': '展开', 'boot.ticker.warning': '警告', 'boot.drawer.lineCount': '{count} 行',
+  'boot.drawer.copyLogs': '复制日志', 'boot.drawer.copied': '已复制', 'boot.busy.saving': '保存中…',
+  'boot.busy.restarting': '正在重启…', 'boot.busy.cancelling': '正在取消…', 'boot.busy.opening': '打开中…',
+  'boot.notice.logSaved': '日志已保存：{path}', 'boot.error.saveLogFailed': '保存日志失败：{message}',
+  'boot.error.restartRejected': '重启失败，请稍后重试', 'boot.error.cancelFailed': '取消自动重启失败：{message}',
+  'boot.error.openLauncherFailed': '打开启动器失败：{message}', 'boot.error.unknown': '未知错误',
 };
 
 /**
@@ -40,21 +58,193 @@ function bootT(key, vars) {
   return vars ? template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`)) : template;
 }
 
-const failurePanel = document.createElement('div');
-failurePanel.append(failureEl);
-const failureFeedback = window.shellFeedback.mountProgress(failurePanel, { title: bootT('boot.failure.detailsTitle') });
-let lastFailureText = '';
-
-function showFailure(text) {
-  failureEl.textContent = text;
-  failureEl.hidden = !text;
-  if (text) failureFeedback.show({ active: false, reset: text !== lastFailureText, label: bootT('boot.failure.detailsTitle') });
-  else failureFeedback.hide();
-  lastFailureText = text;
+/** @param {unknown} raw */
+function stripIpcErrorPrefix(raw) {
+  return globalThis.BootRecovery?.stripIpcErrorPrefix
+    ? globalThis.BootRecovery.stripIpcErrorPrefix(raw)
+    : String(raw ?? '').replace(/^Error invoking remote method '[^']*':\s*/i, '').replace(/^Error:\s*/i, '').trim();
 }
 
+/** @param {string} text @param {number} [maxLen] */
+function firstMeaningfulLine(text, maxLen = 160) {
+  if (globalThis.BootRecovery?.firstMeaningfulLine) return globalThis.BootRecovery.firstMeaningfulLine(text, maxLen);
+  const picked = String(text ?? '').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !/^at\s+\S/.test(s)) || '';
+  return picked.length > maxLen ? `${picked.slice(0, maxLen - 1).trimEnd()}…` : picked;
+}
+
+function copyTextToClipboard(text) {
+  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+  return text && clip && typeof clip.writeText === 'function' ? clip.writeText(text).then(() => true, () => false) : Promise.resolve(false);
+}
+
+/** @param {HTMLElement | null} button @param {string} copiedKey @param {string} idleKey */
+function flashCopiedLabel(button, copiedKey, idleKey) {
+  if (!button) return;
+  if (/** @type {any} */ (button)._copyTimer) clearTimeout(/** @type {any} */ (button)._copyTimer);
+  button.textContent = bootT(copiedKey);
+  /** @type {any} */ (button)._copyTimer = setTimeout(() => {
+    /** @type {any} */ (button)._copyTimer = null;
+    button.textContent = bootT(idleKey);
+  }, 1800);
+}
+
+let startupFailureSummary = '';
+let startupFailureDetail = '';
+/** @type {{ summary: string, detail: string } | null} */
+let actionError = null;
+let tickerFolded = false;
+let failureExpanded = false;
+let currentFailureDetail = '';
+let currentFailureCopyText = '';
+/** @type {ReturnType<typeof setTimeout> | null} */
+let tickerNoticeTimer = null;
+
+function getActiveError() {
+  if (actionError?.summary) return { summary: actionError.summary, detail: actionError.detail, isActionError: true };
+  if (startupFailureSummary) return { summary: startupFailureSummary, detail: startupFailureDetail, isActionError: false };
+  return null;
+}
+
+/** @param {HTMLElement | null} el @param {string} key @param {boolean} on */
+function toggleDataFlag(el, key, on) {
+  if (!el) return;
+  if (on) el.dataset[key] = 'true';
+  else delete el.dataset[key];
+}
+
+function clearTickerNotice() {
+  if (tickerNoticeTimer) { clearTimeout(tickerNoticeTimer); tickerNoticeTimer = null; }
+  if (tickerNoticeEl) { tickerNoticeEl.textContent = ''; tickerNoticeEl.hidden = true; delete tickerNoticeEl.dataset.tone; }
+  toggleDataFlag(tickerEl, 'hasNotice', false);
+}
+
+/** @param {string} message @param {string} [tone] */
+function showTickerNotice(message, tone = 'success') {
+  clearTickerNotice();
+  if (!message) return;
+  if (tickerNoticeEl) { tickerNoticeEl.textContent = message; tickerNoticeEl.dataset.tone = tone; tickerNoticeEl.hidden = false; }
+  toggleDataFlag(tickerEl, 'hasNotice', true);
+  announceBoot(message, 'polite', `ticker-notice:${message}`);
+  tickerNoticeTimer = setTimeout(() => { tickerNoticeTimer = null; clearTickerNotice(); }, 4500);
+}
+
+/** @param {boolean} hasError @param {boolean} folded @param {boolean} expanded */
+function syncTickerChrome(hasError, folded, expanded) {
+  if (tickerEl) tickerEl.dataset.mode = hasError ? 'error' : 'pill';
+  toggleDataFlag(tickerEl, 'folded', folded);
+  toggleDataFlag(tickerEl, 'expanded', expanded);
+  if (tickerInnerEl) {
+    if (hasError) {
+      tickerInnerEl.removeAttribute?.('role');
+      tickerInnerEl.removeAttribute?.('tabindex');
+      tickerInnerEl.removeAttribute?.('title');
+    } else {
+      tickerInnerEl.setAttribute?.('role', 'button');
+      tickerInnerEl.setAttribute?.('tabindex', '0');
+      tickerInnerEl.setAttribute?.('title', bootT('boot.ticker.viewAllTitle'));
+    }
+  }
+  if (tickerPillRowEl) tickerPillRowEl.hidden = expanded;
+  if (tickerOpenEl) tickerOpenEl.hidden = hasError;
+  if (tickerExpandEl) { tickerExpandEl.hidden = !folded; tickerExpandEl.textContent = bootT('boot.ticker.expand'); }
+  if (tickerPillLogsEl) { tickerPillLogsEl.hidden = !folded; tickerPillLogsEl.textContent = bootT('boot.ticker.allLogs'); }
+  if (tickerErrorPanelEl) tickerErrorPanelEl.hidden = !expanded;
+}
+
+/** @param {{ summary: string, detail: string, isActionError: boolean } | null} active @param {boolean} expanded */
+function syncFailureHeader(active, expanded) {
+  const summary = active?.summary || '';
+  if (failureEl) { failureEl.textContent = summary; failureEl.hidden = !summary; }
+  if (failureDismissEl) {
+    failureDismissEl.hidden = !active?.isActionError;
+    failureDismissEl.textContent = bootT(startupFailureSummary ? 'boot.failure.back' : 'boot.failure.dismiss');
+  }
+  if (tickerCollapseEl) {
+    tickerCollapseEl.textContent = bootT('boot.ticker.collapse');
+    tickerCollapseEl.setAttribute?.('aria-expanded', String(expanded));
+  }
+}
+
+/** @param {{ summary: string, detail: string, isActionError: boolean } | null} active */
+function syncFailureDetailWell(active) {
+  const summary = active?.summary || '';
+  const detail = active?.detail || '';
+  const hasDetail = Boolean(detail && (detail !== summary || detail.includes('\n') || detail.length > 160));
+  currentFailureDetail = hasDetail ? detail : '';
+  currentFailureCopyText = currentFailureDetail || summary;
+  const detailOpen = Boolean(currentFailureDetail) && failureExpanded;
+  if (failureToggleEl) {
+    failureToggleEl.hidden = !currentFailureDetail;
+    failureToggleEl.setAttribute?.('aria-expanded', String(detailOpen));
+    failureToggleEl.textContent = bootT(detailOpen ? 'boot.failure.hideDetails' : 'boot.failure.showDetails');
+  }
+  if (failureDetailEl) { failureDetailEl.textContent = currentFailureDetail; failureDetailEl.hidden = !detailOpen; }
+  if (failureCopyEl) failureCopyEl.hidden = !currentFailureCopyText;
+  toggleDataFlag(tickerErrorPanelEl, 'detailExpanded', detailOpen);
+}
+
+function syncTickerSurface() {
+  const active = getActiveError();
+  const hasError = Boolean(active);
+  const folded = hasError && tickerFolded;
+  const expanded = hasError && !tickerFolded;
+  syncTickerChrome(hasError, folded, expanded);
+  syncFailureHeader(active, expanded);
+  syncFailureDetailWell(active);
+  refreshTickerLine();
+}
+
+/** @param {string} summary @param {string} [detail] */
+function showFailure(summary, detail = '') {
+  const cleanSummary = String(summary || '').trim();
+  const cleanDetail = String(detail || '').trim();
+  const changed = cleanSummary !== startupFailureSummary || cleanDetail !== startupFailureDetail;
+  startupFailureSummary = cleanSummary;
+  startupFailureDetail = cleanDetail;
+  if (changed || !cleanSummary) {
+    failureExpanded = false;
+    tickerFolded = false;
+    if (changed && cleanSummary) actionError = null;
+  }
+  syncTickerSurface();
+}
+
+tickerCollapseEl?.addEventListener('click', () => {
+  if (!getActiveError()) return;
+  tickerFolded = true;
+  syncTickerSurface();
+  tickerExpandEl?.focus?.();
+});
+tickerExpandEl?.addEventListener('click', () => {
+  if (!getActiveError()) return;
+  tickerFolded = false;
+  syncTickerSurface();
+  tickerCollapseEl?.focus?.();
+});
+tickerPillLogsEl?.addEventListener('click', () => openDrawer());
+failureDismissEl?.addEventListener('click', () => { actionError = null; failureExpanded = false; syncTickerSurface(); });
+failureToggleEl?.addEventListener('click', () => { if (!currentFailureDetail) return; failureExpanded = !failureExpanded; syncTickerSurface(); });
+failureCopyEl?.addEventListener('click', () => {
+  void copyTextToClipboard(currentFailureCopyText).then((ok) => { if (ok) flashCopiedLabel(failureCopyEl, 'boot.failure.copied', 'boot.failure.copyDetails'); });
+});
+failureOpenLogsEl?.addEventListener('click', () => openDrawer());
+logCopyEl?.addEventListener('click', () => {
+  const text = (logEl ? [...logEl.children].map((li) => li.textContent || '') : []).join('\n').trim();
+  void copyTextToClipboard(text).then((ok) => { if (ok) flashCopiedLabel(logCopyEl, 'boot.drawer.copied', 'boot.drawer.copyLogs'); });
+});
+
+/** @param {string} body @param {string} [tone] */
 function actionFeedback(body, tone = 'error') {
-  window.shellFeedback.notice({ body, tone });
+  const cleaned = stripIpcErrorPrefix(body);
+  if (!cleaned) return;
+  if (tone !== 'error') { showTickerNotice(cleaned, tone); return; }
+  const verbose = cleaned.includes('\n') || cleaned.length > 180;
+  const summary = verbose ? firstMeaningfulLine(cleaned, 160) : cleaned;
+  actionError = { summary, detail: verbose ? cleaned : '' };
+  tickerFolded = false;
+  failureExpanded = false;
+  syncTickerSurface();
+  announceBoot(summary, 'assertive', `action-error:${summary}`);
 }
 
 /** @param {string} state */
@@ -127,9 +317,15 @@ function announceBootTransitions(snapshot, state) {
 }
 
 // The ticker line multiplexes three sources with clear precedence:
-// recovery/action feedback > state hint > latest log line.
+// folded error summary > recovery feedback > state hint > latest log line.
 function refreshTickerLine() {
   if (!tickerLineEl) return;
+  const active = getActiveError();
+  if (active && tickerFolded) {
+    tickerLineEl.classList.toggle('important', false);
+    tickerLineEl.textContent = active.summary;
+    return;
+  }
   const text = auxText || hintText || latestLogLine;
   const important = !auxText && !hintText && latestLogImportant;
   tickerLineEl.classList.toggle('important', important);
@@ -184,54 +380,47 @@ function closeDrawer() {
   setDrawerBackgroundInert(false);
   const restore = /** @type {HTMLElement | null} */ (lastFocusBeforeDrawer);
   lastFocusBeforeDrawer = null;
-  if (restore && typeof restore.focus === 'function' && restore.isConnected !== false) {
+  if (restore && typeof restore.focus === 'function' && restore.isConnected !== false && !restore.hidden) {
     restore.focus();
+  } else if (getActiveError()) {
+    (tickerFolded ? tickerExpandEl : tickerCollapseEl)?.focus?.();
   } else {
     tickerInnerEl?.focus?.();
   }
 }
 
-tickerInnerEl?.addEventListener('click', openDrawer);
+function activateTickerPill() {
+  if (!getActiveError()) { openDrawer(); return; }
+  if (tickerFolded) { tickerFolded = false; syncTickerSurface(); }
+}
+tickerInnerEl?.addEventListener('click', (event) => {
+  const target = /** @type {Element | null} */ (event?.target || null);
+  if (typeof target?.closest === 'function' && target.closest('button')) return;
+  activateTickerPill();
+});
 tickerInnerEl?.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    openDrawer();
-  }
+  if (event.target !== tickerInnerEl || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  activateTickerPill();
 });
 logCloseEl?.addEventListener('click', closeDrawer);
-drawerEl?.addEventListener('click', (event) => {
-  if (event.target === drawerEl) {
-    closeDrawer();
-  }
-});
+drawerEl?.addEventListener('click', (event) => { if (event.target === drawerEl) closeDrawer(); });
 document.addEventListener('keydown', (event) => {
   if (!drawerEl || drawerEl.hidden) return;
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    closeDrawer();
-    return;
-  }
-  if (event.key === 'Tab') {
-    const focusables = /** @type {HTMLElement[]} */ (
-      [logCloseEl, logEl].filter((el) => Boolean(el && !(/** @type {any} */ (el)).disabled))
-    );
-    if (!focusables.length) return;
-    const active = /** @type {HTMLElement | null} */ (document.activeElement);
-    const idx = active ? focusables.indexOf(active) : -1;
-    const next = idx < 0
-      ? (event.shiftKey ? focusables.length - 1 : 0)
-      : (idx + (event.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
-    event.preventDefault();
-    focusables[next]?.focus();
-  }
+  if (event.key === 'Escape') { event.preventDefault(); closeDrawer(); return; }
+  if (event.key !== 'Tab') return;
+  const focusables = /** @type {HTMLElement[]} */ ([logCopyEl, logCloseEl, logEl].filter((el) => Boolean(el && !(/** @type {any} */ (el)).disabled)));
+  if (!focusables.length) return;
+  const idx = document.activeElement ? focusables.indexOf(/** @type {HTMLElement} */ (document.activeElement)) : -1;
+  const next = idx < 0 ? (event.shiftKey ? focusables.length - 1 : 0) : (idx + (event.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
+  event.preventDefault();
+  focusables[next]?.focus();
 });
 
 function invoke(method, ...args) {
   try {
     const api = window.shell;
-    if (!api || typeof api[method] !== 'function') {
-      return Promise.reject(new Error(bootT('boot.error.bridgeUnavailable')));
-    }
+    if (!api || typeof api[method] !== 'function') return Promise.reject(new Error(bootT('boot.error.bridgeUnavailable')));
     return Promise.resolve(api[method](...args));
   } catch (error) {
     return Promise.reject(error);
@@ -241,60 +430,43 @@ function invoke(method, ...args) {
 function listen(method, handler) {
   try {
     const api = window.shell;
-    if (!api || typeof api[method] !== 'function') {
-      return;
+    if (api && typeof api[method] === 'function') {
+      Promise.resolve(api[method](handler)).catch(() => { /* The boot page can close while its unsubscribe or event registration is in flight. */ });
     }
-    Promise.resolve(api[method](handler)).catch(() => { /* The boot page can close while its unsubscribe or event registration is in flight. */ });
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
 }
 
 function recoveryText(snapshot) {
   const recovery = snapshot?.recovery;
-  if (!recovery) {
-    return '';
-  }
+  if (!recovery) return '';
   const attempt = Number(recovery.attempt) || 0;
   const maxAttempts = Number(recovery.maxAttempts) || 0;
   if (recovery.status === 'scheduled') {
     const at = Number(recovery.nextRetryAt);
-    const remaining = Number.isFinite(at) ? Math.max(0, at - Date.now()) : 0;
-    const seconds = Math.max(1, Math.ceil(remaining / 1000));
+    const seconds = Math.max(1, Math.ceil((Number.isFinite(at) ? Math.max(0, at - Date.now()) : 0) / 1000));
     return bootT('boot.recovery.scheduled', { seconds, attempt, maxAttempts });
   }
-  if (recovery.status === 'restarting') {
-    return bootT('boot.recovery.restarting', { attempt, maxAttempts });
-  }
-  if (recovery.status === 'monitoring') {
-    return bootT('boot.recovery.monitoring', { attempt, maxAttempts });
-  }
-  if (recovery.status === 'exhausted') {
-    return bootT('boot.recovery.exhausted', { attempt });
-  }
-  if (recovery.status === 'cancelled') {
-    return bootT(recovery.reason === 'disabled' ? 'boot.recovery.disabled' : 'boot.recovery.cancelled');
-  }
+  if (recovery.status === 'restarting') return bootT('boot.recovery.restarting', { attempt, maxAttempts });
+  if (recovery.status === 'monitoring') return bootT('boot.recovery.monitoring', { attempt, maxAttempts });
+  if (recovery.status === 'exhausted') return bootT('boot.recovery.exhausted', { attempt });
+  if (recovery.status === 'cancelled') return bootT(recovery.reason === 'disabled' ? 'boot.recovery.disabled' : 'boot.recovery.cancelled');
   return '';
 }
 
 function refreshCountdown() {
   if (!latestSnapshot && !actionNotice) {
+    if (tickerRecoveryEl) { tickerRecoveryEl.textContent = ''; tickerRecoveryEl.hidden = true; }
     return;
   }
   const recovery = latestSnapshot ? recoveryText(latestSnapshot) : '';
   auxText = [recovery, actionNotice].filter(Boolean).join(' ');
+  if (tickerRecoveryEl) { tickerRecoveryEl.textContent = recovery; tickerRecoveryEl.hidden = !recovery; }
   refreshTickerLine();
 }
 
 function manageCountdown(snapshot) {
-  if (countdownTimer) {
-    clearInterval(countdownTimer);
-    countdownTimer = null;
-  }
-  if (snapshot?.recovery?.status === 'scheduled') {
-    countdownTimer = setInterval(refreshCountdown, 250);
-  }
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  if (snapshot?.recovery?.status === 'scheduled') countdownTimer = setInterval(refreshCountdown, 250);
 }
 
 function setHint(text) {
@@ -306,11 +478,15 @@ function applyPluginBootCopy(payload) {
   if (payload.failed) {
     statusTextEl.textContent = bootT('boot.status.pluginFailed');
     statusEl.className = 'status error';
-    const failMessage = payload.error || bootT('boot.hint.pluginFailed');
+    const described = describeBootFailure(
+      { message: payload.error || '', detail: payload.detail || '' },
+      { error: payload.error || '' },
+    );
+    const failMessage = described.summary || bootT('boot.hint.pluginFailed');
     setHint(failMessage);
-    showFailure(failMessage);
+    showFailure(failMessage, described.detail);
     const colon = (/** @type {any} */ (window)).shellI18n?.getLocale?.() === 'en' ? ': ' : '：';
-  announceBoot(`${bootT('boot.status.pluginFailed')}${colon}${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
+    announceBoot(`${bootT('boot.status.pluginFailed')}${colon}${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
     document.body.dataset.state = 'error';
     if (actionsEl) actionsEl.hidden = false;
     updateRetryButton(false, false);
@@ -337,53 +513,23 @@ function applyPluginRecoveryCopy(snapshot) {
 
 function renderPluginBoot(payload) {
   pluginBoot = payload;
-  if (!payload || payload.settled) {
-    return;
-  }
-  if (latestSnapshot?.state === 'error') {
-    return;
-  }
+  if (!payload || payload.settled || latestSnapshot?.state === 'error') return;
   applyPluginBootCopy(payload);
 }
 
-// Failure copy for people, not logs: known technical failures map to a
-// localized cause + next step; the raw message stays in the log dock.
-/** @type {Array<[RegExp, string]>} */
-const FAILURE_TEXT_PATTERNS = [
-  [/spawn\s+\S+\s+ENOENT|ENOENT/i, 'boot.failure.enoent'],
-  [/EADDRINUSE|address already in use/i, 'boot.failure.eaddrinuse'],
-  [/EACCES|permission denied|EPERM/i, 'boot.failure.eacces'],
-  [/dsh 进程结束|exit(?:ed)?\s+(?:with|code)/i, 'boot.failure.exited'],
-];
-
-function failureText(failure, snapshot) {
-  const raw = String(failure?.message || snapshot?.error || '').trim();
-  if (!raw) {
-    return '';
-  }
-  for (const [pattern, key] of FAILURE_TEXT_PATTERNS) {
-    if (pattern.test(raw)) {
-      return bootT('boot.failure.detailsSuffix', { text: bootT(key) });
-    }
-  }
-  // A plain sentence (spaces, CJK, punctuation) is already user copy; a bare
-  // technical token is not.
-  if (!/^[A-Za-z][\w./:-]*$/.test(raw)) {
-    return raw;
-  }
-  return bootT('boot.failure.generic');
+/** @param {any} failure @param {any} snapshot @returns {{ summary: string, detail: string }} */
+function describeBootFailure(failure, snapshot) {
+  if (globalThis.BootRecovery?.describeBootFailure) return globalThis.BootRecovery.describeBootFailure(failure, snapshot, bootT);
+  const raw = stripIpcErrorPrefix(failure?.message || snapshot?.error || '');
+  const detail = String(failure?.detail || '').trim();
+  const summary = firstMeaningfulLine(raw || detail, 160);
+  return { summary, detail: detail || (raw !== summary ? raw : '') };
 }
 
-/**
- * @param {boolean} runtimeFailure
- * @param {boolean} recoveryBusy
- */
+/** @param {boolean} runtimeFailure @param {boolean} recoveryBusy */
 function updateRetryButton(runtimeFailure, recoveryBusy) {
   if (!retryEl) return;
-  if (retryEl.getAttribute('aria-busy') === 'true') {
-    retryEl.disabled = true;
-    return;
-  }
+  if (retryEl.getAttribute('aria-busy') === 'true') { retryEl.disabled = true; return; }
   retryEl.textContent = globalThis.BootRecovery?.retryActionLabel
     ? globalThis.BootRecovery.retryActionLabel(runtimeFailure)
     : bootT(runtimeFailure ? 'boot.action.restartNow' : 'boot.action.retry');
@@ -392,9 +538,7 @@ function updateRetryButton(runtimeFailure, recoveryBusy) {
 
 /** @param {HTMLElement | null} button @param {string} label */
 function setButtonLabelIfIdle(button, label) {
-  if (button && button.getAttribute('aria-busy') !== 'true') {
-    button.textContent = label;
-  }
+  if (button && button.getAttribute('aria-busy') !== 'true') button.textContent = label;
 }
 
 function renderState(snapshot) {
@@ -421,12 +565,20 @@ function renderState(snapshot) {
       : hintForState(state));
   }
 
-  showFailure(state === 'error' ? failureText(failure, snapshot) : '');
+  if (state === 'error') {
+    const described = describeBootFailure(failure, snapshot);
+    showFailure(described.summary, described.detail);
+  } else {
+    showFailure('', '');
+  }
   announceBootTransitions(snapshot, state);
 
   const canAct = state === 'error' || recoveryScheduled || recoveryBusy;
   if (!canAct) {
     actionNotice = '';
+    actionError = null;
+    clearTickerNotice();
+    syncTickerSurface();
   }
   refreshCountdown();
   manageCountdown(snapshot);
@@ -514,8 +666,10 @@ document.addEventListener('DOMContentLoaded', bindBootMotion, { once: true });
 
 function updateLogCount() {
   const total = logEl?.children?.length ?? 0;
-  tickerCountEl.textContent = `L ${String(total).padStart(2, '0')}`;
-  logCountEl.textContent = bootT('boot.drawer.lineCount', { count: total });
+  const counterText = `L ${String(total).padStart(2, '0')}`;
+  if (tickerCountEl) tickerCountEl.textContent = counterText;
+  if (tickerErrorCountEl) tickerErrorCountEl.textContent = counterText;
+  if (logCountEl) logCountEl.textContent = bootT('boot.drawer.lineCount', { count: total });
 }
 
 // The ticker only ever paints the latest line; the drawer keeps the full
@@ -525,17 +679,43 @@ function appendLog(line) {
   const important = isImportantLog(text);
   const item = document.createElement('li');
   item.textContent = text;
-  if (important) {
-    item.className = 'important';
-  }
+  if (important) item.className = 'important';
   logEl.appendChild(item);
-  while (logEl.children.length > 400) {
-    logEl.removeChild(logEl.firstChild);
-  }
+  while (logEl.children.length > 400) logEl.removeChild(logEl.firstChild);
   latestLogLine = text;
   latestLogImportant = important;
   refreshTickerLine();
   updateLogCount();
+}
+
+function makeStartupError(message) {
+  return { state: 'error', error: message, failure: { phase: 'startup', message } };
+}
+
+/**
+ * @param {HTMLElement | null} button
+ * @param {string} busyKey
+ * @param {() => Promise<void>} run
+ * @param {() => boolean} [isDisabledAfter]
+ */
+function bindBootAction(button, busyKey, run, isDisabledAfter) {
+  button?.addEventListener('click', async () => {
+    const btn = /** @type {HTMLButtonElement} */ (button);
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    actionError = null;
+    clearTickerNotice();
+    syncTickerSurface();
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    const restoreLabel = window.shellFeedback.buttonBusy(btn, bootT(busyKey));
+    try {
+      await run();
+    } finally {
+      restoreLabel();
+      btn.removeAttribute('aria-busy');
+      btn.disabled = isDisabledAfter ? isDisabledAfter() : false;
+    }
+  });
 }
 
 if (retryEl) {
@@ -543,6 +723,8 @@ if (retryEl) {
   retryButton.addEventListener('click', () => {
     if (retryButton.getAttribute('aria-busy') === 'true') return;
     actionNotice = '';
+    actionError = null;
+    clearTickerNotice();
     retryButton.disabled = true;
     retryButton.setAttribute('aria-busy', 'true');
     const restoreLabel = (/** @type {any} */ (window)).shellFeedback.buttonBusy(retryButton, bootT('boot.busy.restarting'));
@@ -550,111 +732,50 @@ if (retryEl) {
     renderState({ state: 'starting', recovery: { status: 'inactive' } });
     invoke('restart')
       .then((snapshot) => {
-        if (snapshot && snapshot.state && snapshot.ok !== false) {
-          renderState(snapshot);
-          return;
-        }
-        const message = snapshot && snapshot.error ? String(snapshot.error) : bootT('boot.error.restartRejected');
-        renderState({
-          state: 'error',
-          error: message,
-          failure: {
-            phase: 'startup',
-            message,
-          },
-        });
+        if (snapshot && snapshot.state && snapshot.ok !== false) { renderState(snapshot); return; }
+        renderState(makeStartupError(snapshot?.error ? String(snapshot.error) : bootT('boot.error.restartRejected')));
       })
-      .catch((error) => {
-        renderState({
-          state: 'error',
-          error: error.message || String(error),
-          failure: {
-            phase: 'startup',
-            message: error.message || String(error),
-          },
-        });
-      })
+      .catch((error) => renderState(makeStartupError(error.message || String(error))))
       .finally(() => {
         restoreLabel();
         retryButton.removeAttribute('aria-busy');
         const snap = /** @type {any} */ (latestSnapshot);
-        updateRetryButton(
-          snap?.state === 'error' && snap?.failure?.phase === 'runtime',
-          snap?.recovery?.status === 'restarting',
-        );
+        updateRetryButton(snap?.state === 'error' && snap?.failure?.phase === 'runtime', snap?.recovery?.status === 'restarting');
       });
   });
 }
 
-cancelRestartEl.addEventListener('click', async () => {
-  if (cancelRestartEl.getAttribute('aria-busy') === 'true') return;
-  cancelRestartEl.disabled = true;
-  cancelRestartEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(cancelRestartEl, bootT('boot.busy.cancelling'));
-  try {
-    renderState(await invoke('cancelRestart'));
-  } catch (error) {
-    actionFeedback(bootT('boot.error.cancelFailed', { message: error.message || String(error) }));
-  } finally {
-    restoreLabel();
-    cancelRestartEl.removeAttribute('aria-busy');
-    cancelRestartEl.disabled = latestSnapshot?.recovery?.status === 'restarting';
+bindBootAction(cancelRestartEl, 'boot.busy.cancelling', async () => {
+  try { renderState(await invoke('cancelRestart')); } catch (error) {
+    actionFeedback(bootT('boot.error.cancelFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
   }
-});
+}, () => latestSnapshot?.recovery?.status === 'restarting');
 
-openLauncherEl.addEventListener('click', async () => {
-  if (openLauncherEl.getAttribute('aria-busy') === 'true') return;
-  openLauncherEl.disabled = true;
-  openLauncherEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(openLauncherEl, bootT('boot.busy.opening'));
+bindBootAction(openLauncherEl, 'boot.busy.opening', async () => {
   try {
     const result = await invoke('openLauncher');
     if (result && result.ok === false) {
-      actionFeedback(bootT('boot.error.openLauncherFailed', { message: result.error || result.reason || bootT('boot.error.unknown') }));
+      actionFeedback(bootT('boot.error.openLauncherFailed', { message: stripIpcErrorPrefix(result.error || result.reason || bootT('boot.error.unknown')) }));
     }
   } catch (error) {
-    actionFeedback(bootT('boot.error.openLauncherFailed', { message: error.message || String(error) }));
-  } finally {
-    restoreLabel();
-    openLauncherEl.disabled = false;
-    openLauncherEl.removeAttribute('aria-busy');
+    actionFeedback(bootT('boot.error.openLauncherFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
   }
 });
 
-saveLogEl.addEventListener('click', async () => {
-  if (saveLogEl.getAttribute('aria-busy') === 'true') return;
-  saveLogEl.disabled = true;
-  saveLogEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(saveLogEl, bootT('boot.busy.saving'));
+bindBootAction(saveLogEl, 'boot.busy.saving', async () => {
   try {
     const result = await invoke('saveBootLog');
     if (!result || result.canceled) return;
-    if (result.ok) {
-      actionFeedback(bootT('boot.notice.logSaved', { path: result.path }), 'success');
-    } else {
-      actionFeedback(bootT('boot.error.saveLogFailed', { message: result.error || bootT('boot.error.unknown') }));
-    }
+    if (result.ok) actionFeedback(bootT('boot.notice.logSaved', { path: result.path }), 'success');
+    else actionFeedback(bootT('boot.error.saveLogFailed', { message: stripIpcErrorPrefix(result.error || bootT('boot.error.unknown')) }));
   } catch (error) {
-    actionFeedback(bootT('boot.error.saveLogFailed', { message: error.message || String(error) }));
-  } finally {
-    restoreLabel();
-    saveLogEl.disabled = false;
-    saveLogEl.removeAttribute('aria-busy');
+    actionFeedback(bootT('boot.error.saveLogFailed', { message: stripIpcErrorPrefix(error?.message || error) }));
   }
 });
 
 invoke('getState')
   .then(renderState)
-  .catch((error) => {
-    renderState({
-      state: 'error',
-      error: error.message || String(error),
-      failure: {
-        phase: 'startup',
-        message: error.message || String(error),
-      },
-    });
-  });
+  .catch((error) => renderState(makeStartupError(error.message || String(error))));
 
 listen('onState', renderState);
 listen('onLog', (payload) => (Array.isArray(payload) ? payload : [payload]).forEach(appendLog));
@@ -667,10 +788,13 @@ if ((/** @type {any} */ (window)).shellI18n) {
   (/** @type {any} */ (window)).shellI18n.watchLocale((/** @type {any} */ (window)).shell);
   (/** @type {any} */ (window)).shellI18n.subscribe(() => {
     updateLogCount();
+    syncTickerSurface();
     if (latestSnapshot) {
       renderState(latestSnapshot);
     } else if (pluginBoot && !pluginBoot.settled) {
       applyPluginBootCopy(pluginBoot);
+    } else if (statusTextEl) {
+      statusTextEl.textContent = labelForState('starting');
     }
   });
 }

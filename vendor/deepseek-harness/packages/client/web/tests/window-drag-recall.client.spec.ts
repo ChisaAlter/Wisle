@@ -446,38 +446,48 @@ describe('what re-arms the watcher', () => {
 })
 
 describe('the shell defaults', () => {
-  it('drives the pulse from the animation frame queue and observes boxes', async () => {
-    const frames: FrameRequestCallback[] = []
-    const cancelled: number[] = []
-    const observed: Element[] = []
-    const resizers: (() => void)[] = []
-    let disconnected = 0
-    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
-    vi.stubGlobal('cancelAnimationFrame', (handle: number) => { cancelled.push(handle) })
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: () => void) { resizers.push(callback) }
-      observe(row: Element): void { observed.push(row) }
-      disconnect(): void { disconnected += 1 }
-    })
+  it('drives the pulse from the animation frame queue and observes boxes', () => {
+    vi.useFakeTimers()
+    try {
+      const frames: FrameRequestCallback[] = []
+      const cancelled: number[] = []
+      const observed: Element[] = []
+      const resizers: (() => void)[] = []
+      let disconnected = 0
+      vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+      vi.stubGlobal('cancelAnimationFrame', (handle: number) => { cancelled.push(handle) })
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resizers.push(callback) }
+        observe(row: Element): void { observed.push(row) }
+        disconnect(): void { disconnected += 1 }
+      })
 
-    const element = row()
-    const stop = installWindowDragRecall({ document })
-    expect(frames).toHaveLength(1)
-    frames.splice(0, 1)[0]!(0)
-    expect(observed).toEqual([element])
-    expect(marked()).toBe(true)
-    frames.splice(0, 1)[0]!(0)
-    expect(marked()).toBe(false)
-    expect(frames).toHaveLength(0)
+      const element = row()
+      const stop = installWindowDragRecall({ document })
+      expect(frames).toHaveLength(1)
+      frames.splice(0, 1)[0]!(0)
+      // Measurement is deferred past the switch/settle window so it never forces layout inside paint frames.
+      expect(marked()).toBe(false)
+      vi.advanceTimersByTime(249)
+      expect(marked()).toBe(false)
+      vi.advanceTimersByTime(1)
+      expect(observed).toEqual([element])
+      expect(marked()).toBe(true)
+      frames.splice(0, 1)[0]!(0)
+      vi.advanceTimersByTime(250)
+      expect(marked()).toBe(false)
+      expect(frames).toHaveLength(0)
 
-    // A reported resize re-arms, and disposing with that frame pending cancels it.
-    resizers[0]!()
-    expect(frames).toHaveLength(1)
-    stop()
-    expect(cancelled).toHaveLength(1)
-    expect(disconnected).toBe(1)
-    expect(marked()).toBe(false)
-    await flushMutations()
+      // A reported resize re-arms, and disposing with that frame pending cancels it.
+      resizers[0]!()
+      expect(frames).toHaveLength(1)
+      stop()
+      expect(cancelled).toHaveLength(1)
+      expect(disconnected).toBe(1)
+      expect(marked()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('watches no boxes where the document has no ResizeObserver', () => {

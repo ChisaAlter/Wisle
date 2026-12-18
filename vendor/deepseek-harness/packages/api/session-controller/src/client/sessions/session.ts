@@ -17,8 +17,10 @@ import type {
   SessionAddress,
   SessionAssistantStreamBaseline,
   SessionProjectionBaseline,
+  SessionReadBaseline,
   SessionRequestId,
 } from '../../types.ts'
+import { historyEntries } from './history-records.ts'
 import type {
   BeginSubmissionInput, PendingSubmissionRetirement, SessionFace, SubmissionHandle,
 } from '../contract/session.ts'
@@ -163,6 +165,8 @@ export class Session implements SessionFace {
   }>()
   /** Owns the addressed page/follow lifecycle while this Session is open. */
   private events: SessionEventStream | undefined
+  /** Cursor already hydrated from an inline baseline (e.g. `ensureBlank`) awaiting lazy live attachment. */
+  private hydratedCursor: number | undefined
 
   /**
    * Per-session projection value store (push model; see the session-projection
@@ -278,6 +282,8 @@ export class Session implements SessionFace {
   ): Promise<RemoteResult<{ accepted: true }>> {
     this.promptError = null
     this.lastAgentError = null
+    // Attach the live incremental event stream before submitting a prompt on a baseline-hydrated Session.
+    this.attachHydratedStreamIfNeeded()
     // Before the first await, so a turn observed ahead of the receipt clears it.
     const firstPrompt = this.blankBit && !this.firstPromptPendingTurn
     if (firstPrompt) this.firstPromptPendingTurn = true
@@ -418,6 +424,53 @@ export class Session implements SessionFace {
     const result = await this.remote.commands.execute(this.sessionId, line, [])
     if (!result.ok) return result
     return { ok: true, value: { matched: result.value !== undefined } }
+  }
+
+  /**
+   * Hydrate this Session immediately from an inline {@link SessionReadBaseline}
+   * (e.g. returned by `BlankSessionPort.ensureBlank()`), eliminating any redundant
+   * opening follow/readOpen round-trip while deferring live stream attachment until
+   * prompt submission, running activity, or paging.
+   */
+  hydrateBaseline(baseline: SessionReadBaseline): void {
+    if (this.events !== undefined) return
+    const entries = historyEntries(baseline.page.records)
+    this.hydratedCursor = baseline.cursor
+    this.blankBit = baseline.essential.blank
+    this.running = baseline.essential.running
+    this.openError = null
+    this.openState = 'open'
+    this.installWindow(
+      entries,
+      baseline.page.hasMore,
+      projectionsBaseline(baseline.projections),
+      baseline.assistantStream,
+    )
+  }
+
+  /** Lazily attach an incremental read stream when a baseline-hydrated Session becomes active. */
+  private attachHydratedStreamIfNeeded(): void {
+    if (this.events !== undefined || this.hydratedCursor === undefined || this.openState !== 'open') return
+    const generation = this.openGeneration
+    const fromCursor = this.hydratedCursor
+    this.hydratedCursor = undefined
+    const events = new SessionEventStream(this.remote, this.sessionAddress(), {
+      initialCursor: fromCursor,
+      publish: (change) => {
+        if (generation !== this.openGeneration || this.events !== events) return
+        // When attaching from an already-hydrated cursor with no new records, keep current window intact.
+        if (change.type === 'replace' && change.entries.length === 0 && fromCursor >= 0) return
+        this.acceptEventChange(change)
+      },
+      failed: (error) => {
+        this.failEventStream(events, generation, error)
+      },
+    })
+    this.events = events
+    void events.open(HISTORY_PAGE_OPTIONS).catch((error: unknown) => {
+      if (generation !== this.openGeneration || this.events !== events) return
+      if (isRemoteFailure(error)) this.failEventStream(events, generation, error)
+    })
   }
 
   /** First open: pull the tail page (idempotent — in-flight/already-open returns the existing promise). */
@@ -630,6 +683,7 @@ export class Session implements SessionFace {
    * @param running - the new running state.
    */
   handleRunning(running: boolean): void {
+    if (running) this.attachHydratedStreamIfNeeded()
     // Running converts display state without establishing durable turn history.
     if (running && this.blankBit) {
       this.blankBit = false
@@ -716,6 +770,7 @@ export class Session implements SessionFace {
   async disconnect(): Promise<void> {
     if (this.openState === 'cold') return
     this.openGeneration++
+    this.hydratedCursor = undefined
     this.clearOlderHistory()
     const events = this.events
     this.events = undefined
@@ -789,6 +844,7 @@ export class Session implements SessionFace {
           change.hasMore,
           change.page.projections === undefined ? undefined : projectionsBaseline(change.page.projections),
           change.page.assistantStream,
+          true,
         )
         return
       case 'prepend':
@@ -810,6 +866,7 @@ export class Session implements SessionFace {
     hasMore: boolean,
     projections?: ProjectionsBaseline,
     assistantStream?: SessionAssistantStreamBaseline,
+    deferNotify = false,
   ): void {
     // A durable gap-repair page has no assistant baseline. Clearing transient
     // attempts makes a held notification reopen follow once for an atomic
@@ -818,7 +875,9 @@ export class Session implements SessionFace {
     if (this.olderRequest !== null && this.loadingOlder && !this.olderRequest.recovering) {
       this.olderRequest.invalidated = true
       this.olderRequest.page = null
-    } else this.clearOlderHistory()
+    } else if (this.olderRequest !== null || this.historyLoadStatus !== (this.pendingHistory === null ? 'idle' : 'loading')) {
+      this.clearOlderHistory()
+    }
     this.baseSeq = SessionLogOffset(entries[0]?.event.seq ?? 0)
     this.hasMore = hasMore
     this.historyWasPartial ||= hasMore
@@ -846,7 +905,8 @@ export class Session implements SessionFace {
         this.observeSubmissionInsertions(target, inbox?.[target] ?? [], 0, projections.asOfSeq)
       }
     }
-    this.notifier.markDirty()
+    if (deferNotify) this.notifier.markTaskDirty()
+    else this.notifier.markDirty()
   }
 
   private publishAssistantEntry(result: ClientAssistantStreamResult): void {

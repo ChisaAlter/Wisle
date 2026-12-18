@@ -12,6 +12,7 @@ import {
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
+import { AccessibleMenu } from './Primitives';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -26,33 +27,6 @@ import {
 export interface BotHeaderSlotProps {
   sessionId?: string;
   useSessions?: <T>(selector: (state: { byId?: Record<string, { presentation?: { owner?: string } }> }) => T) => T;
-}
-
-function useDropdownDismiss(open: boolean, onClose: () => void) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handlePointer = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('mousedown', handlePointer);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handlePointer);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, [open, onClose]);
-  return ref;
 }
 
 function resolveChatsForBot(chats: BotChatRow[] | undefined, bot: BotRecord): BotChatRow[] {
@@ -95,7 +69,8 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   const chatTree = useBotsState((state) => (bot ? state.chatsByBot[bot.id] : undefined));
   const [menuOpen, setMenuOpen] = useState(false);
   const [pillRevealed, setPillRevealed] = useState(false);
-  const menuRef = useDropdownDismiss(menuOpen, () => setMenuOpen(false));
+  const pillRef = useRef<HTMLButtonElement | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ left: number; top: number } | null>(null);
 
   const allChats = useMemo(
     () => (bot ? resolveChatsForBot(chatTree?.chats, bot) : []),
@@ -136,7 +111,6 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   return (
     <div className="dsh-bots-conv-lead" data-dsh-bots-conv-leading={bot.id}>
       <div
-        ref={menuRef}
         className="dsh-bots-pmenu-wrap"
         onPointerEnter={(event) => {
           if (event.pointerType !== 'touch') {
@@ -150,6 +124,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
         }}
       >
         <button
+          ref={pillRef}
           type="button"
           className="dsh-bots-conv-pill"
           aria-label={pillTooltip}
@@ -157,7 +132,15 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
           aria-expanded={menuOpen}
           data-revealed={menuOpen || pillRevealed ? 'true' : 'false'}
           title={pillTooltip}
-          onClick={() => setMenuOpen((prev) => !prev)}
+          onClick={() => {
+            if (menuOpen) {
+              setMenuOpen(false);
+            } else {
+              const rect = pillRef.current?.getBoundingClientRect();
+              setMenuAnchor(rect ? { left: rect.left, top: rect.bottom + 6 } : { left: 16, top: 44 });
+              setMenuOpen(true);
+            }
+          }}
         >
           <BotAvatar
             botId={bot.id}
@@ -192,7 +175,22 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
         </button>
 
         {menuOpen && (
-          <div className="dsh-bots-pmenu dsh-bots-pmenu-left" role="menu">
+          <AccessibleMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            ariaLabel={pillTooltip}
+            triggerRef={pillRef}
+            closeOnScroll
+            className="dsh-bots-pmenu dsh-bots-pmenu-left"
+            data-dsh-bots-popover="conv-chats"
+            style={{
+              position: 'fixed',
+              left: menuAnchor?.left ?? 16,
+              top: menuAnchor?.top ?? 44,
+              minWidth: 220,
+              maxWidth: 320,
+            }}
+          >
             {allChats.map((chat) => {
               const isHome = isHomeChat(chat, homeSessionId);
               const selected = isActiveChat(chat, sessionId) || (activeChat?.chatId === chat.chatId);
@@ -217,7 +215,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
                 </button>
               );
             })}
-            <div className="dsh-bots-pmenu-sep" />
+            <div className="dsh-bots-pmenu-sep" role="separator" />
             <button
               type="button"
               className="dsh-bots-pmenu-item"
@@ -244,7 +242,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
                 {locale === 'zh-CN' ? '新建主对话（从头开始）' : 'New Home Chat (start fresh)'}
               </span>
             </button>
-          </div>
+          </AccessibleMenu>
         )}
       </div>
     </div>
@@ -351,9 +349,7 @@ export const BotFirstScreenSurfaceContext = createContext<BotFirstScreenSurfaceV
 
 export interface BotConversationFrameProps {
   children: ReactNode;
-  useSessions?: <T>(
-    selector: (state: { byId?: Record<string, { id?: string; retainedBy?: { mainView?: number } }> }) => T,
-  ) => T;
+  sessionId?: string | null;
   renderFirstScreen?: (bot: BotRecord, onDismiss: () => void) => ReactNode;
 }
 
@@ -388,33 +384,30 @@ function hasForegroundOverlayOpen(): boolean {
 
 export function BotConversationFrame({
   children,
-  useSessions,
+  sessionId,
   renderFirstScreen,
 }: BotConversationFrameProps) {
   const { tr } = useBotsLocale();
-  const mainSessionId = useSessions?.((state) => {
-    const rows = Object.values(state?.byId ?? {});
-    return rows.find((row) => (row.retainedBy?.mainView ?? 0) > 0)?.id ?? null;
-  }) ?? null;
-  const fallbackSessionId = useBotsState((state) => state.activeSessionId);
-  const bot = useBotBySessionId(mainSessionId ?? fallbackSessionId);
+  const activeBotId = useBotsState((state) => state.activeBotId);
+  const activeSessionId = useBotsState((state) => state.activeSessionId);
+  const effectiveSessionId = sessionId !== undefined ? sessionId : activeSessionId;
+  const bot = useBotsState((state) => {
+    if (sessionId !== undefined) {
+      return sessionId ? state.sessionToBotIndex.get(sessionId) ?? null : null;
+    }
+    if (activeBotId) {
+      return state.bots.find((entry) => entry.id === activeBotId) ?? null;
+    }
+    return activeSessionId ? state.sessionToBotIndex.get(activeSessionId) ?? null : null;
+  });
+
   const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
   const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (mainSessionId) {
-      botsStore.setActiveSelection({
-        sessionId: mainSessionId,
-        botId: bot ? bot.id : null,
-        groupId: null,
-      });
-    }
-  }, [mainSessionId, bot]);
 
   const kickoff = bot?.kickoff ?? null;
   const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== 'ready');
   const isFirstRun = Boolean(bot && (bot as BotRecord & { firstRun?: boolean }).firstRun && hasActiveKickoff);
-  const isHome = Boolean(bot) && (mainSessionId ?? fallbackSessionId) === (bot?.chatSessionId ?? bot?.homeSessionId);
+  const isHome = Boolean(bot) && effectiveSessionId === (bot?.chatSessionId ?? bot?.homeSessionId);
   const kickoffKey = bot && hasActiveKickoff
     ? `${bot.id}:${kickoff?.attemptId ?? kickoff?.updatedAt ?? ''}`
     : null;

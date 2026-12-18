@@ -28,6 +28,10 @@ export class ChatReading {
   private sampleTimer: number | null = null
   private probeFrame: number | null = null
   private sampled: ((sample: ReadingSample) => void) | null = null
+  /** Saved position deferred until the host scrollport's ResizeObserver delivers natural layout before paint. */
+  private deferredRestore: ChatScrollPosition | null = null
+  /** Last settled non-tail position remembered in memory so resident session switches need 0 DOM reads. */
+  private lastSavedPosition: ChatScrollPosition | null = null
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -47,6 +51,39 @@ export class ChatReading {
    * @returns whether content growth retains bottom-follow ownership.
    */
   get followingTail(): boolean { return this.state.followingTail }
+
+  /**
+   * Adopt a new Session's scroll memory in place on a resident ChatView without remounting.
+   */
+  switchSession(store: PositionStore, initialTurn: number | null, opened: boolean): void {
+    this.cancelPending()
+    this.deferredRestore = null
+    this.store = store
+    const saved = store.read()
+    this.lastSavedPosition = saved
+    const followingTail = saved === null
+    this.follow.reset()
+    this.publish({ initialized: opened && followingTail, followingTail, activeTurn: saved?.anchorTurn ?? initialTurn })
+  }
+
+  /**
+   * Persist the outgoing Session's position purely from in-memory reading state with zero DOM reads.
+   * Used on resident session switches where React has already replaced the DOM with the incoming session.
+   */
+  rememberPositionFromMemory(): void {
+    if (this.state.followingTail) {
+      this.store.save(null)
+    } else if (this.lastSavedPosition !== null) {
+      this.store.save(this.lastSavedPosition)
+    }
+    this.cancelPending()
+  }
+
+  /** Defer anchor restoration to the pre-paint ResizeObserver callback to avoid forced reflow in useLayoutEffect. */
+  scheduleRestore(position: ChatScrollPosition): void {
+    this.deferredRestore = position
+    this.publish({ ...this.state, followingTail: false })
+  }
 
   /**
    * Adopt the committed Session's scroll memory.
@@ -136,6 +173,7 @@ export class ChatReading {
 
   /** Restore the Session's semantic position, or follow the tail when none is saved. */
   restore(): void {
+    this.deferredRestore = null
     const saved = this.store.read()
     if (saved === null) { this.followTail(); return }
     const landing = this.viewport.restore(saved)
@@ -209,6 +247,11 @@ export class ChatReading {
   /** Reconcile a layout change without overriding unsampled reader input. */
   onResize(): void {
     if (this.pending) return
+    if (this.deferredRestore !== null) {
+      this.deferredRestore = null
+      this.restore()
+      return
+    }
     if (this.state.followingTail) this.followTail()
     else this.refreshActiveTurn()
   }
@@ -220,6 +263,14 @@ export class ChatReading {
       this.publish({ ...this.state, initialized: true, activeTurn: this.viewport.latestTurn })
       return
     }
+    if (this.deferredRestore !== null) {
+      this.publish({
+        ...this.state,
+        initialized: true,
+        activeTurn: this.deferredRestore.anchorTurn ?? this.state.activeTurn,
+      })
+      return
+    }
     if (this.probeFrame !== null) return
     if (typeof requestAnimationFrame !== 'function') this.probe()
     else this.probeFrame = requestAnimationFrame(this.probe)
@@ -228,8 +279,13 @@ export class ChatReading {
   private commit(
     landing: ViewportLanding, followingTail: boolean, activeTurn: number | null, initialized = true,
   ): void {
-    if (followingTail) this.store.save(null)
-    else if (landing.position !== null) this.store.save(landing.position)
+    if (followingTail) {
+      this.lastSavedPosition = null
+      this.store.save(null)
+    } else if (landing.position !== null) {
+      this.lastSavedPosition = landing.position
+      this.store.save(landing.position)
+    }
     this.publish({ initialized, followingTail, activeTurn })
   }
 
@@ -268,7 +324,10 @@ export class ChatReading {
     else {
       position = followingTail ? null : this.viewport.capturePosition()
       this.viewport.acknowledge(scroll.metrics)
-      if (followingTail || position !== null) this.store.save(position)
+      if (followingTail || position !== null) {
+        this.lastSavedPosition = position
+        this.store.save(position)
+      }
       const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
       this.publish({ initialized: true, followingTail, activeTurn })
     }

@@ -10,7 +10,7 @@ import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { JobView } from '@deepseek-ai/dsh-jobs/view'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { JobFollowFrame } from '../types.ts'
+import type { JobFollowFrame, SessionJobActivitySummary } from '../types.ts'
 
 /** Bounded per-job render tail, in UTF-16 code units. */
 const RENDER_TAIL_LIMIT = 128 * 1024
@@ -63,6 +63,8 @@ interface ObservedState {
 export class ClientJobsModel implements JobsSource {
   private readonly rowsBySession = new Map<string, readonly JobView[]>()
   private readonly observedStates = new Map<string, ObservedState>()
+  private readonly watchedSessions = new Set<string>()
+  private globalJobs: readonly JobView[] | undefined
   private readonly listeners = new Set<() => void>()
   private snapshotCache: JobsSnapshot = { rows: {}, observed: {} }
   private snapshotDirty = false
@@ -107,6 +109,79 @@ export class ClientJobsModel implements JobsSource {
   rowsDropped(sessionId: SessionId): void {
     if (!this.rowsBySession.delete(String(sessionId))) return
     this.changed()
+  }
+
+  /**
+   * Register a session as watched under the connection-wide global feed,
+   * projecting any already-known visible jobs synchronously into `rows`.
+   */
+  watchSession(sessionId: SessionId): void {
+    const key = String(sessionId)
+    this.watchedSessions.add(key)
+    if (this.globalJobs === undefined) return
+    const visible = visibleForSession(this.globalJobs, sessionId)
+    if (this.setSessionRows(key, visible)) this.changed()
+  }
+
+  /**
+   * Unregister a session from the connection-wide global feed and remove its
+   * projected entry from `rows` without discarding the underlying global snapshot.
+   */
+  unwatchSession(sessionId: SessionId): void {
+    const key = String(sessionId)
+    this.watchedSessions.delete(key)
+    if (!this.rowsBySession.delete(key)) return
+    this.changed()
+  }
+
+  /**
+   * Apply a whole-host global job snapshot and update every watched session's
+   * visible rows in one atomic notification.
+   */
+  globalRowsReplaced(jobs: readonly JobView[]): void {
+    this.globalJobs = jobs
+    let dirty = false
+    for (const key of this.watchedSessions) {
+      const visible = visibleForSession(jobs, key as SessionId)
+      if (this.setSessionRows(key, visible)) dirty = true
+    }
+    if (dirty) this.changed()
+  }
+
+  /** Drop global snapshot state after a terminal global stream failure or disposal. */
+  globalRowsDropped(): void {
+    this.globalJobs = undefined
+    let dirty = false
+    for (const key of this.watchedSessions) {
+      if (this.rowsBySession.delete(key)) dirty = true
+    }
+    if (dirty) this.changed()
+  }
+
+  /** Compute lightweight activity counts for one session from current rows or global snapshot. */
+  activitySummary(sessionId: SessionId): SessionJobActivitySummary {
+    const key = String(sessionId)
+    const rows = this.rowsBySession.get(key)
+      ?? (this.globalJobs === undefined ? [] : visibleForSession(this.globalJobs, sessionId))
+    let runningJobCount = 0
+    for (const job of rows) {
+      if (job.status === 'running' || job.status === 'stopping') runningJobCount += 1
+    }
+    return {
+      sessionId,
+      runningJobCount,
+      totalJobCount: rows.length,
+    }
+  }
+
+  private setSessionRows(key: string, jobs: readonly JobView[]): boolean {
+    const prev = this.rowsBySession.get(key)
+    if (jobs.length === 0) {
+      return this.rowsBySession.delete(key)
+    }
+    if (prev !== undefined && jobRowsEqual(prev, jobs)) return false
+    this.rowsBySession.set(key, jobs)
+    return true
   }
 
   /**
@@ -213,4 +288,32 @@ export class ClientJobsModel implements JobsSource {
     this.snapshotDirty = true
     notifySubscribers(this.listeners, 'jobs')
   }
+}
+
+function visibleForSession(jobs: readonly JobView[], sessionId: SessionId): readonly JobView[] {
+  const result: JobView[] = []
+  for (const job of jobs) {
+    if (job.owner === undefined || job.owner === sessionId) result.push(job)
+  }
+  return result
+}
+
+function jobRowsEqual(left: readonly JobView[], right: readonly JobView[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!
+    const b = right[i]!
+    if (
+      a.id !== b.id
+      || a.status !== b.status
+      || a.progress !== b.progress
+      || a.detail !== b.detail
+      || a.exitCode !== b.exitCode
+      || a.finishedAt !== b.finishedAt
+      || a.output.total !== b.output.total
+      || a.output.earliest !== b.output.earliest
+    ) return false
+  }
+  return true
 }

@@ -73,6 +73,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/attachment': 'reader-session-read', // the page reads an attachment of a visible Session
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/page': 'reader-session-read', // the page reads a visible Session page
+  'session/readOpen': 'reader-session-read', // the page opens a bounded read stream for a visible Session
+  'session/readPage': 'reader-session-read', // the page reads a bounded page of a visible Session
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
@@ -204,6 +206,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'skillInventory/setInvocation': 'owner-only', // owner skill inventory
   'skillInventory/update': 'owner-only', // owner skill inventory
   'session/blankReuse': 'owner-only', // owner reuses an empty Session; viewers never reach it
+  'session/ensureBlank': 'owner-only', // owner atomically ensures/creates a blank Session; viewers never reach it
   'session/delete': 'owner-only', // owner deletes an archived Session
   'session/readVisualReply': 'owner-only', // owner reads a published visual reply
   'session/setPresentation': 'owner-only', // owner sets Session presentation (Project ownership)

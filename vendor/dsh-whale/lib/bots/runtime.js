@@ -37,6 +37,7 @@ import { deliverExecutionWake, ensureBuiltinEndTurnTool, installBriefAggregatorW
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
+import { bindBotAgentLifecycleStore } from './agent-lifecycle-gate.js';
 import {
   ConnectionRevocationRegistry, activateBotPlacement, assertBotLeaseActive, claimFencedCronSlot,
   exportWakeScheduleIndex, freezeBotForSwitch, getBotPlacementFence, getBotPlacementMeta,
@@ -259,6 +260,7 @@ export function createBotsRuntime(options) {
 
   const migration = migrateLegacyWhaleIfNeeded({ dshHome, db, botsStore, allowMigration: options.allowLegacyMigration !== false });
   const eventBus = createBotsEventBus({ botsStore, workStore, getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()) });
+  bindBotAgentLifecycleStore(ctx, botsStore, eventBus);
   const toolWal = createToolWalManager({ workStore });
   const toolWalRecovery = toolWal.recoverStaleIntents();
   const worktreeRunner = createWorktreeRunner({ metaRoot, workStore });
@@ -330,7 +332,7 @@ export function createBotsRuntime(options) {
   const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
 
   runtime.botsService = createBotsService({
-    ctx, executionEngine: runtime.executionEngine,
+    ctx, executionEngine: runtime.executionEngine, worktreeRunner,
     dshHome,
     db,
     botsStore,
@@ -338,11 +340,13 @@ export function createBotsRuntime(options) {
     groupsStore,
     workStore,
     memoryService,
+    mcpManager,
     sessionRuntime: runtime.sessionRuntime,
     eventBus,
     getLookAroundUpNextCount: (botId) => runtime.lookAroundService?.countUnseenUpNext(botId) ?? 0,
     getLookAroundService: () => runtime.lookAroundService,
     getAutomationsService: () => runtime.automationsService,
+    getConnectorsService: () => runtime.connectorsService,
     getGroupsService: () => runtime.groupsService,
     getGroupsList: () => runtime.groupsService?.list() ?? [],
     onBotResumed: (/** @type {string} */ botId) => {
@@ -373,14 +377,10 @@ export function createBotsRuntime(options) {
   });
 
   runtime.groupsService = createGroupsService({
-    ctx,
-    db,
-    dshHome,
-    botsStore,
-    groupsStore,
-    sessionRuntime: runtime.sessionRuntime,
-    executionEngine: runtime.executionEngine,
-    eventBus,
+    ctx, db, dshHome, botsStore, groupsStore, workStore, memoryService,
+    sessionRuntime: runtime.sessionRuntime, executionEngine: runtime.executionEngine, eventBus,
+    getConnectorsService: () => runtime.connectorsService,
+    getAutomationsService: () => runtime.automationsService,
   });
 
   runtime.automationsService = createAutomationsService({
@@ -418,6 +418,7 @@ export function createBotsRuntime(options) {
     botsStore,
     workStore,
     botsService: runtime.botsService,
+    memoryService,
   });
 
   /** @type {Promise<any>} */

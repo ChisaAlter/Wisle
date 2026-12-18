@@ -127,6 +127,7 @@ export class TerminalController extends TypertRemoteService {
 
   private readonly owners = new Map<SessionId, OwnedSession>()
   private readonly rosters = new Map<SessionId, Set<() => void>>()
+  private readonly globalRosters = new Set<() => void>()
   private readonly lifetime = new AbortController()
 
   /**
@@ -172,11 +173,21 @@ export class TerminalController extends TypertRemoteService {
 
   /**
    * List retained terminals without resolving or activating an Agent.
-   * @param sessionId - displayed Session identity, including offline history.
+   * When `sessionId` is omitted, lists all retained terminals across every Session
+   * (tagged with `sessionId`) for the connection-wide global activity feed.
+   * @param sessionId - displayed Session identity, or `undefined` for all Sessions.
    * @returns terminals retained for this Host lifetime.
    */
   @Remote
-  list(sessionId: SessionId): WebTerminalInfo[] {
+  list(sessionId?: SessionId): WebTerminalInfo[] {
+    if (sessionId === undefined) {
+      const all: WebTerminalInfo[] = []
+      for (const [ownerId, owner] of this.owners) {
+        for (const terminal of owner.terminals.values()) all.push({ ...terminal.info, sessionId: ownerId })
+        for (const allocation of owner.allocations.values()) all.push({ ...allocation.info, sessionId: ownerId })
+      }
+      return all
+    }
     const owner = this.owners.get(sessionId)
     if (owner === undefined) return []
     return [...owner.terminals.values(), ...owner.allocations.values()].map(terminal => terminal.info)
@@ -269,19 +280,27 @@ export class TerminalController extends TypertRemoteService {
   }
 
   /**
-   * Stream the Session's retained terminals as whole sets, without resolving or activating an Agent.
-   * @param sessionId - watched Session identity.
+   * Stream retained terminals as whole sets without resolving or activating an Agent.
+   * When `sessionId` is omitted, serves the connection-wide global runtime activity
+   * feed (every terminal carries its owning `sessionId`), eliminating per-session
+   * stream open/cancel churn on session switch while keeping `terminal/watch` owner-only.
+   * @param sessionId - watched Session identity, or `undefined` for the global feed.
    * @param signal - stream cancellation.
    * @returns the current set, then a new set after creation, removal or any published state change.
    */
   @Remote({ mode: 'stream' })
-  async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]> {
+  async *watch(sessionId: SessionId | undefined, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]> {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
     let dirty = true
     let wake: (() => void) | undefined
     const listener = (): void => { dirty = true; wake?.() }
-    const listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
-    this.rosters.set(sessionId, listeners)
+    let listeners: Set<() => void>
+    if (sessionId === undefined) {
+      listeners = this.globalRosters
+    } else {
+      listeners = this.rosters.get(sessionId) ?? new Set<() => void>()
+      this.rosters.set(sessionId, listeners)
+    }
     listeners.add(listener)
     lifetime.addEventListener('abort', listener, { once: true })
     try {
@@ -297,7 +316,7 @@ export class TerminalController extends TypertRemoteService {
     } finally {
       lifetime.removeEventListener('abort', listener)
       listeners.delete(listener)
-      if (listeners.size === 0) this.rosters.delete(sessionId)
+      if (sessionId !== undefined && listeners.size === 0) this.rosters.delete(sessionId)
     }
   }
 
@@ -404,6 +423,7 @@ export class TerminalController extends TypertRemoteService {
 
   private changed(sessionId: SessionId): void {
     for (const listener of this.rosters.get(sessionId) ?? []) listener()
+    for (const listener of this.globalRosters) listener()
   }
 
   private requireCapacity(owner: OwnedSession): void {

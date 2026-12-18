@@ -1,9 +1,10 @@
 /** Independent Session snapshots and passive event subscriptions. */
 
+import { performance } from 'node:perf_hooks'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionLogOffset, SessionSeq, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type { SessionObservation, SessionObservationTrace } from '@deepseek-ai/dsh-session-query'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import {
   DEFAULT_MAX_MESSAGES, paginate, pageRecords, entryFor, addressId,
@@ -11,11 +12,20 @@ import {
 } from '../history.ts'
 import { EventListener, ProjectionListener } from './listener.ts'
 import { SessionAssistantStreamsListener } from './assistant-stream.ts'
+import { buildBoundedReadPage, deriveReadEssential, resolveReadBudget } from './read-blocks.ts'
 import type {
   SessionEventFrame, SessionEventsPage, SessionPageRequest,
   SessionObserveEventRequest, SessionProjectionsRequest, SessionProjectionFrame,
   SessionAddress, SessionProjectionBaseline, SessionProjectionValues, SessionProjectionsValue, SessionWaitOutput, SessionHistoryRecord,
+  SessionReadBaseline, SessionReadOpenRequest, SessionReadPage, SessionReadPageRequest, SessionReadTrace,
 } from '../types.ts'
+
+/** Whether Host-side navigation trace reporting is enabled for this request. */
+export function isReadTraceEnabled(requestTrace?: boolean): boolean {
+  return requestTrace === true || process.env.DSH_NAV_TRACE === '1'
+}
+
+const roundMs = (value: number): number => Number(value.toFixed(2))
 
 
 /** Session snapshots do not share lifetime with passive subscriptions. */
@@ -143,6 +153,222 @@ export class HistoryController {
   }
 
   /**
+   * Read a bounded baseline for `session/readOpen` or `session/ensureBlank` via
+   * the Versioned Read Model without activating any Agent.
+   */
+  async readBaseline(
+    request: SessionReadOpenRequest,
+    signal: AbortSignal,
+    captureAfterDeliver?: (task: () => Promise<void>) => void,
+  ): Promise<SessionReadBaseline> {
+    const requestReceivedAt = Date.now()
+    const tTotal0 = performance.now()
+    const traceEnabled = isReadTraceEnabled(request.trace)
+    const sessionId = addressId(request.address)
+    const spec = resolveHistoryRequest({
+      address: request.address,
+      ...(request.maxMessages === undefined ? {} : { maxMessages: request.maxMessages }),
+      ...(request.turnWindow === undefined ? {} : { turnWindow: request.turnWindow }),
+    })
+    const budget = resolveReadBudget(request.budget)
+    let result
+    try {
+      result = await this.ctx.sessionQuery.observeBoundedPage(sessionId, {
+        maxMessages: spec.maxMessages,
+        ...(spec.turnWindow === undefined ? {} : { turnWindow: spec.turnWindow }),
+        ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
+        projectionMode: 'all',
+        signal,
+      })
+    } catch (error: unknown) {
+      this.mapReadError(request.address, error, signal)
+    }
+    signal.throwIfAborted()
+    if (result.header.cwd === undefined) rejectNotFound(request.address)
+    validateAddress(request.address, result.header, result.inheritedEventCount, result.projections)
+    if (result.projections === undefined) {
+      throw new RemoteError('session/projections-unavailable', 'Session projections are unavailable', {})
+    }
+    const projectionBaseline: SessionProjectionBaseline = {
+      asOfSeq: result.projections.asOfSeq,
+      values: result.projections.values as SessionProjectionValues,
+    }
+    const tPage0 = performance.now()
+    const page = buildBoundedReadPage(result.events, result.hasMore, budget)
+    const running = this.ctx.get('agents')?.get(sessionId)?.status === 'running'
+    const essential = deriveReadEssential({
+      header: result.header,
+      running,
+      projections: projectionBaseline,
+      ...(result.contextSeed === undefined ? {} : { contextSeed: result.contextSeed }),
+    })
+    const pageBuildMs = performance.now() - tPage0
+    const hostSnapshotSentAt = Date.now()
+    const hostTotalMs = performance.now() - tTotal0
+
+    const trace: SessionReadTrace | undefined = traceEnabled
+      ? {
+        ...(request.navigationId === undefined ? {} : { navigationId: request.navigationId }),
+        sessionId,
+        source: result.trace.source,
+        ...(result.trace.fallbackReason === undefined ? {} : { fallbackReason: result.trace.fallbackReason }),
+        hostRequestReceivedAt: requestReceivedAt,
+        hostPersistenceStatMs: roundMs(result.trace.persistenceStatMs),
+        hostLogReadMs: roundMs(result.trace.logReadMs),
+        hostDecodeMs: roundMs(result.trace.decodeMs),
+        hostPrepareMs: roundMs(result.trace.prepareMs),
+        hostProjectionsMs: roundMs(result.trace.projectionsMs),
+        hostPageBuildMs: roundMs(pageBuildMs),
+        hostSnapshotSentAt,
+        hostTotalMs: roundMs(hostTotalMs),
+        framesRead: result.trace.framesRead,
+        totalFrames: result.trace.totalFrames,
+        bytesRead: result.trace.bytesRead,
+        usedTailCache: result.trace.usedTailCache,
+        payloadBytes: page.totalBytes,
+        blockCount: page.blocks.length,
+        recordCount: page.records.length,
+      }
+      : undefined
+
+    if (result.afterDeliver !== undefined) {
+      const deferred = result.afterDeliver
+      if (captureAfterDeliver !== undefined) {
+        captureAfterDeliver(deferred)
+      } else {
+        setImmediate(() => { void deferred() })
+      }
+    }
+
+    return {
+      type: 'baseline',
+      header: { ...result.header },
+      version: {
+        generation: result.header.version,
+        revision: result.revision ?? `live:${String(result.cursor)}`,
+      },
+      cursor: result.cursor,
+      durableCursor: result.durableCommittedSeq,
+      essential,
+      projections: projectionBaseline,
+      page,
+      readModelSource: result.source,
+      ...(trace === undefined ? {} : { trace }),
+    }
+  }
+
+  /**
+   * Read one bounded older history page or expand one truncated event via `session/readPage`.
+   */
+  async readPage(
+    request: SessionReadPageRequest,
+    signal: AbortSignal,
+  ): Promise<SessionReadPage> {
+    const requestReceivedAt = Date.now()
+    const tTotal0 = performance.now()
+    const traceEnabled = isReadTraceEnabled(request.trace)
+    const sessionId = addressId(request.address)
+    if (request.expandSeq !== undefined
+      && (!Number.isSafeInteger(request.expandSeq) || request.expandSeq < 0 || Object.is(request.expandSeq, -0))) {
+      throw new RemoteError('gateway/bad-request', 'expandSeq must be a non-negative safe integer', {})
+    }
+    const spec = resolveHistoryRequest({
+      address: request.address,
+      ...(request.throughSeq === undefined ? {} : { throughSeq: request.throughSeq }),
+      ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
+      ...(request.maxMessages === undefined ? {} : { maxMessages: request.maxMessages }),
+      ...(request.turnWindow === undefined ? {} : { turnWindow: request.turnWindow }),
+    })
+    const budget = resolveReadBudget(request.budget)
+    let result
+    try {
+      result = await this.ctx.sessionQuery.observeBoundedPage(sessionId, {
+        ...(spec.beforeSeq === undefined ? {} : { beforeSeq: spec.beforeSeq }),
+        ...(spec.throughSeq === undefined ? {} : { throughSeq: spec.throughSeq }),
+        ...(request.expandSeq === undefined ? {} : { expandSeq: request.expandSeq }),
+        maxMessages: spec.maxMessages,
+        ...(spec.turnWindow === undefined ? {} : { turnWindow: spec.turnWindow }),
+        projectionMode: request.address.kind === 'subagent' ? 'all' : 'none',
+        signal,
+      })
+    } catch (error: unknown) {
+      this.mapReadError(request.address, error, signal)
+    }
+    signal.throwIfAborted()
+    if (result.header.cwd === undefined) rejectNotFound(request.address)
+    validateAddress(request.address, result.header, result.inheritedEventCount, result.projections)
+
+    const tPage0 = performance.now()
+    const page = buildBoundedReadPage(result.events, result.hasMore, budget, request.expandSeq !== undefined)
+    const pageBuildMs = performance.now() - tPage0
+    const hostSnapshotSentAt = Date.now()
+    const hostTotalMs = performance.now() - tTotal0
+
+    const trace: SessionReadTrace | undefined = traceEnabled
+      ? {
+        ...(request.navigationId === undefined ? {} : { navigationId: request.navigationId }),
+        sessionId,
+        source: result.trace.source,
+        ...(result.trace.fallbackReason === undefined ? {} : { fallbackReason: result.trace.fallbackReason }),
+        hostRequestReceivedAt: requestReceivedAt,
+        hostPersistenceStatMs: roundMs(result.trace.persistenceStatMs),
+        hostLogReadMs: roundMs(result.trace.logReadMs),
+        hostDecodeMs: roundMs(result.trace.decodeMs),
+        hostPrepareMs: roundMs(result.trace.prepareMs),
+        hostProjectionsMs: roundMs(result.trace.projectionsMs),
+        hostPageBuildMs: roundMs(pageBuildMs),
+        hostSnapshotSentAt,
+        hostTotalMs: roundMs(hostTotalMs),
+        framesRead: result.trace.framesRead,
+        totalFrames: result.trace.totalFrames,
+        bytesRead: result.trace.bytesRead,
+        usedTailCache: result.trace.usedTailCache,
+        payloadBytes: page.totalBytes,
+        blockCount: page.blocks.length,
+        recordCount: page.records.length,
+      }
+      : undefined
+
+    if (result.afterDeliver !== undefined) {
+      const deferred = result.afterDeliver
+      setImmediate(() => { void deferred() })
+    }
+
+    return {
+      cursor: result.cursor,
+      durableCursor: result.durableCommittedSeq,
+      blocks: page.blocks,
+      records: page.records,
+      hasMore: page.hasMore,
+      ...(page.beforeCursor === undefined ? {} : { beforeCursor: page.beforeCursor }),
+      ...(page.afterCursor === undefined ? {} : { afterCursor: page.afterCursor }),
+      totalBytes: page.totalBytes,
+      truncated: page.truncated,
+      readModelSource: result.source,
+      ...(trace === undefined ? {} : { trace }),
+    }
+  }
+
+  private mapReadError(address: SessionAddress, error: unknown, signal: AbortSignal): never {
+    const code = (error as { readonly code?: unknown } | null | undefined)?.code
+    if (code === 'SESSION_QUERY_SESSION_NOT_FOUND' || remoteErrorOf(error)?.code === 'session/not-found') {
+      rejectNotFound(address)
+    }
+    if (code === 'SESSION_QUERY_INVALID_WINDOW') {
+      throw new RemoteError('gateway/bad-request', error instanceof Error ? error.message : 'invalid history window', {})
+    }
+    if (signal.aborted || code === 'SESSION_QUERY_ABORTED') {
+      throw new RemoteError(
+        'gateway/cancelled',
+        error instanceof Error ? error.message : 'Session read was cancelled',
+        {},
+        { cause: error },
+      )
+    }
+    throw error
+  }
+
+  /**
    * Acquire a read without activating a Session; projections are opt-in.
    * @param request - Session identity and whether to compute projections.
    * @param signal - read cancellation.
@@ -150,7 +376,7 @@ export class HistoryController {
    * @returns a lease the caller must dispose.
    */
   usingObservation(
-    request: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal, callback?: undefined,
+    request: { readonly sessionId: SessionId; readonly projection: boolean; readonly traceOut?: SessionObservationTrace }, signal: AbortSignal, callback?: undefined,
   ): Promise<SessionObservation>
   /**
    * Keep the borrowed lease alive until the callback settles, then dispose it.
@@ -160,16 +386,20 @@ export class HistoryController {
    * @returns the callback result; read and callback failures propagate.
    */
   usingObservation<T>(
-    request: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal,
+    request: { readonly sessionId: SessionId; readonly projection: boolean; readonly traceOut?: SessionObservationTrace }, signal: AbortSignal,
     callback: (observation: SessionObservation) => T,
   ): Promise<Awaited<T>>
   async usingObservation<T>(
-    { sessionId, projection }: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal,
+    { sessionId, projection, traceOut }: { readonly sessionId: SessionId; readonly projection: boolean; readonly traceOut?: SessionObservationTrace }, signal: AbortSignal,
     callback?: (observation: SessionObservation) => T,
   ): Promise<SessionObservation | Awaited<T>> {
     let observation: SessionObservation
     try {
-      observation = await this.ctx.sessionQuery.observeSession(sessionId, { signal, projectionMode: projection ? 'all' : 'none' })
+      observation = await this.ctx.sessionQuery.observeSession(sessionId, {
+        signal,
+        projectionMode: projection ? 'all' : 'none',
+        ...(traceOut === undefined ? {} : { traceOut }),
+      })
     } catch (error: unknown) {
       const code = (error as { readonly code?: unknown } | null | undefined)?.code
       if (code === 'SESSION_QUERY_SESSION_NOT_FOUND') {

@@ -143,11 +143,10 @@ async function bench(renderQuote = false) {
     runtime.slots.entries(key)[0]!
   const conversationApi = (id: SessionId) => {
     const entry = entryOf('conversation.session')
-    const instance = runtime.storeOf('conversation.session', references.get(id)) as ConversationInstance
     const injected = (entry.inject as unknown as (
       sessionId: SessionId,
-      actions: ConversationActions,
-    ) => ConversationSessionInjected)(id, instance.actions)
+    ) => ConversationSessionInjected)(id)
+    const instance = injected.surfaceSession!.resolve(id)!.conversationStore as unknown as ConversationInstance
     return { instance, injected }
   }
   const residentApi = (id: SessionId | undefined) => {
@@ -163,11 +162,10 @@ async function bench(renderQuote = false) {
   }
   const headerApi = (id: SessionId) => {
     const entry = entryOf('conversation.session.header')
-    const instance = runtime.storeOf('conversation.session.header', references.get(id)) as ConversationInstance
     const injected = (entry.inject as unknown as (
       sessionId: SessionId,
-      actions: ConversationActions,
-    ) => ConversationSessionHeaderInjected)(id, instance.actions)
+    ) => ConversationSessionHeaderInjected)(id)
+    const instance = injected.hooks.store as unknown as ConversationInstance
     return { instance, injected }
   }
   const composerApi = (id: SessionId | undefined) => {
@@ -367,7 +365,7 @@ describe('Conversation inject API', () => {
     const b = await bench()
     const { injected } = b.conversationApi(ROOT)
     expect(b.sessionFake.loadOlder).not.toHaveBeenCalled()
-    expect(Object.keys(injected)).toEqual(['hooks', 'bindDraftPersistence', 'openView'])
+    expect(Object.keys(injected)).toEqual(['surfaceSession', 'hooks', 'bindDraftPersistence', 'openView'])
     expect(b.viewSource(ROOT).getSnapshot()).toEqual([])
     await b.runtime.dispose()
   })

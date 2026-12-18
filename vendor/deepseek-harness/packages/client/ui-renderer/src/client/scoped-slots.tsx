@@ -9,9 +9,11 @@ import {
 import {
   SlotOwnershipError, StaleAuthorizationError, standardHookPropName,
   type ChainRenderOpts, type HocRenderOpts, type HostObservable, type KeyedStandardSource, type LocaleFace,
-  type RenderFactorySlot, type RenderOpts,
+  type RenderFactorySlot,
+  type RenderOpts,
   type ScopedStandardSourceBinding, type SessionAreaProps, type SessionProviderComponent, type SlotRenderer,
-  type SlotEntryDef, type SlotRendererHost, type SlotScope, type SlotScopeAdapter, type SlotSpec, type StandardSourceBinding,
+  type SlotEntryDef, type SlotRendererHost, type SlotResidency, type SlotScope, type SlotScopeAdapter, type SlotSpec,
+  type StandardSourceBinding,
   type StoredEntry, type StoredFactory, type Translate,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import {
@@ -397,6 +399,17 @@ function sessionGenerationKeyOf(binding: ScopedStandardSourceBinding): number {
 }
 
 /**
+ * React key shared by every incarnation of a rebinding registration: the
+ * mount survives Session switches and the new binding arrives through props
+ * (see {@link SlotResidency}). Isolating registrations key by generation.
+ */
+const REBIND_KEY = 'rebind'
+
+function rebinds(registration: { readonly residency?: SlotResidency | undefined }): boolean {
+  return registration.residency === 'rebind'
+}
+
+/**
  * An error thrown by the content a hoc layer wraps. Layer boundaries pass it
  * through untouched, so content failures never retire or blame a layer; the
  * hoc outlet rethrows the original error to the boundaries above it.
@@ -446,11 +459,19 @@ class SlotErrorBoundary extends Component<
     slotKey: string
     anchor?: SlotAnchorTag
     crashed?: ReactNode
+    /** Rebinding entries pass their Session generation: a crash face clears when the binding moves on. */
+    resetKey?: unknown
     onEntryError: (error: unknown) => void
     children: ReactNode
-  }, { failed: boolean }
+  }, { failed: boolean; resetKey: unknown }
 > {
-  override state = { failed: false }
+  override state = { failed: false, resetKey: this.props.resetKey }
+  static getDerivedStateFromProps(
+    props: { resetKey?: unknown },
+    state: { failed: boolean; resetKey: unknown },
+  ): { failed: boolean; resetKey: unknown } | null {
+    return Object.is(props.resetKey, state.resetKey) ? null : { failed: false, resetKey: props.resetKey }
+  }
   static getDerivedStateFromError(error: unknown): { failed: boolean } {
     if (error instanceof SlotAssemblyError || error instanceof HocContentError) throw error
     return { failed: true }
@@ -471,9 +492,16 @@ class SlotErrorBoundary extends Component<
 /** Contain one Factory occurrence without retiring the shared definition. */
 /* jscpd:ignore-start */
 class FactoryErrorBoundary extends Component<
-  { name: string; onEntryError: (error: unknown) => void; children: ReactNode }, { failed: boolean }
+  { name: string; resetKey?: unknown; onEntryError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean; resetKey: unknown }
 > {
-  override state = { failed: false }
+  override state = { failed: false, resetKey: this.props.resetKey }
+  static getDerivedStateFromProps(
+    props: { resetKey?: unknown },
+    state: { failed: boolean; resetKey: unknown },
+  ): { failed: boolean; resetKey: unknown } | null {
+    return Object.is(props.resetKey, state.resetKey) ? null : { failed: false, resetKey: props.resetKey }
+  }
   static getDerivedStateFromError(error: unknown): { failed: boolean } {
     if (error instanceof SlotAssemblyError) throw error
     return { failed: true }
@@ -754,14 +782,16 @@ function SessionMaybeEntryBody({
  * remounts into a fresh blank incarnation, which will adopt again.
  * Component-local per-session state therefore clears by construction; state
  * that must SURVIVE a switch belongs in session-bound sources (machine,
- * store, hooks) — the existing layering rule, now load-bearing.
+ * store, hooks) — the existing layering rule, now load-bearing. A
+ * registration declaring `residency: 'rebind'` opts out of the incarnation
+ * key: one mount follows every binding and owns its own per-session resets.
  */
 function SessionMaybeEntry({ entry, ownerProps, slotKey, slotInjected, hookContext, hasHookContext, children }: EntryProps) {
   const binding = useScopeBinding()
   const epoch = useMaybeIncarnation(binding)
   return (
     <SessionMaybeEntryBody
-      key={epoch}
+      key={rebinds(entry) ? REBIND_KEY : epoch}
       entry={entry}
       ownerProps={ownerProps}
       binding={binding}
@@ -958,7 +988,7 @@ function FactoryOccurrence({ definition, inputProps, selected, caller, binding, 
     }
     return (
       <FactoryOccurrenceBody
-        key={sessionGenerationKeyOf(binding as ScopedStandardSourceBinding)}
+        key={rebinds(definition) ? REBIND_KEY : sessionGenerationKeyOf(binding as ScopedStandardSourceBinding)}
         definition={definition}
         inputProps={inputProps}
         selected={selected}
@@ -969,7 +999,7 @@ function FactoryOccurrence({ definition, inputProps, selected, caller, binding, 
   }
   return (
     <FactoryOccurrenceBody
-      key={maybeEpoch}
+      key={rebinds(definition) ? REBIND_KEY : maybeEpoch}
       definition={definition}
       inputProps={inputProps}
       selected={selected}
@@ -1048,10 +1078,14 @@ function FactoryOutlet({ name, inputProps, slots: selected = EMPTY_FACTORY_SELEC
         ? 'session:absent'
         : `session:${sessionGenerationKeyOf(binding as ScopedStandardSourceBinding)}`
       : `session-maybe:${maybeEpoch}`
+  // A rebinding definition keeps one boundary across Session switches; the
+  // per-Session identity then only clears a crash face instead of remounting.
+  const rebinding = definition.scope !== 'root' && rebinds(definition)
   return (
     <FactoryErrorBoundary
-      key={`${name}:${version}:${scopeIdentity}`}
+      key={`${name}:${version}:${rebinding ? REBIND_KEY : scopeIdentity}`}
       name={name}
+      resetKey={rebinding ? scopeIdentity : undefined}
       onEntryError={(error) => { host.reportFactoryError(name, definition, error) }}
     >
       <FactoryAncestryContext.Provider value={nextAncestors}>
@@ -1081,13 +1115,18 @@ function StrictSessionEntry({
   }
   const scopedBinding = binding as ScopedStandardSourceBinding
   // Per-session remount rides this key; per-entry remount rides the outer
-  // element's entry-identity key (the outlet's guarded() call).
+  // element's entry-identity key (the outlet's guarded() call). A rebinding
+  // entry keeps one mount across Sessions: the generation only resets a
+  // crash face, and the new binding reaches the body through its kit.
+  const generation = sessionGenerationKeyOf(scopedBinding)
+  const rebinding = rebinds(entry)
   return (
     <SlotErrorBoundary
       slotKey={slotKey}
       anchor={anchor}
       crashed={crashed}
-      key={sessionGenerationKeyOf(scopedBinding)}
+      key={rebinding ? REBIND_KEY : generation}
+      resetKey={rebinding ? generation : undefined}
       onEntryError={onEntryError}
     >
       <SessionEntry

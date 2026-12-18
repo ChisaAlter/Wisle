@@ -4,7 +4,10 @@ import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReadBlock } from '../src/ReadBlock.tsx'
 import { CodeBlock } from '../src/markdown/CodeBlock.tsx'
+import { installHighlightWorkerStub } from './highlight-worker-stub.client.ts'
 import { markdownLabels, readBlockLabels } from './labels.client.ts'
+
+vi.mock('../src/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 
 class IntersectionObserverStub {
   static instances: IntersectionObserverStub[] = []
@@ -43,13 +46,18 @@ class IntersectionObserverStub {
   }
 }
 
+let restoreWorker: (() => void) | undefined
+
 beforeEach(() => {
+  restoreWorker = installHighlightWorkerStub()
   IntersectionObserverStub.instances = []
   vi.stubGlobal('IntersectionObserver', IntersectionObserverStub)
 })
 
 afterEach(() => {
   cleanup()
+  restoreWorker?.()
+  restoreWorker = undefined
   vi.unstubAllGlobals()
 })
 
@@ -93,7 +101,9 @@ describe('viewport-activated syntax highlighting', () => {
         <CodeBlock code="const third = 3" lang="ts" {...markdownLabels.code} />
       </>,
     )
-    expect(blocks[0]!.querySelector('pre.shiki')?.textContent).toBe('const first = 10')
+    await waitFor(() => {
+      expect(blocks[0]!.querySelector('pre.shiki')?.textContent).toBe('const first = 10')
+    })
 
     act(() => { observer.intersect(blocks[2]!, true) })
     await waitFor(() => { expect(blocks[2]!.querySelector('pre.shiki')).not.toBeNull() })
@@ -119,10 +129,12 @@ describe('viewport-activated syntax highlighting', () => {
     expect(observer.disconnected).toBe(true)
   })
 
-  it('highlights immediately when IntersectionObserver is unavailable', () => {
+  it('highlights via Worker when IntersectionObserver is unavailable', async () => {
     vi.stubGlobal('IntersectionObserver', undefined)
     const view = render(<CodeBlock code="const fallback = true" lang="ts" {...markdownLabels.code} />)
-    expect(view.container.querySelector('pre.shiki')).not.toBeNull()
+    await waitFor(() => {
+      expect(view.container.querySelector('pre.shiki')).not.toBeNull()
+    })
   })
 
   it('keeps an intersecting streaming block plain until its lazy grammar loads', async () => {

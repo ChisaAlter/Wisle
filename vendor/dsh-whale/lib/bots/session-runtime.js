@@ -19,7 +19,7 @@ import {
   trimTo,
 } from '../shared.js';
 import { botsRootDir, readSoul } from './fs-home.js';
-import { assertBotLeaseActive, getBotPlacementFence } from './fencing-guard.js';
+import { assertBotLeaseActive, defaultFence, getBotPlacementFence } from './fencing-guard.js';
 import { resolveBotLaunchRoute } from './launch-route.js';
 import { applySessionPermissionPreset, installAgentPermissionSync, resolveHarnessPermissionPreset, syncBotSessionsPermissionMode, syncHomeChatPresentation } from './permission-sync.js';
 import { BOT_PRESET_ID } from './prompt-engine.js';
@@ -40,6 +40,38 @@ export const BOT_OWNER_CHAT = 'dsh-bots:chat';
 export const BOT_OWNER_GROUP_MEMBER = 'dsh-bots:group-member';
 export const BOT_OWNER_WORK = 'dsh-bots:work';
 export const BOT_OWNER_AUTOMATION = 'dsh-bots:automation';
+
+/** @param {unknown} raw @param {number} fallback */
+function positiveIntOr(raw, fallback) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
+
+/** @param {any} db @param {any} bot */
+function resolveBotPlacementFields(db, bot) {
+  const fence = db ? getBotPlacementFence(db, bot.id) : null;
+  const base = fence ?? defaultFence(bot.id);
+  const src = !fence && bot.placement && typeof bot.placement === 'object' ? { ...base, ...bot.placement } : base;
+  const placement = {
+    activeHostKind: src.activeHostKind,
+    activeHostId: src.activeHostId,
+    targetInstanceId: src.targetInstanceId ?? null,
+    leaseEpoch: positiveIntOr(src.leaseEpoch ?? src.placementEpoch, base.leaseEpoch),
+    currentRootDigest: src.currentRootDigest ?? null,
+    hostState: src.hostState,
+    snapshotRevision: positiveIntOr(src.snapshotRevision, base.snapshotRevision),
+  };
+  return {
+    placement,
+    hostId: placement.activeHostId,
+    placementEpoch: placement.leaseEpoch,
+    snapshotRevision: placement.snapshotRevision,
+    activeHostKind: placement.activeHostKind,
+    activeHostId: placement.activeHostId,
+    hostState: placement.hostState,
+    currentRootDigest: placement.currentRootDigest,
+  };
+}
 
 const TURN_TIMEOUT_DEFAULT_MS = 120_000;
 const freshSignal = () => new AbortController().signal;
@@ -562,7 +594,7 @@ export function createSessionRuntime(deps) {
     })
     : null;
 
-  const staleInboxPruner = installStaleInboxMailPruner({ ctx, botsStore, itemsStore });
+  const staleInboxPruner = installStaleInboxMailPruner({ ctx, botsStore, itemsStore, eventBus });
   const pruneStaleInboxMail = () => staleInboxPruner.pruneAll();
 
   const {
@@ -659,21 +691,9 @@ export function createSessionRuntime(deps) {
     const unread = chats.some((c) => c.unread);
     const lastActiveAt = Math.max(bot.updatedAt ?? 0, ...chats.map((c) => c.lastActiveAt ?? 0));
     const kickoff = kickoffService.view(bot);
-    const fence = db ? getBotPlacementFence(db, bot.id) : null;
-    const placement = fence
-      ? {
-        activeHostKind: fence.activeHostKind,
-        activeHostId: fence.activeHostId,
-        targetInstanceId: fence.targetInstanceId,
-        leaseEpoch: fence.leaseEpoch,
-        currentRootDigest: fence.currentRootDigest,
-        hostState: fence.hostState,
-        snapshotRevision: fence.snapshotRevision,
-      }
-      : bot.placement;
     return {
       ...bot,
-      ...(placement ? { placement, hostId: placement.activeHostId } : {}),
+      ...resolveBotPlacementFields(db, bot),
       writableDirs: Array.isArray(bot.writableDirs) ? [...bot.writableDirs] : [],
       homePath,
       description,

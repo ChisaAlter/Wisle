@@ -42,6 +42,11 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
           tone: 'info',
         });
       }
+    } catch (err) {
+      botsStore.pushToast({
+        message: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     } finally {
       setVoiceBusy(false);
     }

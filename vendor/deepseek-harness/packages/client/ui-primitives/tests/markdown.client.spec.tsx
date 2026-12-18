@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import katex from 'katex'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installHighlightWorkerStub } from './highlight-worker-stub.client.ts'
 import { JsonBlock, MarkdownText } from './markdown-test-components.tsx'
 import { LinkIconMedium, MarkdownDelegateProvider } from '../src/index.ts'
 import { cjkFriendlyStrong } from '../src/markdown/cjkFriendlyStrong.ts'
@@ -10,10 +11,18 @@ import {
 } from '../src/markdown/katex.tsx'
 import { mathCompatibility } from '../src/markdown/mathCompatibility.ts'
 
-afterEach(cleanup)
+vi.mock('../src/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
+
+let restoreWorker: (() => void) | undefined
+beforeEach(() => { restoreWorker = installHighlightWorkerStub() })
+afterEach(() => {
+  cleanup()
+  restoreWorker?.()
+  restoreWorker = undefined
+})
 
 describe('MarkdownText', () => {
-  it('renders CommonMark and GFM elements as semantic DOM', () => {
+  it('renders CommonMark and GFM elements as semantic DOM', async () => {
     const markdown = [
       '# Heading',
       '',
@@ -56,8 +65,10 @@ describe('MarkdownText', () => {
     expect(container.querySelector('table')?.textContent).toContain('alphabeta')
     expect(container.querySelector('hr')).not.toBeNull()
     expect(container.querySelector('pre code')?.textContent).toContain('const answer = 42')
-    // The ts fence routed through the shared CodeBlock: shiki token spans + banner.
-    expect(container.querySelector('pre.shiki')).not.toBeNull()
+    // The ts fence routed through the shared CodeBlock: Worker-highlighted shiki spans + banner.
+    await waitFor(() => {
+      expect(container.querySelector('pre.shiki')).not.toBeNull()
+    })
     expect(screen.getByText('ts')).toBeTruthy()
     expect(screen.getByRole('button', { name: '复制' })).toBeTruthy()
     expect(container.querySelector('br')).not.toBeNull()
@@ -366,37 +377,45 @@ describe('MarkdownText', () => {
     expect(plain.container.querySelector('pre code')?.textContent).toContain('no language here')
   })
 
-  it('streaming highlights a registered-grammar fence; the finalize swap keeps it highlighted', () => {
+  it('streaming highlights a registered-grammar fence; the finalize swap keeps it highlighted', async () => {
     const fence = '```ts\nconst answer = 42\n```'
     const live = render(<MarkdownText text={fence} streaming />)
-    const pre = live.container.querySelector('pre.shiki')
-    expect(pre).not.toBeNull()
-    expect(pre?.textContent).toContain('const answer = 42')
-    expect(pre?.querySelectorAll('span[style]').length).toBeGreaterThan(1)
+    await waitFor(() => {
+      const pre = live.container.querySelector('pre.shiki')
+      expect(pre).not.toBeNull()
+      expect(pre?.textContent).toContain('const answer = 42')
+      expect(pre?.querySelectorAll('span[style]').length).toBeGreaterThan(1)
+    })
     live.rerender(<MarkdownText text={fence} />)
     expect(live.container.querySelector('pre.shiki')).not.toBeNull()
   })
 
-  it('a growing unclosed fence extends highlighting; completed lines keep their DOM nodes', () => {
+  it('a growing unclosed fence extends highlighting; completed lines keep their DOM nodes', async () => {
     const live = render(<MarkdownText text={'```ts\nconst a = 1\nlet partial'} streaming />)
-    const lines = live.container.querySelectorAll('pre.shiki .line')
-    expect(lines).toHaveLength(2)
-    const firstLine = lines[0]
+    await waitFor(() => {
+      expect(live.container.querySelectorAll('pre.shiki .line')).toHaveLength(2)
+    })
+    const firstLine = live.container.querySelectorAll('pre.shiki .line')[0]
     live.rerender(<MarkdownText text={'```ts\nconst a = 1\nlet partial = 2\n// tail\n```'} streaming />)
+    await waitFor(() => {
+      const grown = live.container.querySelectorAll('pre.shiki .line')
+      expect(grown).toHaveLength(3)
+      expect(grown[2]?.textContent).toBe('// tail')
+    })
     const grown = live.container.querySelectorAll('pre.shiki .line')
-    expect(grown).toHaveLength(3)
     expect(grown[0]).toBe(firstLine)
-    expect(grown[2]?.textContent).toBe('// tail')
     expect(live.container.querySelector('pre.shiki')?.textContent).toBe('const a = 1\nlet partial = 2\n// tail')
   })
 
-  it('a fence whose info string is still mid-chunk has no content to color, so no wrong grammar ever paints', () => {
+  it('a fence whose info string is still mid-chunk has no content to color, so no wrong grammar ever paints', async () => {
     // '```t' could complete to ts, toml, … — but until its line ends, the
     // fence has no content and keeps the stock empty pre.
     const live = render(<MarkdownText text={'```t'} streaming />)
     expect(live.container.querySelector('pre')?.outerHTML).toBe('<pre><code class="language-t"></code></pre>')
     live.rerender(<MarkdownText text={'```ts\nconst answer = 42'} streaming />)
-    expect(live.container.querySelector('pre.shiki')?.textContent).toBe('const answer = 42')
+    await waitFor(() => {
+      expect(live.container.querySelector('pre.shiki')?.textContent).toBe('const answer = 42')
+    })
   })
 
   it('streaming keeps unknown and language-less fences on the plain arm, and ```math literal until settle', () => {

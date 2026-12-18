@@ -271,4 +271,34 @@ describe('ui-git apply', () => {
     expect(gitStatus).not.toHaveBeenCalled()
     await b.fiber.dispose()
   })
+
+  it('deduplicates setActiveCwd by canonicalCwd within the 15s TTL across same-workspace switches', async () => {
+    const gitStatus = vi.fn(async () => null)
+    const gitFetchForStatus = vi.fn(async () => null)
+    const gitReadPullRequest = vi.fn(async () => ({ ok: true, pr: null }))
+    Object.assign(window, { shell: { gitStatus, gitFetchForStatus, gitReadPullRequest } })
+    const b = await bench()
+    const s1 = 's-same-repo-1' as SessionId
+    const s2 = 's-same-repo-2' as SessionId
+    const sessionsList = createSnapshotStore<SessionListState>({
+      ids: [s1, s2],
+      byId: {
+        [s1]: { id: s1, displayTitle: 'One', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 }, cwd: 'C:\\Repo\\App\\' },
+        [s2]: { id: s2, displayTitle: 'Two', running: false, blank: false, updatedAt: 2, retainedBy: {}, cwd: 'c:/Repo/App' },
+      },
+      phase: 'ready',
+      projectionsBySession: {},
+    })
+    b.ctx.provide('sessions', { list: sessionsList } as never)
+    await waitFor(() => { expect(gitStatus).toHaveBeenCalledTimes(1) })
+
+    // Switch to another session in the same canonical workspace -> 0 extra git IPC within TTL.
+    sessionsList.update((draft) => {
+      draft.byId[s1] = { ...draft.byId[s1]!, retainedBy: {} }
+      draft.byId[s2] = { ...draft.byId[s2]!, retainedBy: { mainView: 1 } }
+    })
+    await Promise.resolve()
+    expect(gitStatus).toHaveBeenCalledTimes(1)
+    await b.fiber.dispose()
+  })
 })

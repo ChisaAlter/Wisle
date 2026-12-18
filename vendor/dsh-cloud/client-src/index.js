@@ -7,6 +7,7 @@ import { NS, en, setActiveCloudLocale, zh } from './locales.js';
 import { installCloudStyles } from './styles.js';
 import { createCloudStore } from './cloud-store.js';
 import { createDeepSeekAccountStore } from './deepseek-account-store.js';
+import { createRemoteHostRegistry, remoteHostRegistry } from './remote-host-registry.js';
 import { bootstrapCloudMultiplexer } from './multiplexer-boot.js';
 import { createCloudLauncher, createCloudNotices } from './CloudLauncher.js';
 import { createCloudAccountSection } from './CloudAccountSection.js';
@@ -70,6 +71,7 @@ export function apply(ctx) {
   let injectedConnection = null;
   let injectedSessions = null;
   let injectedUiWorkspace = null;
+  /** @type {any} */
   let injectedWorkspaces = null;
   const connectionListeners = new Set();
   /** @type {(() => void) | null} */
@@ -117,7 +119,8 @@ export function apply(ctx) {
   };
   const t = ctx.locale.bind(NS);
   const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace');
-  const sessionController = createCloudSessionController({ cloudStore, translate: t, getSessions, getUiWorkspace });
+  const getWorkspaces = () => injectedWorkspaces || safeGetService(ctx, 'workspaces');
+  const sessionController = createCloudSessionController({ cloudStore, translate: t, getSessions, getUiWorkspace, getWorkspaces });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
@@ -125,12 +128,27 @@ export function apply(ctx) {
     refreshSessions: () => getSessions()?.refresh?.(),
   });
 
+  let muxBootSynced = false;
+  const syncMuxOnce = () => {
+    if (muxBootSynced) {
+      const snap = cloudStore.getSnapshot();
+      if (snap.loaded) {
+        muxBridge.applyState(snap);
+        return;
+      }
+    }
+    muxBootSynced = true;
+    void muxBridge.sync();
+  };
+
   if (typeof ctx.inject === 'function') {
     ctx.inject(['connection'], (scope) => {
       scope.effect(() => {
         injectedConnection = scope.connection || safeGetService(scope, 'connection');
         bindConnectionState(injectedConnection);
-        void muxBridge.sync();
+        if (muxBootSynced && muxBridge.isActive()) {
+          reconnectConnection();
+        }
         return () => {
           injectedConnection = null;
           bindConnectionState(safeGetService(ctx, 'connection'));
@@ -184,8 +202,17 @@ export function apply(ctx) {
   ctx.effect(() => {
     bindConnectionState(getConnection());
     const stopDeepSeek = deepseekStore.start();
-    void cloudStore.start().then(() => muxBridge.sync());
+    void cloudStore.start().then(() => {
+      const snap = cloudStore.getSnapshot();
+      if (snap.loaded) {
+        muxBootSynced = true;
+        muxBridge.applyState(snap);
+      } else {
+        syncMuxOnce();
+      }
+    });
     return () => {
+      muxBootSynced = false;
       if (offConnectionState) {
         offConnectionState();
         offConnectionState = null;
@@ -282,6 +309,7 @@ export function apply(ctx) {
     id: 'dsh-cloud-target',
     order: 10,
     locale: NS,
+    residency: 'rebind',
   }, HeroTargetSelector)), 'dsh-cloud: composer dock leading target');
 
   ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
@@ -322,4 +350,6 @@ export {
   createCloudSessionController,
   createCloudSessionOverlayHost,
   createCloudSessionMenuContribution,
+  createRemoteHostRegistry,
+  remoteHostRegistry,
 };

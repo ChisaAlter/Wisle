@@ -40,7 +40,7 @@
 import type { ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {
   FactoryComponentPropsOf, HostObservable, InjectFace, PropsHooks, PropsLocale, PropsRenderFactories, PropsRenderSlots,
-  PropsRuntime, PropsStore, SlotHookFactory,
+  PropsRuntime, PropsStore, SlotHookFactory, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pull the owner SlotMap merges into programs that resolve the
 // runtime shares below.
@@ -327,6 +327,8 @@ export type WorkspaceBrowserInjected = {
     sessionNavigation: HostObservable<readonly import('../navigation.ts').OwnedSessionNavigation[]>
     /** Composed directory actions; those with a row label join the directory row menu. */
     directoryActions: HostObservable<readonly WorkspaceDirectoryAction[]>
+    /** O(1) atomic main-view Session identity from the Session Controller. */
+    mainSessionId: HostObservable<SessionId | undefined>
   }
   /** Open the browser search and focus its input. */
   requestSearch: () => void
@@ -601,7 +603,8 @@ export type WorkspaceBrowserProps =
   >
   & PropsStore<WorkspaceViewStoreHandle>
   & Omit<WorkspaceBrowserInjected, 'hooks'>
-  & PropsHooks<WorkspaceBrowserInjected['hooks']>
+  & Omit<PropsHooks<WorkspaceBrowserInjected['hooks']>, 'useMainSessionId'>
+  & { readonly useMainSessionId?: SnapshotSelectorHook<SessionId | undefined> | undefined }
   & PropsLocale<'workspace'>
 
 /**

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCloudStore, normalizeBillingSummary } from '../client-src/cloud-store.js';
-import { reportedTarget, targetUnavailable } from '../client-src/execution-location.js';
+import { createCloudStore, getRoutableRemoteDevices, normalizeBillingSummary } from '../client-src/cloud-store.js';
+import {
+  formatRelativeOfflineTime,
+  partitionCloudDevices,
+  readDeviceLastSeenMs,
+  reportedTarget,
+  targetUnavailable,
+} from '../client-src/execution-location.js';
+import { translateCloud } from '../client-src/locales.js';
 
 function context() {
   return {
@@ -80,4 +87,42 @@ test('Execution availability distinguishes device location, node capability, and
   assert.equal(targetUnavailable(state, 'cloud-sandbox', ''), 'machine.readonly');
   assert.deepEqual(reportedTarget({ sessionId: 's1' }), { mode: 'cloud-unconfirmed', deviceId: '' });
   assert.deepEqual(reportedTarget({ executionTarget: { kind: 'local-daemon', deviceId: 'desk' } }), { mode: 'cloud-local-target', deviceId: 'desk' });
+});
+
+test('getRoutableRemoteDevices excludes revoked zombies and partitionCloudDevices sorts online/offline with relative timestamps', () => {
+  const nowMs = 1_750_000_000_000;
+  const state = {
+    ...context(),
+    serverDevices: [
+      { deviceId: 'laptop', spaceId: 'personal', status: 'online_idle', online: true },
+      { deviceId: 'revoked-1', spaceId: 'personal', status: 'revoked', online: false },
+      { deviceId: 'tomb-1', spaceId: 'personal', state: 'tombstone', online: false },
+      { deviceId: 'busy-1', spaceId: 'personal', status: 'busy', online: true, activeJobs: 2 },
+      { deviceId: 'idle-1', spaceId: 'personal', status: 'online_idle', online: true },
+      { deviceId: 'off-iso', spaceId: 'personal', status: 'offline', online: false, lastSeenAt: new Date(nowMs - (5 * 60_000)).toISOString() },
+      { deviceId: 'off-none', spaceId: 'personal', status: 'offline', online: false },
+      { deviceId: 'off-hours', spaceId: 'personal', status: 'paired_offline', online: false, updatedAtMs: nowMs - (2 * 3_600_000) },
+    ],
+  };
+  const routable = getRoutableRemoteDevices(state);
+  assert.deepEqual(
+    routable.map((d) => d.deviceId),
+    ['busy-1', 'idle-1', 'off-iso', 'off-none', 'off-hours'],
+  );
+
+  const { onlineDevices, offlineDevices } = partitionCloudDevices(routable);
+  assert.deepEqual(onlineDevices.map((d) => d.deviceId), ['idle-1', 'busy-1']);
+  assert.deepEqual(offlineDevices.map((d) => d.deviceId), ['off-iso', 'off-hours', 'off-none']);
+
+  const tZh = (k, v) => translateCloud('zh', k, v);
+  const tEn = (k, v) => translateCloud('en', k, v);
+  assert.equal(formatRelativeOfflineTime(nowMs - 10_000, tZh, nowMs), '刚刚');
+  assert.equal(formatRelativeOfflineTime(nowMs - 10_000, tEn, nowMs), 'Just now');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[0]), tZh, nowMs), '5分钟前');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[0]), tEn, nowMs), '5m ago');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[1]), tZh, nowMs), '2小时前');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[1]), tEn, nowMs), '2h ago');
+  assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tZh, nowMs), '2天前');
+  assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tEn, nowMs), '2d ago');
+  assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[2]), tZh, nowMs), '');
 });

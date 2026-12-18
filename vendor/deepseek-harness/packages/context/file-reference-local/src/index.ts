@@ -44,8 +44,6 @@ export class LocalFileReferenceService extends FileReferenceService {
 
   private readonly config: FileSearchConfig
   private readonly searches = new Map<Agent, { cwd: string; search: WorkspaceFileSearch }>()
-  private readonly promptFibers = new Map<Agent, ReturnType<Context['inject']>>()
-  private readonly promptDisposals = new Set<Promise<void>>()
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx)
@@ -56,53 +54,27 @@ export class LocalFileReferenceService extends FileReferenceService {
     }
     validateConfig(this.config)
 
-    const installPrompt = (agent: Agent): ReturnType<Context['inject']> => {
-      const existing = this.promptFibers.get(agent)
-      if (existing !== undefined) return existing
-      const fiber = agent.ctx.inject(['systemPrompt', 'tools'], (scope) => {
-        scope.systemPrompt.section({
-          name: 'context:file-reference',
-          order: scope.systemPrompt.getSectionOrder('FILE_REFERENCE'),
-          text: () => agent.ctx.tools.get('read', agent) === undefined ? '' : FILE_REFERENCE_PROMPT,
-          retirement: 'The instructions for context:file-reference no longer apply.',
-        })
+    // Register one global prompt section instead of creating a Fiber per Agent on `agent/created`.
+    ctx.inject(['systemPrompt', 'tools'], (scope) => {
+      scope.systemPrompt.section({
+        name: 'context:file-reference',
+        order: scope.systemPrompt.getSectionOrder('FILE_REFERENCE'),
+        text: assembleCtx => scope.tools.get('read', assembleCtx.scope) === undefined ? '' : FILE_REFERENCE_PROMPT,
+        retirement: 'The instructions for context:file-reference no longer apply.',
       })
-      this.promptFibers.set(agent, fiber)
-      return fiber
-    }
-    const disposePrompt = (agent: Agent): void => {
-      const fiber = this.promptFibers.get(agent)
-      if (fiber === undefined) return
-      this.promptFibers.delete(agent)
-      const task = fiber.dispose().catch((error: unknown) => {
-        ctx.logger.warn(`file-reference-local: prompt cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
-      })
-      this.promptDisposals.add(task)
-      void task.finally(() => {
-        this.promptDisposals.delete(task)
-      })
-    }
-    for (const agent of ctx.agents.list()) installPrompt(agent)
-    ctx.on('agent/created', async ({ agent }) => { await installPrompt(agent) })
+    })
     ctx.on('agent/disposed', ({ agent }) => {
       this.searches.get(agent)?.search.dispose()
       this.searches.delete(agent)
-      disposePrompt(agent)
     })
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'tool/result') return
       const agent = ctx.agents.get(session.id)
       if (agent !== undefined) this.searches.get(agent)?.search.invalidate()
     })
-    ctx.effect(() => async () => {
+    ctx.effect(() => () => {
       for (const { search } of this.searches.values()) search.dispose()
       this.searches.clear()
-      const promptFibers = [...this.promptFibers.values()]
-      this.promptFibers.clear()
-      await Promise.all([
-        ...promptFibers.map(fiber => fiber.dispose()),
-        ...this.promptDisposals,
-      ])
     }, 'file-reference-local: search cache')
   }
 
