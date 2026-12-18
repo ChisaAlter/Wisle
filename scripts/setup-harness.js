@@ -299,8 +299,12 @@ async function ensureWindowsCppHelpers(vendorDir, arch, env) {
       const buildEnv = await resolveNativeEnv();
       if (!buildEnv) throw new Error(`missing ${nativeEnvModule}`);
       console.log(`[setup:harness] building Windows native helper ${spec.label} (win32-${arch})...`);
+      const cppBuildEnv = {
+        ...buildEnv,
+        CL: [buildEnv.CL, '/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS'].filter(Boolean).join(' '),
+      };
       const res = spawnSync(process.execPath, [path.join(spec.dir, 'native', 'build.mjs'), '--arch', arch], {
-        cwd: spec.dir, env: buildEnv, stdio: 'inherit', shell: false,
+        cwd: spec.dir, env: cppBuildEnv, stdio: 'inherit', shell: false,
       });
       if (res.error || res.status !== 0 || !hasValidHelperRecord(exePath, recordPath, `win32-${arch}`)) {
         throw new Error(res.error ? res.error.message : `exit ${res.status}`);
