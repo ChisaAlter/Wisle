@@ -2392,10 +2392,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** Catalog data for a model name inside the composer\'s existing controls. */\nexport interface ModelLabelOwner {\n  /** Provider identity and localized display name; contains no connection configuration. */\n  provider: Pick<ModelProviderGroup, \'id\' | \'name\'>\n  /** The exact provider\'s model catalog entry. */\n  model: ModelCatalogModel\n  /** Trigger caption, root-menu current value, or selectable model row. */\n  placement: \'trigger\' | \'menu\' | \'option\'\n  /** Whether this provider/model pair is the current selection. */\n  selected: boolean\n}',
     ],
-    ownerPropsReferences: [
-      'ModelCatalogModel',
-      'ModelProviderGroup',
-    ],
+    ownerPropsReferences: [],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -7433,7 +7430,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'list',
     scope: 'root',
     summary: 'Custom leading visual (18x18) for a top-bar Session tab, such as an owning Bot\'s rounded avatar.',
-    doc: 'Custom leading visual (18x18) for a top-bar Session tab, such as an\nowning Bot\'s rounded avatar. Occupants address their own store by\n`sessionId` without retaining the Session and return `null` for ordinary\nSessions so the tab renders its lightweight stroke icon fallback.',
+    doc: 'Custom leading visual (18x18) for a top-bar Session tab, such as an\nowning Bot\'s rounded avatar. Occupants address their own store by\n`sessionId` without retaining the Session. Return `null` for unowned\nSessions so a lower-priority execution icon or the default can render.',
     registerOptions: [
       {
         name: 'id',
@@ -9135,8 +9132,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'sidebar.session.row.badge',
     kind: 'list',
     scope: 'root',
-    summary: 'Compact tag right after a Session row\'s title, such as the owning feature\'s kind.',
-    doc: 'Compact tag right after a Session row\'s title, such as the owning\nfeature\'s kind. Unlike the leading seat it stays mounted in every row\nstate, including archived rows and search results; blank rows omit it.',
+    summary: 'Compact tag right after a Session row\'s title, such as the owning execution location.',
+    doc: 'Compact tag right after a Session row\'s title, such as the owning\nexecution location. It also appears on a new Session before the first\nmessage, in archived rows and in search results.',
     registerOptions: [
       {
         name: 'id',
