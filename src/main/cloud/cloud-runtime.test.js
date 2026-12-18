@@ -492,7 +492,15 @@ test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, bil
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
 
-test('cloud-runtime defaults to https://whaleisle.net, migrates stale prefs, supports officialServerOrigin override, fails fast on unreachable OAuth, cancels pending flow, and sanitizes Chinese registration username', async () => {
+test('the previous Wisle host stays official only for the built-in service', () => {
+  const { resolveSessionServerMode } = require('./official-origin');
+  const previous = 'https://whaleisle.net';
+  assert.equal(resolveSessionServerMode(previous, 'https://wisle.net'), 'official');
+  assert.equal(resolveSessionServerMode(previous, 'https://custom.example'), 'self-hosted');
+  assert.equal(resolveSessionServerMode(previous, ''), 'self-hosted');
+});
+
+test('cloud-runtime defaults to https://wisle.net, migrates stale prefs, supports officialServerOrigin override, fails fast on unreachable OAuth, cancels pending flow, and sanitizes Chinese registration username', async () => {
   await withOwnedTempDir('wisle-cloud-ux-', async (tmpDir) => {
     const staleDir = path.join(tmpDir, 'stale-pref');
     fs.mkdirSync(staleDir, { recursive: true });
@@ -512,7 +520,7 @@ test('cloud-runtime defaults to https://whaleisle.net, migrates stale prefs, sup
     await staleRuntime.start();
     const migrated = staleRuntime.getState();
     assert.equal(migrated.serverMode, 'official');
-    assert.equal(migrated.serverOrigin, 'https://whaleisle.net');
+    assert.equal(migrated.serverOrigin, 'https://wisle.net');
     assert.equal(migrated.officialAvailable, true);
     assert.equal(migrated.signInPending, false);
     await staleRuntime.stop();
@@ -532,7 +540,7 @@ test('cloud-runtime defaults to https://whaleisle.net, migrates stale prefs, sup
     });
     await emptySelfRuntime.start();
     assert.equal(emptySelfRuntime.getState().serverMode, 'official');
-    assert.equal(emptySelfRuntime.getState().serverOrigin, 'https://whaleisle.net');
+    assert.equal(emptySelfRuntime.getState().serverOrigin, 'https://wisle.net');
     await emptySelfRuntime.stop();
 
     const freshDir = path.join(tmpDir, 'fresh');

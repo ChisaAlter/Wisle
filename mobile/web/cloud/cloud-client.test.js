@@ -295,7 +295,7 @@ test('cloud-store persists server origin, Wisle JWT, active spaceId, user summar
   assert.equal(loadCloudState(storage).accessToken, '');
   assert.equal(loadCloudState(storage).user, null);
 
-  assert.equal(OFFICIAL_CLOUD_URL, 'https://whaleisle.net');
+  assert.equal(OFFICIAL_CLOUD_URL, 'https://wisle.net');
 
   saveCloudSession({ serverOrigin: 'https://cloud.wisle.ai', accessToken: 'jwt2' }, storage);
   assert.equal(loadCloudSession(storage)?.serverOrigin, OFFICIAL_CLOUD_URL);
@@ -1966,7 +1966,7 @@ test('cloud-store preserves avatarUrl/hasPassword/updatedAtMs, bootstraps same-o
 
   // Same-origin bootstrap from wisle_web_session_record when dsh-wisle-cloud-session is empty
   const storage = createMemoryStorage();
-  const sameOriginLoc = { origin: 'https://whaleisle.net' };
+  const sameOriginLoc = { origin: 'https://wisle.net' };
   storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({
     v: 1,
     epoch: 'ep_web_1',
@@ -1984,7 +1984,7 @@ test('cloud-store preserves avatarUrl/hasPassword/updatedAtMs, bootstraps same-o
   }));
 
   const bootstrapped = loadCloudSession(storage, { location: sameOriginLoc });
-  assert.equal(bootstrapped?.serverOrigin, 'https://whaleisle.net');
+  assert.equal(bootstrapped?.serverOrigin, 'https://wisle.net');
   assert.equal(bootstrapped?.serverMode, 'official');
   assert.equal(bootstrapped?.accessToken, 'web_jwt_1');
   assert.equal(bootstrapped?.refreshToken, 'web_rt_1');
@@ -2056,7 +2056,7 @@ test('cloud-store preserves avatarUrl/hasPassword/updatedAtMs, bootstraps same-o
 
   // Mobile same-origin save mirrors back to wisle_web_*; same-origin logout clears wisle_web_*
   saveCloudSession({
-    serverOrigin: 'https://whaleisle.net',
+    serverOrigin: 'https://wisle.net',
     accessToken: 'mob_jwt_2',
     refreshToken: 'mob_rt_2',
     user: { id: 'usr_1', username: 'alice', displayName: 'Alice Mobile', avatarUrl: '/av2.png', hasPassword: true, updatedAtMs: 4000 },
@@ -2143,7 +2143,7 @@ test('fetchWithCloudAuth single-flight 401 refresh covers all REST ops, sends Id
         return { status: 200, json: { ok: true, data: { items: [], total: 0, limit: 10, offset: 0 } } };
       }
       if (method === 'GET' && path === '/api/v1/linked-servers') {
-        return { status: 200, json: { ok: true, data: { enabled: true, oidcIssuer: 'https://whaleisle.net', servers: [] } } };
+        return { status: 200, json: { ok: true, data: { enabled: true, oidcIssuer: 'https://wisle.net', servers: [] } } };
       }
       if (method === 'GET' && path === '/api/v1/devices') {
         return { status: 200, json: { ok: true, data: { items: [{ id: 'dev_1', name: 'Desktop', spaceName: 'Personal' }] } } };

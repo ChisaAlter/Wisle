@@ -351,6 +351,7 @@ test('remoteAppBaseUrl override rejects relay port', () => {
   assert.equal(normalizeRemoteConfig({ remoteAppBaseUrl: 'http://125.124.85.212:3389/dshd' }).remoteAppBaseUrl, '');
   assert.equal(normalizeRemoteConfig({ remoteAppBaseUrl: 'https://ayase.cn/dshd' }).remoteAppBaseUrl, '');
   assert.equal(normalizeRemoteConfig({ remoteAppBaseUrl: 'https://whaleisle.net/mobile' }).remoteAppBaseUrl, '');
+  assert.equal(normalizeRemoteConfig({ remoteAppBaseUrl: 'https://wisle.net/mobile' }).remoteAppBaseUrl, '');
 });
 
 test('remote migration changes only the retired built-in relay', () => {

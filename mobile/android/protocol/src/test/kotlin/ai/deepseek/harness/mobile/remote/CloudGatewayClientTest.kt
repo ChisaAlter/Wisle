@@ -51,11 +51,12 @@ class CloudGatewayClientTest {
         assertEquals("https://cloud.wisle.ai/mobile/v2/ws?spaceId=spc_1", wsUrl)
         assertFalse(wsUrl.contains("token"))
         assertFalse(wsUrl.contains("jwt"))
-        assertEquals("https://whaleisle.net", OFFICIAL_WISLE_CLOUD_URL)
+        assertEquals("https://wisle.net", OFFICIAL_WISLE_CLOUD_URL)
+        assertEquals(OFFICIAL_WISLE_CLOUD_URL, CloudGatewayClient.migrateLegacyOfficialServerUrl("https://whaleisle.net/"))
         assertTrue(CloudGatewayClient.isLegacyOfficialServerUrl("https://cloud.wisle.ai/"))
         assertTrue(CloudGatewayClient.isLegacyOfficialServerUrl("https://cloud.wisle.dev"))
         assertFalse(CloudGatewayClient.isLegacyOfficialServerUrl("https://self.example.com"))
-        assertEquals("https://whaleisle.net", CloudGatewayClient.migrateLegacyOfficialServerUrl("https://cloud.wisle.ai/"))
+        assertEquals("https://wisle.net", CloudGatewayClient.migrateLegacyOfficialServerUrl("https://cloud.wisle.ai/"))
         assertEquals("https://self.example.com", CloudGatewayClient.migrateLegacyOfficialServerUrl("https://self.example.com/"))
     }
 

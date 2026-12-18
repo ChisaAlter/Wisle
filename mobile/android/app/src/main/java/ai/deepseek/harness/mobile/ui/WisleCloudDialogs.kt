@@ -377,7 +377,7 @@ internal fun WisleCloudLoginDialog(
         Text("服务器类型", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CloudModeTab(
-                label = "官方云（whaleisle.net）",
+                label = "官方云（${OFFICIAL_WISLE_CLOUD_URL.removePrefix("https://")}）",
                 selected = useOfficial,
                 enabled = !vm.cloudAuthBusy,
                 modifier = Modifier.weight(1f),

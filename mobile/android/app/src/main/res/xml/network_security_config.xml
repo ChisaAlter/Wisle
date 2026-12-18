@@ -13,6 +13,7 @@
     </domain-config>
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">whaleisle.net</domain>
+        <domain includeSubdomains="true">wisle.net</domain>
         <domain includeSubdomains="true">wisle.ai</domain>
         <domain includeSubdomains="true">ayase.cn</domain>
         <domain includeSubdomains="true">deepseek.com</domain>

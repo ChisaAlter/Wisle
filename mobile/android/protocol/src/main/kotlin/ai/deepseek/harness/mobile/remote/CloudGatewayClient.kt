@@ -42,8 +42,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-const val OFFICIAL_WISLE_CLOUD_URL = "https://whaleisle.net"
-val LEGACY_OFFICIAL_WISLE_CLOUD_URLS: Set<String> = setOf("https://cloud.wisle.ai", "https://cloud.wisle.dev")
+const val OFFICIAL_WISLE_CLOUD_URL = "https://wisle.net"
+val LEGACY_OFFICIAL_WISLE_CLOUD_URLS: Set<String> = setOf(
+    "https://whaleisle.net",
+    "https://cloud.wisle.ai",
+    "https://cloud.wisle.dev",
+)
 private const val WISLE_CLIENT_VERSION = "0.4.0"
 
 @Serializable

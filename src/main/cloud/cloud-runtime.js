@@ -14,8 +14,9 @@ const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sy
 const { createWorkspaceMoveCoordinator } = require('./workspace-move-coordinator');
 const { createSpaceDriveSyncClient } = require('./space-drive-sync');
 const { createCloudWorkerMeteringController } = require('./cloud-worker-metering');
+const { resolveConfiguredOfficialOrigin, resolveSessionServerMode } = require('./official-origin');
 const {
-  resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
+  loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
   captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, createCloudTrustOps,
   createAuthAttemptController, resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist,
@@ -425,7 +426,7 @@ function createCloudRuntime(options) {
       sessionExpiredReason = '';
       credentialBroker.clearCache();
       if (cleanOrigin !== serverConfig.serverOrigin) {
-        serverConfig = saveServerPreference(userDataDir, cleanOrigin === officialOrigin ? 'official' : 'self-hosted', cleanOrigin);
+        serverConfig = saveServerPreference(userDataDir, resolveSessionServerMode(cleanOrigin, officialOrigin), cleanOrigin);
         serverInfo = null;
       }
       activeSession = sessionStore.save(buildSignedInSessionRecord({
@@ -459,7 +460,7 @@ function createCloudRuntime(options) {
       sessionExpired = false;
       sessionExpiredReason = '';
       serverConfig = {
-        mode: officialOrigin && activeSession.serverOrigin === officialOrigin ? 'official' : 'self-hosted',
+        mode: resolveSessionServerMode(activeSession.serverOrigin, officialOrigin),
         serverOrigin: activeSession.serverOrigin,
       };
       activeSpaceId = activeSession.activeSpaceId || null;
