@@ -42,7 +42,7 @@ async function walkCustomProviderForm(wc, helpers, openSettings, dismiss, rec) {
     return;
   }
   const filled = {
-    route: await typeIntoAriaField(wc, '^provider id$', 'dshdqa'),
+    route: await typeIntoAriaField(wc, '^提供商 id$|^provider id$', 'dshdqa'),
     name: await typeIntoAriaField(wc, '^显示名称$|^display name$', 'Dshd QA'),
     url: await typeIntoAriaField(wc, '^api 地址$|^base url$', 'https://ayase.cn/v1'),
     key: await typeIntoAriaField(wc, '^api 密钥$|^api key$', 'sk-dshd-qa-placeholder'),
@@ -179,13 +179,14 @@ async function walkPluginsAndMarket(wc, dismiss, rec) {
     return Boolean(dshDialogNamed('^设置$|^settings$') && nav?.getAttribute('aria-current') === 'true');
   });
   rec('market.section', Boolean(marketOpened && marketSection), 'desktop Settings market');
+  // Allow the catalog connection and response body deadlines to expire before checking the offline fallback.
   const discover = await waitUntil(() => pageEval(wc, () => {
     const tab = document.getElementById('market-tab-discover');
     const panel = document.getElementById('market-panel-discover');
     return tab?.getAttribute('aria-selected') === 'true'
       && panel?.querySelector('input[type="search"]')
       && panel?.querySelector('[data-market-count]') ? { ready: true } : null;
-  }), 10_000);
+  }), 25_000);
   rec('market.discover', Boolean(discover), discover ? '' : 'Settings market catalog or search missing');
 
   await pageEval(wc, () => document.getElementById('market-tab-installed')?.click());

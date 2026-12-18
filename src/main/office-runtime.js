@@ -76,6 +76,15 @@ function requiredEnginePackage(platform = process.platform, arch = process.arch)
   return null;
 }
 
+/**
+ * Newer kit releases pin platform engines independently of the JavaScript SDK.
+ * @param {{ version: string, optionalDependencies?: Record<string, string> }} kit
+ * @param {string} engineName
+ */
+function requiredEngineVersion(kit, engineName) {
+  return kit.optionalDependencies?.[engineName] ?? kit.version;
+}
+
 function defaultProjectRoot() {
   try {
     return require('./paths').projectRoot();
@@ -187,7 +196,8 @@ function resolveOfficeKit(harnessRoot) {
   if (!fs.existsSync(cli)) {
     throw new Error(`Office 组件缺少 CLI 入口：${cli}`);
   }
-  const version = JSON.parse(fs.readFileSync(manifestFile, 'utf8')).version;
+  const kit = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const { version } = kit;
   const engineName = requiredEnginePackage();
   if (!engineName) {
     return { cli, packageDir, version };
@@ -205,8 +215,9 @@ function resolveOfficeKit(harnessRoot) {
   }
   const enginePackageDir = path.dirname(engineManifestFile);
   const engineManifest = JSON.parse(fs.readFileSync(engineManifestFile, 'utf8'));
-  if (engineManifest.version !== version) {
-    throw new Error(`Office 引擎版本不匹配：${engineName}@${engineManifest.version}，kit 需要 ${version}`);
+  const engineVersion = requiredEngineVersion(kit, engineName);
+  if (engineManifest.version !== engineVersion) {
+    throw new Error(`Office 引擎版本不匹配：${engineName}@${engineManifest.version}，kit 需要 ${engineVersion}`);
   }
   const prebuildsFile = path.join(enginePackageDir, 'prebuilds.json');
   if (!fs.existsSync(prebuildsFile)) {
@@ -214,7 +225,7 @@ function resolveOfficeKit(harnessRoot) {
   }
   const prebuilds = JSON.parse(fs.readFileSync(prebuildsFile, 'utf8'));
   const target = `${process.platform}-${process.arch}`;
-  if (prebuilds.status !== 'built' || prebuilds.platform !== target || prebuilds.version !== version
+  if (prebuilds.status !== 'built' || prebuilds.platform !== target || prebuilds.version !== engineVersion
     || prebuilds.engine?.kind !== 'native' || typeof prebuilds.engine.executable !== 'string'
     || typeof prebuilds.engine.programDirectory !== 'string') {
     throw new Error(`Office 引擎清单无效：${prebuildsFile}（platform=${prebuilds.platform}，status=${prebuilds.status}）`);
@@ -398,6 +409,7 @@ module.exports = {
   OFFICE_SKILLS_DIRNAME,
   OFFICE_SKILL_FOLDERS,
   requiredEnginePackage,
+  requiredEngineVersion,
   officeRuntimeCandidates,
   readRuntimeManifest,
   officeRuntimeEnv,

@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
 const { RUNTIME_LINKS } = require('../src/shared/runtime-links');
 const { missingDeclaredEntries } = require('../src/main/plugin-runtime-files');
+const { requiredEngineVersion } = require('../src/main/office-runtime');
 const { assertExecutableIntegrity, formatWindowsProcessFailure } = require('./lib/windows-integrity.cjs');
 
 /** Follow installed production edges, including present optional and peer dependencies. */
@@ -241,16 +242,16 @@ function assertNoWasmAndValidLinks(harnessDest, kitDir, nm, forbidWasm, resolveP
 
 /**
  * @param {string} engineDir
- * @param {string} kitVersion
+ * @param {string} expectedVersion
  * @param {string} targetSlug
  */
-function assertEngineManifestAndFiles(engineDir, kitVersion, targetSlug) {
+function assertEngineManifestAndFiles(engineDir, expectedVersion, targetSlug) {
   const engineManifest = JSON.parse(fs.readFileSync(path.join(engineDir, 'package.json'), 'utf8'));
   const prebuilds = JSON.parse(fs.readFileSync(path.join(engineDir, 'prebuilds.json'), 'utf8'));
-  if (engineManifest.version !== kitVersion || prebuilds.version !== kitVersion || prebuilds.status !== 'built'
+  if (engineManifest.version !== expectedVersion || prebuilds.version !== expectedVersion || prebuilds.status !== 'built'
     || prebuilds.platform !== targetSlug || prebuilds.engine?.kind !== 'native'
     || typeof prebuilds.engine.executable !== 'string' || typeof prebuilds.engine.programDirectory !== 'string') {
-    throw new Error(`Office 引擎与 kit 不一致：kit@${kitVersion} engine@${engineManifest.version} prebuilds=${prebuilds.platform}/${prebuilds.status}`);
+    throw new Error(`Office 引擎与 kit 不一致：expected=${expectedVersion} engine@${engineManifest.version} prebuilds=${prebuilds.platform}/${prebuilds.status}`);
   }
   for (const relative of [prebuilds.engine.executable, prebuilds.engine.programDirectory]) {
     const file = path.join(engineDir, relative);
@@ -305,9 +306,10 @@ function verifyLibreOfficeKitClosure(harnessDest, target, options, helpers) {
     path.join(kitDir, 'lib', 'cli.js'), path.join(engineDir, 'prebuilds.json'),
   ].filter(file => !fs.existsSync(file));
   if (missingClosure.length > 0) throw new Error(`安装包的 LibreOffice Kit 闭包不完整：${missingClosure.join(', ')}`);
-  const kitVersion = JSON.parse(fs.readFileSync(path.join(kitDir, 'package.json'), 'utf8')).version;
+  const kit = JSON.parse(fs.readFileSync(path.join(kitDir, 'package.json'), 'utf8'));
+  const kitVersion = kit.version;
   pruneStaleOfficeSiblings(harnessDest, nm, kitDir, engineDir, enginePkgName, helpers);
-  assertEngineManifestAndFiles(engineDir, kitVersion, targetSlug);
+  assertEngineManifestAndFiles(engineDir, requiredEngineVersion(kit, `@deepseek-ai/${enginePkgName}`), targetSlug);
   assertNoWasmAndValidLinks(harnessDest, kitDir, nm, forbidWasm, helpers.resolvePackageFrom);
   return { kitVersion, engineDir };
 }

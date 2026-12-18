@@ -168,7 +168,7 @@ function dshField(pattern, root) {
 function dshCustomProviderCard(root) {
   const scope = root || document;
   const route = Array.from(scope.querySelectorAll('input, textarea')).find((el) =>
-    /^provider id$/i.test(el.getAttribute('aria-label') || ''));
+    /^提供商 id$|^provider id$/i.test(el.getAttribute('aria-label') || ''));
   if (!route) return null;
   let node = route.parentElement;
   while (node && node !== document.body) {

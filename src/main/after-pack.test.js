@@ -1281,6 +1281,17 @@ test('assertLibreOfficeKitEngine passes for win32-x64 and darwin-arm64 native en
     const ok = assertLibreOfficeKitEngine(valid, { platform, arch }, { forbidWasm: true });
     assert.equal(ok.kitVersion, '0.2.3');
 
+    const kitPath = path.join(valid, 'node_modules', '@deepseek-ai', 'libreoffice-kit', 'package.json');
+    const kit = JSON.parse(fs.readFileSync(kitPath, 'utf8'));
+    const engine = `@deepseek-ai/libreoffice-kit-${slug}`;
+    kit.version = '0.2.5';
+    kit.optionalDependencies = { [engine]: '0.2.3' };
+    fs.writeFileSync(kitPath, JSON.stringify(kit));
+    assert.equal(assertLibreOfficeKitEngine(valid, { platform, arch }).kitVersion, '0.2.5');
+    kit.optionalDependencies[engine] = '0.2.4';
+    fs.writeFileSync(kitPath, JSON.stringify(kit));
+    assert.throws(() => assertLibreOfficeKitEngine(valid, { platform, arch }), /Office 引擎与 kit 不一致/);
+
     const missing = fs.mkdtempSync(path.join(os.tmpdir(), `after-pack-lok-miss-${slug}-`));
     t.after(() => fs.rmSync(missing, { recursive: true, force: true }));
     writeLibreOfficeKitFixture(missing, slug, { withEngine: false });
