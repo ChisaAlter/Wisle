@@ -39,6 +39,7 @@ const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
 const PACKAGE_MANIFEST_RE = /^package(-lock)?\.json$/
 const MAX_TARGETED_HARNESS_PACKAGES = 6
+const MAX_GIT_DIFF_OUTPUT_BYTES = 64 * 1024 * 1024
 const DEP_FIELDS = /** @type {const} */ (['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'])
 
 /** @type {{ loaded: boolean, value: Map<string, Set<string>> | null }} */
@@ -502,7 +503,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   } else {
     const base = process.env.BASE_SHA
     const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || !base || /^0+$/.test(base)
-    const paths = manual ? [] : execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { encoding: 'utf8' }).split('\0').filter(Boolean)
+    const paths = manual
+      ? []
+      : execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], {
+        encoding: 'utf8',
+        maxBuffer: MAX_GIT_DIFF_OUTPUT_BYTES,
+      }).split('\0').filter(Boolean)
     const mainPush = !manual && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main'
     /** @param {string} rev */
     const manifest = (rev) => execFileSync('git', ['show', rev + ':package.json'], { encoding: 'utf8' })
