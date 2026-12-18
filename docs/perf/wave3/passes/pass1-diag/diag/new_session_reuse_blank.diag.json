@@ -1,0 +1,1894 @@
+{
+  "scenario": "new_session_reuse_blank",
+  "mode": "deep",
+  "paintedMs": 332.9,
+  "contentReadyMs": 219.7,
+  "longTasks": [
+    206,
+    94
+  ],
+  "metrics": {
+    "scriptMs": 263.3,
+    "layoutMs": 9.6,
+    "recalcStyleMs": 62.9,
+    "taskMs": 654.7,
+    "layoutCount": 6,
+    "recalcStyleCount": 25,
+    "nodes": 8273,
+    "nodesDelta": 749,
+    "listeners": 957,
+    "listenersDelta": 19,
+    "heapMb": 48.2
+  },
+  "navTraces": [
+    {
+      "navigationId": "blank-mxsasc7p-5",
+      "sessionId": "session-c4b26e52-fa98-4b8a-8026-bd8381813207",
+      "endpoint": "session/ensureBlank",
+      "clientRequestSentAt": 1797556598485,
+      "rendererSnapshotReceivedAt": 1797556598499,
+      "clientRttMs": 13.2,
+      "clientToHostQueueMs": 9,
+      "hostToRendererQueueMs": 4,
+      "host": {
+        "navigationId": "blank-mxsasc7p-5",
+        "sessionId": "session-c4b26e52-fa98-4b8a-8026-bd8381813207",
+        "source": "live",
+        "hostRequestReceivedAt": 1797556598494,
+        "hostPersistenceStatMs": 0,
+        "hostLogReadMs": 0.04,
+        "hostDecodeMs": 0,
+        "hostPrepareMs": 0,
+        "hostProjectionsMs": 0.93,
+        "hostPageBuildMs": 0.11,
+        "hostSnapshotSentAt": 1797556598495,
+        "hostTotalMs": 1.25,
+        "framesRead": 0,
+        "totalFrames": 0,
+        "bytesRead": 0,
+        "usedTailCache": false,
+        "payloadBytes": 258,
+        "blockCount": 0,
+        "recordCount": 3
+      }
+    }
+  ],
+  "trace": {
+    "clock": {
+      "perfNow": 20387.70000000298,
+      "dateNow": 1797556598484,
+      "timeOrigin": 1797556578096.9
+    },
+    "pid": 30584,
+    "mainTid": 2872,
+    "clickTs": 90895543488,
+    "selectorStats": [],
+    "marks": [
+      {
+        "name": "diag:click-start",
+        "at": 0
+      },
+      {
+        "name": "diag:click-sync-end",
+        "at": 2.76
+      },
+      {
+        "name": "diag:content-ready",
+        "at": 219.24
+      },
+      {
+        "name": "diag:painted",
+        "at": 332.47
+      }
+    ],
+    "wsMessageDispatch": [],
+    "tasks": [
+      {
+        "at": -232.61,
+        "ms": 229.86,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -232.61,
+        "ms": 229.83,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -1.08,
+        "ms": 4.43,
+        "src": null,
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 3.86
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 2.66
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.03
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.01
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -1.08,
+        "ms": 4.07,
+        "src": "Accept",
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 3.86
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 2.66
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.03
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.01
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 14.37,
+        "ms": 206.26,
+        "src": null,
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 206.19
+          },
+          "FunctionCall": {
+            "n": 19,
+            "ms": 199.52
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 31.33
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 17.61
+          },
+          "ScrollLayer": {
+            "n": 1,
+            "ms": 0.02
+          }
+        },
+        "styles": [
+          {
+            "at": 168.73,
+            "ms": 31.33,
+            "elementCount": 124,
+            "stack": [
+              "jr@client.js&rev=384e1b314a4f:6375:23471",
+              "@client.js&rev=384e1b314a4f:6377:5118",
+              "bi@client.js&rev=384e1b314a4f:6377:7213",
+              "@client.js&rev=384e1b314a4f:6377:11181"
+            ]
+          }
+        ],
+        "layouts": [
+          {
+            "at": 200.08,
+            "ms": 17.61,
+            "dirty": 105,
+            "total": 1461,
+            "stack": [
+              "jr@client.js&rev=384e1b314a4f:6375:23471",
+              "@client.js&rev=384e1b314a4f:6377:5118",
+              "bi@client.js&rev=384e1b314a4f:6377:7213",
+              "@client.js&rev=384e1b314a4f:6377:11181"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 220.66,
+        "ms": 10.29,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 3,
+            "ms": 0.76
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.79
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 2.16
+          },
+          "PrePaint": {
+            "n": 3,
+            "ms": 1.35
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 4,
+            "ms": 0.26
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.96
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.21
+          },
+          "Paint": {
+            "n": 25,
+            "ms": 2.6
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.29
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.63
+          },
+          "HitTest": {
+            "n": 2,
+            "ms": 0.4
+          }
+        },
+        "styles": [
+          {
+            "at": 220.69,
+            "ms": 0.05,
+            "elementCount": 0,
+            "stack": []
+          },
+          {
+            "at": 222.86,
+            "ms": 0.4,
+            "elementCount": 5,
+            "stack": []
+          },
+          {
+            "at": 225.42,
+            "ms": 0.31,
+            "elementCount": 5,
+            "stack": [
+              "captureTop@client.js&rev=384e1b314a4f:6389:53004",
+              "handleResize@client.js&rev=384e1b314a4f:6389:10630",
+              "@client.js&rev=384e1b314a4f:6389:7857"
+            ]
+          }
+        ],
+        "layouts": [
+          {
+            "at": 223.26,
+            "ms": 0.96,
+            "dirty": 22,
+            "total": 1484,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 220.66,
+        "ms": 10.25,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 3,
+            "ms": 0.76
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.79
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 2.16
+          },
+          "PrePaint": {
+            "n": 3,
+            "ms": 1.35
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 4,
+            "ms": 0.26
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.96
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.21
+          },
+          "Paint": {
+            "n": 25,
+            "ms": 2.6
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.29
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.63
+          },
+          "HitTest": {
+            "n": 2,
+            "ms": 0.4
+          }
+        },
+        "styles": [
+          {
+            "at": 220.69,
+            "ms": 0.05,
+            "elementCount": 0,
+            "stack": []
+          },
+          {
+            "at": 222.86,
+            "ms": 0.4,
+            "elementCount": 5,
+            "stack": []
+          },
+          {
+            "at": 225.42,
+            "ms": 0.31,
+            "elementCount": 5,
+            "stack": [
+              "captureTop@client.js&rev=384e1b314a4f:6389:53004",
+              "handleResize@client.js&rev=384e1b314a4f:6389:10630",
+              "@client.js&rev=384e1b314a4f:6389:7857"
+            ]
+          }
+        ],
+        "layouts": [
+          {
+            "at": 223.26,
+            "ms": 0.96,
+            "dirty": 22,
+            "total": 1484,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 230.98,
+        "ms": 94.97,
+        "src": null,
+        "breakdown": {
+          "FunctionCall": {
+            "n": 5,
+            "ms": 94.59
+          },
+          "MinorGC": {
+            "n": 1,
+            "ms": 2.94
+          },
+          "V8.GC_SCAVENGER": {
+            "n": 1,
+            "ms": 2.88
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 4.65
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 230.98,
+        "ms": 94.92,
+        "src": "Notify",
+        "breakdown": {
+          "FunctionCall": {
+            "n": 5,
+            "ms": 94.59
+          },
+          "MinorGC": {
+            "n": 1,
+            "ms": 2.94
+          },
+          "V8.GC_SCAVENGER": {
+            "n": 1,
+            "ms": 2.88
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 4.65
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 326.47,
+        "ms": 10.18,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 3.88
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 1.28
+          },
+          "EventDispatch:scroll": {
+            "n": 1,
+            "ms": 0.64
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 1.4
+          },
+          "FireAnimationFrame": {
+            "n": 2,
+            "ms": 0.36
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.19
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.37
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.25
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.92
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.64
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.23
+          }
+        },
+        "styles": [
+          {
+            "at": 326.5,
+            "ms": 3.47,
+            "elementCount": 26,
+            "stack": []
+          },
+          {
+            "at": 334.15,
+            "ms": 0.41,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 329.98,
+            "ms": 1.28,
+            "dirty": 30,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 326.47,
+        "ms": 10.16,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 3.88
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 1.28
+          },
+          "EventDispatch:scroll": {
+            "n": 1,
+            "ms": 0.64
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 1.4
+          },
+          "FireAnimationFrame": {
+            "n": 2,
+            "ms": 0.36
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.19
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.37
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.25
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.92
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.64
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.23
+          }
+        },
+        "styles": [
+          {
+            "at": 326.5,
+            "ms": 3.47,
+            "elementCount": 26,
+            "stack": []
+          },
+          {
+            "at": 334.15,
+            "ms": 0.41,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 329.98,
+            "ms": 1.28,
+            "dirty": 30,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 336.98,
+        "ms": 4.88,
+        "src": null,
+        "breakdown": {
+          "FunctionCall": {
+            "n": 1,
+            "ms": 4.68
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 336.98,
+        "ms": 4.82,
+        "src": "PostDispatchNextMessageFromPipe",
+        "breakdown": {
+          "FunctionCall": {
+            "n": 1,
+            "ms": 4.68
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 344.87,
+        "ms": 9.25,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 3.01
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.54
+          },
+          "EventDispatch:transitionrun": {
+            "n": 6,
+            "ms": 0.42
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 0.61
+          },
+          "EventDispatch:transitionstart": {
+            "n": 6,
+            "ms": 0.42
+          },
+          "EventDispatch:animationstart": {
+            "n": 1,
+            "ms": 0.09
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.11
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.88
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.74
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.71
+          }
+        },
+        "styles": [
+          {
+            "at": 344.92,
+            "ms": 1.85,
+            "elementCount": 7,
+            "stack": []
+          },
+          {
+            "at": 349.11,
+            "ms": 1.16,
+            "elementCount": 12,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 346.78,
+            "ms": 0.54,
+            "dirty": 3,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 344.87,
+        "ms": 9.19,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 3.01
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.54
+          },
+          "EventDispatch:transitionrun": {
+            "n": 6,
+            "ms": 0.42
+          },
+          "FunctionCall": {
+            "n": 15,
+            "ms": 0.61
+          },
+          "EventDispatch:transitionstart": {
+            "n": 6,
+            "ms": 0.42
+          },
+          "EventDispatch:animationstart": {
+            "n": 1,
+            "ms": 0.09
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.11
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.88
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.74
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.71
+          }
+        },
+        "styles": [
+          {
+            "at": 344.92,
+            "ms": 1.85,
+            "elementCount": 7,
+            "stack": []
+          },
+          {
+            "at": 349.11,
+            "ms": 1.16,
+            "elementCount": 12,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 346.78,
+            "ms": 0.54,
+            "dirty": 3,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 364.22,
+        "ms": 5.12,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 1.96
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.13
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.15
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 1.16
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.4
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.27
+          }
+        },
+        "styles": [
+          {
+            "at": 365.26,
+            "ms": 1.96,
+            "elementCount": 14,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 364.23,
+        "ms": 5.09,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 1.96
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.13
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.15
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 1.16
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.4
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.27
+          }
+        },
+        "styles": [
+          {
+            "at": 365.26,
+            "ms": 1.96,
+            "elementCount": 14,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 370.12,
+        "ms": 5.32,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 1.46
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.15
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.32
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.77
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.96
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.49
+          }
+        },
+        "styles": [
+          {
+            "at": 371.55,
+            "ms": 1.46,
+            "elementCount": 14,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 370.12,
+        "ms": 5.3,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 1.46
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.15
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.32
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.77
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.96
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.49
+          }
+        },
+        "styles": [
+          {
+            "at": 371.55,
+            "ms": 1.46,
+            "elementCount": 14,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 382.47,
+        "ms": 5.1,
+        "src": null,
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "EventDispatch:transitionend": {
+            "n": 6,
+            "ms": 1.36
+          },
+          "FunctionCall": {
+            "n": 42,
+            "ms": 0.9
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.6
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.27
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.11
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.67
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.7
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.24
+          }
+        },
+        "styles": [
+          {
+            "at": 384.94,
+            "ms": 0.6,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 382.49,
+        "ms": 5.05,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "EventDispatch:transitionend": {
+            "n": 6,
+            "ms": 1.36
+          },
+          "FunctionCall": {
+            "n": 42,
+            "ms": 0.9
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.6
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.27
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.11
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.67
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.7
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.24
+          }
+        },
+        "styles": [
+          {
+            "at": 384.94,
+            "ms": 0.6,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 523.11,
+        "ms": 4.5,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.94
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.69
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.25
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.14
+          },
+          "Paint": {
+            "n": 2,
+            "ms": 0.66
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.89
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.25
+          }
+        },
+        "styles": [
+          {
+            "at": 523.26,
+            "ms": 0.94,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 524.21,
+            "ms": 0.69,
+            "dirty": 11,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 523.11,
+        "ms": 4.47,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.94
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.69
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.25
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.14
+          },
+          "Paint": {
+            "n": 2,
+            "ms": 0.66
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.89
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.25
+          }
+        },
+        "styles": [
+          {
+            "at": 523.26,
+            "ms": 0.94,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 524.21,
+            "ms": 0.69,
+            "dirty": 11,
+            "total": 1505,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 686.5,
+        "ms": 29.99,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 686.51,
+        "ms": 29.95,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      }
+    ],
+    "invalidations": [
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | #text",
+        "count": 197
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN",
+        "count": 148
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | DIV class='_1T_WXq_body'",
+        "count": 138
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='-kH-xq_mark -kH-xq_markUnloaded'",
+        "count": 111
+      },
+      {
+        "key": "LayoutInvalidationTracking | Size changed | ",
+        "count": 82
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | path",
+        "count": 35
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='line'",
+        "count": 24
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='-kH-xq_mark'",
+        "count": 21
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates subtree | DIV class='aTzcGq_list aTzcGq_flatList' | sel=[{\"selector\":\".aTzcGq_flatList > * + *\",\"style_sheet_id\":\"style-sheet-30584-1\"},{\"selector\":\".dsh-bots-ui-card > * + *\",\"style_sheet_id\":\"style-sheet-30584-2\"},{\"selector\":\"._5eZyAa_sessionRunInner > ",
+        "count": 20
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='aTzcGq_list aTzcGq_flatList'",
+        "count": 20
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | use",
+        "count": 18
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | path",
+        "count": 18
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | svg",
+        "count": 15
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Animation | DIV class='X7_FhW_tab X7_FhW_tabActive'",
+        "count": 12
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | #text",
+        "count": 9
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | use",
+        "count": 7
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :has | DIV class='htzjZa_card' | set=\"0x481c0631fdc0\"",
+        "count": 6
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :has | DIV class='htzjZa_card' | set=\"0x481c00a48aa0\"",
+        "count": 6
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | DIV class='_1T_WXq_widthHandle'",
+        "count": 6
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | LI",
+        "count": 6
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV class='X7_FhW_tab'",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='X7_FhW_tab'",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | DIV class='htzjZa_dock'",
+        "count": 5
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :has | DIV class='htzjZa_dock' | set=\"0x481c0631fdc0\"",
+        "count": 5
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :has | DIV class='htzjZa_dock' | set=\"0x481c00a48aa0\"",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Animation | SPAN class='_8IwqmG_text _5eZyAa_title'",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Animation | DIV class='_5eZyAa_sessionRow _5eZyAa_sessionCard'",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Animation | SPAN class='X7_FhW_leadingIcon'",
+        "count": 5
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Animation | DIV class='X7_FhW_tab'",
+        "count": 5
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV class='X7_FhW_tab X7_FhW_tabActive'",
+        "count": 4
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='X7_FhW_tab X7_FhW_tabActive'",
+        "count": 4
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | HEADER class='_1T_WXq_header'",
+        "count": 4
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | circle",
+        "count": 4
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='b_OabG_residentSlotHidden'",
+        "count": 4
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | BUTTON class='Ik6hAa_trigger'",
+        "count": 4
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | BUTTON class='Ik6hAa_trigger'",
+        "count": 4
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | DIV class='htzjZa_dockLeading'",
+        "count": 4
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | SPAN",
+        "count": 4
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='b_OabG_historyHidden'",
+        "count": 4
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV class='_5eZyAa_sessionRow _5eZyAa_sessionCard'",
+        "count": 3
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='_5eZyAa_sessionRow _5eZyAa_sessionCard'",
+        "count": 3
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | HEADER class='_1T_WXq_header _1T_WXq_headerNoTabs'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | symbol id='dsw-icon-chevron-down-outline-medium'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='zXHohG_root'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='VqQUOW_button VqQUOW_ghost VqQUOW_sm xaoXXa_chevron'",
+        "count": 3
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | HEADER class='_1T_WXq_header _1T_WXq_headerBlank _1T_WXq_headerNoTabs'",
+        "count": 3
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | HEADER class='_1T_WXq_header _1T_WXq_headerBlank _1T_WXq_headerNoTabs'",
+        "count": 3
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV class='b_OabG_residentSlotHidden'",
+        "count": 3
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV class='_1T_WXq_scrollBody'",
+        "count": 3
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='_1T_WXq_scrollBody'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | rect",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='-kH-xq_mark -kH-xq_markActive'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | DIV class='b_OabG_flowItem'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Size changed | svg",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | DIV class='X7_FhW_tab X7_FhW_tabActive'",
+        "count": 3
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='_5eZyAa_monogram _5eZyAa_monogramTone4'",
+        "count": 2
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Affected by :has() | DIV class='aTzcGq_root'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='Aq2HYq_text'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='Aq2HYq_clip'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='Aq2HYq_label'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='_74aJBq_rule'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | symbol id='dsw-icon-panel-left-outline-medium'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='lUs1YW_toggle'",
+        "count": 2
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | HEADER class='_1T_WXq_header _1T_WXq_headerBlank'",
+        "count": 2
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | HEADER class='_1T_WXq_header _1T_WXq_headerBlank'",
+        "count": 2
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | attr [aria-label] | BUTTON class='Ik6hAa_trigger' | set=\"0x481c00185040\"",
+        "count": 2
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | attr [title] | BUTTON class='Ik6hAa_trigger' | set=\"0x481c00185040\"",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='Kh8bPG_label'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | BUTTON class='Kh8bPG_pill'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | SPAN class='Kh8bPG_anchor'",
+        "count": 2
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :empty | DIV | set=\"0x481c06330d80\"",
+        "count": 2
+      },
+      {
+        "key": "ScheduleStyleInvalidationTracking | pseudo :empty | DIV | set=\"0x481c00a48860\"",
+        "count": 2
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates self | DIV",
+        "count": 2
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV",
+        "count": 2
+      },
+      {
+        "key": "StyleInvalidatorInvalidationTracking | Invalidation set invalidates subtree | DIV class='_1T_WXq_body' | sel=[{\"selector\":\".aTzcGq_flatList > * + *\",\"style_sheet_id\":\"style-sheet-30584-1\"},{\"selector\":\".dsh-bots-ui-card > * + *\",\"style_sheet_id\":\"style-sheet-30584-2\"},{\"selector\":\"._5eZyAa_sessionRunInner > ",
+        "count": 2
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Related style rule | DIV class='_1T_WXq_body'",
+        "count": 2
+      },
+      {
+        "key": "StyleRecalcInvalidationTracking | Attribute | DIV class='b_OabG_residentSlotHidden'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | P",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Removed from layout | HEADER class='_1T_WXq_header _1T_WXq_headerBlank'",
+        "count": 2
+      },
+      {
+        "key": "LayoutInvalidationTracking | Added to layout | symbol id='dsw-icon-chevron-down-outline-regular'",
+        "count": 2
+      }
+    ]
+  },
+  "dom": {
+    "addedTotal": 80,
+    "removedTotal": 255,
+    "listenerAddTotal": 5,
+    "listenerRemoveTotal": 6,
+    "onclickPropertySets": 6,
+    "onclickBy": [
+      {
+        "key": "div[data-row-key]._5eZyAa_sessionRow._5eZyAa_sessionCard :: f5>f6",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "button.FIgfvG_workspace :: f93>f16",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "button.DAxu4q_seat :: f24>f94",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "button[data-cloud-target-selector].dshc-machineTrigger :: f24>f28",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "button[data-dsh-session-tab-close].X7_FhW_closeBtn :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "div[data-dsh-session-tab][data-active].X7_FhW_tab.X7_FhW_tabActive :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "added": [
+      {
+        "key": "f16>f17>f18>f19>f21 | div[data-composer-flow]._1T_WXq_heroWorkspaceRow < div._1T_WXq_composerStack._1T_WXq_composerHero < div[data-composer-resident]._1T_WXq_composerResident",
+        "count": 1,
+        "nodes": 22
+      },
+      {
+        "key": "f96>f16>f17>f18>f19 | div.FIgfvG_root < div._1T_WXq_composerStack._1T_WXq_composerHero < div[data-composer-resident]._1T_WXq_composerResident",
+        "count": 1,
+        "nodes": 13
+      },
+      {
+        "key": "f7>f8>f19>f21>f15 | div[data-dsh-session-tab][data-active].X7_FhW_tab.X7_FhW_tabActive < div.X7_FhW_strip < div[data-dsh-session-tabs].X7_FhW_bar",
+        "count": 1,
+        "nodes": 11
+      },
+      {
+        "key": "f28>f43>f44>f21>f33 | div.dshc-heroTarget < div[data-slot] < div.htzjZa_dockLeading",
+        "count": 1,
+        "nodes": 10
+      },
+      {
+        "key": "f5>f6>f14>f9>f10 | span.oGGY5W_root < div.aTzcGq_list.aTzcGq_flatList < div.aTzcGq_treeBody.aTzcGq_wide",
+        "count": 1,
+        "nodes": 6
+      },
+      {
+        "key": "(no-fiber) | span.Ik6hAa_triggerLabel.Ik6hAa_initialLabel",
+        "count": 1,
+        "nodes": 5
+      },
+      {
+        "key": "f55>f56>f19>f21>f15 | div[data-sidebar-right-session]._7aAgZa_session < div[data-slot] < div[data-rightbar-col][data-dsh-frame-region].Bh-UOW_detailsCol",
+        "count": 1,
+        "nodes": 4
+      },
+      {
+        "key": "(no-fiber) | title < head < html[data-window-material-supported][data-window-crystal-supported]",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "f40>f10>f57>f42>f19 | p < div[data-composer-input][data-phase].htzjZa_input < div.htzjZa_grow",
+        "count": 1,
+        "nodes": 2
+      },
+      {
+        "key": "f58>f41>f31>f21>f32 | span[data-dsh-motion].Ik6hAa_triggerLabel < button.Ik6hAa_trigger < div.Ik6hAa_root",
+        "count": 1,
+        "nodes": 2
+      },
+      {
+        "key": "f15>f95>f19>f21>f15 | div[data-slot] < div.LKe63G_root < div[data-slot]",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "f30>f31>f21>f32>f33 | div[data-dshd-caption]._1T_WXq_blankCaption < div._1T_WXq_titleRow < header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "f35>f19>f21>f36>f37 | canvas[data-home-whale].tgj1hW_canvas < div.tgj1hW_layer < div[data-slot]",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "removed": [
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeTop -/ button[data-index][data-slot-key].-kH-xq_mark.-kH-xq_markUnloaded",
+        "count": 74,
+        "nodes": 74
+      },
+      {
+        "key": "f30>f31>f21>f32>f33 | div._1T_WXq_titleRow < header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank -/ div[data-desktop-trailing-bar][data-window-drag-controls]._1T_WXq_singleRowTrailing",
+        "count": 1,
+        "nodes": 57
+      },
+      {
+        "key": "f9>f10>f11>f12>f13 | div.aTzcGq_list.aTzcGq_flatList < div.aTzcGq_treeBody.aTzcGq_wide -/ span.oGGY5W_root",
+        "count": 1,
+        "nodes": 28
+      },
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeBottom -/ button[data-index][data-slot-key].-kH-xq_mark.-kH-xq_markUnloaded",
+        "count": 23,
+        "nodes": 23
+      },
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeTop -/ button[data-index][data-slot-key].-kH-xq_mark",
+        "count": 14,
+        "nodes": 14
+      },
+      {
+        "key": "f42>f19>f21>f15>f16 | div[data-composer-dock].htzjZa_dock < div.htzjZa_dockShell -/ div.htzjZa_dockTrailing",
+        "count": 1,
+        "nodes": 14
+      },
+      {
+        "key": "f15>f42>f19>f21>f15 | div[data-slot] < div.htzjZa_dockLeading -/ div.dshc-heroTarget",
+        "count": 1,
+        "nodes": 10
+      },
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeBottom -/ button[data-index][data-slot-key].-kH-xq_mark",
+        "count": 6,
+        "nodes": 6
+      },
+      {
+        "key": "f41>f31>f21>f32>f33 | button.Ik6hAa_trigger < div.Ik6hAa_root -/ span.Ik6hAa_triggerLabel.Ik6hAa_initialLabel",
+        "count": 1,
+        "nodes": 5
+      },
+      {
+        "key": "f30>f31>f21>f32>f33 | div._1T_WXq_titleRow < header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank -/ div._1T_WXq_singleRowLeft",
+        "count": 1,
+        "nodes": 4
+      },
+      {
+        "key": "f15>f53>f54>f19>f21 | div[data-slot] < div[data-rightbar-col][data-dsh-frame-region].Bh-UOW_detailsCol -/ div[data-sidebar-right-session]._7aAgZa_session",
+        "count": 1,
+        "nodes": 4
+      },
+      {
+        "key": "f62>f80>f82>f91>f74 | div.b_OabG_frame < div[data-chat-resident-slot].b_OabG_residentSlotHidden -/ div[data-chat-aside].b_OabG_asideSlot",
+        "count": 1,
+        "nodes": 3
+      },
+      {
+        "key": "f49>f50>f1>f75>f47 | div[data-conversation-content][data-conversation-region]._1T_WXq_body < div[data-phase][data-dsh-chat]._1T_WXq_root -/ div[data-side][data-width-handle]._1T_WXq_widthHandle",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "(no-fiber) | title < head -/ ##text",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeTop -/ button[data-index][data-slot-key].-kH-xq_mark.-kH-xq_markActive",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "f41>f31>f21>f32>f33 | button.Ik6hAa_trigger < div.Ik6hAa_root -/ span[data-dsh-motion].Ik6hAa_triggerLabel",
+        "count": 1,
+        "nodes": 2
+      },
+      {
+        "key": "f40>f10>f57>f42>f19 | div[data-composer-input][data-phase].htzjZa_input < div.htzjZa_grow -/ p",
+        "count": 1,
+        "nodes": 2
+      },
+      {
+        "key": "f38>f39>f19>f21>f15 | div[data-conversation-view-area][data-conversation-view-blank]._1T_WXq_viewArea < div[data-slot] -/ div[data-slot]",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "f95>f19>f21>f15>f97 | div.LKe63G_root < div[data-slot] -/ div[data-slot]",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "f61>f62>f80>f82>f91 | div.-kH-xq_marks < div.-kH-xq_scroller.-kH-xq_fadeBottom -/ button[data-index][data-slot-key].-kH-xq_mark.-kH-xq_markActive",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "attrs": [
+      {
+        "key": "aria-label @ button.Ik6hAa_trigger < div.Ik6hAa_root :: f41>f31",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "title @ button.Ik6hAa_trigger < div.Ik6hAa_root :: f41>f31",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "inert @ div[data-chat-resident-slot].b_OabG_residentSlotHidden < div[data-chat-resident-host].b_OabG_residentHost :: f91>f74",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "autocapitalize @ div[data-composer-input][data-phase].htzjZa_input < div.htzjZa_grow :: f40>f10",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "style{--dsh-composer-live-height: 823px; --dsh-composer-height: 823px; --dsh-conversation-viewport-height: 823px; --dsh-compos} @ div[data-conversation-scroll][data-chat-active]._1T_WXq_scrollBody < div.tgj1hW_layer :: f16>f17",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "class{+-kH-xq_fadeBottom} @ div.-kH-xq_scroller.-kH-xq_fadeTop < nav.-kH-xq_frame :: f61>f62",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "data-entering @ div[data-dsh-session-tab][data-active].X7_FhW_tab.X7_FhW_tabActive < div.X7_FhW_strip :: f7>f8",
+        "count": 2,
+        "nodes": 2
+      },
+      {
+        "key": "aria-selected @ div[data-dsh-session-tab].X7_FhW_tab < div.X7_FhW_strip :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-active @ div[data-dsh-session-tab].X7_FhW_tab < div.X7_FhW_strip :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{-X7_FhW_tabActive} @ div[data-dsh-session-tab].X7_FhW_tab < div.X7_FhW_strip :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{-_5eZyAa_selected} @ div[data-row-key]._5eZyAa_sessionRow._5eZyAa_sessionCard < span.oGGY5W_root :: f5>f6",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "aria-selected @ div[data-row-key]._5eZyAa_sessionRow._5eZyAa_sessionCard < span.oGGY5W_root :: f5>f6",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "style{height: 3660px; flex: 0 0 auto;} @ div[data-virtual-spacer] < div.aTzcGq_list.aTzcGq_flatList :: f9>f10",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-dshd-caption @ div._1T_WXq_titleRow < header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank :: f30>f31",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+_1T_WXq_headerBlank} @ header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank < div[data-slot] :: f30>f31",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "aria-hidden @ header[data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank < div[data-slot] :: f30>f31",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+_1T_WXq_headerBlank} @ header[data-dsh-header][data-desktop-single-header]._1T_WXq_header._1T_WXq_headerBlank < div[data-slot] :: f34>f19",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+b_OabG_residentSlotHidden -b_OabG_residentSlotActive} @ div[data-chat-resident-slot].b_OabG_residentSlotHidden < div[data-chat-resident-host].b_OabG_residentHost :: f91>f74",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-chat-resident-active @ div[data-chat-resident-slot].b_OabG_residentSlotHidden < div[data-chat-resident-host].b_OabG_residentHost :: f91>f74",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "aria-hidden @ div[data-chat-resident-slot].b_OabG_residentSlotHidden < div[data-chat-resident-host].b_OabG_residentHost :: f91>f74",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "hidden @ div[data-conversation-resident-view]._1T_WXq_residentView < div[data-conversation-view-area][data-conversation-view-blank]._1T_WXq_viewArea :: f38>f39",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-conversation-view-blank @ div[data-conversation-view-area][data-conversation-view-blank]._1T_WXq_viewArea < div[data-slot] :: f38>f39",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-has-chat-flow @ div[data-conversation-scroll][data-chat-active]._1T_WXq_scrollBody < div.tgj1hW_layer :: f16>f17",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-placeholder @ div[data-composer-input][data-phase].htzjZa_input < div.htzjZa_grow :: f40>f10",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "aria-label @ div[data-composer-input][data-phase].htzjZa_input < div.htzjZa_grow :: f40>f10",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-composer-footer @ div[data-composer-dock].htzjZa_dock < div.htzjZa_dockShell :: f42>f19",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+htzjZa_hero} @ div.htzjZa_root.htzjZa_hero < div[data-slot] :: f42>f19",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+_1T_WXq_composerHero} @ div._1T_WXq_composerStack._1T_WXq_composerHero < div[data-composer-resident]._1T_WXq_composerResident :: f16>f17",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-conversation-session @ div[data-conversation-content][data-conversation-region]._1T_WXq_body < div[data-phase][data-dsh-chat]._1T_WXq_root :: f49>f50",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-content-phase @ div[data-conversation-content][data-conversation-region]._1T_WXq_body < div[data-phase][data-dsh-chat]._1T_WXq_root :: f49>f50",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-phase @ div[data-phase][data-dsh-chat]._1T_WXq_root < div[data-slot] :: f51>f52",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "tabindex @ button[data-dsh-session-tab-close].X7_FhW_closeBtn < span.X7_FhW_trailing :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "tabindex @ div[data-dsh-session-tab].X7_FhW_tab < div.X7_FhW_strip :: f7>f8",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "class{+-kH-xq_fadeBottom} @ div.-kH-xq_scroller.-kH-xq_fadeBottom < nav.-kH-xq_frame :: f61>f62",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-window-drag-recall @ body[data-window-drag-recall] < html[data-window-material-supported][data-window-crystal-supported] :: (no-fiber)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "data-window-drag-recall @ body < html[data-window-material-supported][data-window-crystal-supported] :: (no-fiber)",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "listenerAdds": [
+      {
+        "key": "abort @ AbortSignal :: waitForOpen (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:79758) <- ClientSessionReference.attachOpening (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:80533) <- ClientSessions.retain (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:82772) <- http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:52983 <- ClientSessions.transactRetention (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:82357) <- UiWorkspaceService.runRetentionTransaction (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:52584) <- UiWorkspaceService.replaceMain (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:52924) <- UiWorkspaceService.openWorkspaceSession (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:41696)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "abort @ AbortSignal :: waitForOpen (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:79758) <- ClientSessionReference.attachOpening (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:80533) <- ClientSessions.retain (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:82772) <- RecentSessionViews.acquire (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:32248) <- RecentSessionViews.show (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:29208) <- http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:53627 <- ClientSessions.transactRetention (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:82357) <- UiWorkspaceService.runRetentionTransaction (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-client-ui-cordis/client.js,@deepseek-ai/dsh-client-ui-deliverables/client.js,@deepseek-ai/dsh-client-ui-action-cards/client.js,@deepseek-ai/dsh-client-ui-creation-recommendations/client.js,@deepseek-ai/dsh-client-ui-plugin-recommendations/client.js,@deepseek-ai/dsh-client-ui-workspace/client.js,@deepseek-ai/dsh-client-ui-directory-picker-browse/client.js,@deepseek-ai/dsh-client-ui-workflow-run/client.js,@deepseek-ai/dsh-client-ui-input-trigger/client.js,@deepseek-ai/dsh-client-ui-commands/client.js,@deepseek-ai/dsh-client-ui-skill/client.js,@deepseek-ai/dsh-client-ui-agent-team/client.js,@deepseek-ai/dsh-client-ui-subagent/client.js,@deepseek-ai/dsh-client-ui-reference/client.js,@deepseek-ai/dsh-client-ui-secret-mask/client.js,@deepseek-ai/dsh-client-ui-jobs/client.js,@deepseek-ai/dsh-client-ui-schedule/client.js,@deepseek-ai/dsh-client-ui-session-panel/client.js,@deepseek-ai/dsh-client-ui-goal/client.js,@deepseek-ai/dsh-client-ui-message-feedback/client.js,@deepseek-ai/dsh-client-ui-model-selection/client.js,@deepseek-ai/dsh-client-ui-permission-presets/client.js,@deepseek-ai/dsh-client-ui-agent-preset/client.js,@deepseek-ai/dsh-client-ui-entry-customization/client.js,@deepseek-ai/dsh-client-ui-settings-session-log/client.js,@deepseek-ai/dsh-client-ui-settings-shell/client.js,@deepseek-ai/dsh-client-ui-settings-agent-loop/client.js,@deepseek-ai/dsh-client-ui-settings-subagent/client.js,@deepseek-ai/dsh-client-ui-settings-web-search/client.js,@deepseek-ai/dsh-client-ui-plan/client.js,@deepseek-ai/dsh-client-ui-user-questions/client.js,@deepseek-ai/dsh-client-ui-trajectory/client.js,@deepseek-ai/dsh-client-ui-settings-remote/client.js,@deepseek-ai/dsh-client-ui-settings-mcp/client.js,@deepseek-ai/dsh-client-ui-settings-skills/client.js,@deepseek-ai/dsh-client-ui-plugin-market/client.js,dsh-pad/client.js,dsh-usage-panel/client.js,@xmanrui/dsh-im/client.js,dsh-cloud/client.js,@deepseek-ai/dsh-client-ui-settings-market/client.js,dsh-whale/client.js,dsh-remote/client.js&rev=a0beab51f1a5:23:52584)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "abort @ AbortSignal :: waitForOpen (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:79758) <- ClientSessionReference.attachOpening (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:80533) <- ClientSessions.retain (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:82772) <- new SidebarSessionView (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6228:55375) <- SidebarSessionViews.select (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6228:56646) <- sync (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6228:132295) <- bp (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:128:105825) <- UiSession.commitMain (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:4610:18827)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "visibilitychange @ document :: attachPixelWhale (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6449:9536) <- http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6449:10738 <- Zh (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:24626) <- r_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:32904) <- n_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:31796) <- Zj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:31341) <- Jj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:41389) <- $a (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:40731)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "change @ MediaQueryList :: attachPixelWhale (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6449:9586) <- http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6449:10738 <- Zh (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:24626) <- r_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:32904) <- n_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:31796) <- Zj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:31341) <- Jj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:41389) <- $a (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:40731)",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "listenerRemoves": [
+      {
+        "key": "abort @ AbortSignal :: waitForOpen (http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:430:79897)",
+        "count": 3,
+        "nodes": 3
+      },
+      {
+        "key": "keydown @ document :: http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6431:19147 <- Wh (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:22557) <- el (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:24308) <- ko (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:42661) <- Jj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:41705) <- $a (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:40731) <- s_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:37271) <- Li (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:65:3273)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "copy @ document :: http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6431:19202 <- Wh (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:22557) <- el (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:24308) <- ko (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:42661) <- Jj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:41705) <- $a (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:40731) <- s_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:37271) <- Li (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:65:3273)",
+        "count": 1,
+        "nodes": 1
+      },
+      {
+        "key": "pointerdown @ document :: http://127.0.0.1:60471/plugins/??@deepseek-ai/dsh-typert-registry/client.js,@deepseek-ai/dsh-api-gateway/client.js,@deepseek-ai/dsh-api-remote-access/client.js,dsh-deepseek-tools/client.js,@deepseek-ai/dsh-client-ui-visual-replies/client.js,@deepseek-ai/dsh-session-log-export/client.js,@deepseek-ai/dsh-client-ui-file-actions/client.js,@deepseek-ai/dsh-client-ui-context-menu/client.js,@deepseek-ai/dsh-client-ui-open-in-app/client.js,@deepseek-ai/dsh-api-session-controller/client.js,@deepseek-ai/dsh-api-job-controller/client.js,@deepseek-ai/dsh-api-terminal-controller/client.js,@deepseek-ai/dsh-api-workspace-files/client.js,@deepseek-ai/dsh-client-ui-settings-account/client.js,@deepseek-ai/dsh-client-ui-account-notifications/client.js,@deepseek-ai/dsh-api-workspace-controller/client.js,@deepseek-ai/dsh-client-hmr/client.js,@deepseek-ai/dsh-client-connection/client.js,@deepseek-ai/dsh-client-file-upload/client.js,@deepseek-ai/dsh-api-remotes/client.js,@deepseek-ai/dsh-cordis-client-runner/client.js,@deepseek-ai/dsh-client-ui-theme/client.js,@deepseek-ai/dsh-client-locale/client.js,@deepseek-ai/dsh-client-shortcuts/client.js,@deepseek-ai/dsh-client-ui-shortcuts/client.js,@deepseek-ai/dsh-client-ui-layout/client.js,@deepseek-ai/dsh-client-ui-renderer/client.js,@deepseek-ai/dsh-client-ui-session/client.js,@deepseek-ai/dsh-client-ui-session-status/client.js,@deepseek-ai/dsh-client-resources/client.js,@deepseek-ai/dsh-client-ui-sidebar/client.js,dsh-plugin-codex-ui/client.js,@deepseek-ai/dsh-client-ui-sidebar-right/client.js,@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client.js,@deepseek-ai/dsh-client-ui-sidebar-browser/client.js,@deepseek-ai/dsh-client-ui-sidebar-terminal/client.js,@deepseek-ai/dsh-client-ui-sidebar-files/client.js,@deepseek-ai/dsh-client-ui-titlebar/client.js,@deepseek-ai/dsh-client-ui-git/client.js,@deepseek-ai/dsh-client-ui-user-terminal/client.js,@deepseek-ai/dsh-client-ui-surfaces/client.js,@deepseek-ai/dsh-client-ui-files/client.js,@deepseek-ai/dsh-client-ui-diff/client.js,@deepseek-ai/dsh-client-ui-preview/client.js,@deepseek-ai/dsh-client-ui-agents-panel/client.js,@deepseek-ai/dsh-client-ui-settings/client.js,@deepseek-ai/dsh-client-ui-settings-general/client.js,@deepseek-ai/dsh-client-ui-settings-models/client.js,@deepseek-ai/dsh-client-ui-plugin-manager/client.js,@deepseek-ai/dsh-client-ui-connector-account/client.js,@deepseek-ai/dsh-client-ui-conversation/client.js,@deepseek-ai/dsh-client-ui-approval/client.js,@deepseek-ai/dsh-message-quotes/client.js,@deepseek-ai/dsh-client-ui-chat/client.js,@deepseek-ai/dsh-client-ui-message-edit/client.js,@deepseek-ai/dsh-client-ui-brand-official/client.js,@deepseek-ai/dsh-client-ui-attachment/client.js,@deepseek-ai/dsh-client-ui-file-drag/client.js,@deepseek-ai/dsh-client-ui-tool/client.js&rev=384e1b314a4f:6431:19251 <- Wh (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:22557) <- el (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:24308) <- ko (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:42661) <- Jj (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:41705) <- $a (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:40731) <- s_ (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:67:37271) <- Li (http://127.0.0.1:60471/assets/index-jqg0LCQC.js:65:3273)",
+        "count": 1,
+        "nodes": 1
+      }
+    ],
+    "fnCount": 98
+  }
+}

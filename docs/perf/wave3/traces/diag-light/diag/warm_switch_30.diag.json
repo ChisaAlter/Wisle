@@ -1,0 +1,954 @@
+{
+  "scenario": "warm_switch_30",
+  "mode": "light",
+  "paintedMs": 106.6,
+  "contentReadyMs": 84.3,
+  "longTasks": [
+    86
+  ],
+  "metrics": {
+    "scriptMs": 75.3,
+    "layoutMs": 8.9,
+    "recalcStyleMs": 43.2,
+    "taskMs": 477.5,
+    "layoutCount": 6,
+    "recalcStyleCount": 32,
+    "nodes": 7914,
+    "nodesDelta": 619,
+    "listeners": 1708,
+    "listenersDelta": 184,
+    "heapMb": 44.8
+  },
+  "navTraces": [],
+  "trace": {
+    "clock": {
+      "perfNow": 14934.09999999404,
+      "dateNow": 1797552612999,
+      "timeOrigin": 1797552598066
+    },
+    "pid": 34432,
+    "mainTid": 14224,
+    "clickTs": 86910058812,
+    "marks": [
+      {
+        "name": "diag:click-start",
+        "at": 0
+      },
+      {
+        "name": "diag:click-sync-end",
+        "at": 3.64
+      },
+      {
+        "name": "diag:content-ready",
+        "at": 83.66
+      },
+      {
+        "name": "diag:painted",
+        "at": 105.99
+      }
+    ],
+    "wsMessageDispatch": [],
+    "tasks": [
+      {
+        "at": -252.24,
+        "ms": 249.06,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -252.23,
+        "ms": 248.99,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -1.44,
+        "ms": 86.72,
+        "src": null,
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 86.46
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 3.05
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.01
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 81.16
+          },
+          "FunctionCall": {
+            "n": 11,
+            "ms": 80.34
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 6.12
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 18.82
+          },
+          "ScrollLayer": {
+            "n": 2,
+            "ms": 0.05
+          }
+        },
+        "styles": [
+          {
+            "at": 57.54,
+            "ms": 6.12,
+            "elementCount": 65,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 63.69,
+            "ms": 18.82,
+            "dirty": 57,
+            "total": 1443,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": -1.43,
+        "ms": 86.62,
+        "src": "Accept",
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 86.46
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 3.05
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.01
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 81.16
+          },
+          "FunctionCall": {
+            "n": 11,
+            "ms": 80.34
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 6.12
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 18.82
+          },
+          "ScrollLayer": {
+            "n": 2,
+            "ms": 0.05
+          }
+        },
+        "styles": [
+          {
+            "at": 57.54,
+            "ms": 6.12,
+            "elementCount": 65,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 63.69,
+            "ms": 18.82,
+            "dirty": 57,
+            "total": 1443,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 85.31,
+        "ms": 9.64,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.07
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.98
+          },
+          "FunctionCall": {
+            "n": 10,
+            "ms": 2.79
+          },
+          "ScrollLayer": {
+            "n": 1,
+            "ms": 0.23
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 1.21
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.18
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 1.47
+          },
+          "Paint": {
+            "n": 32,
+            "ms": 4.74
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.04
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.33
+          }
+        },
+        "styles": [
+          {
+            "at": 85.39,
+            "ms": 0.07,
+            "elementCount": 0,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 85.31,
+        "ms": 9.61,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.07
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.98
+          },
+          "FunctionCall": {
+            "n": 10,
+            "ms": 2.79
+          },
+          "ScrollLayer": {
+            "n": 1,
+            "ms": 0.23
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 1.21
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.18
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 1.47
+          },
+          "Paint": {
+            "n": 32,
+            "ms": 4.74
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.04
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.33
+          }
+        },
+        "styles": [
+          {
+            "at": 85.39,
+            "ms": 0.07,
+            "elementCount": 0,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 95.03,
+        "ms": 4.1,
+        "src": null,
+        "breakdown": {
+          "FunctionCall": {
+            "n": 4,
+            "ms": 3.91
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.18
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 95.03,
+        "ms": 4.08,
+        "src": "Notify",
+        "breakdown": {
+          "FunctionCall": {
+            "n": 4,
+            "ms": 3.91
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.18
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 102.95,
+        "ms": 18.3,
+        "src": null,
+        "breakdown": {
+          "EventDispatch:scroll": {
+            "n": 2,
+            "ms": 2.61
+          },
+          "FunctionCall": {
+            "n": 19,
+            "ms": 3.15
+          },
+          "EventDispatch:scrollend": {
+            "n": 1,
+            "ms": 0.19
+          },
+          "RunMicrotasks": {
+            "n": 2,
+            "ms": 0.33
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.49
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 6.77
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 1.08
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 1.44
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.23
+          },
+          "Paint": {
+            "n": 33,
+            "ms": 2.31
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.3
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.41
+          }
+        },
+        "styles": [
+          {
+            "at": 106.56,
+            "ms": 6.77,
+            "elementCount": 113,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 113.41,
+            "ms": 1.08,
+            "dirty": 96,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 102.95,
+        "ms": 18.27,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "EventDispatch:scroll": {
+            "n": 2,
+            "ms": 2.61
+          },
+          "FunctionCall": {
+            "n": 19,
+            "ms": 3.15
+          },
+          "EventDispatch:scrollend": {
+            "n": 1,
+            "ms": 0.19
+          },
+          "RunMicrotasks": {
+            "n": 2,
+            "ms": 0.33
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 0.49
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 6.77
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 1.08
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 1.44
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.23
+          },
+          "Paint": {
+            "n": 33,
+            "ms": 2.31
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.3
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.41
+          }
+        },
+        "styles": [
+          {
+            "at": 106.56,
+            "ms": 6.77,
+            "elementCount": 113,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 113.41,
+            "ms": 1.08,
+            "dirty": 96,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 126.67,
+        "ms": 4.15,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 0.85
+          },
+          "EventDispatch:transitionrun": {
+            "n": 4,
+            "ms": 0.03
+          },
+          "EventDispatch:transitionstart": {
+            "n": 4,
+            "ms": 0.33
+          },
+          "FunctionCall": {
+            "n": 4,
+            "ms": 0.16
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.04
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.09
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.62
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.14
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [
+          {
+            "at": 126.73,
+            "ms": 0.61,
+            "elementCount": 6,
+            "stack": []
+          },
+          {
+            "at": 128,
+            "ms": 0.24,
+            "elementCount": 6,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 126.67,
+        "ms": 4.08,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 0.85
+          },
+          "EventDispatch:transitionrun": {
+            "n": 4,
+            "ms": 0.03
+          },
+          "EventDispatch:transitionstart": {
+            "n": 4,
+            "ms": 0.33
+          },
+          "FunctionCall": {
+            "n": 4,
+            "ms": 0.16
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.04
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.09
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.62
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.14
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [
+          {
+            "at": 126.73,
+            "ms": 0.61,
+            "elementCount": 6,
+            "stack": []
+          },
+          {
+            "at": 128,
+            "ms": 0.24,
+            "elementCount": 6,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 138.78,
+        "ms": 5.24,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 2.35
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.32
+          },
+          "EventDispatch:animationstart": {
+            "n": 1,
+            "ms": 0.18
+          },
+          "FunctionCall": {
+            "n": 4,
+            "ms": 0.18
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.16
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.13
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.52
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.31
+          }
+        },
+        "styles": [
+          {
+            "at": 138.85,
+            "ms": 1.85,
+            "elementCount": 7,
+            "stack": []
+          },
+          {
+            "at": 141.85,
+            "ms": 0.5,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 140.71,
+            "ms": 0.32,
+            "dirty": 3,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 138.79,
+        "ms": 5.2,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 2.35
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.32
+          },
+          "EventDispatch:animationstart": {
+            "n": 1,
+            "ms": 0.18
+          },
+          "FunctionCall": {
+            "n": 4,
+            "ms": 0.18
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.16
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.13
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.52
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.2
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.31
+          }
+        },
+        "styles": [
+          {
+            "at": 138.85,
+            "ms": 1.85,
+            "elementCount": 7,
+            "stack": []
+          },
+          {
+            "at": 141.85,
+            "ms": 0.5,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 140.71,
+            "ms": 0.32,
+            "dirty": 3,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 235.86,
+        "ms": 4.69,
+        "src": null,
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.03
+          },
+          "EventDispatch:transitionend": {
+            "n": 4,
+            "ms": 1.31
+          },
+          "FunctionCall": {
+            "n": 16,
+            "ms": 0.8
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.47
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.09
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.07
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.74
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.93
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [
+          {
+            "at": 237.92,
+            "ms": 0.47,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 235.87,
+        "ms": 4.66,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.03
+          },
+          "EventDispatch:transitionend": {
+            "n": 4,
+            "ms": 1.31
+          },
+          "FunctionCall": {
+            "n": 16,
+            "ms": 0.8
+          },
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.47
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.09
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.07
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.74
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.93
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [
+          {
+            "at": 237.92,
+            "ms": 0.47,
+            "elementCount": 7,
+            "stack": []
+          }
+        ],
+        "layouts": []
+      },
+      {
+        "at": 302.51,
+        "ms": 4.8,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.73
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.97
+          },
+          "EventDispatch:animationcancel": {
+            "n": 1,
+            "ms": 0.01
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.14
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.08
+          },
+          "Paint": {
+            "n": 2,
+            "ms": 0.29
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.09
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.59
+          }
+        },
+        "styles": [
+          {
+            "at": 302.59,
+            "ms": 0.73,
+            "elementCount": 1,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 303.33,
+            "ms": 0.97,
+            "dirty": 10,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 302.52,
+        "ms": 4.73,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 1,
+            "ms": 0.73
+          },
+          "Layout": {
+            "n": 1,
+            "ms": 0.97
+          },
+          "EventDispatch:animationcancel": {
+            "n": 1,
+            "ms": 0.01
+          },
+          "PrePaint": {
+            "n": 1,
+            "ms": 0.14
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 2,
+            "ms": 0.08
+          },
+          "Paint": {
+            "n": 2,
+            "ms": 0.29
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 1.09
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.59
+          }
+        },
+        "styles": [
+          {
+            "at": 302.59,
+            "ms": 0.73,
+            "elementCount": 1,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 303.33,
+            "ms": 0.97,
+            "dirty": 10,
+            "total": 1825,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 459.23,
+        "ms": 35.36,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 459.23,
+        "ms": 35.33,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      }
+    ],
+    "invalidations": []
+  },
+  "dom": null
+}

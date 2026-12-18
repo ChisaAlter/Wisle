@@ -6,9 +6,12 @@
   - Wave 1：`f440f43a-a98a-496a-a117-e1a1ad1a6aa4`（设计基底：`deep_session_perf_redesign_plan.md`）
   - Wave 2：`6d1772c9-75d7-4a50-b0c4-117262f8ca2a`（最终基线：`scratch/wave2b-final-v6/summary.md`）
 - **工作区**：仓库根目录（`feat/session-switch-perf-wave1-3`，工作区已干净提交）
-- **本机诊断与实测产物路径（`<brain>` = `~/.gemini/antigravity/brain/478932ab-87d8-41cb-a9f0-46f58b38b54e`）**：
-  - Wave 3 侦察归因报告：`<brain>/scratch/wave3-profile/report.md`
-  - Wave 3 最终实机报告：`<brain>/scratch/wave3-final/summary.md`（及同目录 `report.json`）
+- **仓内诊断与实测产物（已提交至 `docs/perf/wave3/`）**：
+  - Wave 3 侦察归因报告：[docs/perf/wave3/profile-report.md](perf/wave3/profile-report.md)
+  - Wave 3 基线报告：[baseline/summary.md](perf/wave3/baseline/summary.md)、[baseline-2/summary.md](perf/wave3/baseline-2/summary.md)
+  - Wave 3 最终实机报告：[final/summary.md](perf/wave3/final/summary.md)（及 [final/report.json](perf/wave3/final/report.json)）
+  - 6 轮迭代逐 Pass 报告与诊断摘要：`docs/perf/wave3/passes/pass1..pass6/`、`pass1-diag/`、`pass2-diag/`、`pass3-light/`
+  - Chrome DevTools 可载入 Trace / CPUProfile / 样式失效归因：`docs/perf/wave3/traces/{diag-light,diag-deep,diag-sel}/`（含 7 场景 `.trace.json` + `.cpuprofile` + `.diag.json`）
 
 ---
 

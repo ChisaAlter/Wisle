@@ -1,0 +1,1625 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "platform": "win32",
+  "arch": "x64",
+  "revision": "cc518659c4f",
+  "measuredAt": "2026-12-18T01:34:22.137Z",
+  "reportOnly": true,
+  "budgetProfile": "final",
+  "seed": {
+    "totalSessions": 80,
+    "giantEvents": 1561,
+    "seedMs": 2728,
+    "initialSession": "session-da256e5b-00b6-43a6-8cd4-23c758694ae9"
+  },
+  "scenarios": {
+    "cold_switch_4": {
+      "scenario": "cold_switch_4",
+      "label": "Cold switch -> perf-small-01 (4 turns)",
+      "wallMs": 710.1,
+      "prevSession": "session-da256e5b-00b6-43a6-8cd4-23c758694ae9",
+      "curSession": "perf-small-01",
+      "clickSyncMs": 7.2,
+      "domChangedMs": 272.3,
+      "contentReadyMs": 277.7,
+      "paintedMs": 353.7,
+      "chatFlowItems": 22,
+      "phase": "active",
+      "longTasks": {
+        "count": 2,
+        "totalMs": 235,
+        "maxMs": 179
+      },
+      "metrics": {
+        "scriptMs": 365.8,
+        "layoutMs": 57.9,
+        "recalcStyleMs": 64.2,
+        "taskMs": 1434.3,
+        "layoutCount": 13,
+        "recalcStyleCount": 23,
+        "nodes": 4725,
+        "nodesDelta": 1737,
+        "listeners": 545,
+        "listenersDelta": 114,
+        "heapMb": 39.9
+      },
+      "cpu": {
+        "activeCpuMs": 389.7,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "appendChild @ :0",
+            "selfMs": 23.9
+          },
+          {
+            "name": "setAttribute @ :0",
+            "selfMs": 23.5
+          },
+          {
+            "name": "removeChild @ :0",
+            "selfMs": 18.6
+          },
+          {
+            "name": "getBoundingClientRect @ :0",
+            "selfMs": 17.9
+          },
+          {
+            "name": "insertBefore @ :0",
+            "selfMs": 14.5
+          },
+          {
+            "name": "(garbage collector) @ :0",
+            "selfMs": 8
+          },
+          {
+            "name": "Eh @ assets/index-CE27Y4O1.js:65",
+            "selfMs": 7.6
+          },
+          {
+            "name": "I @ assets/index-CE27Y4O1.js:60",
+            "selfMs": 7.5
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 1,
+        "sessionFollowRttMs": 32.5,
+        "sessionFollowRtts": [
+          32.5
+        ],
+        "sessionReadOpenCount": 1,
+        "sessionReadOpenRttMs": 32.5,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 1,
+        "wsCancelCount": 0
+      },
+      "navTraces": [
+        {
+          "navigationId": "read-mxsbesm7-1",
+          "sessionId": "perf-small-01",
+          "endpoint": "session/readOpen",
+          "clientRequestSentAt": 1797557646175,
+          "rendererSnapshotReceivedAt": 1797557646231,
+          "clientRttMs": 56.3,
+          "clientToHostQueueMs": 9,
+          "hostToRendererQueueMs": 46,
+          "host": {
+            "navigationId": "read-mxsbesm7-1",
+            "sessionId": "perf-small-01",
+            "source": "read-model",
+            "hostRequestReceivedAt": 1797557646184,
+            "hostPersistenceStatMs": 0.71,
+            "hostLogReadMs": 0,
+            "hostDecodeMs": 0,
+            "hostPrepareMs": 0,
+            "hostProjectionsMs": 0.13,
+            "hostPageBuildMs": 0.56,
+            "hostSnapshotSentAt": 1797557646185,
+            "hostTotalMs": 1.81,
+            "framesRead": 0,
+            "totalFrames": 1,
+            "bytesRead": 0,
+            "usedTailCache": true,
+            "payloadBytes": 11242,
+            "blockCount": 17,
+            "recordCount": 40
+          }
+        }
+      ]
+    },
+    "cold_switch_30": {
+      "scenario": "cold_switch_30",
+      "label": "Cold switch -> perf-mid-30 (30 turns)",
+      "wallMs": 527,
+      "prevSession": "perf-small-01",
+      "curSession": "perf-mid-30",
+      "clickSyncMs": 7,
+      "domChangedMs": 131.3,
+      "contentReadyMs": 132.1,
+      "paintedMs": 172.4,
+      "chatFlowItems": 35,
+      "phase": "active",
+      "longTasks": {
+        "count": 1,
+        "totalMs": 69,
+        "maxMs": 69
+      },
+      "metrics": {
+        "scriptMs": 141.5,
+        "layoutMs": 12.9,
+        "recalcStyleMs": 23,
+        "taskMs": 456.3,
+        "layoutCount": 5,
+        "recalcStyleCount": 10,
+        "nodes": 5206,
+        "nodesDelta": 481,
+        "listeners": 622,
+        "listenersDelta": 77,
+        "heapMb": 41.6
+      },
+      "cpu": {
+        "activeCpuMs": 150.3,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 8.5
+          },
+          {
+            "name": "(garbage collector) @ :0",
+            "selfMs": 5.8
+          },
+          {
+            "name": "getBoundingClientRect @ :0",
+            "selfMs": 4.8
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:2",
+            "selfMs": 3.8
+          },
+          {
+            "name": "isLive @ assets/index-CE27Y4O1.js:128",
+            "selfMs": 3.8
+          },
+          {
+            "name": "querySelector @ :0",
+            "selfMs": 3.1
+          },
+          {
+            "name": "renderEntry @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:4605",
+            "selfMs": 3.1
+          },
+          {
+            "name": "G @ assets/vendor-CX3DgefK.js:154",
+            "selfMs": 3.1
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 1,
+        "sessionFollowRttMs": 45.7,
+        "sessionFollowRtts": [
+          45.7
+        ],
+        "sessionReadOpenCount": 1,
+        "sessionReadOpenRttMs": 45.7,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 1,
+        "wsCancelCount": 0
+      },
+      "navTraces": [
+        {
+          "navigationId": "read-mxsbeue1-2",
+          "sessionId": "perf-mid-30",
+          "endpoint": "session/readOpen",
+          "clientRequestSentAt": 1797557648473,
+          "rendererSnapshotReceivedAt": 1797557648514,
+          "clientRttMs": 41.1,
+          "clientToHostQueueMs": 7,
+          "hostToRendererQueueMs": 27,
+          "host": {
+            "navigationId": "read-mxsbeue1-2",
+            "sessionId": "perf-mid-30",
+            "source": "read-model",
+            "hostRequestReceivedAt": 1797557648480,
+            "hostPersistenceStatMs": 2.28,
+            "hostLogReadMs": 0.98,
+            "hostDecodeMs": 2.15,
+            "hostPrepareMs": 0,
+            "hostProjectionsMs": 0.09,
+            "hostPageBuildMs": 0.4,
+            "hostSnapshotSentAt": 1797557648487,
+            "hostTotalMs": 7.19,
+            "framesRead": 5,
+            "totalFrames": 6,
+            "bytesRead": 9406,
+            "usedTailCache": false,
+            "payloadBytes": 21434,
+            "blockCount": 32,
+            "recordCount": 70
+          }
+        }
+      ]
+    },
+    "cold_switch_80": {
+      "scenario": "cold_switch_80",
+      "label": "Cold switch -> perf-heavy-80 (80 turns)",
+      "wallMs": 509.6,
+      "prevSession": "perf-mid-30",
+      "curSession": "perf-heavy-80",
+      "clickSyncMs": 5.1,
+      "domChangedMs": 103.6,
+      "contentReadyMs": 104.4,
+      "paintedMs": 155.6,
+      "chatFlowItems": 44,
+      "phase": "active",
+      "longTasks": {
+        "count": 1,
+        "totalMs": 61,
+        "maxMs": 61
+      },
+      "metrics": {
+        "scriptMs": 114.7,
+        "layoutMs": 8.6,
+        "recalcStyleMs": 21.4,
+        "taskMs": 403,
+        "layoutCount": 5,
+        "recalcStyleCount": 12,
+        "nodes": 6050,
+        "nodesDelta": 844,
+        "listeners": 712,
+        "listenersDelta": 90,
+        "heapMb": 43.9
+      },
+      "cpu": {
+        "activeCpuMs": 129.8,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "getBoundingClientRect @ :0",
+            "selfMs": 11.5
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 8.6
+          },
+          {
+            "name": "s @ assets/index-CE27Y4O1.js:44",
+            "selfMs": 3.6
+          },
+          {
+            "name": "Eh @ assets/index-CE27Y4O1.js:65",
+            "selfMs": 3.5
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:2",
+            "selfMs": 3.4
+          },
+          {
+            "name": "(garbage collector) @ :0",
+            "selfMs": 3.2
+          },
+          {
+            "name": "Bi @ assets/index-CE27Y4O1.js:67",
+            "selfMs": 3.1
+          },
+          {
+            "name": "buildLocationData @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:6366",
+            "selfMs": 2.4
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 1,
+        "sessionFollowRttMs": 31.3,
+        "sessionFollowRtts": [
+          31.3
+        ],
+        "sessionReadOpenCount": 1,
+        "sessionReadOpenRttMs": 31.3,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 1,
+        "wsCancelCount": 0
+      },
+      "navTraces": [
+        {
+          "navigationId": "read-mxsbev03-3",
+          "sessionId": "perf-heavy-80",
+          "endpoint": "session/readOpen",
+          "clientRequestSentAt": 1797557649267,
+          "rendererSnapshotReceivedAt": 1797557649294,
+          "clientRttMs": 27.4,
+          "clientToHostQueueMs": 5,
+          "hostToRendererQueueMs": 18,
+          "host": {
+            "navigationId": "read-mxsbev03-3",
+            "sessionId": "perf-heavy-80",
+            "source": "read-model",
+            "hostRequestReceivedAt": 1797557649272,
+            "hostPersistenceStatMs": 1.07,
+            "hostLogReadMs": 0.43,
+            "hostDecodeMs": 1.35,
+            "hostPrepareMs": 0,
+            "hostProjectionsMs": 0.09,
+            "hostPageBuildMs": 0.33,
+            "hostSnapshotSentAt": 1797557649276,
+            "hostTotalMs": 3.8,
+            "framesRead": 5,
+            "totalFrames": 13,
+            "bytesRead": 10151,
+            "usedTailCache": false,
+            "payloadBytes": 21454,
+            "blockCount": 32,
+            "recordCount": 73
+          }
+        }
+      ]
+    },
+    "cold_switch_160": {
+      "scenario": "cold_switch_160",
+      "label": "Cold switch -> perf-giant-160 (160 turns)",
+      "wallMs": 647.6,
+      "prevSession": "perf-heavy-80",
+      "curSession": "perf-giant-160",
+      "clickSyncMs": 6.3,
+      "domChangedMs": 195.5,
+      "contentReadyMs": 196.4,
+      "paintedMs": 294.2,
+      "chatFlowItems": 53,
+      "phase": "active",
+      "longTasks": {
+        "count": 2,
+        "totalMs": 165,
+        "maxMs": 108
+      },
+      "metrics": {
+        "scriptMs": 274.1,
+        "layoutMs": 13.3,
+        "recalcStyleMs": 25.9,
+        "taskMs": 605.5,
+        "layoutCount": 6,
+        "recalcStyleCount": 13,
+        "nodes": 7453,
+        "nodesDelta": 1403,
+        "listeners": 802,
+        "listenersDelta": 90,
+        "heapMb": 49.1
+      },
+      "cpu": {
+        "activeCpuMs": 280,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "appendChild @ :0",
+            "selfMs": 51.7
+          },
+          {
+            "name": "setAttribute @ :0",
+            "selfMs": 36.6
+          },
+          {
+            "name": "Kh @ assets/index-CE27Y4O1.js:67",
+            "selfMs": 9.6
+          },
+          {
+            "name": "getBoundingClientRect @ :0",
+            "selfMs": 8.9
+          },
+          {
+            "name": "removeChild @ :0",
+            "selfMs": 8.8
+          },
+          {
+            "name": "insertBefore @ :0",
+            "selfMs": 7.2
+          },
+          {
+            "name": "la @ assets/index-CE27Y4O1.js:64",
+            "selfMs": 6.2
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 5.2
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 1,
+        "sessionFollowRttMs": 44.8,
+        "sessionFollowRtts": [
+          44.8
+        ],
+        "sessionReadOpenCount": 1,
+        "sessionReadOpenRttMs": 44.8,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 1,
+        "wsCancelCount": 0
+      },
+      "navTraces": [
+        {
+          "navigationId": "read-mxsbevme-4",
+          "sessionId": "perf-giant-160",
+          "endpoint": "session/readOpen",
+          "clientRequestSentAt": 1797557650070,
+          "rendererSnapshotReceivedAt": 1797557650133,
+          "clientRttMs": 62.8,
+          "clientToHostQueueMs": 9,
+          "hostToRendererQueueMs": 47,
+          "host": {
+            "navigationId": "read-mxsbevme-4",
+            "sessionId": "perf-giant-160",
+            "source": "read-model",
+            "hostRequestReceivedAt": 1797557650079,
+            "hostPersistenceStatMs": 1.81,
+            "hostLogReadMs": 1.45,
+            "hostDecodeMs": 1.7,
+            "hostPrepareMs": 0,
+            "hostProjectionsMs": 0.07,
+            "hostPageBuildMs": 0.44,
+            "hostSnapshotSentAt": 1797557650086,
+            "hostTotalMs": 7.46,
+            "framesRead": 5,
+            "totalFrames": 25,
+            "bytesRead": 10765,
+            "usedTailCache": false,
+            "payloadBytes": 21775,
+            "blockCount": 32,
+            "recordCount": 73
+          }
+        }
+      ]
+    },
+    "warm_switch_30": {
+      "scenario": "warm_switch_30",
+      "label": "Warm switch -> perf-mid-30 (30 turns)",
+      "wallMs": 425.7,
+      "prevSession": "perf-giant-160",
+      "curSession": "perf-mid-30",
+      "clickSyncMs": 6.5,
+      "domChangedMs": 40.4,
+      "contentReadyMs": 41.7,
+      "paintedMs": 72.5,
+      "chatFlowItems": 53,
+      "phase": "active",
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "maxMs": 0
+      },
+      "metrics": {
+        "scriptMs": 47.3,
+        "layoutMs": 3.9,
+        "recalcStyleMs": 13,
+        "taskMs": 324.9,
+        "layoutCount": 2,
+        "recalcStyleCount": 6,
+        "nodes": 7473,
+        "nodesDelta": 20,
+        "listeners": 815,
+        "listenersDelta": 13,
+        "heapMb": 51.2
+      },
+      "cpu": {
+        "activeCpuMs": 48,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 3.8
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:2",
+            "selfMs": 3.1
+          },
+          {
+            "name": "(anonymous) @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:6366",
+            "selfMs": 1.6
+          },
+          {
+            "name": "s @ assets/index-CE27Y4O1.js:44",
+            "selfMs": 1.5
+          },
+          {
+            "name": "(anonymous) @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:6389",
+            "selfMs": 1.5
+          },
+          {
+            "name": "(anonymous) @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:4582",
+            "selfMs": 1.5
+          },
+          {
+            "name": "i @ assets/index-CE27Y4O1.js:128",
+            "selfMs": 1.4
+          },
+          {
+            "name": "Wn @ assets/index-CE27Y4O1.js:65",
+            "selfMs": 1.4
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 0,
+        "sessionFollowRttMs": null,
+        "sessionFollowRtts": [],
+        "sessionReadOpenCount": 0,
+        "sessionReadOpenRttMs": null,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "navTraces": []
+    },
+    "warm_switch_160": {
+      "scenario": "warm_switch_160",
+      "label": "Warm switch -> perf-giant-160 (160 turns)",
+      "wallMs": 487.8,
+      "prevSession": "perf-mid-30",
+      "curSession": "perf-giant-160",
+      "clickSyncMs": 6.6,
+      "domChangedMs": 83.5,
+      "contentReadyMs": 84.6,
+      "paintedMs": 133.8,
+      "chatFlowItems": 53,
+      "phase": "active",
+      "longTasks": {
+        "count": 1,
+        "totalMs": 85,
+        "maxMs": 85
+      },
+      "metrics": {
+        "scriptMs": 96.6,
+        "layoutMs": 5.4,
+        "recalcStyleMs": 19.1,
+        "taskMs": 438.5,
+        "layoutCount": 2,
+        "recalcStyleCount": 6,
+        "nodes": 7521,
+        "nodesDelta": 48,
+        "listeners": 828,
+        "listenersDelta": 13,
+        "heapMb": 54
+      },
+      "cpu": {
+        "activeCpuMs": 93.6,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "setAttribute @ :0",
+            "selfMs": 27
+          },
+          {
+            "name": "removeChild @ :0",
+            "selfMs": 5.2
+          },
+          {
+            "name": "set nodeValue @ :0",
+            "selfMs": 3.6
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 3.4
+          },
+          {
+            "name": "removeAttribute @ :0",
+            "selfMs": 3.1
+          },
+          {
+            "name": "s5 @ assets/index-CE27Y4O1.js:65",
+            "selfMs": 1.9
+          },
+          {
+            "name": "Q5 @ assets/index-CE27Y4O1.js:67",
+            "selfMs": 1.9
+          },
+          {
+            "name": "requestAnimationFrame @ :0",
+            "selfMs": 1.8
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 0,
+        "sessionFollowRttMs": null,
+        "sessionFollowRtts": [],
+        "sessionReadOpenCount": 0,
+        "sessionReadOpenRttMs": null,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "navTraces": []
+    },
+    "new_session_reuse_blank": {
+      "scenario": "new_session_reuse_blank",
+      "label": "New session (reuse blank)",
+      "wallMs": 612.6,
+      "prevSession": "perf-giant-160",
+      "curSession": "session-da256e5b-00b6-43a6-8cd4-23c758694ae9",
+      "clickSyncMs": 4.7,
+      "domChangedMs": 176.7,
+      "contentReadyMs": 178.1,
+      "paintedMs": 258.4,
+      "chatFlowItems": 53,
+      "phase": "hero",
+      "longTasks": {
+        "count": 1,
+        "totalMs": 153,
+        "maxMs": 153
+      },
+      "metrics": {
+        "scriptMs": 190.6,
+        "layoutMs": 9.7,
+        "recalcStyleMs": 49.4,
+        "taskMs": 677,
+        "layoutCount": 6,
+        "recalcStyleCount": 30,
+        "nodes": 6323,
+        "nodesDelta": -1198,
+        "listeners": 683,
+        "listenersDelta": -145,
+        "heapMb": 40.9
+      },
+      "cpu": {
+        "activeCpuMs": 228.2,
+        "findNextMatchSyncMs": 0,
+        "topSelf": [
+          {
+            "name": "removeChild @ :0",
+            "selfMs": 47.8
+          },
+          {
+            "name": "(garbage collector) @ :0",
+            "selfMs": 37.5
+          },
+          {
+            "name": "setAttribute @ :0",
+            "selfMs": 32.7
+          },
+          {
+            "name": "isLive @ plugins/??@deepseek-ai/dsh-typer...t-runner/client.js,@deepseek-ai/:4605",
+            "selfMs": 8
+          },
+          {
+            "name": "get @ assets/index-CE27Y4O1.js:12",
+            "selfMs": 5.1
+          },
+          {
+            "name": "I @ assets/index-CE27Y4O1.js:60",
+            "selfMs": 4.2
+          },
+          {
+            "name": "removeAttribute @ :0",
+            "selfMs": 4
+          },
+          {
+            "name": "insertBefore @ :0",
+            "selfMs": 4
+          }
+        ]
+      },
+      "network": {
+        "dshRemoteMachines": 0,
+        "dshRemoteStatus": 0,
+        "dshAcpCatalog": 0,
+        "sweepQuietBotChats": 0,
+        "commandsList": 0,
+        "skillsList": 0,
+        "sessionFollowCount": 0,
+        "sessionFollowRttMs": null,
+        "sessionFollowRtts": [],
+        "sessionReadOpenCount": 0,
+        "sessionReadOpenRttMs": null,
+        "ensureBlankCount": 0,
+        "ensureBlankRttMs": null,
+        "firstSendAdmissionCount": 0,
+        "firstSendAdmissionRttMs": null,
+        "wsOpenCount": 0,
+        "wsCancelCount": 0
+      },
+      "navTraces": [
+        {
+          "navigationId": "blank-mxsbeytp-5",
+          "sessionId": "session-da256e5b-00b6-43a6-8cd4-23c758694ae9",
+          "endpoint": "session/ensureBlank",
+          "clientRequestSentAt": 1797557654221,
+          "rendererSnapshotReceivedAt": 1797557654244,
+          "clientRttMs": 23.2,
+          "clientToHostQueueMs": 14,
+          "hostToRendererQueueMs": 6,
+          "host": {
+            "navigationId": "blank-mxsbeytp-5",
+            "sessionId": "session-da256e5b-00b6-43a6-8cd4-23c758694ae9",
+            "source": "live",
+            "hostRequestReceivedAt": 1797557654235,
+            "hostPersistenceStatMs": 0,
+            "hostLogReadMs": 0.17,
+            "hostDecodeMs": 0,
+            "hostPrepareMs": 0,
+            "hostProjectionsMs": 1.83,
+            "hostPageBuildMs": 0.13,
+            "hostSnapshotSentAt": 1797557654238,
+            "hostTotalMs": 2.34,
+            "framesRead": 0,
+            "totalFrames": 0,
+            "bytesRead": 0,
+            "usedTailCache": false,
+            "payloadBytes": 258,
+            "blockCount": 0,
+            "recordCount": 3
+          }
+        }
+      ]
+    }
+  },
+  "warmThrash10": {
+    "iterations": 10,
+    "p50PaintedMs": 57.5,
+    "p95PaintedMs": 83.3,
+    "maxPaintedMs": 83.3,
+    "longTaskCount": 0,
+    "findNextMatchSyncMs": 0,
+    "nodesSeries": [
+      6630,
+      6650,
+      6670,
+      6690,
+      6710,
+      6730,
+      6750,
+      6770,
+      6790,
+      6810
+    ],
+    "listenersSeries": [
+      716,
+      729,
+      742,
+      755,
+      768,
+      781,
+      794,
+      807,
+      820,
+      833
+    ],
+    "domGrowthPct": 2.71,
+    "domSlopePerSwitch": 20,
+    "listenerGrowthPct": 16.34,
+    "listenerSlopePerSwitch": 13
+  },
+  "budgetRows": [
+    {
+      "scenario": "cold_switch_4",
+      "metric": "paintedMs",
+      "observed": 353.7,
+      "limit": 150,
+      "delta": 203.7,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "longTaskCount",
+      "observed": 2,
+      "limit": 0,
+      "delta": 2,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "sessionFollowRttMs",
+      "observed": 32.5,
+      "limit": 70,
+      "delta": -37.5,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "paintedMs",
+      "observed": 172.4,
+      "limit": 150,
+      "delta": 22.4,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "sessionFollowRttMs",
+      "observed": 45.7,
+      "limit": 70,
+      "delta": -24.3,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "paintedMs",
+      "observed": 155.6,
+      "limit": 150,
+      "delta": 5.6,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "sessionFollowRttMs",
+      "observed": 31.3,
+      "limit": 70,
+      "delta": -38.7,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "paintedMs",
+      "observed": 294.2,
+      "limit": 150,
+      "delta": 144.2,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "longTaskCount",
+      "observed": 2,
+      "limit": 0,
+      "delta": 2,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "sessionFollowRttMs",
+      "observed": 44.8,
+      "limit": 70,
+      "delta": -25.2,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "paintedMs",
+      "observed": 72.5,
+      "limit": 50,
+      "delta": 22.5,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "recalcStyleMs",
+      "observed": 13,
+      "limit": 8,
+      "delta": 5,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "longTaskCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "wsOpenCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "wsCancelCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "paintedMs",
+      "observed": 133.8,
+      "limit": 50,
+      "delta": 83.8,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "recalcStyleMs",
+      "observed": 19.1,
+      "limit": 8,
+      "delta": 11.1,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "wsOpenCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "wsCancelCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "paintedMs",
+      "observed": 258.4,
+      "limit": 67,
+      "delta": 191.4,
+      "exceeded": true
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "dshRemoteMachines",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "dshRemoteStatus",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "dshAcpCatalog",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "sweepQuietBotChats",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "commandsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "skillsList",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "wsOpenCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "wsCancelCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "p95PaintedMs",
+      "observed": 83.3,
+      "limit": 50,
+      "delta": 33.3,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "domGrowthPct",
+      "observed": 2.71,
+      "limit": 5,
+      "delta": -2.29,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "listenerGrowthPct",
+      "observed": 16.34,
+      "limit": 5,
+      "delta": 11.34,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "longTaskCount",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "findNextMatchSyncMs",
+      "observed": 0,
+      "limit": 0,
+      "delta": 0,
+      "exceeded": false
+    }
+  ],
+  "violations": [
+    {
+      "scenario": "cold_switch_4",
+      "metric": "paintedMs",
+      "observed": 353.7,
+      "limit": 150,
+      "delta": 203.7,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_4",
+      "metric": "longTaskCount",
+      "observed": 2,
+      "limit": 0,
+      "delta": 2,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "paintedMs",
+      "observed": 172.4,
+      "limit": 150,
+      "delta": 22.4,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_30",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "paintedMs",
+      "observed": 155.6,
+      "limit": 150,
+      "delta": 5.6,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_80",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "paintedMs",
+      "observed": 294.2,
+      "limit": 150,
+      "delta": 144.2,
+      "exceeded": true
+    },
+    {
+      "scenario": "cold_switch_160",
+      "metric": "longTaskCount",
+      "observed": 2,
+      "limit": 0,
+      "delta": 2,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "paintedMs",
+      "observed": 72.5,
+      "limit": 50,
+      "delta": 22.5,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_30",
+      "metric": "recalcStyleMs",
+      "observed": 13,
+      "limit": 8,
+      "delta": 5,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "paintedMs",
+      "observed": 133.8,
+      "limit": 50,
+      "delta": 83.8,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "recalcStyleMs",
+      "observed": 19.1,
+      "limit": 8,
+      "delta": 11.1,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_switch_160",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "paintedMs",
+      "observed": 258.4,
+      "limit": 67,
+      "delta": 191.4,
+      "exceeded": true
+    },
+    {
+      "scenario": "new_session_reuse_blank",
+      "metric": "longTaskCount",
+      "observed": 1,
+      "limit": 0,
+      "delta": 1,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "p95PaintedMs",
+      "observed": 83.3,
+      "limit": 50,
+      "delta": 33.3,
+      "exceeded": true
+    },
+    {
+      "scenario": "warm_thrash_10",
+      "metric": "listenerGrowthPct",
+      "observed": 16.34,
+      "limit": 5,
+      "delta": 11.34,
+      "exceeded": true
+    }
+  ]
+}

@@ -1,0 +1,558 @@
+{
+  "scenario": "new_session_reuse_blank",
+  "mode": "light",
+  "paintedMs": 111.4,
+  "contentReadyMs": 69.4,
+  "longTasks": [
+    53
+  ],
+  "metrics": {
+    "scriptMs": 65.1,
+    "layoutMs": 7.3,
+    "recalcStyleMs": 24.7,
+    "taskMs": 404.1,
+    "layoutCount": 7,
+    "recalcStyleCount": 24,
+    "nodes": 6171,
+    "nodesDelta": 116,
+    "listeners": 832,
+    "listenersDelta": 18,
+    "heapMb": 45.4
+  },
+  "navTraces": [
+    {
+      "navigationId": "blank-mxsbzhoe-5",
+      "sessionId": "session-87cbbc5d-e1d3-4584-84f2-93a91eff335a",
+      "endpoint": "session/ensureBlank",
+      "clientRequestSentAt": 1797558611774,
+      "rendererSnapshotReceivedAt": 1797558611789,
+      "clientRttMs": 15.6,
+      "clientToHostQueueMs": 8,
+      "hostToRendererQueueMs": 6,
+      "host": {
+        "navigationId": "blank-mxsbzhoe-5",
+        "sessionId": "session-87cbbc5d-e1d3-4584-84f2-93a91eff335a",
+        "source": "live",
+        "hostRequestReceivedAt": 1797558611782,
+        "hostPersistenceStatMs": 0,
+        "hostLogReadMs": 0.04,
+        "hostDecodeMs": 0,
+        "hostPrepareMs": 0,
+        "hostProjectionsMs": 0.67,
+        "hostPageBuildMs": 0.1,
+        "hostSnapshotSentAt": 1797558611783,
+        "hostTotalMs": 0.97,
+        "framesRead": 0,
+        "totalFrames": 0,
+        "bytesRead": 0,
+        "usedTailCache": false,
+        "payloadBytes": 258,
+        "blockCount": 0,
+        "recordCount": 3
+      }
+    }
+  ],
+  "trace": {
+    "clock": {
+      "perfNow": 15921.40000000596,
+      "dateNow": 1797558611772,
+      "timeOrigin": 1797558595851.5
+    },
+    "pid": 34592,
+    "mainTid": 39976,
+    "clickTs": 92908831698,
+    "selectorStats": [],
+    "marks": [
+      {
+        "name": "diag:click-start",
+        "at": 0
+      },
+      {
+        "name": "diag:click-sync-end",
+        "at": 3.02
+      },
+      {
+        "name": "diag:content-ready",
+        "at": 68.98
+      },
+      {
+        "name": "diag:painted",
+        "at": 110.99
+      }
+    ],
+    "wsMessageDispatch": [],
+    "tasks": [
+      {
+        "at": -238.79,
+        "ms": 236.55,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -238.79,
+        "ms": 236.51,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -0.96,
+        "ms": 4.62,
+        "src": null,
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 4.17
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 2.89
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.02
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.01
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": -0.95,
+        "ms": 4.25,
+        "src": "Accept",
+        "breakdown": {
+          "EvaluateScript": {
+            "n": 1,
+            "ms": 4.17
+          },
+          "EventDispatch:click": {
+            "n": 1,
+            "ms": 2.89
+          },
+          "EventDispatch:DOMActivate": {
+            "n": 1,
+            "ms": 0.02
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.01
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 16.62,
+        "ms": 54.04,
+        "src": null,
+        "breakdown": {
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 53.76
+          },
+          "FunctionCall": {
+            "n": 17,
+            "ms": 48.34
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 70.69,
+        "ms": 29.32,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 3,
+            "ms": 7.41
+          },
+          "Layout": {
+            "n": 2,
+            "ms": 11.45
+          },
+          "ScrollLayer": {
+            "n": 1,
+            "ms": 0.11
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 1.32
+          },
+          "FunctionCall": {
+            "n": 24,
+            "ms": 4.13
+          },
+          "PrePaint": {
+            "n": 3,
+            "ms": 1.55
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 4,
+            "ms": 0.25
+          },
+          "RunMicrotasks": {
+            "n": 5,
+            "ms": 2.04
+          },
+          "Paint": {
+            "n": 23,
+            "ms": 2.83
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.87
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.39
+          }
+        },
+        "styles": [
+          {
+            "at": 70.73,
+            "ms": 6.95,
+            "elementCount": 115,
+            "stack": []
+          },
+          {
+            "at": 91.51,
+            "ms": 0.25,
+            "elementCount": 5,
+            "stack": []
+          },
+          {
+            "at": 93.34,
+            "ms": 0.21,
+            "elementCount": 5,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 77.69,
+            "ms": 10.59,
+            "dirty": 101,
+            "total": 1542,
+            "stack": []
+          },
+          {
+            "at": 91.76,
+            "ms": 0.86,
+            "dirty": 22,
+            "total": 1482,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 70.69,
+        "ms": 29.29,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 3,
+            "ms": 7.41
+          },
+          "Layout": {
+            "n": 2,
+            "ms": 11.45
+          },
+          "ScrollLayer": {
+            "n": 1,
+            "ms": 0.11
+          },
+          "FireAnimationFrame": {
+            "n": 3,
+            "ms": 1.32
+          },
+          "FunctionCall": {
+            "n": 24,
+            "ms": 4.13
+          },
+          "PrePaint": {
+            "n": 3,
+            "ms": 1.55
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 4,
+            "ms": 0.25
+          },
+          "RunMicrotasks": {
+            "n": 5,
+            "ms": 2.04
+          },
+          "Paint": {
+            "n": 23,
+            "ms": 2.83
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.87
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.39
+          }
+        },
+        "styles": [
+          {
+            "at": 70.73,
+            "ms": 6.95,
+            "elementCount": 115,
+            "stack": []
+          },
+          {
+            "at": 91.51,
+            "ms": 0.25,
+            "elementCount": 5,
+            "stack": []
+          },
+          {
+            "at": 93.34,
+            "ms": 0.21,
+            "elementCount": 5,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 77.69,
+            "ms": 10.59,
+            "dirty": 101,
+            "total": 1542,
+            "stack": []
+          },
+          {
+            "at": 91.76,
+            "ms": 0.86,
+            "dirty": 22,
+            "total": 1482,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 100.04,
+        "ms": 6.48,
+        "src": null,
+        "breakdown": {
+          "FunctionCall": {
+            "n": 4,
+            "ms": 6.31
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 100.04,
+        "ms": 6.46,
+        "src": "Notify",
+        "breakdown": {
+          "FunctionCall": {
+            "n": 4,
+            "ms": 6.31
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.28
+          }
+        },
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 107.02,
+        "ms": 9.61,
+        "src": null,
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 2.34
+          },
+          "Layout": {
+            "n": 2,
+            "ms": 2.36
+          },
+          "EventDispatch:scroll": {
+            "n": 1,
+            "ms": 0.45
+          },
+          "FunctionCall": {
+            "n": 18,
+            "ms": 0.81
+          },
+          "FireAnimationFrame": {
+            "n": 2,
+            "ms": 0.31
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.16
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.53
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.25
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.69
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.92
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.29
+          }
+        },
+        "styles": [
+          {
+            "at": 107.06,
+            "ms": 1.38,
+            "elementCount": 24,
+            "stack": []
+          },
+          {
+            "at": 112.28,
+            "ms": 0.96,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 108.45,
+            "ms": 1.69,
+            "dirty": 30,
+            "total": 1503,
+            "stack": []
+          },
+          {
+            "at": 113.25,
+            "ms": 0.67,
+            "dirty": 10,
+            "total": 1503,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 107.02,
+        "ms": 9.58,
+        "src": "ScheduledActionSendBeginMainFrame",
+        "breakdown": {
+          "UpdateLayoutTree": {
+            "n": 2,
+            "ms": 2.34
+          },
+          "Layout": {
+            "n": 2,
+            "ms": 2.36
+          },
+          "EventDispatch:scroll": {
+            "n": 1,
+            "ms": 0.45
+          },
+          "FunctionCall": {
+            "n": 18,
+            "ms": 0.81
+          },
+          "FireAnimationFrame": {
+            "n": 2,
+            "ms": 0.31
+          },
+          "RunMicrotasks": {
+            "n": 1,
+            "ms": 0.16
+          },
+          "PrePaint": {
+            "n": 2,
+            "ms": 0.53
+          },
+          "IntersectionObserverController::computeIntersections": {
+            "n": 3,
+            "ms": 0.25
+          },
+          "Paint": {
+            "n": 3,
+            "ms": 0.69
+          },
+          "Layerize": {
+            "n": 1,
+            "ms": 0.92
+          },
+          "Commit": {
+            "n": 1,
+            "ms": 0.29
+          }
+        },
+        "styles": [
+          {
+            "at": 107.06,
+            "ms": 1.38,
+            "elementCount": 24,
+            "stack": []
+          },
+          {
+            "at": 112.28,
+            "ms": 0.96,
+            "elementCount": 2,
+            "stack": []
+          }
+        ],
+        "layouts": [
+          {
+            "at": 108.45,
+            "ms": 1.69,
+            "dirty": 30,
+            "total": 1503,
+            "stack": []
+          },
+          {
+            "at": 113.25,
+            "ms": 0.67,
+            "dirty": 10,
+            "total": 1503,
+            "stack": []
+          }
+        ]
+      },
+      {
+        "at": 465.31,
+        "ms": 29.71,
+        "src": null,
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      },
+      {
+        "at": 465.32,
+        "ms": 29.66,
+        "src": "Accept",
+        "breakdown": {},
+        "styles": [],
+        "layouts": []
+      }
+    ],
+    "invalidations": []
+  },
+  "dom": null
+}
