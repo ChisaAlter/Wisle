@@ -1815,8 +1815,8 @@ export async function apply(ctx, config, deps) {
         if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
         try {
           const q = new URL(req.url, 'http://localhost').searchParams
-          let local = q.get('local') ? decodeURIComponent(q.get('local')) : ''
-          const sessionId = q.get('sessionId') ? decodeURIComponent(q.get('sessionId')) : ''
+          let local = q.get('local') || ''
+          const sessionId = q.get('sessionId') || ''
           let resolvedVia = 'query'
           if (!local && sessionId) {
             // 1) Live in-memory session header (active sessions only).
@@ -1855,40 +1855,11 @@ export async function apply(ctx, config, deps) {
               } catch { /* session log scan failed */ }
             }
           }
-          const root = remoteWorkspacesRoot()
-          const norm = (p) => path.resolve(String(p || '')).replace(/[\\/]+$/, '') || ''
-          let matched = ''
-          let matchedRemote = ''
-          if (local && existsSync(root)) {
-            const base = norm(local)
-            for (const hostDir of readdirSync(root)) {
-              const hostPath = path.join(root, hostDir)
-              if (!statSync(hostPath, { throwIfNoEntry: false })?.isDirectory?.()) continue
-              for (const mirrorDir of readdirSync(hostPath)) {
-                const metaPath = path.join(hostPath, mirrorDir, '.dsh-remote-meta.json')
-                if (!existsSync(metaPath)) continue
-                try {
-                  const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
-                  const mirrorAbs = norm(path.join(hostPath, mirrorDir))
-                  // Exact mirror dir match, or the local path is inside the mirror dir.
-                  if (mirrorAbs === base || base.startsWith(mirrorAbs + path.sep) || base.startsWith(mirrorAbs + '/')) {
-                    if (mirrorAbs.length > matched.length) {
-                      matched = mirrorAbs
-                      matchedRemote = String(meta.remotePath || '')
-                    }
-                  }
-                } catch { /* skip unparsable meta */ }
-              }
-            }
-          }
-          // Issue #13: a non-mirror session is LOCAL — remotePath stays empty.
-          const remotePath = matchedRemote || ''
+          const { mirrorDir, remotePath, machine } = resolveMirrorForLocal(local)
           return sendJson(res, 200, {
-            local, remotePath, mirrorDir: matched || null,
-            // `fallback:true` now means "this session is NOT a remote session"
-            // (used to mean "fell back to machine workspace").
-            fallback: !matchedRemote,
-            mode: matchedRemote ? 'remote' : 'local',
+            local, remotePath, mirrorDir, host: machine?.host || '',
+            fallback: !remotePath,
+            mode: remotePath ? 'remote' : 'local',
             resolvedVia,
           })
         } catch (err) {

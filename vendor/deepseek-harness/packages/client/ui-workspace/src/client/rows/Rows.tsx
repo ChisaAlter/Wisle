@@ -939,7 +939,7 @@ const SessionRow = memo(function SessionRow({
             )}
             {actionsNode}
           </div>
-          {!row.blank && monogram !== undefined && (
+          {monogram !== undefined && (
             <div className={css.cardMeta}>
               <span className={css.cardWorkspace}>
                 <span className={clsx(css.monogram, monogram.toneClass)} aria-hidden="true">
@@ -949,7 +949,7 @@ const SessionRow = memo(function SessionRow({
               </span>
               <span className={css.cardMetaTrailing}>
                 {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
-                {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
+                {!row.blank && renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
               </span>
             </div>
           )}
@@ -965,9 +965,9 @@ const SessionRow = memo(function SessionRow({
           {titleNode}
           {/* Pinned-section rows leave their Workspace group, so the row names it. */}
           {node.context !== undefined && <span className={css.context} title={node.context}>{node.context}</span>}
-          {/* Blank rows have no first prompt, so neither trailing details nor
-              actions for existing content are available. */}
-          {!row.blank && (
+          {/* Execution location is known before the first message. Keep the blank
+              row free of timestamps and content-only actions. */}
+          {row.blank ? renderSlot('sidebar.session.row.badge', { sessionId: node.id }) : (
             <span className={css.rowResting}>
               {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
               <span
@@ -1135,7 +1135,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
             )}
             {archivedActions}
           </div>
-          {!row.blank && monogram !== undefined && (
+          {monogram !== undefined && (
             <div className={css.cardMeta}>
               <span className={css.cardWorkspace}>
                 <span className={clsx(css.monogram, monogram.toneClass)} aria-hidden="true">
@@ -1153,7 +1153,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
         <>
           <span className={css.slot}>{archivedLeading}</span>
           <span className={css.title}>{title}</span>
-          {!row.blank && renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+          {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
           {!row.blank && <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>}
           {archivedActions}
         </>

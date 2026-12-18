@@ -56,6 +56,7 @@ const RUN_METHODS = new Set([
 ]);
 
 const COMPUTER_USE_METHODS = new Set([
+  'account.remote',
   'screen.capture',
   'screen.record',
   'input.mouse',

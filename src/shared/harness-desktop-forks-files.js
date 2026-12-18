@@ -271,6 +271,7 @@ const FORK_FILES = [
   'scripts/check-workspace-constraints.ts',
   'scripts/client-build-environment.ts',
   'scripts/gen-client-catalog.ts',
+  'scripts/slot-walk.ts',
   'scripts/gen-cordis-catalog.ts',
   'scripts/gen-cordis-inspect-catalog.ts',
   'scripts/gen-doc-graphs.ts',

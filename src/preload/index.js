@@ -354,6 +354,7 @@ function harnessApi(renderer, remoteFeature) {
     },
     ...(remoteFeature ? {
       getRemote: invoke(renderer, 'shell:get-remote'),
+      accountRemote: invoke(renderer, 'shell:account-remote'),
       saveRemote: invoke(renderer, 'shell:save-remote'),
       rotateRemoteToken: invoke(renderer, 'shell:rotate-remote-token'),
       revokeRemotePairingLink: invoke(renderer, 'shell:revoke-remote-pairing-link'),

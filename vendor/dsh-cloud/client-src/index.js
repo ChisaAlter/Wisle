@@ -245,6 +245,7 @@ export function apply(ctx) {
   const ModelSyncExtras = createModelSyncExtras({ cloudStore, useCloudState });
   const CloudModelRoutingFooter = createCloudModelRoutingFooter({ cloudStore, useCloudState });
   const CloudSessionRowBadge = createSessionRowBadge({ useCloudState });
+  const SessionTabLocation = createSessionRowBadge({ useCloudState, tab: true });
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,
@@ -303,6 +304,13 @@ export function apply(ctx) {
     order: 5,
     locale: NS,
   }, CloudSessionRowBadge)), 'dsh-cloud: sidebar session badge');
+
+  ctx.effect(() => ctx.slots.inject('shell.titlebar.tabs.leading', () => ctx.slots.register({
+    name: 'shell.titlebar.tabs.leading',
+    id: 'dsh-cloud-session-location',
+    order: 1000,
+    locale: NS,
+  }, SessionTabLocation)), 'dsh-cloud: session tab location');
 
   ctx.effect(() => ctx.slots.inject('conversation.composer.dock.leading', () => ctx.slots.register({
     name: 'conversation.composer.dock.leading',

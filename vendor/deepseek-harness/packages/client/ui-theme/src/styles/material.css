@@ -33,11 +33,19 @@ body {
   --dsh-panel-elevated-surface-bg: var(--dsh-panel-elevated-bg);
 }
 
-/* Painted backdrops (gradient / wallpaper) skip extra live blur on the workspace card;
- * L0 chrome translucency is driven solely by `optical-material.ts`. */
-html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='gradient'] body,
-html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='wallpaper'] body {
-  --dsh-workspace-surface-blur: none;
+/* Dynamically disable live frost when the current window stops compositing.
+ * The theme still supplies the static fills and the low-power fallback. */
+html[data-dsh-theme][data-dsh-backdrop='gradient'] body {
+  --dsh-gradient-composer-blur: none;
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  html[data-dsh-theme][data-dsh-backdrop='gradient']:not([data-dsh-minimal], [data-dsh-skin='codex'], [data-dshd-window-blurred], [data-dshd-window-hidden], [data-dsh-low-power-gpu], [data-window-transparency-disabled]) body {
+    --dsh-workspace-surface-blur: var(--dsh-gradient-frost, none);
+    --dsh-sidebar-row-selected-blur: var(--dsh-gradient-frost, none);
+    --dsh-chrome-tab-active-blur: var(--dsh-gradient-tab-frost, none);
+    --dsh-gradient-composer-blur: var(--dsh-composer-backdrop-filter);
+  }
 }
 
 /* Soft accent-tinted sidebar wash fading in smoothly below the topbar
@@ -99,7 +107,6 @@ html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop=
 /* Full translucency wallpaper mode strips workspace card & outer chrome fills. */
 html:not([data-dsh-minimal])[data-dsh-transparent] body {
   --dsh-chrome-topbar-bg: transparent;
-  --dsh-chrome-tab-active-bg: transparent;
   --dsh-workspace-surface-bg: transparent;
   --dsh-sidebar-bg: transparent;
 }

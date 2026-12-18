@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { installDesktopRpcHooks, applyDaemonStdinLine } from './dshd-daemon-hooks.mjs';
+import { createAccountRemoteLeases } from './account-remote-leases.js';
 
 installDesktopRpcHooks();
 
@@ -74,6 +75,7 @@ function withTimeout(promise, ms) {
 
 /** @type {any} */
 let daemon = null;
+const accountLeases = createAccountRemoteLeases(async id => daemon?.disconnectDevice(id));
 let stopping = false;
 let startSettled = Promise.resolve();
 
@@ -174,6 +176,10 @@ function failPendingRevocations(err) {
 function handleStdinLine(rawLine) {
   const line = rawLine.trim();
   if (!line) return;
+  if (line.startsWith('account-remote ')) {
+    accountLeases.update(line.slice('account-remote '.length));
+    return;
+  }
   if (line.startsWith('revoke-device ')) {
     const cmd = parseRevokeCommand(line);
     if (!cmd) return;
@@ -264,7 +270,7 @@ async function start() {
     { chisacodeHome: launch.daemonConfig.chisacodeHome, file: false },
   );
   // Full daemon — createChisaCodeDaemon, not a hello-only stub.
-  daemon = await api.createChisaCodeDaemon(launch.daemonConfig, logger);
+  daemon = await api.createChisaCodeDaemon({ ...launch.daemonConfig, accountRemoteSecret: accountLeases.lookup }, logger);
   await drainPendingRevocations();
   await daemon.start();
   await drainPendingRevocations();

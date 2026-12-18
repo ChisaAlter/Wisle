@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { ACCOUNT_REMOTE_OPEN_TIMEOUT } = require('../account-remote-leases');
 const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origin-guard');
@@ -340,6 +341,15 @@ function createCloudApiClient(options = {}) {
     });
   }
 
+  /** @param {{serverOrigin: string, accessToken: string}} session @param {string} [deviceId] @param {Record<string, string>} [body] */
+  function accountRemote({ serverOrigin, accessToken }, deviceId, body) {
+    const prefix = deviceId ? '/api/v1/devices/' + encodeURIComponent(deviceId) : '/api/v1/devices';
+    return requestJson(serverOrigin, prefix + '/account-remote', {
+      accessToken, method: deviceId ? 'POST' : 'GET', body,
+      timeoutMs: body?.action === 'open' ? ACCOUNT_REMOTE_OPEN_TIMEOUT : 12_000,
+    });
+  }
+
   /**
    * @param {string} serverOrigin
    * @param {string} accessToken
@@ -639,6 +649,7 @@ function createCloudApiClient(options = {}) {
     refreshSession,
     logout,
     registerDevice,
+    accountRemote,
     listDevices,
     revokeDevice,
     createStandingGrantRemote,

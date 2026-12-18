@@ -1,4 +1,4 @@
-import { reconnectSticky, savedComputerRows, loadSecrets, clearSecret, rotateClientId, hasOfferFragment, pairFromOfferUrl } from '../chisacode/session.js';
+import { connectWithDevice, reconnectSticky, savedComputerRows, loadSecrets, clearSecret, rotateClientId, hasOfferFragment, pairFromOfferUrl } from '../chisacode/session.js';
 import { logoutCloudSession } from '../cloud/cloud-client.js';
 import { clearCloudSession, loadCloudSession, setActiveCloudSpace } from '../cloud/cloud-store.js';
 import { cloudSpaceKey, createCloudDraftStore } from '../cloud/cloud-session-sync.js';
@@ -101,10 +101,12 @@ let forgetConfirmId = '';
 /** @type {ReturnType<typeof setTimeout> | null} */
 let forgetConfirmTimer = null;
 
-export async function connectSaved(serverId) {
+export async function connectSaved(serverId, temporary = null) {
   return runInitialConnect(async (signal) => {
     const api = await loadChisaCodeApi();
-    await finishChisaCodeConnect(await reconnectSticky(api, serverId, { signal }), true, signal);
+    const paired = temporary ? await connectWithDevice(api, serverId, temporary, { signal })
+      : await reconnectSticky(api, serverId, { signal });
+    await finishChisaCodeConnect(paired, true, signal);
   }, { serverId });
 }
 
@@ -321,6 +323,7 @@ function disposePairedSlot(paired) {
 }
 
 export function forceLogout(message, { forget = true } = {}) {
+  if (location.origin === 'https://wisle-remote.invalid' && state.connected) window.close();
   if (forgetConfirmTimer !== null) clearTimeout(forgetConfirmTimer);
   forgetConfirmTimer = null;
   forgetConfirmId = '';

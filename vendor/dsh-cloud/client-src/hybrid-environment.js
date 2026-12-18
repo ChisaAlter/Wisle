@@ -93,9 +93,41 @@ function resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus) 
   return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
 }
 
+/** @type {Map<string, Promise<string>>} */
+const pendingMirrors = new Map();
+
+/**
+ * The tab, sidebar and composer share one lookup per mirror. A session with a
+ * known local cwd must not follow the machine selected for the next chat.
+ * @param {string | undefined} cwd
+ * @param {{ machines: readonly Record<string, any>[], currentId: string, status: Record<string, any> | null }} remote
+ */
+export function useSessionSshHost(cwd, remote) {
+  const [resolved, setResolved] = React.useState({ cwd: '', host: '' });
+  React.useEffect(() => {
+    if (!cwd || !cwd.replaceAll('\\', '/').includes('/remote-workspaces/') || typeof fetch !== 'function') return;
+    let active = true;
+    let query = pendingMirrors.get(cwd);
+    if (!query) {
+      query = fetch('/api/dsh-remote/resolve-mirror?local=' + encodeURIComponent(cwd))
+        .then(response => response.ok ? response.json() : null)
+        .then(data => data?.mode === 'remote' && typeof data.host === 'string' ? data.host : '')
+        .catch(() => '')
+        .finally(() => pendingMirrors.delete(cwd));
+      pendingMirrors.set(cwd, query);
+    }
+    void query.then(host => { if (active) setResolved({ cwd, host }); });
+    return () => { active = false; };
+  }, [cwd]);
+  if (cwd) return cwd === resolved.cwd ? resolved.host : '';
+  const machine = resolveActiveSshMachine(remote.machines, remote.currentId, remote.status);
+  return String(machine?.name || machine?.host || '');
+}
+
 /**
  * Derive trigger icon, label, dot status, and Capy header subtitle strictly from `sessionId`.
  * Never reads global `state.executionTarget` so active conversations show their real host.
+ * @param {{ sessionId?: string, activeSessionDecoded: object | null, badgeKind: string | null, sessionMeta?: Record<string, any>, state: Record<string, any>, localHostname: string, sshHost: string, t: Function }} input
  */
 export function resolveConversationEnvironment({
   sessionId,
@@ -104,17 +136,14 @@ export function resolveConversationEnvironment({
   sessionMeta,
   state,
   localHostname,
-  remoteMachines,
-  remoteCurrentId,
-  remoteStatus,
+  sshHost,
   t,
 }) {
   if (!activeSessionDecoded) {
-    const activeSshMachine = resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus);
-    if (activeSshMachine) {
+    if (sshHost) {
       return {
         triggerIcon: h(ServerIcon, { size: 16 }),
-        triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
+        triggerLabel: sshHost,
         triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
         envSubtitle: t('sessionEnv.sshSubtitle'),
         locationHint: '',

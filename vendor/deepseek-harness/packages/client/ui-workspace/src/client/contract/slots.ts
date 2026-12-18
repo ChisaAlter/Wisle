@@ -185,15 +185,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'sidebar.session.row.trailing': { kind: 'list'; scope: 'root'; inline: true; owner: SessionRowTrailingOwnerProps }
     /**
      * Compact tag right after a Session row's title, such as the owning
-     * feature's kind. Unlike the leading seat it stays mounted in every row
-     * state, including archived rows and search results; blank rows omit it.
+     * execution location. It also appears on a new Session before the first
+     * message, in archived rows and in search results.
      */
     'sidebar.session.row.badge': { kind: 'list'; scope: 'root'; owner: SessionRowScheduleOwnerProps }
     /**
      * Custom leading visual (18x18) for a top-bar Session tab, such as an
      * owning Bot's rounded avatar. Occupants address their own store by
-     * `sessionId` without retaining the Session and return `null` for ordinary
-     * Sessions so the tab renders its lightweight stroke icon fallback.
+     * `sessionId` without retaining the Session. Return `null` for unowned
+     * Sessions so a lower-priority execution icon or the default can render.
      */
     'shell.titlebar.tabs.leading': { kind: 'list'; scope: 'root'; inline: true; owner: SessionRowScheduleOwnerProps }
     /**

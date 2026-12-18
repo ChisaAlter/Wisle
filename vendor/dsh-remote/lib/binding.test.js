@@ -56,6 +56,14 @@ test('resolveMirror uses the nested mirror metadata, not the active machine', (t
   assert.notEqual(poolKey(one.machine), poolKey(two.machine))
 })
 
+test('macOS registry aliases match the same mirror without swallowing a sibling prefix', { skip: process.platform !== 'darwin' }, t => {
+  const root = makeRoot(t)
+  const mirror = addMirror(root, 'host-22', 'notes%20work', { host: 'host.example', remotePath: '/notes' })
+  const alias = mirror.startsWith('/private/') ? mirror.slice('/private'.length) : '/private' + mirror
+  assert.equal(resolveMirror(path.join(alias, 'sub'), root).mirrorDir, mirror)
+  assert.equal(resolveMirror(alias + '-other', root).machine, null)
+})
+
 test('a revoked mirror binding (missing meta) refuses instead of falling back', (t) => {
   const root = makeRoot(t)
   const live = addMirror(root, 'one-22', 'live', {

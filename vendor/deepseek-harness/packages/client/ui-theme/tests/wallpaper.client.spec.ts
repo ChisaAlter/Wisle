@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EFFECT_PRESETS, effectPalette } from '../src/client/effect-presets.ts'
 import {
   GRADIENT_ATTR, GRADIENT_BASE_HEIGHT, GRADIENT_BASE_WIDTH, GRADIENT_BLOBS_ID,
   GRADIENT_BLUR_DECAY_MS, GRADIENT_BLUR_PAUSE_MS, GRADIENT_CANVAS_ID,
@@ -723,6 +724,7 @@ describe('applyWallpaperLayer', () => {
     applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
     expect(failedWebgl.loseContext).toHaveBeenCalledOnce()
     expect(c2d.fillRect).toHaveBeenCalled()
+    expect(c2d.ctx.fillStyle).not.toBe('rgba(0, 0, 0, 0.24)')
     const freshAfterCompileFail = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
     expect(lockedToWebGL.has(freshAfterCompileFail)).toBe(false)
 
@@ -767,6 +769,25 @@ describe('applyWallpaperLayer', () => {
     // v0.3.17 hard-light bloom alpha (0.760 on orbs) + calibrated mask veil keeps dark Canvas2D crisp.
     expect(c2d.gradStops.some(([, color]) => color.includes('0.760'))).toBe(true)
     expect(c2d.ctx.fillStyle).toBe('rgba(0, 0, 0, 0.5)')
+  })
+
+  it('adapts named light presets without rewriting saved colors, other families or custom overrides', () => {
+    for (const preset of EFFECT_PRESETS) {
+      const { id, colors } = preset
+      const light = effectPalette(id, colors, 'light', 'deepseek')
+      if (id === 'default') {
+        expect(light.colors).toEqual([])
+        continue
+      }
+      expect(light.colors).toHaveLength(7)
+      expect(light.veil).toContain('radial-gradient')
+      expect(effectPalette(id, colors, 'dark', 'deepseek')).toEqual({ colors })
+      expect(effectPalette(id, colors, 'light', 'celadon')).toEqual({ colors })
+      expect(effectPalette('custom', colors, 'light', 'deepseek')).toEqual({ colors })
+      const edited = [...colors]
+      edited[4] = '#112233'
+      expect(effectPalette(id, edited, 'light', 'deepseek')).toEqual({ colors: edited })
+    }
   })
 
   it('writes stored color, speed, count, and variant overrides onto the gradient element', () => {
@@ -889,6 +910,8 @@ describe('applyWallpaperLayer', () => {
     expect(fragmentSource).not.toContain('vec3(0.96, 0.97, 0.99)')
     expect(fragmentSource).not.toContain('mistBase = baseLin * 0.72')
     expect(fragmentSource).toContain('hardLight(')
+    expect(fragmentSource).toMatch(/if \(u_isDark > 0\.5\) \{\s*col \*= 0\.50;/)
+    expect(fragmentSource).not.toContain('mix(0.76, 0.50')
 
     // Cleanup inline body styles set by this test.
     for (const token of [

@@ -18,6 +18,12 @@ import zlib from 'node:zlib'
 /** Strip trailing separators so a mirror root and a path inside it compare cleanly. */
 const norm = (p) => path.resolve(String(p || '')).replace(/[\\/]+$/, '') || ''
 
+// Electron resolves the macOS /var and /tmp links when setting userData.
+// Compare registry paths in the same spelling but return the actual mirror directory.
+const comparisonPath = process.platform === 'darwin'
+  ? value => value.replace(/^\/private(?=\/(?:var|tmp)\/)/, '')
+  : value => value
+
 /** Whether `base` is `dir` itself or nested under it (separator-aware, so
  *  `/a/mirror-2` is NOT treated as living inside `/a/mirror`). */
 const isUnder = (base, dir) => base === dir || base.startsWith(dir + path.sep) || base.startsWith(dir + '/')
@@ -46,8 +52,9 @@ export function resolveMirror(local, root) {
   let mirrorDir = null
   let remotePath = ''
   let machine = null
-  if (!local || !root || !existsSync(root)) return { mirrorDir, remotePath, machine }
-  const base = norm(local)
+  if (!local || !root) return { mirrorDir, remotePath, machine }
+  const base = comparisonPath(norm(local))
+  if (!isUnder(base, comparisonPath(norm(root)))) return { mirrorDir, remotePath, machine }
   let hostDirs
   try {
     hostDirs = readdirSync(root)
@@ -67,7 +74,7 @@ export function resolveMirror(local, root) {
       const metaPath = path.join(hostPath, entry, '.dsh-remote-meta.json')
       if (!existsSync(metaPath)) continue
       const mirrorAbs = norm(path.join(hostPath, entry))
-      if (!isUnder(base, mirrorAbs)) continue
+      if (!isUnder(base, comparisonPath(mirrorAbs))) continue
       // Deepest match wins; an equal-length path cannot occur twice.
       if (mirrorDir && mirrorAbs.length <= mirrorDir.length) continue
       try {

@@ -6,10 +6,11 @@
 import * as React from 'react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { SafeToast } from './SafeToast.js';
-import { ChevronDownIcon, CloudOutlineIcon } from './HybridIcons.js';
+import { ChevronDownIcon, CloudOutlineIcon, LaptopIcon, ServerIcon } from './HybridIcons.js';
 import { authContextOf, sameAuthContext } from './cloud-store-normalize.js';
 import { reportedTarget } from './execution-location.js';
-import { pickDirectoryPath, readSessionDirectory } from './hybrid-environment.js';
+import { pickDirectoryPath, readDesktopHostname, readSessionDirectory, resolveConversationEnvironment, useSessionSshHost } from './hybrid-environment.js';
+import { remoteHostRegistry } from './remote-host-registry.js';
 import {
   performDirectSwitchToCloud,
   performDirectSwitchToLocal,
@@ -29,8 +30,7 @@ const { decodeCloudId, encodeCloudId } = muxPkg;
 const h = React.createElement;
 
 /**
- * Determine execution badge classification for a sidebar session row.
- * Local sessions stay clean without a pill.
+ * Classify the cloud target for the session, independently of the new-chat selector.
  * @param {string} sessionId
  * @param {Record<string, any>} state
  * @param {any} [sessionMeta]
@@ -49,33 +49,59 @@ export function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
 }
 
 /**
- * Create `sidebar.session.row.badge` component.
- * Pure local sessions exit immediately with zero `cloudStore` / `sessions` subscriptions.
- * @param {{ useCloudState: () => Record<string, any> }} deps
+ * Rows and tabs share location semantics. Local rows don't need a cloud subscription.
+ * @param {{ useCloudState: () => Record<string, any>, tab?: boolean }} deps
  */
-export function createSessionRowBadge({ useCloudState }) {
+export function createSessionRowBadge({ useCloudState, tab = false }) {
+  /** @param {string} kind @param {string} label @param {string} detail @param {string} [fallbackTitle] */
+  function location(kind, label, detail, fallbackTitle = label) {
+    const title = detail && detail !== label ? `${label} · ${detail}` : fallbackTitle;
+    const Icon = kind === 'ssh' ? ServerIcon : kind === 'local' ? LaptopIcon : CloudOutlineIcon;
+    return h('span', {
+      className: tab ? 'dshc-tabLocation' : 'dshc-rowLocation',
+      'data-cloud-badge': kind,
+      role: 'img',
+      'aria-label': title,
+      title,
+    }, h(Icon, { size: tab ? 16 : 14 }), !tab && h('span', null, label));
+  }
+
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
   function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === 'function'
-      ? useSessions((s) => s?.byId?.[sessionId])
+      ? useSessions((/** @type {any} */ s) => s?.byId?.[sessionId])
       : undefined;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    const [labelKey, titleKey] = {
-      'cloud-local': ['badge.cloudLocal', 'machine.cloudLocalFiles'],
-      'cloud-device': ['badge.cloudDevice', 'machine.pairedFiles'],
-      'cloud-sandbox': ['badge.cloudSandbox', 'machine.cloudFiles'],
-      'cloud-unconfirmed': ['badge.unconfirmed', 'machine.needsReview'],
-    }[kind];
-    const className = kind === 'cloud-local' || kind === 'cloud-device' ? 'dshc-badge dshc-badgeHybrid' : 'dshc-badge dshc-badgeCloud';
-    return h('span', { className, title: t(titleKey), 'data-cloud-badge': kind }, t(labelKey));
+    if (kind === 'cloud-unconfirmed') return location(kind, t('badge.unconfirmed'), t('machine.needsReview'));
+    const decoded = decodeCloudId(sessionId);
+    if (kind === 'cloud-sandbox') {
+      const space = state.spaces?.find((/** @type {any} */ item) => (item.spaceId || item.id) === decoded?.spaceId);
+      return location(kind, t('badge.cloudSandbox'), space?.name, t('badge.cloudSandboxTitle'));
+    }
+    const env = resolveConversationEnvironment({
+      sessionId, activeSessionDecoded: decoded, sessionMeta, state, badgeKind: kind,
+      localHostname: readDesktopHostname() || t('machine.cloudLocalFiles'),
+      sshHost: '', t,
+    });
+    const label = kind === 'cloud-local' ? t('badge.cloudLocal') : t('badge.cloudDevice');
+    return location(kind, label, env.triggerLabel);
+  }
+
+  /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
+  function LocalSessionBadge({ sessionId, useSessions, t }) {
+    const cwd = useSessions?.((/** @type {any} */ s) => s?.byId?.[sessionId]?.cwd);
+    const remote = React.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
+    const sshHost = useSessionSshHost(cwd, remote);
+    if (sshHost) return location('ssh', t('machine.sshLabel'), sshHost);
+    return location('local', t('badge.local'), readDesktopHostname() || remote.presentHostName);
   }
 
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
   return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
-    if (!sessionId || !decodeCloudId(sessionId)) return null;
-    return h(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
+    if (!sessionId) return null;
+    return h(decodeCloudId(sessionId) ? CloudSessionRowBadgeInner : LocalSessionBadge, { sessionId, useSessions, t });
   };
 }
 

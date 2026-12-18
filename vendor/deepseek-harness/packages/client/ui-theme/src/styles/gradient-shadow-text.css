@@ -6,8 +6,8 @@ body {
   );
   --dsw-linear-think-select: linear-gradient(
     180deg,
-    var(--dsh-chrome-tab-active-bg, var(--dsw-alias-bg-layer-2)) 20.19%,
-    color-mix(in srgb, var(--dsh-chrome-tab-active-bg, var(--dsw-alias-bg-layer-2)) 0%, transparent) 100%
+    var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-layer-2)) 20.19%,
+    color-mix(in srgb, var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-layer-2)) 0%, transparent) 100%
   );
   /* 阴影 */
   --dsw-shadow-lv1: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
@@ -107,8 +107,8 @@ body[data-ds-dark-theme] {
   );
   --dsw-linear-think-select: linear-gradient(
     180deg,
-    var(--dsh-chrome-tab-active-bg, var(--dsw-alias-bg-layer-2)) 20.19%,
-    color-mix(in srgb, var(--dsh-chrome-tab-active-bg, var(--dsw-alias-bg-layer-2)) 0%, transparent) 100%
+    var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-layer-2)) 20.19%,
+    color-mix(in srgb, var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-layer-2)) 0%, transparent) 100%
   );
 }
 

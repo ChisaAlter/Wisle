@@ -265,6 +265,12 @@ test('packaged Office closure accepts current assets and requires every bundled 
   writeFile(root, 'node_modules/@deepseek-ai/libreoffice-kit-win32-x64/prebuilds.json',
     JSON.stringify({ version: '0.1.1', platform: 'win32-x64', status: 'built', engine: { kind: 'native', executable: 'bin/dsoffice.exe', programDirectory: 'program/program' } }));
   assert.doesNotThrow(() => assertOfficeRuntime(resources, root));
+  const nativeEngine = '@deepseek-ai/libreoffice-kit-win32-x64';
+  write('@deepseek-ai/libreoffice-kit', { version: '0.1.2', optionalDependencies: { [nativeEngine]: '0.1.1' } });
+  assert.equal(assertOfficeRuntime(resources, root).kitVersion, '0.1.2');
+  write(nativeEngine, { version: '0.1.2' });
+  assert.throws(() => assertOfficeRuntime(resources, root), /Office 引擎与 kit 不一致/);
+  write(nativeEngine, { version: '0.1.1' });
   for (const folder of OFFICE_SKILL_FOLDERS) {
     const skill = path.join(assets, folder, 'SKILL.md');
     const contents = fs.readFileSync(skill);

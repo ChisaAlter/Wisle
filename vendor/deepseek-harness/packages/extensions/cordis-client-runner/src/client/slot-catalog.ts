@@ -7433,7 +7433,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'list',
     scope: 'root',
     summary: 'Custom leading visual (18x18) for a top-bar Session tab, such as an owning Bot\'s rounded avatar.',
-    doc: 'Custom leading visual (18x18) for a top-bar Session tab, such as an\nowning Bot\'s rounded avatar. Occupants address their own store by\n`sessionId` without retaining the Session and return `null` for ordinary\nSessions so the tab renders its lightweight stroke icon fallback.',
+    doc: 'Custom leading visual (18x18) for a top-bar Session tab, such as an\nowning Bot\'s rounded avatar. Occupants address their own store by\n`sessionId` without retaining the Session. Return `null` for unowned\nSessions so a lower-priority execution icon or the default can render.',
     registerOptions: [
       {
         name: 'id',
@@ -9135,8 +9135,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'sidebar.session.row.badge',
     kind: 'list',
     scope: 'root',
-    summary: 'Compact tag right after a Session row\'s title, such as the owning feature\'s kind.',
-    doc: 'Compact tag right after a Session row\'s title, such as the owning\nfeature\'s kind. Unlike the leading seat it stays mounted in every row\nstate, including archived rows and search results; blank rows omit it.',
+    summary: 'Compact tag right after a Session row\'s title, such as the owning execution location.',
+    doc: 'Compact tag right after a Session row\'s title, such as the owning\nexecution location. It also appears on a new Session before the first\nmessage, in archived rows and in search results.',
     registerOptions: [
       {
         name: 'id',

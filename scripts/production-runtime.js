@@ -251,7 +251,7 @@ function assertEngineManifestAndFiles(engineDir, expectedVersion, targetSlug) {
   if (engineManifest.version !== expectedVersion || prebuilds.version !== expectedVersion || prebuilds.status !== 'built'
     || prebuilds.platform !== targetSlug || prebuilds.engine?.kind !== 'native'
     || typeof prebuilds.engine.executable !== 'string' || typeof prebuilds.engine.programDirectory !== 'string') {
-    throw new Error(`Office 引擎与 kit 不一致：expected=${expectedVersion} engine@${engineManifest.version} prebuilds=${prebuilds.platform}/${prebuilds.status}`);
+    throw new Error(`Office 引擎与 kit 不一致：expected@${expectedVersion} engine@${engineManifest.version} prebuilds=${prebuilds.platform}/${prebuilds.status}`);
   }
   for (const relative of [prebuilds.engine.executable, prebuilds.engine.programDirectory]) {
     const file = path.join(engineDir, relative);
@@ -307,11 +307,11 @@ function verifyLibreOfficeKitClosure(harnessDest, target, options, helpers) {
   ].filter(file => !fs.existsSync(file));
   if (missingClosure.length > 0) throw new Error(`安装包的 LibreOffice Kit 闭包不完整：${missingClosure.join(', ')}`);
   const kit = JSON.parse(fs.readFileSync(path.join(kitDir, 'package.json'), 'utf8'));
-  const kitVersion = kit.version;
+  const engineVersion = requiredEngineVersion(kit, `@deepseek-ai/${enginePkgName}`);
   pruneStaleOfficeSiblings(harnessDest, nm, kitDir, engineDir, enginePkgName, helpers);
-  assertEngineManifestAndFiles(engineDir, requiredEngineVersion(kit, `@deepseek-ai/${enginePkgName}`), targetSlug);
+  assertEngineManifestAndFiles(engineDir, engineVersion, targetSlug);
   assertNoWasmAndValidLinks(harnessDest, kitDir, nm, forbidWasm, helpers.resolvePackageFrom);
-  return { kitVersion, engineDir };
+  return { kitVersion: kit.version, engineDir };
 }
 
 /**

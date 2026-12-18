@@ -228,7 +228,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarationsFrom(tabOrdinary, '.overflowBtn:active')?.get('transform')).toBeUndefined()
   })
 
-  it('uses flat borderless shadow-free selected sidebar rows with clean active feedback and inset keyboard focus', () => {
+  it('uses flat selected sidebar rows and tabs with clean active feedback and inset keyboard focus', () => {
     expect(rowDeclarations('.sessionRow')?.get('box-shadow')).toBeUndefined()
     expect(rowDeclarations('.sessionRow')?.get('transition')).not.toContain('box-shadow')
     expect(rowDeclarations('.searchResultRow')?.get('box-shadow')).toBeUndefined()
@@ -236,7 +236,13 @@ describe('WorkspaceBrowser.module.css list', () => {
 
     const selected = rowDeclarations(':global([data-dsh-sidebar]) .sessionRow.sessionCard.selected')
     expect(selected?.get('background-color')).toBe('var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover))')
-    expect(selected?.get('box-shadow')).toBe('none')
+    expect(selected?.get('box-shadow')).toBe('var(--dsh-sidebar-row-selected-shadow, none)')
+    const active = declarationsFrom(tabBarCss, '.tabActive')
+    expect(active?.get('background')).toBe(selected?.get('background-color'))
+    expect(active?.get('box-shadow')).toBe(selected?.get('box-shadow'))
+    expect(declarationsFrom(tabBarCss, '.tabActive:hover')?.get('background')).toBe(active?.get('background'))
+    expect(declarationsFrom(tabBarCss, '.tab')?.get('background')).toBe('var(--dsh-chrome-tab-bg, transparent)')
+    expect(declarationsFrom(tabBarCss, '.tab')?.get('box-shadow')).toBe('var(--dsh-chrome-tab-shadow, none)')
     expect(selected?.get('position')).toBeUndefined()
     expect(selected?.get('z-index')).toBeUndefined()
 

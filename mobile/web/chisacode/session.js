@@ -627,8 +627,19 @@ export async function pairFromOfferUrl(api, offerUrl, options = {}) {
  * @param {{ signal?: AbortSignal, onTransportModeChange?: (mode: string) => void }} [options]
  */
 export async function reconnectSticky(api, serverId, options = {}) {
-  const { signal, onTransportModeChange } = options;
   const stored = loadSecrets()[serverId];
+  return connectWithDevice(api, serverId, stored, options);
+}
+
+/**
+ * Use the existing channel-bound proof with either a saved device or a temporary account lease.
+ * @param {typeof import('./daemon-client.bundle.js')} api
+ * @param {string} serverId
+ * @param {any} stored
+ * @param {{ signal?: AbortSignal, onTransportModeChange?: (mode: string) => void }} [options]
+ */
+export async function connectWithDevice(api, serverId, stored, options = {}) {
+  const { signal, onTransportModeChange } = options;
   if (
     !stored?.deviceId
     || !stored?.deviceSecret
@@ -675,7 +686,8 @@ export async function reconnectSticky(api, serverId, options = {}) {
     onTransportModeChange: handleTransportModeChange,
     onRelayDeviceAuthResult: (result) => {
       if (result?.ok !== false) return;
-      authError = new Error('当前设备的配对授权已失效，请重新扫码配对');
+      authError = new Error(stored.deviceId.startsWith('account_')
+        ? '远程授权已结束，请从「我的电脑」重新连接' : '当前设备的配对授权已失效，请重新扫码配对');
       client.setReconnectEnabled(false);
     },
   });

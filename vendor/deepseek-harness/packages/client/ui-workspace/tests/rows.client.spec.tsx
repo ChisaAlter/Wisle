@@ -930,10 +930,9 @@ describe('workspace browser rows', () => {
       const rendered = vi.fn()
       const renderSlot: RowRenderSlot = (name: RowSlotName) => { rendered(name); return null }
       render(<SessionNodeItem node={node} currentId={node.id} now={0} onOpen={vi.fn()} renderSlot={renderSlot} t={t} />)
-      // The placeholder has no content yet: no row verbs (neither list is
-      // asked for anything), no "now" stamp.
+      // Only the execution location is available before the first prompt.
       expect(screen.queryByRole('button', { name: /会话.*的操作/ })).toBeNull()
-      expect(rendered).not.toHaveBeenCalled()
+      expect(rendered.mock.calls).toEqual([['sidebar.session.row.badge']])
       expect(screen.queryByText('刚刚')).toBeNull()
       // The hover card keeps title + status but drops the timestamp line.
       const wrapper = screen.getByRole('treeitem').parentElement as HTMLElement
@@ -1583,11 +1582,15 @@ describe('session row decoration seats', () => {
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.leading', expect.anything())
   })
 
-  it('never offers the seat for a provisional blank row', () => {
+  it.each([true, false])('shows only the location on a blank row (card layout %s)', cardLayout => {
     const renderSlot = seatSpy()
-    renderRow({ ...idle, blank: true }, renderSlot)
+    const node = { ...idle, blank: true }
+    render(<SessionNodeItem node={node} currentId={node.id} now={0} onOpen={vi.fn()}
+      cardLayout={cardLayout} renderSlot={renderSlot} t={t} />)
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.leading', expect.anything())
-    expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.badge', expect.anything())
+    expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.trailing', expect.anything())
+    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
+    expect(screen.getByRole('treeitem').querySelectorAll('[data-seat="sidebar.session.row.badge"]')).toHaveLength(1)
   })
 
   it.each<[string, SessionNode]>([

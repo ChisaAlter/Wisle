@@ -627,13 +627,9 @@ void main() {
     col = mix(col, hardLight(col, u_bloom4), a);
   }
 
-  // Exact v0.3.17 --dsw-alias-bg-mask-1 dim veil baked into the single pass
-  // (rgba(0,0,0,0.24) light -> *0.76, rgba(0,0,0,0.50) dark -> *0.50).
-  col *= mix(0.76, 0.50, u_isDark);
-
-  // Soft safety luminance cap for dark mode only on extreme custom colors
-  // (Y <= 0.125 leaves normal v0.3.17 dark aurora colors Y ~ 0.015-0.065 untouched).
+  // Keep light gradients luminous. Dark mode also caps extreme custom colors.
   if (u_isDark > 0.5) {
+    col *= 0.50;
     vec3 colLin = srgbToLinear(col);
     float yDark = dot(colLin, vec3(0.2126, 0.7152, 0.0722));
     if (yDark > 0.125) {
@@ -978,10 +974,11 @@ function createCanvas2DBackend(canvas: HTMLCanvasElement): GradientBackend | nul
         context.fillRect(0, 0, width, height)
       }
 
-      // Exact v0.3.17 --dsw-alias-bg-mask-1 dim veil matching WebGL single-pass output.
       context.globalCompositeOperation = 'source-over'
-      context.fillStyle = palette.isDark ? 'rgba(0, 0, 0, 0.5)' : 'rgba(0, 0, 0, 0.24)'
-      context.fillRect(0, 0, width, height)
+      if (palette.isDark) {
+        context.fillStyle = 'rgba(0, 0, 0, 0.5)'
+        context.fillRect(0, 0, width, height)
+      }
     },
     dispose(): void {
       // Canvas2D holds no explicit GPU objects beyond the canvas backing store.

@@ -333,19 +333,31 @@ const CSS = `
   gap: 8px;
   align-items: center;
 }
-.dshc-badge {
-  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: none; border-radius: 999px;
-  font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; flex: none;
+.dshc-rowLocation, .dshc-tabLocation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 4px;
+}
+.dshc-rowLocation {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+[aria-selected='true'] .dshc-rowLocation {
   color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-interactive-bg-hover);
 }
-.dshc-badgeCloud {
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
-  color: var(--dsw-alias-state-business-primary);
+.dshc-rowLocation > span {
+  display: var(--dsh-session-badge-label, none);
+  white-space: nowrap;
 }
-.dshc-badgeHybrid {
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
-  color: var(--dsw-alias-state-success-primary);
+/* Owner-provided visuals such as a teammate avatar already include their location. */
+[data-slot='shell.titlebar.tabs.leading'] > [data-slot-item]:not(:empty) ~ [data-slot-item] > .dshc-tabLocation {
+  display: none;
+}
+[data-dsh-session-tab][aria-selected='true'] .dshc-tabLocation {
+  color: var(--dsw-alias-label-primary);
 }
 .dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .dshc-heroTarget > * { min-width: 0; max-width: 100%; }

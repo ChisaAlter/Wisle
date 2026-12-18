@@ -292,6 +292,8 @@ export function AppearanceSection({
       />
 
       <BackgroundEffectRow
+        mode={resolvedMode}
+        lightFamily={activeLightThemeId}
         backgroundEffect={backgroundEffect}
         backgroundEffectColors={backgroundEffectColors}
         backgroundEffectSpeed={backgroundEffectSpeed}

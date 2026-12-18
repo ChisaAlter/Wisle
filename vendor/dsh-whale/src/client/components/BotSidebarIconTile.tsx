@@ -212,6 +212,7 @@ export function BotSidebarIconTile({
             <span className="dsh-bots-icon-tile-avatar">
               <BotAvatar
                 botId={bot.id}
+                host={bot}
                 avatar={bot.avatar}
                 avatarColor={bot.avatarColor}
                 name={bot.name}
@@ -258,6 +259,7 @@ export function BotSidebarIconTile({
             <span className="dsh-bots-icon-tile-avatar">
               <BotAvatar
                 botId={bot.id}
+                host={bot}
                 avatar={bot.avatar}
                 avatarColor={bot.avatarColor}
                 name={bot.name}

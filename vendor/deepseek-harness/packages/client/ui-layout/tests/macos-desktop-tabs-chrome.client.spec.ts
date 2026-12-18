@@ -47,6 +47,7 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(darwinFrameRules.length).toBeGreaterThanOrEqual(2)
     for (const rule of darwinFrameRules) {
       expect(rule.selector).toContain(':not([data-desktop-tabs])')
+      expect(rule.selector).toContain(":not([data-dsh-backdrop='gradient'])")
     }
     expect(darwinFrameRules.some(rule => /background:\s*transparent;/.test(rule.body))).toBe(true)
     expect(darwinFrameRules.some(rule => rule.selector.includes('.sidebarCol') && rule.body.includes('--dsw-specific-sidebar-wash-top'))).toBe(true)
@@ -65,7 +66,7 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(tabsSidebarCol?.body).not.toMatch(/background(?:-color|-image)?\s*:/)
   })
 
-  it('keeps classic solid workspace regions painted with L2 tokens and transparent over effect backdrops', () => {
+  it('shares L2 workspace paint over gradients and preserves the classic wallpaper and native canvas', () => {
     const classicCenter = blocks.find(block => block.selector === '.frame:not([data-desktop-tabs]) .centerCol')
     expect(classicCenter?.body).toMatch(/background-color:\s*var\(--dsh-workspace-surface-bg,\s*var\(--dsw-alias-bg-base\)\);/)
     expect(classicCenter?.body).toMatch(/background-image:\s*var\(--dsh-workspace-surface-pattern,\s*none\);/)
@@ -76,13 +77,17 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     )
     expect(effectClassicFrame).toBeUndefined()
 
+    const gradientRegions = blocks.find(block => block.selector.includes("[data-dsh-backdrop='gradient']")
+      && block.selector.includes(':is(.centerCol, .titlebarBand, .detailsCol, .terminalDrawerCol)'))
+    expect(gradientRegions?.body).toContain('backdrop-filter: var(--dsh-workspace-surface-blur, none);')
     const effectClassicRegions = blocks.find(
-      block => block.selector.includes("[data-dsh-backdrop='gradient']")
+      block => block.selector.includes("[data-dsh-backdrop='wallpaper']")
         && block.selector.includes('.centerCol')
         && block.selector.includes('.titlebarBand')
         && block.selector.includes('.detailsCol')
         && block.selector.includes('.terminalDrawerCol'),
     )
+    expect(effectClassicRegions?.selector).not.toContain("[data-dsh-backdrop='gradient']")
     expect(effectClassicRegions?.body).toMatch(/background-color:\s*transparent;/)
     expect(effectClassicRegions?.body).toMatch(/background-image:\s*none;/)
   })
@@ -121,7 +126,8 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(rootBlock?.body).toMatch(/--dsh-window-corner-radius:\s*20px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-inset:\s*6px;/)
     expect(rootBlock?.body).toMatch(/--dsh-workspace-radius:\s*14px;/)
-    expect(rootBlock?.body).toMatch(/--dsh-tab-radius:\s*var\(--dsh-workspace-radius\);/)
+    expect(rootBlock?.body).toMatch(/--dsw-radius-compact:\s*6px;/)
+    expect(rootBlock?.body).toMatch(/--dsh-tab-radius:\s*var\(--dsw-radius-compact\);/)
 
     const winRule = baseBlocks.find(block =>
       block.selector.includes("html[data-platform='win32']") && block.selector.includes('html[data-native-window-frame]'),
@@ -150,7 +156,7 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     const tabBlocks = parseRuleBlocks(sessionTabBarCss)
     const tabRule = tabBlocks.find(block => block.selector === '.tab')
     expect(tabRule?.body).toMatch(/border:\s*none;/)
-    expect(tabRule?.body).toMatch(/border-radius:\s*var\(--dsh-tab-radius,\s*var\(--dsh-workspace-radius,[^;]+\);/)
+    expect(tabRule?.body).toMatch(/border-radius:\s*var\(--dsh-tab-radius,\s*var\(--dsw-radius-compact\)\);/)
     expect(tabRule?.body).toMatch(/corner-shape:\s*round;/)
   })
 })

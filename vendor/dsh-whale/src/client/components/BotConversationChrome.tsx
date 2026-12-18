@@ -54,6 +54,7 @@ export function BotSessionTabLeading({ sessionId }: BotHeaderSlotProps) {
   return (
     <BotAvatar
       botId={bot.id}
+      host={bot}
       avatar={bot.avatar}
       avatarColor={bot.avatarColor}
       name={bot.name}
@@ -144,6 +145,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
         >
           <BotAvatar
             botId={bot.id}
+            host={bot}
             avatar={bot.avatar}
             avatarColor={bot.avatarColor}
             name={bot.name}

@@ -349,7 +349,6 @@ export function BotSidebarCard({
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
-  const isCloudBot = bot.activeHostKind === 'cloud-sandbox' || bot.activeHostKind === 'cloud-local-target';
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
   const pendingDraftCount = bot.pendingDraftCount ?? 0;
   const pendingConflictCount = bot.pendingConflictCount ?? 0;
@@ -747,6 +746,7 @@ export function BotSidebarCard({
       >
         <BotAvatar
           botId={bot.id}
+          host={bot}
           avatar={bot.avatar}
           avatarColor={bot.avatarColor}
           name={bot.name}
@@ -806,21 +806,6 @@ export function BotSidebarCard({
                     : (zh ? '切换中' : 'Switching')
                 }
               />
-            )}
-            {!renaming && !isSwitching && isCloudBot && (
-              <span
-                className="dsh-bots-cloud-badge"
-                data-host-badge="cloud"
-                data-host-state={isTakenOver ? 'taken_over' : undefined}
-                title={
-                  isTakenOver
-                    ? (zh ? '本机离线后已由云端接管运行' : 'Taken over by cloud while local was offline')
-                    : (zh ? '运行在云端沙箱' : 'Running in cloud sandbox')
-                }
-                aria-label={isTakenOver ? (zh ? '云端接管' : 'Cloud takeover') : (zh ? '云端沙箱' : 'Cloud sandbox')}
-              >
-                <IconCloud size={11} />
-              </span>
             )}
             {!renaming && !isSwitching && (isReconcilePending || isTakenOver) && reconcileStatusHint && (
               <span

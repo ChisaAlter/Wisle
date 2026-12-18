@@ -247,7 +247,13 @@ renderScreen();
 
 initScanButton();
 
-if (hasOfferFragment(window.location.hash)) {
+if (window.location.origin === 'https://wisle-remote.invalid') {
+  fetch('/account-connection', { cache: 'no-store' }).then(response => response.json())
+    .then(device => connectSaved(device.serverId, device))
+    .then(() => state.connected ? 'connected' : 'failed', () => 'failed')
+    .then(status => fetch('/account-connection?status=' + status, { method: 'POST' }))
+    .catch(() => showError('远程授权已结束，请重新连接'));
+} else if (hasOfferFragment(window.location.hash)) {
   connect(window.location.href).catch((error) => showError(error.message || '配对链接无效'));
 } else {
   const stickyId = listStickyServerIds().length ? getMostRecentStickyServerId() : '';

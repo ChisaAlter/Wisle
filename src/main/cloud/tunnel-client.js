@@ -703,6 +703,9 @@ function createTunnelClient(options) {
     connect,
     forceReconnect,
     stop,
+    publishAccountRemote: (/** @type {boolean} */ enabled) => {
+      if (connected) sendFrame({ type: 'device.account_remote', enabled });
+    },
     notifyTrustStateChanged,
     getPartitionKey: () => currentTarget?.partitionKey || null,
     getState: () => ({

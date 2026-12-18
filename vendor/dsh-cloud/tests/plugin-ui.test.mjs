@@ -454,6 +454,7 @@ test('vendor/dsh-cloud host plugin, package manifest, cordis patch, and browser 
     ['settings.models.provider-card.extras', { kind: 'list', scope: 'root' }],
     ['settings.models.footer', { kind: 'list', scope: 'root' }],
     ['sidebar.session.row.badge', { kind: 'list', scope: 'root' }],
+    ['shell.titlebar.tabs.leading', { kind: 'list', scope: 'root', inline: true }],
     ['conversation.composer.dock.leading', { kind: 'list', scope: 'session-maybe' }],
     ['conversation.session.header.actions', { kind: 'list', scope: 'session' }],
     ['shell.overlay', { kind: 'list', scope: 'root' }],
@@ -492,11 +493,53 @@ test('vendor/dsh-cloud host plugin, package manifest, cordis patch, and browser 
     'settings.models.provider-card.extras',
     'settings.models.footer',
     'sidebar.session.row.badge',
+    'shell.titlebar.tabs.leading',
     'conversation.composer.dock.leading',
     'conversation.session.header.actions',
     'shell.overlay',
     'contextMenu.icon',
   ]);
+  const tab = registered.find(({ opts }) => opts.name === 'shell.titlebar.tabs.leading').Comp;
+  const t = (key) => translateCloud('zh', key);
+  const local = h.renderTree(tab, { sessionId: 'local-session', t });
+  assert.equal(local.props['aria-label'], '本地');
+  assert.equal(textOf(local), '');
+  assert.equal(local.children[0].props.width, 16);
+  const sessionId = 'cloud:space:session';
+  const useSessions = select => select({ byId: { [sessionId]: { targetMode: 'sandbox' } } });
+  const cloud = h.renderTree(tab, { sessionId, useSessions, t });
+  assert.equal(cloud.props['data-cloud-badge'], 'cloud-sandbox');
+  assert.equal(cloud.props.title, '云端沙箱');
+  assert.equal(textOf(cloud), '');
+  assert.notEqual(cloud.children[0].children[0].props.d, local.children[0].children[0].props.d);
+});
+
+test('session locations use the session mirror even when another SSH machine is active', async () => {
+  const h = createUiHarness({});
+  h.reactMock.useEffect = fn => { fn(); };
+  const requests = [];
+  const loaded = await loadClientWithMocks(h, {
+    shell: { hostname: 'local-mac' },
+    fetch: async url => {
+      requests.push(url);
+      return { ok: true, json: async () => ({ mode: 'remote', host: 'mirror-one' }) };
+    },
+  });
+  loaded.remoteHostRegistry.applySshSelection({ machineId: 'other', connected: true });
+  const t = key => translateCloud('en', key);
+  const Badge = loaded.createSessionRowBadge({ useCloudState: () => ({}) });
+  const Tab = loaded.createSessionRowBadge({ useCloudState: () => ({}), tab: true });
+  let cwd = '/work/remote-workspaces/one-user-22/project';
+  const props = { t, sessionId: 'conversation', useSessions: select => select({ byId: { conversation: { cwd } } }) };
+  h.renderTree(Tab, props);
+  h.renderTree(Badge, props);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, ['/api/dsh-remote/resolve-mirror?local=' + encodeURIComponent(cwd)]);
+  assert.equal(h.renderTree(Tab, props).props.title, 'SSH · mirror-one');
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'ssh');
+  cwd = '/work/local';
+  assert.equal(h.renderTree(Tab, props).props.title, 'Local · local-mac');
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
 });
 
 test('CloudLauncher uses standard Menu items/side=top, preserves single Settings entry & remote action, and restores focus', async () => {
@@ -902,13 +945,17 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
     true,
   );
 
-  // Badges (cloud sessions only; local sessions stay unbadged), Machine Switcher menu, handoff actions
+  // Session locations stay independent of the next conversation's machine selector.
   store.recordSessionTarget('cloud:sp-1:s-hybrid', 'cloud-local-target', { deviceId: 'dev-1' });
   assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端 · 待确认');
   store.recordSessionTarget('cloud:sp-1:s-box', 'cloud-sandbox');
   assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端');
   assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端 · 本机');
-  assert.equal(h.renderTree(Badge, { sessionId: 'loc-1', t }), null);
+  const localBadge = h.renderTree(Badge, { sessionId: 'loc-1', t });
+  assert.equal(textOf(localBadge), '本地');
+  assert.equal(localBadge.children[0].props.width, 14);
+  assert.equal(localBadge.props['data-cloud-badge'], 'local');
+  assert.equal(h.renderTree(Badge, { sessionId: '', t }), null);
 
   h.resetHooks();
   h.setState({
@@ -2656,6 +2703,16 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   store.recordSessionTarget('cloud:sp-1:ses-off', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-linux-off' });
   store.recordSessionTarget('cloud:sp-1:ses-unknown', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-missing' });
 
+  const t = (k, v) => translateCloud('zh', k, v);
+  const locationProps = { useCloudState: () => store.getSnapshot() };
+  const row = loaded.createSessionRowBadge(locationProps);
+  const tab = loaded.createSessionRowBadge({ ...locationProps, tab: true });
+  for (const component of [row, tab]) {
+    assert.equal(h.renderTree(component, { sessionId: 'loc-1', t }).props.title, '本地 · AYASE');
+    assert.equal(h.renderTree(component, { sessionId: 'cloud:sp-1:ses-1', t }).props.title, '云端 · Space One');
+    assert.equal(h.renderTree(component, { sessionId: 'cloud:sp-1:ses-mac', t }).props.title, '云端 · 设备 · Mac Studio');
+  }
+
   const transferCalls = [];
   const sessionController = {
     openTransfer: (arg) => { transferCalls.push(arg); },
@@ -2678,9 +2735,8 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
     getWorkspaces: () => ({ list: { getSnapshot: () => workspacesSnap, subscribe: () => () => {} } }),
     getSessions: () => ({ list: { getSnapshot: () => sessionsSnap, subscribe: () => () => {} } }),
   });
-  const t = (k, v) => translateCloud('zh', k, v);
-
   // 1) Hero does NOT append workspace name and does NOT include session transfer items even when sessionId & sessionController exist
+  h.resetHooks();
   let heroTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'hero' });
   let triggerBtn = findAll(heroTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(triggerBtn), '云端');

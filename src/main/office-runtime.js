@@ -77,8 +77,8 @@ function requiredEnginePackage(platform = process.platform, arch = process.arch)
 }
 
 /**
- * Newer kit releases pin platform engines independently of the JavaScript SDK.
- * @param {{ version: string, optionalDependencies?: Record<string, string> }} kit
+ * A kit patch can reuse a previously published, explicitly pinned native engine.
+ * @param {{version: string, optionalDependencies?: Record<string, string>}} kit
  * @param {string} engineName
  */
 function requiredEngineVersion(kit, engineName) {
@@ -197,7 +197,7 @@ function resolveOfficeKit(harnessRoot) {
     throw new Error(`Office 组件缺少 CLI 入口：${cli}`);
   }
   const kit = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  const { version } = kit;
+  const version = kit.version;
   const engineName = requiredEnginePackage();
   if (!engineName) {
     return { cli, packageDir, version };

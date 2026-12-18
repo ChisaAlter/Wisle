@@ -37,6 +37,9 @@ const KINDS = ['single', 'list', 'keyed', 'chain', 'hoc'] as const
 /** Slot data scopes the contract allows. */
 const SCOPES = ['root', 'session', 'session-maybe'] as const
 
+/** Keep generated catalogs byte-identical across Node/ICU implementations. */
+const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
+
 /** Declarations longer than this render truncated; the full shape stays in source. */
 const MAX_DECL_CHARS = 1200
 
@@ -255,7 +258,7 @@ export function resolveSlotEntries(
   }
   return declarations
     .map(declaration => entryOf(declaration, registrations, declaredBy.get(declaration.key), types, kits))
-    .sort((left, right) => left.key.localeCompare(right.key))
+    .sort((left, right) => compareText(left.key, right.key))
 }
 
 /** The framework prop seats per scope, read from the merged standard-kit interfaces. */
@@ -337,7 +340,7 @@ function ownerShapes(
       own.set(composed.name, composed)
     }
   }
-  const declarations = [...own.values()].sort((left, right) => left.name.localeCompare(right.name))
+  const declarations = [...own.values()].sort((left, right) => compareText(left.name, right.name))
   const references = referencedTypeNames(declarations.map(declaration => declaration.text), types)
     .filter(name => !own.has(name))
   return { declarations, references }
@@ -604,6 +607,9 @@ export function main(): void {
       console.log(`gen-client-catalog: ${OUT} is up to date.`)
       process.exit(0)
     }
+    const firstDifference = [...content].findIndex((character, index) => committed?.[index] !== character)
+    const offset = firstDifference < 0 ? Math.min(committed?.length ?? 0, content.length) : firstDifference
+    console.error(`gen-client-catalog: first difference at ${String(offset)} generated=${JSON.stringify(content.slice(offset, offset + 160))} committed=${JSON.stringify(committed?.slice(offset, offset + 160) ?? '')}`)
     console.error(`gen-client-catalog: stale — ${OUT}. Run \`pnpm run gen-client-catalog\` and commit the result.`)
     process.exit(1)
   }

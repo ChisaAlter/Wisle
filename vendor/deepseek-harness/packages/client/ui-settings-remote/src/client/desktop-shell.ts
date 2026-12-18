@@ -94,8 +94,30 @@ export type RemotePatch = {
   remoteIceServers?: RemoteIceServer[]
 }
 
+export type AccountAction =
+  | { action: 'list' | 'enable' | 'disable' }
+  | { action: 'connect' | 'disconnect'; deviceId: string }
+
+export type AccountSnapshot = {
+  signedIn: boolean
+  name?: string
+  sharing?: boolean
+  ready?: boolean
+  unavailable?: boolean
+  devices: Array<{
+    id: string
+    name: string
+    platform: string
+    online: boolean
+    available: boolean
+    connected: boolean
+  }>
+}
+
 /** The preload-exposed desktop API used by the Remote popup. */
 export type DesktopShell = {
+  accountRemote?: (input: AccountAction) => Promise<AccountSnapshot | null | undefined>
+  cloud?: { signInOAuth?: () => Promise<unknown> }
   getRemote?: () => Promise<RemoteSnapshot | null>
   saveRemote?: (patch: RemotePatch) => Promise<RemoteSnapshot | null>
   rotateRemoteToken?: () => Promise<RemoteSnapshot | null>
@@ -116,7 +138,7 @@ export function desktopShell(): DesktopShell | null {
 }
 
 /** Desktop shell object that actually implements the Remote IPC methods. */
-type RemoteDesktopApi = Required<Pick<DesktopShell, 'getRemote' | 'saveRemote' | 'rotateRemoteToken' | 'revokeRemotePairingLink' | 'unbindRemoteDevice' | 'renameRemoteDevice'>>
+type RemoteDesktopApi = DesktopShell & Required<Pick<DesktopShell, 'getRemote' | 'saveRemote' | 'rotateRemoteToken' | 'revokeRemotePairingLink' | 'unbindRemoteDevice' | 'renameRemoteDevice'>>
 
 /**
  * Whether the preload object can drive the Remote popup.

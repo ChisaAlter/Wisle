@@ -126,7 +126,6 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsw-alias-illustration-background': '#f5f7fa',
     '--dsh-chrome-topbar-bg': '#f0f2f5',
     '--dsh-sidebar-bg': '#f0f2f5',
-    '--dsh-chrome-tab-active-bg': '#ffffff',
     '--dsh-sidebar-row-selected-bg': '#e4e8ef',
     '--dsh-workspace-surface-bg': '#ffffff',
     '--dsh-composer-bg': '#ffffff',
@@ -190,7 +189,6 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsw-alias-illustration-background': '#1f2229',
     '--dsh-chrome-topbar-bg': '#111215',
     '--dsh-sidebar-bg': '#111215',
-    '--dsh-chrome-tab-active-bg': '#181a1f',
     '--dsh-sidebar-row-selected-bg': '#23262e',
     '--dsh-workspace-surface-bg': '#181a1f',
     '--dsh-composer-bg': '#22252d',
@@ -347,6 +345,16 @@ function translucentSurface(
   return mixAlpha(tinted, alphaPercent)
 }
 
+// The slider starts at 40%. Older settings and preview callers may still pass 0–39.
+function gradientAlpha(solidity: number, low: number, atDefault: number, high: number): number {
+  if (solidity <= 40) return Math.round(low + (atDefault - low) * solidity / 40)
+  return Math.round(atDefault + (high - atDefault) * (solidity - 40) / 60)
+}
+
+function paintedLayerAlpha(s: number): number {
+  return s >= 1 ? 94 : Math.round(3 + 8 * s + 36 * s * s)
+}
+
 /**
  * Compute L0–L3 optical translucency percentages and filter strings for the
  * full 0–100 glass slider range.
@@ -468,15 +476,20 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     }
   }
 
-  const l0TintPercent = s >= 1
-    ? 88
-    : Math.round(5 + 10 * s + 38 * s * s)
+  const gradient = input.backdrop === 'gradient'
+  const dark = input.mode === 'dark'
+  const l0TintPercent = gradient
+    ? gradientAlpha(effectiveSolidity, 5, dark ? 18 : 15, 88)
+    : s >= 1 ? 88 : Math.round(5 + 10 * s + 38 * s * s)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
-  const l2SurfaceAlpha = s >= 1 ? 94 : Math.round(3 + 8 * s + 36 * s * s)
-  // v0.3.17 frosted-glass composer solidity follows glassOpacity directly (40% at default),
-  // floored at 24% on the lowest slider stops so text stays legible without opaque white blocks.
-  const l3ComposerAlpha = Math.max(24, effectiveSolidity)
+  const l2SurfaceAlpha = gradient
+    ? gradientAlpha(effectiveSolidity, 3, dark ? 78 : 46, 94)
+    : paintedLayerAlpha(s)
+  const l3ComposerAlpha = gradient
+    ? gradientAlpha(effectiveSolidity, 24, dark ? 67 : 54, 100)
+    : Math.max(24, effectiveSolidity)
+  const composerFilter = gradient && !dark ? 'blur(18px) saturate(125%)' : 'blur(20px) saturate(140%)'
   const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
@@ -496,7 +509,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     l3PanelCardAlpha,
     l3ModalPanelAlpha,
     terminalAlpha,
-    composerBackdropFilter: s < 0.96 && !lowPower ? 'blur(20px) saturate(140%)' : 'none',
+    composerBackdropFilter: s < 0.96 && !lowPower ? composerFilter : 'none',
     modalBackdropFilter: s < 0.98
       ? (lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)')
       : 'none',
@@ -736,10 +749,12 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
         ? (isDark ? Math.round(78 + 20 * s) : Math.round(82 + 16 * s))
         : (isDark ? Math.round(74 + 24 * s) : Math.round(80 + 18 * s))
 
-  const surfaceSolid = solidColor(base, mode, '--dsh-workspace-surface-bg')
+  const gradient = input.backdrop === 'gradient'
+  const defaultGradient = gradient && !hasThemeBase
+  const surfaceSolid = defaultGradient && isDark ? '#151923' : solidColor(base, mode, '--dsh-workspace-surface-bg')
   const viewpillSolid = solidColor(base, mode, '--dsh-viewpill-active-bg', '--dsh-panel-elevated-bg')
   const rowSolid = solidColor(base, mode, '--dsh-sidebar-row-selected-bg')
-  const composerSolid = solidColor(base, mode, '--dsh-composer-bg')
+  const composerSolid = defaultGradient && isDark ? '#2d3442' : solidColor(base, mode, '--dsh-composer-bg')
   const panelSolid = solidColor(base, mode, '--dsh-panel-bg')
   const panelRailSolid = solidColor(base, mode, '--dsh-panel-rail-bg')
   const panelSubtleSolid = solidColor(base, mode, '--dsh-panel-subtle-bg', '--dsw-alias-bg-module-platform')
@@ -759,8 +774,10 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   // (acrylic / crystal) apply a restrained L0 theme tint so topbar and sidebar keep
   // the active theme identity over OS translucency without double-darkening `.frame`.
   // Only full-transparent wallpaper keeps L0 chrome bars fully transparent.
-  const frameSolid = solidColor(base, mode, '--dsh-chrome-topbar-bg', '--dsw-specific-sidebar-fill')
-  const sidebarSolid = solidColor(base, mode, '--dsh-sidebar-bg', '--dsw-specific-sidebar-fill')
+  const frameSolid = defaultGradient
+    ? (isDark ? '#0c111d' : '#fcfdff')
+    : solidColor(base, mode, '--dsh-chrome-topbar-bg', '--dsw-specific-sidebar-fill')
+  const sidebarSolid = defaultGradient ? frameSolid : solidColor(base, mode, '--dsh-sidebar-bg', '--dsw-specific-sidebar-fill')
   if (transparentLive) {
     tokens['--dsh-chrome-topbar-bg'] = 'transparent'
     tokens['--dsh-sidebar-bg'] = 'transparent'
@@ -791,11 +808,9 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     : (mode === 'light' && transparentLive
         ? 'rgba(255, 255, 255, 0.56)'
         : mixAlpha(viewpillSolid, mode === 'light' && s < 0.96 ? Math.max(m.l1TabAlpha, Math.round(62 + 36 * s)) : m.l1TabAlpha))
-  const workspaceSurfaceBg = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
-  tokens['--dsh-workspace-surface-bg'] = workspaceSurfaceBg
-  tokens['--dsh-chrome-tab-active-bg'] = workspaceSurfaceBg
+  tokens['--dsh-workspace-surface-bg'] = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
   if (s < 0.96) {
-    tokens['--dsh-chrome-tab-active-shadow'] = mode === 'dark'
+    tokens['--dsh-dock-tab-active-shadow'] = mode === 'dark'
       ? '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(0, 0, 0, 0.08)'
       : `0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(${lightShadowTriplet}, 0.025)`
   }
@@ -831,7 +846,8 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
 
   // Compatibility alias tokens aligned with the same optical ladder
   tokens['--dsw-alias-bg-base'] = mixAlpha(bgBaseSolid, m.l0TintPercent)
-  tokens['--dsw-alias-bg-layer-1'] = mixAlpha(layer1Solid, m.l2SurfaceAlpha)
+  // Nested panels already composite over the workspace. Keep their own lighter wash.
+  tokens['--dsw-alias-bg-layer-1'] = mixAlpha(layer1Solid, gradient ? paintedLayerAlpha(s) : m.l2SurfaceAlpha)
   tokens['--dsw-alias-bg-layer-2'] = mixAlpha(layer2Solid, m.l3PanelCardAlpha)
   tokens['--dsw-alias-terminal-pane'] = mixAlpha(bgBaseSolid, m.terminalAlpha)
 
@@ -1055,5 +1071,30 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     }
   }
 
+  if (gradient && s < 0.96) {
+    if (!input.lowPowerGpu) {
+      const frost = isDark ? 'none' : m.composerBackdropFilter
+      tokens['--dsh-gradient-frost'] = frost
+      tokens['--dsh-gradient-tab-frost'] = isDark ? 'blur(14px) saturate(135%)' : frost
+    }
+    if (defaultGradient) {
+      if (isDark) {
+        tokens['--dsh-chrome-tab-badge-bg'] = 'rgba(25, 39, 63, 0.92)'
+        tokens['--dsh-chrome-tab-badge-shadow'] = 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 0 0.5px rgba(204, 228, 255, 0.48)'
+      }
+      tokens['--dsw-specific-input-major'] = tokens['--dsh-composer-bg']
+      tokens['--dsh-sidebar-row-selected-bg'] = isDark ? 'rgba(234, 243, 255, 0.12)' : 'rgba(255, 255, 255, 0.57)'
+      tokens['--dsh-sidebar-row-hover-bg'] = isDark ? 'rgba(239, 245, 255, 0.075)' : 'rgba(255, 255, 255, 0.31)'
+      tokens['--dsh-sidebar-row-selected-shadow'] = isDark ? 'none' : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.52)'
+      tokens['--dsh-chrome-tab-bg'] = isDark ? 'rgba(255, 255, 255, 0.025)' : 'rgba(255, 255, 255, 0.32)'
+      tokens['--dsh-chrome-tab-hover-bg'] = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.43)'
+      tokens['--dsh-chrome-tab-shadow'] = isDark
+        ? 'inset 0 0 0 0.5px rgba(160, 194, 232, 0.08)'
+        : 'inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 0 0 0.5px rgba(28, 57, 90, 0.09)'
+      tokens['--dsh-workspace-surface-border'] = isDark ? 'rgba(225, 239, 255, 0.11)' : 'rgba(255, 255, 255, 0.46)'
+    }
+  }
+  tokens['--dsh-chrome-tab-active-bg'] = tokens['--dsh-sidebar-row-selected-bg']
+  tokens['--dsh-chrome-tab-active-shadow'] = tokens['--dsh-sidebar-row-selected-shadow'] ?? 'none'
   return tokens
 }

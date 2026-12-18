@@ -1,6 +1,7 @@
 // Lightweight inline SVG icon set matching Orca / Lucide 1.75px stroke geometry.
 
 import type { CSSProperties, ReactNode } from 'react';
+import { cloudPath, laptopPath, smallLaptopPath } from '../../../../dsh-shared/lib/execution-icons.mjs';
 
 export interface IconProps {
   size?: number;
@@ -420,7 +421,7 @@ export function IconGauge(props: IconProps) {
 export function IconCloud(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+      <path d={cloudPath} />
     </Svg>
   );
 }
@@ -428,7 +429,7 @@ export function IconCloud(props: IconProps) {
 export function IconLaptop(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16" />
+      <path d={props.size && props.size < 14 ? smallLaptopPath : laptopPath} />
     </Svg>
   );
 }

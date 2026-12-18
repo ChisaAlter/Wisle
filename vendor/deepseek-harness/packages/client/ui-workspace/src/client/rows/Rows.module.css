@@ -49,7 +49,8 @@
 
 .sessionRow.selected {
   background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
-  box-shadow: none;
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none);
+  backdrop-filter: var(--dsh-sidebar-row-selected-blur, none);
 }
 
 :global([data-dsh-sidebar]) .sessionRow.selected,
@@ -59,7 +60,8 @@
 :global([data-dsh-sidebar]) .searchResultRow.selected,
 :global([data-desktop-tabs]) .searchResultRow.selected {
   background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
-  box-shadow: none;
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none);
+  backdrop-filter: var(--dsh-sidebar-row-selected-blur, none);
 }
 
 .dragPreview {
@@ -94,7 +96,8 @@
 
 .searchResultRow.selected {
   background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
-  box-shadow: none;
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none);
+  backdrop-filter: var(--dsh-sidebar-row-selected-blur, none);
 }
 
 .searchResultHeading {
@@ -721,6 +724,7 @@
 }
 
 .cardMetaTrailing {
+  --dsh-session-badge-label: inline;
   flex: none;
   display: inline-flex;
   align-items: center;

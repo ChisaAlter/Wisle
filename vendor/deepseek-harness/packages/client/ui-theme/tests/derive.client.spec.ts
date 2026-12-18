@@ -242,11 +242,10 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
         // Legacy --dsh-shell-* relay variables are eliminated.
         expect(tokens['--dsh-shell-frame-bg']).toBeUndefined()
         expect(tokens['--dsh-shell-surface-bg']).toBeUndefined()
-        // Card and floating pills always lift above the outer frame (brighter in both light and dark),
-        // and the active top tab shares the exact workspace surface background.
-        expect(tabActive, `${family.id}/${mode} tabActive === surface`).toBe(surface)
+        // Tabs share the sidebar selection. The content card has its own material.
+        expect(tabActive).toBe(rowSelected)
+        expect(tokens['--dsh-chrome-tab-active-shadow']).toBe('none')
         expect(luminance(surface!), `${family.id}/${mode} surface > frame`).toBeGreaterThan(luminance(frame!))
-        expect(luminance(tabActive!), `${family.id}/${mode} tab > frame`).toBeGreaterThan(luminance(frame!))
         // Flat restrained sidebar selection: subtly shaded in light (never a raised white card), gently lifted in dark.
         if (mode === 'dark') {
           expect(luminance(rowSelected!), `${family.id}/${mode} row > frame`).toBeGreaterThan(luminance(frame!))
@@ -289,17 +288,17 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(darkBlock, `dark ${token}`).toContain(`${token}:`)
     }
     expect(lightBlock).toContain('--dsh-chrome-topbar-bg: #f0f2f5;')
-    expect(lightBlock).toContain('--dsh-chrome-tab-active-bg: #ffffff;')
+    expect(lightBlock).toContain('--dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);')
     expect(lightBlock).toContain('--dsh-workspace-surface-bg: #ffffff;')
     expect(darkBlock).toContain('--dsh-chrome-topbar-bg: #111215;')
-    expect(darkBlock).toContain('--dsh-chrome-tab-active-bg: #181a1f;')
+    expect(darkBlock).toContain('--dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);')
     expect(darkBlock).toContain('--dsh-workspace-surface-bg: #181a1f;')
     const solidLightMatch = platformCss.match(/html\[data-dsh-backdrop='solid'\]\[data-dsh-theme='deepseek'\]:not\(\[data-dsh-skin\]\) body \{([\s\S]*?)\n\}/)
     const solidDarkMatch = platformCss.match(/html\[data-dsh-backdrop='solid'\]\[data-dsh-theme='deepseek'\]:not\(\[data-dsh-skin\]\) body\[data-ds-dark-theme\] \{([\s\S]*?)\n\}/)
-    expect(solidLightMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: #ffffff;')
+    expect(solidLightMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);')
     expect(solidLightMatch?.[1]).toContain('--dsh-workspace-surface-bg: #ffffff;')
     expect(solidLightMatch?.[1]).toContain('--dsh-workspace-surface-pattern: none;')
-    expect(solidDarkMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: #121722;')
+    expect(solidDarkMatch?.[1]).toContain('--dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);')
     expect(solidDarkMatch?.[1]).toContain('--dsh-workspace-surface-bg: #121722;')
     expect(solidDarkMatch?.[1]).toContain('--dsh-workspace-surface-pattern: none;')
     expect(darkBlock).toContain('--dsh-composer-bg: #22252d;')
@@ -365,16 +364,17 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     const solidLight = computeOpticalMetrics({ backdrop: 'solid', mode: 'light', glassOpacity: 40 })
     expect(solidLight.l3MenuAlpha).toBe(74)
     const gradient40 = computeOpticalMetrics({ backdrop: 'gradient', mode: 'dark', glassOpacity: 40 })
-    expect(gradient40.l0TintPercent).toBe(15)
-    expect(gradient40.l2SurfaceAlpha).toBe(12)
-    expect(gradient40.l3ComposerAlpha).toBe(40)
+    expect(gradient40.l0TintPercent).toBe(18)
+    expect(gradient40.l2SurfaceAlpha).toBe(78)
+    expect(gradient40.l3ComposerAlpha).toBe(67)
     expect(gradient40.l3MenuAlpha).toBe(61)
     expect(gradient40.composerBackdropFilter).toBe('blur(20px) saturate(140%)')
     expect(gradient40.modalBackdropFilter).toBe('blur(22px) saturate(150%)')
     const gradientLight40 = computeOpticalMetrics({ backdrop: 'gradient', mode: 'light', glassOpacity: 40 })
     expect(gradientLight40.l0TintPercent).toBe(15)
-    expect(gradientLight40.l2SurfaceAlpha).toBe(12)
-    expect(gradientLight40.l3ComposerAlpha).toBe(40)
+    expect(gradientLight40.l2SurfaceAlpha).toBe(46)
+    expect(gradientLight40.l3ComposerAlpha).toBe(54)
+    expect(gradientLight40.composerBackdropFilter).toBe('blur(18px) saturate(125%)')
     const gradientLowPower = computeOpticalMetrics({ backdrop: 'gradient', mode: 'dark', glassOpacity: 40, lowPowerGpu: true })
     expect(gradientLowPower.composerBackdropFilter).toBe('none')
     expect(gradientLowPower.modalBackdropFilter).toBe('blur(14px) saturate(135%)')
@@ -390,7 +390,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(acrylicTokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #111215 22%, transparent)')
     expect(acrylicTokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #111215 22%, transparent)')
     expect(acrylicTokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 47%, transparent)')
-    expect(acrylicTokens['--dsh-chrome-tab-active-bg']).toBe(acrylicTokens['--dsh-workspace-surface-bg'])
+    expect(acrylicTokens['--dsh-chrome-tab-active-bg']).toBe(acrylicTokens['--dsh-sidebar-row-selected-bg'])
     expect(acrylicTokens['--dsw-alias-label-primary']).toBe('rgba(255, 255, 255, 0.96)')
     expect(acrylicTokens['--dsw-alias-label-tertiary']).toBe('rgba(255, 255, 255, 0.66)')
     expect(acrylicTokens['--dsw-alias-label-caption']).toBe('rgba(255, 255, 255, 0.52)')
@@ -519,20 +519,48 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(solidDark['--dsh-glass-text-shadow']).toBe('none')
   })
 
+  it('keeps inactive gradient tabs visible and flat below the shared conversation selection', () => {
+    const dark = computeOpticalMaterial({ backdrop: 'gradient', mode: 'dark', glassOpacity: 40 })
+    expect(dark['--dsh-chrome-tab-bg']).toBe('rgba(255, 255, 255, 0.025)')
+    expect(dark['--dsh-chrome-tab-shadow']).toBe('inset 0 0 0 0.5px rgba(160, 194, 232, 0.08)')
+    expect(dark['--dsh-chrome-tab-active-shadow']).toBe('none')
+    expect(dark['--dsh-gradient-tab-frost']).toBe('blur(14px) saturate(135%)')
+    expect(dark['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #151923 78%, transparent)')
+    expect(dark['--dsw-specific-input-major']).toBe('color-mix(in srgb, #2d3442 67%, transparent)')
+    const light = computeOpticalMaterial({ backdrop: 'gradient', mode: 'light', glassOpacity: 40 })
+    expect(light['--dsh-chrome-tab-bg']).toBe('rgba(255, 255, 255, 0.32)')
+    expect(light['--dsh-gradient-frost']).toBe('blur(18px) saturate(125%)')
+    expect(light['--dsh-gradient-tab-frost']).toBe(light['--dsh-gradient-frost'])
+    expect(light['--dsw-specific-input-major']).toBe('color-mix(in srgb, #ffffff 54%, transparent)')
+    for (const mode of ['light', 'dark'] as const) {
+      const low = computeOpticalMaterial({ backdrop: 'gradient', mode, glassOpacity: 40, lowPowerGpu: true })
+      expect(low['--dsh-gradient-frost']).toBeUndefined()
+      expect(low['--dsh-gradient-tab-frost']).toBeUndefined()
+      let previous = computeOpticalMetrics({ backdrop: 'gradient', mode, glassOpacity: 0 })
+      for (let glassOpacity = 1; glassOpacity <= 100; glassOpacity++) {
+        const next = computeOpticalMetrics({ backdrop: 'gradient', mode, glassOpacity })
+        expect(next.l0TintPercent).toBeGreaterThanOrEqual(previous.l0TintPercent)
+        expect(next.l2SurfaceAlpha).toBeGreaterThanOrEqual(previous.l2SurfaceAlpha)
+        expect(next.l3ComposerAlpha).toBeGreaterThanOrEqual(previous.l3ComposerAlpha)
+        previous = next
+      }
+    }
+  })
+
   it('unifies sidebar row selected and hover optical tokens as flat borderless tints across translucent backdrops', () => {
     for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
       const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
-      expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.085)')
-      expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.06)')
+      expect(dark['--dsh-sidebar-row-selected-bg']).toBe(backdrop === 'gradient' ? 'rgba(234, 243, 255, 0.12)' : 'rgba(255, 255, 255, 0.085)')
+      expect(dark['--dsh-sidebar-row-hover-bg']).toBe(backdrop === 'gradient' ? 'rgba(239, 245, 255, 0.075)' : 'rgba(255, 255, 255, 0.06)')
       expect(dark['--dsh-sidebar-row-selected-border']).toBe('transparent')
       expect(dark['--dsh-sidebar-row-selected-shadow']).toBe('none')
       expect(dark['--dsh-workspace-surface-shadow']).toBe('none')
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
-      expect(light['--dsh-sidebar-row-selected-bg']).toBe('rgba(38, 49, 72, 0.065)')
-      expect(light['--dsh-sidebar-row-hover-bg']).toBe('rgba(38, 49, 72, 0.048)')
+      expect(light['--dsh-sidebar-row-selected-bg']).toBe(backdrop === 'gradient' ? 'rgba(255, 255, 255, 0.57)' : 'rgba(38, 49, 72, 0.065)')
+      expect(light['--dsh-sidebar-row-hover-bg']).toBe(backdrop === 'gradient' ? 'rgba(255, 255, 255, 0.31)' : 'rgba(38, 49, 72, 0.048)')
       expect(light['--dsh-sidebar-row-selected-border']).toBe('transparent')
-      expect(light['--dsh-sidebar-row-selected-shadow']).toBe('none')
+      expect(light['--dsh-sidebar-row-selected-shadow']).toBe(backdrop === 'gradient' ? 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.52)' : 'none')
       expect(light['--dsh-workspace-surface-shadow']).toBe('none')
     }
 
@@ -823,14 +851,15 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialCss).not.toMatch(/--dsw-menu-backdrop-filter\s*:/)
   })
 
-  it('unifies active tab and workspace surface fills across translucent modes with a single workspace hairline while keeping internal pills decoupled', () => {
+  it('keeps active tabs flat like sidebar rows while dock tabs retain their own elevation', () => {
     for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
       for (const mode of ['light', 'dark'] as const) {
         const tokens = computeOpticalMaterial({ backdrop, mode, glassOpacity: 40 })
-        expect(tokens['--dsh-chrome-tab-active-bg'], `${backdrop}/${mode} tab === surface`).toBe(
-          tokens['--dsh-workspace-surface-bg'],
+        expect(tokens['--dsh-chrome-tab-active-bg'], `${backdrop}/${mode} tab === selection`).toBe(
+          tokens['--dsh-sidebar-row-selected-bg'],
         )
-        expect(tokens['--dsh-chrome-tab-active-shadow'], `${backdrop}/${mode} tab hairline`).toMatch(
+        expect(tokens['--dsh-chrome-tab-active-shadow']).toBe(tokens['--dsh-sidebar-row-selected-shadow'])
+        expect(tokens['--dsh-dock-tab-active-shadow'], `${backdrop}/${mode} tab hairline`).toMatch(
           /^0 0 0 0\.5px var\(--dsh-workspace-surface-border\), /,
         )
         if (mode === 'dark') {
@@ -843,16 +872,17 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     for (const mode of ['light', 'dark'] as const) {
       const transparent = computeOpticalMaterial({ backdrop: 'wallpaper', mode, glassOpacity: 40, transparent: true })
       expect(transparent['--dsh-workspace-surface-bg']).toBe('transparent')
-      expect(transparent['--dsh-chrome-tab-active-bg']).toBe('transparent')
-      expect(transparent['--dsh-chrome-tab-active-shadow']).toMatch(
+      expect(transparent['--dsh-chrome-tab-active-bg']).toBe(transparent['--dsh-sidebar-row-selected-bg'])
+      expect(transparent['--dsh-chrome-tab-active-shadow']).toBe('none')
+      expect(transparent['--dsh-dock-tab-active-shadow']).toMatch(
         /^0 0 0 0\.5px var\(--dsh-workspace-surface-border\), /,
       )
     }
 
     const lightDerive = deriveThemeTokens(LIGHT, 'light')
     const darkDerive = deriveThemeTokens(DARK, 'dark')
-    expect(lightDerive['--dsh-chrome-tab-active-bg']).toBe(lightDerive['--dsh-workspace-surface-bg'])
-    expect(darkDerive['--dsh-chrome-tab-active-bg']).toBe(darkDerive['--dsh-workspace-surface-bg'])
+    expect(lightDerive['--dsh-chrome-tab-active-bg']).toBe(lightDerive['--dsh-sidebar-row-selected-bg'])
+    expect(darkDerive['--dsh-chrome-tab-active-bg']).toBe(darkDerive['--dsh-sidebar-row-selected-bg'])
     expect(darkDerive['--dsh-viewpill-active-bg']).not.toBe(darkDerive['--dsh-workspace-surface-bg'])
     expect(lightDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
     expect(darkDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
@@ -962,12 +992,14 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       fileURLToPath(new URL('../src/styles/material.css', import.meta.url)),
       'utf8',
     )
-    const paintedBlock = materialCss.match(
-      /html:not\(\[data-dsh-minimal\]\):not\(\[data-dsh-skin='codex'\]\)\[data-dsh-backdrop='gradient'\] body,\s*html:not\(\[data-dsh-minimal\]\):not\(\[data-dsh-skin='codex'\]\)\[data-dsh-backdrop='wallpaper'\] body\s*\{([^}]*)\}/,
-    )
-    expect(paintedBlock).not.toBeNull()
-    expect(paintedBlock![1]).not.toContain('--dsh-chrome-topbar-bg')
-    expect(paintedBlock![1]).not.toContain('--dsh-sidebar-bg')
+    const paintedBlocks = [...materialCss.matchAll(/html\[data-dsh-theme\]\[data-dsh-backdrop='(?:gradient|wallpaper)'\][^{]* body\s*\{([^}]*)\}/g)]
+    expect(paintedBlocks.length).toBeGreaterThanOrEqual(2)
+    for (const [, block] of paintedBlocks) {
+      expect(block).not.toContain('--dsh-chrome-topbar-bg')
+      expect(block).not.toContain('--dsh-sidebar-bg')
+    }
+    expect(materialCss).toContain('--dsh-workspace-surface-blur: var(--dsh-gradient-frost, none);')
+    expect(materialCss).toContain('--dsh-chrome-tab-active-blur: var(--dsh-gradient-tab-frost, none);')
     expect(materialCss).not.toContain('rgba(122, 155, 240')
     expect(materialCss).not.toContain('rgba(143, 137, 184')
 

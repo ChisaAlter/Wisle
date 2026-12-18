@@ -9,6 +9,12 @@ import { globSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import ts from 'typescript'
 
+/** Keep slot-derived generated artifacts stable across Node/ICU implementations. */
+const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
+
+/** Normalize source line endings before TypeScript exposes text and line offsets. */
+const readSource = (file: string): string => readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
+
 /**
  * The module names under which slot owners merge into the `SlotMap` / standard-kit interfaces: the package root and
  * its `/client` subpath, which publish one declaration file.
@@ -85,6 +91,14 @@ export interface ScannedFile {
   sf: ts.SourceFile
 }
 
+/** Source files only. Build-produced declaration files are not source facts. */
+function sourcePaths(scanRoot: string, patterns: readonly string[]): string[] {
+  return [...new Set(globSync(patterns as string[], { cwd: scanRoot })
+    .map(path => path.split(sep).join('/')))]
+    .filter(path => !path.endsWith('.d.ts'))
+    .sort(compareText)
+}
+
 /**
  * Parse every file matching `patterns`, keeping the ones that carry a slot
  * contract merge or a registration call. Files without either are skipped so
@@ -96,11 +110,10 @@ export interface ScannedFile {
 export function scanSlotFiles(scanRoot: string, patterns: readonly string[]): ScannedFile[] {
   const out: ScannedFile[] = []
   const names = new Map<string, string>()
-  const rels = [...new Set(globSync(patterns as string[], { cwd: scanRoot })
-    .map(path => path.split(sep).join('/')))].sort()
+  const rels = sourcePaths(scanRoot, patterns)
   for (const rel of rels) {
     const abs = resolve(scanRoot, rel)
-    const text = readFileSync(abs, 'utf8')
+    const text = readSource(abs)
     if (!MERGE_HEAD.test(text) && !REGISTER_HEAD.test(text)) continue
     out.push({
       rel,
@@ -123,11 +136,10 @@ export function scanSlotFiles(scanRoot: string, patterns: readonly string[]): Sc
 export function indexExportedTypes(scanRoot: string, patterns: readonly string[]): Map<string, TypeDeclaration> {
   const index = new Map<string, TypeDeclaration>()
   const ambiguous = new Set<string>()
-  const rels = [...new Set(globSync(patterns as string[], { cwd: scanRoot })
-    .map(path => path.split(sep).join('/')))].sort()
+  const rels = sourcePaths(scanRoot, patterns)
   for (const rel of rels) {
     const abs = resolve(scanRoot, rel)
-    const sf = ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true, scriptKindOf(rel))
+    const sf = ts.createSourceFile(abs, readSource(abs), ts.ScriptTarget.Latest, true, scriptKindOf(rel))
     for (const statement of sf.statements) {
       if (!ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement)) continue
       if (!statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue
@@ -293,7 +305,7 @@ export function declaredTypes(
 ): TypeDeclaration[] {
   return [...names]
     .flatMap(name => index.get(name) ?? [])
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => compareText(left.name, right.name))
 }
 
 /** Every slot-contract module block in one file, in source order. */

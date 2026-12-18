@@ -55,6 +55,7 @@ const { createTunnelDispatcher } = require('./tunnel-dispatch');
  *   workspaceAuthority?: ReturnType<typeof loadWorkspaceAuthority> | (() => ReturnType<typeof loadWorkspaceAuthority>),
  *   fetchImpl?: typeof fetch,
  *   openExternal?: (url: string) => Promise<boolean>,
+ *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch' | 'control'>,
  *   webSocketFactory?: (url: string, opts: { headers: Record<string, string>, handshakeTimeout?: number }) => any,
  *   tunnelOptions?: Record<string, any>,
  *   startupRetryBaseMs?: number,
@@ -173,6 +174,7 @@ function createCloudRuntime(options) {
   };
 
   const dispatcher = createTunnelDispatcher({
+    accountRemote: options.accountRemote,
     deviceTrust,
     workspaceAuthority: () => authority(),
     handoffApi: handoffSnapshot,
@@ -763,6 +765,8 @@ function createCloudRuntime(options) {
 
   return {
     ...spaceWorkers,
+    controlAccountRemote: options.accountRemote?.control,
+    accountRemote: (/** @type {string} */ deviceId, /** @type {Record<string, string>} */ body) => refreshManager.withFreshAuth(auth => apiClient.accountRemote(auth, deviceId, body)),
     start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
     handleSystemResume: recoveryController.handleSystemResume, listAuthProviders: phase2Ops.listAuthProviders,
     signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,

@@ -48,7 +48,7 @@
   display: none;
 }
 
-/* Unified elastic session tabs (30px tall borderless surface capsule, 116-216px natural width,
+/* Unified elastic session tabs (30px tall borderless surface, 116-216px natural width,
    18px concentric leading/trailing cells with 6px vertical inset, 0.5px inactive hairlines). */
 .tab {
   position: relative;
@@ -60,9 +60,10 @@
   padding: 0 9px 0 10px;
   box-sizing: border-box;
   border: none;
-  border-radius: var(--dsh-tab-radius, var(--dsh-workspace-radius, var(--dsw-radius-inset)));
+  border-radius: var(--dsh-tab-radius, var(--dsw-radius-compact));
   corner-shape: round;
   background: var(--dsh-chrome-tab-bg, transparent);
+  box-shadow: var(--dsh-chrome-tab-shadow, none);
   color: var(--dsw-alias-label-secondary);
   display: inline-flex;
   align-items: center;
@@ -192,15 +193,16 @@
 }
 
 .tabActive {
-  background: var(--dsh-chrome-tab-active-bg);
-  box-shadow: var(--dsh-chrome-tab-active-shadow, none);
+  background: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none);
+  backdrop-filter: var(--dsh-chrome-tab-active-blur, none);
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
 
 @media (hover: hover) {
   .tabActive:hover {
-    background: var(--dsh-chrome-tab-active-bg);
+    background: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -255,17 +257,18 @@
   }
 }
 
+/* List entries that return null still have an empty slot-item wrapper. */
+.leadingIcon:has(> :global([data-slot='shell.titlebar.tabs.leading']) > :global([data-slot-item]):not(:empty)) {
+  --tab-fallback-display: none;
+}
+
 .fallbackIcon {
   width: 18px;
   height: 18px;
-  display: inline-flex;
+  display: var(--tab-fallback-display, inline-flex);
   align-items: center;
   justify-content: center;
   flex: none;
-}
-
-.leadingIcon > :global([data-slot='shell.titlebar.tabs.leading']):not(:empty) + .fallbackIcon {
-  display: none;
 }
 
 .leadingIcon img {

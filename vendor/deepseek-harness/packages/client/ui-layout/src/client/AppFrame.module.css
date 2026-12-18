@@ -73,9 +73,9 @@
   background: transparent;
 }
 
-/* macOS Classic desktop lets native window vibrancy reach the sidebar while
-   leaving desktopTabs on the unified L0 chrome canvas. */
-:global([data-platform='darwin']) .frame:where(:not([data-desktop-tabs])) {
+/* Native Mac vibrancy must not tint a painted gradient a second time.
+   Both layouts use the frame's L0 canvas for that backdrop. */
+:global(html[data-platform='darwin']:where(:not([data-dsh-backdrop='gradient']))) .frame:where(:not([data-desktop-tabs])) {
   background: transparent;
 }
 
@@ -126,7 +126,7 @@
   initial-value: transparent;
 }
 
-:global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+:global(html[data-platform='darwin']:where(:not([data-dsh-minimal]):not([data-dsh-backdrop='gradient']))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
   --dsh-sidebar-fullscreen-fill: transparent;
   transition: --dsh-sidebar-fullscreen-fill var(--ds-transition-duration) var(--ds-ease-in-out);
   /* A blue wash over the top of the translucent tint, gone by a third of the
@@ -146,7 +146,7 @@
   border-right: none;
 }
 
-:global(html[data-platform='darwin'][data-fullscreen]:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+:global(html[data-platform='darwin'][data-fullscreen]:where(:not([data-dsh-minimal]):not([data-dsh-backdrop='gradient']))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
   --dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);
 }
 
@@ -154,7 +154,7 @@
    solid grey, so the thin tint and washes read washed-out over it. Replace
    them with a 90%-opaque fill of the same token in both themes. */
 @media (prefers-reduced-transparency: reduce) {
-  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]):not([data-dsh-backdrop='gradient']))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
     background:
       linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill)),
       color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
@@ -170,7 +170,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]):not([data-dsh-backdrop='gradient']))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
     transition: none;
   }
   .frame {
@@ -865,8 +865,7 @@
   overflow: hidden;
 }
 
-/* Effect backdrops (gradient / wallpaper / acrylic / crystal): keep the Tabs
-   workspace card feather-light without a heavy box shadow or full-screen live blur. */
+/* The optical material sets the workspace rim independently of tab selection. */
 :global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'])) .workspaceSurface {
   border-color: var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1));
   box-shadow: var(--dsh-workspace-surface-shadow, none);
@@ -999,13 +998,17 @@
   background-color: var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base));
 }
 
-/* Effect backdrops (gradient / wallpaper / acrylic / crystal / transparent): keep Classic
-   workspace regions transparent so the shared L0 .frame backdrop flows uninterrupted across
-   the whole window while keeping 1:1 sidebar pixel parity with desktopTabs. */
-:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .centerCol,
-:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .titlebarBand,
-:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .detailsCol,
-:global(html:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .terminalDrawerCol {
+/* Classic uses display:contents for the workspace wrapper. Its grid regions
+   inherit the same L2 fill and frost as the Tabs workspace card. */
+:global(html[data-dsh-theme][data-dsh-backdrop='gradient']) .frame:not([data-desktop-tabs]) :is(.centerCol, .titlebarBand, .detailsCol, .terminalDrawerCol) {
+  backdrop-filter: var(--dsh-workspace-surface-blur, none);
+}
+
+/* Preserve the continuous canvas for image and native backdrops. */
+:global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .centerCol,
+:global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .titlebarBand,
+:global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .detailsCol,
+:global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .terminalDrawerCol {
   background-color: transparent;
   background-image: none;
 }

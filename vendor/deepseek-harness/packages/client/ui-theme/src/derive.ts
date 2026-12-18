@@ -471,8 +471,7 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-frame-ring-highlight': frameRingHighlight,
     '--dsh-chrome-topbar-bg': frameBg,
     '--dsh-chrome-topbar-pattern': 'none',
-    '--dsh-chrome-tab-active-bg': surfaceBg,
-    '--dsh-chrome-tab-active-shadow': isDark
+    '--dsh-dock-tab-active-shadow': isDark
       ? '0 1px 2px rgb(0 0 0 / 0.12)'
       : `0 1px 3px rgb(${shadowRgb} / 0.05), 0 0.5px 1px rgb(${shadowRgb} / 0.03)`,
     '--dsh-chrome-tab-divider': tabDivider,
@@ -533,6 +532,9 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
       if (value) tokens[name] = value
     }
   }
+  // Session tabs and sidebar rows share selection, including imported palette overrides.
+  tokens['--dsh-chrome-tab-active-bg'] = tokens['--dsh-sidebar-row-selected-bg'] ?? rowSelectedBg
+  tokens['--dsh-chrome-tab-active-shadow'] = tokens['--dsh-sidebar-row-selected-shadow'] ?? 'none'
   return tokens
 }
 

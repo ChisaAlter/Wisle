@@ -1,6 +1,6 @@
 /**
  * Hybrid execution UI slots facade:
- * - `sidebar.session.row.badge`: quiet tag on cloud sessions only ("云端" / "云端·本机")
+ * - `sidebar.session.row.badge` and `shell.titlebar.tabs.leading`: session execution location
  * - `conversation.composer.dock.leading`: compact bottom-left runtime anchor (本机 · 工作区 / 云端 / SSH / 迁移)
  * - `conversation.session.header.actions`: compact Menu trigger on cloud sessions only (null for local)
  * - `shell.overlay`: root-level modal & SafeToast host for handoff/bundle migration
