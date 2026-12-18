@@ -16,7 +16,7 @@ import { ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-l
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import { INTERACTIVE_SELECTOR } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, hideSessionPanel, newEnglishPage, saveFailureShot, showSessionPanel } from './support.ts'
 
 const RELEASE = '.caption-drag-dead-zones.release'
 const COMMAND = `for _ in $(seq 1 3000); do [ -e ${RELEASE} ] && break; sleep 0.2; done`
@@ -193,16 +193,16 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
     const matched = /\bbash-[0-9a-f]{16}\b/.exec(started.content.map(block => block.type === 'text' ? block.text : '').join(''))
     if (matched === null) throw new Error('background bash reported no job id')
     jobId = JobId(matched[0])
-    const jobs = page.getByRole('button', { name: /Background jobs running: 1/ })
+    await hideSessionPanel(page)
+    const jobs = page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true })
     await jobs.waitFor({ timeout: 15_000 })
     await expectConsistent('session header with a running job')
 
-    await jobs.click()
-    const jobsRegion = page.getByRole('region', { name: 'Background jobs' })
-    await jobsRegion.waitFor()
-    await page.locator('[data-session-panel-toggle]').click()
+    const jobsRegion = (await showSessionPanel(page)).locator('[data-session-panel-section="background-jobs"]')
+    await jobsRegion.getByRole('listitem').locator('[data-state="ongoing"]').waitFor()
+    await hideSessionPanel(page)
     await jobsRegion.waitFor({ state: 'hidden' })
-    await expectConsistent('after the jobs menu closed')
+    await expectConsistent('after the Session panel closed')
 
     await page.getByRole('button', { name: 'More actions', exact: true }).click()
     await page.getByRole('menuitem').first().waitFor()

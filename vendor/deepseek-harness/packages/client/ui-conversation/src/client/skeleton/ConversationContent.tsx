@@ -134,7 +134,7 @@ function ConversationBody({ sessionId, variant, phase, WidthControls, children }
   })
   return (
     <div ref={setBody} style={initialBodyStyle} className={clsx(css.body, variant === 'embedded' && css.embeddedBody)}
-      data-conversation-content="" data-conversation-session={sessionId}
+      data-conversation-content="" data-conversation-session={sessionId} data-conversation-variant={variant}
       data-conversation-region="chat" data-content-phase={phase}>
       {children}
       <WidthControls container={body} phase={phase} />
