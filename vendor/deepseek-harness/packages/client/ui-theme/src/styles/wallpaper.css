@@ -101,6 +101,14 @@ html[data-dsh-backdrop='gradient'] #root {
   );
 }
 
+html[data-dsh-theme='deepseek'] body:not([data-ds-dark-theme]) :is(#dsh-gradient, #dsh-gradient-preview)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--dsh-gradient-veil, none);
+}
+
 #dsh-gradient-canvas {
   position: absolute;
   inset: 0;

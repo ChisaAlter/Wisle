@@ -87,12 +87,13 @@ test('native Windows frames bypass CSS 20px clipping while transparent windows r
   assert.match(chrome, /if\s*\(transparentWindows\.has\(win\)\)\s*\{\s*enableNativeWindowMotion\(win\);/);
 });
 
-test('desktopTabs topbar uses 40px height and platform-separated round workspace and tab corners', () => {
+test('desktopTabs uses a 40px topbar, 6px tabs and platform-specific workspace corners', () => {
   assert.match(themeTokens, /--dsh-desktop-topbar-height:\s*40px;/);
   assert.match(themeTokens, /--dsh-window-corner-radius:\s*20px;/);
   assert.match(themeTokens, /--dsh-workspace-inset:\s*6px;/);
   assert.match(themeTokens, /--dsh-workspace-radius:\s*14px;/);
-  assert.match(themeTokens, /--dsh-tab-radius:\s*var\(--dsh-workspace-radius\);/);
+  assert.match(themeTokens, /--dsw-radius-compact:\s*6px;/);
+  assert.match(themeTokens, /--dsh-tab-radius:\s*var\(--dsw-radius-compact\);/);
   assert.match(themeTokens, /html\[data-platform='win32'\],\s*html\[data-native-window-frame\]\s*\{[^}]*--dsh-window-corner-radius:\s*8px;[^}]*--dsh-workspace-inset:\s*4px;[^}]*--dsh-workspace-radius:\s*8px;/s);
   assert.match(themeTokens, /html\[data-window-maximized\],\s*html\[data-fullscreen\]\s*\{[^}]*--dsh-window-corner-radius:\s*0px;[^}]*--dsh-workspace-radius:\s*8px;/s);
   assert.match(themeTokens, /html\[data-platform='win32'\]\[data-window-maximized\][\s\S]*?html\[data-native-window-frame\]\[data-fullscreen\]\s*\{[^}]*--dsh-workspace-radius:\s*8px;/s);

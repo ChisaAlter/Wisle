@@ -352,6 +352,7 @@ function CollapsedPreviewStrip({
         >
           <BotAvatar
             botId={item.bot.id}
+            host={item.bot}
             avatar={item.bot.avatar}
             avatarColor={item.bot.avatarColor}
             name={item.bot.name}

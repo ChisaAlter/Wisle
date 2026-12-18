@@ -5,41 +5,36 @@
 
 import * as React from 'react';
 import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
+import { cloudPath, laptopPath } from '../../dsh-shared/lib/execution-icons.mjs';
 
 const h = React.createElement;
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
 
-export function CloudOutlineIcon({ size = 16 } = {}) {
-  return h(
-    'svg',
-    { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', {
-      d: 'M4.75 12.25h6.5a2.75 2.75 0 0 0 .44-5.46A4 4 0 0 0 4.08 5.6 2.75 2.75 0 0 0 4.75 12.25Z',
-      stroke: 'currentColor',
-      strokeWidth: 1.25,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-    }),
-  );
-}
-
-export function LaptopIcon({ size = 16 } = {}) {
+/** @param {string} path @param {number} size */
+function executionIcon(path, size) {
   return h(
     'svg',
     {
       width: size,
       height: size,
-      viewBox: '0 0 16 16',
+      viewBox: '0 0 24 24',
       fill: 'none',
       stroke: 'currentColor',
-      strokeWidth: 1.4,
+      strokeWidth: 1.9,
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
       'aria-hidden': 'true',
     },
-    h('rect', { x: 2.25, y: 3, width: 11.5, height: 7.75, rx: 1.4 }),
-    h('path', { d: 'M1 12.75h14' }),
+    h('path', { d: path }),
   );
+}
+
+export function CloudOutlineIcon({ size = 16 } = {}) {
+  return executionIcon(cloudPath, size);
+}
+
+export function LaptopIcon({ size = 16 } = {}) {
+  return executionIcon(laptopPath, size);
 }
 
 export function ServerIcon({ size = 16 }) {

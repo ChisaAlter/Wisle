@@ -977,6 +977,7 @@ function redrawWallpaper(
 /** Write stored effect overrides onto `#dsh-gradient` and return normalized config. */
 function applyGradientConfig(gradientEl: HTMLElement, extras: {
   backgroundEffectColors?: readonly string[] | undefined
+  backgroundEffectVeil?: string | undefined
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined
@@ -990,6 +991,7 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
     : DEFAULT_BACKGROUND_EFFECT_VARIANT
   gradientEl.dataset.variant = variant
   const colors = sanitizeBackgroundEffectColors(extras.backgroundEffectColors)
+  gradientEl.style.setProperty('--dsh-gradient-veil', extras.backgroundEffectVeil ?? '')
   GRADIENT_COLOR_VARS.forEach((name, index) => {
     const value = colors[index] ?? ''
     if (value === '') gradientEl.style.removeProperty(name)
@@ -1046,6 +1048,7 @@ export function applyWallpaperLayer(extras: {
   wallpaperPixelate: number
   backgroundEffect?: string | undefined
   backgroundEffectColors?: readonly string[] | undefined
+  backgroundEffectVeil?: string | undefined
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined

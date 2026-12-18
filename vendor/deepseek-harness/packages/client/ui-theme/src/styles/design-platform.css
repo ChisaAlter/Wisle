@@ -269,11 +269,12 @@ body {
   --dsh-window-ring: rgba(17, 20, 26, 0.12);
   --dsh-frame-ring-highlight: rgba(255, 255, 255, 0.88);
   --dsh-chrome-topbar-bg: #f0f2f5;
-  --dsh-chrome-tab-bg: transparent;
-  --dsh-chrome-tab-hover-bg: var(--dsw-alias-interactive-bg-hover);
-  --dsh-chrome-tab-active-bg: #ffffff;
+  --dsh-chrome-tab-bg: color-mix(in srgb, var(--dsh-sidebar-row-selected-bg) 30%, transparent);
+  --dsh-chrome-tab-active-shadow: var(--dsh-sidebar-row-selected-shadow);
+  --dsh-chrome-tab-hover-bg: color-mix(in srgb, var(--dsh-sidebar-row-selected-bg) 65%, transparent);
+  --dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);
   --dsh-chrome-tab-active-border: var(--dsw-alias-border-l1);
-  --dsh-chrome-tab-active-shadow: 0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04);
+  --dsh-dock-tab-active-shadow: 0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04);
   --dsh-chrome-tab-divider: rgba(17, 20, 26, 0.12);
 
   --dsh-sidebar-bg: #f0f2f5;
@@ -523,8 +524,8 @@ body[data-ds-dark-theme] {
   --dsh-window-ring: rgba(255, 255, 255, 0.11);
   --dsh-frame-ring-highlight: rgba(255, 255, 255, 0.06);
   --dsh-chrome-topbar-bg: #111215;
-  --dsh-chrome-tab-active-bg: #181a1f;
-  --dsh-chrome-tab-active-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  --dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);
+  --dsh-dock-tab-active-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   --dsh-chrome-tab-divider: rgba(255, 255, 255, 0.14);
 
   --dsh-sidebar-bg: #111215;
@@ -712,9 +713,9 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     rgba(255, 255, 255, 0) 42%,
     rgba(148, 174, 218, 0.06) 100%
   );
-  --dsh-chrome-tab-active-bg: #ffffff;
+  --dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);
   --dsh-chrome-tab-active-border: rgba(18, 30, 56, 0.09);
-  --dsh-chrome-tab-active-shadow:
+  --dsh-dock-tab-active-shadow:
     0 0 0 0.5px rgba(18, 30, 56, 0.09),
     0 1px 3px rgba(15, 23, 42, 0.04);
   --dsh-chrome-tab-divider: rgba(18, 30, 56, 0.12);
@@ -873,9 +874,9 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     rgba(92, 138, 232, 0) 42%,
     rgba(72, 104, 190, 0.05) 100%
   );
-  --dsh-chrome-tab-active-bg: #121722;
+  --dsh-chrome-tab-active-bg: var(--dsh-sidebar-row-selected-bg);
   --dsh-chrome-tab-active-border: rgba(186, 208, 255, 0.20);
-  --dsh-chrome-tab-active-shadow:
+  --dsh-dock-tab-active-shadow:
     0 0 0 0.5px rgba(186, 208, 255, 0.20),
     0 2px 6px rgba(0, 0, 0, 0.36),
     inset 0 1px 0 rgba(224, 236, 255, 0.10);

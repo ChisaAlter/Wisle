@@ -20,7 +20,7 @@ import {
 } from '../wallpaper.ts'
 import { DEFAULT_THEME_SETTINGS, lowPowerGpu, type ThemeSettings } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
-import { EFFECT_PRESETS, effectPreset, type EffectScheme } from './effect-presets.ts'
+import { EFFECT_PRESETS, effectPalette, effectPreset, type EffectScheme } from './effect-presets.ts'
 import { sliderFillStyle } from './slider.ts'
 import type { SetWallpaper } from './WallpaperRow.tsx'
 import css from './AppearanceSection.module.css'
@@ -103,7 +103,9 @@ function schemeSwatchStyle(colors: readonly string[]): CSSProperties {
  * @param props - open state, stored values, dialog callbacks, copy.
  * @returns the settings modal.
  */
-function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
+function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSave, t }: {
+  mode: 'light' | 'dark'
+  lightFamily: string
   open: boolean
   values: SchemeDraft
   onClose: () => void
@@ -111,6 +113,7 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
   t: (key: ThemeKey) => string
 }) {
   const [draft, setDraft] = useState<SchemeDraft>(values)
+  const palette = effectPalette(draft.preset, draft.colors, mode, lightFamily)
   const latestValues = useRef(values)
   latestValues.current = values
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -136,7 +139,8 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
       variant: draft.variant,
       count: draft.count,
       speed: draft.speed / 100,
-      customColors: draft.colors,
+      customColors: palette.colors,
+      isDark: mode === 'dark',
     }
     if (previewEngineRef.current === null) {
       previewEngineRef.current = createAmbientFluidRenderer(canvas, config, {
@@ -148,7 +152,7 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
     } else {
       previewEngineRef.current.update(config)
     }
-  }, [open, draft.variant, draft.count, draft.speed, draft.colors])
+  }, [open, draft.variant, draft.count, draft.speed, palette.colors, mode])
 
   useEffect(() => () => {
     previewEngineRef.current?.destroy()
@@ -210,7 +214,8 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
           data-variant={draft.variant}
           data-count={draft.count}
           style={{
-            ...overrideVars(draft.colors),
+            ...overrideVars(palette.colors),
+            '--dsh-gradient-veil': palette.veil,
             '--dsh-gradient-speed': `${draft.speed / 100}`,
           } as CSSProperties}
           role="img"
@@ -231,7 +236,7 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
                 setDraft(current => ({ ...current, preset: preset.id, colors: [...preset.colors] }))
               }}
             >
-              <span className={css.schemeSwatch} style={schemeSwatchStyle(preset.colors)} />
+              <span className={css.schemeSwatch} style={schemeSwatchStyle(effectPalette(preset.id, preset.colors, mode, lightFamily).colors)} />
               <span className={css.schemeName}>{t(`effect.preset.${preset.id}`)}</span>
             </button>
           ))}
@@ -337,6 +342,8 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
  * @returns the background-effect block.
  */
 export function BackgroundEffectRow({
+  mode,
+  lightFamily,
   backgroundEffect,
   backgroundEffectColors,
   backgroundEffectSpeed,
@@ -347,6 +354,8 @@ export function BackgroundEffectRow({
   t,
   setWallpaper,
 }: {
+  mode: 'light' | 'dark'
+  lightFamily: string
   backgroundEffect: ThemeSettings['backgroundEffect']
   backgroundEffectColors: readonly string[]
   backgroundEffectSpeed: number
@@ -402,6 +411,8 @@ export function BackgroundEffectRow({
       {open !== undefined && <BackgroundEffectModal
         open={open}
         values={values}
+        mode={mode}
+        lightFamily={lightFamily}
         onClose={() => { setOpen(false) }}
         onSave={(draft) => {
           setWallpaper({

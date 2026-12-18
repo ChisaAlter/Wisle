@@ -38,6 +38,7 @@ import {
   requestSshSelection,
   resolveConversationEnvironment,
   resolveHeroEnvironment,
+  useSessionSshHost,
 } from './hybrid-environment.js';
 import { resolveSessionBadgeKind } from './hybrid-session-controller.js';
 import { remoteHostRegistry } from './remote-host-registry.js';
@@ -353,7 +354,7 @@ function useSessionMetaSlice(sessionsSvc, sessionId) {
   return React.useSyncExternalStore(subscribeRow, readRow, () => undefined);
 }
 
-/** @param {{ isActiveConversation: boolean, sessionId?: string, activeSessionDecoded: any, sessionMeta: any, state: Record<string, any>, localHostname: string, remoteMachines: readonly Record<string, any>[], remoteCurrentId: string, remoteStatus: Record<string, any> | null, t: Function }} opts */
+/** @param {{ isActiveConversation: boolean, sessionId?: string, activeSessionDecoded: any, sessionMeta: any, state: Record<string, any>, localHostname: string, sshHost: string, remoteMachines: readonly Record<string, any>[], remoteCurrentId: string, remoteStatus: Record<string, any> | null, t: Function }} opts */
 function resolveSelectorContext({
   isActiveConversation,
   sessionId,
@@ -361,6 +362,7 @@ function resolveSelectorContext({
   sessionMeta,
   state,
   localHostname,
+  sshHost,
   remoteMachines,
   remoteCurrentId,
   remoteStatus,
@@ -376,9 +378,7 @@ function resolveSelectorContext({
       sessionMeta,
       state,
       localHostname,
-      remoteMachines,
-      remoteCurrentId,
-      remoteStatus,
+      sshHost,
       t,
     });
     return {
@@ -533,6 +533,7 @@ export function createHeroTargetSelector({
 
     const isActiveConversation = variant === 'composer' && Boolean(sessionId);
     const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
+    const sshHost = useSessionSshHost(isActiveConversation && !activeSessionDecoded ? sessionMeta?.cwd : undefined, remoteSnap);
     const {
       isSwitchingThisSession,
       isConfirmingThisSession,
@@ -566,6 +567,7 @@ export function createHeroTargetSelector({
       selectedTopId,
       envSubtitle,
     } = resolveSelectorContext({
+      sshHost,
       isActiveConversation,
       sessionId,
       activeSessionDecoded,

@@ -77,7 +77,7 @@
   --dsh-popover-radius: 12px;
   --dsh-popover-item-radius: 8px;
   --dsh-panel-card-radius: 12px;
-  --dsh-tab-radius: var(--dsh-workspace-radius);
+  --dsh-tab-radius: var(--dsw-radius-compact);
   --dsh-row-radius: 8px;
   --dsh-sidebar-row-radius: var(--dsw-radius-inset);
   --dsh-ctrl-radius: 8px;
@@ -85,7 +85,7 @@
   --dsh-badge-radius: 4px;
 }
 
-/* Windows native DWM frame (8px outer corner): 8px workspace & tab radius aligned with Win11 chrome. */
+/* Windows native DWM frame and workspace use the Win11 8px corner. */
 html[data-platform='win32'],
 html[data-native-window-frame] {
   --dsh-window-corner-radius: 8px;

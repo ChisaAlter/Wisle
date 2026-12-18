@@ -535,6 +535,14 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   const rpcCalls = [];
   const FakeEventSource = createFakeEventSourceClass(eventSources);
   const fixtures = defaultBotFixtures();
+  // A single host can report a cloud bot with an unprefixed session ID.
+  fixtures.bots.push({
+    id: 'bot-cloud',
+    name: '小樱',
+    activeHostKind: 'cloud-sandbox',
+    spaceId: 'space-1',
+    chatSessionId: 'ordinary-session-1',
+  });
   const fetchImpl = makeRpcFetch((method, params) => {
     if (method === 'bots.list') return fixtures;
     if (method === 'bots.chat.open') {
@@ -665,6 +673,9 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
       h('section', { id: 'bot-tab-side-leading' },
         h(TabLeadingComp, { sessionId: 'sess-whale-side' }),
       ),
+      h('section', { id: 'bot-tab-cloud-leading' },
+        h(TabLeadingComp, { sessionId: 'cloud:space-1:ordinary-session-1' }),
+      ),
       h('section', { id: 'normal-tab-leading' },
         h(TabLeadingComp, { sessionId: 'ordinary-session-1' }),
       ),
@@ -695,8 +706,11 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.equal(botTabWrap.style.width, '18px');
   assert.equal(botTabWrap.style.height, '18px');
   assert.equal(botTabWrap.style.borderRadius, '5px');
+  assert.equal(botTabWrap.querySelector('[data-host-badge="local"] svg')?.getAttribute('width'), '10');
   assert.ok(botTabSideWrap, 'bot side chat session must render BotAvatar in shell.titlebar.tabs.leading');
   assert.equal(botTabSideWrap.style.width, '18px');
+  assert.ok(botTabSideWrap.querySelector('[data-host-badge="local"]'));
+  assert.ok(dom.window.document.querySelector('#bot-tab-cloud-leading [data-host-badge="cloud"]'));
   assert.equal(normalTabSection?.children.length, 0, 'ordinary session must render null in shell.titlebar.tabs.leading');
 
   // Sidebar renders bots: multi-chat bot expands tree without parent-child double highlight;
@@ -5043,7 +5057,7 @@ domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry,
   assert.equal(openedSettingsTab, null);
 });
 
-domTest('Wave 1B: multi-host deduplication renders one card per bot, quiet 11px cloud micro-badge only on cloud bots, and unified right-click switch', async (t) => {
+domTest('multi-host deduplication shows one avatar badge per bot in the sidebar and tabs and supports switching hosts', async (t) => {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
@@ -5225,8 +5239,17 @@ domTest('Wave 1B: multi-host deduplication renders one card per bot, quiet 11px 
     await settle();
   };
 
-  await act(async () => { root.render(h(Sidebar, { wide: true })); });
+  const TabLeading = harness.registrations.find((r) => r.decl.name === 'shell.titlebar.tabs.leading').component;
+  await act(async () => {
+    root.render(h('div', null,
+      h(Sidebar, { wide: true }),
+      h('section', { id: 'cloud-tab' }, h(TabLeading, { sessionId: 'cloud:spc_cloud_1:ses_cld_duojiao' })),
+      h('section', { id: 'unrelated-local-tab' }, h(TabLeading, { sessionId: 'ses_cld_duojiao' })),
+    ));
+  });
   await flush(120);
+  assert.equal(doc.querySelector('#cloud-tab [data-host-badge="cloud"] svg')?.getAttribute('width'), '10');
+  assert.equal(doc.querySelector('#unrelated-local-tab')?.children.length, 0);
 
   // 1. Same botId across local (epoch 2) and cloud (epoch 4) renders ONLY ONE card, with cloud micro-badge.
   const cards = [...doc.querySelectorAll('.dsh-bots-card')];
@@ -5237,11 +5260,12 @@ domTest('Wave 1B: multi-host deduplication renders one card per bot, quiet 11px 
   assert.ok(duojiaoCard, 'cloud bot card must exist');
   assert.ok(localCard, 'local bot card must exist');
 
-  // Cloud bot shows restrained 11px monochrome cloud icon; local bot has NO host badge.
-  const cloudBadge = duojiaoCard.querySelector('[data-host-badge="cloud"]');
+  const cloudBadge = duojiaoCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="cloud"]');
   assert.ok(cloudBadge, 'cloud bot must show restrained cloud micro-badge');
-  assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '11');
-  assert.equal(localCard.querySelector('[data-host-badge="cloud"]'), null, 'local bot must stay clean without cloud badge');
+  assert.equal(cloudBadge.querySelector('svg')?.getAttribute('width'), '13');
+  assert.equal(duojiaoCard.querySelectorAll('[data-host-badge]').length, 1);
+  assert.equal(localCard.querySelector('[data-host-badge="cloud"]'), null);
+  assert.ok(localCard.querySelector('.dsh-bots-avatar-wrap [data-host-badge="local"]'));
 
   // 2. Right-clicking local bot exposes "切换到云端沙箱" which invokes window.shell.cloud.startCloudSwitch({ resourceKind: 'bot', ... })
   await act(async () => {

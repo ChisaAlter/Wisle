@@ -1,6 +1,6 @@
 /**
  * Multi-session top tab bar hosted in the desktop 40px global titlebar
- * (`shell.titlebar.tabs`). Renders borderless 30px capsule tabs with a custom
+ * (`shell.titlebar.tabs`). Renders borderless 30px tabs with a custom
  * `shell.titlebar.tabs.leading` icon slot (e.g. Bot rounded avatars), a
  * lightweight stroke icon fallback for ordinary sessions, and hover-reveal
  * close controls beside the status dot, isolating per-tab state inside
@@ -109,9 +109,9 @@ function SessionTabLeadingVisual({
   readonly renderSlot: SessionTabBarProps['renderSlot']
 }) {
   return (
-    <span className={css.leadingIcon} data-dsh-session-tab-leading="" aria-hidden="true">
+    <span className={css.leadingIcon} data-dsh-session-tab-leading="">
       {renderSlot?.('shell.titlebar.tabs.leading', { sessionId: id })}
-      <span className={css.fallbackIcon} data-dsh-session-tab-fallback-icon="">
+      <span className={css.fallbackIcon} data-dsh-session-tab-fallback-icon="" aria-hidden="true">
         {hasAgentPreset ? <IconAgentPresetOutlineMedium size={16} /> : <SessionTabChatIcon />}
       </span>
     </span>

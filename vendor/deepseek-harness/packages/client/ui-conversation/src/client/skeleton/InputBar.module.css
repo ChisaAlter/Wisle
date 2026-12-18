@@ -259,7 +259,7 @@
   z-index: 0;
   border-radius: inherit;
   corner-shape: inherit;
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  backdrop-filter: var(--dsh-gradient-composer-blur, var(--dsw-menu-backdrop-filter));
   pointer-events: none;
 }
 

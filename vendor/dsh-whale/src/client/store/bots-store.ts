@@ -139,25 +139,30 @@ export function buildBotSessionIndex(
   const index = new Map<string, BotRecord>();
   for (const bot of bots) {
     if (!bot?.id) continue;
-    if (bot.chatSessionId) index.set(bot.chatSessionId, bot);
-    if (bot.homeSessionId) index.set(bot.homeSessionId, bot);
+    // A single-host snapshot can still carry raw IDs. Index the same keys that openBotChat opens.
+    const addSession = (id: string | null | undefined) => {
+      const sessionId = resolveBotUiSessionId(bot, id);
+      if (sessionId) index.set(sessionId, bot);
+    };
+    addSession(bot.chatSessionId ?? bot.activeRawSessionId);
+    addSession(bot.homeSessionId);
     const tree = chatsByBot[bot.id];
     if (tree && Array.isArray(tree.chats)) {
       for (const chat of tree.chats) {
-        if (chat.sessionId) index.set(chat.sessionId, bot);
-        if (chat.chatId) index.set(chat.chatId, bot);
+        addSession(chat.sessionId);
+        addSession(chat.chatId);
         const recentWorkers = (chat as { recent?: Array<{ sessionId?: string }> }).recent;
         for (const list of [chat.running, chat.finished, recentWorkers]) {
           if (!Array.isArray(list)) continue;
           for (const worker of list) {
-            if (worker?.sessionId) index.set(worker.sessionId, bot);
+            addSession(worker?.sessionId);
           }
         }
       }
     }
     if (tree && Array.isArray(tree.workspaceChats)) {
       for (const chat of tree.workspaceChats) {
-        if (chat?.sessionId) index.set(chat.sessionId, bot);
+        addSession(chat?.sessionId);
       }
     }
   }

@@ -494,6 +494,15 @@
   outline-offset: -2px;
 }
 
+.dsh-bots-conv-pill > .dsh-bots-avatar-wrap {
+  margin-right: 5px;
+}
+
+.dsh-bots-conv-pill .dsh-bots-avatar-host {
+  right: -6px;
+  bottom: 0;
+}
+
 .dsh-bots-conv-pill-icon {
   display: inline-flex;
   align-items: center;
@@ -507,7 +516,6 @@
   display: inline-block;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
-  transform: translateY(0.5px);
 }
 
 .dsh-bots-conv-pill-dot {
@@ -528,7 +536,6 @@
   display: inline-block;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
-  transform: translateY(0.5px);
 }
 
 .dsh-bots-conv-pill-arrow {

@@ -269,6 +269,7 @@ export const zh = Object.freeze({
   'machine.nodeNoSandbox': '节点无沙箱',
   'modelSync.policyPersonalNoFallback': '仅个人与空间连接',
 
+  'badge.local': '本地',
   'badge.cloudSandbox': '云端',
   'badge.cloudSandboxTitle': '云端沙箱',
   'badge.cloudLocal': '云端 · 本机',
@@ -646,6 +647,7 @@ export const en = Object.freeze({
   'machine.nodeNoSandbox': 'No sandbox',
   'modelSync.policyPersonalNoFallback': 'Personal & workspace only',
 
+  'badge.local': 'Local',
   'badge.cloudSandbox': 'Cloud',
   'badge.cloudSandboxTitle': 'Cloud sandbox',
   'badge.cloudLocal': 'Cloud · Local',

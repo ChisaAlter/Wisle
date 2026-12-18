@@ -83,6 +83,7 @@ import {
   type ThemePreference, type ThemeSettings, type WallpaperFavorite, type WallpaperSource,
   type WindowMaterialMode,
 } from '../theme-settings.ts'
+import { effectPalette } from './effect-presets.ts'
 
 export type { AppearanceSectionComponentProps, AppearanceSectionInjected } from './AppearanceSection.tsx'
 export type { FontSizeRowComponentProps, FontSizeRowInjected } from './FontSizeRow.tsx'
@@ -1461,6 +1462,8 @@ export function apply(ctx: ClientContext): void {
   }
 
   const extras = (snapshot: ThemeSnapshot): void => {
+    const palette = effectPalette(snapshot.backgroundEffectPreset, snapshot.backgroundEffectColors,
+      snapshot.active.colorScheme, snapshot.activeLightThemeId)
     applyAppearanceDocumentExtras({
       minimalMode: snapshot.minimalMode === true,
       fontFamilySans: snapshot.fontFamilySans,
@@ -1473,7 +1476,8 @@ export function apply(ctx: ClientContext): void {
       wallpaperBlur: snapshot.wallpaperBlur,
       wallpaperPixelate: snapshot.wallpaperPixelate,
       backgroundEffect: snapshot.backgroundEffect,
-      backgroundEffectColors: snapshot.backgroundEffectColors,
+      backgroundEffectColors: palette.colors,
+      backgroundEffectVeil: palette.veil,
       backgroundEffectSpeed: snapshot.backgroundEffectSpeed,
       backgroundEffectCount: snapshot.backgroundEffectCount,
       backgroundEffectVariant: snapshot.backgroundEffectVariant,

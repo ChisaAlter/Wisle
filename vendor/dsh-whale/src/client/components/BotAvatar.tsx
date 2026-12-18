@@ -16,7 +16,7 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { useBotsLocale } from '../store/bots-store';
-import { IconGauge, IconPause } from './Icons';
+import { IconCloud, IconGauge, IconLaptop, IconPause } from './Icons';
 
 export type AvatarStatusKind =
   | 'attention'
@@ -36,6 +36,7 @@ export interface BotAvatarProps {
   avatar?: string | null;
   avatarColor?: string | null;
   name?: string | null;
+  host?: Pick<BotRecord, 'activeHostKind' | 'hostName' | 'hostState'>;
   size?: number;
   radius?: number;
   dataUrlOverride?: string | null;
@@ -93,13 +94,14 @@ export function resolveAvatarStatus(options: {
   return null;
 }
 
-export function getAvatarMaskStyle(size: number, hasDot: boolean): CSSProperties | undefined {
+export function getAvatarMaskStyle(size: number, hasDot: boolean, dotOnLeft = false): CSSProperties | undefined {
   if (!hasDot) {
     return undefined;
   }
   const cutout = size <= 24 ? 5 : size <= 44 ? 6.5 : 8.5;
-  const cx = size - (size <= 24 ? 2 : 3);
-  const cy = size - (size <= 24 ? 2 : 3);
+  const inset = size <= 24 ? 2 : 3;
+  const cx = dotOnLeft ? inset : size - inset;
+  const cy = size - inset;
   const mask = `radial-gradient(circle ${cutout}px at ${cx}px ${cy}px, transparent 98%, #000 100%)`;
   return {
     WebkitMaskImage: mask,
@@ -243,6 +245,7 @@ export function BotAvatar({
   avatar,
   avatarColor,
   name,
+  host,
   size = 36,
   radius,
   dataUrlOverride,
@@ -281,7 +284,19 @@ export function BotAvatar({
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
   const showWarningRing = effectiveStatus === 'attention' || effectiveStatus === 'usage-limit';
   const hasCutoutDot = Boolean(effectiveStatus);
-  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot);
+  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
+  const cloud = host?.activeHostKind === 'cloud-sandbox' || host?.activeHostKind === 'cloud-local-target';
+  const takenOver = host?.hostState === 'taken_over';
+  const HostIcon = cloud ? IconCloud : IconLaptop;
+  const compact = size <= 24;
+  let hostLabel: string | undefined;
+  if (host) {
+    hostLabel = tr(cloud ? 'bots.avatar.host.cloud' : 'bots.avatar.host.local');
+    if (takenOver) hostLabel = tr('bots.avatar.host.takenOver');
+    const shell = (globalThis.window as Window & { shell?: { hostname?: string } })?.shell;
+    const hostName = host.hostName?.trim() || (!cloud && shell?.hostname?.trim());
+    if (hostName) hostLabel += ` · ${hostName}`;
+  }
   const showImage = Boolean(src && imgState !== 'error');
   const showFallback = !src || imgState !== 'loaded';
   // Render silent fallback placeholder while image is loading (no '?' flash); show glyph only when no src or image failed.
@@ -291,7 +306,8 @@ export function BotAvatar({
     <span
       className={`dsh-bots-avatar-wrap ${className ?? ''}`.trim()}
       data-ring={showWarningRing ? 'warning' : undefined}
-      title={resolvedStatusLabel}
+      title={hostLabel ? [hostLabel, resolvedStatusLabel].filter(Boolean).join(' · ') : resolvedStatusLabel}
+      data-host-mark={host ? (compact ? 'compact' : 'regular') : undefined}
       style={{ width: size, height: size, borderRadius, ...style }}
     >
       <span
@@ -336,7 +352,7 @@ export function BotAvatar({
             <img
               ref={imgRef}
               src={src}
-              alt={name ?? 'bot'}
+              alt={host ? '' : name ?? 'bot'}
               className="dsh-bots-avatar-img"
               decoding="async"
               draggable={false}
@@ -348,6 +364,18 @@ export function BotAvatar({
         )}
       </span>
       <AvatarCutoutDot size={size} status={effectiveStatus} label={resolvedStatusLabel} />
+      {host && (
+        <span
+          className="dsh-bots-avatar-host"
+          data-host-badge={cloud ? 'cloud' : 'local'}
+          data-host-state={takenOver ? 'taken_over' : undefined}
+          role="img"
+          aria-label={hostLabel}
+          title={hostLabel}
+        >
+          <HostIcon size={compact ? 10 : 13} strokeWidth={compact ? 2.4 : 2.1} />
+        </span>
+      )}
     </span>
   );
 }
