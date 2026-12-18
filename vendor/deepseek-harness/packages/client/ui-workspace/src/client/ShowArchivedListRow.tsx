@@ -1,7 +1,7 @@
 /** Interface Settings row: whether the sidebar draws the Archived section. */
 import { useId } from 'react'
-import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { createWorkspaceViewStore } from './stores.ts'
 import type { WorkspaceKey } from './locales.ts'
 import css from './ShowArchivedListRow.module.css'

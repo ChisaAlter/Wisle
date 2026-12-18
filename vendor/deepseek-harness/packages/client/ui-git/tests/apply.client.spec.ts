@@ -7,7 +7,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { allowAllAccess, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, stubConfigForm, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { apply, inject } from '../src/client/index.ts'
@@ -190,6 +190,8 @@ describe('ui-git apply', () => {
     const mountControl = () => render(
       createElement(GitActionsControl, {
         ...allowAllAccess,
+        ...responsiveHooks(),
+        ...themeHooks(),
         useContextMenu: contextMenuHook(),
         usePanelInfo,
         useResource: (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as never,

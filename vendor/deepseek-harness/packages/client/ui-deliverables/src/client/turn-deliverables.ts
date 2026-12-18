@@ -6,14 +6,14 @@
  * the closing prose.
  */
 import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type { TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {
   ConversationLocation, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PresentedFile } from '@deepseek-ai/dsh-tool-present/types'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/client'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
 import { isChangesEvent } from '../changes.ts'
 import { basename, isPresentedData, isPresentedFile } from '../presented.ts'
 

@@ -46,7 +46,7 @@ Chat 中 Markdown 撰写的图片（助手正文与展开的思考行）激活�
 
 ### 拖放遮罩
 
-外部文件拖到页面上方时，全视口遮罩显示拖放提示，包括插画和标题；接受拖放时还会显示一行限制说明。遮罩只呈现状态，是否接受由持有方的文档级监听器决定，拖放处理器通过 entry API 报告放下的成员中哪些是文件夹，以便持有方引用或拒绝它们。
+外部文件拖到页面上方时，全视口遮罩显示拖放提示，包括插画和标题；接受拖放时还会显示一行限制说明。打开的 `aria-modal` 对话框会抑制遮罩和后台输入框的附件接收、清除正在进行的文件拖放，并将已接管的拖放交给局部处理器；未接管的拖放会被拒绝，放下文件不会在浏览器中打开。遮罩只呈现状态，是否接受由持有方的文档级监听器决定，拖放处理器通过 entry API 报告放下的成员中哪些是文件夹，以便持有方引用或拒绝它们。
 
 -----
 
@@ -66,7 +66,7 @@ Chat 中 Markdown 撰写的图片（助手正文与展开的思考行）激活�
 | [`src/client/MessageImages.tsx`](src/client/MessageImages.tsx) | 每消息画廊＋灯箱的组装 |
 | [`src/client/ImagePreview.tsx`](src/client/ImagePreview.tsx) | Markdown 图片预览插槽条目 → 灯箱 |
 | [`src/MessageImage.tsx`](src/MessageImage.tsx) | 单图尺寸、加载／重试、点击打开；本地提交回显预览直接显示其 object URL |
-| [`ImageLightbox`](../ui-primitives/src/ImageLightbox.tsx) | 铺在共享遮罩上的文档级模态预览 |
+| [`ImageLightbox`](../ui-primitives/src/client/ImageLightbox.tsx) | 铺在共享遮罩上的文档级模态预览 |
 | [`src/DropOverlay.tsx`](src/DropOverlay.tsx) | 不接收指针事件的拖放提示 portal |
 
 </details>

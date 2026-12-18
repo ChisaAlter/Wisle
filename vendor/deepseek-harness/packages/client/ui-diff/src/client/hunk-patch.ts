@@ -2,7 +2,7 @@
  * Build single-hunk unified diff patches safe for `git apply --cached` and
  * format line-level review comments for composer injection.
  */
-import type { ReviewHunk, ReviewLineCommentTarget } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ReviewHunk, ReviewLineCommentTarget } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DiffFile, DiffHunk, DiffLine } from './shell.ts'
 
 const NTFS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i

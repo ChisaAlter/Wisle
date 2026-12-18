@@ -34,7 +34,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Read Android version from Gradle
         run: node scripts/android-version.mjs --github-env >> "$GITHUB_ENV"
-      - uses: actions/setup-java@816722acf8fd27c9d1e9ae6ee6085da07e0d44c1
+      - uses: actions/setup-java@b56ac6b525152af1c4d92b3c8b41a3d9746ef98c
         with:
           distribution: temurin
           java-version: '17'
@@ -92,7 +92,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Read Android version from Gradle
         run: node scripts/android-version.mjs --github-env >> "$GITHUB_ENV"
-      - uses: actions/setup-java@816722acf8fd27c9d1e9ae6ee6085da07e0d44c1
+      - uses: actions/setup-java@b56ac6b525152af1c4d92b3c8b41a3d9746ef98c
         with:
           distribution: temurin
           java-version: '17'

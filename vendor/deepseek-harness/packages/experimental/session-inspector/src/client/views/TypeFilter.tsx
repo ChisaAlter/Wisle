@@ -1,24 +1,28 @@
 /** Anchored type-filter editor with asynchronous suggestions and explicit confirmation. */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { MenuSurface, StateDot, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { MenuSurface, StateDot, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { GlobalStandardProps, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './inspector.module.css'
+
+/** The application-document portal a mounted Slot component receives from `useDocumentPortal()`. */
+export type DocumentPortal = ReturnType<GlobalStandardProps['useDocumentPortal']>
 
 /** Current confirmed query and an asynchronous candidate source. */
 export type InspectorTypeFilterProps = PropsLocale<'session-inspector'> & {
   readonly value: string
   readonly suggest: (query: string) => Promise<readonly string[]>
   readonly apply: (query: string) => void
+  /** Portal that places the editor in the application document's body. */
+  readonly Portal: DocumentPortal
 }
 
 /**
  * Edit a type fragment without filtering until Enter, Apply, or a candidate is selected.
- * @param props - Confirmed query, candidate resolver, commit callback, and localized copy.
+ * @param props - Confirmed query, candidate resolver, commit callback, localized copy, and the document portal for the editor.
  * @returns A header button and its portaled editor; stale responses cannot replace newer suggestions.
  */
-export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProps) {
+export function TypeFilter({ value, suggest, apply, t, Portal }: InspectorTypeFilterProps) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
   const [active, setActive] = useState(-1)
@@ -29,7 +33,7 @@ export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProp
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const listId = `${id}-types`
-  const anchorName = `--dsh-type-filter-${id.replaceAll(':', '')}`
+  const anchorName = `--dsh-type-filter-${id.replace(/[^\w-]/g, '')}`
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false)
     if (restoreFocus) anchor.current?.focus({ preventScroll: true })
@@ -43,8 +47,10 @@ export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProp
   useEffect(() => {
     if (!open) return
     const outside = (event: PointerEvent): void => {
-      const target = event.target
-      if (target instanceof Node && !panel.current?.contains(target) && !anchor.current?.contains(target)) close(false)
+      // Besides nodes, the listening window itself can be the target, and `contains` accepts only nodes.
+      if (event.target === event.currentTarget) return
+      const target = event.target as Node
+      if (!panel.current?.contains(target) && !anchor.current?.contains(target)) close(false)
     }
     const blur = (): void => { close(false) }
     window.addEventListener('pointerdown', outside, true)
@@ -73,6 +79,13 @@ export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProp
   useEffect(() => {
     if (selected >= 0) panel.current?.querySelectorAll<HTMLElement>('[role="option"]')[selected]?.scrollIntoView({ block: 'nearest' })
   }, [selected])
+  const dismissOnEscape = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
+  }, [close])
+  const dismissOnBlur = useCallback((event: FocusEvent<HTMLDivElement>): void => {
+    if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)
+      && !anchor.current?.contains(event.relatedTarget)) close(false)
+  }, [close])
   return <>
     <button ref={anchor} style={{ anchorName }} type="button" className={css.typeFilterButton} aria-label={t('filter.title')}
       title={value === '' ? t('filter.title') : `${t('filter.title')}: *${value}*`}
@@ -88,15 +101,10 @@ export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProp
     {open && current === undefined ? <Toast text={t('filter.loading')} icon={<StateDot state="ongoing" />}
       holdMs={null} onDone={() => {}} /> : open && current?.error !== undefined && !errorDismissed
         ? <Toast text={`${t('filter.failed')} ${current.error}`} holdMs={9000} onDone={() => { setErrorDismissed(true) }} /> : null}
-    {open && createPortal(<MenuSurface compact ref={panel} className={css.typeFilterPanel} role="dialog" aria-label={t('filter.title')}
+    {open && <Portal><MenuSurface compact ref={panel} className={css.typeFilterPanel} role="dialog" aria-label={t('filter.title')}
       style={{ positionAnchor: anchorName }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
-      }}
-      onBlur={(event) => {
-        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
-          && !anchor.current?.contains(event.relatedTarget)) close(false)
-      }}>
+      onKeyDown={dismissOnEscape}
+      onBlur={dismissOnBlur}>
       <div>
         <Tooltip label={current?.error ?? ''} disabled={current?.error === undefined} portal side="bottom">
         <input ref={input} className={css.typeFilterInput} value={draft} role="combobox" aria-label={t('filter.input')}
@@ -131,6 +139,6 @@ export function TypeFilter({ value, suggest, apply, t }: InspectorTypeFilterProp
           <button type="button" onClick={() => { commit(draft) }}>{t('filter.apply')}</button>
         </div>
       </div>
-    </MenuSurface>, document.body)}
+    </MenuSurface></Portal>}
   </>
 }

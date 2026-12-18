@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { allowAllAccess, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en } from '../src/client/locale.ts'
 import { WhaleUiFrame } from '../src/client/chat/WhaleUiFrame.tsx'
@@ -96,6 +96,8 @@ describe('Whale UI Pin to panel', () => {
     const surfaceView = render(
       <WhaleUiSurfaceView
         {...allowAllAccess}
+        {...responsiveHooks()}
+        {...themeHooks()}
         sessionId={'s1' as SessionId}
         instanceId={instanceId}
         title="Rate Limit Simulator"

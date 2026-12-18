@@ -14,16 +14,29 @@ const LOCK_MAX_DELAY_MS = 200;
 
 /**
  * Resolve the pnpm distribution carried by the desktop or its source checkout.
+ * Prefers the official locked pnpm@11.x shipped in `runtime/primary-runtime`
+ * before falling back to legacy `resources/pnpm` or workspace `node_modules`.
+ * @param {{ resourcesPath?: string, projectRoot?: string, isPackaged?: boolean }} [options]
  * @returns {string | null}
  */
-function resolvePnpmEntry() {
-  const root = path.join(__dirname, '..', '..');
-  return [
-    path.join(process.resourcesPath || '', 'pnpm', 'bin', 'pnpm.mjs'),
-    path.join(process.resourcesPath || '', 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
-    path.join(root, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
+function resolvePnpmEntry(options = {}) {
+  const root = options.projectRoot || path.join(__dirname, '..', '..');
+  const resourcesPath = options.resourcesPath !== undefined
+    ? options.resourcesPath
+    : (process.resourcesPath || '');
+  const candidates = [];
+  if (options.isPackaged !== false && resourcesPath) {
+    candidates.push(
+      path.join(resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
+      path.join(resourcesPath, 'pnpm', 'bin', 'pnpm.mjs'),
+    );
+  }
+  candidates.push(
+    path.join(root, 'build', 'office-runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
     path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
-  ].find(file => fs.existsSync(file)) || null;
+    path.join(root, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
+  );
+  return candidates.find(file => fs.existsSync(file)) || null;
 }
 
 /**
@@ -98,6 +111,7 @@ function desktopPluginNodeEnv(baseEnv = process.env, options = {}) {
   }
   const extras = [];
   if (options.nodeBinDir && executable) {
+    env.DSH_DESKTOP_NODE_BIN_DIR = options.nodeBinDir;
     extras.push(options.nodeBinDir);
   }
   for (const extra of options.extras || []) {

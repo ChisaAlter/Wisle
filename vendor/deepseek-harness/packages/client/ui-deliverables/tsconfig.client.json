@@ -58,7 +58,7 @@
       "path": "../../llm/llm"
     },
     {
-      "path": "../ui-tool"
+      "path": "../ui-tool/tsconfig.client.json"
     },
     {
       "path": "../../deliverables/tool-present"
@@ -73,7 +73,7 @@
       "path": "../ui-context-menu"
     },
     {
-      "path": "../../core/tool-executor-ptc"
+      "path": "../../core/tool-registry-ptc"
     }
   ]
 }

@@ -1,7 +1,7 @@
 /** Registers the Desktop file tree and editor in the native right Sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { en, NS, zh, type FilesKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -46,7 +46,7 @@ export type {
   WriteFileResult,
 } from './shell.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Files surface copy. */
     files: FilesKey

@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SessionIdOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SessionIdOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { VisualReplyLoadError, type VisualReplyInjected } from './PublishedPage.tsx'
 import { VisualReplyNode } from './VisualReplyNode.tsx'
 import { VisualReplyPage } from './VisualReplyPage.tsx'
@@ -15,15 +15,11 @@ import { NS, zh, en } from './locale.ts'
 
 export type { VisualReplyPageProps } from './VisualReplyPage.tsx'
 
-export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'theme', 'uiConversation']
+export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'uiConversation']
 
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'visual-replies: copy')
   installVisualRepliesSettings(ctx)
-  const theme = {
-    getSnapshot: () => ctx.theme.getTheme(),
-    subscribe: (listener: () => void) => ctx.on('theme/change', listener),
-  }
   const interactive = (window as Window & {
     readonly shell?: { readonly visualReplyIsolation?: boolean }
   }).shell?.visualReplyIsolation === true
@@ -34,14 +30,13 @@ export function apply(ctx: Context): void {
   }
   const injectPage = (sessionId: SessionIdOf): VisualReplyInjected => ({
     interactive,
-    hooks: { theme },
     loadPage: async (attachmentId, signal) => {
       return loadSessionPage(sessionId, attachmentId, signal)
     },
   })
   ctx.slots.registerFactory({
     name: 'visual-reply.page', scope: 'root', locale: NS,
-    inject: () => ({ interactive, hooks: { theme }, loadSessionPage }),
+    inject: () => ({ interactive, loadSessionPage }),
   }, VisualReplyPage)
   const match = visualReplyDefinition.match.bind(visualReplyDefinition)
   ctx.uiConversation.events.register({

@@ -1,8 +1,8 @@
 /** Interface Settings row for the Chat/Trajectory header tablist. */
 import { useId, type ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConversationKey } from '../locales.ts'
 import css from './BeamRow.module.css'
 

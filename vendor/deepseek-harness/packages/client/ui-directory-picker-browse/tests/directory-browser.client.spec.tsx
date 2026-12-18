@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { DirectoryBrowseError } from '../../ui-workspace/src/client/navigation.ts'
-import { DirectoryBrowser } from '../src/client/DirectoryBrowser.tsx'
+import {
+  DirectoryBrowser, type DirectoryBrowserCreate, type DirectoryBrowserLabels, type DirectoryBrowserListing,
+} from '../src/client/DirectoryBrowser.tsx'
 
 afterEach(cleanup)
 
@@ -22,10 +24,10 @@ function isOpenLanding(path?: string): boolean {
  * A trailing separator is dropped the way the Host's own `resolve` drops it,
  * so a directory part typed into the path editor addresses its level.
  */
-function listingFor(path?: string): DirectoryListing {
+function listingFor(path?: string): DirectoryBrowserListing {
   const asked = path ?? HOME
   const target = asked.length > 1 && asked.endsWith('/') ? asked.slice(0, -1) : asked
-  const tree: Record<string, DirectoryListing> = {
+  const tree: Record<string, DirectoryBrowserListing> = {
     '/': {
       path: '/',
       home: HOME,
@@ -102,20 +104,39 @@ function listingFor(path?: string): DirectoryListing {
   return found
 }
 
-function mount(overrides: Partial<Parameters<typeof DirectoryBrowser>[0]> = {}) {
+/** Every label spells its dictionary key, so assertions name the copy they find. */
+const LABELS: DirectoryBrowserLabels = {
+  title: 'browser.title', home: 'browser.home', cancel: 'browser.cancel', open: 'browser.open', editPath: 'browser.editPath',
+  loading: 'browser.loading', truncated: 'browser.truncated', showHidden: 'browser.showHidden',
+}
+const CREATE_LABELS: DirectoryBrowserCreate['labels'] = {
+  newFolder: 'browser.newFolder', folderName: 'browser.folderName', untitledFolder: 'browser.untitledFolder',
+  createIn: name => `browser.createIn:${name}`, create: 'browser.create',
+}
+
+/**
+ * Render the dialog over the fixed tree. `createDirectory` replaces the creation call; `options.createDirectory: false`
+ * leaves creation out entirely.
+ */
+function mount(
+  overrides: Partial<Parameters<typeof DirectoryBrowser>[0]> & { createDirectory?: DirectoryBrowserCreate['directory'] } = {},
+  options: { createDirectory?: false } = {},
+) {
+  const { createDirectory: replacement, ...rest } = overrides
   const listDirectory = vi.fn(async (path?: string) => listingFor(path))
-  const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
+  const createDirectory = vi.fn(replacement ?? (async (path: string, name: string) => `${path}/${name}`))
   const onOpen = vi.fn()
   const onClose = vi.fn()
   const props = {
     open: true,
     listDirectory,
-    createDirectory,
+    ...options.createDirectory === false ? {} : { create: { directory: createDirectory, labels: CREATE_LABELS } },
     onOpen,
     onClose,
     busy: false,
-    t: (key: string, params?: Record<string, unknown>) => (params === undefined ? key : `${key}:${String(params.name)}`),
-    ...overrides,
+    labels: LABELS,
+    t: (key: string) => key,
+    ...rest,
   }
   const view = render(<DirectoryBrowser {...props} />)
   return { view, props, listDirectory, createDirectory, onOpen, onClose }
@@ -233,7 +254,7 @@ describe('DirectoryBrowser', () => {
       if (isOpenLanding(path)) return Promise.resolve(listingFor(path))
       // Later listings hang until released: supersession must abort them
       // on the wire, not merely discard their eventual results.
-      return new Promise<DirectoryListing>((resolve) => { gates.push(() => { resolve(listingFor(path)) }) })
+      return new Promise<DirectoryBrowserListing>((resolve) => { gates.push(() => { resolve(listingFor(path)) }) })
     })
     const b = mount({ listDirectory })
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
@@ -290,14 +311,14 @@ describe('DirectoryBrowser', () => {
     vi.useFakeTimers()
     try {
       const signals: (AbortSignal | undefined)[] = []
-      const settlers: ((value: DirectoryListing) => void)[] = []
+      const settlers: ((value: DirectoryBrowserListing) => void)[] = []
       // Only the FIRST explicit HOME request (the parent leg) hangs; the
       // later home crumb jump lists normally.
       let homeCalls = 0
       const listDirectory = vi.fn((path?: string, signal?: AbortSignal) => {
         signals.push(signal)
         if (path === HOME && ++homeCalls === 1) {
-          return new Promise<DirectoryListing>((resolve) => { settlers.push(resolve) })
+          return new Promise<DirectoryBrowserListing>((resolve) => { settlers.push(resolve) })
         }
         return Promise.resolve(listingFor(path))
       })
@@ -338,10 +359,10 @@ describe('DirectoryBrowser', () => {
    * resolves normally so mounting is a one-flush setup.
    */
   function manualLister() {
-    const settlers = new Map<string, (value: DirectoryListing) => void>()
+    const settlers = new Map<string, (value: DirectoryBrowserListing) => void>()
     const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
       if (isOpenLanding(path)) return Promise.resolve(listingFor(path))
-      return new Promise<DirectoryListing>((resolve) => { settlers.set(path ?? '', resolve) })
+      return new Promise<DirectoryBrowserListing>((resolve) => { settlers.set(path ?? '', resolve) })
     })
     return { settlers, listDirectory }
   }
@@ -441,11 +462,11 @@ describe('DirectoryBrowser', () => {
       // The home level is truncated so its note is on screen when the slow
       // scan starts: dropping the note's old !loading guard means it must
       // keep rendering through the scan, coexisting with the indicator.
-      const settlers = new Map<string, (value: DirectoryListing) => void>()
+      const settlers = new Map<string, (value: DirectoryBrowserListing) => void>()
       const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
         if (path === undefined) return Promise.resolve({ ...listingFor(path), truncated: true })
         if (path === '/home') return Promise.resolve(listingFor(path))
-        return new Promise<DirectoryListing>((resolve) => { settlers.set(path ?? '', resolve) })
+        return new Promise<DirectoryBrowserListing>((resolve) => { settlers.set(path ?? '', resolve) })
       })
       mount({ listDirectory })
       await act(async () => {})
@@ -480,10 +501,10 @@ describe('DirectoryBrowser', () => {
   it('restarts the silence window when a row pick supersedes a pending scan', async () => {
     vi.useFakeTimers()
     try {
-      const pending: ((value: DirectoryListing) => void)[] = []
+      const pending: ((value: DirectoryBrowserListing) => void)[] = []
       const listDirectory = vi.fn((path?: string, _signal?: AbortSignal) => {
         if (isOpenLanding(path)) return Promise.resolve(listingFor(path))
-        return new Promise<DirectoryListing>((resolve) => { pending.push(resolve) })
+        return new Promise<DirectoryBrowserListing>((resolve) => { pending.push(resolve) })
       })
       mount({ listDirectory })
       await act(async () => {})
@@ -510,9 +531,9 @@ describe('DirectoryBrowser', () => {
     try {
       // Every home listing hangs: the initial open's scan is the one the
       // close interrupts, and the reopen's scan proves the fresh window.
-      const settlers: ((value: DirectoryListing) => void)[] = []
+      const settlers: ((value: DirectoryBrowserListing) => void)[] = []
       const listDirectory = vi.fn((_path?: string, _signal?: AbortSignal) =>
-        new Promise<DirectoryListing>((resolve) => { settlers.push(resolve) }))
+        new Promise<DirectoryBrowserListing>((resolve) => { settlers.push(resolve) }))
       const { view, props } = mount({ listDirectory })
       await act(async () => { vi.advanceTimersByTime(300) })
       expectOpenBusy(true)
@@ -554,17 +575,52 @@ describe('DirectoryBrowser', () => {
     expect(screen.queryByText('browser.truncated')).toBeNull()
   })
 
+  it('labels the root by its own path and splits typed paths by its separator when the owner has no home', async () => {
+    const ROOT = 'C:\\'
+    const winRoot: DirectoryBrowserListing = {
+      path: ROOT,
+      crumbs: [{ name: ROOT, path: ROOT, hidden: false }],
+      entries: [{ name: 'Users', path: 'C:\\Users', hidden: false }],
+      truncated: false,
+    }
+    const winUsers: DirectoryBrowserListing = {
+      path: 'C:\\Users',
+      crumbs: [{ name: ROOT, path: ROOT, hidden: false }, { name: 'Users', path: 'C:\\Users', hidden: false }],
+      entries: [{ name: 'Public', path: 'C:\\Users\\Public', hidden: false }],
+      truncated: false,
+    }
+    mount({ listDirectory: vi.fn(async (path?: string) => (path === 'C:\\Users' ? winUsers : winRoot)) })
+    await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
+    expect(screen.queryByRole('button', { name: 'browser.home' })).toBeNull()
+    expect(screen.getByRole('button', { name: ROOT })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
+    // The draft's tail after the root's backslash filters the listed level.
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>('browser.editPath'), { target: { value: 'C:\\Us' } })
+    await waitFor(() => { expect(within(columns().at(-1)!).getByText('Users')).toBeTruthy() })
+  })
+
+  it('splits typed paths by the listed path when the owner reports neither home nor ancestry', async () => {
+    const bare: DirectoryBrowserListing = {
+      path: '/', crumbs: [], entries: [{ name: 'home', path: '/home', hidden: false }], truncated: false,
+    }
+    mount({ listDirectory: vi.fn(async () => bare) })
+    await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>('browser.editPath'), { target: { value: '/ho' } })
+    await waitFor(() => { expect(within(columns().at(-1)!).getByText('home')).toBeTruthy() })
+  })
+
   it('anchors the upgrade on the parent level actual entry under Windows case folding', async () => {
     const ROOT = 'C:\\'
     const TYPED = 'c:\\users'
-    const winRoot: DirectoryListing = {
+    const winRoot: DirectoryBrowserListing = {
       path: ROOT,
       home: ROOT,
       crumbs: [{ name: 'C:\\', path: ROOT, hidden: false }],
       entries: [{ name: 'Users', path: 'C:\\Users', hidden: false }],
       truncated: false,
     }
-    const winUsers: DirectoryListing = {
+    const winUsers: DirectoryBrowserListing = {
       path: TYPED,
       home: ROOT,
       crumbs: [{ name: 'C:\\', path: ROOT, hidden: false }, { name: 'users', path: TYPED, hidden: false }],
@@ -602,7 +658,8 @@ describe('DirectoryBrowser', () => {
     // re-parks on the crumb edit zone.
     await screen.findByRole('alert')
     expect(screen.queryByText('.config')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'browser.editPath' }))
+    // The refocus effect is passive, so it can run after the commit that shows the alert.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'browser.editPath' })) })
   })
 
   it('leaves focus on a surviving row when its pick fails', async () => {
@@ -679,9 +736,11 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(columns()).toHaveLength(2) })
     expect(rowButton(within(columns()[0]!).getByRole('listitem')).getAttribute('aria-current')).toBe('true')
     expect(within(columns()[1]!).getByText('harness')).toBeTruthy()
-    // The submitted navigation unmounted the focused input; focus parks on
-    // the crumb edit zone that replaced it.
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'browser.editPath' }))
+    // The submitted navigation unmounted the focused input; focus parks on the
+    // crumb edit zone that replaced it, on the frame after the commit on a loaded runner.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'browser.editPath' }))
+    })
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     const again = screen.getByLabelText<HTMLInputElement>('browser.editPath')
     fireEvent.change(again, { target: { value: '   ' } })
@@ -808,7 +867,7 @@ describe('DirectoryBrowser', () => {
     const MID = `${ROOT}/mid`
     const LEAF = `${MID}/leaf`
     const chain = [{ name: '/', path: '/', hidden: false }, { name: 'u', path: ROOT, hidden: false }]
-    const tree: Record<string, DirectoryListing> = {
+    const tree: Record<string, DirectoryBrowserListing> = {
       [ROOT]: {
         path: ROOT,
         home: ROOT,
@@ -882,7 +941,9 @@ describe('DirectoryBrowser', () => {
       // The parent leg outlives the submitted-navigation wait bound; a walk
       // has nothing waiting on it, so it holds the stale view instead of
       // landing single-pane and upgrading.
-      if (path === HOME) return await new Promise<DirectoryListing>((resolve) => { landParent = () => { resolve(listingFor(HOME)) } })
+      if (path === HOME) {
+        return await new Promise<DirectoryBrowserListing>((resolve) => { landParent = () => { resolve(listingFor(HOME)) } })
+      }
       return listingFor(path)
     })
     mount({ listDirectory })
@@ -923,7 +984,7 @@ describe('DirectoryBrowser', () => {
       started += 1
       // The first scan never settles: the next keystroke aborts it, and only
       // a re-armed wait can still land the level the draft names.
-      if (started === 1) return await new Promise<DirectoryListing>(() => {})
+      if (started === 1) return await new Promise<DirectoryBrowserListing>(() => {})
       return listingFor(path)
     })
     mount({ listDirectory })
@@ -971,7 +1032,8 @@ describe('DirectoryBrowser', () => {
     // has no focus trap.
     rowButton(itemNamed('Documents')).focus()
     await waitFor(() => { expect(within(columns()[0]!).getByText('harness')).toBeTruthy() })
-    expect(document.activeElement).toBe(screen.getByLabelText('browser.editPath'))
+    // The refocus effect is passive, so it can run after the commit that shows the landed level.
+    await waitFor(() => { expect(document.activeElement).toBe(input) })
   })
 
   it('keeps the panes and stays silent when a draft-following scan fails', async () => {
@@ -991,7 +1053,7 @@ describe('DirectoryBrowser', () => {
     const listDirectory = vi.fn(async (path?: string) => {
       // The submitted leg never settles, so the debounce window elapses with
       // the navigation still owning the view.
-      if (path === HARNESS) return await new Promise<DirectoryListing>(() => {})
+      if (path === HARNESS) return await new Promise<DirectoryBrowserListing>(() => {})
       return listingFor(path)
     })
     mount({ listDirectory })
@@ -1010,9 +1072,9 @@ describe('DirectoryBrowser', () => {
     let landDocs = (): void => {}
     let failRoot = (): void => {}
     const listDirectory = vi.fn(async (path?: string) => {
-      if (path === `${DOCS}/`) return await new Promise<DirectoryListing>((resolve) => { landDocs = () => { resolve(listingFor(DOCS)) } })
+      if (path === `${DOCS}/`) return await new Promise<DirectoryBrowserListing>((resolve) => { landDocs = () => { resolve(listingFor(DOCS)) } })
       if (path === '/') {
-        return await new Promise<DirectoryListing>((_, reject) => {
+        return await new Promise<DirectoryBrowserListing>((_, reject) => {
           failRoot = () => { reject(new Error('root unreadable')) }
         })
       }
@@ -1144,7 +1206,7 @@ describe('DirectoryBrowser', () => {
 
   it('seeds and filters with backslashes on a Windows-rooted listing', async () => {
     const ROOT = 'C:\\'
-    const windowsListing: DirectoryListing = {
+    const windowsListing: DirectoryBrowserListing = {
       path: ROOT,
       home: ROOT,
       crumbs: [{ name: 'C:\\', path: ROOT, hidden: false }],
@@ -1307,7 +1369,7 @@ describe('DirectoryBrowser', () => {
   })
 
   it('renders the full ancestry when the level sits outside the home subtree', async () => {
-    const outside: DirectoryListing = {
+    const outside: DirectoryBrowserListing = {
       path: '/srv/data',
       home: HOME,
       crumbs: [
@@ -1322,6 +1384,15 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(screen.getByRole('button', { name: 'data' })).toBeTruthy() })
     expect(screen.getByRole('button', { name: '/' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'browser.home' })).toBeNull()
+  })
+
+  it('hides New folder for an owner that cannot create directories', async () => {
+    // An owner with no way to create directories omits the call entirely.
+    mount({}, { createDirectory: false })
+    await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
+    expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
+    // Everything else still works: the level lists and Open adopts the selection.
+    expect(screen.getByRole('button', { name: 'browser.open' })).toBeTruthy()
   })
 
   it('scopes Escape to the topmost dialog: the nested create closes first, the browser only after', async () => {
@@ -1361,14 +1432,14 @@ describe('DirectoryBrowser', () => {
     // Every listing after the create hangs until drained: the button must not
     // offer a second create against a target the pending relist/select
     // sequence is about to change.
-    const fresh: DirectoryListing = {
+    const fresh: DirectoryBrowserListing = {
       path: `${HOME}/fresh`, home: HOME,
       crumbs: [...listingFor(HOME).crumbs, { name: 'fresh', path: `${HOME}/fresh`, hidden: false }],
       entries: [],
       truncated: false,
     }
     b.listDirectory.mockImplementation((path?: string) =>
-      new Promise<DirectoryListing>((settle) => {
+      new Promise<DirectoryBrowserListing>((settle) => {
         pending.push(() => { settle(path === `${HOME}/fresh` ? fresh : listingFor(path)) })
       }))
     fireEvent.change(screen.getByLabelText('browser.folderName'), { target: { value: 'fresh' } })
@@ -1383,7 +1454,7 @@ describe('DirectoryBrowser', () => {
   })
 
   it('keeps path entry available when the home listing fails', async () => {
-    const listDirectory = vi.fn(async (): Promise<DirectoryListing> => {
+    const listDirectory = vi.fn(async (): Promise<DirectoryBrowserListing> => {
       throw Object.assign(new Error('directory browse failed: directory-unreadable: home unreadable'), {
         rpcError: { code: 'directory-unreadable', message: 'home unreadable', details: { path: HOME } },
       })
@@ -1404,7 +1475,7 @@ describe('DirectoryBrowser', () => {
   })
 
   it('falls back to the thrown message for an invalid RPC error payload', async () => {
-    const listDirectory = vi.fn(async (): Promise<DirectoryListing> => {
+    const listDirectory = vi.fn(async (): Promise<DirectoryBrowserListing> => {
       throw Object.assign(new Error('home unavailable'), { rpcError: null })
     })
     mount({ listDirectory })
@@ -1464,12 +1535,12 @@ describe('DirectoryBrowser', () => {
   })
 
   it('keeps the editor open when a pending listing settles right after Edit Path was clicked', async () => {
-    const pending: ((listing: DirectoryListing) => void)[] = []
+    const pending: ((listing: DirectoryBrowserListing) => void)[] = []
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     // A crumb navigation hangs; the user opens the editor before it settles.
     b.listDirectory.mockImplementation(() =>
-      new Promise<DirectoryListing>((settle) => { pending.push(settle) }))
+      new Promise<DirectoryBrowserListing>((settle) => { pending.push(settle) }))
     fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'browser.home' }))
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     expect(screen.getByLabelText('browser.editPath')).toBeTruthy()
@@ -1479,13 +1550,13 @@ describe('DirectoryBrowser', () => {
   })
 
   it('ignores a pending navigation that settles after Escape cancelled the editor', async () => {
-    const pending: ((listing: DirectoryListing) => void)[] = []
+    const pending: ((listing: DirectoryBrowserListing) => void)[] = []
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     const input = screen.getByLabelText('browser.editPath')
     b.listDirectory.mockImplementation(() =>
-      new Promise<DirectoryListing>((settle) => { pending.push(settle) }))
+      new Promise<DirectoryBrowserListing>((settle) => { pending.push(settle) }))
     fireEvent.change(input, { target: { value: DOCS } })
     fireEvent.keyDown(input, { key: 'Enter' })
     fireEvent.keyDown(input, { key: 'Escape' })
@@ -1497,13 +1568,13 @@ describe('DirectoryBrowser', () => {
   })
 
   it('keeps a newer path edit when an older slow navigation settles', async () => {
-    const pending: ((listing: DirectoryListing) => void)[] = []
+    const pending: ((listing: DirectoryBrowserListing) => void)[] = []
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     const input = screen.getByLabelText('browser.editPath')
     b.listDirectory.mockImplementation(() =>
-      new Promise<DirectoryListing>((settle) => { pending.push(settle) }))
+      new Promise<DirectoryBrowserListing>((settle) => { pending.push(settle) }))
     fireEvent.change(input, { target: { value: DOCS } })
     fireEvent.keyDown(input, { key: 'Enter' })
     // The user keeps typing while the lookup hangs; the older completion must
@@ -1526,12 +1597,12 @@ describe('DirectoryBrowser', () => {
   })
 
   it('falls back to the single-pane level when a path edit superseded the preview and was cancelled', async () => {
-    const pending: ((listing: DirectoryListing) => void)[] = []
+    const pending: ((listing: DirectoryBrowserListing) => void)[] = []
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     // Selection starts a preview that never lands (superseded below).
     b.listDirectory.mockImplementation(() =>
-      new Promise<DirectoryListing>((settle) => { pending.push(settle) }))
+      new Promise<DirectoryBrowserListing>((settle) => { pending.push(settle) }))
     fireEvent.click(rowButton(itemNamed('Documents')))
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
     const input = screen.getByLabelText('browser.editPath')
@@ -1724,8 +1795,8 @@ describe('DirectoryBrowser', () => {
   it('drops a stale child listing that resolves after a crumb jump', async () => {
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
-    let resolveSlow!: (value: DirectoryListing) => void
-    const slow = new Promise<DirectoryListing>((settle) => { resolveSlow = settle })
+    let resolveSlow!: (value: DirectoryBrowserListing) => void
+    const slow = new Promise<DirectoryBrowserListing>((settle) => { resolveSlow = settle })
     b.listDirectory.mockReturnValueOnce(slow)
     fireEvent.click(rowButton(itemNamed('Documents')))
     fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))
@@ -1741,7 +1812,7 @@ describe('DirectoryBrowser', () => {
     const b = mount()
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     let rejectSlow!: (reason: unknown) => void
-    const slow = new Promise<DirectoryListing>((_settle, fail) => { rejectSlow = fail })
+    const slow = new Promise<DirectoryBrowserListing>((_settle, fail) => { rejectSlow = fail })
     b.listDirectory.mockReturnValueOnce(slow)
     fireEvent.click(rowButton(itemNamed('Documents')))
     fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))
@@ -1758,7 +1829,7 @@ describe('DirectoryBrowser', () => {
     fireEvent.click(rowButton(itemNamed('Documents')))
     await waitFor(() => { expect(columns()).toHaveLength(2) })
     let rejectSlow!: (reason: unknown) => void
-    const slow = new Promise<DirectoryListing>((_settle, fail) => { rejectSlow = fail })
+    const slow = new Promise<DirectoryBrowserListing>((_settle, fail) => { rejectSlow = fail })
     b.listDirectory.mockReturnValueOnce(slow)
     // A slow crumb jump superseded by a second jump.
     fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))
@@ -1774,8 +1845,8 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     fireEvent.click(rowButton(itemNamed('Documents')))
     await waitFor(() => { expect(columns()).toHaveLength(2) })
-    let resolveSlow!: (value: DirectoryListing) => void
-    const slow = new Promise<DirectoryListing>((settle) => { resolveSlow = settle })
+    let resolveSlow!: (value: DirectoryBrowserListing) => void
+    const slow = new Promise<DirectoryBrowserListing>((settle) => { resolveSlow = settle })
     b.listDirectory.mockReturnValueOnce(slow)
     fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))
     fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Documents' }))
@@ -1789,7 +1860,7 @@ describe('DirectoryBrowser', () => {
   })
 
   it('names the create target by its path when the level reports no crumbs', async () => {
-    const bare: DirectoryListing = { path: '/srv/data', home: HOME, crumbs: [], entries: [], truncated: false }
+    const bare: DirectoryBrowserListing = { path: '/srv/data', home: HOME, crumbs: [], entries: [], truncated: false }
     mount({ listDirectory: vi.fn(async () => bare) })
     await waitFor(() => { expect(screen.getByRole('button', { name: 'browser.newFolder' })).toBeTruthy() })
     await waitFor(() => {

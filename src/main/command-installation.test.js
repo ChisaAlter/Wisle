@@ -12,6 +12,19 @@ const {
 } = require('./command-installation');
 
 const isWin = process.platform === 'win32';
+let linkHelper;
+let helperDir;
+
+test.before(async () => {
+  if (process.platform !== 'darwin') return;
+  helperDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-link-helper-'));
+  linkHelper = path.join(helperDir, 'link-entry');
+  require('node:child_process').execFileSync('clang', [path.join(__dirname, 'cli/link-entry.c'), '-o', linkHelper]);
+});
+
+test.after(async () => {
+  if (helperDir) await fsp.rm(helperDir, { recursive: true, force: true });
+});
 
 async function makeFixture(t, fsOverrides) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-command-link-'));
@@ -20,6 +33,7 @@ async function makeFixture(t, fsOverrides) {
   await fsp.writeFile(launcher, '#!/bin/sh\necho desktop\n', { mode: 0o755 });
   const options = {
     destination: path.join(root, 'dsh'),
+    linkHelper,
     launcher,
     ...(fsOverrides ? { fs: { ...fsp, ...fsOverrides } } : {}),
   };

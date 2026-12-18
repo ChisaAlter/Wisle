@@ -6,13 +6,13 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { stubConfigForm, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { apply, inject, LayoutController, SHELL_MODE_STORAGE_KEY } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { apply as nodeApply } from '@deepseek-ai/dsh-client-ui-layout'
 import type { MainPanelId } from '../src/client/service.ts'
-import type { createLayoutStore } from '../src/client/stores.ts'
+import { LAYOUT_WIDTHS_STORAGE_KEY, type createLayoutStore } from '../src/client/stores.ts'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
 
 const owners = new Set<Fiber>()
@@ -43,6 +43,7 @@ afterEach(async () => {
     window.localStorage.removeItem(SHELL_MODE_STORAGE_KEY)
     document.head.querySelectorAll('meta[name="theme-color"]').forEach((node) => { node.remove() })
     document.head.append(...originalThemeMetadata)
+    localStorage.clear()
     vi.unstubAllGlobals()
   }
 })
@@ -71,7 +72,7 @@ async function bench() {
   let host: SlotRendererHost | undefined
   slots.install({ renderRoot: (value) => { host = value; return null } })
   const rendererHost = (): SlotRendererHost => {
-    slots.renderSlot('root', {})
+    void slots.renderSlot('root', {})
     if (host === undefined) throw new Error('the root renderer did not receive its host')
     return host
   }
@@ -174,6 +175,29 @@ describe('ui-layout client apply', () => {
     await fiber.dispose()
   })
 
+  it('restores saved widths, saves width changes, and stops saving on dispose', async () => {
+    localStorage.setItem(LAYOUT_WIDTHS_STORAGE_KEY, JSON.stringify({ sidebar: 360, rightbar: 700 }))
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const instance = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
+    expect(instance.getSnapshot().layoutInfo).toMatchObject({ sidebar: 360, rightbar: 700 })
+    const saved = (): unknown => JSON.parse(localStorage.getItem(LAYOUT_WIDTHS_STORAGE_KEY) ?? 'null')
+    instance.actions.setRightbar(820)
+    expect(saved()).toEqual({ sidebar: 360, rightbar: 820 })
+    const layout = ctx.get('layout') as LayoutController
+    layout.toggleSidebar()
+    expect(saved()).toEqual({ sidebar: 0, rightbar: 820 })
+    await fiber.dispose()
+    instance.actions.setSidebar(400)
+    expect(saved()).toEqual({ sidebar: 0, rightbar: 820 })
+
+    const reloaded = ctx.plugin({ inject: [...inject], apply })
+    await reloaded.await()
+    const restored = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
+    expect(restored.getSnapshot().layoutInfo).toMatchObject({ sidebar: 248, rightbar: 820 })
+  })
+
   it('theme presenter applies the initial snapshot, follows theme/change, and unwinds on dispose', async () => {
     const { ctx } = await bench()
     const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -197,6 +221,66 @@ describe('ui-layout client apply', () => {
     theme.setTheme('dark')
     expect(document.documentElement.style.colorScheme).toBe('')
     expect(document.body.hasAttribute('data-ds-dark-theme')).toBe(false)
+  })
+
+  it('injects one live folded-landscape source and releases each subscription', async () => {
+    const query = Object.assign(new EventTarget(), { matches: true })
+    vi.stubGlobal('matchMedia', (media: string) => media === '(device-posture: folded) and (orientation: landscape)'
+      ? query : Object.assign(new EventTarget(), { matches: false }))
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]
+    if (entry?.inject === undefined) throw new Error('the root entry must inject its media source')
+    const first = entry.inject() as { hooks: { foldedLandscape: HostObservable<boolean> } }
+    const second = entry.inject() as typeof first
+    const source = first.hooks.foldedLandscape
+    expect(second.hooks.foldedLandscape).toBe(source)
+    expect(source.getSnapshot()).toBe(true)
+    const listener = vi.fn()
+    const unsubscribe = source.subscribe(listener)
+    try {
+      query.matches = false
+      query.dispatchEvent(new Event('change'))
+      expect(source.getSnapshot()).toBe(false)
+      expect(listener).toHaveBeenCalledOnce()
+    } finally { unsubscribe() }
+    query.matches = true
+    query.dispatchEvent(new Event('change'))
+    expect(listener).toHaveBeenCalledOnce()
+  })
+
+  it('injects whether a plugin occupies the sidebar slot', async () => {
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]
+    if (entry?.inject === undefined) throw new Error('the root entry must inject its sidebar occupancy')
+    const source = (entry.inject() as { hooks: { sidebarOccupied: HostObservable<boolean> } }).hooks.sidebarOccupied
+    expect(source.getSnapshot()).toBe(false)
+    const listener = vi.fn()
+    const unsubscribe = source.subscribe(listener)
+    try {
+      const unregister = slots.register({ name: 'sidebar' }, () => null)
+      expect(source.getSnapshot()).toBe(true)
+      await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
+      unregister()
+      expect(source.getSnapshot()).toBe(false)
+    } finally { unsubscribe() }
+  })
+
+  it('provides ordinary layout when the client tree starts without browser media queries', async () => {
+    vi.stubGlobal('matchMedia', undefined)
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]
+    if (entry?.inject === undefined) throw new Error('the root entry must inject its media source')
+    const source = (entry.inject() as { hooks: { foldedLandscape: HostObservable<boolean> } }).hooks.foldedLandscape
+    expect(source.getSnapshot()).toBe(false)
+    const listener = vi.fn()
+    source.subscribe(listener)()
+    expect(listener).not.toHaveBeenCalled()
   })
 
   it('teardown unwinds the service, the root registration, and the child declarations', async () => {

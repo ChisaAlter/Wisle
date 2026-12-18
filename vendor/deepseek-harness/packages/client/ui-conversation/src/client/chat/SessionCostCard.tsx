@@ -30,7 +30,7 @@ import {
   DisclosureRow, IconChartOutline16, IconChevronRightOutline14, IconTreeCornerRegular,
   useAnchoredMaxHeight, useAnchoredPosition, useDismissOnOutsidePointer, usePresence,
   type PresenceState,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import css from './SessionCostCard.module.css'
 

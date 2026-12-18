@@ -113,7 +113,7 @@ export const ChatFlow = memo(function ChatFlow({
   entries, pendingInputs, lastInputTurn, deferCollapse, pageMemory,
   useSession, useChat, useChatNode, useChatNodeBottom, useChatNodeProcess, useChatGroup, usePresentation, useConnectionState,
   useStore, actions, renderSlot, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
-  cwd, openFile, inspectCall, forkAt, loadImage,
+  cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage,
 }: ChatFlowSlotProps) {
   const nodeStore = useChat(snapshot => snapshot.nodes)
   const running = useSession(snapshot => snapshot.running)
@@ -121,7 +121,7 @@ export const ChatFlow = memo(function ChatFlow({
   // Subscribe to structural changes, not the streaming preview of every token.
   const navigation = useChat(snapshot => snapshot.navigation)
   const latestTurnAnchor = useChat(snapshot => snapshot.navigation.items().at(-1)?.anchorKey)
-  const opening = useRef<number>()
+  const opening = useRef<number | undefined>(undefined)
   const tailTurn = opening.current ?? (navigation.items().at(-HISTORY_TURNS) ?? navigation.items()[0])?.turn
   useLayoutEffect(() => {
     if (entries.length > 0) opening.current ??= tailTurn
@@ -184,7 +184,7 @@ export const ChatFlow = memo(function ChatFlow({
   const seatProps = {
     nodeStore, useChatNode, useChatNodeBottom, useChatNodeProcess, usePresentation,
     useStore, actions, renderSlot, t, useGroupAction, deferCollapse,
-    cwd, openFile, inspectCall, forkAt, loadImage, useChatGroup, useGroupHeaderAction,
+    cwd, openFile, inspectCall, inspectRequest, forkAt, loadImage, useChatGroup, useGroupHeaderAction,
   }
   // Transcript echoes open the running Turn and precede the status; steering
   // and Inbox echoes follow it, so the status stays on the running Turn's tail.

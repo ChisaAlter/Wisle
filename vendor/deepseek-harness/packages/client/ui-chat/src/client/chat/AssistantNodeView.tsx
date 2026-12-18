@@ -1,13 +1,13 @@
 import { memo, useCallback, useMemo } from 'react'
-import type { InjectFace, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ChatFileMentions, ChatNodeViewProps, PresentationInjected, TurnTailOwnerProps } from '../contract/slots.ts'
+import type { InjectFace, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ChatFileMentions, ChatNodeViewProps, TurnTailOwnerProps } from '../contract/slots.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { isBotOwnerSession, stripBotQuietBlocks } from './bot-quiet.ts'
 import type { AssistantWhaleUi, WhaleUiInjected } from './whale-ui.ts'
 import type { createWhaleUiStore } from './whale-ui-store.ts'
 
 /** Business readers owned by the assistant renderer's existing Slot registration. */
-export type AssistantNodeInjected = PresentationInjected & WhaleUiInjected & {
+export type AssistantNodeInjected = WhaleUiInjected & {
   /** Resolve against the live Session directory. @param path - Recorded path. @returns Host path. */
   resolveFilePath: (path: string) => string
   /** Resolve closing-Turn mentions with the supplied ordinary file gesture callback. */

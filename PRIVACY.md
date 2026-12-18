@@ -43,7 +43,7 @@ Once you configure or enable a service, it may connect in the background. For ex
    - Prompts, conversation context, tool results, and file contents included in a request are sent to the model API endpoint or subscription provider you configure (for example, DeepSeek, OpenAI / ChatGPT sign-in, or your own OpenAI-compatible / self-hosted endpoint).
 2. **Mobile remote pairing and Wisle Cloud:**
    - Both features are inactive by default (`remoteEnabled: false`, signed out by default).
-   - If you enable mobile remote relay mode or sign into the official Wisle Cloud service, Wisle connects by default to the project's hosted endpoints (`relay.whaleisle.net:443`, `https://whaleisle.net/mobile`, and `https://whaleisle.net`), or you can switch to direct LAN mode or your own self-hosted server endpoint.
+   - If you enable mobile remote relay mode or sign into the official Wisle Cloud service, Wisle connects by default to the project's hosted endpoints (`relay.whaleisle.net:443`, `https://wisle.net/mobile`, and `https://wisle.net`), or you can switch to direct LAN mode or your own self-hosted server endpoint.
    - Phone pairing connects to the desktop. Cloud execution, session copies, and handoffs can send conversation history, attachments, or workspace files to the selected server. Model credential sync is a separate opt-in feature that stores an encrypted copy on that server.
 3. **SSH remote workspaces and IM connectors:**
    - Inactive unless configured by the user; traffic goes solely to the user-specified SSH hosts or IM platform endpoints.

@@ -243,7 +243,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const lastError = statusLastError(current)
     reportMcpClientStatus(ctx[Context.root], config.serverName, {
       health: current.state === 'connected' ? 'connected' : current.state === 'connecting' ? 'connecting' : current.state === 'reconnecting' ? 'reconnecting' : 'failed',
-      ...current.state === 'connected' ? { tools: [...ctx.tools.definitions()].map(tool => tool.name).filter(name => name.startsWith(`mcp__${config.serverName}__`)) } : {},
+      ...current.state === 'connected' ? { tools: ctx.tools.getAll().map(tool => tool.name).filter(name => name.startsWith(`mcp__${config.serverName}__`)) } : {},
       ...lastError !== undefined ? { lastError } : {},
     })
   }

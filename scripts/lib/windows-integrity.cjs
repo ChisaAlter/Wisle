@@ -238,6 +238,11 @@ function isStrictChildPath(candidate, root) {
   return Boolean(rel) && rel !== '.' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/** @param {string} directory */
+function isGitWorkspace(directory) {
+  return tryLstatNoFollow(directory)?.isDirectory() && tryLstatNoFollow(path.join(directory, '.git')) !== null;
+}
+
 /**
  * @param {string} targetPath
  * @param {{ boundaryRoot?: string, forbiddenRoots?: string[] }} [options]
@@ -275,7 +280,7 @@ function assertPromotionBoundary(targetPath, options = {}) {
       throw new Error(`Refusing to alter mandatory label on forbidden boundary: ${resolved}`);
     }
   }
-  if (tryLstatNoFollow(path.join(resolved, '.git')) || tryLstatNoFollow(path.join(canonical, '.git'))) {
+  if (isGitWorkspace(resolved) || isGitWorkspace(canonical)) {
     throw new Error(`Refusing to alter mandatory label on git workspace boundary: ${resolved}`);
   }
   if (options.boundaryRoot) {

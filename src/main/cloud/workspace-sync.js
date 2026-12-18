@@ -94,7 +94,7 @@ function normalizeFileMode(rawMode) {
 /** @param {string} localCwd */
 function buildWorkspaceSlug(localCwd) {
   const resolved = path.resolve(localCwd);
-  const rawBase = path.basename(resolved) || 'project';
+  const rawBase = path.posix.basename(resolved.replaceAll('\\', '/')) || 'project';
   const cleaned = rawBase
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/\.{2,}/g, '.')

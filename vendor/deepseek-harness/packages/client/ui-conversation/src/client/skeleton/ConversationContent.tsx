@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ConversationContentProps, ConversationViewsProps, ConversationWidthControlsInputProps, InputZone } from '../contract/slots.ts'
@@ -134,7 +134,7 @@ function ConversationBody({ sessionId, variant, phase, WidthControls, children }
   })
   return (
     <div ref={setBody} style={initialBodyStyle} className={clsx(css.body, variant === 'embedded' && css.embeddedBody)}
-      data-conversation-content="" data-conversation-session={sessionId}
+      data-conversation-content="" data-conversation-session={sessionId} data-conversation-variant={variant}
       data-conversation-region="chat" data-content-phase={phase}>
       {children}
       <WidthControls container={body} phase={phase} />
@@ -648,6 +648,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const handleOpenWorkspacePicker = useCallback(() => {
     setPickerOpen(true)
   }, [])
+  const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
 
   // Building the row eagerly would still fire the workspace-picker slot for a
   // presentation-owned session, so the JSX only exists while the hero shows.
@@ -657,7 +658,7 @@ export function ConversationContent(props: ConversationContentProps) {
         buttonRef={pickerAnchor}
         label={chipTitle}
         menuOpen={pickerOpen}
-        onClick={() => { setPickerOpen(open => !open) }}
+        onClick={toggleWorkspacePicker}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {

@@ -86,10 +86,11 @@
     "eslint": "^10.15.0",
     "fast-check": "4.10.2",
     "globals": "^17.14.0",
-    "knip": "6.44.2",
-    "pnpm": "12.19.0",
+    "knip": "6.45.1",
+    "pnpm": "12.21.0",
     "typescript": "6.0.3",
-    "undici-types": "8.12.3"
+    "undici-types": "8.12.4",
+    "zod": "4.6.6"
   },
   "overrides": {
     "app-builder-lib": {
@@ -328,7 +329,7 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11",
-    "koffi": "3.3.7",
+    "koffi": "3.3.8",
     "semver": "7.8.6",
     "ws": "8.23.0",
     "yaml": "2.9.1"

@@ -104,6 +104,31 @@ function linkIntoProfileModules(sourceDir, profileDir, packagePath) {
   return ensureDirectoryLink(sourceDir, linked);
 }
 
+/**
+ * Remove a stale symlink/junction at `profileDir/node_modules/<packagePath>`
+ * when it no longer matches `expectedSourceDir` (or points to a deleted legacy
+ * install path). Never deletes ordinary directories or traverses targets.
+ * @param {string} profileDir
+ * @param {string} packagePath
+ * @param {string | null | undefined} expectedSourceDir
+ * @returns {boolean} whether a stale link was removed.
+ */
+function pruneStaleProfileJunction(profileDir, packagePath, expectedSourceDir) {
+  const linked = path.join(profileDir, 'node_modules', packagePath);
+  const info = linkInfo(linked);
+  if (!info || !info.isSymbolicLink()) return false;
+  if (expectedSourceDir && fs.existsSync(expectedSourceDir) && directoryLinkMatches(expectedSourceDir, linked)) {
+    return false;
+  }
+  try {
+    fs.unlinkSync(linked);
+    return true;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 module.exports = {
   linkInfo,
   linkInfoAsync,
@@ -113,4 +138,5 @@ module.exports = {
   pathExists,
   removeLinkOrDir,
   linkIntoProfileModules,
+  pruneStaleProfileJunction,
 };

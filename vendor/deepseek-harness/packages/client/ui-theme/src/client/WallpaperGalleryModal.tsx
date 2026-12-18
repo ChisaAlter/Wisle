@@ -2,7 +2,7 @@
  * Wallpaper gallery dialog: source tabs, search, favorites, confirm-then-pick.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input, Modal, Pill, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Modal, Pill, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WallpaperFavorite, WallpaperSource } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
 import type { WallpaperCatalogItem, WallpaperShell } from './wallpaper-shell.ts'

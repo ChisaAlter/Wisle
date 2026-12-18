@@ -6,6 +6,11 @@
   align-self: center;
 }
 
+:global([data-desktop-header-overflow-menu]) .menuAnchor {
+  align-self: stretch;
+  width: 100%;
+}
+
 .split {
   display: inline-flex;
   align-items: stretch;

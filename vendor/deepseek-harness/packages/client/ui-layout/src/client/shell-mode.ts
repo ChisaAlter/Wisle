@@ -10,7 +10,7 @@
  *   first paint; once ui-layout activates, this module owns all writes and DOM sync.
  */
 
-import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** LocalStorage key shared between preload first-paint mirror and ui-layout. */
 export const SHELL_MODE_STORAGE_KEY = 'dsh.desktop.shellMode.v1'

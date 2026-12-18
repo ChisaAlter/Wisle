@@ -18,7 +18,7 @@ import { useDetailedPresentation } from '../../ui-chat/tests/presentation-fixtur
 import { renderReasoningSlot } from '../../ui-chat/tests/reasoning-component-fixture.tsx'
 import { ReasoningRow } from '../../ui-chat/src/client/chat/ReasoningRow.tsx'
 import { ToolRow } from '../../ui-tool/src/client/tool/components/ToolRow.tsx'
-import { PRESENCE_EXIT_MS } from '../src/usePresence.ts'
+import { PRESENCE_EXIT_MS } from '../src/client/usePresence.ts'
 
 afterEach(() => {
   cleanup()

@@ -92,9 +92,9 @@ test('blank-session Hero controls follow and center on the resized composer card
 
 test('todo panel follows the drag-resized composer card', () => {
   const todo = readRel(UI_CONVERSATION, 'skeleton/TodoPanel.tsx');
-  assert.match(todo, /import\s*\{[^}]*\bTaskDock\b[^}]*\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives'/);
+  assert.match(todo, /import\s*\{[^}]*\bTaskDock\b[^}]*\}\s*from\s*'@deepseek-ai\/dsh-client-ui-primitives\/client'/);
   assert.match(todo, /<TaskDock\b/);
-  const primitives = path.join(VENDOR, 'deepseek-harness', 'packages', 'client', 'ui-primitives', 'src');
+  const primitives = path.join(VENDOR, 'deepseek-harness', 'packages', 'client', 'ui-primitives', 'src', 'client');
   const task = readRel(primitives, 'TaskDock.tsx');
   assert.match(task, /import css from '\.\/TaskDock\.module\.css'/);
   assert.match(task, /<section\s+className=\{css\.root\}/);

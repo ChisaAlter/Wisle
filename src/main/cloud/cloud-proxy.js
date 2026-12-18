@@ -139,16 +139,18 @@ function bridgeUpgradedSockets(clientSocket, upstreamSocket, clientHead, upstrea
   clientSocket.write(buildClientUpgradeResponse(upstreamHeaders));
   if (clientHead && clientHead.length > 0) upstreamSocket.write(clientHead);
   if (upstreamHead && upstreamHead.length > 0) clientSocket.write(upstreamHead);
-  const cleanup = () => {
-    activeSockets.delete(clientSocket);
-    activeSockets.delete(upstreamSocket);
+  const destroyPair = () => {
     if (!clientSocket.destroyed) clientSocket.destroy();
     if (!upstreamSocket.destroyed) upstreamSocket.destroy();
   };
-  clientSocket.once('error', cleanup);
-  clientSocket.once('close', cleanup);
-  upstreamSocket.once('error', cleanup);
-  upstreamSocket.once('close', cleanup);
+  // Sign-out waits for both sockets to close before revoking the session.
+  for (const socket of [clientSocket, upstreamSocket]) {
+    socket.once('error', destroyPair);
+    socket.once('close', () => {
+      activeSockets.delete(socket);
+      destroyPair();
+    });
+  }
   clientSocket.pipe(upstreamSocket);
   upstreamSocket.pipe(clientSocket);
 }

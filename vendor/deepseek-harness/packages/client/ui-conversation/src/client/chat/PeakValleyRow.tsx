@@ -12,13 +12,13 @@
  * scrollport. */
 
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { BilledUsageBuckets, BilledUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
 import type {
   GlobalStandardProps, SessionStandardProps, SnapshotSelectorHook,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import type { ComposerModelFact } from '../input/model-facts.ts'
 import type { SessionCostPrices } from '../../submission-settings.ts'

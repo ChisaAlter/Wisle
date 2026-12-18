@@ -2,10 +2,9 @@ import type { HeroBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-convers
 import css from './Brand.module.css'
 
 /** The hero keeps the default ink mark and a skin-selected color portrait. */
-export function OfficialHeroBrandMark({ size, className }: HeroBrandMarkOwnerProps) {
+export function OfficialHeroBrandMark({ size }: HeroBrandMarkOwnerProps) {
   return (
     <span
-      className={className}
       style={{ width: size, height: size }}
       aria-hidden="true"
       data-whale-isle-brand="hero-mark"

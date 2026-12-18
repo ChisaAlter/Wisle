@@ -5,6 +5,7 @@ const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const { DAY_MS, RUN_DEFAULT_ALLOWLIST, resolveStandingGrantScope } = require('./cloud-handoff');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { resolveSessionServerMode } = require('./official-origin');
 const { MAX_STANDING_GRANT_TTL_MS, READ_ONLY_METHODS } = require('./trust-policy');
 
 const hasOwn = (/** @type {object} */ obj, /** @type {string} */ key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -20,24 +21,9 @@ function optionalFiniteTimestampMs(value) {
   return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
 }
 
-const DEFAULT_OFFICIAL_SERVER_ORIGIN = 'https://whaleisle.net';
 const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set(['https://cloud.wisle.ai', 'https://cloud.wisle.dev']);
 const SERVER_PREF_FILENAME = 'cloud-server.json';
 const TUNNEL_CAPABILITIES = Object.freeze(['worktree', 'handoff', 'dev-loop', 'ports', 'fs', 'subprocess']);
-
-/**
- * Resolve configured official Wisle Cloud server origin from explicit option or environment.
- * @param {string | undefined} rawOption
- * @returns {string}
- */
-function resolveConfiguredOfficialOrigin(rawOption) {
-  const rawOfficialOrigin = typeof rawOption === 'string'
-    ? rawOption.trim()
-    : (typeof process.env.WISLE_OFFICIAL_CLOUD_ORIGIN === 'string' && process.env.WISLE_OFFICIAL_CLOUD_ORIGIN.trim()
-      ? process.env.WISLE_OFFICIAL_CLOUD_ORIGIN.trim()
-      : DEFAULT_OFFICIAL_SERVER_ORIGIN);
-  return rawOfficialOrigin ? normalizeServerOrigin(rawOfficialOrigin) : '';
-}
 
 /**
  * Resolve user avatar path/URL against the server origin.
@@ -659,7 +645,7 @@ function resolveTargetOriginAndPersist(requestedOrigin, currentConfig, userDataD
   const targetOrigin = normalizeServerOrigin(candidate);
   let nextServerConfig = currentConfig;
   if (targetOrigin !== currentConfig.serverOrigin) {
-    const nextMode = officialOrigin && targetOrigin === officialOrigin ? 'official' : 'self-hosted';
+    const nextMode = resolveSessionServerMode(targetOrigin, officialOrigin);
     nextServerConfig = saveServerPreference(userDataDir, nextMode, targetOrigin);
   }
   return { targetOrigin, nextServerConfig };
@@ -771,7 +757,6 @@ function createCloudTrustOps(deps) {
 module.exports = {
   TUNNEL_CAPABILITIES,
   optionalFiniteTimestampMs,
-  resolveConfiguredOfficialOrigin,
   resolveUserAvatarUrl,
   loadServerPreference,
   saveServerPreference,

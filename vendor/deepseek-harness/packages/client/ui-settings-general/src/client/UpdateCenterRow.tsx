@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AboutSectionProps } from './AboutSection.tsx'
 import type { DesktopUpdateCenter, UpdateCenterView } from './desktop-shell.ts'
 import css from './AboutSection.module.css'

@@ -2,9 +2,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it } from 'vitest'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { createSessionTestRemote } from './test-remote.ts'
 import type { SessionRequestId } from '../src/types.ts'
@@ -71,7 +71,7 @@ describe('same-session message editing', () => {
     expect((await b.send('revised-again', b.latest())).ok).toBe(true)
     expect(b.texts()).not.toContain('revised')
     expect(b.texts()).toContain('revised-again')
-    const replay = Session.create(header.id, b.agent.session.snapshotEvents(), header)
+    const replay = await createDetachedSession(b.ctx, { id: header.id, seed: b.agent.session.snapshotEvents(), header })
     expect(b.texts(replay)).toEqual(b.texts())
     const requestTexts = b.adapter.requests.at(-1)!.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
     expect(requestTexts).not.toContain(`prompt-${count - 1}`)

@@ -17,7 +17,8 @@ const { selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExcl
   pruneRuntimeFiles, isLicenseDocumentation, pruneOfficeRuntime, officePayloadDigest,
   verifyLibreOfficeKitClosure, copyNodeBinScripts, resolvePackagedElectronExe,
   createElectronAsNodeSpawnSync, assertPackagedDesktopHost, assertDesktopHostElectronLoad,
-  verifyPackagedWindowsBinaries } = require('./production-runtime');
+  verifyPackagedWindowsBinaries, writePackagedHarnessManifest,
+  verifyWindowsNativeHelpers } = require('./production-runtime');
 const { RUNTIME_LINKS, removeRuntimeLinks } = require('../src/shared/runtime-links');
 const { writeRuntimeArchiveIdentity } = require('../src/shared/harness-runtime-identity');
 const { writeRuntimeArchive } = require('./runtime-archive');
@@ -1727,6 +1728,7 @@ function assertOfficeRuntime(resources, harnessDest, target = { platform: 'win32
     + `payload ${(directorySize(payload) / 1048576).toFixed(1)} MB，`
     + `digest ${manifest.payloadDigest}）`,
   );
+  return { kitVersion, engineDir };
 }
 
 module.exports = async function afterPack(context) {
@@ -1772,12 +1774,14 @@ module.exports = async function afterPack(context) {
   const harnessDest = path.join(resources, 'vendor', 'deepseek-harness');
   const started = Date.now();
 
+  const pin = JSON.parse(fs.readFileSync(path.join(projectDir, 'vendor', 'harness-upstream.json'), 'utf8'));
   const harnessSrc = path.join(projectDir, 'vendor', 'deepseek-harness');
   const sources = selectHarnessRuntimeSources(harnessSrc, resolvePackageFrom, runtimeDependencyEntries);
   console.log(`装配 CLI 与桌面扩展的生产依赖闭包：${sources.length} 个工作区包`);
   fs.mkdirSync(harnessDest, { recursive: true });
-  let copied = await copyFiles(['package.json', 'LICENSE'].filter(name => fs.existsSync(path.join(harnessSrc, name)))
+  let copied = await copyFiles(['LICENSE'].filter(name => fs.existsSync(path.join(harnessSrc, name)))
     .map(name => ({ src: path.join(harnessSrc, name), dest: path.join(harnessDest, name) })), 32);
+  writePackagedHarnessManifest(harnessDest, sources, pin);
   copied += await assembleCanonicalRuntime(harnessSrc, harnessDest, sources, target);
   // The web frontend is a prebuilt asset tree, not an additional dependency root.
   copied += await copyFiles(collectFiles(path.join(harnessSrc, 'apps', 'web', 'dist'),
@@ -1792,7 +1796,6 @@ module.exports = async function afterPack(context) {
     env: { ELECTRON_RUN_AS_NODE: '1' }, execPrefixArgs: ['--expose-internals'],
   });
   const pnpmDest = copyBundledPnpm(projectDir, resources, target);
-  const pin = JSON.parse(fs.readFileSync(path.join(projectDir, 'vendor', 'harness-upstream.json'), 'utf8'));
   fs.mkdirSync(path.join(resources, 'vendor'), { recursive: true });
   fs.writeFileSync(
     path.join(resources, 'vendor', 'harness-upstream.json'),
@@ -1803,10 +1806,11 @@ module.exports = async function afterPack(context) {
   assertDesktopHostElectronLoad(harnessDest, productExe, target);
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
   require('../src/main/dsh-whale-desktop').assertPackagedDshWhale({ resources, projectDir, harnessDest });
-  // Office payload and the acrylic bridge are Windows x64 deliverables.
+  // Office payload, Windows native CUA helpers, and the acrylic bridge are Windows deliverables.
   if (context.electronPlatformName === 'win32') {
     pruneOfficeRuntime(path.join(resources, 'runtime', 'primary-runtime'), target);
-    assertOfficeRuntime(resources, harnessDest, target);
+    const { kitVersion } = assertOfficeRuntime(resources, harnessDest, target);
+    verifyWindowsNativeHelpers(harnessDest, target, { kitVersion });
     const { buildWindowAcrylic, filename } = require('./build-window-acrylic.cjs');
     await buildWindowAcrylic(path.join(resources, filename));
     const { buildBgDesktopHost, filename: bgDesktopHostFilename } = require('./build-bg-desktop-host.cjs');

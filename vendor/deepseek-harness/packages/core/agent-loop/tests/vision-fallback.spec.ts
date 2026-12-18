@@ -5,10 +5,13 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { LlmAdapter, contentHasImage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ImageBlock, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import VisionFallback from '@deepseek-ai/dsh-llm-vision-fallback'
-import SessionStore, { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { textResponse } from './mock-adapter.ts'
 
@@ -50,10 +53,11 @@ async function setup(model = 'text', timeoutMs = 1000) {
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(VisionFallback, { maxOutputTokens: 128, timeoutMs, provider: 'mock', model: 'vision' })
   await ctx.plugin(AgentLoop, { agents: [] })
@@ -84,7 +88,7 @@ describe('vision fallback request integration', () => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     expect(adapter.requests.map(request => request.model)).toEqual(['vision', 'text', 'text'])
-    const reloaded = Session.create(agent.id, agent.session.snapshotEvents())
+    const reloaded = await createDetachedSession(ctx, { id: agent.id, seed: agent.session.snapshotEvents() })
     const replay = await ctx.visionFallback.replayMessages(reloaded, { provider: 'mock', model: 'text' }, reloaded.deriveMessages(), new AbortController().signal)
     expect(JSON.stringify(replay)).toContain('Visible text: example')
     expect(adapter.requests).toHaveLength(3)

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
-import { FlipText, FLIP_TEXT_MS } from '../src/FlipText.tsx'
+import { FlipText, FLIP_TEXT_MS } from '../src/client/FlipText.tsx'
 
 afterEach(() => {
   cleanup()

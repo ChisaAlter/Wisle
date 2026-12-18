@@ -92,6 +92,7 @@ function isGeneratedArtifact(path) {
   // The adapted Codex sidebar ships checked-in JavaScript, not build output.
   if (path.startsWith('packages/client/ui-codex-sidebar/lib/')) return false
   return /^packages\/[^/]+\/[^/]+\/lib\//u.test(path)
+    || /^packages\/[^/]+\/[^/]+\/native\/bin\//u.test(path)
     || /^vendor\/[^/]+\/lib\//u.test(path)
     || /^apps\/[^/]+\/lib\//u.test(path)
     || /^apps\/[^/]+\/dist\//u.test(path)

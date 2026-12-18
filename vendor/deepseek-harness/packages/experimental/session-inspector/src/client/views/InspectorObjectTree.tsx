@@ -1,8 +1,8 @@
 /** Shared value rendering for JSON details and lazy runtime objects with identity links. */
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { StateDot, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { StateDot, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { InspectorObjects, InspectorObjectReference } from './objects.ts'
 import { InspectorObjectValue, type InspectorObjectEntry } from './object-value.ts'
 import css from './inspector.module.css'

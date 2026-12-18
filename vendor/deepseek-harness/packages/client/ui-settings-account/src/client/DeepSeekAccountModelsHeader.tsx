@@ -1,7 +1,7 @@
 /** DeepSeek account sign-in, balance, and Platform billing card mounted in the Models header slot. */
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Button, IconPaperPlaneOutlineRegular, IconRightUpOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconPaperPlaneOutlineRegular, IconRightUpOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'

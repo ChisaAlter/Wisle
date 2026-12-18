@@ -990,11 +990,12 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 2 zero churn, byte
   const importHarness = (/** @type {string} */ pkg) => import(pathToFileURL(resolveHarnessPackage(pkg)).href);
   const { Context } = await importHarness('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter, createUserMessage } = await importHarness('@deepseek-ai/dsh-llm');
-  const { default: SessionStore } = await importHarness('@deepseek-ai/dsh-session');
+  const { default: SessionStore } = await importHarness('@deepseek-ai/dsh-session-store');
+  const { MemorySessionDataService } = await importHarness('@deepseek-ai/dsh-agent-loop-testkit');
   const { default: SessionProjectionRegistry } = await importHarness('@deepseek-ai/dsh-session-projection');
   const { default: SystemPrompt } = await importHarness('@deepseek-ai/dsh-system-prompt');
   const { default: ToolRuntime, defineTool } = await importHarness('@deepseek-ai/dsh-tools');
-  const NativeToolExecutor = await importHarness('@deepseek-ai/dsh-tool-executor-native');
+  const NativeToolExecutor = await importHarness('@deepseek-ai/dsh-tool-registry-native');
   const { default: AgentRegistry } = await importHarness('@deepseek-ai/dsh-agent');
   const { default: AgentLoop } = await importHarness('@deepseek-ai/dsh-agent-loop');
 
@@ -1087,6 +1088,7 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 2 zero churn, byte
 
     const ctx = new Context();
     await ctx.plugin(LlmRuntime);
+    await ctx.plugin(MemorySessionDataService);
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(SystemPrompt);

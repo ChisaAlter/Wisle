@@ -20,7 +20,8 @@ function rule(css: string, selector: string): string {
 // The desktop overlays its composer on the floor of the transcript column (a glass seat over a faded band), where
 // upstream's seat is a sticky block that takes the column's free space; the stacking contract is the part both share.
 describe('docked composer seat styles', () => {
-  const seat = rule(conversationCss, ".root[data-phase='active'] .composerSeat,")
+  // `:where(:scope, *)` keeps the phase ancestor reachable when isolation scopes this sheet below a hoc layer.
+  const seat = rule(conversationCss, ".root[data-phase='active'] :where(:scope, *) .composerSeat,")
 
   it('overlays the seat on the floor of the column at one steady stacking rank, lifted only while a trigger menu is open', () => {
     expect(seat).toMatch(/position:\s*absolute;/)
@@ -40,6 +41,38 @@ describe('docked composer seat styles', () => {
     expect(conversationCss).toContain("html[data-dsh-wallpaper]) .embeddedBody[data-content-phase='active'] .composerSeat")
     expect(conversationCss).toContain("html[data-dsh-gradient]) .embeddedBody[data-content-phase='active'] .composerSeat")
     expect(conversationCss).toContain("html[data-dsh-transparent]) .embeddedBody[data-content-phase='active'] .composerSeat")
+  })
+
+  it('lets a forwarded Session View own its scroller when it contains a composer overlay', () => {
+    const views = ":where([data-slot-factory-children='conversation.content:views'])"
+    const session = ":global([data-slot='conversation.session'])"
+    const area = rule(conversationCss, `.scrollBody > ${views} > ${session}:where(:scope, *) > .viewArea:has([data-conversation-composer-overlay])`)
+    expect(area).toMatch(/flex:\s*1 1 0;/)
+    expect(area).toMatch(/min-height:\s*0;/)
+    expect(area).toMatch(/overflow:\s*hidden;/)
+  })
+
+  it('stops the scrollport\'s published heights and the end inset at the seat, which reads none of them', () => {
+    const base = rule(conversationCss, '.composerSeat')
+    for (const name of ['--dsh-composer-height', '--dsh-conversation-viewport-height', '--dsh-chat-end-inset']) {
+      expect(base, name).toMatch(new RegExp(`${name}:\\s*initial;`))
+    }
+    // The seat is the composer's only shared ancestor; no descendant of it reads either measurement.
+    for (const file of ['InputBar.module.css', 'TodoPanel.module.css', 'ContextMeter.module.css', 'ConversationRoot.module.css']) {
+      const readers = [...readStyles(`../src/client/skeleton/${file}`).matchAll(/var\(--dsh-(?:composer-height|conversation-viewport-height)/g)]
+      expect(readers, file).toEqual([])
+    }
+  })
+
+  it('follows the Session panel entrance and exit on the scrollport alone, while the probe inside it carries the mark', () => {
+    expect(rule(conversationCss, '.scrollBody')).not.toMatch(/transition:/)
+    expect(rule(conversationCss, '.scrollBody:has([data-session-panel-moving])'))
+      .toMatch(/transition:\s*padding-inline-end 160ms cubic-bezier\(0\.4, 0, 0\.2, 1\);/)
+  })
+
+  it('turns off the scrollport overscroll and scroll anchoring that a View marks inside it', () => {
+    expect(rule(conversationCss, ".scrollBody:has([data-conversation-overscroll='none'])")).toMatch(/overscroll-behavior-y:\s*none;/)
+    expect(rule(conversationCss, ".scrollBody:has([data-conversation-scroll-anchor='none'])")).toMatch(/overflow-anchor:\s*none;/)
   })
 })
 
@@ -81,7 +114,7 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(conversationCss).toContain('--dsh-chat-content-width: var(--dsh-chat-visible-width);')
     expect(conversationCss).toContain('--dsh-chat-visible-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));')
     expect(conversationCss).toContain('--dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);')
-    expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat,")).toMatch(/background:\s*transparent;/)
+    expect(rule(conversationCss, ".root[data-phase='active'] :where(:scope, *) .composerSeat,")).toMatch(/background:\s*transparent;/)
 
     const dockShellRule = rule(inputBarCss, '.dockShell')
     expect(dockShellRule).toMatch(/container-type:\s*inline-size;/)

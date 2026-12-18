@@ -1,10 +1,10 @@
 /** Remote settings section: localized tabs around gateway + channels pages. */
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { SegmentedTabs, SettingsPage, SettingsPageHeader, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SegmentedTabs, SettingsPage, SettingsPageHeader, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './RemoteSettingsSection.module.css'
 
 /** One tab projected from a `settings.remote.tab` contribution. */

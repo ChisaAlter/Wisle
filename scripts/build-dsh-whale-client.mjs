@@ -158,7 +158,7 @@ async function bundleEntry({ packageRoot, entry, minify }) {
     jsx: 'automatic',
     external: [...HARNESS_CLIENT_EXTERNALS],
     loader: { '.svg': 'text', '.md': 'text', '.txt': 'text' },
-    plugins: [inlineCssPlugin(packageRoot)],
+    plugins: [inlineCssPlugin(fs.realpathSync(packageRoot))],
     write: false,
     minify,
     legalComments: 'none',

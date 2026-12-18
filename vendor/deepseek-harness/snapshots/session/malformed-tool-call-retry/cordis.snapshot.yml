@@ -49,7 +49,14 @@
               - id: deepseek-v4-flash
               - id: deepseek-v4-pro
 
-# Pin the schema across operating systems; this scenario executes no shell tool.
+# Pin the recorded tool schema independently of the sandbox providers.
+# This scenario executes no shell tool.
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: false
+
 - id: bash-sandbox
   disabled: false
 

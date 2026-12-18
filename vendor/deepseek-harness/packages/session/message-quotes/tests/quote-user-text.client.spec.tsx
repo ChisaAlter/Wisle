@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { UserTextRegistry } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/user-text-registry.ts'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { quoteRule } from '../src/client/quote-rule.ts'
@@ -33,6 +33,14 @@ describe('quote UserText', () => {
     expect(view.container.querySelector('[data-quote-preview-text]')?.textContent).toBe('@file.ts /review')
     expect(view.container.querySelector('[data-ref-chip]')).toBeNull()
     expect(view.container.textContent).toBe('before @file.ts /review after')
+  })
+
+  it('shows a blank line beside a quote inline and each further newline as a line break', () => {
+    const renderText = createUserTextFixture()
+    const text = '> first\n\nanswer\n\n\n> second\n\n\n> third\n\n\n\n> fourth\n\n> fifth\n\n\nnext\ncontinue'
+    const view = render(<>{renderText({ text, facts: {} })}</>)
+    expect(view.container.querySelectorAll('[data-quote-preview]')).toHaveLength(5)
+    expect(view.container.textContent).toBe('first answer\nsecond\nthird\n\nfourth fifth\nnext\ncontinue')
   })
 
   it('keeps nested quote markers literal in the excerpt', () => {

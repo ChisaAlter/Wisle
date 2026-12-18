@@ -833,4 +833,3 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
     </div>
   );
 }
-

@@ -19,12 +19,13 @@ import {
   Tooltip,
   Toast,
   IconInfoOutline16,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   InstalledPlugin,
   MarketCatalog,
   MarketItem,
+  MarketOperation,
   MarketplaceUpdateStatus,
   MarketplaceUpdatesPayload,
   PluginOpResult,
@@ -115,6 +116,16 @@ type Notice = { kind: 'ok' | 'error'; text: string; retry?: 'catalog' } | null
 type AllowBuildsAsk = { kind: 'install' | 'update'; item: MarketItem; keys: string[] } | null
 
 const PROGRESS_LINES = 6
+
+/** Persisted `running` operations older than this without finishing are treated as stale so they cannot lock UI actions forever. */
+export const STALE_RUNNING_OPERATION_MS = 5 * 60 * 1000
+
+/** Whether a persisted operation row represents an active in-flight main-process mutation. */
+export function isActiveRunningOperation(row: MarketOperation, now = Date.now()): boolean {
+  if (row.status !== 'running' || row.finishedAt !== undefined) return false
+  if (!Number.isFinite(row.startedAt) || row.startedAt <= 0) return false
+  return now - row.startedAt < STALE_RUNNING_OPERATION_MS
+}
 
 function StarIcon({ filled = false }: { filled?: boolean }): ReactNode {
   return (
@@ -671,7 +682,7 @@ export function MarketSection({
       .filter(row => row.id === 'all' || row.count > 0)
   }, [state, tab, marketState.favorites])
 
-  const isBusy = busy !== null || marketState.operations.some(row => row.status === 'running')
+  const isBusy = busy !== null || marketState.operations.some(row => isActiveRunningOperation(row))
   const updateCount = Object.values(updates).filter(status => status.updateAvailable).length
   const installedTabLabel = installed.length > 0
     ? `${t('tabInstalled')} (${installed.length})`

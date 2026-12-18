@@ -88,7 +88,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
   }
   if (withBrowserRegistry) runtime.ctx.provide('sidebarRightTabs', sidebarRightTabs as never)
   runtime.ctx.provide('resources', { register: vi.fn(() => () => {}) } as never)
-  const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
+  const open = vi.fn<ClientRemote['desktopFiles']['open']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
   )
   const openPath = vi.fn(async (_path: string, _options?: { line?: number; sessionId?: SessionId }) => {})
@@ -98,7 +98,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
     } }] },
   }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events } })
+  runtime.remote.provideNamespaces({ desktopFiles: { open }, session: { events } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -106,6 +106,8 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       openSession(ROOT)
     }),
     openSession,
+    forkSession: (sessionId: SessionId, onCreated: (childId: SessionId) => void, options: { atSeq: number }) =>
+      runtime.sessions.fork({ sessionId, atSeq: options.atSeq, increaseTitle: true, onCreated }),
   } as never)
   const session = sessionFakeFor()
   await runtime.sessions.add({
@@ -124,6 +126,8 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
     'main': { kind: 'keyed', scope: 'root' },
     'settings.general.item': { kind: 'list', scope: 'root' },
     'settings.conversation.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.display.item': { kind: 'list', scope: 'root' },
   }, (_props: { renderSlot?: unknown }) => null)
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   const registerGroups = withProcessGroups ? undefined
@@ -160,7 +164,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       return preference as LinkOpeningRowInjected
     },
     events, runtime, chat, chatSettings, browserAvailable,
-    layout, openPath, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
+    layout, openPath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
 
@@ -300,7 +304,7 @@ describe('Chat inject API', () => {
     }
   })
 
-  it('loads older history and forks through the Session Controller', async () => {
+  it('loads older history and forks through Workspace navigation', async () => {
     const b = await bench()
     const { injected } = b.chatViewApi(b.rootReference)
     injected.loadOlder()
@@ -374,7 +378,6 @@ describe('Chat inject API', () => {
     // shared opener (Files tab, Browser for html/pdf), so the call site hands
     // it a workspace-absolute path, not an address.
     expect(b.openPath).toHaveBeenCalledWith('/proj/src/a.ts', { sessionId: ROOT })
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
 
     // A line travels as an option beside the path, so the opened file can jump.
     await injected.openFile('src/a.ts', { line: 7 })

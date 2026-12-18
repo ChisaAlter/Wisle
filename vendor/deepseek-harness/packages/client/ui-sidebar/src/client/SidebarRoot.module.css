@@ -130,6 +130,11 @@
   transition: --dsh-scrollbar-vis 220ms linear 500ms;
 }
 
+/* The width follows the frame's track easing, which its owner props report. */
+.root[data-sidebar-animating] {
+  transition: width var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
 /* Collapse phase 1: the whole frozen-width content fades out in place over
    150ms; at settle the children unmount/snap to the rail layout. */
 .fading > * {
@@ -146,18 +151,27 @@
    rail right edge over the remaining 150ms of the AppFrame track transition.
    The bottom-pinned settings seat shares their opacity timeline but stays
    horizontally fixed. Only a live collapse gets .railIn; a cold collapsed
-   render stays static.
-   The New Session row renders its content through the `sidebar.session.action`
-   HOC slot, whose `display: contents` outlet anchor sits between the row and
-   its content. The shell's New-session button and the occupant's own controls
-   are that anchor's children, so the fade targets them through the anchor; the
-   boxless anchor itself cannot carry an animation. */
+   render stays static. The New Session row animates each direct output of its
+   slot. Only the slot's children outlets are transparent: a layer's own wrapper
+   moves as one item, not together with a second animation on its descendants.
+   A layer from another package sits between `.railIn` and this package's
+   content in that outlet, which starts this package's style scope again;
+   naming `:scope` lets `.railIn` match outside the scope, and `:where()`
+   keeps the specificity. The `.collapsed` rules for the New session button
+   below use the same form. */
 .railIn .iconButton,
 .railIn .newSessionRow > :global([data-slot='sidebar.session.action']) > *,
 .railIn .tabList,
+.railIn .newSessionRow [data-slot-children='sidebar.session.action']:where(:scope, *):not(:where(
+  [data-slot='sidebar.session.action'] :not([data-slot-children='sidebar.session.action']) *
+)) > *,
 .railIn .panelList,
 .railIn .regionArea {
   animation: rail-in 150ms var(--ds-ease-in-out) backwards;
+}
+
+.railIn .newSessionRow [data-slot-children='sidebar.session.action']:where(:scope, *) {
+  animation: none;
 }
 
 .railIn .footArea {
@@ -555,15 +569,20 @@
   outline-offset: 1px;
 }
 
-/* macOS: the themed surface reads as a foreign slab on the vibrancy sidebar;
-   a white wash sits in the glass like native macOS sidebar controls; the glass
-   tokens lower its alpha in dark mode. */
 :global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+/* macOS: the themed elevated fill reads as a foreign slab on the vibrancy
+   sidebar; a white wash sits in the glass like native macOS sidebar controls;
+   the glass tokens lower its alpha in dark mode. Window fullscreen
+   paints the opaque Web sidebar fill, so the Web control fills return. */
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession {
   background: var(--dsw-specific-sidebar-glass-fill);
 }
 
 @media (hover: hover) {
-  :global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession:hover {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession:hover {
     background: var(--dsw-specific-sidebar-glass-hover);
   }
 
@@ -612,7 +631,7 @@
   margin: 0 0 12px;
 }
 
-.collapsed .newSession {
+.collapsed :where(:scope, *) .newSession {
   flex: none;
   width: 36px;
   height: 36px;
@@ -629,7 +648,7 @@
 }
 
 @media (hover: hover) {
-  .collapsed .newSession:hover {
+  .collapsed :where(:scope, *) .newSession:hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
   }
 }
@@ -639,12 +658,12 @@
   transform: scale(0.93);
 }
 
-:global([data-platform='darwin']) :where(.root:not([role='dialog'])).collapsed .newSession {
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession {
   background: var(--dsw-specific-sidebar-glass-collapsed-fill);
 }
 
 @media (hover: hover) {
-  :global([data-platform='darwin']) :where(.root:not([role='dialog'])).collapsed .newSession:hover {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession:hover {
     background: var(--dsw-specific-sidebar-glass-collapsed-hover);
   }
 }
@@ -655,7 +674,7 @@
   white-space: nowrap;
 }
 
-.collapsed .newSessionLabel {
+.collapsed :where(:scope, *) .newSessionLabel {
   max-width: 0;
 }
 
@@ -834,7 +853,15 @@
   pointer-events: none;
 }
 
-:global([data-platform='darwin']) .scrollFade,
+:global([data-platform='darwin']) .scrollFade {
+  opacity: 1;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) .scrollFade {
+  opacity: 0;
+}
+
 :global(html[data-dsh-gradient]) .scrollFade,
 :global(html[data-dsh-wallpaper]) .scrollFade,
 :global(html[data-dsh-backdrop='acrylic']) .scrollFade,
@@ -1445,6 +1472,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession,
+  :global([data-platform='darwin']) .scrollFade,
+  .root[data-sidebar-animating],
   .wide,
   .fading > *,
   .iconButton,
@@ -1457,6 +1487,9 @@
   .railIn .iconButton,
   .railIn .newSessionRow > :global([data-slot='sidebar.session.action']) > *,
   .railIn .tabList,
+  .railIn .newSessionRow [data-slot-children='sidebar.session.action']:where(:scope, *):not(:where(
+    [data-slot='sidebar.session.action'] :not([data-slot-children='sidebar.session.action']) *
+  )) > *,
   .railIn .panelList,
   .railIn .footArea,
   .railIn .regionArea {

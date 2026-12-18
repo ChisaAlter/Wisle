@@ -11,11 +11,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Transport } from '@modelcontextprotocol/client'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { TestCredentials } from './credential-fixture.ts'
 import type { Config } from '@deepseek-ai/dsh-mcp-client'
@@ -78,6 +79,7 @@ vi.mock('@modelcontextprotocol/client/stdio', () => ({
 
 import { Config as ConfigSchema, apply } from '../src/index.ts'
 import { syncTools } from '../src/tools.ts'
+import { McpStatusCell } from '../src/status.ts'
 import {
   DEFAULT_INLINE_TOOL_THRESHOLD,
   resolveToolDiscoveryStrategy,
@@ -88,10 +90,11 @@ import type { McpListedTool } from '../src/schema-cache.ts'
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   return ctx
 }
 
@@ -171,7 +174,7 @@ describe('deferred MCP tool discovery and execution', () => {
     mockListTools.mockResolvedValue({ tools: makeTools(DEFAULT_INLINE_TOOL_THRESHOLD) })
     await apply(ctx, stdioConfig())
 
-    const registered = [...ctx.tools.definitions()].map(def => def.name)
+    const registered = [...ctx.tools.getAll()].map(def => def.name)
     expect(registered).toHaveLength(DEFAULT_INLINE_TOOL_THRESHOLD)
     expect(registered).toContain('mcp__srv__tool_1')
     expect(registered).toContain(`mcp__srv__tool_${DEFAULT_INLINE_TOOL_THRESHOLD}`)
@@ -183,7 +186,7 @@ describe('deferred MCP tool discovery and execution', () => {
     mockListTools.mockResolvedValue({ tools: makeTools(DEFAULT_INLINE_TOOL_THRESHOLD + 1) })
     await apply(ctx, stdioConfig())
 
-    const registered = [...ctx.tools.definitions()].map(def => def.name)
+    const registered = [...ctx.tools.getAll()].map(def => def.name)
     expect(registered).toEqual(['mcp__srv__search_tools', 'mcp__srv__call_tool'])
   })
 
@@ -389,6 +392,7 @@ describe('deferred MCP tool discovery and execution', () => {
       serverName: longServerName,
       toolCallTimeoutMs: 5_000,
       signal: new AbortController().signal,
+      registrar: new McpStatusCell(() => {}),
       toolDiscoveryMode: 'deferred',
     }, new Map())
 

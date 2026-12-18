@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { editKey, joinedText } from './text.ts'
 import type { MessageEditEditorProps } from './slots.ts'
 import css from './MessageEditEditor.module.css'

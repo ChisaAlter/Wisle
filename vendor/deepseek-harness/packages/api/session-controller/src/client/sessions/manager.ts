@@ -439,6 +439,7 @@ export class SessionManager {
           for (const s of this.summaries) {
             const session = this.sessions.get(s.sessionId)
             if (session === undefined) continue
+            session.handleRemoved(false)
             session.handleBlank(this.effectiveBlank(s))
             session.handleRunning(s.running)
           }
@@ -549,9 +550,9 @@ export class SessionManager {
    * immediately (same synchronous-addressability guarantee as create).
    * Blankness starts provisionally true so the authoritative Host summary can
    * preserve it or lower it after an exact cut before the first `turn/start`;
-   * the fork has no durable source relationship. A child published before Workspace
+   * only a `side` child records its source, as `parentSessionId`. A child published before Workspace
    * attachment fails is also reconciled into the list.
-   * @param opts - source session, optional exact inclusive boundary seq, and permission to start migration.
+   * @param opts - source session, optional exact inclusive boundary seq, permission to start migration, and child origin.
    * @returns the fork result (the child session id).
    */
   async fork(
@@ -563,6 +564,7 @@ export class SessionManager {
       workspaceId?: WorkspaceId
       cwd?: string
       agentPreset?: string | null
+      origin?: 'side'
     },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
@@ -574,6 +576,7 @@ export class SessionManager {
       ...opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId },
       ...opts.cwd === undefined ? {} : { cwd: opts.cwd },
       ...opts.agentPreset === undefined ? {} : { agentPreset: opts.agentPreset },
+      ...opts.origin === undefined ? {} : { origin: opts.origin },
     })
     const childId = result.ok
       ? result.value.sessionId
@@ -585,6 +588,7 @@ export class SessionManager {
       this.recordMutation({ kind: 'placeholder', summary: { agentAvailable: true,
         sessionId: childId, updatedAt: Date.now(), running: false, blank: true,
         ...(placeholderCwd !== undefined ? { cwd: placeholderCwd } : {}),
+        ...(opts.origin === 'side' ? { origin: opts.origin, parentSessionId: opts.sessionId } : {}),
       } })
     }
     return result
@@ -692,7 +696,9 @@ export class SessionManager {
   handleSessionAdded(summary: SessionSummary): void {
     this.mergeSummary(summary)
     if (!this.disposed && summary.running) this.engagedSessions.add(summary.sessionId)
-    this.sessions.get(summary.sessionId)?.handleBlank(this.effectiveBlank(summary))
+    const session = this.sessions.get(summary.sessionId)
+    session?.handleRemoved(false)
+    session?.handleBlank(this.effectiveBlank(summary))
     if (summary.projections !== undefined) this.applyListBlock(summary.sessionId, summary.projections)
   }
 
@@ -731,7 +737,7 @@ export class SessionManager {
       ? { kind: 'status', sessionId, running: false, agentAvailable: false }
       : { kind: 'remove', sessionId })
     if (durableSubagent) this.sessions.get(sessionId)?.handleRunning(false)
-    else this.sessions.get(sessionId)?.handleRemoved()
+    else this.sessions.get(sessionId)?.handleRemoved(true)
     const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
     if (!durableSubagent && (catalog === undefined || catalog.length === 0)) {
       this.projectionStores.delete(sessionId)
@@ -749,7 +755,7 @@ export class SessionManager {
    */
   handleSessionDeleted(sessionId: SessionId): void {
     this.recordMutation({ kind: 'remove', sessionId })
-    this.sessions.get(sessionId)?.handleRemoved()
+    this.sessions.get(sessionId)?.handleRemoved(true)
     this.projectionStores.delete(sessionId)
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)

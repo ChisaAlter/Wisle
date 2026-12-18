@@ -10,7 +10,7 @@
  * input/editor/typing-fx.ts).
  */
 import { useEffect, useRef, useState } from 'react'
-import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CSSProperties, ReactNode } from 'react'
 import { COMPOSITION_END_TAG, COMPOSITION_START_TAG, type LexicalEditor } from 'lexical'
 import { resolveTypingFxColors, type TypingFxStyle } from '../submission-settings.ts'

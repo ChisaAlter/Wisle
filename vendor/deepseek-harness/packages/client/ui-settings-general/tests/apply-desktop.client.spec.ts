@@ -33,7 +33,7 @@ async function bench() {
   } as never)
   const remote = new TestRemote(ctx, {
     settings: { describe: async () => ({ ok: false }) },
-    session: { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) },
+    models: { catalog: async () => ({ ok: true, value: { groups: [] } }) },
   })
   remote.$host = { home: undefined, isLoopback: false }
   ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)

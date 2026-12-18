@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/deepseek-ai/deepseek-harness.git",
-  "ref": "dsh-v0.2.3-alpha.2",
-  "sha": "4b399c39a6d1479cd84ca591b4d7c88e24d38a96",
-  "npm": "0.2.3-alpha.2"
+  "ref": "dsh-v0.3.0-rc.3",
+  "sha": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+  "npm": "0.3.0-rc.3"
 }

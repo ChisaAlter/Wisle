@@ -3,10 +3,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -27,6 +28,7 @@ async function setup(enabled?: boolean, imageCapable = true) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-visual-replies-'))
   const ctx = new Context()
   cleanup.push(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ToolRuntime)
@@ -64,15 +66,15 @@ describe('Visual reply tool lifecycle and durable output', () => {
   it('defaults off, refuses real execution, and updates the advertised catalog live', async () => {
     const fixture = await setup()
     expect(fixture.config.enabled.get()).toBe(false)
-    expect(fixture.ctx.tools.schemas().map(tool => tool.name)).not.toContain('html_render')
+    expect(fixture.ctx.tools.getAll().map(tool => tool.name)).not.toContain('html_render')
     const save = vi.spyOn(fixture.ctx.attachments, 'saveFile')
     const result = await fixture.call('html_render', { html: '<button>Hi</button>', title: 'Hi' })
     expect(result.isError).toBe(true)
     expect(save).not.toHaveBeenCalled()
     fixture.setEnabled(true)
-    expect(fixture.ctx.tools.schemas().map(tool => tool.name)).toEqual(expect.arrayContaining(['html_preview', 'html_render']))
+    expect(fixture.ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['html_preview', 'html_render']))
     fixture.setEnabled(false)
-    expect(fixture.ctx.tools.schemas().map(tool => tool.name)).not.toContain('html_preview')
+    expect(fixture.ctx.tools.getAll().map(tool => tool.name)).not.toContain('html_preview')
   })
 
   it('publishes an interactive page as one file block with replayable presentation metadata', async () => {
@@ -207,7 +209,7 @@ describe('Visual reply tool lifecycle and durable output', () => {
     expect(section).toBeDefined()
     expect(section!.text).toContain(VISUAL_REPLY_PAGE_GUIDE)
 
-    const schemas = fixture.ctx.tools.schemas()
+    const schemas = fixture.ctx.tools.getAll()
     const preview = schemas.find(tool => tool.name === 'html_preview')
     const render = schemas.find(tool => tool.name === 'html_render')
     expect(preview).toBeDefined()

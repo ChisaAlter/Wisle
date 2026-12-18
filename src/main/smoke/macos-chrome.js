@@ -142,15 +142,18 @@ async function captureWindow(win, native, dir, name) {
 async function mainLayout(wc) {
   return wc.executeJavaScript(`(() => {
     const visibleControl = ${VISIBLE_CONTROL};
-    const frame = document.querySelector('[data-sidebar-collapsed]') || document.querySelector('[class*="frame"]');
+    const frame = document.querySelector('[data-dsh-frame]');
     const rect = el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
     const fullscreen = document.documentElement.hasAttribute('data-fullscreen');
     const leading = document.querySelector('[data-shell-leading-band]');
+    const firstControl = leading && Array.from(leading.querySelectorAll('button')).find(visibleControl);
     const reopen = leading && Array.from(leading.querySelectorAll('button')).find(el =>
       /open sidebar|打开侧边栏/i.test(el.getAttribute('aria-label') || ''));
     const composer = document.querySelector('[data-composer-seat]');
     const send = composer?.querySelector('button[aria-label="Send message"], button[aria-label="发送消息"]');
-    const toolbar = document.querySelector('[data-titlebar-trailing]');
+    const toolbar = document.querySelector(frame?.hasAttribute('data-desktop-tabs')
+      ? '[data-desktop-trailing-bar]'
+      : '[data-titlebar-trailing]');
     const geometry = el => el ? { rect: rect(el), visibleAndHit: visibleControl(el) } : null;
     const overlap = fullscreen ? [] : Array.from(document.querySelectorAll('button, input, a[href]')).filter(el => {
       const r = el.getBoundingClientRect();
@@ -161,13 +164,19 @@ async function mainLayout(wc) {
       platform: document.documentElement.dataset.platform,
       fullscreen,
       collapsed: frame?.hasAttribute('data-sidebar-collapsed') || false,
-      leading: leading ? rect(leading) : null,
+      leading: firstControl ? rect(firstControl) : null,
       reopen: reopen ? { rect: rect(reopen), visibleAndHit: visibleControl(reopen) } : null,
       geometry: {
         frame: geometry(frame),
         composer: geometry(composer),
         send: geometry(send),
-        toolbar: toolbar ? { ...geometry(toolbar), buttons: Array.from(toolbar.querySelectorAll('button')).map(geometry) } : null,
+        toolbar: toolbar ? {
+          ...geometry(toolbar),
+          rightbar: geometry(toolbar.querySelector('[data-panel-toggle="rightbar"]')),
+          duplicatesHidden: Array.from(toolbar.querySelectorAll('[data-sidebar-right-expand]'))
+            .every(el => getComputedStyle(el).display === 'none'),
+          buttons: Array.from(toolbar.querySelectorAll('button:not([data-sidebar-right-expand])')).map(geometry),
+        } : null,
       },
       overlap,
       customButtons: document.querySelectorAll('#dshd-shell-controls [data-act]').length,
@@ -298,7 +307,8 @@ async function runMacosChromeQa(win, wc, helpers) {
           && Math.abs(observed.viewBounds.height - layout.viewport.height) < 2
           && frame?.visibleAndHit && Math.abs(frame.rect.width - width) < 2
           && composer?.visibleAndHit && send?.visibleAndHit
-          && toolbar?.visibleAndHit && toolbar.buttons.length > 0
+          && toolbar?.visibleAndHit && toolbar.rightbar?.visibleAndHit && toolbar.duplicatesHidden
+          && toolbar.buttons.length > 0
           && toolbar.buttons.every(button => button?.visibleAndHit);
       }, `main ${width} complete layout and control hits`, deadline);
     } finally {
@@ -359,12 +369,18 @@ async function runMacosChromeQa(win, wc, helpers) {
       await rpc(helpers.dsh.baseUrl, 'session/setPresentation', { request: {
         sessionId, presentation: { owner: 'mac-caption-qa', title },
       } }, fetch, auth);
-      await waitFor(() => wc.executeJavaScript(`Boolean(document.querySelector('[data-dshd-caption="title"]')?.textContent.includes(${JSON.stringify(title)}))`), 'persisted long caption');
+      await waitFor(() => wc.executeJavaScript(`(() => {
+        const frame = document.querySelector('[data-dsh-frame]');
+        const caption = frame?.querySelector(frame.hasAttribute('data-desktop-tabs')
+          ? '[data-dsh-session-tab][aria-selected="true"]'
+          : '[data-dshd-caption="title"]');
+        return Boolean(caption?.textContent.includes(${JSON.stringify(title)}));
+      })()`), 'persisted long caption');
       return { sessionId, title, entry: 'window.__dshWhaleOpen', seededBot, presentationOwner: 'mac-caption-qa', modelCalls: 0 };
     });
     await record('main.native-buttons', async () => {
       const snapshot = native.snapshot(win);
-      assert.deepEqual(snapshot.position, { x: 16, y: 18 });
+      assert.deepEqual(snapshot.position, { x: 16, y: 13 });
       assert.ok(snapshot.buttons.every(item => item.present && !item.hidden && item.enabled));
       return snapshot;
     });
@@ -373,10 +389,15 @@ async function runMacosChromeQa(win, wc, helpers) {
       const view = getHarnessView();
       assert.ok(view && view.webContents === wc && win.contentView.children.includes(view));
       const bounds = view.getBounds();
+      const coveredUrl = win.webContents.getURL();
+      assert.match(coveredUrl, /^data:text\/html/);
       try {
         const deadline = Date.now() + 12_000;
         win.contentView.removeChildView(view);
         setBootHarnessCovered(win, false);
+        // The covered parent releases its boot document. Load it the same way
+        // as showBoot while retaining the live Harness view for the next checks.
+        await win.loadFile(require('../paths').rendererFile('boot.html'));
         await waitFor(() => win.webContents.executeJavaScript(`Boolean(document.body && !document.body.hasAttribute('data-harness-covered') && getComputedStyle(document.body).visibility === 'visible')`), 'real boot visibility', deadline);
         // The underlying boot WebContents can be throttled while covered by the
         // Harness WebContentsView; wait for Chromium to commit a real non-flat frame
@@ -384,12 +405,12 @@ async function runMacosChromeQa(win, wc, helpers) {
         await waitForPaintSurface(win.webContents, 'boot paint surface', deadline);
         await sleep(250);
         result.screenshots.push(await captureWindow(win, native, dir, 'boot'));
-        return 'existing boot document uncovered; live Harness view retained';
+        return 'boot document reloaded with live Harness view retained';
       } finally {
         win.contentView.addChildView(view);
         view.setBounds(bounds);
         setBootHarnessCovered(win, true);
-        await waitFor(() => win.webContents.executeJavaScript(`Boolean(document.body?.hasAttribute('data-harness-covered'))`), 'Harness coverage restored');
+        await waitFor(() => win.webContents.getURL() === coveredUrl && !win.webContents.isLoading(), 'Harness coverage restored');
       }
     });
     for (const { width, collapsed } of [

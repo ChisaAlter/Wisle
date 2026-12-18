@@ -1,4 +1,5 @@
 .frame {
+  --dsh-mac-traffic-light-clearance: 88px;
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
   box-sizing: border-box;
@@ -119,12 +120,21 @@
   border-radius: 0;
 }
 
+@property --dsh-sidebar-fullscreen-fill {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  --dsh-sidebar-fullscreen-fill: transparent;
+  transition: --dsh-sidebar-fullscreen-fill var(--ds-transition-duration) var(--ds-ease-in-out);
   /* A blue wash over the top of the translucent tint, gone by a third of the
      column, and a faint blue-grey-violet rising through the bottom third.
      Every layer stays transparent so vibrancy shows; ui-theme sets each
      palette's wash strength and tint. */
   background:
+    linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill)),
     linear-gradient(
       to bottom,
       var(--dsw-specific-sidebar-wash-top),
@@ -136,12 +146,18 @@
   border-right: none;
 }
 
+:global(html[data-platform='darwin'][data-fullscreen]:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  --dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);
+}
+
 /* macOS Reduce Transparency: the OS flattens the window's vibrancy layer to a
    solid grey, so the thin tint and washes read washed-out over it. Replace
    them with a 90%-opaque fill of the same token in both themes. */
 @media (prefers-reduced-transparency: reduce) {
   :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
-    background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
+    background:
+      linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill)),
+      color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
   }
 }
 
@@ -154,6 +170,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+    transition: none;
+  }
   .frame {
     transition: none;
   }
@@ -289,6 +308,24 @@
   /* The strip crosses the caption band's top 48px; without the hole that
      segment would drag the window instead of resizing the column. */
   -webkit-app-region: no-drag;
+}
+
+/* The open drawer keeps `transform: none`. Any other value, even an identity
+   translate, makes the column the containing block for fixed-position
+   descendants, and its overflow clip then cuts sidebar content that is fixed
+   to escape that clip, such as footer-action popovers, at the drawer edge.
+   `none` still interpolates with the collapsed translate, so only during the
+   slide do fixed descendants move and clip with the drawer. */
+.frame[data-sidebar-drawer] .sidebarCol {
+  position: absolute;
+  grid-area: auto;
+  inset: 0 auto 0 0;
+  z-index: 71;
+  box-sizing: border-box;
+  border-right: none;
+  transform: none;
+  visibility: visible;
+  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
 /* Classic rightbar starts in row 2 below the shared header row; keep its
@@ -431,7 +468,7 @@
 .leadingSeat {
   position: absolute;
   top: 11px;
-  left: 88px;
+  left: var(--dsh-mac-traffic-light-clearance);
   z-index: 21;
   -webkit-app-region: no-drag;
 }
@@ -698,7 +735,7 @@
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topbarLeading {
-  padding-left: 78px;
+  padding-left: var(--dsh-mac-traffic-light-clearance);
 }
 
 .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
@@ -709,7 +746,7 @@
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
-  padding-left: 78px;
+  padding-left: var(--dsh-mac-traffic-light-clearance);
 }
 
 .topbarCollapsedSep {

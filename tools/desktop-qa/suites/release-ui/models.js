@@ -15,16 +15,16 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
   const clickedAdd = await waitUntil(() => pageScript(wc, `
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
     if (!dialog) return null;
-    if (dshField('^provider id$', dialog)) return 'already-open';
+    if (dshField('^提供商 id$|^provider id$', dialog)) return 'already-open';
     const btn = dshFind('add model provider|添加模型提供商', dialog);
     if (!btn || btn.disabled) return null;
     btn.click();
     return 'clicked';
   `), 8_000);
-  const customMode = await waitUntil(() => pageScript(wc, `
+  const customMode = await waitUntil(() => pageScript(wc, String.raw`
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
     if (!dialog) return false;
-    if (dshField('^provider id$', dialog)) return true;
+    if (dshField('^提供商 id$|^provider id$', dialog)) return true;
     const tab = Array.from(dialog.querySelectorAll('[role="tab"]'))
       .find((el) => dshShown(el) && /custom(?: model)? api|自定义(?:模型)?\s*api/i.test(dshLabel(el)));
     if (!tab || tab.disabled) return false;
@@ -33,7 +33,7 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
   `), 8_000);
   const form = await waitUntil(() => pageScript(wc, `
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
-    const route = dialog && dshField('^provider id$', dialog);
+    const route = dialog && dshField('^提供商 id$|^provider id$', dialog);
     return route && dshShown(route) ? true : null;
   `), 8_000);
   const detail = form ? '' : JSON.stringify(await pageScript(wc, `

@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SettingsSecretField, SettingsValueField } from '../src/settings-form/fields.tsx'
+import { SettingsSecretField, SettingsValueField } from '../src/client/settings-form/fields.tsx'
 
 // jsdom has no matchMedia; a mouse can hover, nothing else is requested.
 if (typeof window.matchMedia !== 'function') {

@@ -1,5 +1,5 @@
 /** Desktop gestures use live focus, modal state, and verified embedding ownership. */
-import { foregroundModalSurfaces } from '@deepseek-ai/dsh-client-ui-primitives'
+import { foregroundModalSurfaces } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DesktopKeyboardApi, ShortcutConfigSnapshot } from '../protocol.ts'
 import type { ShortcutRegistry } from './registry.ts'
 

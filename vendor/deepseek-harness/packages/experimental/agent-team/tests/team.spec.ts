@@ -6,9 +6,10 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, mountAgentLoopTestDependencies, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionLogOffset, SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
 import { deliverSubagentPrompt, type HostPromptDeliverer } from '@deepseek-ai/dsh-subagent/internal'
@@ -274,27 +275,23 @@ describe('Team identity and provisioning', () => {
     const { ctx, lead } = await setup([])
     const internal = teamInternals(ctx).roster
     let liveSession: Session | undefined
-    const liveFiber = await ctx.plugin(Object.assign(function checkpointFixture(childCtx: Context) {
-      liveSession = childCtx.sessions.create(SessionId('checkpoint-child'))
-    }, { inject: ['sessions'] }))
+    const liveFiber = await ctx.plugin(Object.assign(async function checkpointFixture(childCtx: Context) {
+      liveSession = await createLiveSession(childCtx, { id: SessionId('checkpoint-child') })
+    }, { inject: ['sessions', 'sessionData'] }))
     if (liveSession === undefined) throw new Error('checkpoint fixture did not create its Session')
     const initial = createUserMessage({ content: content('checkpoint me'), source: { kind: 'user' } })
     const checkpoint = internal.checkpointInitialPrompt(liveSession.id, initial.id, SIGNAL)
     await Promise.resolve(undefined)
     lead.inject(createUserMessage({ content: content('unrelated progress'), source: { kind: 'user' } }))
-    const unrelatedFiber = await ctx.plugin(Object.assign(function unrelatedCheckpointFixture(childCtx: Context) {
-      childCtx.sessions.create(SessionId('unrelated-checkpoint-child'))
-    }, { inject: ['sessions'] }))
+    const unrelatedFiber = await ctx.plugin(Object.assign(async function unrelatedCheckpointFixture(childCtx: Context) {
+      await createLiveSession(childCtx, { id: SessionId('unrelated-checkpoint-child') })
+    }, { inject: ['sessions', 'sessionData'] }))
     await unrelatedFiber.dispose()
     liveSession.append('agent/inbox/spliced', {
       target: 'next-turn', start: 0, inserted: [initial],
     })
     await checkpoint
-    // Live sessions persist only through an attached agent-loop writer; this
-    // bare fixture session seeds its durable log directly for the cold reread.
-    const persisted = await ctx.sessionPersistence.create(liveSession.header)
-    await persisted.append(liveSession.snapshotEvents())
-    await persisted.close()
+    await ctx.sessions.flush(liveSession)
     await liveFiber.dispose()
 
     await expect(internal.checkpointInitialPrompt(liveSession.id, initial.id, SIGNAL)).resolves.toBeUndefined()
@@ -304,8 +301,15 @@ describe('Team identity and provisioning', () => {
 
     let disposedSession: Session | undefined
     const disposedFiber = await ctx.plugin(Object.assign(function disposedCheckpointFixture(childCtx: Context) {
-      disposedSession = childCtx.sessions.create(SessionId('disposed-checkpoint-child'))
-    }, { inject: ['sessions'] }))
+      const id = SessionId('disposed-checkpoint-child')
+      const data = new ArraySessionData({ header: buildSessionHeader(id), inheritedEventCount: SessionLogOffset(0), events: [] }, childCtx.sessionData)
+      const session = prepareStoredSession(childCtx, data, { mode: 'create' })
+      childCtx.effect(function* () {
+        yield childCtx.sessions.enter(session)
+        childCtx.sessions.announce(session)
+      }, 'team-test.disposedCheckpointFixture()')
+      disposedSession = session
+    }, { inject: ['sessions', 'sessionData'] }))
     if (disposedSession === undefined) throw new Error('disposed checkpoint fixture did not create its Session')
     const disposed = internal.checkpointInitialPrompt(disposedSession.id, missing.id, SIGNAL)
     const disposedResult = expect(disposed).rejects.toThrow('not found')
@@ -314,9 +318,9 @@ describe('Team identity and provisioning', () => {
     await disposedResult
 
     let abortedSession: Session | undefined
-    const abortedFiber = await ctx.plugin(Object.assign(function abortedCheckpointFixture(childCtx: Context) {
-      abortedSession = childCtx.sessions.create(SessionId('aborted-checkpoint-child'))
-    }, { inject: ['sessions'] }))
+    const abortedFiber = await ctx.plugin(Object.assign(async function abortedCheckpointFixture(childCtx: Context) {
+      abortedSession = await createLiveSession(childCtx, { id: SessionId('aborted-checkpoint-child') })
+    }, { inject: ['sessions', 'sessionData'] }))
     if (abortedSession === undefined) throw new Error('aborted checkpoint fixture did not create its Session')
     const controller = new AbortController()
     const aborted = internal.checkpointInitialPrompt(abortedSession.id, missing.id, controller.signal)
@@ -1194,13 +1198,15 @@ describe('Team direct messages and waiting', () => {
       readDuringShutdown = true
       if (fails) throw new Error('admitted operation failed during shutdown')
     }))
-    const row = ctx.sessionProjections.checkpoint(lead.session).projectTeam
+    const row = checkpointRowsOf(ctx, lead.session).projectTeam
     const disposal = teamFiber.dispose()
+    let probeSeq = 0
     try {
-      await vi.waitFor(() => {
+      await vi.waitFor(async () => {
         expect(internal.lifecycle.disposed).toBe(true)
-        expect(ctx.sessionProjections.checkpoint(lead.session)).toHaveProperty('projectTeam', row)
-        expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('projectTeam')
+        expect(checkpointRowsOf(ctx, lead.session)).toHaveProperty('projectTeam', row)
+        const probe = await createLiveSession(ctx, { id: SessionId(`after-dispose-${++probeSeq}`) })
+        expect(checkpointRowsOf(ctx, probe)).not.toHaveProperty('projectTeam')
       })
       expect(readDuringShutdown).toBe(false)
     } finally {

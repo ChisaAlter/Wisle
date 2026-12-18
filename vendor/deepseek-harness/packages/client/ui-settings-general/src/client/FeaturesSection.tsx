@@ -1,6 +1,6 @@
 /** The Built-in features section: one switch per feature that ships with the desktop. */
-import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SettingsPage, SettingsPageHeader } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en, type SettingsKey } from './locales.ts'
 import css from './FeaturesSection.module.css'
 

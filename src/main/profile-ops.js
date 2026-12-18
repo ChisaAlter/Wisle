@@ -234,10 +234,8 @@ async function disablePlugins(names, { dsh, startHarness, configIO, startWhenIdl
 }
 
 /**
- * Re-enable one plugin: drop it from disabledPlugins, put its bundle back
- * (when still a dependency), then realign. Mirrors shell:enable-plugin —
- * including the quirk that the disabled-list write commits even when the
- * bundle re-add reports a failure.
+ * Re-enable one plugin: put its bundle back first, and only update
+ * disabledPlugins + profile bundle exclusions after enabling succeeds.
  */
 async function enablePlugin(name, { dsh, startHarness, configIO } = {}) {
   const token = acquireMaintenance('plugin-enable');
@@ -252,14 +250,14 @@ async function enablePlugin(name, { dsh, startHarness, configIO } = {}) {
     return { ok: false, error: 'missing-name' };
   }
   const io = configIO || { load: loadConfig, save: saveConfig };
-  const disabled = (io.load().disabledPlugins || []).filter((item) => item !== raw);
   const enabled = setBundleEnabled(raw, true);
-  applyDisabledBundles(disabled);
-  io.save({ disabledPlugins: disabled });
   if (enabled.ok === false) {
     releaseMaintenance(token);
     return { ...enabled, ok: false, harnessRestarted: false };
   }
+  const disabled = (io.load().disabledPlugins || []).filter((item) => item !== raw);
+  applyDisabledBundles(disabled);
+  io.save({ disabledPlugins: disabled });
   if (!kernelNeedsAlign(dsh)) {
     releaseMaintenance(token);
     return { ...enabled, ok: true, harnessRestarted: false };

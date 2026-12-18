@@ -21,7 +21,7 @@ export type { TerminalKey } from './locales.ts'
 export type { TerminalShellInjected } from './shell.ts'
 export { createTerminalSessionStore, MAX_TERMINALS_PER_GROUP } from './stores.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** User-terminal drawer and surface copy. */
     terminal: TerminalKey

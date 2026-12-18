@@ -17,7 +17,7 @@ describe('Transcript scroll overflow', () => {
     const rail = read('TurnNavigator.module.css')
     expect(rule(view, '.root')).toContain('--dsh-composer-height: initial;')
     expect(rule(view, '.root')).toContain('--dsh-conversation-viewport-height: initial;')
-    expect(rule(view, ':global([data-conversation-scroll]) .toBottomSlot')).toContain(
+    expect(rule(view, '.toBottomSlot:is(:global([data-conversation-scroll]) *)')).toContain(
       'bottom: calc(var(--dsh-composer-height, 0px) + 16px);',
     )
     expect(rule(rail, '.frame')).toContain('--turn-rail-band: 100dvh;')
@@ -33,6 +33,6 @@ describe('Transcript scroll overflow', () => {
     // transcript while the tail is pinned.
     const css = read('ChatView.module.css')
     expect(rule(css, '.scroll')).toMatch(/overflow-x:\s*clip/)
-    expect(rule(css, ':global([data-conversation-scroll]) .scroll')).toMatch(/overflow-x:\s*clip/)
+    expect(rule(css, '.scroll:is(:global([data-conversation-scroll]) *)')).toMatch(/overflow-x:\s*clip/)
   })
 })

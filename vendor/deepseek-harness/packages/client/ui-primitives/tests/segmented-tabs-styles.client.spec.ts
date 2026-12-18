@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(fileURLToPath(new URL('../src/SegmentedTabs.module.css', import.meta.url)), 'utf8')
+const css = readFileSync(fileURLToPath(new URL('../src/client/SegmentedTabs.module.css', import.meta.url)), 'utf8')
 
 describe('SegmentedTabs styles', () => {
   it('uses crisp translucent material without persistent backdrop-filter or cloudy inner glow and resets nested Pill styles on tabs', () => {

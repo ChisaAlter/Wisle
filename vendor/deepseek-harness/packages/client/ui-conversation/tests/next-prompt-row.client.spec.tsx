@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { allowAllAccess, contextMenuHook, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, bindSnapshotSelector, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { NextPromptRow } from '../src/client/settings/NextPromptRow.tsx'
 import type { NextPromptModelOption, NextPromptRowProps } from '../src/client/settings/NextPromptRow.tsx'
@@ -36,6 +36,8 @@ function mount(
   const loadNextPromptModels = vi.fn(() => Promise.resolve(options.catalog ?? DEFAULT_CATALOG))
   const props: NextPromptRowProps = {
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
     usePanelInfo: selector => selector({ activePanelId: null }),
     useResource,

@@ -74,7 +74,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Right-panel surfaces copy. */
     surfaces: SurfacesKey
@@ -356,7 +356,7 @@ export function desktopListingAvailable(): boolean {
 
 /** Services required by the workspace-to-panel adapter. */
 export const inject = [
-  'locale', 'workspaces', 'sessions', 'remote', 'remote.session', 'sidebarRight',
+  'locale', 'workspaces', 'sessions', 'remote', 'remote.desktopFiles', 'sidebarRight',
 ]
 
 /** Register desktop openers; the right Sidebar is the only panel host. */
@@ -396,7 +396,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const workspaces = ctx.workspaces as Partial<OpenPathService>
     const disposeBase = ensureBaseOpenPath(workspaces, async (path) => {
-      const result = await ctx.remote.session.openWorkspacePath({ path })
+      const result = await ctx.remote.desktopFiles.open({ path })
       if (!result.ok) throw new Error(`path open failed: ${result.error.message}`)
     })
     const disposeIntercept = wrapOpenPath(workspaces, {

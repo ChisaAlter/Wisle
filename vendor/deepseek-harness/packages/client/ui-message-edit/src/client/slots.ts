@@ -13,7 +13,7 @@
 
 import type {
   InjectFace, PropsLocale, PropsRuntime, PropsStore,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 // Type-only: pulls this package's LocaleNamespaceMap merge (the 'messageEdit' seat).
 import type {} from './locales.ts'

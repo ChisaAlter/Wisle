@@ -11,6 +11,11 @@ const { childSpawnEnv } = require('../shared/child-spawn-env');
 const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync, safeRemove, safeRemoveSync } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
+const {
+  DEFAULT_PLUGIN_CMD_TIMEOUT_MS,
+  armPluginCommandTimeout,
+  failedInstall,
+} = require('./marketplace-plugin-process');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
 const { DROPPED, isDroppedPluginName, webProfileDir, PROFILE, listInstalledPlugins } = require('./plugins');
 const { resolveCommitSha, getMarketplacePlugin } = require('./marketplace-catalog');
@@ -109,6 +114,11 @@ function resolveCli(options = {}) {
   };
 }
 
+/**
+ * @param {string[]} args
+ * @param {Function} [onProgress]
+ * @param {Record<string, any>} [resolveOptions]
+ */
 async function runPlugin(args, onProgress, resolveOptions = {}) {
   await awaitLoginShellEnvironment();
   const resolved = resolveCli(resolveOptions);
@@ -120,6 +130,9 @@ async function runPlugin(args, onProgress, resolveOptions = {}) {
     ...(resolved.execArgs || []),
     ...desktopCliArgs(resolved.cli, ['plugin', '--profile', PROFILE, ...args]),
   ];
+  const timeoutMs = resolveOptions.timeoutMs !== undefined
+    ? Number(resolveOptions.timeoutMs)
+    : DEFAULT_PLUGIN_CMD_TIMEOUT_MS;
   return new Promise((resolve) => {
     const child = spawn(resolved.nodeBin, cliArgs, {
       cwd: os.homedir(),
@@ -133,36 +146,42 @@ async function runPlugin(args, onProgress, resolveOptions = {}) {
     });
     child.stdin?.on('error', () => {});
     let log = '';
+    let settled = false;
+    let timedOut = false;
+    /** @param {any} payload */
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      guard.clear();
+      resolve(payload);
+    };
+    const guard = armPluginCommandTimeout(child, timeoutMs, (message) => {
+      timedOut = true;
+      log = `${log}\n${message}`.trim();
+      finish({ ok: false, code: 124, timedOut: true, log, needsAllowBuilds: false, allowBuilds: [] });
+    });
     const append = (chunk) => {
       const text = chunk.toString('utf8');
       log += text;
       if (typeof onProgress === 'function') {
         for (const line of text.split(/\r?\n/)) {
-          if (line.trim()) {
-            onProgress({ phase: 'log', line });
-          }
+          if (line.trim()) onProgress({ phase: 'log', line });
         }
       }
     };
     child.stdout?.on('data', append);
     child.stderr?.on('data', append);
     child.on('error', (error) => {
-      resolve({
-        ok: false,
-        code: 127,
-        log: `${log}\n${error.message}`.trim(),
-        needsAllowBuilds: false,
-        allowBuilds: [],
-      });
+      finish({ ok: false, code: 127, timedOut, log: `${log}\n${error.message}`.trim(), needsAllowBuilds: false, allowBuilds: [] });
     });
     child.on('exit', (code) => {
       const allowBuilds = parseAllowBuilds(log);
-      const needsAllowBuilds = isBuildApprovalFailure(code, allowBuilds);
-      resolve({
-        ok: code === 0,
-        code: code ?? 1,
+      finish({
+        ok: !timedOut && code === 0,
+        code: timedOut ? 124 : (code ?? 1),
+        timedOut,
         log: log.trim(),
-        needsAllowBuilds,
+        needsAllowBuilds: isBuildApprovalFailure(code, allowBuilds),
         allowBuilds,
       });
     });
@@ -682,22 +701,6 @@ async function pinInstallSpec(spec, token) {
   return sha ? `github:${parsed.owner}/${parsed.repo}#${sha}` : spec;
 }
 
-function failedInstall(result, pinned) {
-  const log = String(result.log || '');
-  const failure = /ERR_PNPM_UNEXPECTED_(?:STORE|VIRTUAL_STORE)|ERR_PNPM_MODULES_BREAKING_CHANGE/.test(log)
-    ? '插件依赖目录与当前版本不兼容；已保留原有文件以便排查，请导出日志后修复或重置插件目录'
-    : /ERR_PNPM_NO_MATCHING_VERSION|ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE/.test(log)
-      ? '目标包版本不可用或被发布时间保护限制；未绕过保护，请稍后重试'
-      : /ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(log)
-        ? '下载失败：请检查网络、代理及仓库访问权限后重试'
-        : '安装失败';
-  return {
-    ...result,
-    spec: pinned,
-    error: result.needsAllowBuilds ? '需要允许该插件在本机执行构建脚本' : failure,
-  };
-}
-
 async function addPluginSpec(spec, options) {
   const allowBuilds = normalizeAllowBuilds(options.allowBuilds);
   if (!allowBuilds) {
@@ -821,7 +824,7 @@ async function uninstallPlugin(packageName, options = {}) {
  * Install a curated marketplace plugin by catalog id.
  * The CLI only receives that row's installSpec after marketplace validation.
  * @param {string} id - registry `owner/name` id.
- * @param {{ allowBuilds?: string[], token?: string, onProgress?: Function, delegatedToken?: unknown }} [options]
+ * @param {{ allowBuilds?: string[], token?: string, onProgress?: Function, delegatedToken?: unknown, stopHostIfRunning?: boolean | ((context: { reason: string }) => unknown) }} [options]
  * @returns {Promise<{ ok: boolean, error?: string, spec?: string, needsAllowBuilds?: boolean, allowBuilds?: string[], log?: string, installed?: object }>}
  */
 async function installMarketplacePlugin(id, options = {}) {

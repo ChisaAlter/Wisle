@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { Toast } from '../src/Toast.tsx'
-import { Modal } from '../src/Modal.tsx'
+import { Toast } from '../src/client/Toast.tsx'
+import { Modal } from '../src/client/Modal.tsx'
 
 afterEach(cleanup)
 

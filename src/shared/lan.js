@@ -16,9 +16,10 @@ const LEGACY_DEFAULT_RELAY_ENDPOINTS = Object.freeze([
 const LEGACY_DEFAULT_PUBLIC_APP_BASE_URLS = Object.freeze([
   LEGACY_DEFAULT_PUBLIC_APP_BASE_URL,
   'https://ayase.cn/dshd',
+  'https://whaleisle.net/mobile',
 ]);
 /** Public nginx SPA for Away-mode QR. Relay transport uses the relay origin's exact /ws route. */
-const DEFAULT_PUBLIC_APP_BASE_URL = 'https://whaleisle.net/mobile';
+const DEFAULT_PUBLIC_APP_BASE_URL = 'https://wisle.net/mobile';
 const DEFAULT_RELAY_USE_TLS = true;
 
 /** @param {string} endpoint */

@@ -6,8 +6,8 @@ import {
   IconShieldOutline16, IconWarningOutline16, Input, SegmentedControl, SettingsDirtyBar,
   SettingsFieldRow, SettingsGroup, SettingsPage, SettingsRow, SettingsSelect, SettingsTextarea,
   Tag, Toast,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemotePatch, RemoteSnapshot } from './desktop-shell.ts'
 import {
   deriveGatewayDirty, deriveGatewayStatus, formatIceServersDraft, modeDescription, parseIceServersDraft,

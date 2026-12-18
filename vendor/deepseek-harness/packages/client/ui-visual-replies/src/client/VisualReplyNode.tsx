@@ -1,5 +1,5 @@
 /** Direct conversation presentation for a published visual reply. */
-import type { PropsRuntime, PropsLocale, InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime, PropsLocale, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './visual-reply-node.ts'
 import { PublishedPage, type VisualReplyInjected } from './PublishedPage.tsx'
 

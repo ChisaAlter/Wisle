@@ -2,9 +2,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   IconWarningOutline16, languageForPath, MAX_RENDERED_LINES, ReviewDiff, StateDot, Toast,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ReviewNote } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ReviewNote } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangesDiff } from '../changes.ts'
 import type { ChangesDiffState } from './changes-diff.ts'
 import type { NS } from './locales.ts'

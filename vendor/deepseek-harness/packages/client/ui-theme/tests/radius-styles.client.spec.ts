@@ -42,7 +42,7 @@ describe('component radius scale', () => {
     const exceptions: Record<string, string[]> = {
       ...JSON.parse(readFileSync(new URL('./expected/radius-exceptions.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>,
       // File and Browser floating viewports follow the same frame radius minus their 6px inset.
-      'ui-dockkit/src/components/dockkit.module.css': [
+      'ui-dockkit/src/client/components/dockkit.module.css': [
         '.float:has([data-file-preview], [data-textpreview-state]) > .floatBody: border-radius: calc(var(--dsw-radius-panel) - 6px)',
       ],
       'ui-preview/src/client/PreviewPanel.module.css': [

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -116,6 +116,7 @@ function mount(
       useWorkspaces={hook(workspaceState(currentItems))}
       noDirectorySelected={noDirectorySelected}
       {...allowAllAccess}
+      {...responsiveHooks()} {...themeHooks()}
       onPick={onPick}
       onPickNoDirectory={offerNoDirectory ? onPickNoDirectory : undefined}
       onClose={onClose}
@@ -504,6 +505,7 @@ describe('WorkspacePicker', () => {
         useSessionRetainInfo={() => undefined}
         usePanelInfo={usePanelInfo} useContextMenu={contextMenuHook()} useResource={useResource}
         {...allowAllAccess}
+        {...responsiveHooks()} {...themeHooks()}
         onPick={vi.fn()} onPickNoDirectory={vi.fn()} onClose={vi.fn()} createWorkspace={vi.fn()}
         useDirectoryFlow={occupancySource().useDirectoryFlow} useDirectoryActions={hook([])} renderSlot={renderSlot} t={t}
       />,
@@ -523,6 +525,7 @@ describe('WorkspacePicker', () => {
         useSessionRetainInfo={() => undefined}
         usePanelInfo={usePanelInfo} useContextMenu={contextMenuHook()} useResource={useResource}
         {...allowAllAccess}
+        {...responsiveHooks()} {...themeHooks()}
         onPick={vi.fn()} onPickNoDirectory={vi.fn()} onClose={vi.fn()} createWorkspace={vi.fn()}
         useDirectoryFlow={occupancySource().useDirectoryFlow} useDirectoryActions={hook([])} renderSlot={renderSlot} t={t}
       />,

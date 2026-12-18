@@ -3,7 +3,7 @@ import { ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai
 import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { ApprovalRequestId } from '../../../interaction/user-approval/src/types.ts'
 import { UserQuestionRequestId } from '../../../interaction/user-questions/src/types.ts'
-import { pendingInteractionResumePlan } from '../src/pending-interaction-recovery.ts'
+import { pendingInteractionResumePlan } from '@deepseek-ai/dsh-session'
 
 function openInteractionEvents(kind: 'approval' | 'question'): SessionEvent[] {
   const callId = ToolCallId('interactive-call')

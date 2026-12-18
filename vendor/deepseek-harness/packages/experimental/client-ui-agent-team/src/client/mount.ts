@@ -15,7 +15,7 @@ import { TeamSidebar } from './TeamSidebar.tsx'
 import { createTeamViewStore } from './view-state.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type TeamKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Agent Teams roster and task-board copy. */
     'project-team': TeamKey

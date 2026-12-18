@@ -1,7 +1,7 @@
 /** Present a streaming or completed generated interface through its Session-owned renderer. */
 import { useCallback } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
 import { toolFileInject, type ToolFileInjected } from '../file-menu.ts'
 import { GenericToolCard } from './GenericToolCard.tsx'

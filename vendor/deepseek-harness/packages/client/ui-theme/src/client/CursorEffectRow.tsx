@@ -1,4 +1,4 @@
-import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /**
  * Appearance pointer-effect row (指针特效): the switch plus a settings-gear
  * entry that opens the scheme dialog — one of two decorations (fading pixel
@@ -9,7 +9,7 @@ import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   Button, IconSettingsOutline16, Modal, Switch, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   CURSOR_EFFECTS, CURSOR_EFFECT_COLOR_SLOTS, DEFAULT_CURSOR_EFFECT,
   DEFAULT_CURSOR_EFFECT_SIZE, DEFAULT_CURSOR_EFFECT_SPEED,

@@ -1,4 +1,4 @@
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -6,7 +6,10 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LlmRuntime, { createUserMessage, LlmError, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { LlmFailure, ResolvedRetryPolicy, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
@@ -16,12 +19,13 @@ async function harness(adapter: MockAdapter): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -259,13 +263,19 @@ describe('agent/request-error', () => {
       type: 'turn/end',
       data: { reason: { kind: 'error', error: { code: 'TIMEOUT' } } },
     })
-    expect(() => Session.fromRestore(
-      agent.session.id,
-      structuredClone([...events]),
-      structuredClone(agent.session.header),
-      SessionLogOffset(0),
-      'detached',
-    )).not.toThrow()
+    const replayCtx = new Context()
+    await replayCtx.plugin(MemorySessionDataService)
+    try {
+      expect(() => replaySessionFixture(replayCtx, {
+        id: agent.session.id,
+        events: structuredClone([...events]),
+        header: structuredClone(agent.session.header),
+        inheritedEventCount: SessionLogOffset(0),
+        eventState: 'detached',
+      })).not.toThrow()
+    } finally {
+      await replayCtx.fiber.dispose()
+    }
   })
 
   it('settles assistant/attempt when mid-stream LlmError fails before any visible text or reasoning arrives', async () => {

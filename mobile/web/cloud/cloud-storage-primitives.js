@@ -5,7 +5,9 @@
  * so both modules stay acyclic.
  */
 
-export const OFFICIAL_CLOUD_URL = 'https://whaleisle.net';
+export const OFFICIAL_CLOUD_URL = globalThis.location?.origin === 'https://whaleisle.net'
+  ? 'https://whaleisle.net'
+  : 'https://wisle.net';
 export const CLOUD_SESSION_KEY = 'dsh-wisle-cloud-session';
 export const CLOUD_LINKED_SERVERS_KEY = 'dsh-wisle-linked-servers';
 

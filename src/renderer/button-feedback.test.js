@@ -29,7 +29,7 @@ test('real Electron: shared and IM button feedback scrolls complete labels witho
     alias: {
       'react': path.dirname(dependencies.resolve('react/package.json')),
       'react-dom': path.dirname(dependencies.resolve('react-dom/package.json')),
-      '@deepseek-ai/dsh-client-ui-primitives': path.join(primitives, 'src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives': path.join(primitives, 'src/client/index.ts'),
     },
     define: { 'process.env.NODE_ENV': '"production"' },
     loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' },

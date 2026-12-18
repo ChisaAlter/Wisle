@@ -14,7 +14,7 @@ const { localImportClosure } = require('./lib/import-closure.cjs');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('installed and packaged pnpm run the locked CLI and host build scripts offline', t => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-pnpm '));
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-pnpm '));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
   const env = { ...process.env, COREPACK_ENABLE_NETWORK: '0',
@@ -49,7 +49,7 @@ test('installed and packaged pnpm run the locked CLI and host build scripts offl
 });
 
 test('marketplace supplies source and packaged pnpm to runCli through the Node runner without a system pnpm', async t => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-market-pnpm '));
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-market-pnpm '));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const resources = path.join(temp, 'resources');
   copyBundledPnpm(root, resources, { platform: process.platform, arch: process.arch });
@@ -103,7 +103,15 @@ export async function runCli({ packageManager }) {
   const pnpmRequire = createRequire(path.join(mainDir, 'pnpm-runtime.js'));
   const dshInstallAnchor = require('../src/shared/dsh-install-anchor');
   const fsSafe = require('../src/shared/fs-safe');
-  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
+  const rootPnpmVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
+  const vendorPnpmPkg = path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'package.json');
+  const vendorPnpmEntry = path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+  const sourcePnpmEntry = fs.existsSync(vendorPnpmEntry)
+    ? vendorPnpmEntry
+    : path.join(root, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+  const sourcePnpmVersion = fs.existsSync(vendorPnpmEntry)
+    ? JSON.parse(fs.readFileSync(vendorPnpmPkg, 'utf8')).version
+    : rootPnpmVersion;
   for (const packaged of [false, true]) {
     const runtimeProcess = { platform: process.platform, env: baseEnv,
       resourcesPath: packaged ? resources : path.join(temp, 'empty resources') };
@@ -111,8 +119,8 @@ export async function runCli({ packageManager }) {
     vm.runInNewContext(pnpmRuntimeSource, { module: runtime, require: pnpmRequire, process: runtimeProcess,
       __dirname: packaged ? path.join(resources, 'app.asar', 'src', 'main') : mainDir,
     }, { filename: path.join(mainDir, 'pnpm-runtime.js') });
-    const pnpmEntry = packaged ? path.join(resources, 'pnpm', 'bin', 'pnpm.mjs')
-      : path.join(root, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+    const pnpmEntry = packaged ? path.join(resources, 'pnpm', 'bin', 'pnpm.mjs') : sourcePnpmEntry;
+    const expectedVersion = packaged ? rootPnpmVersion : sourcePnpmVersion;
     assert.equal(runtime.exports.resolvePnpmEntry(), pnpmEntry);
     assert.deepEqual(Array.from(runtime.exports.desktopCliArgs(cli, [])), [
       path.join(packaged ? unpackedMainDir : mainDir, 'dsh-cli-runner.mjs'), cli, pnpmEntry,
@@ -124,6 +132,7 @@ export async function runCli({ packageManager }) {
       './pnpm-runtime': runtime.exports,
       './plugins': { PROFILE: 'web' },
       './marketplace-allowbuilds': require('../src/main/marketplace-allowbuilds'),
+      './marketplace-plugin-process': require('../src/main/marketplace-plugin-process'),
       '../shared/dsh-install-anchor': dshInstallAnchor,
       '../shared/fs-safe': fsSafe,
       '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
@@ -139,12 +148,12 @@ export async function runCli({ packageManager }) {
     }, { filename: path.join(mainDir, 'marketplace-install.js') });
     const result = await module.exports.runPlugin(['add', 'fixture']);
     assert.equal(result.ok, true, result.log);
-    assert.equal(result.log, version);
+    assert.equal(result.log, expectedVersion);
   }
 });
 
 test('packaged Electron mode resolves official @deepseek-ai/dsh layout without system Node or resources/node.exe', async t => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-electron-pnpm '));
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-electron-pnpm '));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const resources = path.join(temp, 'resources');
   copyBundledPnpm(root, resources, { platform: process.platform, arch: process.arch });
@@ -217,6 +226,7 @@ export async function runCli({ packageManager }) {
     './pnpm-runtime': runtime.exports,
     './plugins': { PROFILE: 'web' },
     './marketplace-allowbuilds': require('../src/main/marketplace-allowbuilds'),
+    './marketplace-plugin-process': require('../src/main/marketplace-plugin-process'),
     '../shared/dsh-install-anchor': require('../src/shared/dsh-install-anchor'),
     '../shared/fs-safe': require('../src/shared/fs-safe'),
     '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
@@ -244,7 +254,7 @@ export async function runCli({ packageManager }) {
 });
 
 test('packaging refuses a native executable from a different pnpm version', t => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-pnpm-version-'));
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-pnpm-version-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const source = path.join(temp, 'node_modules', 'pnpm');
   fs.mkdirSync(path.join(source, 'bin'), { recursive: true });

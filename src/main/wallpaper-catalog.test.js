@@ -722,7 +722,7 @@ test('listWallpaperCatalog maps fetch failed to 网络失败 instead of the raw 
   try {
     const result = await listWallpaperCatalog({
       kind: 'catalog',
-      url: 'https://example.com/pack.json',
+      url: 'https://93.184.216.34/pack.json',
     });
     assert.equal(result.items.length, 0);
     assert.match(result.warning, /网络请求失败/);
@@ -742,7 +742,7 @@ test('listWallpaperCatalog maps AbortError to 超时', async () => {
   try {
     const result = await listWallpaperCatalog({
       kind: 'catalog',
-      url: 'https://example.com/pack.json',
+      url: 'https://93.184.216.34/pack.json',
     });
     assert.equal(result.items.length, 0);
     assert.match(result.warning, /超时/);

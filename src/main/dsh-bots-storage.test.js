@@ -1178,7 +1178,7 @@ test('preset.js, package.json exports, shared RPC/constants, and model-tool-effe
     '@deepseek-ai/dsh-tool-web',
     '@deepseek-ai/dsh-tool-todo',
     '@deepseek-ai/dsh-tool-present',
-    '@deepseek-ai/dsh-tool-office',
+    '@deepseek-ai/dsh-tool-document',
     'dsh-whale/bot-tools',
   ]) {
     assert.ok(botDef.plugins.some((p) => p.name === requiredPlugin), `missing bot plugin ${requiredPlugin}`);
@@ -1202,7 +1202,7 @@ test('preset.js, package.json exports, shared RPC/constants, and model-tool-effe
     '@deepseek-ai/dsh-tool-web',
     '@deepseek-ai/dsh-tool-todo',
     '@deepseek-ai/dsh-tool-present',
-    '@deepseek-ai/dsh-tool-office',
+    '@deepseek-ai/dsh-tool-document',
     'dsh-whale/worker-tools',
   ]) {
     assert.ok(workerDef.plugins.some((p) => p.name === requiredPlugin), `missing worker plugin ${requiredPlugin}`);

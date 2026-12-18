@@ -6,8 +6,9 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
 import { installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
@@ -61,7 +62,7 @@ async function setup(records: (ref: FileAttachmentRef) => Map<string, SessionEve
       return Promise.resolve(meta === undefined || events === undefined ? undefined : { meta, events, inheritedEventCount: SessionLogOffset(0) })
     },
   }) as never)
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   const resolveAgent = vi.fn()
   const controller = new SessionCommandController(ctx, { resolveAgent } as unknown as ApiSessionAgentController, '/workspace')
   const read = vi.spyOn(ctx.attachments, 'readFileStream')

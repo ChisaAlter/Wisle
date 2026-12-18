@@ -1,8 +1,8 @@
 /** General Settings block for the standing custom-instructions preference. */
 import type { ChangeEvent } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { SettingsTextarea } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SettingsTextarea } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CUSTOM_INSTRUCTIONS_MAX_LENGTH } from '../../submission-settings.ts'
 import type { ConversationKey } from '../locales.ts'
 import css from './CustomInstructionsRow.module.css'

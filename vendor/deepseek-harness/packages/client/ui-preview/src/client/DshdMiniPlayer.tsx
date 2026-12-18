@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { IconCloseOutline16, IconPanelRightOutline16, IconRightUpOutline16, Tooltip, foregroundModalSurfaces } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconCloseOutline16, IconPanelRightOutline16, IconRightUpOutline16, Tooltip, foregroundModalSurfaces } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { NS } from './locales.ts'
 import {

@@ -38,7 +38,8 @@ afterEach(async () => {
       // Test assertions already captured any expected teardown failure.
     })
   }
-  await rm(root, { recursive: true, force: true })
+  // Windows releases terminated child-process cwd and filesystem handles asynchronously.
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 /** One fake stdio server entry with optional behavior and host-bound overrides. */

@@ -1,8 +1,8 @@
 /** Right-Sidebar page presenting the Team beside its conversation. */
 import { useEffect, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { TeamBody, type TeamActionInjected, type TeamTaskScopesProps, type TeamViewProps } from './TeamAction.tsx'
 import type { NS } from './locales.ts'

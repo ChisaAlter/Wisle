@@ -1,10 +1,10 @@
-import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives/client'
 /** Settings modal for the composer typing effect's bounded visual tuning. */
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from 'react'
 import {
   Button, Checkbox, IconCloseOutline16, Input, Modal, SettingsSelect, Toast, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   DEFAULT_TYPING_FX_STYLE,
   MAX_TYPING_FX_JSON_BYTES, MAX_TYPING_FX_PRESETS, MAX_TYPING_FX_PRESET_NAME_LENGTH,

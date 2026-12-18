@@ -173,10 +173,14 @@ jobs:
     env:
       LEFTHOOK: '0'
       WHALE_REQUIRE_TEST_PREREQS: '1'
+      WHALE_REQUIRE_NATIVE_HELPERS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -416,7 +420,7 @@ jobs:
             mobile/android/protocol/test-support/package-lock.json
       - name: Validate Android version in Gradle
         run: node scripts/android-version.mjs
-      - uses: actions/setup-java@816722acf8fd27c9d1e9ae6ee6085da07e0d44c1
+      - uses: actions/setup-java@b56ac6b525152af1c4d92b3c8b41a3d9746ef98c
         with:
           distribution: temurin
           java-version: '17'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { IconCloseOutline16, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutline16, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { FIT_SETTLE_MS, hostHasFitSize } from './fit.ts'
 import {
   type TerminalCommandBlock,
@@ -25,7 +25,7 @@ import {
   terminalNavigationShortcutData,
 } from './ghostty/terminalKeyShortcuts.ts'
 import css from './TerminalWorkspace.module.css'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export interface TerminalPaneProps {
   /** The PTY session id backing this pane. */

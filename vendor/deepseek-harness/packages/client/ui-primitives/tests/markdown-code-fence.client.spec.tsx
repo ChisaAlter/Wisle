@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MarkdownCodeFence, MarkdownCodeFenceRenderer } from '../src/markdown/MarkdownText.tsx'
+import type { MarkdownCodeFence, MarkdownCodeFenceRenderer } from '../src/client/markdown/MarkdownText.tsx'
 import { MarkdownText } from './markdown-test-components.tsx'
 
 afterEach(cleanup)

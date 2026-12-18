@@ -2,8 +2,10 @@
  * Models settings section: the provider rows joined from the configurable
  * directory, settings namespaces, and credential states, with one editor
  * card at a time. Rows retain the account-first order supplied by the store
- * and expose only confirmed API-key state through accessible
- * solid configured or missing dots. A whole-section provider without a
+ * and expose only confirmed API-key state: a solid dot when the key is
+ * configured, and a dot beside its wording when it is missing. A row whose
+ * editor is open becomes the editing surface itself, under its own name, and
+ * offers no second Edit. A whole-section provider without a
  * configured key renders as its open setup card instead of a row, but only in
  * the first-run posture — no provider on the page can serve requests yet — and
  * only until the user closes that card. The add flow is one card behind one
@@ -21,19 +23,23 @@
  * post-apply reload.
  */
 
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, IconPlusOutlineRegular, IconRefreshOutline16, Modal, SegmentedControl, SettingsPage, SettingsPageHeader, SettingsSelect, StateDot, Tag, Toast, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import {
+  Button, IconPlusOutlineRegular, IconRefreshOutline16, Modal, SegmentedControl, SettingsPage,
+  SettingsPageHeader, SettingsSelect, StateDot, Tag, Toast, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls this package's SlotMap merge (Models child slots) and shared owner contract.
 import type { ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import { activateOAuthProvider, type ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
+import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import { ProviderOAuthControl } from './ProviderOAuthControl.tsx'
 import { localizeProviderError } from './provider-error.ts'
 import { protocolLabel } from './protocol-label.ts'
@@ -143,6 +149,11 @@ interface ProviderEditorRenderProps extends Pick<
   row: ProviderRow
 }
 
+/** Whether a settings layer holds no field: an absent layer, or one without a key. */
+function emptyLayer(layer: unknown): boolean {
+  return typeof layer !== 'object' || layer === null || Object.keys(layer).length === 0
+}
+
 /**
  * Build concise scannable metadata tokens for one configured provider card.
  * @param row - directory-joined row state.
@@ -220,10 +231,14 @@ function providerRowSummary(
 function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderProps): ReactNode {
   return (
     <ProviderEditor
+      // A route's settings address changes when a provider row starts or stops serving it; a draft and
+      // revision read at one address must not be written to the other.
+      key={[target.settingsNs, ...target.settingsPath].join('\n')}
       provider={target.provider}
       displayName={target.displayName}
       settingsPath={target.settingsPath}
       configured={row.configured}
+      adapterNs={row.adapterNs}
       {...target.declared === true ? { declared: true } : {}}
       {...target.defaultBaseURL === undefined ? {} : { defaultBaseURL: target.defaultBaseURL }}
       {...target.baseURLEnv === undefined ? {} : { baseURLEnv: target.baseURLEnv }}
@@ -233,6 +248,46 @@ function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderPro
       {...editorOAuthProps(row)}
       {...row.accountModels === undefined ? {} : { catalogModels: row.accountModels }}
       {...props}
+    />
+  )
+}
+
+/** The add card's catalog editor, whose close reports back to the draft it was opened for. */
+function DraftProviderEditor({
+  draft, row, schema, operations, t, readOnly, onAuthorizationChange, onClose, onBusyChange,
+}: {
+  readonly draft: CatalogDraft
+  readonly row: ProviderRow | undefined
+  readonly schema: SettingsSchemaOperations
+  readonly operations: ModelsOperations
+  readonly t: (key: keyof typeof en) => string
+  readonly readOnly: boolean
+  readonly onAuthorizationChange: () => void | Promise<void>
+  readonly onClose: (changed: boolean, target: ProviderIdentity) => void
+  readonly onBusyChange: (busy: boolean) => void
+}) {
+  const close = useCallback((changed: boolean): void => { onClose(changed, draft.target) }, [draft.target, onClose])
+  return (
+    <ProviderEditor
+      provider={draft.target.provider}
+      displayName={draft.target.displayName}
+      hideTitle
+      configured={row?.configured ?? false}
+      {...row?.adapterNs === undefined ? {} : { adapterNs: row.adapterNs }}
+      namespace={draft.namespace}
+      schema={schema}
+      settingsPath={draft.target.settingsPath}
+      operations={operations}
+      {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
+      {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
+      {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
+      {...row?.credentialChecks === undefined ? {} : { credentialChecks: row.credentialChecks }}
+      {...editorOAuthProps(row)}
+      t={t}
+      readOnly={readOnly}
+      onAuthorizationChange={onAuthorizationChange}
+      onClose={close}
+      onBusyChange={onBusyChange}
     />
   )
 }
@@ -268,17 +323,20 @@ export async function removeProviderProfile(
 }
 
 /**
- * Whether a whole-section provider still needs its first key: an unconfigured
- * credential opens the setup card instead of showing a row. This is the
- * first-run posture alone — a user who can already reach some provider gets an
- * ordinary row with the missing-key dot, since nothing here is blocking them.
+ * Whether a provider configured in its adapter's whole section still needs its
+ * first key: an unconfigured credential opens the setup card instead of
+ * showing a row. A profile at a path inside a section, or a pi-ai provider
+ * row, is one that somebody added, and waits for its key as an ordinary row.
+ * This is the first-run posture alone — a user who can already reach some
+ * provider gets an ordinary row with the missing-key dot, since nothing here
+ * is blocking them.
  * @param row - the joined provider row.
  * @param anyUsable - whether any joined row can already serve requests.
  * @returns whether to render the setup card.
  */
 export function needsSetup(row: ProviderRow, anyUsable: boolean): boolean {
   if (anyUsable || row.entry.provider === 'deepseek-account') return false
-  if (row.entry.settingsPath.length > 0) return false
+  if (row.entry.settingsPath.length > 0 || row.adapterNs !== row.entry.settingsNs) return false
   return row.credential?.configured !== true
 }
 
@@ -308,7 +366,7 @@ function renderProviderCardSeats(row: ProviderRow, renderSlot: ModelsRenderSlot)
   const owner = providerCardOwnerProps(row)
   return (
     <>
-      {renderSlot('settings.models.provider-card', owner, { entryKey: row.entry.settingsNs })}
+      {renderSlot('settings.models.provider-card', owner, { entryKey: row.adapterNs })}
       {renderSlot('settings.models.provider-card.extras', owner)}
     </>
   )
@@ -405,7 +463,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   useEffect(() => { setLoadErrorDismissed(false) }, [state.status, state.error])
   const [dismissedSetup, setDismissedSetup] = useState<ReadonlySet<string>>(() => new Set())
 
-  const announceSaved = (target: ProviderIdentity): void => {
+  const announceSaved = useCallback((target: ProviderIdentity): void => {
     // Announced only once the refreshed directory is in the snapshot the
     // notice reads its name from: an apply can rename the route, and the
     // target captured when the card opened still carries the old name.
@@ -413,7 +471,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       setSavedSequence(sequence => sequence + 1)
       setSavedTarget(target)
     })
-  }
+  }, [controller])
 
   /**
    * Close the add card whole. The catalog target is forgotten with it, since
@@ -422,17 +480,27 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
    * The busy flags reset here because a panel that closes itself on success
    * unmounts before it can report idle.
    */
-  const closeAdd = (): void => {
+  const closeAdd = useCallback((): void => {
     setEditing(undefined)
     setAddOpen(false)
     setCatalogBusy(false)
     setCustomBusy(false)
-  }
+  }, [])
 
-  const closeEditor = (changed: boolean, target: ProviderIdentity): void => {
+  const closeEditor = useCallback((changed: boolean, target: ProviderIdentity): void => {
     closeAdd()
     if (changed) announceSaved(target)
-  }
+  }, [announceSaved, closeAdd])
+
+  const closeCustomAdd = useCallback((changed: boolean): void => {
+    closeAdd()
+    if (changed) void controller.load()
+  }, [closeAdd, controller])
+
+  const changeAddMode = useCallback((next: AddMode): void => {
+    setAddMode(next)
+    setVisited(previous => new Set([...previous, next]))
+  }, [])
 
   /**
    * Close a setup card, which owns none of the state above: the row-editor
@@ -446,14 +514,14 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     if (changed) announceSaved(target)
   }
 
-  const closeDelete = (): void => {
+  const closeDelete = useCallback((): void => {
     if (deleting) return
     setDeleteTarget(undefined)
     setDeleteFailure(undefined)
     setDeleteFailureDismissed(false)
-  }
+  }, [deleting])
 
-  const confirmDelete = (): void => {
+  const confirmDelete = useCallback((): void => {
     /* v8 ignore next -- the action only renders with a target and is disabled while a deletion is pending */
     if (deleteTarget === undefined || deleting) return
     setDeleting(true)
@@ -470,7 +538,86 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       })
       .catch((error: unknown) => { setDeleteFailure(error instanceof Error ? error.message : String(error)) })
       .finally(() => { setDeleting(false) })
+  }, [controller, deleteTarget, deleting, operations])
+
+  // The saved provider as the directory currently names it. The route id is
+  // what the apply cannot change, so it is what the notice is keyed by; a row
+  // the same apply removed keeps the captured identity, since nothing newer
+  // exists to name it with.
+  const savedRow = savedTarget === undefined
+    ? undefined
+    : state.rows.find(row => row.entry.provider === savedTarget.provider)
+  const savedIdentity = savedRow === undefined
+    ? savedTarget
+    : { provider: savedRow.entry.provider, displayName: savedRow.entry.displayName }
+
+  // One fact decides both first-run postures on this page and the onboarding
+  // step: whether the user already has a provider to talk to.
+  const anyUsable = state.rows.some(providerUsable)
+  const configured = state.rows.filter(row => row.configured)
+  const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
+  const addable: AddableRow[] = state.rows.flatMap((row) => {
+    const namespace = state.namespaces.get(row.entry.settingsNs)
+    return namespace === undefined || row.configured ? [] : [{ row, namespace }]
+  })
+  // Hand-declared routes live in the pi-ai namespace, which is also the only
+  // one whose schema names the protocols one may speak; without it mounted
+  // there is nothing to declare and the mode is not offered.
+  const piAi = state.namespaces.get(PI_AI_ADAPTER_NS)
+  const chatGpt = piAi === undefined ? undefined : configurable.find(
+    row => row.entry.provider === CHATGPT_PROVIDER && row.entry.settingsNs === piAi.ns,
+  )
+  const completeChatGptSignIn = async (): Promise<void> => {
+    // Authorization can outlive an unrelated edit. Use the current revision,
+    // and never replace a provider that was configured while the browser was open.
+    const latest = controller.store.getSnapshot()
+    const row = latest.rows.find(candidate => candidate.entry.provider === CHATGPT_PROVIDER)
+    const namespace = row === undefined ? undefined : latest.namespaces.get(row.entry.settingsNs)
+    if (row === undefined || namespace === undefined || row.configured) {
+      await controller.load()
+      return
+    }
+    const written = await activateOAuthProvider(operations, namespace.ns, row.entry.settingsPath, namespace.revision)
+    if (written.kind !== 'written') {
+      await controller.load()
+      throw new Error(written.kind === 'conflict' ? t('conflict') : written.message)
+    }
+    await controller.load()
   }
+  const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)
+  const reasoningLevels = reasoningLevelChoices(piAi, PI_AI_PROFILE_PATH, schema)
+  // Each mode is offered while its namespace is mounted and enabled while it
+  // has something to offer; the card shows the chosen mode where both are
+  // offered, else the only one there is. A mode's panel is mounted while it is
+  // the shown mode or has been shown since the card opened — derived, so a
+  // refresh that changes which modes are offered can never leave the card
+  // without a panel.
+  const catalogOffered = configurable.length > 0
+  const catalogEnabled = addable.length > 0
+  const customOffered = piAi !== undefined
+  const customEnabled = protocols.length > 0
+  const bothOffered = catalogOffered && customOffered
+  const mode: AddMode = bothOffered ? addMode : customOffered ? 'custom' : 'catalog'
+  const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
+  const switchLocked = catalogBusy || customBusy
+  // The catalog draft: the row the user chose, kept through a refresh that
+  // adopts or withdraws it elsewhere so a typed key is never discarded, for as
+  // long as its namespace can still take the write; else the first row still
+  // addable, since the mode can be entered by a refresh as well as by the
+  // switch and the button only picks a target when it opens the card.
+  const draft = ((): CatalogDraft | undefined => {
+    if (!addOpen || !catalogOffered) return undefined
+    const kept = editing === undefined ? undefined : state.namespaces.get(editing.settingsNs)
+    if (editing !== undefined && kept !== undefined) return { target: editing, namespace: kept }
+    const first = addable[0]
+    return first === undefined ? undefined : { target: targetOf(first.row), namespace: first.namespace }
+  })()
+  // The draft's directory row, for the card extension seat. A refresh can drop
+  // the row mid-draft (the route was adopted or withdrawn elsewhere); the
+  // draft card stays while the seat simply has no row to dispatch.
+  const addRow = draft === undefined
+    ? undefined
+    : state.rows.find(row => row.entry.provider === draft.target.provider)
 
   if (state.status === 'idle') void controller.load()
   if (state.status === 'error') {
@@ -511,85 +658,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       </SettingsPage>
     )
   }
-
-  // The saved provider as the directory currently names it. The route id is
-  // what the apply cannot change, so it is what the notice is keyed by; a row
-  // the same apply removed keeps the captured identity, since nothing newer
-  // exists to name it with.
-  const savedRow = savedTarget === undefined
-    ? undefined
-    : state.rows.find(row => row.entry.provider === savedTarget.provider)
-  const savedIdentity = savedRow === undefined
-    ? savedTarget
-    : { provider: savedRow.entry.provider, displayName: savedRow.entry.displayName }
-
-  // One fact decides both first-run postures on this page and the onboarding
-  // step: whether the user already has a provider to talk to.
-  const anyUsable = state.rows.some(providerUsable)
-  const configured = state.rows.filter(row => row.configured)
-  const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
-  const addable: AddableRow[] = state.rows.flatMap((row) => {
-    const namespace = state.namespaces.get(row.entry.settingsNs)
-    return namespace === undefined || row.configured ? [] : [{ row, namespace }]
-  })
-  // Hand-declared routes live in the pi-ai namespace, which is also the only
-  // one whose schema names the protocols one may speak; without it mounted
-  // there is nothing to declare and the mode is not offered.
-  const piAi = state.namespaces.get('llm-pi-ai')
-  const chatGpt = piAi === undefined ? undefined : configurable.find(
-    row => row.entry.provider === CHATGPT_PROVIDER && row.entry.settingsNs === piAi.ns,
-  )
-  const completeChatGptSignIn = async (): Promise<void> => {
-    // Authorization can outlive an unrelated edit. Use the current revision,
-    // and never replace a provider that was configured while the browser was open.
-    const latest = controller.store.getSnapshot()
-    const row = latest.rows.find(candidate => candidate.entry.provider === CHATGPT_PROVIDER)
-    const namespace = row === undefined ? undefined : latest.namespaces.get(row.entry.settingsNs)
-    if (row === undefined || namespace === undefined || row.configured) {
-      await controller.load()
-      return
-    }
-    const written = await activateOAuthProvider(operations, namespace.ns, row.entry.settingsPath, namespace.revision)
-    if (written.kind !== 'written') {
-      await controller.load()
-      throw new Error(written.kind === 'conflict' ? t('conflict') : written.message)
-    }
-    await controller.load()
-  }
-  const protocols = protocolChoices(piAi, schema)
-  const reasoningLevels = reasoningLevelChoices(piAi, schema)
-  // Each mode is offered while its namespace is mounted and enabled while it
-  // has something to offer; the card shows the chosen mode where both are
-  // offered, else the only one there is. A mode's panel is mounted while it is
-  // the shown mode or has been shown since the card opened — derived, so a
-  // refresh that changes which modes are offered can never leave the card
-  // without a panel.
-  const catalogOffered = configurable.length > 0
-  const catalogEnabled = addable.length > 0
-  const customOffered = piAi !== undefined
-  const customEnabled = protocols.length > 0
-  const bothOffered = catalogOffered && customOffered
-  const mode: AddMode = bothOffered ? addMode : customOffered ? 'custom' : 'catalog'
-  const mounted = (candidate: AddMode): boolean => mode === candidate || visited.has(candidate)
-  const switchLocked = catalogBusy || customBusy
-  // The catalog draft: the row the user chose, kept through a refresh that
-  // adopts or withdraws it elsewhere so a typed key is never discarded, for as
-  // long as its namespace can still take the write; else the first row still
-  // addable, since the mode can be entered by a refresh as well as by the
-  // switch and the button only picks a target when it opens the card.
-  const draft = ((): CatalogDraft | undefined => {
-    if (!addOpen || !catalogOffered) return undefined
-    const kept = editing === undefined ? undefined : state.namespaces.get(editing.settingsNs)
-    if (editing !== undefined && kept !== undefined) return { target: editing, namespace: kept }
-    const first = addable[0]
-    return first === undefined ? undefined : { target: targetOf(first.row), namespace: first.namespace }
-  })()
-  // The draft's directory row, for the card extension seat. A refresh can drop
-  // the row mid-draft (the route was adopted or withdrawn elsewhere); the
-  // draft card stays while the seat simply has no row to dispatch.
-  const addRow = draft === undefined
-    ? undefined
-    : state.rows.find(row => row.entry.provider === draft.target.provider)
 
   const usableCount = configured.filter(providerUsable).length
   const issueCount = configured.filter(row => row.entry.error !== undefined).length
@@ -670,46 +738,42 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   <div className={styles['addBlock']}>
             <div className={styles['addCard']}>
               <div className={styles['addModes']}>
-                {bothOffered
-                  ? (
-                    <SegmentedControl
-                      id={addId}
-                      label={t('addMode')}
-                      value={mode}
-                      disabled={switchLocked}
-                      options={[
-                        {
-                          value: 'catalog',
-                          label: t('addCatalog'),
-                          disabled: !catalogEnabled,
-                          ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                        },
-                        {
-                          value: 'custom',
-                          label: t('addCustom'),
-                          disabled: !customEnabled,
-                          ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                        },
-                      ]}
-                      onChange={(next) => {
-                        setAddMode(next)
-                        setVisited(previous => new Set([...previous, next]))
-                      }}
-                    />
-                  )
-                  : (
-                    // One mode alone has no switch to name it, so the card
-                    // carries the mode as its title instead.
-                    <div className={styles['editorHeader']}>
-                      <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
-                    </div>
-                  )}
+                {bothOffered && (
+                  <SegmentedControl
+                    id={addId}
+                    label={t('addMode')}
+                    value={mode}
+                    disabled={switchLocked}
+                    options={[
+                      {
+                        value: 'catalog',
+                        label: t('addCatalog'),
+                        disabled: !catalogEnabled,
+                        ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+                      },
+                      {
+                        value: 'custom',
+                        label: t('addCustom'),
+                        disabled: !customEnabled,
+                        ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+                      },
+                    ]}
+                    onChange={changeAddMode}
+                  />
+                )}
+                {!bothOffered && (
+                  // One mode alone has no switch to name it, so the card
+                  // carries the mode as its title instead.
+                  <div className={styles['editorHeader']}>
+                    <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
+                  </div>
+                )}
                 <p className={styles['advancedHint']}>
                   {t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint')}
                 </p>
               </div>
               {mounted('catalog') && draft !== undefined
-                ? (
+                && (
                   <div
                     id={`${addId}-catalog-panel`}
                     {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-catalog` } : {}}
@@ -732,35 +796,25 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                         options={addable.map(({ row }) => ({ id: row.entry.provider, label: row.entry.displayName }))}
                       />
                     </div>
-                    <ProviderEditor
-                      key={draft.target.provider}
-                      provider={draft.target.provider}
-                      displayName={draft.target.displayName}
-                      hideTitle
-                      configured={addRow?.configured ?? false}
-                      namespace={draft.namespace}
-                      schema={schema}
-                      settingsPath={draft.target.settingsPath}
-                      operations={operations}
-                      {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
-                      {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
-                      {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
-                      {...addRow?.credentialChecks === undefined ? {} : { credentialChecks: addRow.credentialChecks }}
-                      {...editorOAuthProps(addRow)}
-                      t={t}
-                      readOnly={!state.writable}
-                      onAuthorizationChange={() => controller.load()}
-                      onClose={(changed) => { closeEditor(changed, draft.target) }}
-                      onBusyChange={setCatalogBusy}
-                    />
                     {addRow === undefined
                       ? null
                       : renderProviderCardSeats(addRow, renderSlot)}
+                    <DraftProviderEditor
+                      key={draft.target.provider}
+                      draft={draft}
+                      row={addRow}
+                      schema={schema}
+                      operations={operations}
+                      t={t}
+                      readOnly={!state.writable}
+                      onAuthorizationChange={() => controller.load()}
+                      onClose={closeEditor}
+                      onBusyChange={setCatalogBusy}
+                    />
                   </div>
-                )
-                : null}
+                )}
               {mounted('custom') && piAi !== undefined
-                ? (
+                && (
                   <div
                     id={`${addId}-custom-panel`}
                     {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-custom` } : {}}
@@ -775,167 +829,175 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       operations={operations}
                       t={t}
                       readOnly={!state.writable}
-                      onClose={(changed) => {
-                        closeAdd()
-                        if (changed) void controller.load()
-                      }}
+                      onClose={closeCustomAdd}
                       onBusyChange={setCustomBusy}
                     />
                   </div>
-                )
-                : null}
+                )}
             </div>
-          </div>
+                  </div>
                 )
                 : null}
               {configured.length > 0
                 ? (
                   <ul className={styles['rows']}>
-        {configured.map((row) => {
-          const target = targetOf(row)
-          const namespace = state.namespaces.get(target.settingsNs)
-          /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
-          if (namespace === undefined) return null
-          const error = row.entry.error === undefined
-            ? null
-            : (
-              <div className={styles['rowErrorBanner']}>
-                <p role="alert" className={styles['error']}>{localizeProviderError(row.entry.error, t)}</p>
-              </div>
-            )
-          if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
-            // First-run posture: the provider exists but has no key — the
-            // setup card IS its presence on the page, until the user closes it.
-            return (
-              <li key={row.entry.provider} className={styles['setupCard']}>
-                {error}
-                {renderProviderEditor({
-                  target,
-                  row,
-                  namespace,
-                  schema,
-                  operations,
-                  t,
-                  readOnly: !state.writable,
-                  onAuthorizationChange: () => controller.load(),
-                  onClose: (changed) => { closeSetup(changed, target) },
-                })}
-                {renderProviderCardSeats(row, renderSlot)}
-              </li>
-            )
-          }
-          const open = !addOpen && editing?.provider === row.entry.provider
-          const credentialConfigured = row.credential?.configured === true
-          const credentialMissing = !credentialConfigured
-            && row.apiKeyEnv !== undefined
-            && row.credential?.configured === false
-          const summaryParts = providerRowSummary(row, target, namespace, schema, t)
-          return (
-            <li key={row.entry.provider} className={styles['rowCard']}>
-              <div className={styles['rowHead']}>
-                <div className={styles['rowTitleBlock']}>
-                  <span className={styles['rowIdentity']}>
-                    <span className={styles['rowName']}>{row.entry.displayName}</span>
-                    {/* Only the adapter can tell a hand-declared route from a
-                        shipped one it also has a stored profile for, so the tag
-                        follows its answer and stays off when it gives none. */}
-                    {row.entry.declared === true
-                      ? <Tag tone="neutral">{t('customTag')}</Tag>
-                      : null}
-                    {/* An empty saved catalog stays editable without claiming sign-in. */}
-                    {(row.entry.provider === 'deepseek-account' && row.accountAvailable === true)
-                      || (row.apiKeyEnv === undefined && row.oauthCredential?.configured === true)
-                      ? (
-                        <span className={styles['accountStatus']}>
-                          <StateDot state="done" size={8} />
-                          {t('accountSignedIn')}
-                        </span>
-                      )
-                      : null}
-                    {credentialConfigured
-                      ? (
-                        <span
-                          className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
-                          role="img"
-                          aria-label={t('credentialConfigured')}
-                          title={t('credentialConfigured')}
-                        />
-                      )
-                      : credentialMissing
-                        ? (
-                          <span
-                            className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`}
-                            role="img"
-                            aria-label={t('credentialMissing')}
-                            title={t('credentialMissing')}
-                          />
+                    {configured.map((row) => {
+                      const target = targetOf(row)
+                      const namespace = state.namespaces.get(target.settingsNs)
+                      /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
+                      if (namespace === undefined) return null
+                      const error = row.entry.error === undefined
+                        ? null
+                        : (
+                          <div className={styles['rowErrorBanner']}>
+                            <p role="alert" className={styles['error']}>{localizeProviderError(row.entry.error, t)}</p>
+                            <ModelsGuideLink t={t} />
+                          </div>
                         )
-                        : null}
-                  </span>
-                  {summaryParts.length > 0
-                    ? (
-                      <span className={styles['rowMeta']}>
-                        {summaryParts.join(' · ')}
-                      </span>
-                    )
-                    : null}
-                </div>
-                <span className={styles['rowActions']}>
-                  <Button size="sm" shape="pill" variant="outline"
-                    aria-label={providerCopy(t('editProvider'), target)}
-                    aria-expanded={open}
-                    disabled={!open && state.status !== 'ready'}
-                    onClick={() => {
-                      if (!open && controller.store.getSnapshot().status !== 'ready') return
-                      setSavedTarget(undefined)
-                      // One card at a time: the add card closes with whatever
-                      // it held, since closing either card would otherwise
-                      // discard the other's draft.
-                      setAddOpen(false)
-                      setEditing(open ? undefined : target)
-                    }}
-                  >
-                    {t(open ? 'collapse' : 'edit')}
-                  </Button>
-                  {row.removable
-                    ? (
-                      <Button size="sm" shape="pill"
-                        className={styles['dangerButton']}
-                        aria-label={providerCopy(t('removeProvider'), target)}
-                        disabled={!state.writable || state.status !== 'ready'}
-                        onClick={() => {
-                          if (controller.store.getSnapshot().status !== 'ready') return
-                          setSavedTarget(undefined)
-                          setDeleteFailure(undefined)
-                          setDeleteTarget(target)
-                        }}
-                      >
-                        {t('remove')}
-                      </Button>
-                    )
-                    : null}
-                </span>
-              </div>
-              {error}
-              {renderProviderCardSeats(row, renderSlot)}
-              {open
-                ? renderProviderEditor({
-                  target,
-                  row,
-                  namespace,
-                  schema,
-                  operations,
-                  t,
-                  readOnly: !state.writable,
-                  hideTitle: true,
-                  initialCustomizedOpen: row.entry.error !== undefined,
-                  onAuthorizationChange: () => controller.load(),
-                  onClose: (changed) => { closeEditor(changed, target) },
-                })
-                : null}
-            </li>
-          )
-        })}
+                      if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
+                        // First-run posture: the provider exists but has no key — the
+                        // setup card IS its presence on the page, until the user closes it.
+                        return (
+                          <li key={row.entry.provider} className={styles['setupCard']}>
+                            {error}
+                            {renderProviderCardSeats(row, renderSlot)}
+                            {renderProviderEditor({
+                              target,
+                              row,
+                              namespace,
+                              schema,
+                              operations,
+                              t,
+                              readOnly: !state.writable,
+                              onAuthorizationChange: () => controller.load(),
+                              onClose: (changed) => { closeSetup(changed, target) },
+                            })}
+                          </li>
+                        )
+                      }
+                      const open = !addOpen && editing?.provider === row.entry.provider
+                      const credentialConfigured = row.credential?.configured === true
+                      const credentialMissing = !credentialConfigured
+                        && row.apiKeyEnv !== undefined
+                        && row.credential?.configured === false
+                      const summaryParts = providerRowSummary(row, target, namespace, schema, t)
+                      return (
+                        <li key={row.entry.provider} className={`${styles['rowCard']} ${open ? styles['rowCardOpen'] : ''}`}>
+                          <div className={styles['rowHead']}>
+                            <div className={styles['rowTitleBlock']}>
+                              <span className={styles['rowIdentity']}>
+                                <span className={styles['rowName']}>{row.entry.displayName}</span>
+                                {/* The open card edits this route, so it names the id its settings are stored under. */}
+                                {open && row.entry.provider !== row.entry.displayName
+                                  ? <span className={styles['editorRoute']}>{row.entry.provider}</span>
+                                  : null}
+                                {/* Only the adapter can tell a hand-declared route from a
+                                    shipped one it also has a stored profile for, so the tag
+                                    follows its answer and stays off when it gives none. */}
+                                {row.entry.declared === true
+                                  ? <Tag tone="neutral">{t('customTag')}</Tag>
+                                  : null}
+                                {/* An empty saved catalog stays editable without claiming sign-in. */}
+                                {(row.entry.provider === 'deepseek-account' && row.accountAvailable === true)
+                                  || (row.apiKeyEnv === undefined && row.oauthCredential?.configured === true)
+                                  ? (
+                                    <span className={styles['accountStatus']}>
+                                      <StateDot state="done" size={8} />
+                                      {t('accountSignedIn')}
+                                    </span>
+                                  )
+                                  : null}
+                                {credentialConfigured
+                                  ? (
+                                    <span
+                                      className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
+                                      role="img"
+                                      aria-label={t('credentialConfigured')}
+                                      title={t('credentialConfigured')}
+                                    />
+                                  )
+                                  : credentialMissing
+                                    ? (
+                                      // A missing key is the one state the reader must act on, so it is worded.
+                                      <span className={styles['credentialMissing']}>
+                                        <span
+                                          className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`}
+                                          aria-hidden="true"
+                                        />
+                                        {t('credentialMissing')}
+                                      </span>
+                                    )
+                                    : null}
+                              </span>
+                              {summaryParts.length > 0
+                                ? (
+                                  <span className={styles['rowMeta']}>
+                                    {summaryParts.join(' · ')}
+                                  </span>
+                                )
+                                : null}
+                            </div>
+                            <span className={styles['rowActions']}>
+                              <Button size="sm" shape="pill" variant="outline"
+                                aria-label={providerCopy(t('editProvider'), target)}
+                                aria-expanded={open}
+                                disabled={!open && state.status !== 'ready'}
+                                onClick={() => {
+                                  if (!open && controller.store.getSnapshot().status !== 'ready') return
+                                  setSavedTarget(undefined)
+                                  // One card at a time: the add card closes with whatever
+                                  // it held, since closing either card would otherwise
+                                  // discard the other's draft.
+                                  setAddOpen(false)
+                                  setEditing(open ? undefined : target)
+                                }}
+                              >
+                                {t(open ? 'collapse' : 'edit')}
+                              </Button>
+                              {row.removable
+                                ? (
+                                  <Button size="sm" shape="pill"
+                                    className={styles['dangerButton']}
+                                    aria-label={providerCopy(t('removeProvider'), target)}
+                                    disabled={!state.writable || state.status !== 'ready'}
+                                    onClick={() => {
+                                      if (controller.store.getSnapshot().status !== 'ready') return
+                                      setSavedTarget(undefined)
+                                      setDeleteFailure(undefined)
+                                      setDeleteTarget(target)
+                                    }}
+                                  >
+                                    {t('remove')}
+                                  </Button>
+                                )
+                                : null}
+                            </span>
+                          </div>
+                          {error}
+                          {renderProviderCardSeats(row, renderSlot)}
+                          {open
+                            ? renderProviderEditor({
+                              target,
+                              row,
+                              // A provider row that the profile patch does not override runs with what its own layer
+                              // gives it, so that is what a cleared field returns to; it differs from the composed base
+                              // when a layer after the profile adds the row or sets its config.
+                              namespace: row.adapterNs !== namespace.ns && emptyLayer(namespace.user)
+                                ? { ...namespace, base: namespace.value }
+                                : namespace,
+                              schema,
+                              operations,
+                              t,
+                              readOnly: !state.writable,
+                              hideTitle: true,
+                              initialCustomizedOpen: row.entry.error !== undefined,
+                              onAuthorizationChange: () => controller.load(),
+                              onClose: (changed) => { closeEditor(changed, target) },
+                            })
+                            : null}
+                        </li>
+                      )
+                    })}
                   </ul>
                 )
                 : null}

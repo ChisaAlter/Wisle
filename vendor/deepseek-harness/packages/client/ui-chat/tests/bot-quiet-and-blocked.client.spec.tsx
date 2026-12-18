@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { AssistantNodeView } from '../src/client/chat/AssistantNodeView.tsx'
@@ -87,6 +87,14 @@ function makeChatNodeProps(
     inputActions: {} as never,
     forkAt: () => {},
     inspectCall: () => {},
+    inspectRequest: undefined,
+    usePresentation: bindSnapshotSelector(derivePresentationPolicy(
+      createSnapshotStore('standard'),
+      createSnapshotStore('completion'),
+      createSnapshotStore('all'),
+    )),
+    ...responsiveHooks(),
+    ...themeHooks(),
     ...allowAllAccess,
   }
 }

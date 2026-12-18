@@ -361,7 +361,7 @@ test('all canonical switch stylesheets keep monochrome checked tracks (no blue r
     'src/renderer/launcher.css',
     'src/renderer/update-center.css',
     'src/renderer/bg-desktop-panel.css',
-    'vendor/deepseek-harness/packages/client/ui-primitives/src/Switch.module.css',
+    'vendor/deepseek-harness/packages/client/ui-primitives/src/client/Switch.module.css',
     'vendor/deepseek-harness/packages/client/ui-trajectory/src/client/TrajectoryToolbar.module.css',
     'vendor/dsh-whale/src/client/styles/bots-panels.css',
   ];
@@ -428,7 +428,7 @@ test('shared --dsw-target-size-* tokens are defined across token sheets and appl
   assert.match(diffPanelCss, /\.action\s*\{[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
   assert.match(diffPanelCss, /\.hunkAction\s*\{[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
 
-  const reviewDiffCss = fs.readFileSync(path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-primitives/src/ReviewDiff.module.css'), 'utf8');
+  const reviewDiffCss = fs.readFileSync(path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-primitives/src/client/ReviewDiff.module.css'), 'utf8');
   assert.match(reviewDiffCss, /\.lineCommentBtn::before[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
   assert.match(reviewDiffCss, /\.lineCommentBtn::before[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
 

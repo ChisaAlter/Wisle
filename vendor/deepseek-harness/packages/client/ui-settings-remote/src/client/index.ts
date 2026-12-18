@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { desktopShell, hasRemoteApi } from './desktop-shell.ts'
 import { GatewaySettingsTab } from './GatewaySettingsTab.tsx'
 import { RemoteMenuAction, RemoteSection, type RemoteSectionInjected } from './RemoteSection.tsx'
@@ -29,7 +29,7 @@ export type { GatewaySettingsTabInjected, GatewaySettingsTabProps } from './Gate
 export type { RemoteLocaleKey } from './locales.ts'
 export type { RemotePatch, RemoteSnapshot, RemoteDevice } from './desktop-shell.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Remote popup and Settings → Remote copy. */
     'settings.remote': RemoteLocaleKey

@@ -6,8 +6,8 @@ import {
   MAX_TURN_STOPPING_INTERCEPTS,
 } from '@deepseek-ai/dsh-agent'
 
-/** Default maximum in-flight parallel-safe calls per agent step. */
-export const DEFAULT_MAX_PARALLEL_TOOL_CALLS = 10
+/** Default maximum in-flight parallel-safe calls per agent step, shared with tool batches that set no limit. */
+export { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from '@deepseek-ai/dsh-tools/pipeline'
 
 /** Default maximum consecutive auto-recovery continuations after max-tokens truncation. */
 export const DEFAULT_MAX_TOKENS_RECOVERY_LIMIT = 2

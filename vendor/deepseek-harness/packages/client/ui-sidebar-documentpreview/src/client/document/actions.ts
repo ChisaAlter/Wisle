@@ -6,10 +6,10 @@
  * learning its private state. The enclosing tab reader is forwarded through the
  * standard hook-context mechanism so an action can read the resource identity.
  */
-import type { SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Extra controls at the end of the native document preview's header. */
     'sidebar.right.tab.document.actions': {

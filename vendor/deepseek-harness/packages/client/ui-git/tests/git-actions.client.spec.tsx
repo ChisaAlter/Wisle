@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GitActionsProps } from '../src/client/GitActionsControl.tsx'
 import { GitActionsControl } from '../src/client/GitActionsControl.tsx'
 import type { VcsStatus } from '../src/client/git-logic.ts'
@@ -154,6 +154,8 @@ function mount(opts: {
   const view = render(
     <GitActionsControl
       {...allowAllAccess}
+      {...responsiveHooks()}
+      {...themeHooks()}
       useContextMenu={contextMenuHook()}
       usePanelInfo={opts.usePanelInfo ?? panelInfoStub}
       useResource={resourceStub}
@@ -423,6 +425,8 @@ describe('GitActionsControl', () => {
       : Promise.resolve(status({ aheadCount: 2 })))
     const shared = {
       ...allowAllAccess,
+      ...responsiveHooks(),
+      ...themeHooks(),
       useContextMenu: contextMenuHook(),
       surfaces: 0,
       terminalDrawer: 0,
@@ -570,6 +574,8 @@ describe('GitActionsControl', () => {
     b.rerender(
       <GitActionsControl
         {...allowAllAccess}
+        {...responsiveHooks()}
+        {...themeHooks()}
         useContextMenu={contextMenuHook()}
         usePanelInfo={panelInfoStub}
         useResource={resourceStub}

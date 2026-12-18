@@ -146,6 +146,7 @@ test('officialBuildReason honors explicit DSH_CLIENT_COMMIT_HASH and still rejec
     'apps/desktop-host/lib',
     'apps/web/dist',
     'native/system/packages/n',
+    `native/system/packages/${process.platform}-${process.arch}/bin`,
   ]) {
     fs.mkdirSync(path.join(harnessDir, rel), { recursive: true });
   }
@@ -159,6 +160,7 @@ test('officialBuildReason honors explicit DSH_CLIENT_COMMIT_HASH and still rejec
   fs.writeFileSync(path.join(harnessDir, 'tsconfig.client.json'), '{}\n');
   fs.writeFileSync(path.join(harnessDir, 'tsdown.config.ts'), 'export default {};\n');
   fs.writeFileSync(path.join(harnessDir, 'native/system/packages/n/package.json'), '{}\n');
+  fs.writeFileSync(path.join(harnessDir, 'native/system/packages', process.platform + '-' + process.arch, 'bin/system.node'), 'fixture');
   fs.writeFileSync(path.join(harnessDir, 'packages/p/a/lib/index.js'), 'export const h = 1;\n');
   const clientFile = path.join(harnessDir, 'packages/p/a/lib/client.js');
   fs.writeFileSync(clientFile, 'export const c = 1;\n');

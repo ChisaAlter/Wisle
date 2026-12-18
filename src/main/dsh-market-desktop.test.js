@@ -135,3 +135,24 @@ test('withoutMarketAliases strips the dropped dshmarket alias from the disable l
   );
   assert.deepEqual(withoutMarketAliases(undefined), []);
 });
+
+test('ensureDesktopMarket prunes stale legacy profile junction pointing to an outdated install path', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-market-stale-link-'));
+  try {
+    const source = makeSource(root);
+    const oldTarget = path.join(root, 'legacy-whale-isle');
+    fs.mkdirSync(oldTarget, { recursive: true });
+    const profileDir = path.join(root, 'profile');
+    const staleLink = path.join(profileDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-settings-market');
+    fs.mkdirSync(path.dirname(staleLink), { recursive: true });
+    fs.symlinkSync(oldTarget, staleLink, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.equal(fs.lstatSync(staleLink).isSymbolicLink(), true);
+
+    const result = ensureDesktopMarket({ sourceDir: source, profileDir });
+    assert.equal(result.ok, true);
+    assert.equal(fs.existsSync(staleLink), false, 'stale legacy junction must be unlinked');
+    assert.equal(fs.existsSync(oldTarget), true, 'unlinking junction must never delete its target directory');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1,10 +1,11 @@
 import { join } from 'node:path'
 import { Rolldown, type UserConfig } from 'tsdown'
-import { staticLinked } from '../tsdown.client.ts'
+import { clientBundle } from '../tsdown.client.ts'
 
-const bundle = staticLinked(
+// The Host entry is hand-written JavaScript, so tsc emits nothing for it under lib/types.
+const bundle = clientBundle(
   import.meta.dirname,
-  ['lib/types/index.js'],
+  ['src/index.js'],
 )
 
 /**
@@ -23,7 +24,7 @@ const highlightWorker: NonNullable<UserConfig['plugins']> = [{
   async load(id) {
     if (id !== '\0dsh-highlight-worker-source') return null
     const worker = await Rolldown.rolldown({
-      input: join(import.meta.dirname, 'src/markdown/highlight.worker.ts'), platform: 'browser',
+      input: join(import.meta.dirname, 'src/client/markdown/highlight.worker.ts'), platform: 'browser',
       transform: { define: { 'process.env.NODE_ENV': JSON.stringify('production') } },
     })
     try {
@@ -37,10 +38,9 @@ const highlightWorker: NonNullable<UserConfig['plugins']> = [{
 }]
 
 export default (options: Parameters<typeof bundle>[0]): UserConfig[] => bundle(options).map(config =>
-  config.name?.endsWith('ui-primitives') === true
+  config.name?.endsWith('ui-primitives/client') === true
     ? {
         ...config,
-        outputOptions: { ...(typeof config.outputOptions === 'object' ? config.outputOptions : {}), codeSplitting: false },
         plugins: [...(config.plugins as unknown[] ?? []), ...highlightWorker],
       }
     : config,

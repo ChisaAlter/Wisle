@@ -4,7 +4,7 @@ import {
   HIGHLIGHT_MAX_LINES,
   HIGHLIGHT_MAX_LINE_CHARS,
   type HighlightSpan,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CSSProperties } from 'react'
 
 /** Standard two-space indentation unit inserted and stripped by Tab / Shift+Tab. */

@@ -1,7 +1,7 @@
 import { createComposerFileIntake } from '../src/client/input/file-intake.ts'
 // @vitest-environment jsdom
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
-import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -148,8 +148,8 @@ function mount(
     summaryPresentation?: SessionSummary['presentation']
     /** Drop the session's summary row entirely (a session the list has not caught up with). */
     omitSummaryRow?: boolean
-    /** Classify the selected child as a subagent. */
-    summaryOrigin?: 'subagent'
+    /** Classify the selected child as a subagent or side conversation instead of an ordinary fork. */
+    summaryOrigin?: 'subagent' | 'side'
     /** Insert a first-level subagent between the root and selected child. */
     nestedSubagent?: boolean
     /** A composer block another plugin raised for this session. */
@@ -291,7 +291,7 @@ function mount(
           setPinned={setPinned}
           useSessions={props.useSessions}
           usePanelInfo={props.usePanelInfo}
-          useContextMenu={contextMenuHook()} useResource={useResource}
+          useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource}
           useSessionStatus={useSessionStatus}
           useSessionRetainInfo={() => undefined}
           useWorkspaces={props.useWorkspaces}
@@ -324,9 +324,10 @@ function mount(
           useTrajectory={unusedView}
           useConversationViews={useConversationViews}
           useInspectCall={selector => selector(undefined)}
+          useInspectRequest={selector => selector(undefined)}
           useSessions={props.useSessions}
           usePanelInfo={props.usePanelInfo}
-          useContextMenu={contextMenuHook()} useResource={useResource}
+          useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource}
           useSessionStatus={useSessionStatus}
           useSessionRetainInfo={() => undefined}
           useWorkspaces={props.useWorkspaces}
@@ -351,7 +352,7 @@ function mount(
         <InputBar
           sessionId={activeId}
           SessionProvider={({ children }) => children}
-          useContextMenu={contextMenuHook()} useResource={useResource}
+          useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource}
           useSession={useSession}
           useConversation={useConversation}
           useSessions={props.useSessions}
@@ -437,6 +438,7 @@ function mount(
       useSessions: bindSnapshotSelector(sessions),
       usePanelInfo: selector => selector({ activePanelId: null }),
       useContextMenu: contextMenuHook(),
+      ...responsiveHooks(), ...themeHooks(),
       useResource,
       useSessionStatus,
       useSessionRetainInfo: () => undefined,
@@ -474,6 +476,7 @@ function mount(
     useSessionStatus,
     useSessionRetainInfo: () => undefined,
     useContextMenu: contextMenuHook(),
+    ...responsiveHooks(), ...themeHooks(),
     useResource,
     useWorkspaces: bindSnapshotSelector(workspaces),
     ...allowAllAccess,
@@ -514,12 +517,8 @@ describe('Hero chrome', () => {
     expect(view.getByText('Preview')).toBeTruthy()
     expect(renderSlot).toHaveBeenCalledOnce()
     expect(renderSlot.mock.calls[0]?.[0]).toBe('conversation.hero.brand.mark')
-    const brandMarkOwner = renderSlot.mock.calls[0]?.[1]
-    if (brandMarkOwner === undefined || !('size' in brandMarkOwner) || !('className' in brandMarkOwner)) {
-      throw new Error('hero brand-mark owner must provide size and className')
-    }
-    expect(brandMarkOwner.size).toBe(34)
-    expect(brandMarkOwner.className).toBeTypeOf('string')
+    // The occupant receives only the requested edge; it styles its own mark.
+    expect(renderSlot.mock.calls[0]?.[1]).toEqual({ size: 34 })
     expect(renderSlot.mock.calls[0]?.[2]?.fallback).toBeTruthy()
   })
 
@@ -658,6 +657,14 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByText('Child').tagName).toBe('SPAN')
     fireEvent.click(root)
     expect(b.open).toHaveBeenCalledWith(sid('root'))
+  })
+
+  it('leads a side conversation back to its source without the subagent lineage', () => {
+    const b = mount(sessionSnapshotOf(), undefined, undefined, { summaryOrigin: 'side' })
+    fireEvent.click(b.view.getByRole('button', { name: 'Root' }))
+    expect(b.open).toHaveBeenCalledWith(sid('root'))
+    expect(b.view.getByText('Child').tagName).toBe('SPAN')
+    expect(b.lineageOwners.map(owner => owner.lineageSessionId)).toEqual([SID])
   })
 
   it('keeps intermediate subagent breadcrumbs navigable and the current crumb read-only', () => {
@@ -1119,14 +1126,13 @@ describe('ConversationRoot resident composer', () => {
     expect(b.actionsOwner().entries.find(entry => entry.id === 'trajectory')?.active).toBe(true)
   })
 
-  it('calculates the initial tab budget when ResizeObserver is unavailable', () => {
+  it('keeps every preferred View outside when ResizeObserver is unavailable', () => {
     vi.stubGlobal('ResizeObserver', undefined)
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
     const viewTabs = ['chat', 'trajectory', 'timeline'].map(id => ({ id, label: id }))
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true, headerOnly: true })
-    expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['chat', 'trajectory'])
+    expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['chat', 'trajectory', 'timeline'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
-    expect(b.actionsOwner().entries.map(entry => entry.id)).toEqual(['timeline'])
+    expect(b.actionsOwner().entries).toEqual([])
   })
 
   it('keeps an unpinned View selected without exposing its tab', () => {
@@ -1182,7 +1188,7 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('reuses the width budget on View roster and selection changes without a window resize listener', () => {
-    let width = 480
+    let width = 1000
     const readWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     const viewTabs: ViewTab[] = [
       { id: 'chat', label: 'Chat' },
@@ -1193,6 +1199,10 @@ describe('ConversationRoot resident composer', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
     act(() => { fireResize(b.view.getByRole('tablist').parentElement!, width) })
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
+    const row = b.view.getByRole('tablist').parentElement!
+    // Every preferred View stays outside until the first delivery; the budget never reads layout.
+    expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline', 'Inspector'])
+    act(() => { fireResize(row, 480) })
     expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
     expect(b.actionsOwner().entries.map(entry => entry.id)).toEqual(['inspector'])
@@ -1200,7 +1210,6 @@ describe('ConversationRoot resident composer', () => {
     expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
     expect(b.actionsOwner().entries.find(entry => entry.id === 'inspector')?.active).toBe(true)
     expect(b.view.getByRole('button', { name: zh['session.moreViews'] })).toBeTruthy()
-    const row = b.view.getByRole('tablist').parentElement!
     const rowReads = () => readWidth.mock.contexts.filter(element => element === row).length
     expect(rowReads()).toBe(0)
     width = 1000
@@ -1422,6 +1431,12 @@ describe('ConversationRoot resident composer', () => {
     }))
     expect(b.view.getByRole('alert').textContent).toContain('Message send failed (offline)')
     expect(b.view.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('marks the body with its occurrence variant for stylesheets scoped to the main Conversation', () => {
+    const b = mount(sessionSnapshotOf())
+    const content = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
+    expect(content.getAttribute('data-conversation-variant')).toBe('main')
   })
 
   it('publishes the column width as a px variable on the body for the shared width axis', () => {

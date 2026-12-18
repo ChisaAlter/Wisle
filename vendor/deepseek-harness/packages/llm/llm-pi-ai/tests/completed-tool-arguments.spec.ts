@@ -5,6 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
+import * as Retry from '@deepseek-ai/dsh-llm-retry'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -65,7 +66,10 @@ function responsesEvents(raw: string, prefix?: string, priorValid = false, prior
 
 function registerAdapter(ctx: Context, api: Api, baseURL: string): void {
   ctx.effect(() => ctx.llm.registerAdapter(['fixture'], new PiAiAdapter({
-    profiles: () => resolveProfiles({ fixture: { api, baseURL, models: [{ id: 'm' }], transport: 'sse' } }),
+    profiles: () => resolveProfiles({ fixture: {
+      api, baseURL, models: [{ id: 'm' }], transport: 'sse',
+      retryPolicy: { mode: 'normal', backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 } },
+    } }),
     resolveApiKey: () => Promise.resolve('fixture-key'),
     auth: memoryAuth(),
   })))
@@ -176,7 +180,7 @@ describe('completed tool-call arguments through the public runtime', () => {
     const { assembler } = await collect('openai-responses', events)
     expect(assembler.finish).toMatchObject({ kind: 'error' })
     expect(assembler.finish).toHaveProperty('failure.message', expect.stringContaining('upstream failure'))
-    expect(assembler.finish).not.toMatchObject({ failure: { code: 'MALFORMED_RESPONSE' } })
+    expect(assembler.finish).not.toMatchObject({ failure: { code: 'INVALID_TOOL_ARGUMENTS' } })
     expect(assembler.replayState).toBeUndefined()
   })
 
@@ -272,5 +276,41 @@ describe('completed tool-call arguments through the public runtime', () => {
       data: { reason: { kind: 'completed' } },
     })
     expect(server.requests).toHaveLength(2)
+  })
+
+  it('feeds a malformed call back to the model and executes its corrected call once with retries enabled', async () => {
+    const server = await mockServer([
+      { events: completionsEvents('{"tasks": [{"id": "probe"') },
+      { events: completionsEvents('{}') },
+      { events: [
+        JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'counted once' }, finish_reason: null }] }),
+        JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 2 } }),
+        '[DONE]',
+      ] },
+    ])
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    await ctx.plugin(Retry)
+    registerAdapter(ctx, 'openai-completions', server.url)
+    const loop = await mountAgentLoopTestHarness(ctx)
+    let executions = 0
+    ctx.effect(() => ctx.tools.register(defineContentToolFixture({
+      name: 'count', description: 'Count executions', parameters: {},
+      async execute() { executions++; return [{ type: 'text', text: 'counted' }] },
+    })))
+    const agent = await loop.create(brandString<SessionId>('malformed-retry'), { provider: 'fixture', model: 'm' })
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'count once' }] }))
+    await agent.whenIdle()
+    const events = agent.session.snapshotEvents()
+    expect(executions).toBe(1)
+    expect(server.requests).toHaveLength(3)
+    expect(events.filter(event => event.type === 'assistant/attempt')).toHaveLength(0)
+    expect(events.filter(event => event.type === 'llm/retry')).toHaveLength(0)
+    expect(events.filter(event => event.type === 'tool/result')).toMatchObject([
+      { data: { error: { code: 'INVALID_ARGS' }, message: { isError: true } } },
+      { data: { message: { isError: false } } },
+    ])
+    expect(events.find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
   })
 })

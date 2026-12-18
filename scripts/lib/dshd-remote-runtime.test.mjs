@@ -19,7 +19,7 @@ function writePackage(dir, manifest) {
 // node_modules/ holds what `npm ci` laid down from package-lock.json, including
 // one nested version conflict and scope symlinks back into packages/.
 function workspace(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-runtime-plan-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'dshd-runtime-plan-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const packagesDir = path.join(root, 'packages');
   const nodeModules = path.join(root, 'node_modules');

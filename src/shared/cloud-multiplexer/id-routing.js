@@ -41,6 +41,11 @@ const HOST_GLOBAL_NAMESPACES = new Set([
 
 /** Specific global methods inside mixed namespaces that also route local. */
 const HOST_GLOBAL_METHODS = new Set([
+  'models/catalog',
+  'models/initializeDefaultModel',
+  'desktopFiles/canOpen',
+  'desktopFiles/open',
+  'desktopFiles/applications',
   'session/modelCatalog',
   'session/initializeDefaultModel',
   'session/canOpenWorkspacePath',

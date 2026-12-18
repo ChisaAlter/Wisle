@@ -8,7 +8,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { END_TURN_NAME } from './contracts.ts'
-import type { ToolDefinition, ToolRegistrationOptions } from './contracts.ts'
+import type { ToolDefinition } from './contracts.ts'
 import { defineTool } from './schema.ts'
 
 /**
@@ -62,9 +62,8 @@ export function createEndTurnTool(): ToolDefinition {
 /**
  * Register the built-in `end_turn` tool in the calling context's tool registry scope.
  * @param ctx - context with `tools` service mounted.
- * @param options - optional step-time activation condition.
  * @returns the exact disposer that unregisters `end_turn`.
  */
-export function registerEndTurnTool(ctx: Context, options: ToolRegistrationOptions = {}): () => void {
-  return ctx.tools.register(createEndTurnTool(), options)
+export function registerEndTurnTool(ctx: Context): () => void {
+  return ctx.tools.register(createEndTurnTool())
 }

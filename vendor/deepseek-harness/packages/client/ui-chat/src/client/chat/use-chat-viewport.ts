@@ -1133,7 +1133,7 @@ export class ChatViewport {
 
   private pruneHistoryScrolling(): void {
     for (const target of this.historyScrolling) {
-      if (!(target instanceof HTMLElement) || this.elements?.scroller.contains(target) !== true) {
+      if (this.elements?.scroller.contains(target as Node) !== true) {
         this.historyScrolling.delete(target)
       }
     }
@@ -1198,9 +1198,10 @@ export class ChatViewport {
   }
 
   private readonly onHistoryScroll = (event: Event): void => {
-    if (event.target === this.elements?.scroller || event.target instanceof HTMLElement
-      && event.target.hasAttribute('data-step-process-body')) {
-      this.historyScrolling.add(event.target)
+    // A scroll event captured on the scroller targets the scroller or a scrolled descendant element.
+    const target = event.target as Element
+    if (target === this.elements?.scroller || target.hasAttribute('data-step-process-body')) {
+      this.historyScrolling.add(target)
     }
   }
 
@@ -1215,7 +1216,7 @@ export class ChatViewport {
   private readonly onHistoryRelease = (event: Event): void => {
     if (event.type === 'pointerup' || event.type === 'pointercancel') this.historyPointer = false
     if (event.type === 'touchend' || event.type === 'touchcancel') {
-      this.historyTouch = typeof TouchEvent !== 'undefined' && event instanceof TouchEvent && event.touches.length > 0
+      this.historyTouch = 'touches' in event && (event as TouchEvent).touches.length > 0
     }
     this.events?.history?.()
   }
@@ -1239,13 +1240,13 @@ export class ChatViewport {
       this.readerIntent = false
       this.events?.scrollEnd(true)
       this.reclaimBelow()
-    } else if (event.target instanceof HTMLElement && event.target.hasAttribute('data-step-process-body')) this.events?.scrollEnd(false)
+    } else if ((event.target as Element).hasAttribute('data-step-process-body')) this.events?.scrollEnd(false)
   }
 
   private readonly onIntent = (event: Event): void => {
     if (event.type === 'keydown' || event.type === 'pointerdown') {
-      if (event.target instanceof Element && event.target.closest('[data-composer-seat]') !== null) return
-      if (event.type === 'keydown' && (!(event instanceof KeyboardEvent) || !SCROLL_KEYS.has(event.key))) return
+      if ((event.target as Partial<Element>).closest?.('[data-composer-seat]') != null) return
+      if (event.type === 'keydown' && !SCROLL_KEYS.has((event as KeyboardEvent).key)) return
     }
     this.readerIntent = true
     this.events?.intent?.()
@@ -1261,8 +1262,8 @@ export class ChatViewport {
  */
 export function useChatViewport(): {
   viewport: ChatViewport
-  listRef: RefObject<HTMLDivElement>
-  columnRef: RefObject<HTMLDivElement>
+  listRef: RefObject<HTMLDivElement | null>
+  columnRef: RefObject<HTMLDivElement | null>
 } {
   const listRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)

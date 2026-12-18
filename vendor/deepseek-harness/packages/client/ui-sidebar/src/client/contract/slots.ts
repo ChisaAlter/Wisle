@@ -12,7 +12,7 @@
 import type { RefCallback } from 'react'
 import type {
   PropsRenderFactories, SlotHookFactory, HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 // Type-only: pulls ui-layout's SlotMap merge (the 'sidebar' entry) and its
@@ -23,7 +23,7 @@ import type { MainPanelId, ShellModeSnapshot, UseShellMode } from '@deepseek-ai/
 import type { createSidebarNavStore, SidebarChromeBridge, SidebarNavTabRow } from '../stores.ts'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
     /** Reuse a registered panel icon in navigation rows and menus. */
     'sidebar.panel.icon': {
@@ -119,11 +119,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /**
      * HOC layer around the inner content of the New-session row — the Tooltip
      * and button the shell passes as `children`, rendered only while the Peer
-     * may create Sessions. An occupant receives that content and returns it,
-     * possibly wrapped, together with its own controls, so it decorates the
-     * row without adding a wrapper element. Occupants nest around the content
-     * instead of rendering beside it: one that adds nothing must return
-     * `children`, and with no occupant the content renders unchanged.
+     * may create Sessions. Each occupant can render `children` with its own
+     * controls. Forwarded content sits in `[data-slot-children="sidebar.session.action"]`.
+     * An occupant that adds nothing must return `children`; with no occupant
+     * the content renders directly in the slot anchor.
      * Declared by this package's 'sidebar' entry.
      */
     'sidebar.session.action': { kind: 'hoc'; scope: 'root'; owner: SidebarSessionActionOwnerProps }

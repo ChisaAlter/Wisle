@@ -133,7 +133,7 @@ describe('pi-ai@1.3.0 SIWC patch hardening', () => {
     })
   })
 
-  it('appends ChatGPT usage URL on workplace individual usage limit exceeded errors', async () => {
+  it('shows the workspace administrator path on workplace individual usage limit exceeded errors', async () => {
     const mockFetch: typeof globalThis.fetch = () => Promise.resolve(new Response(
       JSON.stringify({
         error: {
@@ -155,7 +155,7 @@ describe('pi-ai@1.3.0 SIWC patch hardening', () => {
     const terminal = events.at(-1) as { type: string; error?: { errorMessage?: string } }
     expect(terminal.type).toBe('error')
     expect(terminal.error?.errorMessage).toContain('subscription_sharing_workplace_individual_usage_limit_exceeded')
-    expect(terminal.error?.errorMessage).toContain('https://chatgpt.com/settings/usage')
+    expect(terminal.error?.errorMessage).toContain('admin.openai.com → Workspace → Usage limits')
   })
 
   it('falls back to an ephemeral loopback port when port 1455 is in use and propagates the dynamic redirect_uri', async () => {
