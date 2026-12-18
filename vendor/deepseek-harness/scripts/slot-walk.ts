@@ -9,6 +9,9 @@ import { globSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import ts from 'typescript'
 
+/** Keep slot-derived generated artifacts stable across Node/ICU implementations. */
+const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
+
 /**
  * The module names under which slot owners merge into the `SlotMap` / standard-kit interfaces: the package root and
  * its `/client` subpath, which publish one declaration file.
@@ -293,7 +296,7 @@ export function declaredTypes(
 ): TypeDeclaration[] {
   return [...names]
     .flatMap(name => index.get(name) ?? [])
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => compareText(left.name, right.name))
 }
 
 /** Every slot-contract module block in one file, in source order. */
