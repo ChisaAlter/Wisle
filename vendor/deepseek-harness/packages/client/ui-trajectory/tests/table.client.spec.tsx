@@ -225,7 +225,7 @@ describe('TrajectoryTable', () => {
       .toMatchObject({ promptMessageDetail: message, previousPromptDetail: previous })
     const view = render(<TrajectoryTable turns={turns} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System Prompt', 'Tools'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System prompt', 'Tools'])
     const sources = () => [...view.container.querySelectorAll('[data-prompt-source]')].map(source => source.textContent)
     const groups = () => screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)
 
@@ -242,7 +242,7 @@ describe('TrajectoryTable', () => {
     expect(toolNames('Added tools')).toEqual(['writeWrite a file'])
     expect(toolNames('Removed tools')).toEqual(['bashRun a command'])
 
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     expect(screen.getByText(/Instructions in effect at this point/)).toBeTruthy()
     expect(sources()).toEqual(['harness:identityIdentity.', 'plan:statusPlan mode is off.'])
     fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
@@ -253,9 +253,9 @@ describe('TrajectoryTable', () => {
     // A rebuilt prompt presents only its tool changes, and none when the tools are unchanged.
     const rebuilt = render(<TrajectoryTable turns={layout({ previous, rebuilt: true, message })} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System Prompt', 'Tools'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System prompt', 'Tools'])
     expect(groups()).toEqual(['Added tools', 'Removed tools'])
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     // It was sent as shown, so it carries no note about incremental delivery.
     expect(screen.queryByText(/Instructions in effect at this point/)).toBeNull()
     expect([...rebuilt.container.querySelectorAll('[data-prompt-source]')].map(source => source.textContent))
@@ -263,7 +263,7 @@ describe('TrajectoryTable', () => {
     cleanup()
     render(<TrajectoryTable turns={layout({ previous: { ...previous, tools: prompt.tools }, rebuilt: true })} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['System Prompt', 'Tools'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['System prompt', 'Tools'])
     cleanup()
 
     // A catalog that only changed order says so instead of leaving the Update tab blank.
@@ -276,11 +276,11 @@ describe('TrajectoryTable', () => {
     // Per-source instructions decide emptiness: sources that are all blank leave no prompt.
     render(<TrajectoryTable turns={layout({ previous }, { ...prompt, sections: [{ name: 'memo', order: 3, text: '' }] })} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     expect(screen.getByText('No system prompt in this request')).toBeTruthy()
     cleanup()
 
-    // Without section metadata, the update diffs the retained prompt text and the System Prompt tab shows it whole.
+    // Without section metadata, the update diffs the retained prompt text and the System prompt tab shows it whole.
     const { sections: _previousSections, ...legacyPrevious } = previous
     const { sections: _promptSections, ...legacyPrompt } = prompt
     const legacyTurns = layout({ previous: { ...legacyPrevious, tools: prompt.tools } }, legacyPrompt)
@@ -288,7 +288,7 @@ describe('TrajectoryTable', () => {
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
     expect(groups()).toEqual(['System message updates'])
     expect(legacy.container.textContent).toContain('+Plan mode is off.')
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     expect(screen.queryByText(/Instructions in effect at this point/)).toBeNull()
     expect(legacy.container.querySelector('[data-prompt-source]')).toBeNull()
     cleanup()
@@ -296,7 +296,7 @@ describe('TrajectoryTable', () => {
     // An empty prompt without section metadata keeps its placeholder.
     render(<TrajectoryTable turns={layout({ previous }, { ...legacyPrompt, system: '' })} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     expect(screen.getByText('No system prompt in this request')).toBeTruthy()
   })
 
@@ -311,9 +311,9 @@ describe('TrajectoryTable', () => {
     }, t)
     const view = render(<TrajectoryTable turns={turns} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System Prompt'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Update', 'System prompt'])
     expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['System message updates'])
-    fireEvent.click(screen.getByRole('tab', { name: 'System Prompt' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'System prompt' }))
     expect([...view.container.querySelectorAll('[data-prompt-source]')].map(source => source.textContent))
       .toEqual(['plan:statusoff'])
   })

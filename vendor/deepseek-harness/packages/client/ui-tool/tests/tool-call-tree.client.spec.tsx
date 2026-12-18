@@ -200,7 +200,7 @@ describe('ToolCallTree', () => {
     expect(view.queryByText('Parent output')).toBeNull()
   })
 
-  it('closes an open program call when its Turn resets', () => {
+  it('closes an open program call when its Turn resets', async () => {
     const reset = createSnapshotStore(0)
     const block = {
       ...root('parent', { name: 'run_code', argsRaw: '{"code":"return 1","description":"Count"}' }),
@@ -211,7 +211,8 @@ describe('ToolCallTree', () => {
     expect(view.container.querySelector('[data-chat-call-id="child"]')).not.toBeNull()
 
     act(() => { reset.set(1) })
-    expect(view.container.querySelector('[data-chat-call-id="child"]')).toBeNull()
+    expect(view.container.querySelector('[data-chat-call-id="child"]')?.closest('[aria-hidden="true"][inert]')).not.toBeNull()
+    await waitFor(() => { expect(view.container.querySelector('[data-chat-call-id="child"]')).toBeNull() })
     expect(view.container.querySelector('[data-program-call] [data-disclosure-row]')?.getAttribute('aria-expanded')).toBe('false')
   })
 

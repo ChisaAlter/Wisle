@@ -1,7 +1,7 @@
 /** Durable crash-tail recognition for one recoverable interactive tool call. */
 
 import type { ToolCallBlock } from '@deepseek-ai/dsh-llm'
-import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionSeq } from './types.ts'
 
 /** One already-recorded tool call that can safely re-enter its interaction gate. */
 export interface PendingInteractionResumePlan {

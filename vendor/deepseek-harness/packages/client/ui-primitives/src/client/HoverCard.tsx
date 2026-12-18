@@ -31,16 +31,6 @@ interface CardPosition {
 const ANCHORED: CardPosition = {}
 
 /**
- * `inert` marks a retained exit frame as fully deactivated. It must come from
- * the LOGICAL open flag, never `data-state`: the enter recipe's first frame is
- * already `closed`. React 18's DOM typings predate the attribute, so it rides
- * an attribute spread instead of a typed prop.
- */
-function inertWhen(inactive: boolean): Record<string, string> {
-  return inactive ? { inert: '' } : {}
-}
-
-/**
  * Render an anchor with a hover-triggered preview card, independently of nested tooltips.
  * Touch entry does not open a preview or intercept the anchor's action.
  * @param props.anchor - the hover target (rendered in place inside a wrapper span).
@@ -336,7 +326,7 @@ export function HoverCard({
       data-closing={closing || undefined}
       data-dsh-motion={compactMotion ? 'popover' : undefined}
       data-state={compactMotion ? cardState : closing ? 'closed' : 'open'}
-      {...inertWhen(!active)}
+      inert={!active}
       style={{
         positionAnchor: compact ? anchorName : undefined,
         left: pos.left, top: pos.top, width: pos.width, maxWidth: pos.maxWidth, maxHeight: pos.maxHeight,

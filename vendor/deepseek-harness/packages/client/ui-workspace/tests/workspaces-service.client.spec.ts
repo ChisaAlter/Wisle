@@ -806,11 +806,11 @@ describe('UiWorkspaceService', () => {
     ['Ungrouped', ''],
   ])('saves a Manual fork child directly above its source in %s and the flat list', async (_name, key) => {
     const members = [sid('one'), sid('source'), sid('three')]
+    const workspaces = workspaceState(key === '' ? [] : [workspace(wid('a'), members)])
+    const cwd = key === '' ? workspaces.scratchCwd! : '/w/a'
     const b = bench({
-      workspaces: workspaceState(key === '' ? [] : [workspace(wid('a'), members)]),
-      sessions: sessionState([
-        summary('one', { updatedAt: 3 }), summary('source', { updatedAt: 2 }), summary('three', { updatedAt: 1 }),
-      ]),
+      workspaces,
+      sessions: sessionState(members.map((id, i) => summary(id, { updatedAt: 3 - i, cwd }))),
     })
     b.view.actions.setOrderBy('manual', { [key]: members, [FLAT_SESSION_ORDER_KEY]: members })
     b.sessions.fork.mockImplementationOnce(async (options) => {

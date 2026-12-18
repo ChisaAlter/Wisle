@@ -204,7 +204,7 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
     await jobsRegion.waitFor({ state: 'hidden' })
     await expectConsistent('after the Session panel closed')
 
-    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.locator('[data-dshd-caption="title"] [data-context-menu-trigger]').click()
     await page.getByRole('menuitem').first().waitFor()
     await page.keyboard.press('Escape')
     await expectConsistent('after the Session menu closed')

@@ -658,13 +658,16 @@ describe('model list editing', () => {
   })
 
   it('refuses apply when Off is the only checked thinking intensity in fallback checkbox mode', async () => {
-    await mountSection({ withReasoningSchema: false })
+    const { mutate } = await mountSection({ withReasoningSchema: false })
     openEditor('openai')
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'acme-think' } })
     fireEvent.click(screen.getByLabelText(`${en['effort.off']} 1`))
-    expect(buttonNamed(en.apply).disabled).toBe(true)
-    expect(screen.getByText(`${en.model} 1: ${en.effortOffAlone}`, { selector: ':not([class*="visuallyHidden"])' })).toBeTruthy()
+    fireEvent.click(buttonNamed(en.apply))
+    const group = screen.getByRole('group', { name: en.effortOffAlone })
+    expect(group.getAttribute('aria-invalid')).toBe('true')
+    expect(within(group).getByText(en.effortOffAlone)).toBeTruthy()
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('drops reasoningEfforts when every thinking intensity is unchecked in fallback checkbox mode', async () => {
@@ -810,6 +813,7 @@ describe('model list editing', () => {
     // from handing the catalog back, which is what the reset affordance does.
     expect(screen.getByText(en.modelsCustomized)).toBeTruthy()
     fireEvent.click(screen.getByText(en.resetModels))
+    expandModel(1)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('adapter-default')
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
@@ -1275,14 +1279,17 @@ describe('endpoint interrogation', () => {
     expect(screen.getByRole('button', { name: en.addModel, hidden: true }).closest('[hidden]')).not.toBeNull()
 
     fireEvent.click(screen.getByText(en.fetchModels))
-    const failure = await screen.findByText(en.fetchEmpty)
+    const failure = await screen.findByRole('alert')
+    expect(failure.textContent).toContain(en.fetchEmpty)
     expect(failure.closest('[hidden]')).toBeNull()
 
-    // Unfolding leaves it where it is: under the heading, above the rows.
+    // The trigger keeps its accessible description while the list is toggled.
+    const fetch = screen.getByRole('button', { name: en.fetchModels })
+    const reason = document.getElementById(fetch.getAttribute('aria-describedby') ?? '')
+    expect(reason?.textContent).toBe(en.fetchEmpty)
     fireEvent.click(screen.getByRole('button', { name: en.models }))
-    expect(failure.isConnected).toBe(true)
-    expect(failure.compareDocumentPosition(screen.getByRole('button', { name: en.addModel }))
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('alert')).toBe(failure)
+    expect(reason?.isConnected).toBe(true)
   })
 
   it('can be asked for a configured route even with no endpoint', async () => {
@@ -1630,7 +1637,7 @@ describe('hand-declared providers', () => {
     expect(key.getAttribute('aria-invalid')).toBe('false')
     expect(buttonNamed(en.apply).disabled).toBe(false)
     fireEvent.click(screen.getByText(en.apply))
-    expect(screen.getByText(en.keyRequired).className).toMatch(/error/)
+    expect(screen.getByText(en.keyRequired, { selector: 'p' }).className).toMatch(/error/)
     expect(key.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(key)
     expect(mutate).not.toHaveBeenCalled()
@@ -1833,8 +1840,8 @@ describe('hand-declared providers', () => {
     // The row's four fields pass, so none is marked: its reasoning levels are the only fault.
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(within(screen.getByRole('group', { name: `${en.modelReasoning} 1` })).getByText(en.modelReasoningNeedsLevel)).toBeTruthy()
-    expect(invalidFields()).toEqual([])
-    expect(modelRow(1).hasAttribute('data-invalid')).toBe(false)
+    expect(invalidFields()).toEqual([`${en.modelReasoning} 1`])
+    expect(modelRow(1).hasAttribute('data-invalid')).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
 
     // Turning the levels off repairs the row, and the same action then writes it.
@@ -1968,7 +1975,7 @@ describe('hand-declared providers', () => {
     expect(mutate).not.toHaveBeenCalled()
   })
 
-  it('describes a rejected route id as a fault and keeps static guidance', () => {
+  it('replaces route guidance with the reason an id was rejected', () => {
     mountCard()
     const routeField = screen.getByLabelText(en.customRoute)
     // Same split the key field makes: what the user got wrong reads as a
@@ -1978,7 +1985,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(routeField, { target: { value: '2' } })
     expect(routeField.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(routeField.getAttribute('aria-describedby') ?? '')?.textContent).toBe(en.customRouteInvalid)
-    expect(screen.getByText(en.customRouteHint).className).toMatch(/advancedHint/)
+    expect(screen.queryByText(en.customRouteHint)).toBeNull()
 
     fireEvent.change(routeField, { target: { value: 'openai' } })
     expect(routeField.getAttribute('aria-invalid')).toBe('true')
@@ -2100,7 +2107,7 @@ describe('hand-declared providers', () => {
     expect(screen.queryByText(en.customRouteInvalid)).toBeNull()
     expect(screen.getByText(en.customRouteHint)).toBeTruthy()
     expect(invalidFields()).toEqual([en.baseUrl])
-    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    expect(screen.getByText(en.customNeedsModels, { selector: 'p' })).toBeTruthy()
 
     // An address of spaces alone is reported once, as no valid URL.
     fireEvent.change(baseUrl, { target: { value: '   ' } })
@@ -2110,7 +2117,7 @@ describe('hand-declared providers', () => {
     fireEvent.change(baseUrl, { target: { value: 'https://acme.test/v1' } })
     expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
     expect(invalidFields()).toEqual([])
-    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    expect(screen.getByText(en.customNeedsModels, { selector: 'p' })).toBeTruthy()
 
     // The list has a row now. That the row has no id yet appeared after the
     // refused create, so it waits for the next one.
@@ -2260,12 +2267,12 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
     expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()
     create()
-    expect(screen.getByText(en.customNeedsBaseUrl)).toBeTruthy()
+    expect(screen.getByText(en.customNeedsBaseUrl, { selector: 'p' })).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByLabelText(en.baseUrl))
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
-    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    expect(screen.getByText(en.customNeedsModels, { selector: 'p' })).toBeTruthy()
     create()
-    expect(screen.getByText(en.customNeedsModels)).toBeTruthy()
+    expect(screen.getByText(en.customNeedsModels, { selector: 'p' })).toBeTruthy()
     // The list has no field of its own to take the keyboard.
     expect(invalidFields()).toEqual([])
 
@@ -2447,7 +2454,7 @@ describe('hand-declared providers', () => {
     expect(key.getAttribute('aria-invalid')).toBe('false')
     expect(buttonNamed(en.create).disabled).toBe(false)
     fireEvent.click(screen.getByText(en.create))
-    expect(screen.getByText(en.keyRequired).className).toMatch(/error/)
+    expect(screen.getByText(en.keyRequired, { selector: 'p' }).className).toMatch(/error/)
     expect(invalidFields()).toEqual([en.keyInput])
     expect(document.activeElement).toBe(key)
     expect(mutate).not.toHaveBeenCalled()
@@ -2520,7 +2527,7 @@ describe('hand-declared providers', () => {
 
     // Route, endpoint, and models are all satisfied, so reporting one of
     // them would print a second, false fault beside the real one.
-    expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
+    expect(screen.getByText(en.keyIllegalCharacters, { selector: 'p' })).toBeTruthy()
     expect(invalidFields()).toEqual([en.keyInput])
     expect(screen.queryByText(en.customNeedsModels)).toBeNull()
     expect(screen.queryByText(en.customNeedsBaseUrl)).toBeNull()

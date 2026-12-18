@@ -340,12 +340,14 @@ describe('exec-host search', () => {
       .toEqual({ root: '.', paths: [path.join('a.ts'), path.join('b.ts'), path.join('deep', 'c.ts')] })
   })
 
-  it('fails as SEARCH_RAW_OUTPUT_OVERFLOW past the output cap, locally and on the exec host', async () => {
+  it('stops a local stream at the output cap and rejects truncated exec-host output', async () => {
     for (const execHosts of [inProcess(), 'daemon'] as const) {
       const ctx = await owned(execHosts, { rawOutputMaxBytes: 64 })
       for (const [name, args] of [['glob', { pattern: '**' }], ['grep', { pattern: 'needle' }]] as const) {
         const [local, execHostResult] = [await callLocal(ctx, name, args), await callOnExecHost(ctx, name, args)]
-        expect([code(local), code(execHostResult)]).toEqual(['SEARCH_RAW_OUTPUT_OVERFLOW', 'SEARCH_RAW_OUTPUT_OVERFLOW'])
+        expect(local.isError).toBe(false)
+        expect(text(local)).toContain('stopped early')
+        expect(code(execHostResult)).toBe('SEARCH_RAW_OUTPUT_OVERFLOW')
         expect(text(execHostResult)).toMatch(/over the 64-byte cap; narrow pattern, path, or include and retry/)
       }
     }

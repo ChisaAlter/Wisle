@@ -5,17 +5,6 @@ import { TextShimmer } from './TextShimmer.tsx'
 import { usePresence } from './usePresence.ts'
 import css from './DisclosureRow.module.css'
 
-/**
- * `inert` fully deactivates a retained exit frame: it leaves the a11y tree and
- * blocks focus and keyboard activation on every descendant. Gate it on the
- * LOGICAL open flag, never `data-state` — the fade recipe's first frame is
- * already `closed`, and the body must stay reachable then. React 18's DOM
- * typings predate the attribute, so it rides an attribute spread.
- */
-function inertWhen(inactive: boolean): Record<string, string> {
-  return inactive ? { inert: '' } : {}
-}
-
 /** Shared 24px disclosure chrome for compact flow rows. */
 export interface DisclosureRowProps {
   icon: ReactNode
@@ -162,7 +151,7 @@ export const DisclosureRow = memo(function DisclosureRow({
         {headerAccessory}
       </div>
       {mounted && body != null && (
-        <div data-dsh-motion="fade" data-state={state} aria-hidden={open ? undefined : true} {...inertWhen(!open)}>{body}</div>
+        <div data-dsh-motion="fade" data-state={state} aria-hidden={open ? undefined : true} inert={!open}>{body}</div>
       )}
     </div>
   )

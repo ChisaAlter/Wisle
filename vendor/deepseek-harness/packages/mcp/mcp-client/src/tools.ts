@@ -561,7 +561,7 @@ export function createProjectContent(
  */
 export async function callMcpRemoteTool(
   client: Client,
-  opts: Pick<ToolBridgeOptions, 'toolCallTimeoutMs' | 'signal' | 'redact'> & { serverName?: string },
+  opts: Pick<ToolBridgeOptions, 'toolCallTimeoutMs' | 'signal' | 'redact' | 'recovery'> & { serverName?: string },
   tool: McpListedTool,
   args: Record<string, unknown>,
   execution: ToolExecution,
@@ -597,7 +597,7 @@ export async function callMcpRemoteTool(
     // and generation closure are reported as their own reasons instead.
     execution.signal.throwIfAborted()
     opts.signal.throwIfAborted()
-    throw mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
+    throw opts.recovery?.refusal(error) ?? mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
   }
   if (result.isError !== true) {
     const failure = outputCheck === undefined ? undefined : outputCheck.check(result.structuredContent)

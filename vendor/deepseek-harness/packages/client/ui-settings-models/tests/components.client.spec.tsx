@@ -448,7 +448,6 @@ describe('ModelsSection', () => {
     expect(screen.queryByRole('button', { name: providerCopy(en.removeProvider, TEAM_TARGET) })).toBeNull()
 
     const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) })
-    // The open row drops its Edit button, so the row is found before the click.
     const card = edit.closest('li')!
     fireEvent.click(edit)
     fireEvent.click(within(card).getByText(en.customized))
@@ -457,16 +456,18 @@ describe('ModelsSection', () => {
     const url = within(card).getByLabelText<HTMLInputElement>(en.baseUrl)
     expect([url.value, url.placeholder, url.disabled]).toEqual(['', 'https://hub.example/v1', false])
     expect(within(card).getByLabelText<HTMLInputElement>(en.customDisplayName).placeholder).toBe('Team Gateway')
-    const protocol = within(card).getByLabelText<HTMLSelectElement>(en.customApi)
-    expect([...protocol.options].map(option => option.value)).toEqual(['openai-completions', 'openai-responses', 'anthropic-messages'])
-    expect(protocol.value).toBe('anthropic-messages')
+    const protocol = within(card).getByLabelText(en.customApi)
+    expect(protocol.textContent).toBe(en.protocolAnthropicMessages)
+    fireEvent.click(protocol)
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+      en.protocolOpenAiCompletions, en.protocolOpenAiResponses, en.protocolAnthropicMessages,
+    ])
     expect(mutate).not.toHaveBeenCalled()
   })
 
   it('stores a key typed for a pi-ai provider row under the reference the row names, without a settings write', async () => {
     const { mutate, set } = await mountFace(await withProviderRows())
     const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, TEAM_TARGET) })
-    // The open row drops its Edit button, so the row is found before the click.
     const card = edit.closest('li')!
     fireEvent.click(edit)
     fireEvent.change(within(card).getByLabelText<HTMLInputElement>(en.keyInput), { target: { value: 'sk-team' } })
@@ -479,7 +480,6 @@ describe('ModelsSection', () => {
     const { mutate } = await mountFace(await withProviderRows())
     expect(screen.queryByRole('button', { name: providerCopy(en.removeProvider, BUNDLE_TARGET) })).toBeNull()
     const edit = screen.getByRole('button', { name: providerCopy(en.editProvider, BUNDLE_TARGET) })
-    // The open row drops its Edit button, so the row is found before the click.
     const card = edit.closest('li')!
     fireEvent.click(edit)
     fireEvent.click(within(card).getByText(en.customized))
@@ -518,7 +518,6 @@ describe('ModelsSection', () => {
     scripted.face.credentials.describe.mockResolvedValue(remoteFail('credentials unavailable', 'gateway/internal'))
     await mountFace(scripted)
     const edit = screen.getByRole('button', { name: openaiCopy(en.editProvider) })
-    // The open row drops its Edit button, so the row is found before the click.
     const row = within(edit.closest('li')!)
     fireEvent.click(edit)
     expect(row.getByText(en.keyFallbackUnchecked)).toBeTruthy()
@@ -651,8 +650,9 @@ describe('ModelsSection', () => {
     fireEvent.change(key, { target: { value: 'sk-unsaved-draft' } })
     act(() => { controller.store.update((state) => { state.status = 'loading' }) })
     expect((key as HTMLInputElement).value).toBe('sk-unsaved-draft')
-    // The open row offers no Edit, and no other row opens over the draft until the refresh lands.
-    expect(screen.queryByRole('button', { name: deepSeekCopy(en.editProvider) })).toBeNull()
+    // Only the open row can be toggled while the provider list refreshes.
+    expect(edit.getAttribute('aria-expanded')).toBe('true')
+    expect(edit.textContent).toBe(en.collapse)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: openaiCopy(en.editProvider) }).disabled).toBe(true)
     // The card's own Cancel still dismisses it during the refresh.
     fireEvent.click(screen.getByText(en.cancel))
@@ -2146,12 +2146,12 @@ describe('ModelsSection', () => {
 
     fireEvent.click(within(row).getByRole('button', { name: deepSeekCopy(en.editProvider) }))
     // The row head names the card and the route id its settings are stored
-    // under, so the editor adds no title of its own and the row no second Edit.
+    // under, so the editor adds no title of its own.
     expect(row.className).toContain('rowCardOpen')
     expect(within(row).getAllByText('DeepSeek')).toHaveLength(1)
     expect(within(row).getByText('deepseek-official').className).toContain('editorRoute')
     expect(within(row).getByLabelText(en.keyInput)).toBeTruthy()
-    expect(within(row).queryByRole('button', { name: deepSeekCopy(en.editProvider) })).toBeNull()
+    expect(within(row).getByRole('button', { name: deepSeekCopy(en.editProvider), expanded: true }).textContent).toBe(en.collapse)
 
     fireEvent.click(within(row).getByText(en.cancel))
     expect(screen.queryByLabelText(en.keyInput)).toBeNull()
@@ -2167,7 +2167,7 @@ describe('ModelsSection', () => {
     fireEvent.click(within(row).getByRole('button', { name: openaiCopy(en.editProvider) }))
     expect(within(row).getByRole('button', { name: en.keyReplace })).toBeTruthy()
     expect(within(row).getAllByText('openai')).toHaveLength(1)
-    expect(within(row).queryByRole('button', { name: openaiCopy(en.editProvider) })).toBeNull()
+    expect(within(row).getByRole('button', { name: openaiCopy(en.editProvider), expanded: true }).textContent).toBe(en.collapse)
     expect(within(row).getByRole('button', { name: openaiCopy(en.removeProvider) })).toBeTruthy()
   })
 
@@ -2650,12 +2650,12 @@ describe('input types', () => {
   it('declares input types per model row and writes the canonical order', async () => {
     const { mutate } = await mountSection()
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
-    await screen.findByLabelText(en.keyInput)
+    await screen.findByRole('button', { name: en.keyReplace })
     fireEvent.click(screen.getByText(en.customized))
     fireEvent.click(screen.getByText(en.addModel))
     const ids = screen.getAllByLabelText(new RegExp(en.modelId))
     fireEvent.change(ids[0] as HTMLInputElement, { target: { value: 'vision-model' } })
-    fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
+    expandRow(1)
     const inputs = screen.getByRole('group', { name: `${en.modelInputTypes} 1` })
     const image = within(inputs).getByRole('checkbox', { name: en.modelInputImage })
     await waitFor(() => { expect(image.hasAttribute('disabled')).toBe(false) })
@@ -3347,6 +3347,7 @@ it('opens the localized signed-in account row in the shared model editor', async
   expect(within(item).getByText(en.accountSignedIn)).toBeTruthy()
   fireEvent.click(within(item).getByRole('button', { name: providerCopy(en.editProvider,
     { provider: 'deepseek-account', displayName: en.deepSeekAccount }) }))
+  expandRow(1)
   expect(within(item).getByLabelText(`${en.modelId} 1`)).toHaveProperty('value', 'deepseek-v4-flash')
   expect(within(item).queryByLabelText(en.keyInput)).toBeNull()
   expect(within(item).queryByLabelText(en.baseUrl)).toBeNull()
@@ -3384,9 +3385,9 @@ it('migrates account model edits and id renames without losing legacy capacities
   const { writeSettings, storeCredential } = renderAccountEditor({
     models: [legacy], modelOverrides: { 'deepseek-v4-flash': { maxTokens: 12_000 } },
   })
-  expect(screen.getByLabelText(`${en.modelName} 1`)).toHaveProperty('value', 'Personal')
-  expect(screen.queryByLabelText(`${en.modelId} 2`)).toBeNull()
   expandRow(1)
+  expect(screen.getByLabelText(`${en.modelName} 1`)).toHaveProperty('value', 'Personal')
+  expect(screen.queryByLabelText(`${en.modelAdvanced} 2`)).toBeNull()
   expect(screen.getByLabelText(`${en.contextWindow} 1`)).toHaveProperty('value', '300K')
   expect(screen.getByLabelText(`${en.maxTokens} 1`)).toHaveProperty('value', '12K')
   fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'personal-model' } })
@@ -3442,6 +3443,7 @@ it('disables a removed account model and restores the inherited catalog through 
   const reset = renderAccountEditor({ models: [{ id: 'manual-model', contextWindow: 300_000 }],
     modelOverrides: { 'manual-model': { maxTokens: 16_000 } } })
   fireEvent.click(screen.getByText(en.resetModels))
+  expandRow(1)
   expect(screen.getByLabelText(`${en.modelId} 1`)).toHaveProperty('value', 'deepseek-v4-flash')
   fireEvent.click(screen.getByText(en.apply))
   await waitFor(() => { expect(reset.writeSettings).toHaveBeenCalledWith('llm-deepseek-account', [
@@ -3564,10 +3566,10 @@ it('hides duplicate row title on edit and opens customized settings immediately 
   fireEvent.click(screen.getByRole('button', { name: 'Edit Healthy Route (openai)' }))
   const healthyCard = screen.getAllByRole('listitem').find(item => item.textContent?.includes('Healthy Route')) as HTMLElement
   expect(within(healthyCard).getAllByText('Healthy Route')).toHaveLength(1)
-  expect((healthyCard.querySelector('details') as HTMLDetailsElement | null)?.open).toBe(false)
+  expect(within(healthyCard).getByRole('button', { name: en.customized }).getAttribute('aria-expanded')).toBe('false')
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit Broken Route (deepseek-official)' }))
   const brokenCard = screen.getAllByRole('listitem').find(item => item.textContent?.includes('Broken Route')) as HTMLElement
   expect(within(brokenCard).getAllByText('Broken Route')).toHaveLength(1)
-  expect((brokenCard.querySelector('details') as HTMLDetailsElement | null)?.open).toBe(true)
+  expect(within(brokenCard).getByRole('button', { name: en.customized }).getAttribute('aria-expanded')).toBe('true')
 })

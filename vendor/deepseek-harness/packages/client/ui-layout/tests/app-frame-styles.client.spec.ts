@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/AppFrame.module.css', import.meta.url)), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
-const column = ":global([data-platform='darwin']) .frame:not([data-sidebar-drawer]) .sidebarCol"
-const fullscreen = ":global([data-platform='darwin'][data-fullscreen]) .frame:not([data-sidebar-drawer]) .sidebarCol"
+const column = ":global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol"
+const fullscreen = column.replace("[data-platform='darwin']", "[data-platform='darwin'][data-fullscreen]")
 const fillLayer = 'linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill))'
 
 /**
@@ -37,7 +37,8 @@ describe('AppFrame.module.css', () => {
     expect(material).toContain(`background: ${fillLayer}, linear-gradient(`)
     expect(material).toContain('var(--dsw-specific-sidebar-tint);')
     expect(rule(fullscreen)).toBe('--dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);')
-    expect(rule('.sidebarCol')).toContain('background: var(--dsw-specific-sidebar-fill);')
+    expect(rule('.sidebarCol')).toContain('background-color: transparent;')
+    expect(rule('.sidebarCol')).toContain('background-image: var(--dsh-sidebar-ambient-wash, none);')
   })
 
   it('transitions the registered fill color without positioning the column', () => {

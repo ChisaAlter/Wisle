@@ -46,7 +46,14 @@
 
       Verify your work by running the code or tests. Keep answers brief and factual.
 
-# Pin the schema across operating systems; this scenario executes no shell tool.
+# Pin the recorded tool schema independently of the sandbox providers.
+# This scenario executes no shell tool.
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: false
+
 - id: bash-sandbox
   disabled: false
 

@@ -38,7 +38,7 @@ import {
 } from './constants.ts'
 export { TurnStoppingConvergenceGate } from './turn-stopping-gate.ts'
 export type { TurnStoppingGateDecision, TurnStoppingGateOptions } from './turn-stopping-gate.ts'
-import { pendingInteractionResumePlan } from './pending-interaction-recovery.ts'
+import { pendingInteractionResumePlan } from '@deepseek-ai/dsh-session'
 import type {} from './runtime-context.ts'
 
 /** Fiber states that cannot own or serve a new lifecycle. */

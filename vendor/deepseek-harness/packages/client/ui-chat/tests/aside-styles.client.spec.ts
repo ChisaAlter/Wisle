@@ -63,7 +63,7 @@ describe('Chat View against the lengths the Conversation publishes for live layo
     const readers = [...css.matchAll(/var\(--dsh-(?:composer-height|conversation-viewport-height)/g)]
     expect(readers).toHaveLength(1)
     expect(declarationsOf('.toBottomSlot:is(:global([data-conversation-scroll]) *)'))
-      .toContain('bottom: calc(var(--dsh-composer-height, 152px) + 16px)')
+      .toContain('bottom: calc(var(--dsh-composer-height, 0px) + 16px)')
   })
 
   it('reads the end inset the Conversation body publishes and derives none of its own', () => {

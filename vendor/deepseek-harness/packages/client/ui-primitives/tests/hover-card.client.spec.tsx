@@ -651,6 +651,8 @@ describe('HoverCard', () => {
 
     // Leaving before re-enabling does not open the card.
     view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled />)
+    expect(screen.getByText('card body').closest('[aria-hidden="true"][inert]')).not.toBeNull()
+    act(() => { vi.advanceTimersByTime(PRESENCE_EXIT_MS) })
     expect(screen.queryByText('card body')).toBeNull()
     fireEvent.pointerLeave(wrapper, { pointerType: 'mouse' })
     view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled={false} />)

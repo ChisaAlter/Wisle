@@ -27,8 +27,8 @@ export const zh = {
   install: '安装并启用',
   installing: '正在安装…',
   connect: '连接账号',
-  'builds-blocked': '以下包声明了安装脚本，pnpm 默认不运行。允许后，脚本会以你的权限在本机运行，授权保存在当前 profile，之后不再询问。只在信任这些包时允许。',
-  approveBuilds: '允许这些脚本并重试',
+  'builds-blocked': '以下包声明了安装脚本，pnpm 默认不运行。允许后，脚本会以你的权限在本机运行，授权将保存在当前配置中，之后不再询问。只在信任这些包时允许。',
+  approveBuilds: '允许并重试',
   'install-failed': '安装失败。可重试，或在「插件」页的「连接器」里安装。',
 } satisfies Record<string, string>
 
@@ -64,8 +64,8 @@ export const en = {
   install: 'Install and enable',
   installing: 'Installing…',
   connect: 'Connect account',
-  'builds-blocked': 'These packages have install scripts that pnpm did not run. Once allowed, the scripts run here with your permissions, and the permission is saved in this profile. Allow only packages you trust.',
-  approveBuilds: 'Allow these scripts and retry',
+  'builds-blocked': 'These packages have install scripts that pnpm did not run. Once allowed, the scripts run here with your permissions, and the permission is saved in your current configuration. Allow only packages you trust.',
+  approveBuilds: 'Allow & retry',
   'install-failed': 'Could not install. Retry, or install it from Connectors in Plugins.',
 } satisfies Record<RecommendationKey, string>
 

@@ -508,7 +508,7 @@ describe('deriveTrajectoryLayout', () => {
       group.cells.map(cell => [cell.index, cell.kind, cell.previewMarkdown ?? cell.text])))).toEqual([
       [[1, 'user', 'imported question'], [2, 'message', 'imported answer']],
       [
-        [3, 'system', 'Initial System Prompt'],
+        [3, 'system', 'Initial system prompt'],
         [4, 'user', 'follow-up'],
         [5, 'context', 'environment'],
         [6, 'message', 'continued'],

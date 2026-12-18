@@ -63,41 +63,21 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Required services (cordis fiber inject): the slot registry, workspace UI service, and locale. */
 export const inject = ['slots', 'uiWorkspace', 'locale']
 
-/**
- * Client plugin body: register the dialog's dictionaries and both Factory
- * definitions, all owned by this plugin's fiber.
- * @param ctx - client root context.
- */
-export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'directory-picker-browse: dialog dictionaries')
-
-  // Each flow entry declares its own `.remote` child hole (the registry
-  // rejects a child key declared twice, so one shared key cannot serve both
-  // parents). The dialog renders the hole through its local/remote tab
-  // strip; an unoccupied hole leaves the strip unrendered and the local
-  // pane alone. Occupancy rides a HostObservable per hole, the same shape
-  // ui-workspace uses for the flow holes themselves.
-  const remoteFlowSource = (hole: RemoteFlowSlotName): HostObservable<boolean> => ({
-    getSnapshot: () => ctx.slots.entries(hole).length > 0,
-    subscribe: listener => ctx.slots.subscribe(hole, listener),
-  })
-  const preferenceHandle = createPickerPreferenceStore()
-  const preferenceInstance = preferenceHandle.create()
-  const preferences: typeof preferenceHandle = { ...preferenceHandle, create: () => preferenceInstance }
+function nativeDirectoryPicker() {
   const shell = (globalThis as typeof globalThis & { shell?: {
     platform?: string
     pickWorkspaceDirectory?: (options: { defaultPath?: string; title: string }) => Promise<string | null>
   } }).shell
-  const pickNativeDirectory = shell?.platform === 'win32' && typeof shell.pickWorkspaceDirectory === 'function'
+  return shell?.platform === 'win32' && typeof shell.pickWorkspaceDirectory === 'function'
     ? shell.pickWorkspaceDirectory.bind(shell)
     : undefined
-  const injected = (remoteHole: RemoteFlowSlotName) => (): BrowseFlowSlotInjected => ({
-    listDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),
-    createDirectory: (path, name) => ctx.uiWorkspace.createDirectory(path, name),
-    pickNativeDirectory,
-    hooks: { remoteFlow: remoteFlowSource(remoteHole) },
-    t: ctx.locale.bind(NS),
-  })
+}
+
+/** Register the browse factories for an adaptive host that owns its own flow slots. */
+export function applyBrowseFactories(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'directory-picker-browse: dialog dictionaries')
+
+  const pickNativeDirectory = nativeDirectoryPicker()
   const factoryInjected = (): BrowseFlowInjected => ({
     listDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),
     createDirectory: (path, name) => ctx.uiWorkspace.createDirectory(path, name),
@@ -114,6 +94,33 @@ export function apply(ctx: ClientContext): void {
     scope: 'root',
     inject: (): { t: TranslateNS<typeof NS> } => ({ t: ctx.locale.bind(NS) }),
   }, DirectoryBrowserDialog)
+}
+
+/** Wisle mounts the browse dialog directly so remote workspace plugins can extend each flow. */
+export function apply(ctx: ClientContext): void {
+  applyBrowseFactories(ctx)
+  const pickNativeDirectory = nativeDirectoryPicker()
+
+  // Each flow entry declares its own `.remote` child hole (the registry
+  // rejects a child key declared twice, so one shared key cannot serve both
+  // parents). The dialog renders the hole through its local/remote tab
+  // strip; an unoccupied hole leaves the strip unrendered and the local
+  // pane alone. Occupancy rides a HostObservable per hole, the same shape
+  // ui-workspace uses for the flow holes themselves.
+  const remoteFlowSource = (hole: RemoteFlowSlotName): HostObservable<boolean> => ({
+    getSnapshot: () => ctx.slots.entries(hole).length > 0,
+    subscribe: listener => ctx.slots.subscribe(hole, listener),
+  })
+  const preferenceHandle = createPickerPreferenceStore()
+  const preferenceInstance = preferenceHandle.create()
+  const preferences: typeof preferenceHandle = { ...preferenceHandle, create: () => preferenceInstance }
+  const injected = (remoteHole: RemoteFlowSlotName) => (): BrowseFlowSlotInjected => ({
+    listDirectory: (path, signal) => ctx.uiWorkspace.listDirectory(path, signal),
+    createDirectory: (path, name) => ctx.uiWorkspace.createDirectory(path, name),
+    pickNativeDirectory,
+    hooks: { remoteFlow: remoteFlowSource(remoteHole) },
+    t: ctx.locale.bind(NS),
+  })
   // Every declaration lifetime must be live before the set installs; the
   // generator makes the three registrations one transactional effect. The
   // nesting order is arbitrary; no hole has precedence.

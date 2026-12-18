@@ -345,6 +345,7 @@ describe('skill roots in a non-local execution host', () => {
       // The home roots ride the project discovery run.
       expect(registry.requests.at(-1)).toEqual({
         projectCwd: workspace,
+        includeCompatibleRoots: true,
         roots: [
           { source: 'user-dsh', path: join(remoteHome, '.dsh', 'skills'), skipSystem: true },
           { source: 'user-agents', path: join(remoteHome, '.agents', 'skills') },
@@ -357,7 +358,7 @@ describe('skill roots in a non-local execution host', () => {
       // While the model can switch hosts, installed skills stay on this machine and the home roots stay unread.
       hostSwitch.allowHostSwitch = true
       expect(await listed()).toEqual([['installed-skill', 'user-agents'], ['project-skill', 'project-agents']])
-      expect(registry.requests.at(-1)).toEqual({ projectCwd: workspace })
+      expect(registry.requests.at(-1)).toEqual({ projectCwd: workspace, includeCompatibleRoots: true, roots: undefined })
     } finally {
       await ctx.fiber.dispose()
     }

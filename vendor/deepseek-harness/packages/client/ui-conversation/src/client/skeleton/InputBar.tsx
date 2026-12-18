@@ -45,7 +45,7 @@ import {
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { resolveTypingFxColors } from '../../submission-settings.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
-import { isImageMediaType } from '../service.ts'
+import { IMAGE_MEDIA_TYPES, isImageMediaType } from '../service.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { ComposerResizeHandles, useComposerResizeDrag } from './ComposerResizeHandles.tsx'
 import css from './InputBar.module.css'
@@ -943,7 +943,8 @@ export const InputBar = memo(function InputBar({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                disabled={!canAcceptDrop || subagent !== null}
+                accept={continuable ? IMAGE_MEDIA_TYPES.join(',') : undefined}
+                disabled={!canAcceptDrop}
                 hidden
                 onChange={onPickFiles}
               />

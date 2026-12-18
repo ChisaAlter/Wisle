@@ -25,8 +25,9 @@ describe('Turn rail measurement inputs', () => {
 
   it('keeps the composer and viewport heights flowing to the frame that measures the rail band', () => {
     expect(declarationsOf('.slot').some(declaration => /^--dsh-(composer-height|conversation-viewport-height):/.test(declaration))).toBe(false)
-    expect(declarationsOf('.frame')).toContain(
-      '--turn-rail-band: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px))',
+    expect(declarationsOf('.frame')).toContain('--turn-rail-band: 100dvh')
+    expect(declarationsOf(':global([data-conversation-scroll]) .frame')).toContain(
+      '--turn-rail-band: max(0px, calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 0px)))',
     )
   })
 

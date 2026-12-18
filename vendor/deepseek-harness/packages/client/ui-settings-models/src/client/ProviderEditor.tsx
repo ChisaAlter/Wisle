@@ -791,10 +791,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 : (
                   <ModelListEditor
                     {...catalogProps}
-                    // A route with nothing underneath restores an empty list, so
-                    // the reset affordance only exists when reset has a catalog
-                    // to return to.
-                    onReset={inherited.length === 0 ? undefined : catalogProps.onReset}
+                    // A catalog route inherits its adapter's models even without an explicit base list.
+                    onReset={props.declared === true && inherited.length === 0 ? undefined : catalogProps.onReset}
                     catalogProvider={props.declared === true ? undefined : props.provider}
                     reasoningLevels={reasoning.levels}
                     reasoningLevelsOnly={reasoning.levelsOnly}

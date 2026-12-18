@@ -78,8 +78,8 @@ describe('pi-ai gateway compatibility declarations', () => {
     expect(resolved({ [field]: true }, 'anthropic-messages')).toMatchObject({ [field]: true })
   })
 
-  it.each(['supportsMidConvoSystemMessages', 'supportsMidConvoToolChanges'])('refuses %s on a Chat Completions route', (field) => {
-    expect(() => resolved({ [field]: true }))
+  it('refuses Anthropic tool changes on a Chat Completions route', () => {
+    expect(() => resolved({ supportsMidConvoToolChanges: true }))
       .toThrow(/no model on the route speaks a protocol that takes it; it exists on anthropic-messages/)
   })
 
@@ -115,9 +115,9 @@ describe('pi-ai gateway compatibility declarations', () => {
       .toMatchObject({ supportsStrictMode: true })
   })
 
-  it('refuses conversation updates on a Mistral route', () => {
+  it('refuses Anthropic tool changes on a Mistral route', () => {
     expect(() => resolveProfiles({
-      mistral: { compat: { supportsMidConvoSystemMessages: true } },
+      mistral: { compat: { supportsMidConvoToolChanges: true } },
     }))
       .toThrow(/no model on the route speaks a protocol that takes it; it exists on anthropic-messages/)
   })

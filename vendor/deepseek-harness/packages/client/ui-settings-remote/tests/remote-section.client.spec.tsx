@@ -474,7 +474,7 @@ describe('RemoteSection', () => {
       saveRemote: vi.fn(async () => empty),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.trigger }))
-    await screen.findByText(en.noQr)
+    await within(screen.getByRole('dialog', { name: en.heading })).findByText(en.noQr)
   })
 
   it('auto-saves remoteEnabled true once when open enabled without listening', async () => {
@@ -529,13 +529,13 @@ describe('RemoteSection', () => {
       saveRemote: vi.fn(async () => broken),
     })
     fireEvent.click(await screen.findByRole('button', { name: en.trigger }))
-    await screen.findByText(en.errorPortInUse)
+    await within(screen.getByRole('dialog', { name: en.heading })).findByText(en.errorPortInUse)
     expect(screen.queryByText(/EADDRINUSE/)).toBeNull()
     await waitFor(() => { expect(props.saveRemote).toHaveBeenCalledTimes(1) })
     fireEvent.click(screen.getByRole('radio', { name: en.enabledOn }))
     await waitFor(() => { expect(props.saveRemote).toHaveBeenCalledTimes(2) })
     expect(props.saveRemote).toHaveBeenLastCalledWith({ remoteEnabled: true })
-    expect(within(screen.getByRole('alert')).getByText(en.errorPortInUse)).toBeTruthy()
+    expect(within(await screen.findByRole('alert')).getByText(en.errorPortInUse)).toBeTruthy()
   })
 
   it('rotateRemoteToken only on refresh control click not on open', async () => {

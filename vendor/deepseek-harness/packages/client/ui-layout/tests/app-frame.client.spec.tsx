@@ -274,11 +274,11 @@ describe('AppFrame', () => {
   it('gives the centre the full width while no plugin occupies the sidebar', () => {
     sidebarOccupied.set(false)
     const { frame, sidebarOwner } = mountFrame()
-    expect(tracks(frame)).toEqual([0, 0])
+    expect(tracks(frame)).toEqual([0, 0, 0])
     expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
-    expect(sidebarOwner()).toMatchObject({ collapsed: true, drawer: false })
+    expect(sidebarOwner()).toEqual({ collapsed: true, width: 0 })
     resize(600)
-    expect(tracks(frame)).toEqual([0, 0])
+    expect(tracks(frame)).toEqual([0, 0, 0])
     expect(frame.hasAttribute('data-sidebar-drawer')).toBe(false)
     expect(frame.querySelector('[data-shell-leading]')).toBeNull()
     act(() => { sidebarOccupied.set(true) })
@@ -714,16 +714,18 @@ describe('AppFrame pointer resizing', () => {
     expect(handle.hasPointerCapture(1)).toBe(false)
   })
 
-  it('tells the sidebar its width eases with the tracks only outside a drag', () => {
-    const { frame, instance, sidebarOwner } = mountFrame()
-    expect(sidebarOwner().animating).toBe(false)
+  it('ends the sidebar opening motion as soon as a resize drag begins', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    const { frame, instance } = mountFrame()
+    expect(frame.hasAttribute('data-sidebar-opening')).toBe(false)
     act(() => { instance.actions.toggleSidebar() })
     act(() => { instance.actions.toggleSidebar() })
-    expect(frame.hasAttribute('data-animating')).toBe(true)
-    expect(sidebarOwner().animating).toBe(true)
-    pointer(handleFor(frame, 'sidebar'), 'pointerdown', 280)
-    expect(frame.hasAttribute('data-animating')).toBe(true)
-    expect(sidebarOwner().animating).toBe(false)
+    expect(frame.hasAttribute('data-sidebar-opening')).toBe(true)
+    const handle = handleFor(frame, 'sidebar')
+    pointer(handle, 'pointerdown', SIDEBAR_DEFAULT)
+    expect(frame.hasAttribute('data-dragging')).toBe(true)
+    expect(frame.hasAttribute('data-sidebar-opening')).toBe(false)
+    pointer(handle, 'pointerup', SIDEBAR_DEFAULT)
   })
 
   it('starts a conceded right drag at its actual width, shared by panel and track', () => {
@@ -751,11 +753,12 @@ describe('AppFrame pointer resizing', () => {
     act(flushFrames)
     pointer(handle, 'pointerup', 680)
     expect(instance.getSnapshot().layoutInfo.rightbar).toBe(864)
-    expect(rightOwner().width).toBe(420)
+    const conceded = 1100 - SIDEBAR_DEFAULT - 400
+    expect(rightOwner().width).toBe(conceded)
     pointer(handle, 'pointerdown', 680)
     pointer(handle, 'pointermove', 700)
     pointer(handle, 'pointerup', 680)
-    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(420)
+    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(conceded)
   })
 
   it('widens to the 70% limit and shrinks to 300px through pointer input', () => {

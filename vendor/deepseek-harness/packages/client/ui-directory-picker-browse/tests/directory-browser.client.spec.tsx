@@ -135,6 +135,7 @@ function mount(
     onClose,
     busy: false,
     labels: LABELS,
+    t: (key: string) => key,
     ...rest,
   }
   const view = render(<DirectoryBrowser {...props} />)
@@ -1388,7 +1389,7 @@ describe('DirectoryBrowser', () => {
   it('hides New folder for an owner that cannot create directories', async () => {
     // An owner with no way to create directories omits the call entirely.
     mount({}, { createDirectory: false })
-    await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
+    await waitFor(() => { expect(itemNamed('Documents')).toBeTruthy() })
     expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
     // Everything else still works: the level lists and Open adopts the selection.
     expect(screen.getByRole('button', { name: 'browser.open' })).toBeTruthy()

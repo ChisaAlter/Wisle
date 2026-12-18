@@ -4421,7 +4421,7 @@ describe('ChatView', () => {
     await waitFor(() => { expect(view.queryByRole('tooltip', { hidden: true })).toBeNull() })
   })
 
-  it('offers user-message actions to each durable user message with its id, and none to steering or synthetic rows', () => {
+  it('passes durable IDs and sequence-based edit actions to user rows, never to steering rows', () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnTimings: new Map([[1, { startTime: 0 }]]),
@@ -4444,16 +4444,20 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     // The durable prompt offers the actions; the steering message does not.
     expect(view.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(1)
-    expect(h.userActionOwners).toEqual([{ messageId }])
+    expect(h.userActionOwners).toEqual([{
+      messageId, seq: 1, content: [{ type: 'text', text: 'question' }], startEdit: expect.any(Function),
+    }])
     view.unmount()
-    // A synthetic projection carries no messageId, so it addresses no durable message and offers no actions.
+    // Without a messageId the owner still offers sequence-based editing, but no ID-based action.
     const synthetic = new ChatSnapshotBuilder().replace({
       nodes: [{ ...prompt, data: user(1, 'question') }, mid], timeline: base.timeline,
     })
     const none = makeHarness({}, {}, synthetic)
     const syntheticView = render(<none.ChatView {...none.props} />)
     expect(syntheticView.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(0)
-    expect(none.userActionOwners).toEqual([])
+    expect(none.userActionOwners).toEqual([{
+      seq: 1, content: [{ type: 'text', text: 'question' }], startEdit: expect.any(Function),
+    }])
   })
 
   it('keeps final content actions but disables branch when Tool and interrupted Think follow it', () => {

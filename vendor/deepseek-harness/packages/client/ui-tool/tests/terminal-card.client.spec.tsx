@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { StartedToolCall, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -547,7 +547,7 @@ describe('BashRow terminal card', () => {
     t,
   } as BashRowProps)
 
-  it('collapses to the summary row; the whole row toggles the command output', () => {
+  it('collapses to the summary row; the whole row toggles the command output', async () => {
     const view = render(<BashRow {...rowProps(settled())} />)
     expect(view.getByText('List files')).toBeTruthy()
     expect(view.queryByText(/a\.ts/)).toBeNull()
@@ -556,7 +556,8 @@ describe('BashRow terminal card', () => {
     expect(view.getByText('复制')).toBeTruthy()
     // Collapse back in place: the summary row returns, the card unmounts.
     fireEvent.click(view.container.querySelector('[data-expandable]')!)
-    expect(view.queryByText(/a\.ts/)).toBeNull()
+    expect(view.getByText(/a\.ts/).closest('[aria-hidden="true"][inert]')).not.toBeNull()
+    await waitFor(() => { expect(view.queryByText(/a\.ts/)).toBeNull() })
     expect(view.getByText('List files')).toBeTruthy()
   })
 

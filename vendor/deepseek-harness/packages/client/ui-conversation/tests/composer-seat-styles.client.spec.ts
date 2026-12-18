@@ -114,7 +114,7 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(conversationCss).toContain('--dsh-chat-content-width: var(--dsh-chat-visible-width);')
     expect(conversationCss).toContain('--dsh-chat-visible-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));')
     expect(conversationCss).toContain('--dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);')
-    expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat,")).toMatch(/background:\s*transparent;/)
+    expect(rule(conversationCss, ".root[data-phase='active'] :where(:scope, *) .composerSeat,")).toMatch(/background:\s*transparent;/)
 
     const dockShellRule = rule(inputBarCss, '.dockShell')
     expect(dockShellRule).toMatch(/container-type:\s*inline-size;/)

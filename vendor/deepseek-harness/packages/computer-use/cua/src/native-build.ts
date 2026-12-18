@@ -12,6 +12,7 @@ interface NativeCompilerBuild {
   timeoutMs: number
   graceMs: number
   argv: string[]
+  env?: NodeJS.ProcessEnv
   /** Compiler lock target; shared across outputs that write the same intermediate build files. */
   lockPath: string
 }
@@ -53,7 +54,7 @@ export async function buildNativeExecutable(
 
 async function compileNative(spec: NativeCompilerBuild, signal: AbortSignal): Promise<void> {
   const handle = spec.subprocess.spawn({
-    argv: spec.argv,
+    argv: spec.argv, env: spec.env,
     cwd: spec.packageRoot, signal, graceMs: spec.graceMs,
     stdio: { stdin: 'ignore', stdout: { maxBytes: 65_536 }, stderr: { maxBytes: 65_536 } },
   })

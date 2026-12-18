@@ -863,7 +863,7 @@ describe('SettingsPanel navigation', () => {
     appRoot.remove()
   })
 
-  it('keeps the section it opened on when a row registers ahead of it', () => {
+  it('keeps the section it opened on when a row registers ahead of it', async () => {
     const general = { id: 'general', order: 0, label: 'General' }
     const account = { id: 'account', order: -10, label: 'Account' }
     const { bump } = mount({ rows: [general] })
@@ -875,9 +875,10 @@ describe('SettingsPanel navigation', () => {
     expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByTestId('section-general')).toBeTruthy()
     expect(screen.queryByTestId('section-account')).toBeNull()
-    // The next opening starts from the first row again.
+    // Finish the retained exit before starting a fresh opening.
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
+    await vi.waitFor(() => { expect(screen.queryByTestId('section-general')).toBeNull() })
     openPanel()
     expect(screen.getByTestId('section-account')).toBeTruthy()
     // The section it opened on leaves: the panel shows the first remaining row.
@@ -887,7 +888,7 @@ describe('SettingsPanel navigation', () => {
 
   it('shows a requested section once it registers', () => {
     const general = { id: 'general', order: 0, label: 'General' }
-    const { bump, renderSlot } = mount({ rows: [general] })
+    const { bump, renderSlot } = mount({ rows: [general], launcher: true })
     const launcher = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher')
     act(() => { (launcher?.[1] as { openSettings: (id: string) => void }).openSettings('account') })
     // The requested section is not registered yet, so the first row stands in for it.

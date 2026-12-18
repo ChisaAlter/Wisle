@@ -1,13 +1,29 @@
 // @vitest-environment jsdom
 /**
- * Whole-client boot over the real web-app browser roster: both provider
- * Factories register unconditionally, and auto occupies the flows from the boot advertisement.
+ * Wisle pins browse for remote clients. Exercise that composition and the
+ * adaptive Host configuration, where only auto occupies the flow slots.
  */
 import { afterEach, expect, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import { applyBrowseFactories, inject } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
+import { ClientRoster, createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 
-const test = createClientTest({ roster: webApp })
+const wisle = createClientTest({ roster: webApp })
+const test = createClientTest({
+  roster: ClientRoster.of([
+    ...webApp.rows,
+    {
+      name: '@deepseek-ai/dsh-host-directory-picker-auto',
+      inject: ['@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-workspace'],
+      immediately: false,
+    },
+  ]),
+  provide: {
+    '@deepseek-ai/dsh-client-ui-directory-picker-browse': {
+      inject, apply: applyBrowseFactories,
+    },
+  },
+})
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -15,6 +31,16 @@ const HOLES = [
   'conversation.hero.workspace.directoryFlow', 'sidebar.workspaces.directoryFlow', 'workspace.picker.directoryFlow',
 ] as const
 const FACTORIES = ['directory.browser.web', 'directory.browser.native'] as const
+
+wisle('mounts one browse flow with a remote outlet for each workspace entry', async ({ start }) => {
+  const client = await start()
+  for (const hole of HOLES) {
+    const entries = client.ctx.slots.entries(hole)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.module).toBe('@deepseek-ai/dsh-client-ui-directory-picker-browse')
+    expect(client.ctx.slots.spec(`${hole}.remote`)).toEqual({ kind: 'single', scope: 'root' })
+  }
+}, 60_000)
 
 test('both provider Factories register with no backend mounted and no advertisement; no hole is occupied', async ({ start }) => {
   const client = await start()

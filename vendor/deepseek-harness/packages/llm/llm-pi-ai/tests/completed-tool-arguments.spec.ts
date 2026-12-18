@@ -278,7 +278,7 @@ describe('completed tool-call arguments through the public runtime', () => {
     expect(server.requests).toHaveLength(2)
   })
 
-  it('retries malformed completed arguments under the default retry codes and completes the turn', async () => {
+  it('feeds a malformed call back to the model and executes its corrected call once with retries enabled', async () => {
     const server = await mockServer([
       { events: completionsEvents('{"tasks": [{"id": "probe"') },
       { events: completionsEvents('{}') },
@@ -305,11 +305,12 @@ describe('completed tool-call arguments through the public runtime', () => {
     const events = agent.session.snapshotEvents()
     expect(executions).toBe(1)
     expect(server.requests).toHaveLength(3)
-    const attempts = events.filter(event => event.type === 'assistant/attempt')
-    expect(attempts).toHaveLength(1)
-    expect(JSON.stringify(attempts)).toContain('INVALID_TOOL_ARGUMENTS')
-    expect(events.find(event => event.type === 'llm/retry')).toMatchObject({ data: { failure: { code: 'INVALID_TOOL_ARGUMENTS' } } })
-    expect(events.filter(event => event.type === 'tool/result')).toHaveLength(1)
+    expect(events.filter(event => event.type === 'assistant/attempt')).toHaveLength(0)
+    expect(events.filter(event => event.type === 'llm/retry')).toHaveLength(0)
+    expect(events.filter(event => event.type === 'tool/result')).toMatchObject([
+      { data: { error: { code: 'INVALID_ARGS' }, message: { isError: true } } },
+      { data: { message: { isError: false } } },
+    ])
     expect(events.find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
   })
 })

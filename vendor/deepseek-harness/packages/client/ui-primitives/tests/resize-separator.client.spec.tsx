@@ -101,7 +101,7 @@ describe('ResizeSeparator', () => {
 
   it('defines a visible :focus-visible outline in ResizeSeparator.module.css', () => {
     const css = readFileSync(
-      join(process.cwd(), 'packages/client/ui-primitives/src/ResizeSeparator.module.css'),
+      join(process.cwd(), 'packages/client/ui-primitives/src/client/ResizeSeparator.module.css'),
       'utf8',
     )
     expect(css).toMatch(/\.separator:focus-visible\s*\{[^}]*outline:/s)

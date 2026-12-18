@@ -192,7 +192,7 @@ it.each(['html', 'pdf'])('mounts the first collapsed Browser tab and opens a cha
   const h = await mountSeat()
   try {
     await h.runtime.sessions.updateSummary(SESSION, { cwd: '/tmp/proj' })
-    h.runtime.remote.provideNamespaces({ session: { openWorkspacePath: vi.fn(async () => ({ ok: true })) } })
+    h.runtime.remote.provideNamespaces({ desktopFiles: { open: vi.fn(async () => ({ ok: true })) } })
     await h.runtime.mount({ inject: [...previewInject], apply: applyPreview })
     await h.runtime.mount({ inject: [...surfacesInject], apply: applySurfaces })
     expect(h.layout().expanded).toBe(false)

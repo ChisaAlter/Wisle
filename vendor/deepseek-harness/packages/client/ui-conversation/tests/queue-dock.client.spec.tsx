@@ -854,7 +854,7 @@ describe('QueueDock', () => {
   it.each([
     ['unchanged', 'before'],
     ['blank', '  \n '],
-  ])('drops an %s edit when its row leaves the queue', (_name, value) => {
+  ])('drops an %s edit when its row leaves the queue', async (_name, value) => {
     const snap = snapshotWith([row('i-edit', 'before')])
     const source = liveSession(snap)
     const appendToDraft = vi.fn(() => true)
@@ -866,8 +866,9 @@ describe('QueueDock', () => {
     fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value } })
     act(() => { source.push(snapshotWith([])) })
 
+    expect(view.container.querySelector('[data-queue-dock][inert][aria-hidden="true"]')).not.toBeNull()
+    await waitFor(() => { expect(view.container.innerHTML).toBe('') })
     expect(appendToDraft).not.toHaveBeenCalled()
-    expect(view.container.innerHTML).toBe('')
   })
 
   it('reports an edit the composer refuses once its row leaves the queue', () => {

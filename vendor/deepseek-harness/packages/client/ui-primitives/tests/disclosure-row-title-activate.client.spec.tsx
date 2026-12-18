@@ -69,7 +69,7 @@ describe('DisclosureRow onTitleActivate', () => {
 
   it('styles .titleButton:focus-visible in DisclosureRow.module.css', () => {
     const css = readFileSync(
-      join(process.cwd(), 'packages/client/ui-primitives/src/DisclosureRow.module.css'),
+      join(process.cwd(), 'packages/client/ui-primitives/src/client/DisclosureRow.module.css'),
       'utf8',
     )
     expect(css).toMatch(/\.titleButton:focus-visible\s*\{[^}]*outline:/s)

@@ -590,7 +590,7 @@ describe('package entries', () => {
   })
 })
 
-it.each(['allow', 'reject', 'rememberAllow', 'rememberReject', 'keyboard', 'keyboardRememberAllow', 'keyboardRememberReject'] as const)(
+it.each(['allow', 'reject', 'rememberAllow', 'rememberReject', 'keyboard', 'keyboardRememberAllow', 'escapeThenRememberReject'] as const)(
   'settles a fixed application decision through %s without free text', async (choice) => {
     const onAllow = vi.fn(async () => {}), onReject = vi.fn(async () => {})
     const onAlwaysAllow = vi.fn(async () => {}), onAlwaysReject = vi.fn(async () => {})
@@ -614,20 +614,28 @@ it.each(['allow', 'reject', 'rememberAllow', 'rememberReject', 'keyboard', 'keyb
     expect(screen.queryByRole('textbox')).toBeNull()
     const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice for this app' })
     expect(checkbox.checked).toBe(false)
-    if (choice === 'rememberAllow' || choice === 'rememberReject' || choice === 'keyboardRememberAllow' || choice === 'keyboardRememberReject') {
+    if (choice === 'rememberAllow' || choice === 'rememberReject' || choice === 'keyboardRememberAllow' || choice === 'escapeThenRememberReject') {
       fireEvent.click(checkbox)
       expect(checkbox.checked).toBe(true)
     }
     const action = ({
       allow: 'allow', reject: 'reject', rememberAllow: 'rememberAllow', rememberReject: 'rememberReject',
-      keyboard: 'allow', keyboardRememberAllow: 'rememberAllow', keyboardRememberReject: 'rememberReject',
+      keyboard: 'allow', keyboardRememberAllow: 'rememberAllow', escapeThenRememberReject: 'rememberReject',
     } as const)[choice]
-    if (choice === 'keyboard' || choice === 'keyboardRememberAllow' || choice === 'keyboardRememberReject') {
+    if (choice === 'keyboard' || choice === 'keyboardRememberAllow' || choice === 'escapeThenRememberReject') {
       const detail = screen.getByRole('group')
       detail.focus()
-      const key = choice === 'keyboardRememberReject' ? 'Escape' : 'Enter'
+      const key = choice === 'escapeThenRememberReject' ? 'Escape' : 'Enter'
       fireEvent.keyDown(detail, { key, code: key })
       fireEvent.keyDown(detail, { key, code: key })
+      if (choice === 'escapeThenRememberReject') {
+        // Escape leaves the decision pending. Activate the focused Reject button explicitly.
+        for (const callback of Object.values(actions)) expect(callback).not.toHaveBeenCalled()
+        const reject = screen.getByRole('button', { name: 'Reject' })
+        reject.focus()
+        fireEvent.click(reject, { detail: 0 })
+        fireEvent.click(reject, { detail: 0 })
+      }
     } else {
       const label = choice === 'allow' || choice === 'rememberAllow' ? 'Allow' : 'Reject'
       fireEvent.click(screen.getByRole('button', { name: label }))

@@ -183,6 +183,7 @@ describe('ui-session-panel browser half', () => {
     ctx.locale.setLocale('zh')
     expect(roster.getSnapshot()).toEqual([
       { id: 'environment', label: '环境', kind: 'slot' },
+      { id: 'todos', label: '任务', kind: 'slot' },
       { id: 'jobs', label: '后台任务', kind: 'activity' },
     ])
     expect(error).toHaveBeenCalledTimes(1)
@@ -217,7 +218,7 @@ describe('ui-session-panel browser half', () => {
 
   it('shares observations between toggle and panel, filters showOnIsland: false from the island, and compares activity details by value', async () => {
     const { ctx, fiber } = await bench()
-    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const toggle = faceOf(ctx, 'shell.titlebar.trailing', 'session-panel') as SessionPanelToggleInjected
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const parts = (sessionId = SID) => toggle.hooks.island.getSnapshot().get(sessionId)
     const terminal = activityFixture('terminal', { order: 400 })
@@ -500,7 +501,7 @@ describe('ui-session-panel browser half', () => {
 
   it('shows no count for an activity that reports no number, and reads each title in the active locale', async () => {
     const { ctx } = await bench()
-    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const toggle = faceOf(ctx, 'shell.titlebar.trailing', 'session-panel') as SessionPanelToggleInjected
     const shell = activityFixture('shell', { uncounted: true, title: () => ctx.locale.getSnapshot().active === 'en' ? 'Terminal' : '终端' })
     const dispose = ctx.sessionPanelActivities.register(shell.activity)
     const release = toggle.watchIsland(SID)
@@ -516,7 +517,7 @@ describe('ui-session-panel browser half', () => {
 
   it('starts only the reports of an activity that joins, ends only those of one that leaves, and refuses a taken id', async () => {
     const { ctx } = await bench()
-    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const toggle = faceOf(ctx, 'shell.titlebar.trailing', 'session-panel') as SessionPanelToggleInjected
     const ids = (): string[] | undefined => toggle.hooks.island.getSnapshot().get(SID)?.map(part => part.id)
     const first = activityFixture('first')
     const second = activityFixture('second')
@@ -548,7 +549,7 @@ describe('ui-session-panel browser half', () => {
 
   it('notifies subscribers once with the complete snapshot even when subscribe fires synchronously', async () => {
     const { ctx } = await bench()
-    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const toggle = faceOf(ctx, 'shell.titlebar.trailing', 'session-panel') as SessionPanelToggleInjected
     const syncActivity = (id: string) => ({
       id,
       title: () => id,
@@ -583,7 +584,7 @@ describe('ui-session-panel browser half', () => {
 
   it('releases open observations once on disposal and ignores late releases, disposals, or post-disposal holds', async () => {
     const { ctx, fiber } = await bench()
-    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const toggle = faceOf(ctx, 'shell.titlebar.trailing', 'session-panel') as SessionPanelToggleInjected
     const jobs = activityFixture('jobs')
     const disposeJobs = ctx.sessionPanelActivities.register(jobs.activity)
     const release = toggle.watchIsland(SID)

@@ -922,9 +922,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                                       <span className={styles['credentialMissing']}>
                                         <span
                                           className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`}
-                                          role="img"
-                                          aria-label={t('credentialMissing')}
-                                          title={t('credentialMissing')}
+                                          aria-hidden="true"
                                         />
                                         {t('credentialMissing')}
                                       </span>

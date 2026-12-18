@@ -762,7 +762,7 @@ describe('reconnect supervisor', () => {
         expect(cell.current()).toEqual({ state: 'failed', reason: 'reconnect-disabled', lastError: 'server session expired' })
       })
       expect(errors.some(line => line.includes('connection lost and reconnect is disabled'))).toBe(true)
-      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
       expect(mockConnect).toHaveBeenCalledTimes(1)
       // The expired connection is closed although no reconnect follows.
       await vi.waitFor(() => { expect(mockClose).toHaveBeenCalledTimes(1) })

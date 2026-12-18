@@ -3,7 +3,7 @@ import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent } from '@testing-library/react'
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
   ChatSnapshot, StartedToolCall, ToolCallBlock, ToolResultNode,
@@ -207,7 +207,8 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(view.container.querySelector('pre.shiki')).toBeNull()
 
     fireEvent.click(header)
-    expect(call.querySelector('[data-variant="code"]')).toBeNull()
+    expect(call.querySelector('[data-variant="code"]')?.closest('[aria-hidden="true"][inert]')).not.toBeNull()
+    await waitFor(() => { expect(call.querySelector('[data-variant="code"]')).toBeNull() })
     expect(call.querySelector('[data-subcalls]')).toBeNull()
   })
 
@@ -288,10 +289,10 @@ describe('program sub-calls through the real chat machinery', () => {
     const b = await bench(snapshotWith([denied], []))
     const view = mountApp(b.runtime)
     const header = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
-    expect(header.textContent).toBe('Tool callRejected by Auto review')
+    expect(header.textContent).toBe('Tool callRejected by auto review')
     fireEvent.click(header)
     expect(view.container.querySelector('[data-variant="code"] [data-disclosure-row]')?.textContent)
-      .toBe('Source codeRejected by Auto review')
+      .toBe('Source codeRejected by auto review')
     expect(view.queryByText('List the notes directory')).toBeNull()
   })
 
@@ -339,6 +340,7 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(omission()).toBeNull()
 
     openProgramCall(view.container)
+    await waitFor(() => { expect(listedIds()).toEqual([]) })
     openProgramCall(view.container)
     expect(listedIds()).toEqual(firstIds(20))
     expect(omission()?.textContent).toBe('Show more (130 hidden)')
@@ -520,6 +522,7 @@ describe('program sub-calls through the real chat machinery', () => {
     // Leaving Verbose closes a row the reader did not open, which unmounts its sub-call rows.
     showMode('detailed')
     expect(header.getAttribute('aria-expanded')).toBe('false')
+    await waitFor(() => { expect(listedSubCalls()).toHaveLength(0) })
     showMode('verbose')
     expect(listedSubCalls()).toHaveLength(2)
     expect(bashTerminal()).toBeNull()

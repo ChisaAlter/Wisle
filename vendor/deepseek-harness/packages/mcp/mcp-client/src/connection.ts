@@ -280,10 +280,13 @@ export function startConnection(
 
   function scheduleReconnect(error: string, connectedAt?: number): void {
     if (disposed || closureFailure !== undefined) return
-    // Immediately withdraw stale tools so reconnect-disabled / reconnecting /
-    // gave-up never expose ghost tools from the dropped generation.
-    clearTools()
-    syncChain = syncChain.then(clearTools)
+    if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
+    // An expired session stays open for the retry delay. Its queued calls can
+    // still receive an explicit refusal and be sent once on the replacement.
+    if (current?.expired === undefined || !policy.enabled || failedAttempts >= policy.maxAttempts) {
+      clearTools()
+      syncChain = syncChain.then(clearTools)
+    }
     if (!policy.enabled) {
       const message = connectedAt !== undefined
         ? 'connection lost and reconnect is disabled — tools unregistered; reload the plugin or restart the Host to reconnect'
@@ -292,7 +295,6 @@ export function startConnection(
       ctx.logger.error(`${label}: ${message}`)
       return
     }
-    if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     failedAttempts++
     if (failedAttempts > policy.maxAttempts) {
       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
@@ -331,6 +333,7 @@ export function startConnection(
   async function release(record: Generation): Promise<void> {
     current = undefined
     await close(record, new McpLocalError(SESSION_EXPIRED, 'MCP_CONNECTION_CLOSED'))
+    clearTools()
   }
 
   /**

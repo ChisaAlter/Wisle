@@ -52,7 +52,7 @@ import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
 import { TurnStoppingConvergenceGate } from './turn-stopping-gate.ts'
-import type { PendingInteractionResumePlan } from './pending-interaction-recovery.ts'
+import type { PendingInteractionResumePlan } from '@deepseek-ai/dsh-session'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
 interface LoopProjections {

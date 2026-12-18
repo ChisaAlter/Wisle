@@ -68,6 +68,7 @@ it('defaults maxTokensRecoveryLimit to 2 and maxStepsPerTurn to 200 with live up
   expect(loop.config.maxTokensRecoveryLimit.get()).toBe(0)
   expect(loop.config.maxStepsPerTurn.get()).toBe(25)
   await live.replace({ agents: [] })
-  expect(loop.config.maxTokensRecoveryLimit.get()).toBe(2)
-  expect(loop.config.maxStepsPerTurn.get()).toBe(200)
+  // Replacing a non-volatile setting can remount the service.
+  expect(ctx.agentLoop.config.maxTokensRecoveryLimit.get()).toBe(2)
+  expect(ctx.agentLoop.config.maxStepsPerTurn.get()).toBe(200)
 })

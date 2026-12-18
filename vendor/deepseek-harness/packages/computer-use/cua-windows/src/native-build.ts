@@ -1,6 +1,7 @@
 /** Source-checkout compilation and installed Windows helper resolution. */
 import { constants } from 'node:fs'
-import { access, chmod } from 'node:fs/promises'
+import { access, chmod, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildNativeExecutable as compileExecutable, sourceNativePackage } from '@deepseek-ai/dsh-cua/native-build'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -89,10 +90,13 @@ export async function buildNativeExecutable(spec: NativeBuildSpec): Promise<stri
   const nativeRoot = join(spec.packageRoot, 'native')
   const runtime = `win-${spec.architecture}`
   const directory = join(nativeRoot, 'bin', runtime)
+  // NuGet and MSBuild leave scratch files behind even when publish succeeds.
+  const scratch = await mkdtemp(join(tmpdir(), 'dsh-cua-dotnet-'))
   let compileCompleted = false
   try {
     return await compileExecutable({
       ...spec,
+      env: { TEMP: scratch, TMP: scratch, TMPDIR: scratch, MSBUILDDISABLENODEREUSE: '1' },
       lockPath: join(nativeRoot, '.build', 'compiler'),
       argv: ['dotnet', 'publish', join(nativeRoot, 'entry', 'CuaWindows.csproj'),
         '--configuration', 'Release', '--runtime', runtime, '--self-contained', 'true',
@@ -115,6 +119,8 @@ export async function buildNativeExecutable(spec: NativeBuildSpec): Promise<stri
         { cause: error },
       )
     }
+  } finally {
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 

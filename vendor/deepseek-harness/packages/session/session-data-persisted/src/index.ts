@@ -13,7 +13,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { checkSessionLog, interruptedTurnClosers, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, interruptedTurnClosers, pendingInteractionResumePlan, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { CheckSessionLogResult, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { appendInheritedSeedMarker, SESSION_DATA_CORRUPT, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import type {
@@ -79,7 +79,11 @@ export class PersistedSessionDataService extends SessionDataService {
       // closers that are validated with the log and stored before the Session exists.
       const read = await handle.read(0, undefined, signal === undefined ? {} : { signal })
       signal?.throwIfAborted()
-      const closers = interruptedTurnClosers(read.events)
+      // A resumable question or approval must keep its original open turn
+      // until the agent can re-enter the interaction with the recorded call.
+      const closers = pendingInteractionResumePlan(read.events) === undefined
+        ? interruptedTurnClosers(read.events)
+        : []
       const log = checkSessionLog(
         id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState,
       )

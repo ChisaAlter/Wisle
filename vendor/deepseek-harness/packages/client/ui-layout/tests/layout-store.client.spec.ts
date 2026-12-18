@@ -162,13 +162,13 @@ describe('saved widths', () => {
   })
 
   it('clamps saved widths into their drag ranges and leaves the right ceiling to the frame', () => {
-    expect(restored({ sidebar: 1, rightbar: 1 })).toEqual({ sidebar: 264, rightbar: 300 })
+    expect(restored({ sidebar: 1, rightbar: 1 })).toEqual({ sidebar: 220, rightbar: 300 })
     expect(restored({ sidebar: 9999, rightbar: 2400.4 })).toEqual({ sidebar: 420, rightbar: 2400 })
   })
 
   it('reopens a saved closed sidebar at the default width', () => {
-    expect(restored({ sidebar: 0, rightbar: 640 })).toEqual({ sidebar: 280, rightbar: 640 })
-    expect(restored({ sidebar: -40, rightbar: 640 })).toEqual({ sidebar: 280, rightbar: 640 })
+    expect(restored({ sidebar: 0, rightbar: 640 })).toEqual({ sidebar: 248, rightbar: 640 })
+    expect(restored({ sidebar: -40, rightbar: 640 })).toEqual({ sidebar: 248, rightbar: 640 })
   })
 
   it.each([
@@ -176,11 +176,11 @@ describe('saved widths', () => {
     { sidebar: '360', rightbar: '640' },
     { sidebar: Number.NaN, rightbar: Number.POSITIVE_INFINITY },
   ])('keeps the defaults for invalid saved members: %j', (saved) => {
-    expect(restored(saved)).toEqual({ sidebar: 280, rightbar: null })
+    expect(restored(saved)).toEqual({ sidebar: 248, rightbar: null })
   })
 
   it('restores each valid member independently', () => {
-    expect(restored({ sidebar: 'wide', rightbar: 640 })).toEqual({ sidebar: 280, rightbar: 640 })
+    expect(restored({ sidebar: 'wide', rightbar: 640 })).toEqual({ sidebar: 248, rightbar: 640 })
     expect(restored({ sidebar: 360, rightbar: false })).toEqual({ sidebar: 360, rightbar: null })
   })
 

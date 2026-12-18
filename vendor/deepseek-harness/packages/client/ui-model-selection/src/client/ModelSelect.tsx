@@ -188,7 +188,7 @@ export function ModelSelect(
   const reasoning = currentChoice?.model.reasoning
   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const effortLabel = currentChoice === undefined
-    ? undefined
+    ? state.retainedEffort
     : reasoning === undefined
       ? state.retainedEffort
       : effectiveEffort === undefined

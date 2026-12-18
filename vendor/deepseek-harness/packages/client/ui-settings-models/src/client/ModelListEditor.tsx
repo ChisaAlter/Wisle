@@ -479,18 +479,20 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       open={rowState.listOpen}
       onToggle={rowState.setListOpen}
       {...props.collapsible === false ? { collapsible: false } : {}}
-      status={props.overridden === true && props.onReset !== undefined
+      status={props.overridden === true
         ? (
           <>
             <span className={styles['foldMeta']}>{t('modelsCustomized')}</span>
-            <button
-              type="button"
-              className={styles['textAction']}
-              disabled={disabled}
-              onClick={() => { rowState.reset(); props.onReset?.() }}
-            >
-              {t('resetModels')}
-            </button>
+            {props.onReset !== undefined && (
+              <button
+                type="button"
+                className={styles['textAction']}
+                disabled={disabled}
+                onClick={() => { rowState.reset(); props.onReset?.() }}
+              >
+                {t('resetModels')}
+              </button>
+            )}
           </>
         )
         : undefined}
@@ -510,7 +512,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           {t('fetchModels')}
         </Button>
       )}
-      notice={props.listFailure === undefined ? undefined : <p className={styles['error']}>{props.listFailure}</p>}
+      notice={props.listFailure !== undefined || failure !== undefined ? (
+        <>
+          {props.listFailure !== undefined && <p className={styles['error']}>{props.listFailure}</p>}
+          {failure !== undefined && !failureDismissed && (
+            <Toast key={failureSequence} tone="error" text={failure} holdMs={9000} onDone={() => { setFailureDismissed(true) }} />
+          )}
+          {failure !== undefined && <span className={styles['visuallyHidden']} id={failureId}>{failure}</span>}
+        </>
+      ) : undefined}
     >
       {/* An installed catalog route with no list of its own serves the whole
           catalog; a route the adapter does not ship has nothing to inherit,
@@ -575,10 +585,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       >
         {t('addModel')}
       </Button>
-      {failure !== undefined && !failureDismissed
-        ? <Toast key={failureSequence} tone="error" text={failure} holdMs={9000} onDone={() => { setFailureDismissed(true) }} />
-        : null}
-      {failure === undefined ? null : <span className={styles['visuallyHidden']} id={failureId}>{failure}</span>}
       <Modal
         open={candidates !== undefined}
         onClose={closePicker}

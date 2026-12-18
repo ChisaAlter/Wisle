@@ -42,17 +42,6 @@ function optionId(source: string, index: number): string {
 }
 
 /**
- * `inert` fully deactivates a retained exit frame: it leaves the a11y tree and
- * blocks focus and keyboard activation on every descendant. Gate it on the
- * LOGICAL open flag, never `data-state` — the enter recipe's first frame is
- * already `closed`. React 18's DOM typings predate the attribute, so it rides
- * an attribute spread.
- */
-function inertWhen(inactive: boolean): Record<string, string> {
-  return inactive ? { inert: '' } : {}
-}
-
-/**
  * Render the candidate menu overlay entry.
  * @param props - injected face (the menu store and the pick route); `t` rides the standard locale seat.
  * @returns the dropdown while open; null while closed.
@@ -129,7 +118,7 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
       data-dsh-motion="popover"
       data-state={motionState}
       aria-hidden={state.open ? undefined : true}
-      {...inertWhen(!state.open)}
+      inert={!state.open}
     >
       {view.groups.map((group) => {
         const trail = viewCrumbs.get(group.source)

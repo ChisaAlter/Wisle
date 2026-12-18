@@ -308,6 +308,7 @@ const CLIENT_FILES = [
   'packages/client/ui-primitives/src/client/ConnectionIndicator.tsx',
   'packages/client/ui-primitives/src/client/DisclosureRow.module.css',
   'packages/client/ui-primitives/src/client/DisclosureRow.tsx',
+  'packages/client/ui-primitives/src/client/DropZone.module.css',
   'packages/client/ui-primitives/src/client/FlipText.tsx',
   'packages/client/ui-primitives/src/client/HoverCard.module.css',
   'packages/client/ui-primitives/src/client/HoverCard.tsx',

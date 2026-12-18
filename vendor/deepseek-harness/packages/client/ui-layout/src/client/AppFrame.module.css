@@ -119,12 +119,21 @@
   border-radius: 0;
 }
 
+@property --dsh-sidebar-fullscreen-fill {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  --dsh-sidebar-fullscreen-fill: transparent;
+  transition: --dsh-sidebar-fullscreen-fill var(--ds-transition-duration) var(--ds-ease-in-out);
   /* A blue wash over the top of the translucent tint, gone by a third of the
      column, and a faint blue-grey-violet rising through the bottom third.
      Every layer stays transparent so vibrancy shows; ui-theme sets each
      palette's wash strength and tint. */
   background:
+    linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill)),
     linear-gradient(
       to bottom,
       var(--dsw-specific-sidebar-wash-top),
@@ -136,12 +145,18 @@
   border-right: none;
 }
 
+:global(html[data-platform='darwin'][data-fullscreen]:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+  --dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);
+}
+
 /* macOS Reduce Transparency: the OS flattens the window's vibrancy layer to a
    solid grey, so the thin tint and washes read washed-out over it. Replace
    them with a 90%-opaque fill of the same token in both themes. */
 @media (prefers-reduced-transparency: reduce) {
   :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
-    background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
+    background:
+      linear-gradient(var(--dsh-sidebar-fullscreen-fill), var(--dsh-sidebar-fullscreen-fill)),
+      color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
   }
 }
 
@@ -154,6 +169,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
+    transition: none;
+  }
   .frame {
     transition: none;
   }

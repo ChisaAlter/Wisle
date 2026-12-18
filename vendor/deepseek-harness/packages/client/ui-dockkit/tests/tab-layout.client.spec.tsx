@@ -11,7 +11,7 @@ import type { PaneCallbacks } from '../src/client/components/render.ts'
 import type { TabId } from '../src/client/contract/types.ts'
 import { followPointer } from '../src/client/components/pointer.ts'
 import { seededController, TEST_LABELS } from './fixtures.client.ts'
-import css from '../src/components/dockkit.module.css'
+import css from '../src/client/components/dockkit.module.css'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
@@ -44,7 +44,7 @@ function mounted(controller = seededController(), options: Partial<ComponentProp
 /** Use the shipped stylesheet with the class names Vitest gives its CSS module. */
 function floatStyles(extra = ''): void {
   const style = document.createElement('style')
-  style.textContent = readFileSync(resolve(import.meta.dirname, '../src/components/dockkit.module.css'), 'utf8')
+  style.textContent = readFileSync(resolve(import.meta.dirname, '../src/client/components/dockkit.module.css'), 'utf8')
     .replace(/\.([a-zA-Z][\w-]*)/g, (selector, name: string) => css[name] ? `.${css[name]}` : selector) + extra
   document.head.append(style)
   onTestFinished(() => { style.remove() })

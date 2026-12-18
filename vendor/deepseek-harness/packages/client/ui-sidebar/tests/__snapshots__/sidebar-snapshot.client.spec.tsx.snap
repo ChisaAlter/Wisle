@@ -28,6 +28,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
           class="railMark"
         >
           <div
+            data-plugin=""
             data-slot="sidebar.brand.mark"
             style="display: contents;"
           >

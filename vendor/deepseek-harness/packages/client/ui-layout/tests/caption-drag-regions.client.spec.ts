@@ -28,7 +28,7 @@ const FIXED_NO_DRAG_EXEMPT = new Set([
   // would cover the viewport and delete the caption band geometrically.
   'packages/client/ui-theme/src/styles/wallpaper.css :: #dsh-wallpaper',
   // pointer-events: none drag image that follows the pointer.
-  'packages/client/ui-primitives/src/RowDragPreview.module.css :: .preview',
+  'packages/client/ui-primitives/src/client/RowDragPreview.module.css :: .preview',
 ])
 
 /* Manual walk: fs recursive readdir follows pnpm's cyclic node_modules
@@ -69,7 +69,7 @@ describe('caption drag regions across client stylesheets', () => {
     const base = files.find(file => file.path === 'packages/client/web/src/base.css')!
     const overlays = blocks(base.text).filter(block => block.selector.includes('body >') && /-webkit-app-region:\s*no-drag/.test(block.body))
     expect(overlays.map(block => block.selector)).toEqual([
-      'html[data-platform]:not([data-windows-titlebar]) body > :not(#root, [data-window-decoration])',
+      'html[data-platform]:not([data-windows-titlebar]) body > :not(#root, [data-window-decoration]), html[data-platform]:not([data-windows-titlebar]) body > [data-document-portal] > *',
     ])
   })
 

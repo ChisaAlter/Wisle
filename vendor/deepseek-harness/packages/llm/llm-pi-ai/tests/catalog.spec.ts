@@ -895,7 +895,7 @@ describe('compat switches', () => {
 
     // The one switched field changes; the catalog's other quirks survive,
     // because configuration has no way to restate them.
-    expect(models.get(catalogModel.id)?.compat).toEqual({ ...inherited, thinkingFormat: 'openai' })
+    expect(models.get(catalogModel.id)?.compat).toEqual({ supportsDeveloperRole: false, ...inherited, thinkingFormat: 'openai' })
   })
 
   it('skips models of other protocols on a mixed route instead of failing them', () => {
@@ -1237,7 +1237,7 @@ describe('compat switches', () => {
       openrouter: {
         api: 'openai-completions',
         models: [
-          { id: 'deepseek/deepseek-r1' },
+          { id: 'deepseek/deepseek-r1', compat: { thinkingFormat: 'openrouter' } },
           { id: 'deepseek/deepseek-custom-v5' },
         ],
       },

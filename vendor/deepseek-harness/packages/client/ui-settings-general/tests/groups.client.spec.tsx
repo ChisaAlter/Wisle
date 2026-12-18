@@ -132,7 +132,12 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   ])
   expect(client.ctx.slots.entries('settings.general.group.interaction.item')
     .map(row => ({ id: row.options.id, order: row.options.order }))).toEqual([
-    { id: 'composer-enter', order: 0 }, { id: 'link-opening', order: 10 }, { id: 'shortcuts', order: 20 },
+    { id: 'shortcuts', order: 20 },
+  ])
+  expect(client.ctx.slots.entries('settings.conversation.item')
+    .filter(row => row.options.id === 'composer-enter' || row.options.id === 'link-opening')
+    .map(row => ({ id: row.options.id, order: row.options.order }))).toEqual([
+    { id: 'composer-enter', order: 10 }, { id: 'link-opening', order: 30 },
   ])
   expect(groups.getSnapshot().map(row => row.id))
     .toEqual(['general', 'custom', 'display', 'interaction', 'notifications', 'data', 'updates'])
@@ -140,8 +145,7 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   expect(client.ctx.slots.spec(CUSTOM_SLOT)).toEqual({ kind: 'list', scope: 'root' })
   expect(client.ctx.slots.entries(CUSTOM_SLOT).map(row => row.options.id)).toEqual(['custom-child', 'null-child'])
 
-  fireEvent.click(screen.getByRole('button', { name: '账号菜单' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: '设置' }))
+  fireEvent.click(screen.getByRole('button', { name: '设置' }))
   const custom = screen.getByRole('region', { name: '扩展偏好' })
   expect(within(custom).getByText('Custom child preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: '常规' })).getByText('Legacy general preference')).toBeTruthy()

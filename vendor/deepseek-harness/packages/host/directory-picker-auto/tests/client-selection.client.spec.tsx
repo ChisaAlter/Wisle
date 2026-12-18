@@ -14,7 +14,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotTestRuntime, StaticRemoteAccess, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import type { DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { apply as applyBrowse, inject as injectBrowse } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
+import { applyBrowseFactories, inject as injectBrowse } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
 import { apply as applyNative, inject as injectNative } from '@deepseek-ai/dsh-client-ui-directory-picker-native/client'
 import { DIRECTORY_PICKER_BACKEND_KEY } from '../src/advertisement.ts'
 import { apply, inject } from '../src/client/index.ts'
@@ -39,8 +39,7 @@ function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowO
 }
 
 /**
- * Production runtime with both provider packages mounted, as the static
- * web-app roster always does. The advertisement is read during `apply`.
+ * Adaptive runtime with both providers and one owner of the directory flows. The advertisement is read during `apply`.
  */
 const ABSENT = Symbol('absent advertisement')
 
@@ -54,7 +53,7 @@ async function bench(advertised: unknown = ABSENT, providers: 'both' | 'none' = 
   const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
   runtime.ctx.provide('uiWorkspace', { pickDirectory, listDirectory, createDirectory } as never)
   if (providers === 'both') {
-    await runtime.mount({ inject: injectBrowse, apply: applyBrowse })
+    await runtime.mount({ inject: injectBrowse, apply: applyBrowseFactories })
     await runtime.mount({ inject: injectNative, apply: applyNative })
   }
   const picker = await runtime.mount({ inject, apply })

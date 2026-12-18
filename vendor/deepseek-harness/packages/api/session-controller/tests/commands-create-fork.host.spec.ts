@@ -182,10 +182,12 @@ async function completedSession(
   return session
 }
 
-function resolvedHandle(ctx: Context, sessionId: SessionId): AgentHandle {
+function resolvedHandle(ctx: Context, data: SessionData): AgentHandle {
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  const dispose = ctx.effect(() => () => data.close())
   return {
-    agent: { id: sessionId, status: 'idle', ctx } as Agent,
-    dispose: () => Promise.resolve(),
+    agent: { id: session.id, session, status: 'idle', ctx } as Agent,
+    dispose: async () => { await dispose() },
   }
 }
 
@@ -272,10 +274,7 @@ describe('Session fork failures', () => {
     } as unknown as Workspace
     ctx.provide('workspaceRegistry', { list: () => [workspace] } as never)
     const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
-      async (data: SessionData) => {
-        await data.close()
-        return resolvedHandle(ctx, data.header.id)
-      },
+      async (data: SessionData) => resolvedHandle(ctx, data),
     )
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
@@ -292,10 +291,7 @@ describe('Session fork failures', () => {
     ctx.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(ctx, 'preset-source', '/workspace')
     const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
-      async (data: SessionData) => {
-        await data.close()
-        return resolvedHandle(ctx, data.header.id)
-      },
+      async (data: SessionData) => resolvedHandle(ctx, data),
     )
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, {
       composeAgent: () => Promise.resolve({ agentPreset: 'minimal', setup: () => {} }),

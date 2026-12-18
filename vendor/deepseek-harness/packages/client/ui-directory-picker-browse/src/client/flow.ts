@@ -249,6 +249,7 @@ export function DirectoryBrowserDialog(props: DirectoryBrowserDialogDefinitionPr
   return createElement(DirectoryBrowser, {
     ...input,
     labels: labelsOf(t),
+    t: t as unknown as Translate,
     ...(createDirectory === undefined ? {} : { create: createOf(createDirectory, t) }),
   })
 }

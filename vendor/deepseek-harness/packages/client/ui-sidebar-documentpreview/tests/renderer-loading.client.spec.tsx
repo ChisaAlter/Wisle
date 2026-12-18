@@ -419,6 +419,9 @@ it('ignores an unavailability report from a superseded revision', () => {
   const h = nativeSetup()
   render(<h.View />)
   const previous = h.owners.at(-1)!
+  const content = previous.content
+  if (content.kind !== 'renderer') throw new Error('Expected native renderer')
+  act(() => { content.loaded('v1') })
   fireEvent.click(screen.getByRole('button', { name: 'reload' }))
   expect(screen.getByText('Native 2')).toBeTruthy()
   act(() => { previous.onNativeUnavailable() })

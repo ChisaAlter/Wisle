@@ -13,7 +13,7 @@ function declarations(selector: string): Map<string, string> | undefined {
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
   const found = new Map<string, string>()
   for (const [, selectorList = '', body = ''] of withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!selectorList.split(',').map(value => value.trim()).includes(selector)) continue
+    if (!selectorList.split(/,\s*\n/).map(value => value.trim()).includes(selector)) continue
     for (const part of body.split(';')) {
       const colon = part.indexOf(':')
       if (colon === -1) continue
@@ -33,7 +33,7 @@ describe('ConversationRoot.module.css composer seat transparency', () => {
   })
 
   it('uses transparent background and pointer-events none in base active mode with no bg-base mask', () => {
-    const base = declarations('.root[data-phase=\'active\'] .composerSeat')
+    const base = declarations('.root[data-phase=\'active\'] :where(:scope, *) .composerSeat')
     expect(base?.get('background')).toBe('transparent')
     expect(base?.get('pointer-events')).toBe('none')
     expect(base?.get('background')).not.toContain('--dsw-alias-bg-base')

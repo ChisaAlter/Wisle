@@ -3,6 +3,7 @@
    narrow-window drawer (71) and its mask (70), below menus and toasts. */
 .zone {
   position: fixed;
+  -webkit-app-region: no-drag;
   z-index: 72;
   box-sizing: border-box;
   display: flex;
