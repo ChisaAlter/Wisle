@@ -1,4 +1,5 @@
 .frame {
+  --dsh-mac-traffic-light-clearance: 88px;
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
   box-sizing: border-box;
@@ -467,7 +468,7 @@
 .leadingSeat {
   position: absolute;
   top: 11px;
-  left: 88px;
+  left: var(--dsh-mac-traffic-light-clearance);
   z-index: 21;
   -webkit-app-region: no-drag;
 }
@@ -734,7 +735,7 @@
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topbarLeading {
-  padding-left: 78px;
+  padding-left: var(--dsh-mac-traffic-light-clearance);
 }
 
 .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
@@ -745,7 +746,7 @@
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
-  padding-left: 78px;
+  padding-left: var(--dsh-mac-traffic-light-clearance);
 }
 
 .topbarCollapsedSep {
