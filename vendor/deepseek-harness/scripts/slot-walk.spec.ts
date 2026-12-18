@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { referencedTypeNames, scanSlotFiles, slotDeclarations } from './slot-walk.ts'
+import { indexExportedTypes, referencedTypeNames, scanSlotFiles, slotDeclarations } from './slot-walk.ts'
 import type { TypeDeclaration } from './slot-walk.ts'
 
 const roots: string[] = []
@@ -44,6 +44,33 @@ it.each([
   expect(scanned.map(file => file.rel)).toEqual(['packages/client/owner/src/client/slots.ts'])
   expect(scanned.flatMap(file => slotDeclarations(file)).map(declaration => [declaration.key, declaration.kind, declaration.scope]))
     .toEqual([['fixture.slot', 'single', 'root']])
+})
+
+it('ignores build-produced declaration files when scanning source', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-slot-walk-'))
+  roots.push(root)
+  const files: Record<string, string> = {
+    'packages/client/owner/package.json': JSON.stringify({ name: '@fixture/owner' }),
+    'packages/client/owner/src/client/slots.ts': [
+      "declare module '@deepseek-ai/dsh-client-ui-slots' {",
+      '  interface SlotMap {',
+      "    'fixture.slot': { kind: 'single'; scope: 'root' }",
+      '  }',
+      '}',
+      'export {}',
+      '',
+    ].join('\n'),
+    'packages/client/owner/src/client/types.ts': 'export interface GeneratedDuplicate { value: string }\n',
+    'packages/client/owner/src/client/types.d.ts': 'export interface GeneratedDuplicate { value: string }\n',
+  }
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+
+  const scanned = scanSlotFiles(root, ['packages/*/*/src/**/*.ts'])
+  expect(scanned.map(file => file.rel)).toEqual(['packages/client/owner/src/client/slots.ts'])
+  expect(indexExportedTypes(root, ['packages/*/*/src/**/*.ts']).has('GeneratedDuplicate')).toBe(true)
 })
 
 /** Type index for reference collection; matching reads only the indexed names. */
