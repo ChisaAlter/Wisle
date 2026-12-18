@@ -12,6 +12,9 @@ import ts from 'typescript'
 /** Keep slot-derived generated artifacts stable across Node/ICU implementations. */
 const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
 
+/** Normalize source line endings before TypeScript exposes text and line offsets. */
+const readSource = (file: string): string => readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
+
 /**
  * The module names under which slot owners merge into the `SlotMap` / standard-kit interfaces: the package root and
  * its `/client` subpath, which publish one declaration file.
@@ -103,7 +106,7 @@ export function scanSlotFiles(scanRoot: string, patterns: readonly string[]): Sc
     .map(path => path.split(sep).join('/')))].sort()
   for (const rel of rels) {
     const abs = resolve(scanRoot, rel)
-    const text = readFileSync(abs, 'utf8')
+    const text = readSource(abs)
     if (!MERGE_HEAD.test(text) && !REGISTER_HEAD.test(text)) continue
     out.push({
       rel,
@@ -130,7 +133,7 @@ export function indexExportedTypes(scanRoot: string, patterns: readonly string[]
     .map(path => path.split(sep).join('/')))].sort()
   for (const rel of rels) {
     const abs = resolve(scanRoot, rel)
-    const sf = ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true, scriptKindOf(rel))
+    const sf = ts.createSourceFile(abs, readSource(abs), ts.ScriptTarget.Latest, true, scriptKindOf(rel))
     for (const statement of sf.statements) {
       if (!ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement)) continue
       if (!statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue
