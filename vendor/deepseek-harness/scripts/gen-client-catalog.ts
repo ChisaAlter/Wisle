@@ -607,6 +607,9 @@ export function main(): void {
       console.log(`gen-client-catalog: ${OUT} is up to date.`)
       process.exit(0)
     }
+    const firstDifference = [...content].findIndex((character, index) => committed?.[index] !== character)
+    const offset = firstDifference < 0 ? Math.min(committed?.length ?? 0, content.length) : firstDifference
+    console.error(`gen-client-catalog: first difference at ${String(offset)} generated=${JSON.stringify(content.slice(offset, offset + 160))} committed=${JSON.stringify(committed?.slice(offset, offset + 160) ?? '')}`)
     console.error(`gen-client-catalog: stale — ${OUT}. Run \`pnpm run gen-client-catalog\` and commit the result.`)
     process.exit(1)
   }
