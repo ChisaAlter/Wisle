@@ -90,7 +90,7 @@ test('manifest keeps the packaging contract after-pack depends on', () => {
   assert.equal(build.electronDist, 'node_modules/electron/dist');
   assert.equal(build.extraMetadata?.main, 'src/main/index.js');
   assert.equal(Array.isArray(build.files), true);
-  assert.equal(pkg.devDependencies?.electron, '45.3.3');
+  assert.equal(pkg.devDependencies?.electron, '44.11.5');
   for (const unpack of [
     'src/main/wisle-desktop-host.mjs',
     'src/shared/dsh-install-anchor.js',

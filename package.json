@@ -80,7 +80,7 @@
   "devDependencies": {
     "@types/ws": "^8.18.2",
     "dsh-shared": "file:vendor/dsh-shared",
-    "electron": "45.3.3",
+    "electron": "44.11.5",
     "electron-builder": "^26.18.0",
     "esbuild": "0.28.2",
     "eslint": "^10.15.0",
