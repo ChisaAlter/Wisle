@@ -130,6 +130,15 @@ const NATIVE_PROMPT_BUILDERS = {
   },
   'inbound-action': (prompt) => {
     const req = prompt.request || {};
+    if (req.method === 'account.remote') {
+      return {
+        title: '确认远程连接',
+        message: '允许同一账号下的另一台电脑远程访问本机吗？',
+        detail: '对方可以查看会话并在本机执行操作。此次授权持续到连接断开或停止共享。',
+        cancelLabel: '拒绝',
+        confirmLabel: '允许本次连接',
+      };
+    }
     const cmdLine = req.command ? `\n命令：${String(req.command)}` : '';
     return {
       title: '确认云端任务在本机执行操作',

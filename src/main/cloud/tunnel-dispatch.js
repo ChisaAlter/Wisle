@@ -55,6 +55,7 @@ const DEFAULT_MAX_FINISHED_DEV_LOOPS = 20;
  * and `redactAuditSecrets` before running worktree/handoff/fs/git/dev_loop/ports/subprocess handlers.
  * @param {{
  *   deviceTrust: { evaluateInboundAction: (req: any, opts?: any) => Promise<any> },
+ *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch'>,
  *   workspaceAuthority?: ReturnType<typeof loadWorkspaceAuthority> | (() => ReturnType<typeof loadWorkspaceAuthority>),
  *   handoffApi?: typeof handoffSnapshotApi,
  *   getDeviceId?: () => string | null,
@@ -657,15 +658,25 @@ function createTunnelDispatcher(options) {
     const auditBase = buildRpcAuditBase(rpcId, request, effectiveDeviceId, partitionKey, method);
     assertAdmissionAllowed(method, auditBase);
     const resolvedParams = resolveMethodParams(method, params);
-    const gate = await options.deviceTrust.evaluateInboundAction(
-      buildTrustEvaluationRequest(request, params, effectiveDeviceId, resolvedParams),
-      { confirmAction: options.confirmAction },
-    );
-    if (!gate.allowed) {
-      writeRedactedAudit({ event: 'tunnel.rpc.denied', ...auditBase, tier: gate.tier, mode: gate.mode, reason: gate.reason || 'denied' });
-      throw createCloudError(gate.code || 'DEVICE_TRUST_DENIED', gate.reason || 'Permission denied');
+    async function authorize() {
+      const gate = await options.deviceTrust.evaluateInboundAction(
+        buildTrustEvaluationRequest(request, params, effectiveDeviceId, resolvedParams),
+        { confirmAction: options.confirmAction },
+      );
+      if (!gate.allowed) {
+        writeRedactedAudit({ event: 'tunnel.rpc.denied', ...auditBase, tier: gate.tier, mode: gate.mode, reason: gate.reason || 'denied' });
+        throw createCloudError(gate.code || 'DEVICE_TRUST_DENIED', gate.reason || 'Permission denied');
+      }
+      assertAdmissionAllowed(method, auditBase);
+      return gate;
     }
-    assertAdmissionAllowed(method, auditBase);
+    if (method === 'account.remote') {
+      if (!options.accountRemote) throw createCloudError('RPC_METHOD_NOT_FOUND', 'Account remote unavailable');
+      const result = await options.accountRemote.dispatch(request, authorize);
+      writeRedactedAudit({ event: 'account.remote', ...auditBase, action: params.action });
+      return result;
+    }
+    const gate = await authorize();
     const handler = handlers[method];
     if (!handler) throw createCloudError('RPC_METHOD_NOT_FOUND', `Unsupported tunnel RPC method: ${method}`);
     writeRedactedAudit({ event: 'tunnel.rpc.allowed', ...auditBase, tier: gate.tier, decision: gate.decision, grantId: gate.grantId || null, params });

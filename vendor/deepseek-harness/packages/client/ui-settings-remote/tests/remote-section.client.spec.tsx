@@ -90,6 +90,31 @@ describe('relay-copy', () => {
 })
 
 describe('RemoteSection', () => {
+  it('signs in, connects to one of multiple computers, and disconnects the selected computer', async () => {
+    let signedIn = false
+    let connected = false
+    const accountRemote = vi.fn(async (input: { action: string; deviceId?: string }) => {
+      if (input.action === 'connect') connected = true
+      if (input.action === 'disconnect') connected = false
+      return { signedIn, devices: [
+        { id: 'home', name: 'Home', platform: 'linux', online: true, available: true, connected },
+        { id: 'work', name: 'Work', platform: 'win32', online: false, available: false, connected: false },
+      ] }
+    })
+    renderRemote({ accountRemote, signInRemote: async () => { signedIn = true } })
+    fireEvent.click(await screen.findByRole('button', { name: en.trigger }))
+    const login = await screen.findByRole('button', { name: en.loginRemote })
+    await waitFor(() => { expect(login.hasAttribute('disabled')).toBe(false) })
+    fireEvent.click(login)
+    await screen.findByText('Work')
+    const buttons = screen.getAllByRole('button', { name: en.connectRemote })
+    expect(buttons[1]?.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(buttons[0]!)
+    expect(accountRemote).toHaveBeenCalledWith({ action: 'connect', deviceId: 'home' })
+    fireEvent.click(await screen.findByRole('button', { name: en.disconnectRemote }))
+    expect(accountRemote).toHaveBeenCalledWith({ action: 'disconnect', deviceId: 'home' })
+  })
+
   it('opens the same pairing popup from an account-menu action without a sidebar trigger', async () => {
     const onClose = vi.fn()
     renderRemote({ menuMode: true, onClose, getRemote: vi.fn(async () => snap({ relayConnected: true })) })

@@ -336,6 +336,11 @@ function buildTunnelPool(factoryDeps, options) {
 
   return {
     connectPartition,
+    publishAccountRemote: (/** @type {string | null} */ deviceId) => {
+      for (const { client, meta } of partitions.values()) {
+        client.publishAccountRemote(meta.deviceId === deviceId);
+      }
+    },
     disconnectPartition,
     disconnectMatching,
     forceReconnect,

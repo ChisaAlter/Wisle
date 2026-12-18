@@ -102,6 +102,15 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.panel:has(.pairTitle) {
+  width: 360px;
+}
+
+.pairTitle {
+  align-self: flex-start;
+  font-size: 13px;
+}
+
 .panel > * {
   flex-shrink: 0;
 }

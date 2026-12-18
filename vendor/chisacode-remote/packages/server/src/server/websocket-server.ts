@@ -61,6 +61,7 @@ import {
 } from "./websocket/runtime-metrics.js";
 import { summarizeUntrustedLogIdentifier } from "./log-metadata.js";
 import { isWebSocketPayloadWithinLimit, WEBSOCKET_MAX_PAYLOAD_BYTES } from "./websocket-limits.js";
+import { computeRelayDeviceAuthProof, verifyRelayDeviceAuthProof } from "./relay-device-auth.js";
 import { RelayDeviceCredentialStore } from "./relay-device-credential-store.js";
 import { RelayPairingLinkStore } from "./relay-pairing-link-store.js";
 import { MessageLaneExecutor, classifySessionMessageLane } from "./websocket-message-lanes.js";
@@ -105,6 +106,7 @@ interface PendingConnection {
 }
 
 interface WebSocketServerConfig {
+  accountRemoteSecret?: (deviceId: string) => string | undefined;
   allowedOrigins: Set<string>;
   hostnames?: HostnamesConfig;
   allowUpgradeRequest?: (req: IncomingMessage) => {
@@ -422,6 +424,7 @@ export class VoiceAssistantWebSocketServer {
     | ((workspaceId: string, oldBranch: string | null, newBranch: string | null) => void)
     | null;
   private serverCapabilities: ServerCapabilities | undefined;
+  private readonly accountRemoteSecret?: WebSocketServerConfig["accountRemoteSecret"];
   private readonly runtimeMetrics = new WebSocketRuntimeMetricsWindow();
   private runtimeMetricsInterval: ReturnType<typeof setInterval> | null = null;
   private unsubscribeSpeechReadiness: (() => void) | null = null;
@@ -475,6 +478,7 @@ export class VoiceAssistantWebSocketServer {
     },
     usageStore?: UsageStore | null,
   ) {
+    this.accountRemoteSecret = wsConfig.accountRemoteSecret;
     this.logger = logger.child({ module: "websocket-server" });
     this.serverId = serverId;
     if (typeof daemonVersion !== "string" || daemonVersion.trim().length === 0) {
@@ -1189,14 +1193,20 @@ export class VoiceAssistantWebSocketServer {
       return false;
     }
 
-    const ok = store.verifyDeviceProof({
+    const proofFields = {
       deviceId: auth.deviceId,
       proof: auth.proof,
       challenge: auth.challenge,
       serverId,
       daemonPublicKeyB64,
       clientPublicKeyB64: auth.clientPublicKeyB64,
-    });
+    };
+    // The daemon challenge binds this proof to one E2EE channel. Temporary
+    // account logins never enroll in the persistent QR device registry.
+    const accountKey = this.accountRemoteSecret?.(auth.deviceId);
+    const ok = accountKey
+      ? verifyRelayDeviceAuthProof(computeRelayDeviceAuthProof(accountKey, proofFields), auth.proof)
+      : store.verifyDeviceProof(proofFields);
     if (!ok) {
       this.rejectRelayAuth(ws, pending, "relay_device_auth_invalid", "Relay device auth failed");
       return false;

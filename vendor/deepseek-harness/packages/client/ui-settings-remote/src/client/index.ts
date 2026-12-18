@@ -56,6 +56,10 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
 
   const popupInjected = (): RemoteSectionInjected => ({
+    ...(shell.accountRemote && shell.cloud?.signInOAuth ? {
+      accountRemote: shell.accountRemote,
+      signInRemote: shell.cloud.signInOAuth,
+    } : {}),
     getRemote: () => shell.getRemote(),
     saveRemote: patch => shell.saveRemote(patch),
     rotateRemoteToken: () => shell.rotateRemoteToken(),

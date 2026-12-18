@@ -443,6 +443,7 @@ export type DaemonLifecycleIntent =
     };
 
 export interface ChisaCodeDaemonConfig {
+  accountRemoteSecret?: (deviceId: string) => string | undefined;
   listen: string;
   chisacodeHome: string;
   corsAllowedOrigins: string[];
@@ -1501,6 +1502,7 @@ export async function createChisaCodeDaemon(
               allowedOrigins,
               hostnames: configuredHostnames,
               allowUpgradeRequest: checkRateLimitForIncomingMessage,
+              accountRemoteSecret: config.accountRemoteSecret,
             },
             config.auth,
             speechService,

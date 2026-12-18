@@ -394,6 +394,7 @@ const IPC_CONTRACT = Object.freeze([
 
   // --- Remote access (harness) ----------------------------------------------------
   { channel: 'shell:get-remote', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:account-remote', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:save-remote', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:rotate-remote-token', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:revoke-remote-pairing-link', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY,

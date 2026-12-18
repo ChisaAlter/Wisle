@@ -244,11 +244,15 @@ function createDesktopWhaleCodec(dsh) {
  * Create main-package Wisle Cloud runtime and bind graceful shutdown on quit commit.
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
- * @param {{ taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any, isLauncherPackage?: () => boolean }} deps
+ * @param {{ remote?: any, taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any, isLauncherPackage?: () => boolean }} deps
  */
-function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks, isLauncherPackage }) {
+function installDesktopCloudRuntime(state, dsh, { remote, taskProtection, presentNativeMessageBox, deepLinks, isLauncherPackage }) {
   const { createCloudRuntime } = require('./cloud/cloud-runtime');
+  const accountRemote = remote?.on && require('./cloud/account-remote').createAccountRemote({
+    remote, getCloud: () => state.cloudRuntime, loadConfig, saveConfig,
+  });
   state.cloudRuntime = createCloudRuntime({
+    accountRemote,
     userDataDir: app.getPath('userData'),
     clientVersion: currentVersion(),
     presentNativeMessageBox,
@@ -258,6 +262,7 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     whaleCodec: createDesktopWhaleCodec(dsh),
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
+  const stopRemote = accountRemote?.start();
   const onSystemResume = () => {
     void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
       dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
@@ -272,6 +277,7 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
       powerMonitor.removeListener('resume', onSystemResume);
       powerMonitor.removeListener('unlock-screen', onSystemResume);
     }
+    stopRemote?.();
     return state.cloudRuntime?.stop();
   });
 }

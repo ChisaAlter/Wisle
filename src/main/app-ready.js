@@ -474,6 +474,7 @@ async function runAppReady({
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, {
+      remote,
       taskProtection,
       presentNativeMessageBox,
       deepLinks,

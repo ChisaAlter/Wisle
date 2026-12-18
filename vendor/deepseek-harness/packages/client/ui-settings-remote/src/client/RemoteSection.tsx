@@ -3,13 +3,16 @@ import { createPortal } from 'react-dom'
 import { Button, FLIP_TEXT_MS, IconChevronRightOutline14, IconCloseOutline16, Input, StateDot, Toast, useModalLayer, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { RemotePatch, RemoteSnapshot } from './desktop-shell.ts'
+import { AccountComputers } from './AccountComputers.tsx'
+import type { DesktopShell, RemotePatch, RemoteSnapshot } from './desktop-shell.ts'
 import { humanizeRelayError, humanizeRemoteError } from './relay-copy.ts'
 import { qrSvg } from './qr.ts'
 import css from './RemoteSection.module.css'
 
 /** Registration-side desktop callbacks used by the Remote popup. */
 export interface RemoteSectionInjected {
+  accountRemote?: DesktopShell['accountRemote']
+  signInRemote?: (() => Promise<unknown>) | undefined
   /** Read the current gateway snapshot. */
   getRemote: () => Promise<RemoteSnapshot | null>
   /** Persist a remote config patch and return the new snapshot. */
@@ -74,6 +77,8 @@ export function RemoteSection({
   wide,
   t,
   getRemote,
+  accountRemote,
+  signInRemote,
   saveRemote,
   rotateRemoteToken,
   revokeRemotePairingLink,
@@ -293,8 +298,8 @@ export function RemoteSection({
   const relayError = !isLanDirect && typeof snap?.relayError === 'string' ? snap.relayError : ''
   const healEligible = open && Boolean(snap?.enabled) && !busy && !daemonStarting
     && !error && !relayError && !healFired && (!listening || !pairingUrl)
-  const startupPending = enabling || daemonStarting || healEligible
   const snapshotError = snap?.error || ''
+  const startupPending = enabling || daemonStarting || healEligible
   const qrLoadingText = error ? null
     : startupPending ? t(listening && !enabling && !daemonStarting ? 'mintingHint' : 'startingHint')
       : isLanMode && snap?.lanReady === false && enabled && listening && !snapshotError ? t('startingHint')
@@ -321,11 +326,12 @@ export function RemoteSection({
       else statusText = t('relayDown')
     } else if (enabled && transportReady && !qr) statusText = t('noQr')
   }
-  const visibleStatusNotice = statusNotice === statusText ? statusNotice : null
+  const retryingError = enabling && snapshotError && statusNotice === remoteErrorText(snapshotError, t)
+  const visibleStatusNotice = statusNotice === statusText || retryingError ? statusNotice : null
 
   useEffect(() => {
-    setStatusNotice(open ? statusText : null)
-  }, [open, statusText])
+    if (!retryingError) setStatusNotice(open ? statusText : null)
+  }, [open, statusText, retryingError])
 
   return (
     <div className={wide ? css.layer : `${css.layer} ${css.rail}`}>
@@ -376,6 +382,8 @@ export function RemoteSection({
                 onClick={closePopup}
               />
             </div>
+            {accountRemote && <AccountComputers t={t} accountRemote={accountRemote} signInRemote={signInRemote} />}
+            {accountRemote && <strong className={css.pairTitle}>{t('remoteService')}</strong>}
             {!snap ? (
               <Button size="sm" className={css.retry} disabled={busy} loading={pending?.kind === 'load'} onClick={() => { void load() }}>{t('retry')}</Button>
             ) : (

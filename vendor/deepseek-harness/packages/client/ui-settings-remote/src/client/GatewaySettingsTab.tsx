@@ -328,7 +328,7 @@ export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
             <span>{t('statusE2ee')}</span>
           </Tag>
           <Button size="sm" variant="outline" disabled={busy} aria-haspopup="dialog" onClick={() => { setPairingOpen(true) }}>
-            {t('pairPhone')}
+            {t(props.accountRemote ? 'manageConnections' : 'pairPhone')}
           </Button>
         </div>
         {pairingOpen && <RemoteSection {...props} wide menuMode onSnapshot={applySnap} onClose={() => { setPairingOpen(false) }} />}
