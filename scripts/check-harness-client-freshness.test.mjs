@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import {
@@ -325,6 +325,91 @@ test('partial client/web rebuild preserves stages.host when client-phase modules
   const hostTampered = await checkHarnessClientFreshness(root);
   assert.equal(hostTampered.length, 1);
   assert.match(hostTampered[0], /build stages are stale: host/);
+});
+
+test('stage credentials ignore native .build scratch directories in cua-macos and cua-windows while tracking real native inputs and binaries', async (t) => {
+  const commit = '4b399c3';
+  const version = '0.9.9-test';
+  const env = {
+    DSH_CLIENT_BUILD_PROFILE: 'official',
+    DSH_CLIENT_TITLE: 'Wisle',
+    DSH_CLIENT_COMMIT_HASH: commit,
+    DSH_CLIENT_VERSION: version,
+  };
+  const root = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': JSON.stringify({ name: 'deepseek-harness', version }),
+    'vendor/deepseek-harness/packages/client/ui-chat/package.json': JSON.stringify({
+      name: 'ui-chat',
+      main: 'lib/index.js',
+      exports: { './client': { default: './lib/client.js' } },
+    }),
+    'vendor/deepseek-harness/packages/client/ui-chat/src/index.ts': 'export const msg = "v1";\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/index.js': 'export const host = "v1";\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/client.js': 'export const built = "v1";\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-macos/package.json': JSON.stringify({
+      name: '@deepseek-ai/dsh-cua-macos',
+      main: 'lib/index.js',
+    }),
+    'vendor/deepseek-harness/packages/computer-use/cua-macos/src/index.ts': 'export const macos = 1;\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-macos/lib/index.js': 'export const macos = 1;\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-macos/native/Sources/Main.swift': 'print("v1")\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-macos/native/bin/dsh-cua-native': 'bin-v1',
+    'vendor/deepseek-harness/packages/computer-use/cua-windows/package.json': JSON.stringify({
+      name: '@deepseek-ai/dsh-cua-windows',
+      main: 'lib/index.js',
+    }),
+    'vendor/deepseek-harness/packages/computer-use/cua-windows/src/index.ts': 'export const win = 1;\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-windows/lib/index.js': 'export const win = 1;\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-windows/native/entry/Program.cs': 'class P {}\n',
+    'vendor/deepseek-harness/packages/computer-use/cua-windows/native/bin/dsh-cua-windows.exe': 'exe-v1',
+    'vendor/deepseek-harness/apps/web/dist/index.html': '<!doctype html><html></html>\n',
+    'vendor/deepseek-harness/.dsh-build/client-build-environment.json': JSON.stringify({ environment: env }),
+  });
+  const harnessDir = join(root, 'vendor/deepseek-harness');
+  const prevCommit = process.env.DSH_CLIENT_COMMIT_HASH;
+  process.env.DSH_CLIENT_COMMIT_HASH = commit;
+  t.after(() => {
+    if (prevCommit === undefined) delete process.env.DSH_CLIENT_COMMIT_HASH;
+    else process.env.DSH_CLIENT_COMMIT_HASH = prevCommit;
+  });
+
+  const creds = await buildStageCredentials(harnessDir, env, BUILD_STAGES);
+  await writeStageCredentials(harnessDir, creds);
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  // SwiftPM / native scratch writes into cua-macos/native/.build and cua-windows/native/.build
+  // (e.g. triggered during macOS plugin/native tests) must NOT invalidate any build stage.
+  const macBuildDir = join(harnessDir, 'packages/computer-use/cua-macos/native/.build/arm64-apple-macosx/release');
+  const winBuildDir = join(harnessDir, 'packages/computer-use/cua-windows/native/.build/x64/Release');
+  mkdirSync(macBuildDir, { recursive: true });
+  mkdirSync(winBuildDir, { recursive: true });
+  writeFileSync(join(macBuildDir, 'dsh-cua-native.o'), 'swift-obj-v1');
+  writeFileSync(join(winBuildDir, 'helper.obj'), 'msvc-obj-v1');
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  writeFileSync(join(macBuildDir, 'dsh-cua-native.o'), 'swift-obj-v2-mutated');
+  writeFileSync(join(winBuildDir, 'helper.obj'), 'msvc-obj-v2-mutated');
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  // Real native source or compiled JS host outputs must still fail closed,
+  // while on-demand generated native/bin outputs remain ignored as generated artifacts.
+  const swiftSrc = join(harnessDir, 'packages/computer-use/cua-macos/native/Sources/Main.swift');
+  writeFileSync(swiftSrc, 'print("v2-drifted")\n', 'utf8');
+  const srcDrift = await checkHarnessClientFreshness(root);
+  assert.equal(srcDrift.length, 1);
+  assert.match(srcDrift[0], /build stages are stale:.*host/);
+  writeFileSync(swiftSrc, 'print("v1")\n', 'utf8');
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  const nativeBin = join(harnessDir, 'packages/computer-use/cua-macos/native/bin/dsh-cua-native');
+  writeFileSync(nativeBin, 'bin-rebuilt');
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  const hostLib = join(harnessDir, 'packages/computer-use/cua-macos/lib/index.js');
+  writeFileSync(hostLib, 'export const macos = 999;\n', 'utf8');
+  const libDrift = await checkHarnessClientFreshness(root);
+  assert.equal(libDrift.length, 1);
+  assert.match(libDrift[0], /build stages are stale:.*host/);
 });
 
 test('run-electron-builder enforces freshness for desktop packaging and skips only for launcher or --skip-freshness', () => {

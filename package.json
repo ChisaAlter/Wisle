@@ -1,7 +1,7 @@
 {
   "name": "deepseek-harness-desktop",
   "productName": "Wisle",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "description": "Wisle desktop app based on DeepSeek Harness",
   "author": "Chisa",
   "license": "MIT",
@@ -313,7 +313,7 @@
       "gatekeeperAssess": true,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": true,
+      "notarize": false,
       "target": [
         {
           "target": "dmg",

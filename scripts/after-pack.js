@@ -34,6 +34,7 @@ const SKIP_DIRS = new Set([
   '.github',
   '.agents',
   '.artifacts',
+  '.build',
   '.cache',
   '.sessions',
   '.storages',

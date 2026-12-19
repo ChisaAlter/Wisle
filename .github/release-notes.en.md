@@ -1,8 +1,8 @@
-# Wisle 0.3.18
+# Wisle 0.3.19
 
-- **Account remote connections**: Added host approval and short-lived leases for same-account desktop connections. A phone or web connection expires when its lease ends, the host revokes it, or its desktop window closes.
-- **Session locations and tabs**: Session tabs and sidebar cards now show where a session is running, with location badges on teammate avatars. Tabs share the workspace selection surface and have more consistent frosted layers, hover states, and compact corners in light and dark themes.
-- **Office runtime validation**: Packaging now checks the LibreOffice engine and kit versions independently, including the native file closure, to prevent incomplete or mismatched Office components from entering an installer.
-- **Build reliability**: Client slot catalogs now use consistent line endings across platforms and ignore generated declaration files, reducing meaningless cross-platform build diffs.
+- **Account remote connection reliability**: Fixed host approval getting wedged after a timeout or window close while continuing to reject stale late approvals. Deduplicated concurrent connect requests with window identity guards to prevent duplicate windows or leaked lease-renewal timers, aligned custom non-443 relay TLS detection, made `/account-connection` one-shot, and added redacted audit logging for denied remote RPCs.
+- **File preview and workspace watching**: Fixed a race in the file preview window where writes during load or right after open could permanently miss live updates, and added a short post-arm reconcile pass for Git workspace watching so early macOS FSEvents drops recover promptly.
+- **Hybrid environments and catalog tooling**: Cached resolved SSH mirror lookups and stopped misattributing entries missing a working directory as SSH sessions, and fixed UTF-16 code-unit mismatch reporting and CRLF handling when generating client slot catalogs.
+- **macOS packaging footprint and signing safeguards**: Excluded native `.build` scratch directories from Harness stage credentials and packaged runtime archives so Swift build caches never bloat macOS DMGs or trigger redundant rebuilds. Unified empty signing credential handling across macOS release and diagnostic workflows, failing closed on partial Apple signing or notarization secrets and disabling conflicting inner `electron-builder` notarization.
 
 Installers are available for Windows x64 and macOS Apple Silicon. The Mac installer is unsigned. Android is released separately, and Magpie is installed on demand from its official upstream releases via the launcher.

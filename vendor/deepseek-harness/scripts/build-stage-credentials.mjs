@@ -70,6 +70,7 @@ const NEVER_ENTERED_DIRS = new Set([
   'node_modules',
   '.git',
   '.dsh-build',
+  '.build',
   '.release',
   'coverage',
   '.artifacts',
