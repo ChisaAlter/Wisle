@@ -668,7 +668,8 @@ test('bundled plugin path routing sets vendor_plugins while non-plugin edits sta
     assertActiveStep(step)
   }
   const macRuns = ci.jobs.macos.steps.map(s => String(s.run || '').trim())
-  assert.ok(macRuns.indexOf('npm run test:plugins') < macRuns.indexOf('npm run dist:mac'))
+  const macPackageIndex = macRuns.findIndex(run => run.includes('npm run dist:mac'))
+  assert.ok(macRuns.indexOf('npm run test:plugins') < macPackageIndex)
 })
 
 test('remote transport, mobile/web, and remote desktop changes trigger the targeted remote Vitest CI gate', () => {
