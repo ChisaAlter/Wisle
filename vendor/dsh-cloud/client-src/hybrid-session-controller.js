@@ -93,7 +93,7 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
   function LocalSessionBadge({ sessionId, useSessions, t }) {
     const cwd = useSessions?.((/** @type {any} */ s) => s?.byId?.[sessionId]?.cwd);
     const remote = React.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
-    const sshHost = useSessionSshHost(cwd, remote);
+    const sshHost = useSessionSshHost(cwd);
     if (sshHost) return location('ssh', t('machine.sshLabel'), sshHost);
     return location('local', t('badge.local'), readDesktopHostname() || remote.presentHostName);
   }

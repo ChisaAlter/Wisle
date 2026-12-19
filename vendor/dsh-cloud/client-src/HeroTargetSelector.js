@@ -533,7 +533,7 @@ export function createHeroTargetSelector({
 
     const isActiveConversation = variant === 'composer' && Boolean(sessionId);
     const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
-    const sshHost = useSessionSshHost(isActiveConversation && !activeSessionDecoded ? sessionMeta?.cwd : undefined, remoteSnap);
+    const sshHost = useSessionSshHost(isActiveConversation && !activeSessionDecoded ? sessionMeta?.cwd : undefined);
     const {
       isSwitchingThisSession,
       isConfirmingThisSession,

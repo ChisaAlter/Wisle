@@ -172,18 +172,47 @@ const NATIVE_PROMPT_BUILDERS = {
 async function runNativeTrustDialog(presentBox, prompt) {
   const builder = prompt && typeof prompt.kind === 'string' ? NATIVE_PROMPT_BUILDERS[prompt.kind] : null;
   if (!presentBox || !builder) return false;
+  const signal = /** @type {AbortSignal | undefined} */ (prompt.signal);
+  if (signal?.aborted) return false;
   const spec = builder(prompt);
-  const res = await presentBox({
-    type: 'warning',
-    title: spec.title,
-    message: spec.message,
-    detail: spec.detail,
-    buttons: [spec.cancelLabel || '取消', spec.confirmLabel],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  });
-  return Boolean(res && res.response === 1);
+  /** @type {Promise<{ response?: number, checkboxChecked?: boolean }>} */
+  let boxPromise;
+  try {
+    boxPromise = Promise.resolve(presentBox({
+      type: 'warning',
+      title: spec.title,
+      message: spec.message,
+      detail: spec.detail,
+      buttons: [spec.cancelLabel || '取消', spec.confirmLabel],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }));
+  } catch (error) {
+    boxPromise = Promise.reject(error);
+  }
+  if (!signal || typeof signal.addEventListener !== 'function') {
+    const res = await boxPromise;
+    return Boolean(res && res.response === 1);
+  }
+  // Prevent unhandled rejections if the OS modal settles after cancellation.
+  boxPromise.catch(() => { /* Approval was cancelled before the modal settled. */ });
+  /** @type {(() => void) | undefined} */
+  let onAbort;
+  try {
+    const res = await Promise.race([
+      boxPromise,
+      new Promise((resolve) => {
+        onAbort = () => resolve(null);
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    return Boolean(!signal.aborted && res && res.response === 1);
+  } finally {
+    if (onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 /**

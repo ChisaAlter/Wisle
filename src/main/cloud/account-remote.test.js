@@ -8,14 +8,15 @@ const { createAccountRemote } = require('./account-remote');
 const { createAccountRemoteLeases, ACCOUNT_REMOTE_TTL, ACCOUNT_REMOTE_OPEN_TIMEOUT } = require('../account-remote-leases');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
 const { createDeviceTrustManager } = require('./device-trust');
+const { runNativeTrustDialog } = require('./cloud-handoff');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 
-function fixture() {
+function fixture(overrides = {}) {
   const state = { signedIn: true, user: { id: 'user' }, serverOrigin: 'https://wisle.net',
     trustMode: { sealIntact: true }, deviceState: { deviceId: 'local' }, activeSpaceId: 'first', tunnelConnected: true };
   const changes = new EventEmitter();
   /** @type {Record<string, any>} */
-  const config = {};
+  const config = { ...(overrides.config || {}) };
   /** @type {string[]} */
   const disconnected = [];
   const leases = createAccountRemoteLeases(async id => disconnected.push(id));
@@ -37,16 +38,18 @@ function fixture() {
     },
     tunnelPool: { publishAccountRemote: (/** @type {string | null} */ id) => published.push(id) },
     deviceStore: { listDevices: () => [{ deviceId: 'other-local-space' }] },
-    accountRemote: async () => ({ items: ['local', 'other-local-space', 'work', 'home'].map(deviceId => ({ deviceId, available: true })) }),
+    accountRemote: overrides.accountRemote
+      || (async () => ({ items: ['local', 'other-local-space', 'work', 'home'].map(deviceId => ({ deviceId, available: true })) })),
   };
+  const openWindow = overrides.openWindow || (({ onClosed }) => ({
+    ready: Promise.resolve(), close: onClosed, focus: () => {},
+  }));
   const service = createAccountRemote({ remote, getCloud: () => cloud, loadConfig: () => config,
-    saveConfig: patch => Object.assign(config, patch), openWindow: ({ onClosed }) => ({
-      ready: Promise.resolve(), close: onClosed, focus: () => {},
-    }) });
+    saveConfig: patch => Object.assign(config, patch), openWindow });
   const stop = service.start();
   const target = { actorUserId: 'user', subject: 'user', deviceId: 'local', spaceId: 'first',
     permissionTier: 'computer-use', serverOrigin: state.serverOrigin };
-  return { service, target, disconnected, leases, state, published, changes, stop };
+  return { service, target, disconnected, leases, state, config, published, changes, stop };
 }
 
 test('account remote requires host consent and binds a temporary channel to the signed-in owner', async t => {
@@ -173,4 +176,267 @@ test('temporary account channels expire independently and cannot be renewed afte
   assert.deepEqual(disconnected, [first]);
   t.mock.timers.tick(20000);
   assert.deepEqual(disconnected, [first, second]);
+});
+
+test('unattended approval cancelled by close or timeout unblocks subsequent opens and ignores late approval', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { service, target, leases, stop } = fixture();
+  t.after(stop);
+  await service.control({ action: 'enable' });
+  const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwkN = publicKey.export({ format: 'jwk' }).n;
+  const openFor = (/** @type {string} */ leaseId) => ({
+    ...target, method: 'account.remote', params: { action: 'open', leaseId, publicKey: jwkN },
+  });
+
+  // 1) Controller closes while OS modal is still open -> slot immediately unblocks for next open.
+  const firstLease = randomUUID();
+  /** @type {(v: any) => void} */
+  let resolveFirstModal = () => {};
+  let firstSignalAborted = false;
+  const firstOpen = service.dispatch(openFor(firstLease), (opts) => new Promise((resolve) => {
+    opts?.signal?.addEventListener('abort', () => { firstSignalAborted = true; }, { once: true });
+    resolveFirstModal = resolve;
+  }));
+  await service.dispatch({ ...target, method: 'account.remote', params: { action: 'close', leaseId: firstLease } }, async () => ({ tier: 'computer-use', decision: 'allow-once' }));
+  await assert.rejects(firstOpen, { code: 'DEVICE_TRUST_DENIED' });
+  assert.equal(firstSignalAborted, true);
+
+  // Subsequent open succeeds even while first OS modal has NOT been dismissed yet.
+  const secondLease = randomUUID();
+  const secondResult = await service.dispatch(openFor(secondLease), async () => ({ tier: 'computer-use', decision: 'allow-once' }));
+  assert.equal(secondResult.deviceId, 'account_' + secondLease);
+  assert.ok(leases.lookup('account_' + secondLease));
+
+  // Late approval of the stale first modal must NOT grant a lease.
+  resolveFirstModal({ tier: 'computer-use', decision: 'allow-once' });
+  await Promise.resolve();
+  assert.equal(leases.lookup('account_' + firstLease), undefined);
+
+  // 2) Approval timeout on unattended modal releases slot and ignores late approval.
+  const thirdLease = randomUUID();
+  /** @type {(v: any) => void} */
+  let resolveThirdModal = () => {};
+  const thirdOpen = service.dispatch(openFor(thirdLease), () => new Promise((resolve) => {
+    resolveThirdModal = resolve;
+  }));
+  t.mock.timers.tick(ACCOUNT_REMOTE_OPEN_TIMEOUT);
+  await assert.rejects(thirdOpen, { code: 'DEVICE_TRUST_DENIED' });
+
+  const fourthLease = randomUUID();
+  const fourthResult = await service.dispatch(openFor(fourthLease), async () => ({ tier: 'computer-use', decision: 'allow-once' }));
+  assert.equal(fourthResult.deviceId, 'account_' + fourthLease);
+
+  resolveThirdModal({ tier: 'computer-use', decision: 'allow-once' });
+  await Promise.resolve();
+  assert.equal(leases.lookup('account_' + thirdLease), undefined);
+});
+
+test('unsettled modal flood cap rejects excess opens until prior modals settle', async t => {
+  const { service, target, stop } = fixture();
+  t.after(stop);
+  await service.control({ action: 'enable' });
+  const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwkN = publicKey.export({ format: 'jwk' }).n;
+  /** @type {Array<() => void>} */
+  const resolvers = [];
+  for (let i = 0; i < 4; i += 1) {
+    const leaseId = randomUUID();
+    const pending = service.dispatch(
+      { ...target, method: 'account.remote', params: { action: 'open', leaseId, publicKey: jwkN } },
+      () => new Promise((resolve) => { resolvers.push(() => resolve({ tier: 'computer-use', decision: 'deny' })); }),
+    );
+    await service.dispatch(
+      { ...target, method: 'account.remote', params: { action: 'close', leaseId } },
+      async () => ({ tier: 'computer-use', decision: 'allow-once' }),
+    );
+    await assert.rejects(pending, { code: 'DEVICE_TRUST_DENIED' });
+  }
+  const fifthLease = randomUUID();
+  await assert.rejects(
+    service.dispatch(
+      { ...target, method: 'account.remote', params: { action: 'open', leaseId: fifthLease, publicKey: jwkN } },
+      async () => ({ tier: 'computer-use', decision: 'allow-once' }),
+    ),
+    { code: 'DEVICE_TRUST_DENIED' },
+  );
+  resolvers[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  const recovered = await service.dispatch(
+    { ...target, method: 'account.remote', params: { action: 'open', leaseId: fifthLease, publicKey: jwkN } },
+    async () => ({ tier: 'computer-use', decision: 'allow-once' }),
+  );
+  assert.equal(recovered.deviceId, 'account_' + fifthLease);
+});
+
+test('runNativeTrustDialog honors AbortSignal without waiting for an unattended modal', async () => {
+  const ac = new AbortController();
+  let calls = 0;
+  /** @type {(v: any) => void} */
+  let resolveBox = () => {};
+  const pending = runNativeTrustDialog(
+    () => {
+      calls += 1;
+      return new Promise((resolve) => { resolveBox = resolve; });
+    },
+    { kind: 'inbound-action', request: { method: 'account.remote' }, signal: ac.signal },
+  );
+  ac.abort();
+  assert.equal(await pending, false);
+  assert.equal(calls, 1);
+  // Already-aborted signal skips opening a box altogether.
+  assert.equal(await runNativeTrustDialog(
+    () => { calls += 1; return Promise.resolve({ response: 1 }); },
+    { kind: 'inbound-action', request: { method: 'account.remote' }, signal: ac.signal },
+  ), false);
+  assert.equal(calls, 1);
+  resolveBox({ response: 1 });
+});
+
+test('concurrent connects deduplicate windows, guard stale onClosed, and abort on account switch', async t => {
+  /** @type {Array<{ focusCalls: number, closeCalls: number, onClosed: () => void, resolveReady: () => void, rejectReady: (err: Error) => void }>} */
+  const opened = [];
+  /** @type {Array<() => void>} */
+  const listResolvers = [];
+  const { service, state, changes, stop } = fixture({
+    accountRemote: () => new Promise((resolve) => {
+      listResolvers.push(() => resolve({
+        items: [{ deviceId: 'work', name: 'Work', available: true, online: true }],
+      }));
+    }),
+    openWindow: ({ onClosed }) => {
+      let resolveReady = () => {};
+      let rejectReady = /** @type {(err: Error) => void} */ (() => {});
+      const ready = new Promise((res, rej) => { resolveReady = () => res(undefined); rejectReady = rej; });
+      const rec = { focusCalls: 0, closeCalls: 0, onClosed, resolveReady, rejectReady };
+      opened.push(rec);
+      return {
+        ready,
+        focus: () => { rec.focusCalls += 1; },
+        close: () => { rec.closeCalls += 1; },
+      };
+    },
+  });
+  t.after(stop);
+
+  // Two concurrent connects while computers() is still pending open only ONE window.
+  const c1 = service.control({ action: 'connect', deviceId: 'work' });
+  const c2 = service.control({ action: 'connect', deviceId: 'work' });
+  assert.equal(listResolvers.length, 1);
+  listResolvers.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(opened.length, 1);
+  opened[0].resolveReady();
+  await Promise.all([c1, c2]);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].focusCalls, 1);
+
+  // Disconnect first window without firing its onClosed yet, then connect a fresh window.
+  await service.control({ action: 'disconnect', deviceId: 'work' });
+  assert.equal(opened[0].closeCalls, 1);
+  const c3 = service.control({ action: 'connect', deviceId: 'work' });
+  listResolvers.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(opened.length, 2);
+  opened[1].resolveReady();
+  await c3;
+
+  // Stale onClosed from window #1 must NOT evict active window #2.
+  opened[0].onClosed();
+  const listPromise = service.control({ action: 'list' });
+  listResolvers.shift()();
+  const listed = await listPromise;
+  assert.equal(listed?.devices[0].connected, true);
+
+  // Account switch while a connect is in-flight aborts before opening a window.
+  opened[1].onClosed();
+  const inFlight = service.control({ action: 'connect', deviceId: 'work' });
+  state.user.id = 'other-user';
+  changes.emit('state');
+  listResolvers.shift()();
+  await assert.rejects(inFlight, { code: 'CLOUD_NOT_SIGNED_IN' });
+  assert.equal(opened.length, 2);
+});
+
+test('non-443 custom relay without explicit TLS cannot enable sharing or publish availability', async t => {
+  const { service, config, published, changes, stop } = fixture({
+    config: { remoteRelayUrl: 'relay.example:8080' },
+  });
+  t.after(stop);
+  await assert.rejects(service.control({ action: 'enable' }), /Secure relay required/);
+  assert.deepEqual(published, []);
+
+  // Even if remoteAccountOwner was previously persisted, sync() must not publish non-TLS relay.
+  config.remoteEnabled = true;
+  config.remoteMode = 'relay';
+  config.remoteAccountOwner = JSON.stringify(['https://wisle.net', 'user']);
+  changes.emit('state');
+  assert.deepEqual(published, []);
+
+  // Explicit TLS opt-in or :443 endpoint satisfies relayUseTls parity.
+  config.remoteRelayUseTls = true;
+  changes.emit('state');
+  assert.deepEqual(published, ['local']);
+});
+
+test('tunnel dispatcher records redacted audit entries on account.remote denials/errors and tracks activeRpcTasks', async t => {
+  const { service, target, stop } = fixture();
+  t.after(stop);
+  await withOwnedTempDir('wisle-account-audit-', async userDataDir => {
+    const deviceTrust = createDeviceTrustManager({ userDataDir, safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: text => Buffer.from(text),
+      decryptString: data => data.toString(),
+    } });
+    deviceTrust.ensureInitialized();
+    /** @type {Array<Record<string, any>>} */
+    const audits = [];
+    /** @type {(v: boolean) => void} */
+    let resolveConfirm = () => {};
+    /** @type {() => void} */
+    let notifyConfirmEntered = () => {};
+    const confirmEntered = new Promise((resolve) => { notifyConfirmEntered = () => resolve(undefined); });
+    const tunnel = createTunnelDispatcher({
+      deviceTrust,
+      accountRemote: service,
+      auditLog: (entry) => audits.push(entry),
+      confirmAction: () => {
+        notifyConfirmEntered();
+        return new Promise((resolve) => { resolveConfirm = resolve; });
+      },
+    });
+    t.after(() => tunnel.dispose());
+
+    const leaseId = randomUUID();
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const req = {
+      ...target,
+      rpcId: 'rpc-acct-1',
+      method: 'account.remote',
+      params: { action: 'open', leaseId, publicKey: publicKey.export({ format: 'jwk' }).n },
+    };
+
+    // Denied while host sharing is disabled -> emits account.remote.denied audit & cleans up activeShellWork.
+    await assert.rejects(tunnel.dispatch(req), { code: 'DEVICE_TRUST_DENIED' });
+    assert.equal(tunnel.activeShellWork().length, 0);
+    assert.equal(audits.some((e) => e.event === 'account.remote.denied' && e.action === 'open' && e.code === 'DEVICE_TRUST_DENIED'), true);
+
+    // Enabled -> tracks activeShellWork while awaiting approval, emits account.remote on success.
+    await service.control({ action: 'enable' });
+    const inFlight = tunnel.dispatch({ ...req, rpcId: 'rpc-acct-2' });
+    await confirmEntered;
+    assert.equal(tunnel.activeShellWork().some((item) => item.id === 'rpc-acct-2' && item.method === 'account.remote'), true);
+    resolveConfirm(true);
+    const result = await inFlight;
+    assert.ok(result.deviceId);
+    assert.equal(tunnel.activeShellWork().length, 0);
+    assert.equal(audits.some((e) => e.event === 'account.remote' && e.rpcId === 'rpc-acct-2' && e.action === 'open'), true);
+    assert.equal(JSON.stringify(audits).includes(result.wrapped), false);
+
+    // Missing accountRemote handler -> emits account.remote.error.
+    const noAccountTunnel = createTunnelDispatcher({ deviceTrust, auditLog: (entry) => audits.push(entry) });
+    t.after(() => noAccountTunnel.dispose());
+    await assert.rejects(noAccountTunnel.dispatch({ ...req, rpcId: 'rpc-acct-3' }), { code: 'RPC_METHOD_NOT_FOUND' });
+    assert.equal(audits.some((e) => e.event === 'account.remote.error' && e.rpcId === 'rpc-acct-3' && e.code === 'RPC_METHOD_NOT_FOUND'), true);
+  });
 });
