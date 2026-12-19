@@ -50,7 +50,7 @@ test('SSH declares pinned DSH support while retaining verified earlier runtimes'
   assert.ok(evaluatePluginCompatibility(old), 'previous SSH metadata is rejected by the pinned runtime');
 });
 
-test('real pinned profile preflight and Loader expose SSH tools to native Sessions', { timeout: 300000 }, async () => {
+test('real pinned profile preflight and Loader expose SSH tools to native Sessions', { timeout: 60000 }, async () => {
   const { boot, loadOverlayPatches, bundlePatchPaths, prepareProfileEntries, PluginPackages, createRuntimeResolution } = await moduleOf('@deepseek-ai/dsh-app-boot');
   const { provideCmdline } = await moduleOf('@deepseek-ai/dsh-cmdline');
   const { ToolCallId } = await moduleOf('@deepseek-ai/dsh-llm');
@@ -73,7 +73,7 @@ test('real pinned profile preflight and Loader expose SSH tools to native Sessio
     { id: 'spill-local', config: { root: join(home, 'spill'), cleanupPeriodDays: 0 } },
     { id: 'agent-default-model', config: { provider: 'no-network', model: 'no-calls' } },
     { id: 'agent-preset-registry', config: { default: 'standard' } },
-    ...['harness-dev-context', 'device-hub', 'authentication-token', 'ui-codex-sidebar', 'webserver', 'hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'connection', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker'].map(id => ({ id, disabled: true })),
+    ...['harness-dev-context', 'device-hub', 'authentication-token', 'ui-codex-sidebar', 'webserver', 'hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'connection', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker', 'ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows'].map(id => ({ id, disabled: true })),
     { insert: [ssh] },
   ];
   const previous = Object.fromEntries(['DSH_HOME', 'DSHD_HOME', 'DSH_TELEMETRY_DISABLED'].map(key => [key, process.env[key]]));

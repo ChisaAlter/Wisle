@@ -69,7 +69,6 @@ test('fires once (debounced) when workspace.json is created', async () => {
   const stop = watchWorkspaceRegistrations(() => { fired += 1; }, {
     storagesDir: dir,
     debounceMs: 20,
-    pollMs: 100,
   });
   try {
     fs.writeFileSync(path.join(dir, WORKSPACE_REGISTRY_FILE), '{"a":1}');
@@ -78,6 +77,51 @@ test('fires once (debounced) when workspace.json is created', async () => {
   } finally {
     stop();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recovers arm-time missed native events via one-shot post-arm reconcile before steady-state poll', async (t) => {
+  const dir = makeStoragesDir();
+  t.mock.method(fs, 'watch', () => ({ on() {}, close() {} }));
+  let fired = 0;
+  const stop = watchWorkspaceRegistrations(() => { fired += 1; }, {
+    storagesDir: dir,
+    debounceMs: 10,
+    postArmReconcileMs: 60,
+    pollMs: 30_000,
+  });
+  try {
+    const registry = path.join(dir, WORKSPACE_REGISTRY_FILE);
+    fs.writeFileSync(registry, '{"a":1}');
+    await waitFor(() => fired === 1, { timeoutMs: 1_000 });
+    assert.equal(fired, 1);
+
+    // One-shot reconcile must not keep fast-polling once it has fired.
+    fs.writeFileSync(registry, '{"a":22}');
+    await delay(140);
+    assert.equal(fired, 1);
+  } finally {
+    stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Closing before postArmReconcileMs cancels the pending one-shot reconcile timer.
+  const dir2 = makeStoragesDir();
+  let fired2 = 0;
+  const stop2 = watchWorkspaceRegistrations(() => { fired2 += 1; }, {
+    storagesDir: dir2,
+    debounceMs: 10,
+    postArmReconcileMs: 60,
+    pollMs: 30_000,
+  });
+  try {
+    fs.writeFileSync(path.join(dir2, WORKSPACE_REGISTRY_FILE), '{"b":1}');
+    stop2();
+    await delay(140);
+    assert.equal(fired2, 0);
+  } finally {
+    stop2();
+    fs.rmSync(dir2, { recursive: true, force: true });
   }
 });
 

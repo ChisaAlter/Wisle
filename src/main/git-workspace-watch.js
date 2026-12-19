@@ -10,6 +10,8 @@ const WORKSPACE_REGISTRY_FILE = 'workspace.json';
 const WATCH_RETRY_MS = 2_000;
 /** Low-frequency reconciliation interval when the native watcher is healthy. */
 const WATCH_RECONCILE_MS = 30_000;
+/** Short one-shot reconciliation after arm() to cover macOS FSEvents startup drops. */
+const WATCH_POST_ARM_RECONCILE_MS = 250;
 /** Collapse the write+rename burst of one registry save into one signal. */
 const WATCH_DEBOUNCE_MS = 200;
 
@@ -35,6 +37,7 @@ function defaultStoragesDir() {
  *   storagesDir?: string | null,
  *   retryMs?: number,
  *   pollMs?: number,
+ *   postArmReconcileMs?: number,
  *   debounceMs?: number,
  * }} [options] - test seams; production callers pass none.
  * @returns {() => void} stop watching.
@@ -43,11 +46,14 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
   const storagesDir = options.storagesDir !== undefined ? options.storagesDir : defaultStoragesDir();
   const retryMs = options.retryMs ?? WATCH_RETRY_MS;
   const pollMs = options.pollMs ?? options.retryMs ?? WATCH_RECONCILE_MS;
+  const postArmReconcileMs = options.postArmReconcileMs ?? WATCH_POST_ARM_RECONCILE_MS;
   const debounceMs = options.debounceMs ?? WATCH_DEBOUNCE_MS;
   let watcher = null;
   let retryTimer = null;
   let debounceTimer = null;
   let pollTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let postArmTimer = null;
   let closed = false;
   let deliveredStamp = null;
 
@@ -75,6 +81,27 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
     if (typeof debounceTimer.unref === 'function') debounceTimer.unref();
   };
 
+  const reconcileIfIdle = async () => {
+    if (!closed && debounceTimer === null && await registryStampAsync() !== deliveredStamp) fire();
+  };
+
+  const clearPostArmTimer = () => {
+    if (postArmTimer !== null) {
+      clearTimeout(postArmTimer);
+      postArmTimer = null;
+    }
+  };
+
+  const schedulePostArmReconcile = () => {
+    clearPostArmTimer();
+    if (closed || postArmReconcileMs <= 0) return;
+    postArmTimer = setTimeout(() => {
+      postArmTimer = null;
+      void reconcileIfIdle();
+    }, postArmReconcileMs);
+    if (typeof postArmTimer.unref === 'function') postArmTimer.unref();
+  };
+
   const scheduleRetry = () => {
     if (closed || retryTimer !== null) return;
     retryTimer = setTimeout(() => {
@@ -91,6 +118,7 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
         // Platforms may omit the filename; treat those events as potential
         // registry writes rather than dropping them.
         if (filename && filename !== WORKSPACE_REGISTRY_FILE) return;
+        clearPostArmTimer();
         fire();
       });
     } catch {
@@ -107,8 +135,10 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
       const stamp = await registryStampAsync();
       if (!closed && stamp !== null) fire();
     })();
+    schedulePostArmReconcile();
     watcher.on('error', () => {
       // Watch handle died (directory removed, EPERM); drop it and re-arm.
+      clearPostArmTimer();
       try {
         watcher.close();
       } catch {
@@ -128,7 +158,7 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
       polling = true;
       void (async () => {
         try {
-          if (!closed && debounceTimer === null && await registryStampAsync() !== deliveredStamp) fire();
+          await reconcileIfIdle();
         } finally {
           polling = false;
         }
@@ -139,6 +169,7 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
 
   return () => {
     closed = true;
+    clearPostArmTimer();
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
