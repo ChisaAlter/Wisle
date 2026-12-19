@@ -507,6 +507,13 @@ jobs:
         run: node --test packages/desktop-sdk/index.test.js
       - name: Bundled plugin tests
         run: npm run test:plugins
+      - name: Refresh Harness stages before macOS packaging
+        run: |
+          if node scripts/check-harness-client-freshness.mjs; then
+            exit 0
+          fi
+          npm run setup:harness
+          node scripts/check-harness-client-freshness.mjs
       - name: Configure macOS signing
         id: mac_sign
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
