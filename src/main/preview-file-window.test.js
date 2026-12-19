@@ -301,6 +301,7 @@ test('file preview watches open text files and pushes live updates within 3000ms
     getLocale: () => 'en',
     preloadPath: 'preview-preload.js',
     htmlPath: 'preview.html',
+    watchPollMs: 100,
   });
 
   try {
