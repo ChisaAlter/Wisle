@@ -52,6 +52,7 @@ function canonicalHarnessRoot(root) {
 function isHarnessRootReady(root) {
   return Boolean(
     root
+    && fs.existsSync(path.join(root, 'node_modules'))
     && (resolveDshInstallAnchor(root)
       || fs.existsSync(path.join(root, 'package.json'))),
   );

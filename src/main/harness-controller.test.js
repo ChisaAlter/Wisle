@@ -1533,6 +1533,39 @@ test('prepareWhalePlugin skips duplicate staging when peersHarnessRoot already m
   }
 });
 
+test('prepareWhalePlugin recovers from stale pre-extraction peer errors but keeps non-peer failures skipped', async () => {
+  const calls = [];
+  const f = fixture({
+    ensureDshWhalePlugin: async (opts) => {
+      calls.push(opts);
+      if (!opts?.harnessRoot) throw new Error('Whale peers unavailable: @deepseek-ai/cordis,zod');
+      return { ok: true, added: true, overlayFile: 'C:/recovered/whale.yml', peersHarnessRoot: opts.harnessRoot };
+    },
+  });
+  await f.controller.start();
+  assert.equal(calls.length, 1);
+  assert.equal(f.controller.skippedBuiltins.length, 1);
+
+  const recovered = await f.dsh.startOptions[0].prepareWhalePlugin({ harnessRoot: 'C:/extracted/runtime' });
+  assert.equal(calls.length, 2);
+  assert.equal(recovered?.ok, true);
+  assert.equal(recovered?.overlayFile, 'C:/recovered/whale.yml');
+  assert.deepEqual(f.controller.skippedBuiltins, []);
+
+  let nonPeerCalls = 0;
+  const broken = fixture({
+    ensureDshWhalePlugin: async () => {
+      nonPeerCalls += 1;
+      return { ok: false, error: 'missing-source:package.json' };
+    },
+  });
+  await broken.controller.start();
+  const skipped = await broken.dsh.startOptions[0].prepareWhalePlugin({ harnessRoot: 'C:/extracted/runtime' });
+  assert.equal(skipped, null);
+  assert.equal(nonPeerCalls, 1, 'non-peer failure must not retry post-extract');
+  assert.equal(broken.controller.skippedBuiltins.length, 1);
+});
+
 test('showHarness starts concurrently with ensureWorkspace and start still awaits workspace registration', async () => {
   let releaseWorkspace;
   const workspaceGate = new Promise((resolve) => { releaseWorkspace = resolve; });
