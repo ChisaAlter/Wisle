@@ -1,10 +1,8 @@
-# Wisle 0.3.17
+# Wisle 0.3.18
 
-- **Rebrand to Wisle**: Updated the product brand to `Wisle` while preserving upgrade paths and Windows registry compatibility from previous releases, alongside a larger boot-page wordmark and refreshed app icons.
-- **Glass polish, pills, and toasts**: Set the default glass opacity to 40%, replaced the cloudy inner glow on compact `Pill`, `SegmentedTabs`, and Project cards with a crisp frosted hairline finish, and upgraded in-app and shell `Toast` banners to frosted glass with semantic `error`, `warning`, and `success` glyphs. Project errors are now localized, and clicking a missing workspace capsule shows the missing path with a one-click "Choose folder" recovery action.
-- **Models page and ACP controls**: Redesigned the Models settings page with OpenAI Sign in with ChatGPT subscription login, an inline reasoning-effort selector that collapses automatically, a built-in ACP external agents toggle, and a subagent opt-in switch.
-- **Project workspace and Big Fish upgrades**: Upgraded the Project workspace with a two-column layout, a three-tab Threads / Library / Memory context drawer, live SSE updates, and debounced memory search. Upgraded Big Fish mode with FTS5 long-term memory, 9-channel single-owner pairing and group rooms, custom avatar backgrounds, and badge/preset guard fixes.
-- **Mobile remote and Magpie**: Added WebRTC P2P-first and serverless LAN E2EE transport with live device revocation, replaced WhaleBridge with official upstream `Magpie`, and enabled updating local gateways directly from the launcher.
-- **Window drag, stability, and footprint**: Fixed scrolled content erasing the merged titlebar drag region with a Win32 `WM_NCHITTEST` guard, fixed second-click dismissal on popup menus, fixed cross-directory `glob` timeouts and leaked model sentinel tokens, and trimmed installer footprint across layers.
+- **Account remote connections**: Added host approval and short-lived leases for same-account desktop connections. A phone or web connection expires when its lease ends, the host revokes it, or its desktop window closes.
+- **Session locations and tabs**: Session tabs and sidebar cards now show where a session is running, with location badges on teammate avatars. Tabs share the workspace selection surface and have more consistent frosted layers, hover states, and compact corners in light and dark themes.
+- **Office runtime validation**: Packaging now checks the LibreOffice engine and kit versions independently, including the native file closure, to prevent incomplete or mismatched Office components from entering an installer.
+- **Build reliability**: Client slot catalogs now use consistent line endings across platforms and ignore generated declaration files, reducing meaningless cross-platform build diffs.
 
 Installers are available for Windows x64 and macOS Apple Silicon. The Mac installer is unsigned. Android is released separately, and Magpie is installed on demand from its official upstream releases via the launcher.
