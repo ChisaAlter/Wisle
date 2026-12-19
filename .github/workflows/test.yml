@@ -477,17 +477,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-whale
+      - id: setup_whale
+        uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
           cache-harness: 'true'
           cache-office: 'false'
+          cache-playwright: 'true'
           is-release: 'true'
           harness-changed: 'true'
       - run: node scripts/check-mac-icon.js
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm run setup:harness
+      - name: Install Chromium for browser tests
+        if: steps.setup_whale.outputs.pw-cache-hit != 'true'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install chromium
+      - name: Configure browser test executable
+        run: |
+          chrome_path="$(node -e 'const { createRequire } = require("node:module"); const { resolve } = require("node:path"); const requireFromWeb = createRequire(resolve("vendor/deepseek-harness/apps/web/package.json")); process.stdout.write(requireFromWeb("playwright").chromium.executablePath());')"
+          test -x "$chrome_path"
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Whale UI behavior tests
