@@ -69,6 +69,7 @@ test('fires once (debounced) when workspace.json is created', async () => {
   const stop = watchWorkspaceRegistrations(() => { fired += 1; }, {
     storagesDir: dir,
     debounceMs: 20,
+    pollMs: 100,
   });
   try {
     fs.writeFileSync(path.join(dir, WORKSPACE_REGISTRY_FILE), '{"a":1}');
