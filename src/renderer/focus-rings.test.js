@@ -372,10 +372,18 @@ async function launchCdpSession(chromeBin) {
     });
 
     const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
-    assert.equal(listRes.ok, true, `Chrome /json/list returned HTTP ${listRes.status}`);
-    const targets = await listRes.json();
-    const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+    const targetDeadline = Date.now() + 5_000;
+    let pageTarget = null;
+    while (Date.now() < targetDeadline && !pageTarget) {
+      const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
+      assert.equal(listRes.ok, true, `Chrome /json/list returned HTTP ${listRes.status}`);
+      const targets = await listRes.json();
+      pageTarget = targets.find((t) => t.type === 'page') || targets[0] || null;
+      if (!pageTarget?.webSocketDebuggerUrl) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        pageTarget = null;
+      }
+    }
     assert.ok(pageTarget?.webSocketDebuggerUrl, 'expected a page target from Chrome CDP');
 
     ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
