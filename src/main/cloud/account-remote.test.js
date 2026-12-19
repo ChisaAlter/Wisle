@@ -440,3 +440,190 @@ test('tunnel dispatcher records redacted audit entries on account.remote denials
     assert.equal(audits.some((e) => e.event === 'account.remote.error' && e.rpcId === 'rpc-acct-3' && e.code === 'RPC_METHOD_NOT_FOUND'), true);
   });
 });
+
+test('disconnect, in-flight close, and dispose deliver close RPCs while account switch never leaks cross-account close', async t => {
+  /** @type {Array<{ deviceId: string, body: Record<string, any> }>} */
+  const remoteCalls = [];
+  /** @type {unknown[]} */
+  const closeErrors = [];
+  /** @type {Array<(val: any) => void>} */
+  const openResolvers = [];
+  /** @type {Array<{ request: (body: Record<string, any>) => Promise<any>, onClosed: () => void, leaseId: string, openStarted: boolean }>} */
+  const windows = [];
+
+  const { service, state, changes, stop } = fixture({
+    accountRemote: async (deviceId, body) => {
+      if (!deviceId) return { items: [{ deviceId: 'work', name: 'Work', available: true, online: true }] };
+      remoteCalls.push({ deviceId, body });
+      if (body.action === 'open') {
+        return await new Promise((resolve) => { openResolvers.push(resolve); });
+      }
+      return { closed: true, renewed: true };
+    },
+    openWindow: ({ request, onClosed }) => {
+      const leaseId = 'lease-' + (windows.length + 1);
+      const rec = { request, onClosed, leaseId, openStarted: false };
+      windows.push(rec);
+      let closed = false;
+      const ready = (async () => {
+        rec.openStarted = true;
+        await request({ action: 'open', leaseId, publicKey: 'k' });
+        if (closed) throw new Error('Computer connection closed');
+      })();
+      return {
+        ready,
+        focus: () => {},
+        close: () => {
+          if (closed) return;
+          closed = true;
+          if (rec.openStarted) void request({ action: 'close', leaseId }).catch((err) => { closeErrors.push(err); });
+          onClosed();
+        },
+      };
+    },
+  });
+  t.after(stop);
+
+  // 1) Connected window -> control({ action: 'disconnect' }) delivers { action: 'close', leaseId } and blocks renew.
+  const c1 = service.control({ action: 'connect', deviceId: 'work' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(openResolvers.length, 1);
+  openResolvers.shift()({ deviceId: 'account_lease-1' });
+  await c1;
+  await service.control({ action: 'disconnect', deviceId: 'work' });
+  assert.deepEqual(
+    remoteCalls.filter((c) => c.body.action === 'close'),
+    [{ deviceId: 'work', body: { action: 'close', leaseId: 'lease-1' } }],
+  );
+  await assert.rejects(windows[0].request({ action: 'renew', leaseId: 'lease-1' }), { code: 'CLOUD_SESSION_CHANGED' });
+
+  // 2) Closing while open is in-flight delivers close immediately and revokes again if open resolves late.
+  const c2 = service.control({ action: 'connect', deviceId: 'work' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(openResolvers.length, 1);
+  await service.control({ action: 'disconnect', deviceId: 'work' });
+  assert.equal(remoteCalls.filter((c) => c.body.action === 'close' && c.body.leaseId === 'lease-2').length, 1);
+  openResolvers.shift()({ deviceId: 'account_lease-2' });
+  await assert.rejects(c2, { code: 'CLOUD_SESSION_CHANGED' });
+  assert.equal(remoteCalls.filter((c) => c.body.action === 'close' && c.body.leaseId === 'lease-2').length, 2);
+
+  // 3) Dispose on quit delivers best-effort close for the active account.
+  const c3 = service.control({ action: 'connect', deviceId: 'work' });
+  await new Promise((resolve) => setImmediate(resolve));
+  openResolvers.shift()({ deviceId: 'account_lease-3' });
+  await c3;
+  stop();
+  assert.equal(remoteCalls.filter((c) => c.body.action === 'close' && c.body.leaseId === 'lease-3').length, 1);
+
+  // 4) Account switch must NOT send close RPC under the newly signed-in account.
+  const f2 = fixture({
+    accountRemote: async (deviceId, body) => {
+      if (!deviceId) return { items: [{ deviceId: 'work', name: 'Work', available: true, online: true }] };
+      remoteCalls.push({ deviceId, body });
+      return { deviceId: 'account_' + body.leaseId, closed: true };
+    },
+    openWindow: ({ request, onClosed }) => ({
+      ready: request({ action: 'open', leaseId: 'lease-switch', publicKey: 'k' }).then(() => undefined),
+      focus: () => {},
+      close: () => {
+        void request({ action: 'close', leaseId: 'lease-switch' }).catch((err) => { closeErrors.push(err); });
+        onClosed();
+      },
+    }),
+  });
+  t.after(f2.stop);
+  await f2.service.control({ action: 'connect', deviceId: 'work' });
+  f2.state.user.id = 'other-user';
+  f2.changes.emit('state');
+  assert.equal(remoteCalls.some((c) => c.body.action === 'close' && c.body.leaseId === 'lease-switch'), false);
+  assert.deepEqual(closeErrors, []);
+  // Keep outer state/changes referenced cleanly.
+  assert.equal(state.user.id, 'user');
+  assert.ok(changes);
+});
+
+test('real runNativeTrustDialog + tunnel-dispatch caps unsettled OS modals even after AbortSignal cancellation', async t => {
+  const { service, leases, target, stop } = fixture();
+  t.after(stop);
+  await service.control({ action: 'enable' });
+  await withOwnedTempDir('wisle-account-modal-cap-', async userDataDir => {
+    const deviceTrust = createDeviceTrustManager({ userDataDir, safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: text => Buffer.from(text),
+      decryptString: data => data.toString(),
+    } });
+    deviceTrust.ensureInitialized();
+    /** @type {Array<(res: { response: number }) => void>} */
+    const boxResolvers = [];
+    /** @type {(opts: Record<string, any>) => Promise<{ response: number }>} */
+    const presentBox = () => new Promise((resolve) => { boxResolvers.push(resolve); });
+    const tunnel = createTunnelDispatcher({
+      deviceTrust,
+      accountRemote: service,
+      confirmAction: (prompt) => runNativeTrustDialog(presentBox, prompt),
+    });
+    t.after(() => tunnel.dispose());
+
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwkN = publicKey.export({ format: 'jwk' }).n;
+    /** @type {string[]} */
+    const cancelledLeaseIds = [];
+
+    // 4 open+close cycles abort runNativeTrustDialog early while the OS presentBox dialogs stay unsettled.
+    for (let i = 0; i < 4; i += 1) {
+      const leaseId = randomUUID();
+      cancelledLeaseIds.push(leaseId);
+      const pending = tunnel.dispatch({
+        ...target,
+        rpcId: `rpc-cap-${i}`,
+        method: 'account.remote',
+        params: { action: 'open', leaseId, publicKey: jwkN },
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(boxResolvers.length, i + 1);
+      await tunnel.dispatch({
+        ...target,
+        rpcId: `rpc-cap-close-${i}`,
+        method: 'account.remote',
+        params: { action: 'close', leaseId },
+      });
+      await assert.rejects(pending, { code: 'DEVICE_TRUST_DENIED' });
+    }
+
+    // 5th open is blocked BEFORE spawning another OS modal while all 4 modals remain unsettled.
+    const fifthLease = randomUUID();
+    await assert.rejects(
+      tunnel.dispatch({
+        ...target,
+        rpcId: 'rpc-cap-5',
+        method: 'account.remote',
+        params: { action: 'open', leaseId: fifthLease, publicKey: jwkN },
+      }),
+      { code: 'DEVICE_TRUST_DENIED' },
+    );
+    assert.equal(boxResolvers.length, 4);
+
+    // Late approval of stale modal #1 grants NO access, frees 1 slot, and unblocks a fresh open.
+    boxResolvers[0]({ response: 1 });
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const cancelledId of cancelledLeaseIds) {
+      assert.equal(leases.lookup('account_' + cancelledId), undefined);
+    }
+
+    const sixthLease = randomUUID();
+    const sixthOpen = tunnel.dispatch({
+      ...target,
+      rpcId: 'rpc-cap-6',
+      method: 'account.remote',
+      params: { action: 'open', leaseId: sixthLease, publicKey: jwkN },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(boxResolvers.length, 5);
+    boxResolvers[4]({ response: 1 });
+    const granted = await sixthOpen;
+    assert.equal(granted.deviceId, 'account_' + sixthLease);
+    assert.ok(leases.lookup(granted.deviceId));
+
+    for (let i = 1; i < 4; i += 1) boxResolvers[i]({ response: 0 });
+  });
+});

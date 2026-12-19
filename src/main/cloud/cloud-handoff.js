@@ -162,6 +162,10 @@ const NATIVE_PROMPT_BUILDERS = {
   },
 };
 
+const MAX_UNSETTLED_NATIVE_DIALOGS = 4;
+/** @type {WeakMap<Function, number>} */
+const unsettledNativeDialogs = new WeakMap();
+
 /**
  * Prompt the user via native OS dialog (`presentNativeMessageBox`) with the
  * cancel button explicitly pinned to both `defaultId` and `cancelId` (index 0).
@@ -174,7 +178,15 @@ async function runNativeTrustDialog(presentBox, prompt) {
   if (!presentBox || !builder) return false;
   const signal = /** @type {AbortSignal | undefined} */ (prompt.signal);
   if (signal?.aborted) return false;
+  const currentUnsettled = unsettledNativeDialogs.get(presentBox) || 0;
+  if (currentUnsettled >= MAX_UNSETTLED_NATIVE_DIALOGS) return false;
   const spec = builder(prompt);
+  unsettledNativeDialogs.set(presentBox, currentUnsettled + 1);
+  const releaseDialogSlot = () => {
+    const remaining = (unsettledNativeDialogs.get(presentBox) || 1) - 1;
+    if (remaining > 0) unsettledNativeDialogs.set(presentBox, remaining);
+    else unsettledNativeDialogs.delete(presentBox);
+  };
   /** @type {Promise<{ response?: number, checkboxChecked?: boolean }>} */
   let boxPromise;
   try {
@@ -189,14 +201,15 @@ async function runNativeTrustDialog(presentBox, prompt) {
       noLink: true,
     }));
   } catch (error) {
-    boxPromise = Promise.reject(error);
+    releaseDialogSlot();
+    throw error;
   }
+  // Track the real OS dialog until it settles (and suppress unhandled rejections after cancellation).
+  boxPromise.then(releaseDialogSlot, releaseDialogSlot);
   if (!signal || typeof signal.addEventListener !== 'function') {
     const res = await boxPromise;
     return Boolean(res && res.response === 1);
   }
-  // Prevent unhandled rejections if the OS modal settles after cancellation.
-  boxPromise.catch(() => { /* Approval was cancelled before the modal settled. */ });
   /** @type {(() => void) | undefined} */
   let onAbort;
   try {

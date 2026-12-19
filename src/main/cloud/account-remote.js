@@ -293,11 +293,20 @@ function createAccountRemote({ remote, getCloud, loadConfig, saveConfig, openWin
         const row = (await computers(key)).find((/** @type {any} */ item) => item.id === deviceId);
         assertLive();
         if (!row?.available) throw new Error('Computer unavailable');
+        const sameAccount = () => Boolean(key && owner === key && accountKey(current()) === key);
         const opened = openWindow({
           name: row.name,
           request: async body => {
+            if (body?.action === 'close') {
+              if (!sameAccount()) return { closed: true };
+              return await cloud().accountRemote(deviceId, body);
+            }
             assertLive();
             const result = await cloud().accountRemote(deviceId, body);
+            if (body?.action === 'open' && (entry.aborted || windows.get(deviceId) !== entry) && sameAccount()) {
+              await cloud().accountRemote(deviceId, { action: 'close', leaseId: body.leaseId })
+                .catch(() => { /* The host expires unreachable clients. */ });
+            }
             assertLive();
             return result;
           },
