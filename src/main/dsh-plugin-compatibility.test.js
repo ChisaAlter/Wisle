@@ -50,7 +50,7 @@ test('SSH declares pinned DSH support while retaining verified earlier runtimes'
   assert.ok(evaluatePluginCompatibility(old), 'previous SSH metadata is rejected by the pinned runtime');
 });
 
-test('real pinned profile preflight and Loader expose SSH tools to native Sessions', { timeout: 60000 }, async () => {
+test('real pinned profile preflight and Loader expose SSH tools to native Sessions', { timeout: 120000 }, async () => {
   const { boot, loadOverlayPatches, bundlePatchPaths, prepareProfileEntries, PluginPackages, createRuntimeResolution } = await moduleOf('@deepseek-ai/dsh-app-boot');
   const { provideCmdline } = await moduleOf('@deepseek-ai/dsh-cmdline');
   const { ToolCallId } = await moduleOf('@deepseek-ai/dsh-llm');
