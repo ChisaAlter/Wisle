@@ -38,9 +38,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/shared/cloud-multiplexer/device-status.js
+// ../../src/shared/cloud-multiplexer/device-status.js
 var require_device_status = __commonJS({
-  "src/shared/cloud-multiplexer/device-status.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/device-status.js"(exports, module2) {
     "use strict";
     var DEVICE_PRESENCE_STATUSES = Object.freeze(["online_idle", "busy", "offline", "revoked"]);
     var OFFLINE_STATUSES = /* @__PURE__ */ new Set(["paired_offline", "offline"]);
@@ -129,9 +129,9 @@ var require_device_status = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/id-routing.js
+// ../../src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
-  "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
     "use strict";
     var CLOUD_ID_PREFIX = "cloud:";
     var CLOUD_EVENT_ID_PREFIX = "cloud::";
@@ -615,9 +615,9 @@ var require_id_routing = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/wire-rewriter.js
+// ../../src/shared/cloud-multiplexer/wire-rewriter.js
 var require_wire_rewriter = __commonJS({
-  "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
       isPlainRecord,
@@ -870,9 +870,9 @@ var require_wire_rewriter = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/visibility.js
+// ../../src/shared/cloud-multiplexer/visibility.js
 var require_visibility = __commonJS({
-  "src/shared/cloud-multiplexer/visibility.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/visibility.js"(exports, module2) {
     "use strict";
     var { decodeCloudId: decodeCloudId7, isPlainRecord } = require_id_routing();
     var MANAGED_OWNER_PREFIXES = Object.freeze(["dsh-bots:", "dsh-whale:"]);
@@ -1019,9 +1019,9 @@ var require_visibility = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/stream-utils.js
+// ../../src/shared/cloud-multiplexer/stream-utils.js
 var require_stream_utils = __commonJS({
-  "src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     function rpcError(code, message, details = {}) {
@@ -1275,9 +1275,9 @@ var require_stream_utils = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/events-mux.js
+// ../../src/shared/cloud-multiplexer/events-mux.js
 var require_events_mux = __commonJS({
-  "src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudEventId,
@@ -1755,9 +1755,9 @@ var require_events_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/workspace-aggregator.js
+// ../../src/shared/cloud-multiplexer/workspace-aggregator.js
 var require_workspace_aggregator = __commonJS({
-  "src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     var { rewriteValueToVirtual } = require_wire_rewriter();
@@ -2051,9 +2051,9 @@ var require_workspace_aggregator = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/aggregators.js
+// ../../src/shared/cloud-multiplexer/aggregators.js
 var require_aggregators = __commonJS({
-  "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudId: decodeCloudId7,
@@ -2652,9 +2652,9 @@ var require_aggregators = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/transport-mux.js
+// ../../src/shared/cloud-multiplexer/transport-mux.js
 var require_transport_mux = __commonJS({
-  "src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
     "use strict";
     var {
       createIdRouter,
@@ -2969,9 +2969,9 @@ var require_transport_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/upload-mux.js
+// ../../src/shared/cloud-multiplexer/upload-mux.js
 var require_upload_mux = __commonJS({
-  "src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
     "use strict";
     var { createIdRouter } = require_id_routing();
     var RELATIVE_DUMMY_ORIGIN = "http://wisle-upload.invalid";
@@ -3079,9 +3079,9 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/index.js
+// ../../src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
-  "src/shared/cloud-multiplexer/index.js"(exports, module2) {
+  "../../src/shared/cloud-multiplexer/index.js"(exports, module2) {
     "use strict";
     var {
       HOST_GLOBAL_NAMESPACES,
@@ -3188,7 +3188,7 @@ var require_cloud_multiplexer = __commonJS({
   }
 });
 
-// vendor/dsh-cloud/client-src/index.js
+// client-src/index.js
 var index_exports = {};
 __export(index_exports, {
   NS: () => NS,
@@ -3217,7 +3217,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React15 = __toESM(require("react"), 1);
 
-// vendor/dsh-cloud/client-src/transfer-locales.js
+// client-src/transfer-locales.js
 var transferZh = {
   "handoff.toLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
   "handoff.toLocalShort": "\u53D6\u56DE\u5FEB\u7167\u2026",
@@ -3489,7 +3489,7 @@ var transferEn = {
   "launcher.working": "Working\u2026"
 };
 
-// vendor/dsh-cloud/client-src/locales.js
+// client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
@@ -3527,7 +3527,7 @@ var zh = Object.freeze({
   "account.title": "\u8D26\u53F7",
   "account.summary": "Wisle \u4E91\u7AEF\u8D26\u53F7\u4E0E DeepSeek \u8D26\u53F7",
   "account.wisleTitle": "Wisle \u8D26\u53F7",
-  "account.wisleSummarySignedOut": "\u4E91\u7AEF\u6C99\u7BB1 \xB7 \u4F1A\u8BDD\u5907\u4EFD \xB7 \u4ED3\u5E93\u5FEB\u7167",
+  "account.wisleSummarySignedOut": "\u514D\u8D39\u8D26\u53F7 \xB7 \u591A\u7AEF\u4E92\u8054\u8FDC\u7A0B \xB7 \u652F\u6301\u81EA\u5EFA\u4E91\u7AEF",
   "account.wisleSummaryCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host}",
   "account.wisleSignIn": "\u767B\u5F55 Wisle",
   "account.wisleWaiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
@@ -3580,7 +3580,10 @@ var zh = Object.freeze({
   "account.billingQuotaUnlimited": "\u4E0D\u9650\u989D",
   "account.billingLedgerTitle": "\u6700\u8FD1\u8D26\u5355\u660E\u7EC6",
   "account.billingLedgerEmpty": "\u6682\u65E0\u8D26\u5355\u660E\u7EC6",
-  "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u8BA1\u8D39",
+  "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u5DF2\u53D6\u6D88\u6536\u8D39\uFF0C\u5168\u90E8\u672C\u5730\u4E0E\u4E92\u8054\u529F\u80FD\u514D\u8D39\u5F00\u653E",
+  "account.cloudSandboxPausedTitle": "\u5B98\u65B9\u4E91\u7AEF\u6C99\u7BB1\u6682\u5DF2\u5173\u95ED",
+  "account.cloudSandboxPausedDesc": "\u5F53\u524D\u8D26\u53F7\u4E0E\u8DE8\u8D26\u53F7\u8FDC\u7A0B\u4E92\u8054\u3001\u5BC6\u94A5\u5E93\u540C\u6B65\u5747\u514D\u8D39\u4F7F\u7528\uFF1B\u5982\u9700\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u53EF\u90E8\u7F72\u5E76\u8FDE\u63A5\u4F60\u7684\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
+  "account.cloudSandboxPausedAction": "\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.billingKind.usage": "\u7528\u91CF\u6263\u8D39",
   "account.billingKind.topup": "\u5145\u503C",
   "account.billingKind.credit": "\u989D\u5EA6\u5165\u8D26",
@@ -3891,7 +3894,7 @@ var en = Object.freeze({
   "account.title": "Account",
   "account.summary": "Wisle Cloud and DeepSeek accounts",
   "account.wisleTitle": "Wisle account",
-  "account.wisleSummarySignedOut": "Cloud sandboxes \xB7 Session backup \xB7 Snapshots",
+  "account.wisleSummarySignedOut": "Free account \xB7 Account remote \xB7 Self-hosted cloud",
   "account.wisleSummaryCustom": "Self-hosted: {host}",
   "account.wisleSignIn": "Sign in to Wisle",
   "account.wisleWaiting": "Waiting for browser\u2026",
@@ -3944,7 +3947,10 @@ var en = Object.freeze({
   "account.billingQuotaUnlimited": "Unlimited",
   "account.billingLedgerTitle": "Recent billing activity",
   "account.billingLedgerEmpty": "No billing entries yet",
-  "account.billingUnavailable": "Billing is not enabled on this server",
+  "account.billingUnavailable": "Billing is disabled; all local and remote interconnection features are free",
+  "account.cloudSandboxPausedTitle": "Official cloud sandboxes are paused",
+  "account.cloudSandboxPausedDesc": "Accounts, cross-account remote access, and credential sync remain free. Connect a self-hosted server if you need cloud sandboxes.",
+  "account.cloudSandboxPausedAction": "Connect self-hosted",
   "account.billingKind.usage": "Usage",
   "account.billingKind.topup": "Top-up",
   "account.billingKind.credit": "Credit",
@@ -4237,7 +4243,7 @@ function translateCloud(locale, key, vars = {}) {
   return String(raw).replace(/\{(\w+)\}/g, (_m, k) => vars[k] !== void 0 ? String(vars[k]) : `{${k}}`);
 }
 
-// vendor/dsh-cloud/client-src/styles.js
+// client-src/styles.js
 var STYLE_ID = "dsh-cloud";
 var CSS = `
 .dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: auto; min-width: 0; }
@@ -4942,7 +4948,7 @@ function installCloudStyles() {
   return () => style.remove();
 }
 
-// vendor/dsh-cloud/client-src/cloud-store-normalize.js
+// client-src/cloud-store-normalize.js
 var import_device_status = __toESM(require_device_status(), 1);
 var EXECUTION_TARGETS = Object.freeze([
   "local",
@@ -5588,7 +5594,7 @@ function mergeCloudState(prev, raw) {
   return next;
 }
 
-// vendor/dsh-cloud/client-src/cloud-store-oauth.js
+// client-src/cloud-store-oauth.js
 function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || translateCloud(getActiveCloudLocale(), "error.operationFailed");
   return formatCloudErrorMessage(rawMsg);
@@ -5722,7 +5728,7 @@ function createCloudOAuthController(ctx) {
   };
 }
 
-// vendor/dsh-cloud/client-src/cloud-store-sync.js
+// client-src/cloud-store-sync.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
 function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
   let updated = base;
@@ -5823,10 +5829,11 @@ function createCloudSyncController(ctx) {
     const bGen = ++epochs.billingGen;
     const lGen = ++epochs.linkedServersGen;
     const linkedPromise = callNoArg(bridge.listLinkedServers);
+    const billingCapabilityDisabled = immediateState.serverInfo?.capabilities?.billing === false;
     const [devRes, credRes, billRes] = await Promise.all([
       call(bridge.listDevices),
       call(bridge.listSyncedCredentials),
-      typeof bridge.getBillingSummary === "function" ? bridge.getBillingSummary(arg).catch((err) => ({ ok: false, code: err?.code })) : null
+      billingCapabilityDisabled ? Promise.resolve({ ok: false, enabled: false, code: "BILLING_DISABLED" }) : typeof bridge.getBillingSummary === "function" ? bridge.getBillingSummary(arg).catch((err) => ({ ok: false, code: err?.code })) : null
     ]);
     if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
     const linkedPending = /* @__PURE__ */ Symbol("linked-pending");
@@ -5978,6 +5985,10 @@ function createCloudSyncController(ctx) {
     if (isDisposed() || !bridge || typeof bridge.getBillingSummary !== "function") {
       return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
+    if (getState().serverInfo?.capabilities?.billing === false) {
+      setState((prev) => ({ ...prev, billingSummary: null, billingStatus: "disabled" }));
+      return { ok: false, enabled: false, code: "BILLING_DISABLED" };
+    }
     const reqId = ++epochs.billingGen;
     const startCtx = authContextOf(getState());
     const effectiveOpts = resolveBillingOpts(opts, startCtx.activeSpaceId);
@@ -6033,7 +6044,7 @@ function createCloudSyncController(ctx) {
         }
         const nextSnapshot = extractProfileSnapshot(res);
         if (nextSnapshot) syncExternalSnapshot(nextSnapshot);
-        if (includeBilling && getState().signedIn && typeof bridge.getBillingSummary === "function") {
+        if (includeBilling && getState().signedIn && getState().serverInfo?.capabilities?.billing !== false && typeof bridge.getBillingSummary === "function") {
           await getBillingSummary().catch(() => null);
         }
         return { ok: true, changed: Boolean(res?.changed) };
@@ -6063,7 +6074,7 @@ function createCloudSyncController(ctx) {
   };
 }
 
-// vendor/dsh-cloud/client-src/cloud-store.js
+// client-src/cloud-store.js
 var DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 1e4;
 function openExternalUrlSafe(rawUrl) {
   if (typeof rawUrl !== "string") return;
@@ -6589,7 +6600,7 @@ function createCloudStore(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/deepseek-account-store.js
+// client-src/deepseek-account-store.js
 var ACTIVE_ATTEMPT_PHASES = /* @__PURE__ */ new Set(["initializing", "waiting-browser", "exchanging", "committing"]);
 function createEmptyDeepSeekState() {
   return {
@@ -7014,18 +7025,18 @@ function createDeepSeekAccountStore(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/hybrid-environment.js
+// client-src/hybrid-environment.js
 var React2 = __toESM(require("react"), 1);
 
-// vendor/dsh-cloud/client-src/HybridIcons.js
+// client-src/HybridIcons.js
 var React = __toESM(require("react"), 1);
 var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
-// vendor/dsh-shared/lib/execution-icons.mjs
+// ../dsh-shared/lib/execution-icons.mjs
 var cloudPath = "M6.65 18.75h11.3a4.2 4.2 0 0 0 .04-8.4 6.05 6.05 0 0 0-11.86-1.23 4.83 4.83 0 0 0 .52 9.63Z";
 var laptopPath = "M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16";
 
-// vendor/dsh-cloud/client-src/HybridIcons.js
+// client-src/HybridIcons.js
 var h = React.createElement;
 var isComponentType = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function executionIcon(path, size) {
@@ -7091,10 +7102,10 @@ function CheckIcon() {
   );
 }
 
-// vendor/dsh-cloud/client-src/hybrid-environment.js
+// client-src/hybrid-environment.js
 var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 
-// vendor/dsh-cloud/client-src/execution-location.js
+// client-src/execution-location.js
 var import_device_status2 = __toESM(require_device_status(), 1);
 function reportedTarget(record) {
   const kind = record?.executionTarget?.kind;
@@ -7178,7 +7189,7 @@ function partitionCloudDevices(devices) {
   return { onlineDevices: [...idle, ...busy], offlineDevices: offline };
 }
 
-// vendor/dsh-cloud/client-src/hybrid-environment.js
+// client-src/hybrid-environment.js
 var import_device_status3 = __toESM(require_device_status(), 1);
 var { decodeCloudId } = import_cloud_multiplexer.default;
 var h2 = React2.createElement;
@@ -7722,7 +7733,7 @@ async function pickDirectoryPath(uiWorkspaceSvc) {
   return typeof chosenPath === "string" && chosenPath.trim() ? chosenPath : "";
 }
 
-// vendor/dsh-cloud/client-src/remote-host-registry.js
+// client-src/remote-host-registry.js
 var REMOTE_HOST_TTL_MS = 3e4;
 var INITIAL_SNAPSHOT = Object.freeze({
   presentHostName: "",
@@ -7841,10 +7852,10 @@ function createRemoteHostRegistry(options = {}) {
 }
 var remoteHostRegistry = createRemoteHostRegistry();
 
-// vendor/dsh-cloud/client-src/multiplexer-boot.js
+// client-src/multiplexer-boot.js
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
 
-// vendor/dsh-cloud/client-src/harness-rpc-backend.js
+// client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
 function trimTrailingSlashes(url) {
   return String(url || "").replace(/\/+$/, "");
@@ -8387,7 +8398,7 @@ function createHarnessRpcBackend({
   };
 }
 
-// vendor/dsh-cloud/client-src/multiplexer-boot.js
+// client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
 function canMountMux(state, alreadyMounted) {
   return Boolean(
@@ -8764,7 +8775,7 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/CloudLauncher.js
+// client-src/CloudLauncher.js
 var React3 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -9340,11 +9351,11 @@ function createCloudNotices({ cloudStore = null, useCloudState }) {
   };
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountSection.js
+// client-src/CloudAccountSection.js
 var React10 = __toESM(require("react"), 1);
 var Primitives8 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
-// vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
+// client-src/CloudAccountSignedOut.js
 var React4 = __toESM(require("react"), 1);
 var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -9866,17 +9877,17 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
   return h4(CloudServerDialog, { open, onClose, state, cloudStore, t });
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountCards.js
+// client-src/CloudAccountCards.js
 var React9 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// client-src/CloudLinkedServersPanel.js
 var React6 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// vendor/dsh-cloud/client-src/SafeToast.js
+// client-src/SafeToast.js
 var React5 = __toESM(require("react"), 1);
 var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h5 = React5.createElement;
@@ -9899,7 +9910,7 @@ function SafeToast({ text, tone, holdMs = 4500, onDone }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// client-src/CloudLinkedServersPanel.js
 var h6 = React6.createElement;
 var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function copySnippetText(rawText) {
@@ -10266,7 +10277,7 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudDevicePanels.js
+// client-src/CloudDevicePanels.js
 var React7 = __toESM(require("react"), 1);
 var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -10783,7 +10794,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudBillingPanel.js
+// client-src/CloudBillingPanel.js
 var React8 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
 var h8 = React8.createElement;
@@ -11350,7 +11361,7 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountCards.js
+// client-src/CloudAccountCards.js
 var h9 = React9.createElement;
 var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CardAvatar({ brand = false, avatarUrl = "", fallbackGlyph = "", fallbackIcon = null, onError }) {
@@ -11568,9 +11579,53 @@ function WisleReconnectAction({ state, meta, cloudStore, t }) {
     meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
   );
 }
+function CloudSandboxPausedBanner({ visible, onOpenServerModal, t }) {
+  if (!visible) return null;
+  return h9(
+    "div",
+    { className: "dshc-infoBanner", "data-cloud-banner": "sandbox-paused", role: "status" },
+    h9(
+      "div",
+      { className: "dshc-rowBetween" },
+      h9(
+        "div",
+        { className: "dshc-col" },
+        h9("strong", null, t("account.cloudSandboxPausedTitle")),
+        h9("span", { className: "dshc-caption" }, t("account.cloudSandboxPausedDesc"))
+      ),
+      h9(
+        import_dsh_client_ui_primitives6.Button,
+        {
+          type: "button",
+          variant: "outline",
+          size: "sm",
+          "data-wisle-action": "switch-self-hosted",
+          onClick: onOpenServerModal
+        },
+        t("account.cloudSandboxPausedAction")
+      )
+    )
+  );
+}
+function WisleAdvancedBody({ state, cloudStore, billingDisabled, t }) {
+  return h9(
+    "div",
+    { className: "dshc-advancedBody" },
+    h9(CloudLinkedServersPanel, { state, cloudStore, t }),
+    h9("div", { className: "dshc-divider" }),
+    h9(SpacesPanel, { state, cloudStore, t }),
+    h9(DevicesPanel, { state, cloudStore, t }),
+    !billingDisabled ? h9("div", { className: "dshc-divider" }) : null,
+    !billingDisabled ? h9(BillingSummaryPanel, { state, cloudStore, t }) : null,
+    h9("div", { className: "dshc-divider" }),
+    h9(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
+  );
+}
 function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
   const [advancedOpen, setAdvancedOpen] = React9.useState(false);
   const meta = resolveWisleCardMeta(state, t);
+  const billingDisabled = state.serverInfo?.capabilities?.billing === false || state.billingStatus === "disabled";
+  const cloudSandboxPaused = state.serverInfo?.capabilities?.cloudSandbox === false;
   const handlePrimarySignIn = () => {
     if (!cloudStore.isAvailable()) return;
     if (state.serverMode === "self-hosted" && (!state.serverOrigin || meta.oauthDisabled)) {
@@ -11598,7 +11653,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h9("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
             h9(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
             h9(WisleReconnectAction, { state, meta, cloudStore, t }),
-            state.signedIn && state.billingSummary?.subscription?.planName ? h9("span", { "data-cloud-subscription": "header-plan" }, h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
+            !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName ? h9("span", { "data-cloud-subscription": "header-plan" }, h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
           meta.subtitle ? h9("div", { className: "dshc-cardSub" }, meta.subtitle) : null
         )
@@ -11617,6 +11672,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
       { className: "dshc-col", "data-cloud-section": "identity" },
       meta.taskCount > 0 ? h9("div", { className: "dshc-caption" }, t("account.activeTasks", { count: meta.taskCount })) : null,
       h9(DeviceStatusBanner, { state, cloudStore, t }),
+      h9(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
       h9("div", { className: "dshc-divider" }),
       h9(
         SafeDisclosureRow,
@@ -11626,18 +11682,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
           open: advancedOpen,
           onToggle: () => setAdvancedOpen((prev) => !prev)
         },
-        h9(
-          "div",
-          { className: "dshc-advancedBody" },
-          h9(CloudLinkedServersPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(SpacesPanel, { state, cloudStore, t }),
-          h9(DevicesPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(BillingSummaryPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
-        )
+        h9(WisleAdvancedBody, { state, cloudStore, billingDisabled, t })
       )
     ) : null
   );
@@ -11827,7 +11872,7 @@ function DeepSeekAccountCard({ state, deepseekStore, t }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountSection.js
+// client-src/CloudAccountSection.js
 var h10 = React10.createElement;
 var isComponentType7 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var NOTICE_LOCALE_KEYS = Object.freeze({
@@ -11959,7 +12004,7 @@ function createCloudAccountSection({
   };
 }
 
-// vendor/dsh-cloud/client-src/ModelSyncExtras.js
+// client-src/ModelSyncExtras.js
 var React11 = __toESM(require("react"), 1);
 var Primitives9 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -12362,11 +12407,11 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
   };
 }
 
-// vendor/dsh-cloud/client-src/HeroTargetSelector.js
+// client-src/HeroTargetSelector.js
 var React14 = __toESM(require("react"), 1);
 var Primitives11 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
-// vendor/dsh-cloud/client-src/cloud-session-switch.js
+// client-src/cloud-session-switch.js
 var import_cloud_multiplexer3 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId3, encodeCloudId, isManagedBotOwnerTag } = import_cloud_multiplexer3.default;
 var LIST_SYNC_TIMEOUT_MS = 2500;
@@ -12844,11 +12889,11 @@ async function performDirectSwitchToLocal(opts) {
   return performUnifiedSwitch({ ...opts, direction: "toLocal" });
 }
 
-// vendor/dsh-cloud/client-src/hybrid-session-controller.js
+// client-src/hybrid-session-controller.js
 var React13 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// vendor/dsh-cloud/client-src/HybridModals.js
+// client-src/HybridModals.js
 var React12 = __toESM(require("react"), 1);
 var Primitives10 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -13243,7 +13288,7 @@ function SessionTransferModal({
   );
 }
 
-// vendor/dsh-cloud/client-src/hybrid-session-controller.js
+// client-src/hybrid-session-controller.js
 var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId5, encodeCloudId: encodeCloudId2 } = import_cloud_multiplexer5.default;
 var h13 = React13.createElement;
@@ -13918,7 +13963,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
   };
 }
 
-// vendor/dsh-cloud/client-src/HeroTargetSelector.js
+// client-src/HeroTargetSelector.js
 var import_cloud_multiplexer6 = __toESM(require_cloud_multiplexer(), 1);
 var import_device_status5 = __toESM(require_device_status(), 1);
 var { Menu: Menu3 } = Primitives11;
@@ -14556,7 +14601,7 @@ function createHeroTargetSelector({
   };
 }
 
-// vendor/dsh-cloud/client-src/index.js
+// client-src/index.js
 var name = "dsh-cloud";
 var inject = ["slots", "locale"];
 function hasSlotSpec(slots, key) {

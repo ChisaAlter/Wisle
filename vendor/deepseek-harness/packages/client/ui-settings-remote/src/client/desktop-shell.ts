@@ -97,13 +97,52 @@ export type RemotePatch = {
 export type AccountAction =
   | { action: 'list' | 'enable' | 'disable' }
   | { action: 'connect' | 'disconnect'; deviceId: string }
+  | { action: 'set-cross-account'; enabled: boolean }
+  | { action: 'create-invite'; deviceId?: string; targetIdentifier?: string; note?: string; expiresInHours?: number }
+  | { action: 'revoke-invite'; invitationId: string }
+  | { action: 'accept-invite'; code: string }
+  | { action: 'revoke-grant'; grantId: string }
+
+export type AccountRemoteInvitation = {
+  id: string
+  deviceId: string | null
+  deviceName?: string | null
+  targetIdentifier?: string | null
+  note?: string | null
+  expiresAtMs: number
+  createdAtMs: number
+}
+
+export type AccountRemoteGrant = {
+  id: string
+  deviceId: string | null
+  deviceName?: string | null
+  ownerUserId?: string
+  ownerName?: string | null
+  ownerUsername?: string | null
+  granteeUserId?: string
+  granteeName?: string | null
+  granteeUsername?: string | null
+  note?: string | null
+  createdAtMs: number
+  lastUsedAtMs?: number | null
+}
+
+export type AccountRemoteAccessSummary = {
+  invitations: AccountRemoteInvitation[]
+  outgoingGrants: AccountRemoteGrant[]
+  incomingGrants: AccountRemoteGrant[]
+}
 
 export type AccountSnapshot = {
   signedIn: boolean
   name?: string
   sharing?: boolean
+  allowCrossAccount?: boolean
   ready?: boolean
+  currentDeviceId?: string
   unavailable?: boolean
+  access?: AccountRemoteAccessSummary
   devices: Array<{
     id: string
     name: string
@@ -111,12 +150,17 @@ export type AccountSnapshot = {
     online: boolean
     available: boolean
     connected: boolean
+    ownership?: 'own' | 'shared'
+    ownerUserId?: string
+    ownerName?: string
+    ownerUsername?: string
+    grantId?: string
   }>
 }
 
 /** The preload-exposed desktop API used by the Remote popup. */
 export type DesktopShell = {
-  accountRemote?: (input: AccountAction) => Promise<AccountSnapshot | null | undefined>
+  accountRemote?: (input: AccountAction) => Promise<AccountSnapshot | Record<string, unknown> | null | undefined>
   cloud?: { signInOAuth?: () => Promise<unknown> }
   getRemote?: () => Promise<RemoteSnapshot | null>
   saveRemote?: (patch: RemotePatch) => Promise<RemoteSnapshot | null>

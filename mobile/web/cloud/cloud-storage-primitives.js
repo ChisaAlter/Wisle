@@ -57,6 +57,7 @@ export const WEB_SESSION_KEYS = new Set([
  *   activeSpaceId: string,
  *   user: CloudUserSummary | null,
  *   spaces: CloudSpaceSummary[],
+ *   serverCapabilities?: Record<string, boolean> | null,
  *   savedAt: number,
  *   sessionEpoch: number,
  * }} CloudSessionState

@@ -532,6 +532,15 @@ function buildTrustEvaluationRequest(request, params, deviceId, resolvedParams) 
     packPath: resolved.packPath,
     packOutPath: resolved.packOutPath,
     command,
+    ...(method === 'account.remote'
+      ? {
+        actorUserId: trimmedOptional(request.actorUserId),
+        accessKind: params.accessKind === 'grant' ? 'grant' : 'own',
+        grantId: trimmedOptional(params.grantId),
+        actorDisplayName: trimmedOptional(params.actorDisplayName),
+        actorUsername: trimmedOptional(params.actorUsername),
+      }
+      : {}),
   };
 }
 

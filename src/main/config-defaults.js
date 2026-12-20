@@ -19,6 +19,7 @@ const DEFAULTS = {
   locale: 'zh',
   githubToken: '',
   remoteEnabled: false,
+  remoteAllowCrossAccount: false,
   remotePort: 6767,
   remoteToken: '',
   remoteMode: 'relay',

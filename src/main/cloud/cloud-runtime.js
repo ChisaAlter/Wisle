@@ -55,7 +55,7 @@ const { createTunnelDispatcher } = require('./tunnel-dispatch');
  *   workspaceAuthority?: ReturnType<typeof loadWorkspaceAuthority> | (() => ReturnType<typeof loadWorkspaceAuthority>),
  *   fetchImpl?: typeof fetch,
  *   openExternal?: (url: string) => Promise<boolean>,
- *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch' | 'control'>,
+ *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch' | 'control'> & { handleRevoked?: (frame: Record<string, any>) => void },
  *   webSocketFactory?: (url: string, opts: { headers: Record<string, string>, handshakeTimeout?: number }) => any,
  *   tunnelOptions?: Record<string, any>,
  *   startupRetryBaseMs?: number,
@@ -253,6 +253,7 @@ function createCloudRuntime(options) {
     onHelloAck: syncCoordinator.handleTunnelHelloAck,
     onAccountProfileUpdated: syncCoordinator.handleAccountProfileUpdated,
     onAccountSubscriptionUpdated: syncCoordinator.handleAccountSubscriptionUpdated,
+    onAccountRemoteRevoked: (frame) => options.accountRemote?.handleRevoked?.(frame),
     log,
   });
 
@@ -368,11 +369,9 @@ function createCloudRuntime(options) {
     startupRetryMaxMs,
     resumeThrottleMs,
     apiClient,
+    setServerInfo: (info, ep) => { if (sessionEpoch === ep) serverInfo = info; },
     cloudProxy,
-    tunnelClient: {
-      getState: () => getActiveTunnelState(),
-      forceReconnect: () => tunnelPool.forceReconnect(getActiveTunnelFilter()),
-    },
+    tunnelClient: { getState: () => getActiveTunnelState(), forceReconnect: () => tunnelPool.forceReconnect(getActiveTunnelFilter()) },
     syncCoordinator,
     refreshManager,
     getActiveSession: () => activeSession,
@@ -763,36 +762,36 @@ function createCloudRuntime(options) {
     };
   }
 
+  const withAuth = refreshManager.withFreshAuth;
   return {
     ...spaceWorkers,
     controlAccountRemote: options.accountRemote?.control,
-    accountRemote: (/** @type {string} */ deviceId, /** @type {Record<string, string>} */ body) => refreshManager.withFreshAuth(auth => apiClient.accountRemote(auth, deviceId, body)),
+    accountRemote: (/** @type {string} */ d, /** @type {Record<string, string>} */ b) => withAuth(a => apiClient.accountRemote(a, d, b)),
+    accountRemoteAccess: () => withAuth(a => apiClient.accountRemoteAccess(a)),
+    createAccountRemoteInvitation: (/** @type {Record<string, any>} */ b) => withAuth(a => apiClient.createAccountRemoteInvitation(a, b)),
+    revokeAccountRemoteInvitation: (/** @type {string} */ id) => withAuth(a => apiClient.revokeAccountRemoteInvitation(a, id)),
+    acceptAccountRemoteInvitation: (/** @type {{ code: string }} */ b) => withAuth(a => apiClient.acceptAccountRemoteInvitation(a, b)),
+    revokeAccountRemoteGrant: (/** @type {string} */ id) => withAuth(a => apiClient.revokeAccountRemoteGrant(a, id)),
     start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
     handleSystemResume: recoveryController.handleSystemResume, listAuthProviders: phase2Ops.listAuthProviders,
     signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,
     handleCloudBilling: phase2Ops.handleCloudBilling, redeemSubscriptionCode: phase2Ops.redeemSubscriptionCode,
     setSpaceSandboxConfig: phase2Ops.setSpaceSandboxConfig, exportSessionToCloud: phase2Ops.exportSessionToCloud,
-    importSessionFromCloud: phase2Ops.importSessionFromCloud,
-    startSwitch: phase2Ops.startSwitch, getSwitch: phase2Ops.getSwitch,
-    listPendingSwitches: phase2Ops.listPendingSwitches,
-    reconcilePendingSwitchesOnBoot: phase2Ops.reconcilePendingSwitchesOnBoot,
-    listLinkedServers: linkedServersOps.listLinkedServers,
-    createLinkedServer: linkedServersOps.createLinkedServer, updateLinkedServer: linkedServersOps.updateLinkedServer,
-    rotateLinkedServerSecret: linkedServersOps.rotateLinkedServerSecret, deleteLinkedServer: linkedServersOps.deleteLinkedServer,
-    switchLinkedServer: linkedServersOps.switchLinkedServer, getDesktopCloudStatus,
+    importSessionFromCloud: phase2Ops.importSessionFromCloud, startSwitch: phase2Ops.startSwitch, getSwitch: phase2Ops.getSwitch,
+    listPendingSwitches: phase2Ops.listPendingSwitches, reconcilePendingSwitchesOnBoot: phase2Ops.reconcilePendingSwitchesOnBoot,
+    listLinkedServers: linkedServersOps.listLinkedServers, createLinkedServer: linkedServersOps.createLinkedServer,
+    updateLinkedServer: linkedServersOps.updateLinkedServer, rotateLinkedServerSecret: linkedServersOps.rotateLinkedServerSecret,
+    deleteLinkedServer: linkedServersOps.deleteLinkedServer, switchLinkedServer: linkedServersOps.switchLinkedServer, getDesktopCloudStatus,
     handleDesktopCredentialRequest: (/** @type {any} */ req) => credentialBroker.handleDesktopControlRequest(req, { spaceId: activeSpaceId }),
     setServer, signInOAuth, cancelSignIn, signInPassword, signOut, confirmForeignDevice, repairDevice, listDevices, revokeDevice,
     setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding,
     listSyncedCredentials: (/** @type {{ spaceId?: string }} */ opts = {}) => credentialBroker.listSyncedCredentials(opts),
     setCredentialSync: (/** @type {any} */ payload) => credentialBroker.setCredentialSync(payload),
-    setModelRouting: (/** @type {{ spaceId?: string, policy: Record<string, any> }} */ payload) => {
-      const updated = credentialBroker.setModelRouting(payload); emitStateChanged(); return updated;
-    },
+    setModelRouting: (/** @type {{ spaceId?: string, policy: Record<string, any> }} */ p) => { const u = credentialBroker.setModelRouting(p); emitStateChanged(); return u; },
     handoffToLocal: (/** @type {Record<string, any>} */ payload) => performHandoffToLocal(buildHandoffContext(), payload),
     handoffToCloud: (/** @type {Record<string, any>} */ payload) => performHandoffToCloud(buildHandoffContext(), payload),
     moveWorkspace: workspaceMoveCoordinator.moveWorkspace, spaceDriveSync, workerMetering, authEpochFence,
-    getBlockedControlOrigins: resolveBlockedControlOrigins,
-    onStateChanged, activeShellWork, setAdmissionPaused: dispatcher.setAdmissionPaused,
+    getBlockedControlOrigins: resolveBlockedControlOrigins, onStateChanged, activeShellWork, setAdmissionPaused: dispatcher.setAdmissionPaused,
     deepLinkCoordinator, credentialBroker, cloudProxy, tunnelPool, tunnelClient: tunnelPool, deviceStore, deviceTrust, sessionStore,
   };
 }

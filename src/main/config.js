@@ -175,7 +175,8 @@ function normalizeRemoteConfig(config) {
   next.remoteAppBaseUrl = isLegacyDefaultPublicAppBaseUrl(appBaseUrl) || appBaseUrl === DEFAULT_PUBLIC_APP_BASE_URL ? '' : appBaseUrl;
   next.remoteRelayToken = normalizeRelayHostToken(next.remoteRelayToken);
   next.remoteMode = next.remoteMode === 'lan' ? 'lan' : 'relay';
-  if (!next.remoteEnabled || next.remoteMode !== 'relay') delete next.remoteAccountOwner;
+  next.remoteAllowCrossAccount = next.remoteAllowCrossAccount === true;
+  if (!next.remoteEnabled || next.remoteMode !== 'relay') { delete next.remoteAccountOwner; delete next.remoteCrossAccountOwner; next.remoteAllowCrossAccount = false; }
   const remotePort = Number(next.remotePort);
   next.remotePort = Number.isInteger(remotePort) && remotePort >= 1024 && remotePort <= 65535 ? remotePort : DEFAULTS.remotePort;
   next.remoteBindAddress = normalizeRemoteBindAddress(next.remoteBindAddress);

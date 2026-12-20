@@ -627,3 +627,161 @@ test('real runNativeTrustDialog + tunnel-dispatch caps unsettled OS modals even 
     for (let i = 1; i < 4; i += 1) boxResolvers[i]({ response: 0 });
   });
 });
+
+test('cross-account remote enforces local opt-in, caller-visible native prompt, lease isolation, and instant revocation', async t => {
+  /** @type {Array<Record<string, any>>} */
+  const prompts = [];
+  /** @type {Array<{ fn: string, arg: any }>} */
+  const apiCalls = [];
+  const state = { signedIn: true, user: { id: 'host-user', displayName: 'Host', username: 'host' }, serverOrigin: 'https://wisle.net',
+    trustMode: { sealIntact: true }, deviceState: { deviceId: 'local' }, activeSpaceId: 'first', tunnelConnected: true };
+  const changes = new EventEmitter();
+  /** @type {Record<string, any>} */
+  const config = {};
+  /** @type {string[]} */
+  const disconnected = [];
+  const leases = createAccountRemoteLeases(async id => disconnected.push(id));
+  const stdin = { writable: true, write(/** @type {string} */ line) {
+    leases.update(line.trim().slice('account-remote '.length));
+  } };
+  const offer = { serverId: 'host', daemonPublicKeyB64: 'public', relay: { endpoint: 'relay.example:443', useTls: true } };
+  const remote = Object.assign(new EventEmitter(), { daemon: { child: { stdin } }, relayState: { connected: true },
+    sync: async () => {}, pairing: { url: 'https://example.com/#offer=' + Buffer.from(JSON.stringify(offer)).toString('base64url') } });
+  const cloud = {
+    getState: () => state,
+    onStateChanged: (/** @type {() => void} */ listener) => {
+      changes.on('state', listener);
+      return () => changes.off('state', listener);
+    },
+    tunnelPool: { publishAccountRemote: () => {} },
+    deviceStore: { listDevices: () => [] },
+    accountRemote: async () => ({
+      items: [
+        { deviceId: 'peer-mac', name: 'Bob Mac', platform: 'darwin', online: true, available: true,
+          ownership: 'shared', ownerUserId: 'bob', ownerName: 'Bob', ownerUsername: 'bob_dev', grantId: 'gr_peer' },
+      ],
+    }),
+    accountRemoteAccess: async () => ({ invitations: [], outgoingGrants: [{ id: 'gr_1' }], incomingGrants: [{ id: 'gr_peer' }] }),
+    createAccountRemoteInvitation: async (/** @type {any} */ body) => { apiCalls.push({ fn: 'create', arg: body }); return { code: 'wri_test', invitation: { id: 'inv_1' } }; },
+    revokeAccountRemoteInvitation: async (/** @type {string} */ id) => { apiCalls.push({ fn: 'revoke-invite', arg: id }); return { revoked: true }; },
+    acceptAccountRemoteInvitation: async (/** @type {any} */ body) => { apiCalls.push({ fn: 'accept', arg: body }); return { grant: { id: 'gr_peer' } }; },
+    revokeAccountRemoteGrant: async (/** @type {string} */ id) => { apiCalls.push({ fn: 'revoke-grant', arg: id }); return { revoked: true }; },
+  };
+  let closedSharedWin = 0;
+  const service = createAccountRemote({
+    remote, getCloud: () => cloud, loadConfig: () => config,
+    saveConfig: patch => Object.assign(config, patch),
+    openWindow: ({ onClosed }) => ({
+      ready: Promise.resolve(), focus: () => {},
+      close: () => { closedSharedWin += 1; onClosed(); },
+    }),
+  });
+  t.after(service.start());
+
+  await withOwnedTempDir('wisle-cross-account-', async userDataDir => {
+    const deviceTrust = createDeviceTrustManager({ userDataDir, safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: text => Buffer.from(text),
+      decryptString: data => data.toString(),
+    } });
+    deviceTrust.ensureInitialized();
+    const tunnel = createTunnelDispatcher({
+      deviceTrust,
+      accountRemote: service,
+      confirmAction: (prompt) => runNativeTrustDialog(async (box) => {
+        prompts.push(box);
+        return { response: 1 };
+      }, prompt),
+    });
+    t.after(() => tunnel.dispose());
+
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwkN = pair.publicKey.export({ format: 'jwk' }).n;
+    const baseTarget = { subject: 'host-user', deviceId: 'local', spaceId: 'first',
+      permissionTier: 'computer-use', serverOrigin: state.serverOrigin, method: 'account.remote' };
+
+    // 1) Enable same-account sharing only -> cross-account open MUST be rejected (allowCrossAccount defaults false).
+    await service.control({ action: 'enable' });
+    const peerLease = randomUUID();
+    const peerOpen = {
+      ...baseTarget,
+      actorUserId: 'peer-alice',
+      params: { action: 'open', leaseId: peerLease, publicKey: jwkN, accessKind: 'grant', grantId: 'gr_1', actorDisplayName: 'Alice', actorUsername: 'alice' },
+    };
+    await assert.rejects(tunnel.dispatch(peerOpen), { code: 'DEVICE_TRUST_DENIED' });
+    assert.equal(prompts.length, 0);
+
+    // 2) Enable cross-account opt-in -> native prompt shows cross-account identity and grants lease.
+    await service.control({ action: 'set-cross-account', enabled: true });
+    const granted = await tunnel.dispatch(peerOpen);
+    assert.equal(granted.deviceId, 'account_' + peerLease);
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0].title, /跨账号/);
+    assert.match(prompts[0].message, /Alice/);
+    assert.match(prompts[0].message, /@alice/);
+    assert.match(prompts[0].detail, /gr_1/);
+
+    // 3) Another peer cannot renew or close Alice's lease.
+    await assert.rejects(tunnel.dispatch({
+      ...baseTarget,
+      actorUserId: 'peer-mallory',
+      params: { action: 'renew', leaseId: peerLease, accessKind: 'grant', grantId: 'gr_2' },
+    }), { code: 'DEVICE_TRUST_DENIED' });
+    await assert.rejects(tunnel.dispatch({
+      ...baseTarget,
+      actorUserId: 'peer-mallory',
+      params: { action: 'close', leaseId: peerLease, accessKind: 'grant', grantId: 'gr_2' },
+    }), { code: 'DEVICE_TRUST_DENIED' });
+    assert.ok(leases.lookup('account_' + peerLease));
+
+    // 4) Own-account lease coexists; handleRevoked({ grantId: 'gr_1' }) only disconnects Alice's lease.
+    const ownLease = randomUUID();
+    await tunnel.dispatch({
+      ...baseTarget,
+      actorUserId: 'host-user',
+      params: { action: 'open', leaseId: ownLease, publicKey: jwkN, accessKind: 'own' },
+    });
+    assert.ok(leases.lookup('account_' + ownLease));
+    service.handleRevoked({ grantId: 'gr_1', granteeUserId: 'peer-alice', leaseIds: [peerLease] });
+    assert.equal(leases.lookup('account_' + peerLease), undefined);
+    assert.ok(leases.lookup('account_' + ownLease));
+
+    // 5) Disabling cross-account sharing immediately revokes cross-account leases while keeping own leases.
+    const peerLease2 = randomUUID();
+    await tunnel.dispatch({ ...peerOpen, params: { ...peerOpen.params, leaseId: peerLease2 } });
+    assert.ok(leases.lookup('account_' + peerLease2));
+    await service.control({ action: 'set-cross-account', enabled: false });
+    assert.equal(leases.lookup('account_' + peerLease2), undefined);
+    assert.ok(leases.lookup('account_' + ownLease));
+
+    // 6) Control list exposes shared devices + access, and invite/grant control actions work + close matching window.
+    const snap = await service.control({ action: 'list' });
+    assert.equal(snap?.allowCrossAccount, false);
+    assert.equal(snap?.devices[0].ownership, 'shared');
+    assert.equal(snap?.devices[0].ownerUsername, 'bob_dev');
+    assert.equal(snap?.access.outgoingGrants.length, 1);
+
+    await service.control({ action: 'connect', deviceId: 'peer-mac' });
+    await service.control({ action: 'create-invite', deviceId: 'local', targetIdentifier: 'bob', note: 'help' });
+    await service.control({ action: 'revoke-invite', invitationId: 'inv_1' });
+    await service.control({ action: 'accept-invite', code: 'wri_test' });
+    await service.control({ action: 'revoke-grant', grantId: 'gr_peer' });
+    assert.equal(closedSharedWin, 1);
+    assert.deepEqual(apiCalls.map((c) => c.fn), ['create', 'revoke-invite', 'accept', 'revoke-grant']);
+    assert.ok(disconnected.includes('account_' + peerLease));
+
+    // 7) Cross-account opt-in is strictly bound to the account that enabled it and never leaks across account switches.
+    await service.control({ action: 'set-cross-account', enabled: true });
+    assert.equal((await service.control({ action: 'list' }))?.allowCrossAccount, true);
+    state.signedIn = false;
+    changes.emit('state');
+    state.signedIn = true;
+    state.user = { id: 'second-user', displayName: 'Second User' };
+    changes.emit('state');
+    await service.control({ action: 'enable' });
+    const secondSnap = await service.control({ action: 'list' });
+    assert.equal(secondSnap?.sharing, true);
+    assert.equal(secondSnap?.allowCrossAccount, false);
+    await assert.rejects(tunnel.dispatch({ ...peerOpen, subject: 'second-user' }), { code: 'DEVICE_TRUST_DENIED' });
+  });
+});

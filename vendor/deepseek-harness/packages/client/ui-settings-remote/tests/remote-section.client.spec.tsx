@@ -878,4 +878,70 @@ describe('RemoteSection', () => {
     expect(screen.queryByRole('status', { name: en.relayConnectingHint })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('supports cross-account toggle, shared peer computers, creating/accepting invites, and revoking grants', async () => {
+    let allowCrossAccount = false
+    const outgoingGrants = [{ id: 'gr_out_1', deviceId: null, granteeName: 'Alice', granteeUsername: 'alice', createdAtMs: 1 }]
+    const accountRemote = vi.fn(async (input: Record<string, unknown>) => {
+      if (input.action === 'set-cross-account') {
+        allowCrossAccount = Boolean(input.enabled)
+        return { allowCrossAccount }
+      }
+      if (input.action === 'create-invite') {
+        return { code: 'wri_onetime_secret', invitation: { id: 'inv_1' } }
+      }
+      if (input.action === 'accept-invite') {
+        return { grant: { id: 'gr_in_1' } }
+      }
+      if (input.action === 'revoke-grant') {
+        outgoingGrants.length = 0
+        return { revoked: true }
+      }
+      return {
+        signedIn: true,
+        sharing: true,
+        allowCrossAccount,
+        ready: true,
+        devices: [
+          {
+            id: 'peer-mac', name: 'Bob Mac', platform: 'macOS', online: true, available: true, connected: false,
+            ownership: 'shared', ownerName: 'Bob', ownerUsername: 'bob', grantId: 'gr_in_1',
+          },
+        ],
+        access: {
+          invitations: [],
+          outgoingGrants: [...outgoingGrants],
+          incomingGrants: [],
+        },
+      }
+    })
+    renderRemote({ accountRemote })
+    fireEvent.click(await screen.findByRole('button', { name: en.trigger }))
+    await screen.findByText('Bob Mac')
+    expect(screen.getByText(/Shared by Bob \(@bob\)/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: en.crossAccountEnable }))
+    await waitFor(() => {
+      expect(accountRemote).toHaveBeenCalledWith({ action: 'set-cross-account', enabled: true })
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en.peerAccessShow }))
+    const createInput = await screen.findByPlaceholderText(en.inviteTargetPlaceholder)
+    fireEvent.change(createInput, { target: { value: 'carol' } })
+    fireEvent.click(screen.getByRole('button', { name: en.createInvite }))
+    await screen.findByText('wri_onetime_secret')
+    expect(accountRemote).toHaveBeenCalledWith({ action: 'create-invite', targetIdentifier: 'carol' })
+
+    const acceptInput = screen.getByPlaceholderText(en.acceptInvitePlaceholder)
+    fireEvent.change(acceptInput, { target: { value: 'wri_peer_code' } })
+    fireEvent.click(screen.getByRole('button', { name: en.acceptInvite }))
+    await waitFor(() => {
+      expect(accountRemote).toHaveBeenCalledWith({ action: 'accept-invite', code: 'wri_peer_code' })
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en.revokeGrant }))
+    await waitFor(() => {
+      expect(accountRemote).toHaveBeenCalledWith({ action: 'revoke-grant', grantId: 'gr_out_1' })
+    })
+  })
 })

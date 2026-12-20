@@ -147,10 +147,13 @@ export function createCloudSyncController(ctx) {
     const bGen = ++epochs.billingGen;
     const lGen = ++epochs.linkedServersGen;
     const linkedPromise = callNoArg(bridge.listLinkedServers);
+    const billingCapabilityDisabled = immediateState.serverInfo?.capabilities?.billing === false;
     const [devRes, credRes, billRes] = await Promise.all([
       call(bridge.listDevices),
       call(bridge.listSyncedCredentials),
-      typeof bridge.getBillingSummary === 'function' ? bridge.getBillingSummary(arg).catch((/** @type {any} */ err) => ({ ok: false, code: err?.code })) : null,
+      billingCapabilityDisabled
+        ? Promise.resolve({ ok: false, enabled: false, code: 'BILLING_DISABLED' })
+        : (typeof bridge.getBillingSummary === 'function' ? bridge.getBillingSummary(arg).catch((/** @type {any} */ err) => ({ ok: false, code: err?.code })) : null),
     ]);
     if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
     const linkedPending = Symbol('linked-pending');
@@ -321,6 +324,10 @@ export function createCloudSyncController(ctx) {
     if (isDisposed() || !bridge || typeof bridge.getBillingSummary !== 'function') {
       return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
+    if (getState().serverInfo?.capabilities?.billing === false) {
+      setState((prev) => ({ ...prev, billingSummary: null, billingStatus: 'disabled' }));
+      return { ok: false, enabled: false, code: 'BILLING_DISABLED' };
+    }
     const reqId = ++epochs.billingGen;
     const startCtx = authContextOf(getState());
     const effectiveOpts = resolveBillingOpts(opts, startCtx.activeSpaceId);
@@ -382,7 +389,12 @@ export function createCloudSyncController(ctx) {
         }
         const nextSnapshot = extractProfileSnapshot(res);
         if (nextSnapshot) syncExternalSnapshot(nextSnapshot);
-        if (includeBilling && getState().signedIn && typeof bridge.getBillingSummary === 'function') {
+        if (
+          includeBilling
+          && getState().signedIn
+          && getState().serverInfo?.capabilities?.billing !== false
+          && typeof bridge.getBillingSummary === 'function'
+        ) {
           await getBillingSummary().catch(() => null);
         }
         return { ok: true, changed: Boolean(res?.changed) };

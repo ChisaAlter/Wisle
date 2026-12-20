@@ -61,6 +61,8 @@ function buildTunnelPool(factoryDeps, options) {
   const partitionQueues = new Map();
   let poolEpoch = 0;
   let nextOpSeq = 0;
+  /** @type {string | null} */
+  let accountRemoteDeviceId = null;
   const onPoolStateChanged = typeof options.onStateChanged === 'function' ? options.onStateChanged : () => {};
 
   /** @template T @param {string} partitionKey @param {() => Promise<T>} fn @returns {Promise<T>} */
@@ -189,6 +191,9 @@ function buildTunnelPool(factoryDeps, options) {
             emitPoolState();
           },
         });
+        if (accountRemoteDeviceId && created.meta.deviceId === accountRemoteDeviceId) {
+          created.client.publishAccountRemote(true);
+        }
         entry = created;
         isNew = true;
         partitions.set(partitionKey, entry);
@@ -337,8 +342,9 @@ function buildTunnelPool(factoryDeps, options) {
   return {
     connectPartition,
     publishAccountRemote: (/** @type {string | null} */ deviceId) => {
+      accountRemoteDeviceId = deviceId || null;
       for (const { client, meta } of partitions.values()) {
-        client.publishAccountRemote(meta.deviceId === deviceId);
+        client.publishAccountRemote(Boolean(accountRemoteDeviceId) && meta.deviceId === accountRemoteDeviceId);
       }
     },
     disconnectPartition,

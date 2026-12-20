@@ -131,6 +131,19 @@ const NATIVE_PROMPT_BUILDERS = {
   'inbound-action': (prompt) => {
     const req = prompt.request || {};
     if (req.method === 'account.remote') {
+      if (req.accessKind === 'grant') {
+        const who = [
+          req.actorDisplayName ? String(req.actorDisplayName) : '',
+          req.actorUsername ? `@${String(req.actorUsername)}` : '',
+        ].filter(Boolean).join(' ') || String(req.actorUserId || '外部账号');
+        return {
+          title: '确认跨账号远程连接',
+          message: `允许外部账号「${who}」远程访问本机吗？`,
+          detail: `对方将可以查看会话并在本机执行操作。\n账号标识：${who}${req.grantId ? `\n授权 ID：${String(req.grantId)}` : ''}\n此次授权持续到连接断开、停止共享或撤销跨账号授权。`,
+          cancelLabel: '拒绝',
+          confirmLabel: '允许本次连接',
+        };
+      }
       return {
         title: '确认远程连接',
         message: '允许同一账号下的另一台电脑远程访问本机吗？',

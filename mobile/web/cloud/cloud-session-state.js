@@ -27,6 +27,7 @@ export function resetCloudSpaceUiCache(form) {
   nextOpSeq(form, 'redeemSeq');
   nextOpSeq(form, 'machineSizeSeq');
   form.billing = null;
+  form.billingDisabled = false;
   form.billingKey = '';
   form.billingLoading = false;
   form.billingError = '';
@@ -72,7 +73,7 @@ export function resetCloudSessionUiCache(form) {
   Object.assign(form, {
     providers: null, externalAuthUrl: '', probeNote: '',
     spacePatchSeqById: {}, patchedSpaceFieldsById: {},
-    billing: null, billingKey: '', billingLoading: false, billingError: '',
+    billing: null, billingDisabled: false, billingKey: '', billingLoading: false, billingError: '',
     redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '',
     machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '',
     bundleBusy: false, bundleExported: null, bundleImportText: '', bundleMessage: '', bundleError: '',

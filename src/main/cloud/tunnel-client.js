@@ -48,6 +48,7 @@ const { buildTunnelPool, computeTargetPartitionKey } = require('./tunnel-pool');
  *   onHelloAck?: (frame: Record<string, any>, meta: { isReconnect: boolean, partitionKey: string | null }) => void,
  *   onAccountProfileUpdated?: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated?: (frame: Record<string, any>) => void,
+ *   onAccountRemoteRevoked?: (frame: Record<string, any>) => void,
  *   log?: (line: string) => void,
  * }} options
  */
@@ -72,6 +73,7 @@ function createTunnelClient(options) {
     onHelloAck,
     onAccountProfileUpdated,
     onAccountSubscriptionUpdated,
+    onAccountRemoteRevoked,
     log,
   } = normalizeTunnelClientOptions(options);
 
@@ -105,6 +107,7 @@ function createTunnelClient(options) {
   let pendingHelloError = null;
   /** @type {{ key: string | null, count: number }} */
   let consecutiveAuthReject = { key: null, count: 0 };
+  let accountRemoteEnabled = false;
 
   /** @returns {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */
   function computeTunnelState() {
@@ -337,6 +340,9 @@ function createTunnelClient(options) {
     lastError = null;
     lastInboundAtMs = now();
     armLivenessWatchdog(ws, expectedGen);
+    if (accountRemoteEnabled) {
+      sendFrameOnSocket(ws, expectedGen, { type: 'device.account_remote', enabled: true });
+    }
     emitState();
     invokeSafeCallback('hello_ack', () => onHelloAck(frame, {
       isReconnect,
@@ -455,6 +461,8 @@ function createTunnelClient(options) {
       invokeSafeCallback('account.profile_updated', () => onAccountProfileUpdated(frame));
     } else if (frame.type === 'account.subscription_updated') {
       invokeSafeCallback('account.subscription_updated', () => onAccountSubscriptionUpdated(frame));
+    } else if (frame.type === 'device.account_remote_revoked') {
+      invokeSafeCallback('device.account_remote_revoked', () => onAccountRemoteRevoked(frame));
     } else if (frame.type === 'device.hello_error') {
       handleHelloErrorFrame(frame);
     } else if (frame.type === 'device.ping') {
@@ -704,7 +712,8 @@ function createTunnelClient(options) {
     forceReconnect,
     stop,
     publishAccountRemote: (/** @type {boolean} */ enabled) => {
-      if (connected) sendFrame({ type: 'device.account_remote', enabled });
+      accountRemoteEnabled = Boolean(enabled);
+      if (connected) sendFrame({ type: 'device.account_remote', enabled: accountRemoteEnabled });
     },
     notifyTrustStateChanged,
     getPartitionKey: () => currentTarget?.partitionKey || null,

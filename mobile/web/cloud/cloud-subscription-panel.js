@@ -296,15 +296,15 @@ export function renderSandboxSpecBlock({
  *   activeSpace: CloudSpaceSummary | null,
  *   currentUserId?: string,
  *   busy: boolean,
- *   redeemCode: string,
- *   redeemBusy: boolean,
- *   redeemMessage: string,
- *   redeemError: string,
+ *   redeemCode?: string,
+ *   redeemBusy?: boolean,
+ *   redeemMessage?: string,
+ *   redeemError?: string,
  *   onRedeemCodeInput?: (code: string) => void,
  *   onRedeemSubmit?: () => void,
- *   machineSizeBusy: boolean,
- *   machineSizeMessage: string,
- *   machineSizeError: string,
+ *   machineSizeBusy?: boolean,
+ *   machineSizeMessage?: string,
+ *   machineSizeError?: string,
  *   onMachineSizeChange?: (machineSize: string) => void,
  * }} params
  */
@@ -315,15 +315,15 @@ export function appendSubscriptionControls({
   activeSpace,
   currentUserId = '',
   busy,
-  redeemCode,
-  redeemBusy,
-  redeemMessage,
-  redeemError,
+  redeemCode = '',
+  redeemBusy = false,
+  redeemMessage = '',
+  redeemError = '',
   onRedeemCodeInput,
   onRedeemSubmit,
-  machineSizeBusy,
-  machineSizeMessage,
-  machineSizeError,
+  machineSizeBusy = false,
+  machineSizeMessage = '',
+  machineSizeError = '',
   onMachineSizeChange,
 }) {
   if (sub.planId === 'free' && sub.enforcementEnabled) {
@@ -353,4 +353,22 @@ export function appendSubscriptionControls({
       onMachineSizeChange,
     }),
   );
+}
+
+/**
+ * Render non-error free/paused-cloud status notice when server billing is disabled.
+ * @param {HTMLElement} options
+ * @param {CloudSettingsUi} ui
+ * @param {boolean} cloudSandboxPaused
+ */
+export function renderBillingDisabledSection(options, ui, cloudSandboxPaused) {
+  const wrap = document.createElement('div');
+  wrap.className = 'cloud-billing-wrap';
+  wrap.append(ui.descNode(
+    cloudSandboxPaused
+      ? '当前服务器已取消收费，全部本地与账号远程互联功能免费开放；官方云端沙箱暂已关闭，如需云端沙箱请部署并连接自建服务器。'
+      : '当前服务器已取消收费，全部本地与互联功能免费开放。',
+    'cloud-info',
+  ));
+  options.append(ui.sectionNode('服务模式', '已取消收费 · 免费开放', wrap));
 }
