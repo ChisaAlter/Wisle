@@ -10,6 +10,7 @@
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock, MessageId } from '@deepseek-ai/dsh-llm'
+import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 
@@ -120,6 +121,10 @@ export interface ContinuableEnvironment {
   readonly cwd?: string
   readonly agentPreset?: string
   readonly admissionPolicy?: string
+  /** Optional per-child sandbox mode override persisted with managed child metadata. */
+  readonly sandboxModeOverride?: SandboxMode
+  /** When true, binds delegated approval bubbling before waking the child and on cold resume. */
+  readonly delegatedApproval?: boolean
 }
 
 /** Host admission for managed child input and automatic parent wakes. */
@@ -151,6 +156,17 @@ export interface SubagentActivationSpec extends Omit<SubagentStartRequest, 'labe
   readonly delivery: 'parent' | 'caller'
   /** Optional isolated Git worktree owned by this activation and settled on teardown. */
   readonly worktree?: SubagentWorktreeSpec
+  /**
+   * Optional per-child sandbox mode override applied BEFORE waking the child
+   * instead of inheriting the parent's sandbox mode (e.g. `'read-only'` for
+   * exploration or unattended pulse workers under a writable parent).
+   */
+  readonly sandboxModeOverride?: SandboxMode
+  /**
+   * When true, enables and binds delegated approval bubbling to the direct
+   * parent BEFORE waking the child and automatically re-binds on cold resume.
+   */
+  readonly delegatedApproval?: boolean
 }
 
 /** Isolated Git worktree provisioned for a single subagent execution. */

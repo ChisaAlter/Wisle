@@ -382,23 +382,20 @@ async function verifyContextMenuSurface(harness, label, getTarget, { checkNoBubb
   }
 }
 
-domTest('all 4 dsh-whale context menu surfaces keep popover mounted on repeated right-click, dismiss on left-click, and clamp >= 8px', async (t) => {
+domTest('all 4 sidebar dsh-whale context menu surfaces keep popover mounted on repeated right-click, dismiss on left-click, and clamp >= 8px', async (t) => {
   const harness = mountWhaleInDom(t);
   const { dom, root, registrations, flush } = harness;
   const SidebarComp = registrations.find((r) => r.decl.name === 'sidebar.sections.before')?.component;
-  const RightPanelComp = registrations.find((r) => r.decl.name === 'sidebar.right.pane.tab')?.component;
-  assert.ok(SidebarComp && RightPanelComp);
+  assert.ok(SidebarComp);
+  assert.equal(
+    registrations.find((r) => r.decl.name === 'sidebar.right.pane.tab'),
+    undefined,
+    'fixed sidebar.right.pane.tab must not be registered for Bots',
+  );
 
   await act(async () => {
-    root.render(h('div', null, h(SidebarComp, { wide: true }), h(RightPanelComp, { botId: 'bot-whale' })));
+    root.render(h('div', null, h(SidebarComp, { wide: true })));
   });
-  await flush();
-
-  // Switch right panel to the Chats tab so BotChatsTab rows render alongside sidebar tree rows.
-  const chatsTab = [...dom.window.document.querySelectorAll('[role="tab"]')]
-    .find((btn) => /对话|Chats/.test(btn.textContent || ''));
-  assert.ok(chatsTab, 'Chats tab button must exist');
-  await act(async () => { chatsTab.click(); });
   await flush();
 
   await verifyContextMenuSurface(
@@ -425,12 +422,6 @@ domTest('all 4 dsh-whale context menu surfaces keep popover mounted on repeated 
     harness,
     'BotSubChatList-worker',
     () => dom.window.document.querySelector('.dsh-bots-worker-row'),
-  );
-
-  await verifyContextMenuSurface(
-    harness,
-    'BotChatsTab-row',
-    () => dom.window.document.querySelector('.dsh-bots-chat-row'),
     { checkNoBubble: true },
   );
 });

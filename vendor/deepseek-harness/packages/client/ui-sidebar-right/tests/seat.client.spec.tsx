@@ -1283,3 +1283,66 @@ describe('the reveal glow', () => {
     expect(marked().length).toBeGreaterThan(0)
   })
 })
+
+describe('presentation.rightbar = none enforcement', () => {
+  it('suppresses the fixed rightbar, keeps programmatic opens no-op, routes Alt+Cmd/Ctrl+B to bot deck, and restores ordinary sessions on switch back', async () => {
+    const h = await mountSeat(1440, true, 0, false, true)
+    const tab = h.open('ordinary.txt')
+    const ordinaryBody = element(h.view.container, `[data-tab-body="${tab.id}"]`)
+    expect(h.layout().expanded).toBe(true)
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
+
+    const registry = new ShortcutRegistry('desktop', 'macos')
+    h.runtime.ctx.effect(() => registerSidebarShortcuts(
+      { register: command => registry.register(command), runtime: 'desktop' },
+      h.controller,
+      h.runtime.ctx.locale.bind('sidebarRight'),
+      vi.fn(),
+    ))
+
+    await act(async () => {
+      await h.runtime.sessions.add({
+        id: OTHER,
+        summary: { presentation: { owner: 'bots', title: 'Bot', rightbar: 'none' } as never },
+      })
+    })
+    h.frame.openRightbar.mockClear()
+    h.frame.closeRightbar.mockClear()
+
+    act(() => { h.selectSession(OTHER) })
+    expect(h.frame.closeRightbar).toHaveBeenCalled()
+    expect(h.frame.openRightbar).not.toHaveBeenCalled()
+    expect(h.view.container.querySelector(`[data-sidebar-right-session="${OTHER}"]`)).toBeNull()
+    expect(h.controller.isRightbarDisabled()).toBe(true)
+
+    // Programmatic rightbar opens become safe no-ops without throwing.
+    expect(() => { h.controller.toggleExpanded() }).not.toThrow()
+    expect(() => { h.controller.openTab('guide') }).not.toThrow()
+    expect(() => { h.controller.openResource('dsh-resource://file/session/s-other/notes.txt') }).not.toThrow()
+    expect(h.frame.openRightbar).not.toHaveBeenCalled()
+
+    // Cmd+Alt+B dispatches dsh:toggle-bot-task-deck instead of opening the fixed rightbar.
+    const deckToggle = vi.fn()
+    window.addEventListener('dsh:toggle-bot-task-deck', deckToggle)
+    try {
+      act(() => {
+        registry.dispatch(
+          { code: 'KeyB', meta: true, control: false, alt: true, shift: false, repeat: false, composing: false, defaultPrevented: false },
+          { target: document.body, region: 'page', modal: null },
+          vi.fn(),
+        )
+      })
+      expect(deckToggle).toHaveBeenCalledOnce()
+      expect(h.frame.openRightbar).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('dsh:toggle-bot-task-deck', deckToggle)
+    }
+
+    // Switching back to the ordinary session restores its expanded layout and retained tab body.
+    act(() => { h.selectSession(SESSION) })
+    expect(h.controller.isRightbarDisabled()).toBe(false)
+    expect(h.layout().expanded).toBe(true)
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
+    expect(element(h.view.container, `[data-tab-body="${tab.id}"]`)).toBe(ordinaryBody)
+  })
+})

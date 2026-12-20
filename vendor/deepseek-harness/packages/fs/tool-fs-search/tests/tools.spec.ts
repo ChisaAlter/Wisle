@@ -18,6 +18,7 @@ import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-test
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -46,6 +47,16 @@ import {
   sampleAcrossTopLevel,
   toWorkdirRelative,
 } from '@deepseek-ai/dsh-tool-fs-search'
+import {
+  BROAD_ROOT_EXCLUDES,
+  expandHomePrefix,
+  isBroadSearchRoot,
+} from '../src/search-core.ts'
+import {
+  GLOB_MTIME_SORT_MAX_FILES,
+  globTargetsHidden,
+  sortGlobPathsByMtime,
+} from '../src/glob.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -371,7 +382,6 @@ describe('command construction (plain argv)', () => {
     expect(buildGlobCommand({ pattern: '**/*.ts' })).toEqual([
       '--files',
       '--glob=**/*.ts',
-      '--sort=modified',
       '--no-require-git',
       '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
@@ -384,6 +394,7 @@ describe('command construction (plain argv)', () => {
     const noIgnoreArgv = buildGlobCommand({ pattern: '**/*.ts', noIgnore: true })
     expect(noIgnoreArgv).toContain('--no-ignore')
     expect(noIgnoreArgv).not.toContain('--no-require-git')
+    expect(noIgnoreArgv).not.toContain('--sort=modified')
     const defaultArgv = buildGlobCommand({ pattern: '**/*.ts', noIgnore: false })
     expect(defaultArgv).not.toContain('--no-ignore')
     expect(defaultArgv).toContain('--no-require-git')
@@ -408,7 +419,7 @@ describe('command construction (plain argv)', () => {
   })
 
   it('glob: the search root rides behind -- as a plain element', () => {
-    expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual(['--files', '--glob=*.md', '--sort=modified', '--no-require-git', '--hidden',
+    expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual(['--files', '--glob=*.md', '--no-require-git', '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
       '--glob=!**/.svn', '--glob=!**/.svn/**',
       '--glob=!**/.hg', '--glob=!**/.hg/**',
@@ -416,6 +427,28 @@ describe('command construction (plain argv)', () => {
       '--glob=!**/.jj', '--glob=!**/.jj/**',
       '--glob=!**/.sl', '--glob=!**/.sl/**',
       '--', 'docs dir'])
+  })
+
+  it('glob: combines explicit max_depth with derived depth via Math.min and applies Tier 2 broad-root flags cleanly', () => {
+    expect(buildGlobCommand({ pattern: '*.ts', max_depth: 3 })).toContain('--max-depth=3')
+    expect(buildGlobCommand({ pattern: '*/package.json', max_depth: 6 })).toContain('--max-depth=2')
+    expect(buildGlobCommand({ pattern: '*/package.json', max_depth: 1 })).toContain('--max-depth=1')
+
+    const broadArgv = buildGlobCommand({ pattern: '*/package.json' }, { broadRoot: true })
+    expect(broadArgv).toContain('--max-depth=2')
+    expect(broadArgv).not.toContain('--hidden')
+    for (const name of BROAD_ROOT_EXCLUDES) {
+      expect(broadArgv).toContain(`--glob=!**/${name}`)
+      expect(broadArgv).toContain(`--glob=!**/${name}/**`)
+    }
+
+    const broadHiddenArgv = buildGlobCommand({ pattern: '*/.gitignore' }, { broadRoot: true })
+    expect(broadHiddenArgv).toContain('--hidden')
+    expect(broadHiddenArgv).toContain('--glob=!**/Library')
+
+    const broadNoIgnoreArgv = buildGlobCommand({ pattern: '*/package.json', noIgnore: true }, { broadRoot: true })
+    expect(broadNoIgnoreArgv).toContain('--hidden')
+    expect(broadNoIgnoreArgv).not.toContain('--glob=!**/Library')
   })
 
   it.each([
@@ -495,6 +528,19 @@ describe('command construction (plain argv)', () => {
     ])
     expect(buildGrepCommand({ pattern: 'x', output_mode: 'files_with_matches' }))
       .toEqual(['--json', '--regexp=x', '--max-count=1'])
+    expect(buildGrepCommand({ pattern: 'x', max_depth: 3 }))
+      .toEqual(['--json', '--regexp=x', '--max-depth=3'])
+
+    const broadGrep = buildGrepCommand({ pattern: 'x', include: '*.ts', max_depth: 2 }, { broadRoot: true })
+    expect(broadGrep).toContain('--max-depth=2')
+    const includeIdx = broadGrep.indexOf('--glob=*.ts')
+    const libIdx = broadGrep.indexOf('--glob=!**/Library')
+    expect(includeIdx).toBeGreaterThan(-1)
+    expect(libIdx).toBeGreaterThan(includeIdx)
+    for (const name of BROAD_ROOT_EXCLUDES) {
+      expect(broadGrep).toContain(`--glob=!**/${name}`)
+      expect(broadGrep).toContain(`--glob=!**/${name}/**`)
+    }
   })
 
   it.each([
@@ -1025,7 +1071,7 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('sub/a.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*.ts', path: 'sub' })
     expect(result.isError).toBe(false)
-    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--sort=modified', '--no-require-git', '--hidden',
+    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--no-require-git', '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
       '--glob=!**/.svn', '--glob=!**/.svn/**',
       '--glob=!**/.hg', '--glob=!**/.hg/**',
@@ -1033,6 +1079,26 @@ describe('glob results', () => {
       '--glob=!**/.jj', '--glob=!**/.jj/**',
       '--glob=!**/.sl', '--glob=!**/.sl/**',
       '--', 'sub'])
+  })
+
+  it('rejects invalid max_depth on glob before spawning', async () => {
+    const { ctx, subprocess } = await setup()
+    for (const bad of [0, -2, 1.5]) {
+      const result = await call(ctx, 'glob', { pattern: '*.ts', max_depth: bad })
+      expect(result.isError).toBe(true)
+      expect(result.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    }
+    expect(subprocess.spawns).toHaveLength(0)
+  })
+
+  it('notes skipped modification-time sorting when matched paths exceed the 10,000-file sort cap', async () => {
+    const { ctx, subprocess } = await setup({ config: { globMaxResults: 3 } })
+    const many = Array.from({ length: GLOB_MTIME_SORT_MAX_FILES + 1 }, (_, i) => `f-${i}.ts`).join('\n')
+    subprocess.handler = () => runResult(`${many}\n`)
+    const result = await call(ctx, 'glob', { pattern: '*.ts' }, { agent: agent('/w') })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('Modification-time sorting was skipped')
+    expect(text(result)).toContain(`${GLOB_MTIME_SORT_MAX_FILES + 1} paths matched`)
   })
 
   it('caps at globMaxResults and saves the FULL sorted list through spillStore', async () => {
@@ -1377,6 +1443,8 @@ describe('grep results', () => {
       [{ pattern: 'x', include: '{*.ts' }, 'unclosed brace'],
       [{ pattern: 'x', context_lines: -1 }, 'context_lines must be a non-negative integer'],
       [{ pattern: 'x', head_limit: 0 }, 'head_limit must be a positive integer'],
+      [{ pattern: 'x', max_depth: 0 }, 'max_depth must be a positive integer'],
+      [{ pattern: 'x', max_depth: -1 }, 'max_depth must be a positive integer'],
     ] as const) {
       const result = await call(ctx, 'grep', args)
       expect(text(result)).toContain(message)
@@ -1569,6 +1637,196 @@ describe('helpers', () => {
       { path: 'b.ts', lineNumber: 5, line: 'z' },
     ])
     expect(grouped).toBe('b.ts\nLine 2: x\nLine 5: z\n\na.ts\nLine 1: y')
+  })
+
+  it('expandHomePrefix expands ~, ~/..., and ~\\... (win32 only) while keeping ~user literal', () => {
+    expect(expandHomePrefix('~', '/Users/alice', 'darwin')).toBe('/Users/alice')
+    expect(expandHomePrefix('~/proj/src', '/Users/alice', 'linux')).toBe('/Users/alice/proj/src')
+    expect(expandHomePrefix('~\\proj\\src', '/Users/alice', 'darwin')).toBe('~\\proj\\src')
+    expect(expandHomePrefix('~\\proj\\src', 'C:\\Users\\alice', 'win32')).toBe('C:\\Users\\alice\\proj\\src')
+    expect(expandHomePrefix('~/proj', 'C:\\Users\\alice', 'win32')).toBe('C:\\Users\\alice/proj')
+    expect(expandHomePrefix('~bob/proj', '/Users/alice', 'darwin')).toBe('~bob/proj')
+    expect(expandHomePrefix('~bob', 'C:\\Users\\alice', 'win32')).toBe('~bob')
+    expect(expandHomePrefix('sub/~/file', '/Users/alice', 'darwin')).toBe('sub/~/file')
+  })
+
+  it('isBroadSearchRoot detects POSIX/Windows roots, homedir, and homedir ancestors without false positives', () => {
+    // POSIX broad roots
+    expect(isBroadSearchRoot('/', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/Users', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/home', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/Volumes', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/Users/alice', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/Users/alice/', '/Users/alice', 'darwin')).toBe(true)
+    expect(isBroadSearchRoot('/mnt/corp', '/mnt/corp/users/alice', 'linux')).toBe(true)
+    expect(isBroadSearchRoot('/Users/alice/..', '/Users/alice', 'darwin')).toBe(true)
+    // POSIX non-broad roots
+    expect(isBroadSearchRoot('/Users/alice/project', '/Users/alice', 'darwin')).toBe(false)
+    expect(isBroadSearchRoot('/Users/alice2', '/Users/alice', 'darwin')).toBe(false)
+    expect(isBroadSearchRoot('/tmp/workspace', '/Users/alice', 'darwin')).toBe(false)
+
+    // Windows broad roots (case-insensitive)
+    expect(isBroadSearchRoot('C:\\', 'C:\\Users\\Alice', 'win32')).toBe(true)
+    expect(isBroadSearchRoot('d:/', 'C:\\Users\\Alice', 'win32')).toBe(true)
+    expect(isBroadSearchRoot('c:\\users', 'C:\\Users\\Alice', 'win32')).toBe(true)
+    expect(isBroadSearchRoot('C:\\Users\\alice\\', 'C:\\Users\\Alice', 'win32')).toBe(true)
+    expect(isBroadSearchRoot('D:\\Team', 'd:\\team\\dev\\alice', 'win32')).toBe(true)
+    // Windows non-broad roots
+    expect(isBroadSearchRoot('C:\\Users\\Alice\\repo', 'C:\\Users\\Alice', 'win32')).toBe(false)
+    expect(isBroadSearchRoot('C:\\Users\\Alice2', 'C:\\Users\\Alice', 'win32')).toBe(false)
+  })
+
+  it('globTargetsHidden detects dot-prefixed segments and brace alternatives without matching ./ or extensions', () => {
+    expect(globTargetsHidden('*/.gitignore')).toBe(true)
+    expect(globTargetsHidden('./.env')).toBe(true)
+    expect(globTargetsHidden('.hidden.ts')).toBe(true)
+    expect(globTargetsHidden('*/{.env,.npmrc}')).toBe(true)
+    expect(globTargetsHidden('*/package.json')).toBe(false)
+    expect(globTargetsHidden('./*/package.json')).toBe(false)
+    expect(globTargetsHidden('*.{ts,tsx}')).toBe(false)
+    expect(globTargetsHidden('a.b/c.d.ts')).toBe(false)
+  })
+
+  it('sortGlobPathsByMtime bounds concurrency, falls back to lstat, tie-breaks lexically, and preserves order on mock paths', async () => {
+    // 1. Concurrency bound + ascending mtimeMs + lexical tie-breaker + lstat fallback
+    let inFlight = 0
+    let peakInFlight = 0
+    const mtimeMap = new Map<string, number>([
+      ['/m/new.ts', 300],
+      ['/m/tie-b.ts', 200],
+      ['/m/tie-a.ts', 200],
+      ['/m/old.ts', 100],
+    ])
+    const lstatMap = new Map<string, number>([
+      ['/m/broken-link.ts', 150],
+    ])
+    const entries = [
+      { displayPath: 'new.ts', fsPath: '/m/new.ts' },
+      { displayPath: 'missing.ts', fsPath: '/m/missing.ts' },
+      { displayPath: 'tie-b.ts', fsPath: '/m/tie-b.ts' },
+      { displayPath: 'broken-link.ts', fsPath: '/m/broken-link.ts' },
+      { displayPath: 'tie-a.ts', fsPath: '/m/tie-a.ts' },
+      { displayPath: 'old.ts', fsPath: '/m/old.ts' },
+    ]
+    const sorted = await sortGlobPathsByMtime(entries, {
+      concurrency: 2,
+      statFn: (async (p: string) => {
+        inFlight += 1
+        peakInFlight = Math.max(peakInFlight, inFlight)
+        await new Promise(resolve => setTimeout(resolve, 2))
+        inFlight -= 1
+        const mtimeMs = mtimeMap.get(p)
+        if (mtimeMs === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+        return { mtimeMs }
+      }) as never,
+      lstatFn: (async (p: string) => {
+        const mtimeMs = lstatMap.get(p)
+        if (mtimeMs === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+        return { mtimeMs }
+      }) as never,
+    })
+    expect(peakInFlight).toBeLessThanOrEqual(2)
+    expect(sorted.sorted).toBe(true)
+    expect(sorted.statSuccessCount).toBe(5)
+    expect(sorted.paths).toEqual(['old.ts', 'broken-link.ts', 'tie-a.ts', 'tie-b.ts', 'new.ts', 'missing.ts'])
+
+    // 2. All stats fail (mock paths) -> original order preserved verbatim!
+    const mockOrder = await sortGlobPathsByMtime(
+      [
+        { displayPath: 'z.ts', fsPath: '/fake/z.ts' },
+        { displayPath: 'a.ts', fsPath: '/fake/a.ts' },
+      ],
+      {
+        statFn: async () => { throw new Error('ENOENT') },
+        lstatFn: async () => { throw new Error('ENOENT') },
+      },
+    )
+    expect(mockOrder).toEqual({ paths: ['z.ts', 'a.ts'], sorted: false, statSuccessCount: 0 })
+
+    // 3. Over maxFiles cap -> skips stat completely
+    let statCalls = 0
+    const skipped = await sortGlobPathsByMtime(
+      [
+        { displayPath: 'b.ts', fsPath: '/m/b.ts' },
+        { displayPath: 'a.ts', fsPath: '/m/a.ts' },
+        { displayPath: 'c.ts', fsPath: '/m/c.ts' },
+      ],
+      {
+        maxFiles: 2,
+        statFn: (async () => { statCalls += 1; return { mtimeMs: 1 } }) as never,
+      },
+    )
+    expect(statCalls).toBe(0)
+    expect(skipped).toEqual({ paths: ['b.ts', 'a.ts', 'c.ts'], sorted: false, statSuccessCount: 0 })
+  })
+})
+
+describe('tilde expansion and two-tier broad-root protection', () => {
+  it('expands leading ~/ in glob and grep while keeping ~user literal', async () => {
+    const { ctx, subprocess } = await setup()
+    const subName = 'dsh-nonexistent-tilde-subdir-xyz'
+    subprocess.handler = () => runResult('', { exitCode: 1 })
+
+    await call(ctx, 'glob', { pattern: '*.ts', path: `~/${subName}` }, { agent: agent('/w') })
+    expect(subprocess.spawns[0]?.argv.slice(-2)).toEqual(['--', `${homedir()}/${subName}`])
+
+    await call(ctx, 'grep', { pattern: 'needle', path: `~/${subName}` }, { agent: agent('/w') })
+    expect(subprocess.spawns[1]?.argv.slice(-2)).toEqual(['--', `${homedir()}/${subName}`])
+
+    await call(ctx, 'grep', { pattern: 'needle', path: '~otheruser/sub' }, { agent: agent('/w') })
+    expect(subprocess.spawns[2]?.argv.slice(-2)).toEqual(['--', '~otheruser/sub'])
+  })
+
+  it('Tier 1 fails fast with SEARCH_BROAD_ROOT without spawning rg on unbounded or deep broad-root searches', async () => {
+    const { ctx, subprocess } = await setup()
+    const cases: [string, Record<string, unknown>, object][] = [
+      ['glob', { pattern: '*', path: '/' }, agent('/w')],
+      ['glob', { pattern: '*.ts', path: '~' }, agent('/w')],
+      ['glob', { pattern: '*.ts', path: '~', max_depth: 5 }, agent('/w')],
+      ['glob', { pattern: 'a/b/c/d/*.ts', path: '~' }, agent('/w')],
+      ['glob', { pattern: '*' }, agent(homedir())],
+      ['grep', { pattern: 'needle', path: '/' }, agent('/w')],
+      ['grep', { pattern: 'needle', path: '~' }, agent('/w')],
+      ['grep', { pattern: 'needle', path: '~', max_depth: 5 }, agent('/w')],
+      ['grep', { pattern: 'needle' }, agent(homedir())],
+    ]
+    for (const [toolName, args, agentObj] of cases) {
+      const result = await call(ctx, toolName, args, { agent: agentObj })
+      expect(result.isError).toBe(true)
+      expect(result.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_BROAD_ROOT' } })
+      expect(text(result)).toContain('max_depth')
+    }
+    expect(subprocess.spawns).toHaveLength(0)
+  })
+
+  it('Tier 2 permits bounded broad-root shallow scans (<= 4) with broad-root excludes and selective --hidden', async () => {
+    const { ctx, subprocess } = await setup()
+    subprocess.handler = () => runResult('', { exitCode: 1 })
+
+    const globFixed = await call(ctx, 'glob', { pattern: '*/package.json', path: '~' }, { agent: agent('/w') })
+    expect(globFixed.isError).toBe(false)
+    expect(subprocess.spawns[0]?.argv).toContain('--max-depth=2')
+    expect(subprocess.spawns[0]?.argv).not.toContain('--hidden')
+    expect(subprocess.spawns[0]?.argv).toContain('--glob=!**/Library')
+    expect(subprocess.spawns[0]?.argv).toContain('--glob=!**/node_modules/**')
+
+    const globHidden = await call(ctx, 'glob', { pattern: '*/.gitignore', path: '~' }, { agent: agent('/w') })
+    expect(globHidden.isError).toBe(false)
+    expect(subprocess.spawns[1]?.argv).toContain('--max-depth=2')
+    expect(subprocess.spawns[1]?.argv).toContain('--hidden')
+    expect(subprocess.spawns[1]?.argv).toContain('--glob=!**/Library')
+
+    const globExplicitDepth = await call(ctx, 'glob', { pattern: '*.ts', path: '~', max_depth: 3 }, { agent: agent('/w') })
+    expect(globExplicitDepth.isError).toBe(false)
+    expect(subprocess.spawns[2]?.argv).toContain('--max-depth=3')
+    expect(subprocess.spawns[2]?.argv).not.toContain('--hidden')
+
+    const grepShallow = await call(ctx, 'grep', { pattern: 'needle', path: '~', max_depth: 2 }, { agent: agent('/w') })
+    expect(grepShallow.isError).toBe(false)
+    expect(subprocess.spawns[3]?.argv).toContain('--max-depth=2')
+    expect(subprocess.spawns[3]?.argv).toContain('--glob=!**/Library')
+    expect(subprocess.spawns[3]?.argv).toContain('--glob=!**/node_modules/**')
+    expect(subprocess.spawns[3]?.argv.slice(-2)).toEqual(['--', homedir()])
   })
 })
 

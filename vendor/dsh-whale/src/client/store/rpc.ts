@@ -125,13 +125,20 @@ export interface BotActivityLineObject {
 
 export interface BotWorkerRow {
   id?: string;
+  dispatchId?: string;
+  taskId?: string;
   workspaceId?: string;
+  worktreePath?: string;
+  repoRoot?: string;
+  branch?: string;
   sessionId?: string;
   title?: string;
   label?: string;
   state: 'queued' | 'preparing' | 'verifying' | 'running' | 'working' | 'needs-you' | 'parked' | 'failed' | 'done' | 'sleeping' | 'unreachable';
   parkedReason?: string | null;
   parkedDeadline?: number | null;
+  createdAt?: number;
+  closedAt?: number;
   startedAt?: number;
   settledAt?: number;
   updatedAt?: number;

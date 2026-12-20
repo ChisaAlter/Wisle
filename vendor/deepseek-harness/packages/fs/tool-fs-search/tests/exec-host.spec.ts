@@ -34,7 +34,7 @@ const buildHost = brandString<ToolHostId>('build-host')
 const maxMessageBytes = 1024 * 1024
 const rg = await ToolFsSearch.resolveRgPath()
 
-type ExecHosts = Pick<ExecHostRegistry, 'define' | 'handle' | 'limits'>
+type ExecHosts = Pick<ExecHostRegistry, 'define' | 'handle' | 'limits'> & Partial<Pick<ExecHostRegistry, 'capabilities'>>
 
 /** The facts a daemon gives a run's code when no runner confines it. */
 const unconfinedSandbox: ExecHostSandbox = {
@@ -48,10 +48,13 @@ const unconfinedSandbox: ExecHostSandbox = {
 /** Settings of an in-process exec host; `truncated` reports every exec's standard output as cut. */
 interface InProcess {
   readonly cwd?: string
+  readonly home?: string
+  readonly platform?: string
   readonly ripgrep?: string | undefined
   readonly hostSignal?: AbortSignal
   readonly fail?: Error
   readonly truncated?: boolean
+  readonly onCapabilities?: () => void
 }
 
 /** Run one program the way the daemon's `exec` does without input: standard input on the null device. */
@@ -77,7 +80,7 @@ function execHere(argv: readonly string[], cwd: string | undefined, truncated: b
  * replaces the run's signal to model a daemon that cancels a run on its own.
  */
 function inProcess(settings: InProcess = {}): ExecHosts {
-  const { cwd = dir, hostSignal, fail, truncated = false } = settings
+  const { cwd = dir, home, platform = process.platform, hostSignal, fail, truncated = false, onCapabilities } = settings
   const ripgrep = 'ripgrep' in settings ? settings.ripgrep : rg
   const define = <A extends ExecHostValue, T, H extends ExecHostHandlers = Record<never, never>>(
     fn: ExecHostFunction<A, NoInfer<H>>, options: ExecHostDefineOptions<T, H>,
@@ -85,7 +88,7 @@ function inProcess(settings: InProcess = {}): ExecHosts {
     async (_handle, args, { signal }) => {
       if (fail !== undefined) throw fail
       const host: ExecHostContext<H> = {
-        fs: fsPromises, files: undefined as never, path, cwd, platform: process.platform,
+        fs: fsPromises, files: undefined as never, path, cwd, platform,
         signal: hostSignal ?? signal, limits: { maxMessageBytes },
         sandbox: unconfinedSandbox, ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => execHere(argv, options?.cwd, truncated), origin: {} as ExecHostContext<H>['origin'],
@@ -99,7 +102,24 @@ function inProcess(settings: InProcess = {}): ExecHosts {
       }
       return options.result.parse(structuredClone(value))
     }
-  return { define, handle: value => value as ReturnType<ExecHostRegistry['handle']>, limits: { maxMessageBytes } }
+  const base: ExecHosts = { define, handle: value => value as ReturnType<ExecHostRegistry['handle']>, limits: { maxMessageBytes } }
+  if (home !== undefined || onCapabilities !== undefined) {
+    return {
+      ...base,
+      async capabilities(_handle, { signal }) {
+        onCapabilities?.()
+        signal.throwIfAborted()
+        if (fail !== undefined) throw fail
+        return {
+          platform,
+          cwd,
+          home: home ?? cwd,
+          sandbox: { runners: [], enforcement: 'none' },
+        }
+      },
+    }
+  }
+  return base
 }
 
 /** The exec-host registry with `buildHost` served by an in-process daemon, as one plugin that can reload. */
@@ -422,6 +442,61 @@ describe('exec-host search', () => {
   it('passes exec-host failures through', async () => {
     const ctx = await owned(inProcess({ fail: new HarnessError('unreachable', 'EXEC_HOST_UNREACHABLE') }))
     expect(code(await callOnExecHost(ctx, 'grep', { pattern: 'x' }))).toBe('EXEC_HOST_UNREACHABLE')
+  })
+
+  it('never calls execHosts.capabilities for non-tilde paths, and expands ~/ against remote home only when tilde is present', async () => {
+    const onCapabilities = vi.fn()
+    const ctx = await owned(inProcess({ cwd: dir, home: dir, onCapabilities }))
+
+    // Non-tilde paths MUST NOT trigger capabilities()
+    expect((await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: 'src' })).isError).toBe(false)
+    expect((await callOnExecHost(ctx, 'grep', { pattern: 'needle', path: 'src' })).isError).toBe(false)
+    expect((await callOnExecHost(ctx, 'glob', { pattern: '*' })).isError).toBe(false)
+    expect((await callOnExecHost(ctx, 'grep', { pattern: 'needle', path: '~literaluser' })).isError).toBe(true)
+    expect(code(await callOnExecHost(ctx, 'glob', { pattern: '*', path: '/' }))).toBe('SEARCH_BROAD_ROOT')
+    expect(onCapabilities).not.toHaveBeenCalled()
+
+    // Tilde paths expand against remote home (dir)
+    const globRes = await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: '~/src' })
+    expect(globRes.isError).toBe(false)
+    expect(globRes.value).toEqual({
+      root: 'src',
+      paths: [path.join('src', 'a.ts'), path.join('src', 'b.ts'), path.join('src', 'deep', 'c.ts')],
+    })
+    const grepRes = await callOnExecHost(ctx, 'grep', { pattern: '^needle$', path: '~/src' })
+    expect(grepRes.isError).toBe(false)
+    expect(sorted(grepRes.value)).toEqual([
+      { path: path.join('src', 'a.ts'), lineNumber: 1, line: 'needle' },
+      { path: path.join('src', 'b.ts'), lineNumber: 1, line: 'needle' },
+      { path: path.join('src', 'deep', 'c.ts'), lineNumber: 1, line: 'needle' },
+    ])
+    expect(onCapabilities).toHaveBeenCalledTimes(2)
+
+    // Unbounded broad-root tilde (~) fails fast as SEARCH_BROAD_ROOT; bounded (max_depth: 2) succeeds
+    expect(code(await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: '~' }))).toBe('SEARCH_BROAD_ROOT')
+    expect(code(await callOnExecHost(ctx, 'grep', { pattern: 'needle', path: '~' }))).toBe('SEARCH_BROAD_ROOT')
+    const shallowGlob = await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: '~', max_depth: 2 })
+    expect(shallowGlob.isError).toBe(false)
+    expect((shallowGlob.value as { paths: string[] }).paths).toContain(path.join('src', 'a.ts'))
+    expect((shallowGlob.value as { paths: string[] }).paths).not.toContain(path.join('src', 'deep', 'c.ts'))
+    // Omitting --hidden on Tier 2 broad-root shallow scans prunes hidden directories like .hdir.
+    expect((shallowGlob.value as { paths: string[] }).paths).not.toContain(path.join('.hdir', 'x.ts'))
+  })
+
+  it('preserves equal-mtime deterministic lexical tie-breaking parity between local and daemon exec-host', async () => {
+    const ctx = await owned('daemon')
+    const tieDir = await realpath(await mkdtemp(path.join(tmpdir(), 'dsh-search-exec-tie-')))
+    onTestFinished(async () => { await rm(tieDir, { recursive: true, force: true }) })
+    const same = new Date(Date.UTC(2010, 0, 1))
+    for (const name of ['c.ts', 'a.ts', 'b.ts']) {
+      const p = path.join(tieDir, name)
+      await writeFile(p, 'needle\n')
+      await utimes(p, same, same)
+    }
+    const local = await callLocal(ctx, 'glob', { pattern: '*.ts' }, tieDir)
+    const remote = await callOnExecHost(ctx, 'glob', { pattern: '*.ts' }, { cwd: tieDir })
+    expect(local.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts'] })
+    expect(remote.value).toEqual(local.value)
   })
 
   it.each([

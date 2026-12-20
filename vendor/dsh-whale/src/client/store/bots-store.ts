@@ -102,7 +102,6 @@ export interface BotsHostBridge {
     cwd?: string | null;
   }) => void;
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
-  openRightPanel?: (botId: string, tab?: BotRightPanelTab) => void;
   openGlobalSettings?: () => void;
   openModelSettings?: () => void;
   getLocale?: () => string;
@@ -187,7 +186,6 @@ export interface BotsState extends BotGlobalSettings {
   activeBotId: string | null;
   activeGroupId: string | null;
   activeSessionId: string | null;
-  rightSidebarOpenBeforeBots: boolean | null;
   rightPanelTab: BotRightPanelTab;
   rightPanelItemId: string | null;
   settingsRoute: BotSettingsRoute | null;
@@ -591,7 +589,6 @@ function buildInitialState(): BotsState {
     collapsedBotIds: Array.isArray(savedBotCollapsed) ? savedBotCollapsed : [],
     chatFolds: savedFolds as Record<string, 'open' | 'folded'>,
     activeBotId: null, activeGroupId: null, activeSessionId: null,
-    rightSidebarOpenBeforeBots: null,
     rightPanelTab: 'home', rightPanelItemId: null, settingsRoute: null,
     modal: null, toasts: [], startingSessionIds: [],
     switchingBotIds: {},
@@ -1694,8 +1691,21 @@ class BotsStore {
     });
   }
 
-  setRightSidebarOpenBeforeBots(open: boolean | null): void {
-    this.setState((prev) => (prev.rightSidebarOpenBeforeBots === open ? prev : { ...prev, rightSidebarOpenBeforeBots: open }));
+  openTaskDeck(
+    botId?: string,
+    options: { open?: boolean; view?: 'tasks' | 'overview'; tab?: BotRightPanelTab } = {},
+  ): void {
+    const targetBotId = botId ?? this.state.activeBotId ?? undefined;
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('dsh:toggle-bot-task-deck', {
+        detail: {
+          open: options.open ?? true,
+          ...(targetBotId ? { botId: targetBotId } : {}),
+          ...(options.view ? { view: options.view } : {}),
+          ...(options.tab ? { tab: options.tab } : {}),
+        },
+      }));
+    }
   }
 
   setRightPanelTab(tab: BotRightPanelTab, botId?: string): void {
@@ -1706,7 +1716,9 @@ class BotsStore {
       settingsRoute: prev.settingsRoute?.host === 'panel' ? null : prev.settingsRoute,
     }));
     const targetBotId = botId ?? this.state.activeBotId;
-    if (targetBotId) this.host.openRightPanel?.(targetBotId, tab);
+    if (targetBotId) {
+      this.openTaskDeck(targetBotId, { open: true, tab });
+    }
   }
 
   setRightPanelItemId(itemId: string | null): void { this.setState({ rightPanelItemId: itemId }); }
@@ -1716,17 +1728,23 @@ class BotsStore {
     if (itemId !== undefined) {
       this.setState({ rightPanelItemId: itemId });
     }
-    this.host.openRightPanel?.('', 'home');
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('dsh:open-bot-group-workbench', {
+        detail: {
+          groupId: activeGroupId,
+          itemId: itemId ?? null,
+        },
+      }));
+    }
     if (activeGroupId) {
       this.setState({ activeGroupId });
     }
   }
 
   openBotSettings(botId: string, options: { host?: 'panel' | 'page'; page?: string | null } = {}): void {
-    const host = options.host ?? 'page';
+    const host: 'page' = 'page';
     this.setState({ activeBotId: botId, settingsRoute: { host, botId, page: options.page ?? null } });
-    if (host === 'page') this.host.selectPanel?.('dsh-bots:settings', { botId, page: options.page ?? null });
-    else this.host.openRightPanel?.(botId, this.state.rightPanelTab);
+    this.host.selectPanel?.('dsh-bots:settings', { botId, page: options.page ?? null });
   }
 
   closeBotSettings(): void { this.setState({ settingsRoute: null }); }

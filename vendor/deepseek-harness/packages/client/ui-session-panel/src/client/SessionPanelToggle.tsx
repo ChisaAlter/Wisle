@@ -44,6 +44,7 @@ export function SessionPanelToggle(props: SessionPanelToggleProps): ReactNode {
   const sessionId = useSessions((s) => {
     const mainView = Object.values(s.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
     if (mainView === undefined) return undefined
+    if ((mainView.presentation as { readonly rightbar?: string } | undefined)?.rightbar === 'none') return undefined
     const presentationOwned = mainView.presentation !== undefined
     if (!presentationOwned && mainView.blank && !mainView.running) return undefined
     return mainView.id

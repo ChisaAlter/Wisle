@@ -38,11 +38,32 @@ function hookOf<T>(inst: { subscribe: (fn: () => void) => () => void; getSnapsho
 }
 
 /** Mount the button over its real store and an empty shortcut catalog. */
-function mountButton(shortcuts: readonly ShortcutCatalogEntry[] = [], mobile = false) {
+function mountButton(
+  shortcuts: readonly ShortcutCatalogEntry[] = [],
+  mobile = false,
+  presentation?: Record<string, unknown>,
+) {
   const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create()
+  const sessionsState = {
+    ids: [SESSION],
+    phase: 'ready',
+    projectionsBySession: {},
+    byId: {
+      [SESSION]: {
+        id: SESSION,
+        displayTitle: 'Session',
+        running: false,
+        blank: false,
+        retainedBy: {},
+        updatedAt: 1,
+        ...(presentation === undefined ? {} : { presentation }),
+      },
+    },
+  }
   const props: ExpandButtonProps = {
     ...standard,
     ...responsiveHooks({ mobile }), ...themeHooks(),
+    useSessions: ((sel: (state: typeof sessionsState) => unknown) => sel(sessionsState)) as unknown as ExpandButtonProps['useSessions'],
     useShortcuts: <T,>(selector: (entries: readonly ShortcutCatalogEntry[]) => T): T => selector(shortcuts),
     sessionId: SESSION,
     useStore: hookOf(instance),
@@ -104,5 +125,11 @@ describe('ExpandButton', () => {
     expect(control()).toBeNull()
     act(() => { instance.actions.setExpanded(SESSION, false) })
     expect(control()?.disabled).toBe(false)
+  })
+
+  it.each([false, true])('renders nothing when session presentation disables the rightbar (mobile=%s)', (mobile) => {
+    const { control, view } = mountButton([], mobile, { owner: 'bots', title: 'Bot', rightbar: 'none' })
+    expect(control()).toBeNull()
+    expect(view.container.innerHTML).toBe('')
   })
 })

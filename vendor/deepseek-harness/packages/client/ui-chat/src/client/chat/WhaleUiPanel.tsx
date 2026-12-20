@@ -10,8 +10,12 @@ type Props = PropsRuntime<'conversation.input.dock'> & PropsLocale<'chat'>
   & PropsStore<ReturnType<typeof createWhaleUiStore>> & InjectFace<WhaleUiInjected>
 
 /** One Session's folded panel, rendered by the same Whale UI frame as Markdown fences. */
-export function WhaleUiPanel({ sessionId, useStore, actions, useWhaleUiTheme, useWhaleUiLocale,
+export function WhaleUiPanel({ sessionId, useSessions, useStore, actions, useWhaleUiTheme, useWhaleUiLocale,
   sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel, t }: Props) {
+  const rightbarDisabled = useSessions(
+    state => (state.byId[sessionId]?.presentation as { readonly rightbar?: string } | undefined)?.rightbar === 'none',
+  )
+  const effectivePinToPanel = rightbarDisabled ? undefined : pinWhaleUiToPanel
   const snapshot = useStore(state => state.snapshot)
   const collapsed = useStore(state => state.collapsed)
   const restoreError = useStore(state => state.restoreError)
@@ -21,9 +25,9 @@ export function WhaleUiPanel({ sessionId, useStore, actions, useWhaleUiTheme, us
   const whaleUi = useMemo<AssistantWhaleUi>(() => ({
     identity: `${encodeURIComponent(sessionId)}:panel`, theme, locale,
     send: sendWhaleUiAction, readState: readWhaleUiState, saveState: saveWhaleUiState,
-    pinToPanel: pinWhaleUiToPanel,
+    pinToPanel: effectivePinToPanel,
   }), [
-    sessionId, theme, locale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel,
+    sessionId, theme, locale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, effectivePinToPanel,
   ])
   const program = useMemo(() => snapshot === null ? '' : JSON.stringify(snapshot), [snapshot])
   const panelTitle = typeof snapshot?.title === 'string' && snapshot.title.trim().length > 0
@@ -39,8 +43,8 @@ export function WhaleUiPanel({ sessionId, useStore, actions, useWhaleUiTheme, us
     <header className={css.toolbar}>
       <span className={css.title}>{panelTitle}</span>
       {snapshot !== null && <div className={css.controls}>
-        {pinWhaleUiToPanel !== undefined && <Button size="sm" onClick={() => {
-          pinWhaleUiToPanel({ instanceId: panelInstanceId, title: panelTitle, code: program })
+        {effectivePinToPanel !== undefined && <Button size="sm" onClick={() => {
+          effectivePinToPanel({ instanceId: panelInstanceId, title: panelTitle, code: program })
         }}>
           {t('whaleUi.pinToPanel')}
         </Button>}
@@ -53,7 +57,7 @@ export function WhaleUiPanel({ sessionId, useStore, actions, useWhaleUiTheme, us
     {(error ?? restoreError) !== null && <div className={css.error} role="alert">{error ?? restoreError}</div>}
     {snapshot !== null && <div hidden={collapsed}>
       <WhaleUiFrame key={whaleUi.identity} instanceId={panelInstanceId} language="whale-ui" panel
-        program={program} streaming={false} whaleUi={whaleUi} t={t} />
+        rightbarDisabled={rightbarDisabled} program={program} streaming={false} whaleUi={whaleUi} t={t} />
     </div>}
   </section>
 }

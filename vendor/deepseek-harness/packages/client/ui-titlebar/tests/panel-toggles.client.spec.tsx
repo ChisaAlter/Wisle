@@ -11,7 +11,26 @@ const resourceStub = (() => ({ status: 'none' as const, value: undefined, failur
 
 
 const t: PanelTogglesProps['t'] = key => (en as Record<string, string>)[key] ?? key
-const neverHook = (() => { throw new Error('panel toggles must not read useSessions') }) as never
+
+function sessionsHook(presentation?: Record<string, unknown>): PanelTogglesProps['useSessions'] {
+  const state = {
+    ids: ['s-1'],
+    phase: 'ready',
+    projectionsBySession: {},
+    byId: {
+      's-1': {
+        id: 's-1',
+        displayTitle: 'Session',
+        running: false,
+        blank: false,
+        retainedBy: { mainView: 1 },
+        updatedAt: 1,
+        ...(presentation === undefined ? {} : { presentation }),
+      },
+    },
+  }
+  return sel => sel(state as never)
+}
 
 function workspaces(itemCount: number): PanelTogglesProps['useWorkspaces'] {
   const state = {
@@ -35,6 +54,7 @@ function mount(opts: {
   terminalToggle?: boolean
   surfacesToggle?: boolean
   hideLayoutToggles?: boolean
+  presentation?: Record<string, unknown>
 } = {}) {
   const toggleSurfaces = vi.fn()
   const toggleTerminalDrawer = vi.fn()
@@ -54,7 +74,7 @@ function mount(opts: {
       terminalDrawer={opts.terminalDrawer ?? 0}
       managedSession={false}
       {...(opts.hideLayoutToggles === undefined ? {} : { hideLayoutToggles: opts.hideLayoutToggles })}
-      useSessions={neverHook}
+      useSessions={sessionsHook(opts.presentation)}
       useSessionStatus={sel => sel(new Map())}
       useSessionRetainInfo={() => undefined}
       useWorkspaces={workspaces(opts.workspaceCount ?? 1)}
@@ -182,5 +202,50 @@ describe('PanelToggles', () => {
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
     expect(b.toggleTerminalDrawer).not.toHaveBeenCalled()
     expect(b.toggleSurfaces).not.toHaveBeenCalled()
+  })
+
+  it('hides the rightbar button and routes Ctrl+\\ to dsh:toggle-bot-task-deck when presentation.rightbar is none', () => {
+    const b = mount({ presentation: { owner: 'bots', title: 'Bot', rightbar: 'none' } })
+    expect(screen.getByRole('button', { name: 'Toggle terminal drawer' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+
+    const deckToggle = vi.fn()
+    window.addEventListener('dsh:toggle-bot-task-deck', deckToggle)
+    try {
+      fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
+      expect(deckToggle).toHaveBeenCalledOnce()
+      expect(b.toggleSurfaces).not.toHaveBeenCalled()
+
+      // While a modal dialog is open, Ctrl+\ must remain blocked (matching apply.ts).
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('aria-modal', 'true')
+      document.body.append(dialog)
+      try {
+        fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
+        expect(deckToggle).toHaveBeenCalledOnce()
+        expect(b.toggleSurfaces).not.toHaveBeenCalled()
+      } finally {
+        dialog.remove()
+      }
+    } finally {
+      window.removeEventListener('dsh:toggle-bot-task-deck', deckToggle)
+    }
+  })
+
+  it('blocks web Ctrl+\\ on ordinary sessions when a modal dialog is open', () => {
+    const b = mount()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    try {
+      fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
+      expect(b.toggleSurfaces).not.toHaveBeenCalled()
+    } finally {
+      dialog.remove()
+    }
+    fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
+    expect(b.toggleSurfaces).toHaveBeenCalledOnce()
   })
 })

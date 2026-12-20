@@ -42,6 +42,8 @@ export interface SessionPresentation {
   readonly workingDirectory?: string | undefined
   /** Selects the shared composer with plugin-owned trailing controls. */
   readonly composer?: 'managed' | undefined
+  /** Suppresses the shared fixed rightbar and session panel when a plugin supplies its own surface. */
+  readonly rightbar?: 'none' | undefined
 }
 
 /** Persisted hints used to summarize a cold Session. */

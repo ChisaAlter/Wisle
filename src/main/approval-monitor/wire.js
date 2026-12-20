@@ -130,6 +130,45 @@ function extractSubject(raw, origin) {
   return icon ? { name, icon } : { name };
 }
 
+const MAX_APPROVAL_DETAIL_FIELDS = 12;
+
+/** @param {unknown} raw @returns {{ summary?: string, cwd?: string, fields?: Array<{ label: string, value: string }> } | null} */
+function sanitizeApprovalDetails(raw) {
+  if (!isRecord(raw)) return null;
+  const summary = nonEmptyString(raw.summary);
+  const cwd = nonEmptyString(raw.cwd);
+  /** @type {Array<{ label: string, value: string }>} */
+  const fields = [];
+  if (Array.isArray(raw.fields)) {
+    for (const entry of raw.fields) {
+      if (fields.length >= MAX_APPROVAL_DETAIL_FIELDS) break;
+      if (!isRecord(entry)) continue;
+      const label = nonEmptyString(entry.label);
+      const value = nonEmptyString(entry.value);
+      if (label && value) {
+        fields.push({ label: truncateText(label, 80), value: truncateText(value, MAX_COMMAND_CHARS) });
+      }
+    }
+  }
+  if (!summary && !cwd && fields.length === 0) return null;
+  return {
+    ...(summary ? { summary: truncateText(summary, MAX_COMMAND_CHARS) } : {}),
+    ...(cwd ? { cwd: truncateText(cwd, MAX_COMMAND_CHARS) } : {}),
+    ...(fields.length > 0 ? { fields } : {}),
+  };
+}
+
+/** @param {{ summary?: string, cwd?: string, fields?: Array<{ label: string, value: string }> } | null} details @returns {string | null} */
+function formatApprovalDetailsPreview(details) {
+  if (!details) return null;
+  /** @type {string[]} */
+  const lines = [];
+  if (details.summary) lines.push(details.summary);
+  if (details.cwd) lines.push(`cwd: ${details.cwd}`);
+  for (const field of details.fields ?? []) lines.push(`${field.label}: ${field.value}`);
+  return lines.length > 0 ? truncateText(lines.join('\n'), MAX_COMMAND_CHARS) : null;
+}
+
 /** @param {Record<string, any>} frame @param {{ connectionEpoch: number, now: number }} ctx @returns {NormalizedApproval} */
 function normalizeToolApproval(frame, ctx) {
   const req = isRecord(frame.request) ? frame.request : {};
@@ -137,6 +176,10 @@ function normalizeToolApproval(frame, ctx) {
   const { requester, call } = extractRequester(req.requester);
   const effectiveTool = nonEmptyString(req.toolName) || nonEmptyString(call?.name);
   const callId = req.callId !== undefined && req.callId !== null ? String(req.callId) : null;
+  const details = sanitizeApprovalDetails(req.details);
+  const callPreview = call ? extractCommandPreview(effectiveTool, call.arguments) : null;
+  const commandPreview = callPreview || formatApprovalDetailsPreview(details);
+  const reasonFallback = typeof req.reason === 'string' && req.reason.trim() ? req.reason : (details?.summary ?? '');
   const title = makeLocalizedText(
     effectiveTool || 'Tool approval',
     effectiveTool ? undefined : { zh: '工具执行审批', en: 'Tool approval' },
@@ -148,10 +191,11 @@ function normalizeToolApproval(frame, ctx) {
     sessionId: String(frame.agentId),
     sessionTitle: null,
     title,
-    description: optionalLocalizedText(typeof req.reason === 'string' ? req.reason : '', req.displayReason),
+    description: optionalLocalizedText(reasonFallback, req.displayReason),
     toolName: effectiveTool || null,
     callId,
-    commandPreview: call ? extractCommandPreview(effectiveTool, call.arguments) : null,
+    commandPreview,
+    details,
     planSummary: null,
     subject: null,
     requester,

@@ -78,9 +78,13 @@ const HOST_COMPILED_RUNTIME_MARKERS = [
   { pkg: '@deepseek-ai/dsh-spill-local', includes: ['sanitizeSpillText'] },
   { pkg: '@deepseek-ai/dsh-tool-registry-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)', '__ptcCatalog', 'ptc:dynamic-catalog-boundary'], excludes: ['logging the original settled content'] },
   { pkg: '@deepseek-ai/dsh-mcp-client', includes: ['registerActiveSecret', 'unregisterActiveSecret', 'countInlineMcpTools'] },
-  { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked', 'SubagentBriefTracker', 'prepareIsolatedWorktree'] },
+  { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked', 'SubagentBriefTracker', 'prepareIsolatedWorktree', 'sandboxModeOverride', 'delegatedApproval'] },
   { pkg: '@deepseek-ai/dsh-tool-subagent', includes: ['worktree_base'] },
-  { pkg: '@deepseek-ai/dsh-repeat-tool-reminder', includes: ['normalizeErrorFingerprint'] },
+  { pkg: '@deepseek-ai/dsh-repeat-tool-reminder', includes: ['normalizeErrorFingerprint', 'REPEAT_TOOL_TIMEOUT_BLOCKED'] },
+  { pkg: '@deepseek-ai/dsh-tool-fs-search', includes: ['SEARCH_BROAD_ROOT', 'expandHomePrefix', 'isBroadSearchRoot'] },
+  { pkg: '@deepseek-ai/dsh-user-approval', includes: ['canBypassFullAccessNever', 'explicitConfirm', 'normalizeApprovalDetails'] },
+  { pkg: '@deepseek-ai/dsh-schedule', includes: ['schedule/before-deliver', 'cloneScheduleMetadata'] },
+  { pkg: '@deepseek-ai/dsh-session-query', includes: ['rightbar'] },
   { pkg: '@deepseek-ai/dsh-user-questions', includes: ['isOwnerOnlyBlockingIntent'] },
 ];
 
@@ -121,7 +125,7 @@ const FORK_FILE_MARKERS = [
   // Mobile result notifications use the same optional exit kind on live and reconnected feeds.
   { file: 'packages/client/ui-session-status/src/index.ts', includes: ['endKind', 'completedTurn'] },
   { file: 'packages/client/ui-session-status/src/types.ts', includes: ['endKind?', 'SessionReadState'] },
-  { file: 'packages/client/ui-titlebar/src/client/apply.ts', includes: ['surfaces.toggle', 'terminal.drawer.toggle'] },
+  { file: 'packages/client/ui-titlebar/src/client/apply.ts', includes: ['surfaces.toggle', 'terminal.drawer.toggle', 'dsh:toggle-bot-task-deck'] },
   { file: 'packages/client/ui-surfaces/src/client/apply.ts', includes: ['surfaces.whale-ui', 'openResourceIn', 'openTabIn', 'subscribeOpenWorkbenchFile'] },
   { file: 'packages/client/ui-surfaces/src/client/index.ts', includes: ['WhaleUiOwnerProps'] },
   { file: 'packages/client/ui-surfaces/src/client/SurfacesRoot.tsx', includes: ['surfaces.whale-ui', 'openOfficeDocument'] },
@@ -137,6 +141,7 @@ const FORK_FILE_MARKERS = [
   },
   { file: 'packages/client/ui-conversation/src/client/apply.ts', slots: { 'conversation.composer.dock.leading': 'list/session-maybe' }, includes: ['settings.appearance.item'] },
   { file: 'packages/client/ui-conversation/src/client/contract/slots.ts', includes: ['HeroOptionsOwnerProps', 'openWithDraft'] },
+  { file: 'packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css', includes: ['data-conversation-leading-title'] },
   { file: 'packages/client/ui-conversation/src/client/input/desktop-draft-images.ts', includes: ['wisle.draft-images.v1.'] },
   { file: 'packages/client/ui-model-selection/src/client/slots.ts', includes: ['setSessionOnly'] },
   { file: 'packages/client/ui-model-selection/src/client/service.ts', includes: ['llm/models-updated'] },
@@ -155,6 +160,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/shortcuts/src/policy.ts', includes: ['local-first'] },
 
   // Shared session, tool and authorization APIs.
+  { file: 'packages/api/session-controller/src/commands.ts', includes: ['presentation rightbar must be "none" when provided'] },
   { file: 'packages/api/session-controller/src/index.ts', includes: ['session/before-cancel', 'idleReleaseMs', 'modelController.catalog()'] },
   { file: 'packages/api/session-controller/src/types.ts', includes: ['workspaceId', 'agentPreset'] },
   { file: 'packages/api/workspace-controller/src/types.ts', includes: ['scratchCwd'] },
@@ -187,7 +193,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/sandbox/sandbox-local/src/index.ts', includes: ['revokeWorkspaceAclOnDispose'] },
   { file: 'packages/spill/spill/src/index.ts', includes: ['SpillRedactionError', 'sanitizeSpillText'] },
   { file: 'packages/spill/spill-policy/src/index.ts', includes: ['maxReadInlineTokens', 'redactContentBlocksWithStatus'] },
-  { file: 'packages/subagent/subagent/src/types.ts', includes: ['ContinuableEnvironment', 'admissionPolicy', 'agentPreset', 'SubagentParkedEventData', 'SubagentWorktreeSeedEventData'] },
+  { file: 'packages/subagent/subagent/src/types.ts', includes: ['ContinuableEnvironment', 'admissionPolicy', 'agentPreset', 'SubagentParkedEventData', 'SubagentWorktreeSeedEventData', 'sandboxModeOverride', 'delegatedApproval'] },
   {
     file: 'packages/subagent/subagent/src/index.ts',
     includes: ['registerContinuationPolicy', 'SubagentInterruptOptions', 'isParked', 'subagent/brief'],

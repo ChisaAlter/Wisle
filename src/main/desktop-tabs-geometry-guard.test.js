@@ -592,3 +592,72 @@ test('active single-row header vertical symmetry enforces child centering, row s
   assert.match(badRes.detail, /鱼鱼 · 主对话 vertical midpoint offset 1\.8px > 1\.0px/);
   assert.match(badRes.detail, /child vertical center spread 2\.5px > 1\.5px/);
 });
+
+test('active mode keeps rightbar button strict on ordinary sessions and enforces Task Deck toggle + 0px rightbar on rightbar=none bot sessions', async () => {
+  // 1. Ordinary active session missing rightbar button must FAIL even if task deck toggle is absent.
+  {
+    const map = baseDesktopTabsMap();
+    map['[data-dsh-header][data-desktop-single-header="true"]'] = new FakeElement({
+      rect: { top: 40, bottom: 84, width: 1000, height: 44 },
+      childrenBySelector: {
+        header: new FakeElement({ style: { display: 'contents' } }),
+        '[data-desktop-trailing-bar]': new FakeElement(),
+      },
+    });
+    const { pageEval } = makeSandbox(map);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'active', probeOverflowMenu: false });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /missing active-session header rightbar button/);
+  }
+
+  // 2. Active rightbar=none bot session passes with visible task deck toggle, hidden rightbar btn, and 0px rightbar track.
+  {
+    const map = baseDesktopTabsMap();
+    map['[data-dsh-bot-rightbar="none"]'] = new FakeElement();
+    map['[data-dsh-frame-region="rightbar"]'] = new FakeElement({ rect: { width: 0, height: 800 } });
+    map['[data-dsh-header][data-desktop-single-header="true"]'] = new FakeElement({
+      rect: { top: 40, bottom: 84, width: 1000, height: 44 },
+      childrenBySelector: {
+        header: new FakeElement({ style: { display: 'contents' } }),
+        '[data-dsh-bots-conv-leading]': new FakeElement(),
+        '[data-desktop-trailing-bar]': new FakeElement(),
+        '[data-bot-task-deck-toggle="true"]': new FakeElement({ rect: { top: 48, bottom: 76, width: 72, height: 28 } }),
+      },
+    });
+    const { pageEval } = makeSandbox(map);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'active', probeOverflowMenu: false });
+    assert.equal(res.ok, true, res.detail);
+  }
+
+  // 3. Active rightbar=none bot session FAILS if task deck toggle is missing, rightbar button leaks, or fixed rightbar track > 0px.
+  {
+    const map = baseDesktopTabsMap();
+    map['[data-dsh-bot-rightbar="none"]'] = new FakeElement();
+    map['[data-dsh-frame-region="rightbar"]'] = new FakeElement({ rect: { width: 320, height: 800 } });
+    map['[data-dsh-header][data-desktop-single-header="true"]'] = new FakeElement({
+      rect: { top: 40, bottom: 84, width: 1000, height: 44 },
+      childrenBySelector: {
+        header: new FakeElement({ style: { display: 'contents' } }),
+        '[data-dsh-bots-conv-leading]': new FakeElement(),
+        '[data-desktop-trailing-bar]': new FakeElement(),
+        '[data-desktop-header-rightbar-btn="true"]': new FakeElement(),
+      },
+    });
+    const { pageEval } = makeSandbox(map);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'active', probeOverflowMenu: false });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /missing active bot session task deck toggle/);
+    assert.match(res.detail, /unexpected active-session header rightbar button/);
+    assert.match(res.detail, /fixed rightbar track open/);
+  }
+
+  // 4. Blank mode fails on orphan bot task deck toggle.
+  {
+    const map = baseDesktopTabsMap();
+    map['[data-bot-task-deck-toggle="true"]'] = new FakeElement();
+    const { pageEval } = makeSandbox(map);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'blank' });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /orphan bot task deck toggle/);
+  }
+});

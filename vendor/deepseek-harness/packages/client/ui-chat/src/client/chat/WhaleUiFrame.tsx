@@ -51,6 +51,8 @@ interface Props {
   readonly panel?: boolean
   /** True when rendered inside the pinned workbench `surfaces.whale-ui` tab. */
   readonly inSurface?: boolean
+  /** True when the active Session suppresses the fixed right sidebar (`presentation.rightbar === 'none'`). */
+  readonly rightbarDisabled?: boolean
   /** Host-owned coordinates; the viewer cannot choose its Session or ordering. */
   readonly panelSource?: { readonly sourceId: string; readonly order: WhalePanelOrder } | undefined
   readonly whaleUi: AssistantWhaleUi
@@ -191,7 +193,7 @@ function download(filename: string, mime: string, content: string, t: ChatViewSl
 
 /** A stable opaque-origin Whale UI viewer; all host actions stay in the owning Session. */
 export function WhaleUiFrame({
-  instanceId, program, language = 'whale-ui', streaming, panel = false, inSurface = false, panelSource, whaleUi, t,
+  instanceId, program, language = 'whale-ui', streaming, panel = false, inSurface = false, rightbarDisabled = false, panelSource, whaleUi, t,
 }: Props) {
   const rootRef = useRef<HTMLElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
@@ -739,7 +741,7 @@ export function WhaleUiFrame({
       </div>}
     </div>
     <div className={css.controls}>
-      {!inSurface && whaleUi.pinToPanel !== undefined && <Tooltip label={t('whaleUi.pinToPanel')} side="left" portal>
+      {!inSurface && !rightbarDisabled && whaleUi.pinToPanel !== undefined && <Tooltip label={t('whaleUi.pinToPanel')} side="left" portal>
         <Button className={css.sourceToggle} variant="ghost" size="sm"
           onClick={() => { whaleUi.pinToPanel?.({ instanceId, title: effectiveTitle, code: program }) }}
           aria-label={t('whaleUi.pinToPanel')}

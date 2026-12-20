@@ -24,9 +24,13 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
   const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, rejectCountdown, t } = props
-  const detail = props.callId === undefined
+  const detail = props.callId === undefined && props.details === undefined
     ? null
-    : props.renderSlot('conversation.approval.detail', { callId: props.callId, ...props.requester === undefined ? {} : { requester: props.requester } })
+    : props.renderSlot('conversation.approval.detail', {
+      ...(props.callId === undefined ? {} : { callId: props.callId }),
+      ...(props.requester === undefined ? {} : { requester: props.requester }),
+      ...(props.details === undefined ? {} : { details: props.details }),
+    })
   const controls = props.renderSlot('conversation.approval.actions', {})
   const Portal = props.useDocumentPortal()
   const [answered, setAnswered] = useState(false)

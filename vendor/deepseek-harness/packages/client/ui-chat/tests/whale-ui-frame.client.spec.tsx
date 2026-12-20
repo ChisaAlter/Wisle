@@ -1041,4 +1041,14 @@ describe('Whale UI performance optimization guards', () => {
     expect(screen.getByRole('alert').textContent).toContain('Viewer bundle missing')
     expect(document.activeElement).toBe(region2)
   })
+
+  it('hides the Pin to sidebar button when rightbarDisabled is true', () => {
+    const h = harness()
+    const pinToPanel = vi.fn()
+    const view = render(<WhaleUiFrame {...h.props} whaleUi={{ ...h.props.whaleUi, pinToPanel }} />)
+    expect(screen.getByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeTruthy()
+
+    view.rerender(<WhaleUiFrame {...h.props} rightbarDisabled whaleUi={{ ...h.props.whaleUi, pinToPanel }} />)
+    expect(screen.queryByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeNull()
+  })
 })

@@ -42,19 +42,23 @@ declare module '@deepseek-ai/dsh-session/types' {
      */
     'approval/policy': {
       policy: ApprovalPolicy
-      /** Host-owned child policy, including explicitly continued managed asks. */
-      source?: 'delegation'
+      /**
+       * Origin of the policy write: `'delegation'` for host-owned child policy,
+       * `'preset'` for a permission-preset bundle (e.g. `danger-full-access`),
+       * or `'unattended'` for an explicit non-interactive suppression.
+       */
+      source?: ApprovalPolicySource
     }
   }
 }
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ApprovalRequestId } from './types.ts'
+import type { ApprovalDetailField, ApprovalRequestDetails, ApprovalRequestId } from './types.ts'
 import type { ApprovalOutcome, ApprovalRequestEvent } from './types.ts'
 import type { ApprovalClaimResult } from './types.ts'
 
 export { ApprovalRequestId } from './types.ts'
-export type { ApprovalOutcome } from './types.ts'
+export type { ApprovalDetailField, ApprovalOutcome, ApprovalRequestDetails } from './types.ts'
 export type { ApprovalClaimResult } from './types.ts'
 
 /** Every {@link ApprovalOutcome}, for runtime normalization of answerer returns. */
@@ -85,23 +89,40 @@ const POLICY_NOTICE_NAMES: Readonly<Record<ApprovalPolicy, string>> = {
   never: 'never ask the user for approval',
 }
 
+/** Origin tag carried by an `approval/policy` event when not an explicit runtime switch. */
+export type ApprovalPolicySource = 'delegation' | 'preset' | 'unattended'
+
+const APPROVAL_POLICY_SOURCES: readonly ApprovalPolicySource[] = ['delegation', 'preset', 'unattended']
+
 interface ApprovalState {
   policy: ApprovalPolicy | null
-  /** `'delegation'` marks host-owned child policy; null for a user or runtime switch. */
-  policySource: 'delegation' | null
+  /** Policy write origin, or null for an explicit user/runtime switch. */
+  policySource: ApprovalPolicySource | null
+  /** Latest `permission/preset` name observed on the session, or null. */
+  permissionPreset: string | null
+  /** Latest `sandbox/mode` observed on the session, or null. */
+  sandboxMode: string | null
   // Mirrors AgentRegistry's turn enclosure without requiring an agent registry.
   turnOpen: boolean
 }
 
 const approvalStateDefinition = {
   key: 'approvalState',
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: zod.object({
     policy: zod.enum(['ask', 'never']).nullable(),
-    policySource: zod.enum(['delegation']).nullable(),
+    policySource: zod.enum(['delegation', 'preset', 'unattended']).nullable(),
+    permissionPreset: zod.string().nullable(),
+    sandboxMode: zod.string().nullable(),
     turnOpen: zod.boolean(),
   }),
-  init: (): ApprovalState => ({ policy: null, policySource: null, turnOpen: false }),
+  init: (): ApprovalState => ({
+    policy: null,
+    policySource: null,
+    permissionPreset: null,
+    sandboxMode: null,
+    turnOpen: false,
+  }),
   apply(state: ApprovalState, event: SessionEvent): ApprovalState {
     switch (event.type) {
       case 'approval/policy': {
@@ -114,8 +135,22 @@ const approvalStateDefinition = {
         return state.turnOpen ? state : { ...state, turnOpen: true }
       case 'turn/end':
         return state.turnOpen ? { ...state, turnOpen: false } : state
-      default:
+      default: {
+        // Observe permission/preset and sandbox/mode events without taking a cyclic
+        // package dependency on permission-presets or sandbox-policy.
+        const eventType: string = event.type
+        if (eventType === 'permission/preset') {
+          const data = event.data as { readonly preset?: unknown }
+          const preset = typeof data.preset === 'string' ? data.preset : null
+          return state.permissionPreset === preset ? state : { ...state, permissionPreset: preset }
+        }
+        if (eventType === 'sandbox/mode') {
+          const data = event.data as { readonly mode?: unknown }
+          const mode = typeof data.mode === 'string' ? data.mode : null
+          return state.sandboxMode === mode ? state : { ...state, sandboxMode: mode }
+        }
         return state
+      }
     }
   },
 } satisfies ProjectionDefinition<'approvalState', ApprovalState>
@@ -125,12 +160,21 @@ const approvalStateDefinition = {
  * values throw before the log changes; projected state follows the committed record.
  * @param session - the session the override belongs to.
  * @param policy - the policy in effect until the next switch.
+ * @param options - optional origin tag (`'delegation'`, `'preset'`, or `'unattended'`).
  */
-export function setApprovalPolicy(session: Session, policy: ApprovalPolicy): void {
+export function setApprovalPolicy(
+  session: Session,
+  policy: ApprovalPolicy,
+  options?: { readonly source?: ApprovalPolicySource },
+): void {
   if (!APPROVAL_POLICIES.includes(policy)) {
     throw new TypeError('approval policy must be one of "ask" or "never"')
   }
-  session.append('approval/policy', { policy })
+  const source = options?.source
+  if (source !== undefined && !APPROVAL_POLICY_SOURCES.includes(source)) {
+    throw new TypeError('approval policy source must be one of "delegation", "preset", or "unattended"')
+  }
+  session.append('approval/policy', source === undefined ? { policy } : { policy, source })
 }
 
 /**
@@ -153,6 +197,15 @@ export interface ApprovalRequest extends ApprovalRequestEvent {
   readonly callId?: ToolCallId
   /** The asker's human-readable explanation of WHY it is asking. */
   readonly reason?: string
+  /** Structured display context for non-shell or host-composed approval prompts. */
+  readonly details?: ApprovalRequestDetails
+  /**
+   * When true on an interactive root session in `danger-full-access`, routes
+   * the request to the answerer instead of silently auto-rejecting.
+   */
+  readonly explicitConfirm?: boolean
+  /** Alias for {@link explicitConfirm}. */
+  readonly bypassFullAccessPolicy?: boolean
   /**
    * Aborting withdraws the question: the request settles `'cancelled'`
    * immediately and a late answer from a still-pending answerer is discarded.
@@ -166,6 +219,7 @@ export interface PendingApprovalRecord {
   readonly toolName: string
   readonly callId?: ToolCallId
   readonly reason?: string
+  readonly details?: ApprovalRequestDetails
   readonly outcome?: ApprovalOutcome
 }
 
@@ -193,6 +247,30 @@ interface BoundApprovalRoute extends DelegatedApprovalRoute {
   readonly lifetime: AbortController
 }
 
+function isApprovalDetailField(field: unknown): field is ApprovalDetailField {
+  return typeof field === 'object' && field !== null
+    && 'label' in field && typeof field.label === 'string'
+    && 'value' in field && typeof field.value === 'string'
+}
+
+function normalizeApprovalDetails(details: ApprovalRequestDetails | undefined): ApprovalRequestDetails | undefined {
+  if (details === undefined) return undefined
+  const summary = typeof details.summary === 'string' && details.summary.length > 0 ? details.summary : undefined
+  const cwd = typeof details.cwd === 'string' && details.cwd.length > 0 ? details.cwd : undefined
+  const fields: ApprovalDetailField[] | undefined = Array.isArray(details.fields)
+    ? (details.fields as readonly unknown[])
+      .filter(isApprovalDetailField)
+      .map(field => ({ label: field.label, value: field.value }))
+    : undefined
+  const nonEmptyFields = fields !== undefined && fields.length > 0 ? fields : undefined
+  if (summary === undefined && cwd === undefined && nonEmptyFields === undefined) return undefined
+  return {
+    ...(summary === undefined ? {} : { summary }),
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(nonEmptyFields === undefined ? {} : { fields: nonEmptyFields }),
+  }
+}
+
 function approvalRecords(session: Session): PendingApprovalRecord[] {
   const records = new Map<string, PendingApprovalRecord>()
   for (let seq = 0; seq < session.seq; seq += 1) {
@@ -204,6 +282,7 @@ function approvalRecords(session: Session): PendingApprovalRecord[] {
         toolName: event.data.toolName,
         ...(event.data.callId === undefined ? {} : { callId: event.data.callId }),
         ...(event.data.reason === undefined ? {} : { reason: event.data.reason }),
+        ...(event.data.details === undefined ? {} : { details: event.data.details }),
       })
     } else if (event.type === 'approval/decided') {
       const record = records.get(String(event.data.id))
@@ -281,7 +360,7 @@ export class ApprovalService extends Service {
    */
   setPolicy(agent: Agent, policy: ApprovalPolicy): void {
     const previous = this.policyOf(agent.session)
-    if (previous === policy && this.policyRecord(agent.session)?.source !== 'delegation') return
+    if (previous === policy && this.policyRecord(agent.session)?.source === undefined) return
     setApprovalPolicy(agent.session, policy)
     if (policy === 'never') {
       for (const [requester, route] of this.delegated) {
@@ -376,6 +455,7 @@ export class ApprovalService extends Service {
         && !this.validDelegatedRoute(req.agent, this.delegated.get(req.agent))) return 'cancelled'
       return record.outcome
     }
+    const normalizedDetails = normalizeApprovalDetails(req.details)
     if (record === undefined) {
       const id = brandString<ApprovalRequestId>(randomUUID())
       session.append('approval/asked', {
@@ -383,12 +463,14 @@ export class ApprovalService extends Service {
         toolName: req.toolName,
         ...req.callId !== undefined ? { callId: req.callId } : {},
         ...req.reason !== undefined ? { reason: req.reason } : {},
+        ...normalizedDetails !== undefined ? { details: normalizedDetails } : {},
       })
       record = {
         id,
         toolName: req.toolName,
         ...(req.callId === undefined ? {} : { callId: req.callId }),
         ...(req.reason === undefined ? {} : { reason: req.reason }),
+        ...(normalizedDetails === undefined ? {} : { details: normalizedDetails }),
       }
     }
     const key = this.waiterKey(req.agent, record.id)
@@ -401,7 +483,12 @@ export class ApprovalService extends Service {
       reject: completion.reject,
     }
     this.waiters.set(key, waiter)
-    const request = { ...req, requestId: record.id }
+    const details = normalizedDetails ?? record.details
+    const request: ApprovalRequest = {
+      ...req,
+      requestId: record.id,
+      ...(details === undefined ? {} : { details }),
+    }
     void this.decide(request, session).then(
       (outcome) => {
         try {
@@ -473,7 +560,7 @@ export class ApprovalService extends Service {
     return this.policyRecord(session)?.policy
   }
 
-  private policyRecord(session: Session): { policy: ApprovalPolicy; source?: 'delegation' } | undefined {
+  private policyRecord(session: Session): { policy: ApprovalPolicy; source?: ApprovalPolicySource } | undefined {
     const state = this.approvalStateOf(session)
     if (state.policy === null) return undefined
     return state.policySource === null ? { policy: state.policy } : { policy: state.policy, source: state.policySource }
@@ -484,6 +571,30 @@ export class ApprovalService extends Service {
   }
 
   /**
+   * Whether an `explicitConfirm` request may bypass a `'never'` policy and
+   * prompt the answerer. Allowed only for interactive root sessions whose
+   * `'never'` policy originates from the `danger-full-access` preset — never
+   * for delegated children, unattended pins, explicit `'never'` overrides, or
+   * deployments configured with default `policy: 'never'`.
+   */
+  private canBypassFullAccessNever(session: Session): boolean {
+    if (this.config.policy === 'never') return false
+    if (session.header.origin === 'subagent' || session.header.parentSession !== undefined) return false
+    const state = this.approvalStateOf(session)
+    if (state.policy !== 'never') return false
+    if (state.policySource === 'delegation' || state.policySource === 'unattended') return false
+    if (state.policySource === 'preset') return true
+    return state.permissionPreset === 'danger-full-access'
+      && (state.sandboxMode === null || state.sandboxMode === 'danger-full-access')
+  }
+
+  private isPolicyBlocked(session: Session, explicitConfirm: boolean): boolean {
+    if (this.policyOf(session) !== 'never') return false
+    if (!explicitConfirm) return true
+    return !this.canBypassFullAccessNever(session)
+  }
+
+  /**
    * Dispatch the waterfall, contained and raced against the request signal.
    * @param req - the borrowed public request.
    * @param session - the request agent's session used for policy lookup.
@@ -491,6 +602,7 @@ export class ApprovalService extends Service {
    */
   private async decide(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
     const route = this.delegated.get(req.agent)
+    const explicitConfirm = req.explicitConfirm === true || req.bypassFullAccessPolicy === true
     const signal = route === undefined ? req.signal : AbortSignal.any([route.lifetime.signal, ...req.signal === undefined ? [] : [req.signal]])
     if (signal?.aborted) return 'cancelled'
     // The 'never' policy is decided HERE, before any dispatch: a listener
@@ -498,7 +610,7 @@ export class ApprovalService extends Service {
     // ahead of any gate LISTENER, so a listener-shaped gate cannot keep the
     // documented promise that 'never' rejects deterministically regardless
     // of registration order — only the service's own request path can.
-    if (this.policyOf(session) === 'never') return 'rejected'
+    if (this.isPolicyBlocked(session, explicitConfirm)) return 'rejected'
     // A managed ask survives in the log, but its host-owned routing authority
     // does not. Missing composition after restart must fail closed.
     if (route === undefined && this.policyRecord(session)?.source === 'delegation') return 'unavailable'
@@ -531,7 +643,7 @@ export class ApprovalService extends Service {
     ).then(
       // Normalize a rogue (non-vocabulary) answerer return to the fail-closed
       // outcome instead of leaking it into callers' closed-union switches.
-      outcome => this.policyOf(session) === 'never' || !valid() ? 'cancelled' : OUTCOMES.includes(outcome) ? outcome : 'unavailable',
+      outcome => this.isPolicyBlocked(session, explicitConfirm) || !valid() ? 'cancelled' : OUTCOMES.includes(outcome) ? outcome : 'unavailable',
       // A throwing answerer must fail the QUESTION closed, not the caller's
       // tool call open — the seam contains its callbacks.
       () => 'unavailable',

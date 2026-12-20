@@ -49,6 +49,11 @@ function sanitizeIconUrl(raw, origin) {
  * @property {string} sessionId
  * @property {string} label
  *
+ * @typedef {object} ApprovalDetails
+ * @property {string} [summary]
+ * @property {string} [cwd]
+ * @property {Array<{ label: string, value: string }>} [fields]
+ *
  * @typedef {object} PendingApprovalItem
  * @property {string} eventId
  * @property {ApprovalKind} kind
@@ -59,6 +64,7 @@ function sanitizeIconUrl(raw, origin) {
  * @property {string | null} [toolName]
  * @property {string | null} [callId]
  * @property {string | null} [commandPreview]
+ * @property {ApprovalDetails | null} [details]
  * @property {string | null} [planSummary]
  * @property {ApprovalSubject | null} [subject]
  * @property {ApprovalRequester | null} [requester]

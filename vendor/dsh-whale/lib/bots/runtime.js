@@ -47,12 +47,16 @@ import { createOfflineReconcileToolkit } from './offline-reconcile.js';
 
 export { evaluateBotToolGuard, createBotSkillsProvider, setActiveBotsRuntime };
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
+import { installHarnessApprovalConfirmationProvider } from '../confirmation-provider.js';
 import { bindImNeedsYouActionHandler } from './im-needs-you.js';
 import { bindRuntimeImBridges, createLazyImOutboundBridge } from './im-group-bridge.js';
+import { installScheduleBeforeDeliverHook } from './schedules-bridge.js';
+import { installSchedulesAndTaskDeck } from './task-deck-service.js';
 
 const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
 const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
 const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
+const installConfirmIfCtx = (/** @type {any} */ ctx, /** @type {string} */ dshHome) => (ctx ? installHarnessApprovalConfirmationProvider({ ctx, dshHome }) : null);
 
 /**
  * Create safe desktop bridge methods (`recordSkillDraft`, `voiceState`, `voiceToggle`)
@@ -328,6 +332,7 @@ export function createBotsRuntime(options) {
   const disposeInlineDelivery = ctx?.on?.('session/event', runtime.executionEngine.onSessionEvent, { global: true });
   const disposeBriefWake = installBriefAggregatorWakeSubscription(runtime, { getController: options.getController, wakeCaptain: options.wakeCaptain, onError: options.onError });
   const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
+  const disposeConfirmProvider = installConfirmIfCtx(ctx, dshHome);
 
   runtime.botsService = createBotsService({
     ctx, executionEngine: runtime.executionEngine, worktreeRunner,
@@ -399,6 +404,7 @@ export function createBotsRuntime(options) {
     enableFolderWatcher: options.enableFolderWatcher !== false,
     onError: options.onError,
   });
+  const schedulesDeck = installSchedulesAndTaskDeck(runtime, options);
 
   runtime.connectorsService = createConnectorsService({
     dshHome, botsStore, groupsStore, workStore, eventBus,
@@ -488,9 +494,12 @@ export function createBotsRuntime(options) {
       let wakeOutbox = { ok: true, delivered: 0, failed: 0 };
       const memoryMigrations = { bots: 0, migrated: 0, conflicts: 0 };
       const journal = { bots: 0, scanned: 0, appended: 0, duplicates: 0, skipped: 0 };
+      /** @type {any} */
+      let scheduleMigration = { ok: true, skipped: true, migrated: 0, alreadyMigrated: 0, skippedRows: 0, migratedIds: [], errors: [] };
       const fencedBotIds = listFencedBotIds(db);
 
       if (!dbHandle.isReadOnly) {
+        scheduleMigration = await schedulesDeck.migrateLegacy().catch((/** @type {any} */ err) => ({ ok: false, migrated: 0, alreadyMigrated: 0, skippedRows: 0, migratedIds: [], errors: [String(err?.message ?? err)] }));
         orphanedExecutions = await runtime.executionEngine.recoverOrphanedExecutions().catch((/** @type {any} */ err) => ({
           ok: false, recoveredCount: 0, recoveredDispatchIds: [], skippedInFlight: 0, error: String(err?.message ?? err),
         }));
@@ -556,7 +565,7 @@ export function createBotsRuntime(options) {
         }
       }
 
-      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, memoryMigrations, journal, skippedFencedBotIds: [...fencedBotIds] };
+      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, memoryMigrations, journal, scheduleMigration, skippedFencedBotIds: [...fencedBotIds] };
     });
     recoveryChain = run.catch(() => null);
     return run;
@@ -615,8 +624,8 @@ export function createBotsRuntime(options) {
     closed = true;
     if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
     runtime.executionEngine.detach();
-    disposeBriefListener(); disposeBriefWake(); disposeInlineDelivery?.();
-    imBridges.dispose();
+    disposeBriefListener(); disposeBriefWake(); disposeInlineDelivery?.(); disposeConfirmProvider?.();
+    imBridges.dispose(); schedulesDeck.dispose();
     runtime.briefAggregator.close(); runtime.automationsService.close(); runtime.lookAroundService.close();
     runtime.mcpManager.close(); runtime.sessionRuntime.close(); runtime.eventBus.close();
     dbHandle.close();
@@ -626,21 +635,22 @@ export function createBotsRuntime(options) {
 }
 
 /**
- * Attach prompt, permission-sync, and IM card callback hooks once for a host `ctx`.
- * Shared between eager `mountBotsIntoHost` and lazy `mountBotsLazy`.
+ * Attach prompt, permission-sync, confirmation, and IM callback hooks once for a host `ctx`.
  * @param {any} ctx
- * @param {{ getRuntimeIfReady: (hint?: any) => any, ensureRuntime: () => any }} hooks
+ * @param {{ getRuntimeIfReady: (hint?: any) => any, ensureRuntime: () => any, dshHome?: string }} hooks
  * @returns {() => void}
  */
-export function attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime }) {
+export function attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime, dshHome = '' }) {
   setActiveBotsRuntime(ensureRuntime);
+  const disposeConfirm = installConfirmIfCtx(ctx, dshHome);
   const disposePrompt = installBotPromptAndTurnHooks(ctx, getRuntimeIfReady);
   const disposePermissionSync = installAgentPermissionSync({ ctx, getRuntime: getRuntimeIfReady });
   const disposeImActionBinding = bindImNeedsYouActionHandler({ ctx, getRuntime: ensureRuntime });
+  const disposeScheduleGate = installScheduleBeforeDeliverHook(ctx, ensureRuntime);
   return () => {
-    try { disposeImActionBinding?.(); } catch { /* Best-effort IM action teardown. */ }
-    try { disposePermissionSync?.(); } catch { /* Best-effort permission sync teardown. */ }
-    try { disposePrompt?.(); } catch { /* Best-effort prompt hook teardown. */ }
+    for (const off of [disposeScheduleGate, disposeImActionBinding, disposePermissionSync, disposePrompt, disposeConfirm]) {
+      try { off?.(); } catch { /* Best-effort host hook teardown. */ }
+    }
     setActiveBotsRuntime(null);
   };
 }
@@ -684,7 +694,7 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
     return null;
   };
 
-  const disposeHooks = attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime });
+  const disposeHooks = attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime, dshHome: home });
 
   const disposeAll = () => {
     disposed = true;

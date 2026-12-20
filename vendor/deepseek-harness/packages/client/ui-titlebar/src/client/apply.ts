@@ -32,8 +32,37 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Services required by the titlebar plugin. */
 export const inject = ['slots', 'layout', 'locale', 'connection', 'remote', 'configForms', 'shortcuts']
 
-/** Toggle the single right panel shared by guide and content. */
+/** Whether the active on-screen Session suppresses the fixed rightbar (`presentation?.rightbar === 'none'`). */
+function isActiveSessionRightbarDisabled(ctx: Context): boolean {
+  const sidebarRight = ctx.get('sidebarRight') as {
+    isRightbarDisabled?: () => boolean
+    mounted?: { getSnapshot(): string | undefined }
+  } | undefined
+  if (typeof sidebarRight?.isRightbarDisabled === 'function') {
+    return sidebarRight.isRightbarDisabled()
+  }
+  const panelId = (ctx.get('layout') as { panelInfo?: { getSnapshot(): { activePanelId: string | null } } } | undefined)
+    ?.panelInfo?.getSnapshot().activePanelId
+  if (panelId !== undefined && panelId !== null) return false
+  const byId = (ctx.get('sessions') as {
+    list?: { getSnapshot(): { byId?: Record<string, { retainedBy?: { mainView?: number }; presentation?: unknown }> } }
+  } | undefined)?.list?.getSnapshot().byId
+  if (byId === undefined) return false
+  const mountedId = sidebarRight?.mounted?.getSnapshot()
+  const active = mountedId !== undefined
+    ? byId[mountedId]
+    : Object.values(byId).find(session => (session.retainedBy?.mainView ?? 0) > 0)
+  return (active?.presentation as { readonly rightbar?: string } | null | undefined)?.rightbar === 'none'
+}
+
+/** Toggle the single right panel shared by guide and content, or route to the bot task deck when rightbar is disabled. */
 function toggleSurfaces(ctx: Context): void {
+  if (isActiveSessionRightbarDisabled(ctx)) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('dsh:toggle-bot-task-deck'))
+    }
+    return
+  }
   const sidebarRight = ctx.get('sidebarRight')
   if (sidebarRight === undefined) return
   try {

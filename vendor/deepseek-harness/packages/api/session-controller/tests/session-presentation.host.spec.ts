@@ -203,6 +203,58 @@ describe('session presentation host commands', () => {
     expect(ctx.sessions.get(id)).toBeUndefined()
   })
 
+  it('persists, updates, deduplicates, and validates presentation.rightbar = "none"', async () => {
+    const { ctx, remote } = await harness()
+    const id = sid('presentation-rightbar')
+    const base: SessionPresentation = { owner: 'dsh-bots', title: 'Supervisor' }
+    const noRightbar: SessionPresentation = { owner: 'dsh-bots', title: 'Supervisor', rightbar: 'none' }
+
+    await expect(remote.create({ sessionId: id, cwd: '/tmp', presentation: base })).resolves.toMatchObject({ ok: true })
+    const session = sessionOf(ctx, id)
+    expect(session.snapshotEvents()).toHaveLength(1)
+
+    // Changing only rightbar must append a new presentation event, not be treated as a no-op.
+    await expect(remote.setPresentation({ sessionId: id, presentation: noRightbar })).resolves.toEqual({
+      ok: true,
+      value: { presentation: noRightbar, seq: 1 },
+    })
+    expect(session.snapshotEvents()).toHaveLength(2)
+    expect(metadataOf(ctx, session).presentation).toEqual(noRightbar)
+    await expect(listedItem(remote, id)).resolves.toMatchObject({
+      projections: { values: { sessionListMetadata: { presentation: noRightbar } } },
+    })
+
+    // Re-applying identical presentation with rightbar: 'none' deduplicates cleanly.
+    await expect(remote.setPresentation({ sessionId: id, presentation: noRightbar })).resolves.toEqual({
+      ok: true,
+      value: { presentation: noRightbar, seq: 1 },
+    })
+    expect(session.snapshotEvents()).toHaveLength(2)
+
+    // Clearing rightbar back to undefined persists a new event.
+    await expect(remote.setPresentation({ sessionId: id, presentation: base })).resolves.toEqual({
+      ok: true,
+      value: { presentation: base, seq: 2 },
+    })
+    expect(metadataOf(ctx, session).presentation).toEqual(base)
+
+    // Invalid rightbar discriminator is rejected on both create and setPresentation.
+    const invalidSet = await remote.setPresentation({
+      sessionId: id,
+      presentation: { owner: 'dsh-bots', title: 'Supervisor', rightbar: 'hidden' as never },
+    })
+    expect(invalidSet).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+
+    const invalidCreateId = sid('invalid-rightbar')
+    const invalidCreate = await remote.create({
+      sessionId: invalidCreateId,
+      cwd: '/tmp',
+      presentation: { owner: 'dsh-bots', title: 'Supervisor', rightbar: 'collapsed' as never },
+    })
+    expect(invalidCreate).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+    expect(ctx.sessions.get(invalidCreateId)).toBeUndefined()
+  })
+
   it('leaves ordinary create without presentation events', async () => {
     const { ctx, remote } = await harness()
     const id = sid('ordinary-create')

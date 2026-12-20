@@ -73,4 +73,79 @@ describe('ApprovalCommand', () => {
     ] as never)} />)
     expect(container.textContent).toBe('')
   })
+
+  it('renders requester label, cwd, and non-shell args for delegated non-shell tools instead of returning null', () => {
+    const requester = {
+      sessionId: 'member',
+      label: 'Code Worker',
+      cwd: '/repo',
+      call: {
+        callId: 'call-write',
+        name: 'write',
+        arguments: '{"path":"src/app.ts","content":"console.log(1)"}',
+      },
+    } as ApprovalRequester
+    const { container } = render(<ApprovalCommand {...props([], 'call-write')} requester={requester} />)
+    expect(container.textContent).toBe('Code Worker\n/repo\npath: src/app.ts')
+  })
+
+  it('keeps delegated requester label, cwd, and tool name visible even for empty or malformed non-shell arguments', () => {
+    const requester = {
+      sessionId: 'member',
+      label: 'Ops Helper',
+      cwd: '/srv/app',
+      call: { callId: 'call-bad', name: 'bot_reply', arguments: '{malformed' },
+    } as ApprovalRequester
+    const { container } = render(<ApprovalCommand {...props([], 'call-bad')} requester={requester} />)
+    expect(container.textContent).toBe('Ops Helper\n/srv/app\nbot_reply')
+  })
+
+  it('renders structured details (summary, cwd, fields) for root and delegated non-shell approvals', () => {
+    const details = {
+      summary: 'Send status update to #ops',
+      cwd: '/Users/me/project',
+      fields: [
+        { label: 'Channel', value: '#ops' },
+        { label: 'Target', value: 'Deploy bot' },
+      ],
+    }
+    const { container, rerender } = render(
+      <ApprovalCommand {...props([], undefined as never)} details={details} />,
+    )
+    expect(container.textContent).toBe('/Users/me/project\nSend status update to #ops\nChannel: #ops\nTarget: Deploy bot')
+
+    const requester = {
+      sessionId: 'member',
+      label: 'Notifier',
+      cwd: '/Users/me/project',
+      call: { callId: 'call-reply', name: 'bot_reply', arguments: '{}' },
+    } as ApprovalRequester
+    rerender(<ApprovalCommand {...props([], 'call-reply')} requester={requester} details={details} />)
+    expect(container.textContent).toBe('Notifier\n/Users/me/project\nSend status update to #ops\nChannel: #ops\nTarget: Deploy bot')
+  })
+
+  it('renders concise safe fallback args for root non-shell tools while redacting sensitive keys', () => {
+    const { container } = render(<ApprovalCommand {...props([
+      {
+        kind: 'tool-call',
+        data: {
+          root: {
+            phase: 'start',
+            args: PartialArguments.fromText('{}'),
+            callId: 'call-1',
+            name: 'bot_delegate',
+            argsRaw: JSON.stringify({
+              cwd: '/repo/service',
+              title: 'Check build',
+              mode: 'read-only',
+              apiKey: 'sk-top-secret',
+              token: 'secret-token',
+              content: 'very large payload skipped because preferred keys exist',
+            }),
+          },
+        },
+      },
+    ] as never)} />)
+    expect(container.textContent).toBe('/repo/service\ntitle: Check build\nmode: read-only')
+  })
 })

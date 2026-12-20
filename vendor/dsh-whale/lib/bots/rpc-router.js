@@ -15,13 +15,15 @@ import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
 import { continueLegacyTask, legacyProjectHistory } from './service-legacy-projects.js';
 import { buildItemRpcHandlers, buildWorkPublishRpcHandlers } from './rpc-work-items.js';
+import { buildTaskDeckRpcHandlers } from './rpc-task-deck.js';
 import { scanTextForSecrets } from './share-import-service.js';
 import { listAcpCodingWorkers } from './acp-worker-bridge.js';
 import { getBotView, validateWritableDirsRpc } from './runtime-live-wiring.js';
+import { readCordisService } from './cordis-service.js';
 
 /** @param {any} ctx */
 function resolveRegisteredWorkspaceDirs(ctx) {
-  const reg = ctx?.get?.('workspaceRegistry');
+  const reg = readCordisService(ctx, 'workspaceRegistry');
   if (typeof reg?.list !== 'function') return [];
   try {
     return reg.list().map((w) => w?.path).filter((p) => typeof p === 'string' && p.trim());
@@ -474,6 +476,7 @@ export function buildRpcDispatchTable(runtime) {
     ...buildMemoryAndGovernanceRpcHandlers(runtime),
     ...buildItemRpcHandlers(runtime, ownerActor, triggerOwedMail, scheduleOwedMailReconcile),
     ...buildWorkPublishRpcHandlers(runtime, ownerActor),
+    ...buildTaskDeckRpcHandlers(runtime),
 
     // Look Around & Up Next
     'bots.lookAround.lookNow': (p) => lookAroundService.lookNow(p?.botId ?? p?.id, undefined, {

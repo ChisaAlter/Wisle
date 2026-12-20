@@ -52,7 +52,13 @@ describe('approval state', () => {
       session.append('turn/start', { turn: turn + 1 })
       setApprovalPolicy(session, 'ask')
     }
-    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({
+      policy: 'ask',
+      policySource: null,
+      permissionPreset: null,
+      sandboxMode: null,
+      turnOpen: true,
+    })
     expect(ctx.approval.overrideOf(session)).toBe('ask')
   })
 
@@ -90,9 +96,15 @@ describe('approval state', () => {
     const rows = checkpointRowsOf(ctx, session)
     const cut = session.seq
     expect(rows['approvalState']).toEqual({
-      ver: 1,
+      ver: 3,
       seq: cut - 1,
-      val: { policy: 'never', turnOpen: true },
+      val: {
+        policy: 'never',
+        policySource: null,
+        permissionPreset: null,
+        sandboxMode: null,
+        turnOpen: true,
+      },
     })
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('approvalState')
 
@@ -113,7 +125,13 @@ describe('approval state', () => {
     await expect(ctx.approval.request({ agent: agentFor(session), toolName: 'echo' })).resolves.toBe('allowed-once')
     expect(answerer).toHaveBeenCalledOnce()
     expect(session.snapshotEvents().slice(-2).map(event => event.type)).toEqual(['approval/asked', 'approval/decided'])
-    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({
+      policy: 'ask',
+      policySource: null,
+      permissionPreset: null,
+      sandboxMode: null,
+      turnOpen: true,
+    })
   })
 
   it('uses the retained reader for current reads and releases the unit with the service', async () => {
@@ -138,7 +156,13 @@ describe('approval state', () => {
     expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-unit-release') }))).not.toHaveProperty('approvalState')
     await ctx.plugin(ApprovalService)
     expect(ctx.approval.overrideOf(session)).toBe('never')
-    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'never', turnOpen: false })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({
+      policy: 'never',
+      policySource: null,
+      permissionPreset: null,
+      sandboxMode: null,
+      turnOpen: false,
+    })
   })
 
   it('waits for registration before activating its synchronous readers and prompt', async () => {
@@ -159,16 +183,17 @@ describe('approval state', () => {
     expect(ctx.approval.overrideOf(session)).toBe('never')
     const prompt = await ctx.systemPrompt.assemble({ agent: agentFor(session) })
     expect(prompt.contexts.find(entry => entry.name === 'approval:policy')?.text).toContain('Approval prompts are disabled')
+    expect(read).not.toHaveBeenCalled()
+    expect(snapshot).not.toHaveBeenCalled()
     session.append('turn/start', { turn: 1 })
     await expect(ctx.approval.request({ agent: agentFor(session), toolName: 'echo' })).resolves.toBe('rejected')
-    expect(read).not.toHaveBeenCalled()
     expect(snapshot).not.toHaveBeenCalled()
   })
 
   it('fails activation when its projection registration fails', async () => {
     const { ctx } = await harness()
     await ctx.sessionProjections.register({
-      key: 'approvalState', stateVersion: 2, stateSchema: z.string(),
+      key: 'approvalState', stateVersion: 4, stateSchema: z.string(),
       init: () => '', apply: state => state,
     })
     const errorLog = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
@@ -211,7 +236,13 @@ describe('approval state', () => {
     const next = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-restored') })
     setApprovalPolicy(next, 'ask')
     expect(ctx.approval.overrideOf(next)).toBe('ask')
-    expect(checkpointRowsOf(ctx, next)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: false })
+    expect(checkpointRowsOf(ctx, next)['approvalState']?.val).toEqual({
+      policy: 'ask',
+      policySource: null,
+      permissionPreset: null,
+      sandboxMode: null,
+      turnOpen: false,
+    })
   })
 
   it('does not publish a handle delivered after its owning service is disposed', async () => {

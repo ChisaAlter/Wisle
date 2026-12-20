@@ -45,7 +45,7 @@ import { RightbarRoot, type RightbarRootInjected } from './shell/RightbarRoot.ts
 import { SidebarSessionViews } from './session-views.ts'
 import { createSidebarRightController, type SidebarRightController } from './service.ts'
 import { SidebarRightTabRegistry } from './tab-registry.ts'
-import { createSidebarRightStore } from './stores.ts'
+import { createSidebarRightStore, isRightbarDisabledPresentation } from './stores.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { GUIDE_ID, guideDefinition } from './tabs/guide/definition.ts'
 import { createGuidePins } from './tabs/guide/guide-pins.ts'
@@ -129,6 +129,10 @@ export function apply(ctx: ClientContext): void {
   // The automatic fullscreen rule as the seats last rendered it: the frame
   // hands them its width as owner props, and every seat reports the same rule.
   let autoFullscreen = false
+  const isRightbarDisabled = (sessionId: string): boolean => {
+    const list = (ctx.sessions as { readonly list?: typeof ctx.sessions.list }).list
+    return isRightbarDisabledPresentation(list?.getSnapshot().byId[sessionId as SessionId]?.presentation)
+  }
   const { controller, adopt, forget, show, measure } = createSidebarRightController(
     tabs,
     (address, signal) => { ctx.resources.pin(address, signal) },
@@ -136,6 +140,7 @@ export function apply(ctx: ClientContext): void {
       autoFullscreen: () => autoFullscreen,
       openWithFocus: (sessionId, open) => { openWithPaneFocus(document, sessionId, open) },
       closeWithFocus: (sessionId, paneId, close) => { closeWithPaneFocus(document, sessionId, paneId, close) },
+      isRightbarDisabled,
     },
   )
   ctx.effect(() => ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
@@ -209,7 +214,11 @@ export function apply(ctx: ClientContext): void {
   if (typeof document !== 'undefined') ctx.effect(() => observeSidebarFocus(document), 'ui-sidebar-right: focus')
 
   ctx.effect(() => {
-    const handle = createSidebarRightStore(() => defaultSeed(tabs), kind => tabs.get(kind)?.floatingOnly === true)
+    const handle = createSidebarRightStore(
+      () => defaultSeed(tabs),
+      kind => tabs.get(kind)?.floatingOnly === true,
+      isRightbarDisabled,
+    )
     // Each Session Context generation owns one Store. Background tab actions
     // use the latest adoption for that Session.
     const adoptions = new Map<SessionId, () => void>()
@@ -250,6 +259,7 @@ export function apply(ctx: ClientContext): void {
         inject: (): RightbarRootInjected => ({
           hooks: { views: views.source },
           mountView: reference => views.mount(reference),
+          syncPresentation: injected.syncPresentation,
         }),
       }, RightbarRoot)
       yield ctx.slots.register({

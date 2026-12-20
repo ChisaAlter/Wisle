@@ -104,6 +104,7 @@ test('dsh-bot and dsh-bot-worker presets reference only real Harness packages an
     if (def.id === preset.BOT_PRESET_ID) {
       assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-pwsh'), false, 'dsh-bot body must omit unsandboxed tool-pwsh');
       assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-bash'), false, 'dsh-bot body must omit unsandboxed tool-bash');
+      assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-schedule'), false, 'dsh-bot body must omit raw host-wide tool-schedule (bot-scoped schedule_* live in dsh-whale/bot-tools)');
       const toolFs = rows.find((r) => r.name === '@deepseek-ai/dsh-tool-fs');
       assert.deepEqual(
         toolFs?.config,
@@ -280,7 +281,8 @@ test('unified ctx.tools.guard blocks side-effect tools across read-only, Look Ar
       'job_kill', 'schedule_create', 'schedule_edit', 'todo_write', 'office_convert',
       'bot_work_start', 'bot_send', 'bot_reply', 'bot_item_add', 'custom_mcp_mutator',
     ];
-    const readOnlyTools = ['read', 'read_image', 'glob', 'grep', 'job_list', 'job_output', 'schedule_list', 'skill', 'web_search', 'pad_list', 'bot_list', 'bot_chats', 'bot_item_list'];
+    const readOnlyTools = ['read', 'read_image', 'glob', 'grep', 'job_list', 'job_output', 'skill', 'web_search', 'pad_list', 'bot_list', 'bot_chats', 'bot_item_list'];
+    const ownerOnlyReadTools = ['schedule_list', 'schedule_view', 'render_ui', 'whale_ui_guide', 'bot_list_workspaces', 'web_fetch', 'ask_user_question', 'bot_memory_search'];
 
     // 1. workspace-write owner turn: dsh-bot body blocks unsandboxed shell & unbound path-mutation tools, allows handle-bound bot_file_write/edit
     for (const shellTool of ['pwsh', 'bash']) {
@@ -320,9 +322,11 @@ test('unified ctx.tools.guard blocks side-effect tools across read-only, Look Ar
       const workerDenial = runWorkerGuard(makeExec(workerSid, tool, {}, null, 'dsh-bot-worker'));
       assert.equal(workerDenial?.info?.code, 'BOT_READ_ONLY_BLOCKED', `read-only worker guard must block ${tool}`);
     }
-    for (const tool of [...readOnlyTools, 'web_fetch', 'ask_user_question', 'bot_memory_search']) {
+    for (const tool of [...readOnlyTools, ...ownerOnlyReadTools]) {
       assert.equal(runBotGuard(makeExec(homeSid, tool)), undefined, `read-only must allow ${tool}`);
     }
+    assert.equal(runBotGuard(makeExec(homeSid, 'bot_delegate', { mode: 'read-only', description: 'check', prompt: 'inspect' })), undefined);
+    assert.equal(runBotGuard(makeExec(homeSid, 'bot_delegate', { mode: 'workspace-write', description: 'edit', prompt: 'fix' }))?.info?.code, 'BOT_READ_ONLY_BLOCKED');
     assert.equal(runBotGuard(makeExec(homeSid, 'bot_tools_manage', { action: 'list' })), undefined);
     assert.equal(runBotGuard(makeExec(homeSid, 'bot_tools_manage', { action: 'add' }))?.info?.code, 'BOT_READ_ONLY_BLOCKED');
     assert.equal(runBotGuard(makeExec(homeSid, 'bot_crew_adopt', { action: 'list' })), undefined);
@@ -345,7 +349,7 @@ test('unified ctx.tools.guard blocks side-effect tools across read-only, Look Ar
       { seq: 1, type: 'turn/start', data: {} },
       { seq: 2, type: 'user/message', data: { source: { kind: 'dsh-im:inbound', rpcId: 'feishu-guest-private-abc123' } } },
     ];
-    for (const tool of [...sideEffectTools, 'web_fetch', 'bot_memory_search', 'bot_tools_manage']) {
+    for (const tool of [...sideEffectTools, 'web_fetch', 'bot_memory_search', 'bot_tools_manage', 'schedule_list', 'schedule_view', 'render_ui', 'whale_ui_guide', 'bot_list_workspaces', 'bot_delegate']) {
       const denial = runBotGuard(makeExec(homeSid, tool, { action: 'list' }, guestEvents));
       assert.equal(denial?.info?.code, 'BOT_NON_OWNER_IM_BLOCKED', `Non-owner IM must block ${tool}`);
     }
@@ -442,12 +446,12 @@ test('BOT_PERMISSION_MODES map to Harness permissionPresets and sync across crea
     assert.ok(appliedPresets.length >= 2);
     for (const entry of appliedPresets) assert.equal(entry.preset, 'workspace-write');
 
-    // 4. updateBot({ name }) syncs Home Chat presentation title via setPresentation
+    // 4. updateBot({ name }) syncs Home Chat presentation title via setPresentation (preserving rightbar: 'none')
     presentationCalls.length = 0;
     await rt.botsService.updateBot(bot.id, { name: 'RenamedPermBot' });
     assert.deepEqual(presentationCalls.at(-1), {
       sessionId: home.sessionId,
-      presentation: { owner: 'dsh-bots:home', title: 'RenamedPermBot' },
+      presentation: { owner: 'dsh-bots:home', title: 'RenamedPermBot', rightbar: 'none' },
     });
 
     // 5. Lazy restore via `agent/created` re-applies bot permissionMode (and keeps look-around pinned read-only)

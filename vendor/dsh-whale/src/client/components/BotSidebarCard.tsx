@@ -692,7 +692,7 @@ export function BotSidebarCard({
                   void botsStore.markUpNextSeen(bot.id);
                   void botsStore.openBotHome(bot.id).finally(() => {
                     if (botsStore.getState().activeBotId === bot.id) {
-                      botsStore.setRightPanelTab('home', bot.id);
+                      botsStore.openTaskDeck(bot.id, { open: true });
                     }
                   });
                 }}

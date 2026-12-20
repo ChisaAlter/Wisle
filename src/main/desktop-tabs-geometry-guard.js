@@ -435,11 +435,32 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       }
       const overflowBtn = outerHeader.querySelector('[data-desktop-header-overflow-btn="true"]');
       const rightbarBtn = outerHeader.querySelector('[data-desktop-header-rightbar-btn="true"]');
+      const taskDeckToggle = outerHeader.querySelector('[data-bot-task-deck-toggle="true"]');
+      const isRightbarNoneBotSession = Boolean(
+        outerHeader.querySelector('[data-dsh-bots-conv-leading]')
+        || document.querySelector('[data-dsh-bot-rightbar="none"]'),
+      );
       const hasOverflow = shown(overflowBtn);
       if (!hasOverflow && !shown(outerHeader.querySelector('[data-desktop-trailing-bar]'))) {
         issues.push('missing active-session toolbar');
       }
-      if (!shown(rightbarBtn)) issues.push('missing active-session header rightbar button');
+      if (isRightbarNoneBotSession) {
+        if (!shown(taskDeckToggle)) {
+          issues.push('missing active bot session task deck toggle');
+        }
+        if (shown(rightbarBtn)) {
+          issues.push('unexpected active-session header rightbar button on rightbar=none bot session');
+        }
+        const rightbarRegion = document.querySelector('[data-dsh-frame-region="rightbar"]');
+        if (rightbarRegion) {
+          const rbRect = rightbarRegion.getBoundingClientRect();
+          if (shown(rightbarRegion) && rbRect && Number.isFinite(rbRect.width) && rbRect.width > 1) {
+            issues.push(`rightbar=none bot session kept fixed rightbar track open (${rbRect.width.toFixed(1)}px)`);
+          }
+        }
+      } else if (!shown(rightbarBtn)) {
+        issues.push('missing active-session header rightbar button');
+      }
       return hasOverflow;
     };
     const checkInactive = () => {
@@ -456,6 +477,9 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       }
       if (shown(document.querySelector('[data-desktop-header-rightbar-btn="true"]'))) {
         issues.push(`orphan header rightbar button visible in ${mode} mode`);
+      }
+      if (shown(document.querySelector('[data-bot-task-deck-toggle="true"]'))) {
+        issues.push(`orphan bot task deck toggle visible in ${mode} mode`);
       }
       if (document.querySelector('[data-desktop-header-overflow-menu="true"]')) {
         issues.push(`orphan header overflow menu mounted in ${mode} mode`);
