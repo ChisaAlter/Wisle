@@ -19,6 +19,7 @@
       "@deepseek-ai/dsh-tools": ["./types/deepseek-harness/dsh-tools/index.d.ts"],
       "@deepseek-ai/dsh-llm": ["./types/deepseek-harness/dsh-llm/index.d.ts"],
       "@deepseek-ai/dsh-scope": ["./types/deepseek-harness/dsh-scope/index.d.ts"],
+      "@deepseek-ai/dsh-subagent": ["./types/deepseek-harness/dsh-subagent/index.d.ts"],
       "@deepseek-ai/dsh-brand": ["./types/deepseek-harness/dsh-brand/index.d.ts"],
       "@deepseek-ai/dsh-timeout": ["./types/deepseek-harness/dsh-timeout/index.d.ts"],
       "@deepseek-ai/dsh-typert-protocol": ["./types/deepseek-harness/dsh-typert-protocol/index.d.ts"],

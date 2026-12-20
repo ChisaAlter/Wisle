@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BotsDisabledError } from '../../src/shared/index.js';
 import { STALE_LEASE_EPOCH, assertBotLeaseActive, getBotPlacementMeta } from './fencing-guard.js';
+import { readCordisService } from './cordis-service.js';
 
 const MAX_RPC_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_WEBHOOK_BODY_BYTES = 1 * 1024 * 1024;
@@ -73,6 +74,10 @@ export const READ_ONLY_RPC_METHODS = new Set([
   'bots.items.detail',
   'bots.work.list',
   'bots.work.diff',
+  'bots.taskDeck.standing.list',
+  'bots.taskDeck.standing.detail',
+  'bots.taskDeck.task.detail',
+  'bots.taskDeck.work.diff',
   'bots.upNext.list',
   'bots.groups.list',
   'bots.groups.read',
@@ -445,7 +450,7 @@ export function buildBotsHttpHandler(runtime, table, options = {}) {
     }
     let admittedPeer = peer;
     if (admittedPeer === undefined) {
-      const connection = runtime.ctx?.get?.('connection') ?? runtime.ctx?.connection;
+      const connection = readCordisService(runtime.ctx, 'connection');
       if (connection && typeof connection.admit === 'function') {
         const admission = connection.admit(req);
         if (admission && typeof admission === 'object' && 'rejection' in admission) {

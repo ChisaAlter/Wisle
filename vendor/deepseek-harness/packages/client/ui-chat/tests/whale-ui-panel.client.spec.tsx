@@ -23,12 +23,29 @@ afterEach(() => {
   else Object.defineProperty(window, 'shell', previousShell)
 })
 
-function fixture() {
+function fixture(presentation?: Record<string, unknown>) {
   const store = createWhaleUiStore().create('panel-session')
   const whaleUiViewer = vi.fn(async () => '<!doctype html><main></main>')
   Object.defineProperty(window, 'shell', { configurable: true, value: { whaleUiViewer } })
+  const sessions = createSnapshotStore({
+    ids: ['panel-session' as SessionId],
+    phase: 'ready',
+    projectionsBySession: {},
+    byId: {
+      ['panel-session' as SessionId]: {
+        id: 'panel-session' as SessionId,
+        displayTitle: 'Panel session',
+        running: false,
+        blank: false,
+        retainedBy: { mainView: 1 },
+        updatedAt: 1,
+        ...(presentation === undefined ? {} : { presentation }),
+      },
+    },
+  })
   const props = {
     sessionId: 'panel-session' as SessionId, useStore: bindSnapshotSelector(store), actions: store.actions,
+    useSessions: bindSnapshotSelector(sessions),
     useWhaleUiTheme: bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null)),
     useWhaleUiLocale: bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en')),
     sendWhaleUiAction: vi.fn(async () => ({ ok: true as const })),
@@ -386,5 +403,31 @@ describe('Whale UI composer panel', () => {
     fireEvent.click(screen.getByRole('button', { name: en['whaleUi.clear'] }))
     expect(history.container.querySelector('iframe')).toBeNull()
     expect(createWhaleUiStore().create('panel-session').getSnapshot().snapshot).toBeNull()
+  })
+
+  it('hides Pin to sidebar buttons on WhaleUiPanel and WhaleUiToolView when presentation.rightbar is none', async () => {
+    const pinWhaleUiToPanel = vi.fn()
+    const ordinary = fixture()
+    ordinary.store.actions.publish({ sourceId: 'source-a', order: [1, 0, 0], append: false,
+      spec: { title: 'Budget', items: [{ type: 'text', text: 'Body' }] } })
+    const ordinaryView = render(<WhaleUiPanel {...ordinary.props} pinWhaleUiToPanel={pinWhaleUiToPanel} />)
+    expect(screen.getAllByRole('button', { name: en['whaleUi.pinToPanel'] })).toHaveLength(2)
+    ordinaryView.unmount()
+
+    const bot = fixture({ owner: 'bots', title: 'Bot', rightbar: 'none' })
+    const botPanelView = render(<WhaleUiPanel {...bot.props} pinWhaleUiToPanel={pinWhaleUiToPanel} />)
+    expect(screen.queryByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeNull()
+    botPanelView.unmount()
+
+    const toolProps = {
+      ...bot.props,
+      pinWhaleUiToPanel,
+      callId: 'render-call',
+      seq: 30,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: '{"items":[]}' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    render(<WhaleUiToolView {...toolProps} />)
+    await waitFor(() => { expect(document.querySelector('iframe')).not.toBeNull() })
+    expect(screen.queryByRole('button', { name: en['whaleUi.pinToPanel'] })).toBeNull()
   })
 })

@@ -17,7 +17,7 @@ afterEach(cleanup)
 
 const SID = 'bot-session-1' as SessionId
 
-function sessionsHook(owner: string | undefined) {
+function sessionsHook(owner: string | undefined, rightbar?: 'none') {
   const store = createSnapshotStore<SessionListState>({
     ids: [SID],
     phase: 'ready',
@@ -30,7 +30,9 @@ function sessionsHook(owner: string | undefined) {
         retainedBy: {},
         blank: false,
         updatedAt: 0,
-        ...(owner === undefined ? {} : { presentation: { owner, title: 'Session' } }),
+        ...(owner === undefined
+          ? {}
+          : { presentation: { owner, title: 'Session', ...(rightbar === undefined ? {} : { rightbar }) } }),
       },
     },
   })
@@ -60,10 +62,11 @@ function makeChatNodeProps(
   owner: string | undefined,
   locale: typeof zh = zh,
   turnProcess?: TurnProcessOwnerProps,
+  rightbar?: 'none',
 ): Omit<ChatNodeViewProps<'turn-process'>, 'node'> {
   return {
     sessionId: SID,
-    useSessions: sessionsHook(owner),
+    useSessions: sessionsHook(owner, rightbar),
     useDisclosure: () => ({ expanded: false, setExpanded: () => {}, toggle: () => {} }),
     useGroupAction: () => ({ current: null }),
     useTurnData: () => undefined,
@@ -99,7 +102,12 @@ function makeChatNodeProps(
   }
 }
 
-function renderAssistant(text: string, owner: string | undefined, status: 'running' | 'settled' = 'settled') {
+function renderAssistant(
+  text: string,
+  owner: string | undefined,
+  status: 'running' | 'settled' = 'settled',
+  options: { readonly rightbar?: 'none'; readonly pinWhaleUiToPanel?: () => void } = {},
+) {
   const node = assistantNode(text, status)
   const presentation = derivePresentationPolicy(
     createSnapshotStore('standard'),
@@ -108,7 +116,7 @@ function renderAssistant(text: string, owner: string | undefined, status: 'runni
   )
   return render(
     <AssistantNodeView
-      {...makeChatNodeProps(owner)}
+      {...makeChatNodeProps(owner, zh, undefined, options.rightbar)}
       node={node}
       fileMentions={() => undefined}
       usePresentation={bindSnapshotSelector(presentation)}
@@ -120,6 +128,7 @@ function renderAssistant(text: string, owner: string | undefined, status: 'runni
       sendWhaleUiAction={async () => ({ ok: true })}
       readWhaleUiState={() => ({})}
       saveWhaleUiState={() => {}}
+      {...(options.pinWhaleUiToPanel === undefined ? {} : { pinWhaleUiToPanel: options.pinWhaleUiToPanel })}
       useStore={selector => selector({
         snapshot: null, base: null, barrier: null, operations: [], lastSeenSeq: -1, collapsed: false, restoreError: null,
       })}
@@ -162,6 +171,17 @@ describe('Bot quiet NO_REPLY stripping', () => {
       .toEqual([{ kind: 'text', text: '```text\nhello\nNO_REPLY\n```' }])
     expect(stripBotQuietBlocks([{ kind: 'text', text: '```text\nNO_RE' }], true))
       .toEqual([{ kind: 'text', text: '```text\nNO_RE' }])
+  })
+
+  it('omits Pin to sidebar on inline whale-ui fences when presentation.rightbar is none', () => {
+    const markdown = '```whale-ui\nroot = Col([Text("Hello")])\n```'
+    const pinWhaleUiToPanel = vi.fn()
+    const ordinary = renderAssistant(markdown, 'dsh-bots:home', 'settled', { pinWhaleUiToPanel })
+    expect(ordinary.queryByRole('button', { name: zh['whaleUi.pinToPanel'] })).not.toBeNull()
+    cleanup()
+
+    const botNoRightbar = renderAssistant(markdown, 'dsh-bots:home', 'settled', { rightbar: 'none', pinWhaleUiToPanel })
+    expect(botNoRightbar.queryByRole('button', { name: zh['whaleUi.pinToPanel'] })).toBeNull()
   })
 })
 

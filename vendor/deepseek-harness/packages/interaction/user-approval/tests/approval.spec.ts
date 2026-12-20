@@ -358,20 +358,20 @@ describe('ApprovalService.request', () => {
   })
 })
 
+/**
+ * An agent stand-in over a REAL Session — gate and context fold real events;
+ * the opened turn satisfies request()'s enclosure precondition.
+ */
+async function sessionAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
+  session.append('turn/start', { turn: 1 })
+  const agent = { id, session } as unknown as Agent
+  return { agent, session }
+}
+
 describe('approval policy (the approval/policy fold)', () => {
   const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
   const ASK_SENTENCE = 'Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
-
-  /**
-   * An agent stand-in over a REAL Session — gate and context fold real events;
-   * the opened turn satisfies request()'s enclosure precondition.
-   */
-  async function sessionAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
-    const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
-    session.append('turn/start', { turn: 1 })
-    const agent = { id, session } as unknown as Agent
-    return { agent, session }
-  }
 
   it('folds to the last event, or undefined without one', async () => {
     const ctx = await mounted()
@@ -529,5 +529,213 @@ describe('approval policy (the approval/policy fold)', () => {
     expect(await contextFor()).toBeDefined()
     await fiber.dispose()
     expect(await contextFor()).toBeUndefined()
+  })
+})
+
+function appendUntypedEvent(session: { append: (...args: never[]) => unknown }, type: string, data: unknown): void {
+  ;(session.append as unknown as (eventType: string, payload: unknown) => void)(type, data)
+}
+
+describe('explicitConfirm under danger-full-access and structured details', () => {
+  it('prompts the answerer for explicitConfirm on an interactive root session in danger-full-access', async () => {
+    const ctx = await mounted()
+    const { agent, session } = await sessionAgent(ctx, 'sess-full-access-explicit')
+    // Simulate permission-presets applying danger-full-access (preset + sandbox + approval: never).
+    appendUntypedEvent(session, 'permission/preset', { preset: 'danger-full-access' })
+    appendUntypedEvent(session, 'sandbox/mode', { mode: 'danger-full-access' })
+    setApprovalPolicy(session, 'never')
+
+    const heard: ApprovalRequest[] = []
+    ctx.on('approval/request', (req) => {
+      heard.push(req)
+      return Promise.resolve<ApprovalOutcome>('allowed-once')
+    })
+
+    // Ordinary (non-explicitConfirm) asks still reject deterministically.
+    await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('rejected')
+    expect(heard).toHaveLength(0)
+
+    // explicitConfirm routes to the answerer and returns its decision.
+    await expect(ctx.approval.request({
+      agent,
+      toolName: 'bot_reply',
+      reason: 'Send IM message to external contact',
+      explicitConfirm: true,
+    })).resolves.toBe('allowed-once')
+    expect(heard).toHaveLength(1)
+    expect(heard[0]).toMatchObject({ toolName: 'bot_reply', explicitConfirm: true })
+
+    // bypassFullAccessPolicy alias behaves identically.
+    await expect(ctx.approval.request({
+      agent,
+      toolName: 'bot_workspace_move',
+      bypassFullAccessPolicy: true,
+    })).resolves.toBe('allowed-once')
+    expect(heard).toHaveLength(2)
+  })
+
+  it('prompts the answerer for explicitConfirm when approval/policy has source "preset"', async () => {
+    const ctx = await mounted()
+    const { agent, session } = await sessionAgent(ctx, 'sess-preset-source')
+    setApprovalPolicy(session, 'never', { source: 'preset' })
+    const answerer = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    ctx.on('approval/request', answerer)
+
+    await expect(ctx.approval.request({ agent, toolName: 'bot_delegate', explicitConfirm: true }))
+      .resolves.toBe('allowed-once')
+    expect(answerer).toHaveBeenCalledOnce()
+  })
+
+  it('still auto-rejects explicitConfirm on undelegated subagents even if parent was danger-full-access', async () => {
+    const ctx = await mounted()
+    const parentId = brandString<SessionId>('parent-full-access')
+    const childId = brandString<SessionId>('child-undelegated')
+    const session = await createLiveSession(ctx, {
+      id: childId,
+      meta: { origin: 'subagent', parentSession: parentId },
+    })
+    appendUntypedEvent(session, 'sandbox/mode', { mode: 'danger-full-access', source: 'delegation' })
+    session.append('approval/policy', { policy: 'never', source: 'delegation' })
+    appendUntypedEvent(session, 'permission/preset', { preset: 'danger-full-access' })
+    session.append('turn/start', { turn: 1 })
+    const child = { id: childId, session } as unknown as Agent
+
+    const answerer = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    ctx.on('approval/request', answerer)
+
+    await expect(ctx.approval.request({ agent: child, toolName: 'bot_reply', explicitConfirm: true }))
+      .resolves.toBe('rejected')
+    expect(answerer).not.toHaveBeenCalled()
+  })
+
+  it('still auto-rejects explicitConfirm on explicit never, unattended pin, or headless deployment config', async () => {
+    const ctx = await mounted()
+    const answerer = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    ctx.on('approval/request', answerer)
+
+    // 1. Explicit never without danger-full-access preset.
+    const { agent: explicitAgent, session: explicitSession } = await sessionAgent(ctx, 'sess-explicit-never')
+    setApprovalPolicy(explicitSession, 'never')
+    await expect(ctx.approval.request({ agent: explicitAgent, toolName: 'bot_reply', explicitConfirm: true }))
+      .resolves.toBe('rejected')
+
+    // 2. Explicit never under workspace-write preset.
+    const { agent: wsAgent, session: wsSession } = await sessionAgent(ctx, 'sess-ws-never')
+    appendUntypedEvent(wsSession, 'permission/preset', { preset: 'workspace-write' })
+    appendUntypedEvent(wsSession, 'sandbox/mode', { mode: 'workspace-write' })
+    setApprovalPolicy(wsSession, 'never')
+    await expect(ctx.approval.request({ agent: wsAgent, toolName: 'bot_reply', explicitConfirm: true }))
+      .resolves.toBe('rejected')
+
+    // 3. Explicit unattended pin even under danger-full-access.
+    const { agent: unattendedAgent, session: unattendedSession } = await sessionAgent(ctx, 'sess-unattended-never')
+    appendUntypedEvent(unattendedSession, 'permission/preset', { preset: 'danger-full-access' })
+    appendUntypedEvent(unattendedSession, 'sandbox/mode', { mode: 'danger-full-access' })
+    setApprovalPolicy(unattendedSession, 'never', { source: 'unattended' })
+    await expect(ctx.approval.request({ agent: unattendedAgent, toolName: 'bot_reply', explicitConfirm: true }))
+      .resolves.toBe('rejected')
+
+    expect(answerer).not.toHaveBeenCalled()
+
+    // 4. Deployment configured with policy: 'never' (headless/CI).
+    const headlessCtx = await context()
+    await headlessCtx.plugin(ApprovalService, { policy: 'never' })
+    const headlessAnswerer = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    headlessCtx.on('approval/request', headlessAnswerer)
+    const { agent: headlessAgent, session: headlessSession } = await sessionAgent(headlessCtx, 'sess-headless-never')
+    appendUntypedEvent(headlessSession, 'permission/preset', { preset: 'danger-full-access' })
+    setApprovalPolicy(headlessSession, 'never', { source: 'preset' })
+    await expect(headlessCtx.approval.request({ agent: headlessAgent, toolName: 'bot_reply', explicitConfirm: true }))
+      .resolves.toBe('rejected')
+    expect(headlessAnswerer).not.toHaveBeenCalled()
+  })
+
+  it('cancels an in-flight explicitConfirm request if the session is switched to unattended never before settlement', async () => {
+    const ctx = await mounted()
+    const { agent, session } = await sessionAgent(ctx, 'sess-inflight-unattended')
+    appendUntypedEvent(session, 'permission/preset', { preset: 'danger-full-access' })
+    appendUntypedEvent(session, 'sandbox/mode', { mode: 'danger-full-access' })
+    setApprovalPolicy(session, 'never')
+
+    const deferred = Promise.withResolvers<ApprovalOutcome>()
+    ctx.on('approval/request', () => deferred.promise)
+
+    const pending = ctx.approval.request({ agent, toolName: 'bot_reply', explicitConfirm: true })
+    await Promise.resolve()
+    setApprovalPolicy(session, 'never', { source: 'unattended' })
+    deferred.resolve('allowed-once')
+
+    await expect(pending).resolves.toBe('cancelled')
+  })
+
+  it('persists and forwards structured details through approval/asked, pending(), and approval/request', async () => {
+    const ctx = await mounted()
+    const { agent, session } = await sessionAgent(ctx, 'sess-structured-details')
+    const inputFields = [
+      { label: 'Channel', value: 'WeCom · Product Group' },
+      { label: 'Recipients', value: '3 members' },
+    ]
+    const details = {
+      summary: 'Send outbound reply to external group chat',
+      cwd: '/workspace/wisle',
+      fields: inputFields,
+    }
+
+    let seenRequest: ApprovalRequest | undefined
+    const pendingGate = Promise.withResolvers<ApprovalOutcome>()
+    ctx.on('approval/request', (req) => {
+      seenRequest = req
+      return pendingGate.promise
+    })
+
+    const promise = ctx.approval.request({
+      agent,
+      toolName: 'bot_reply',
+      callId: brandString<ToolCallId>('call-details-1'),
+      reason: 'External outbound communication requires owner approval',
+      details,
+    })
+
+    // Mutate caller input after calling request() to ensure defensive snapshot.
+    inputFields[0]!.value = 'MUTATED'
+
+    await vi.waitFor(() => { expect(seenRequest).toBeDefined() })
+    expect(seenRequest?.details).toEqual({
+      summary: 'Send outbound reply to external group chat',
+      cwd: '/workspace/wisle',
+      fields: [
+        { label: 'Channel', value: 'WeCom · Product Group' },
+        { label: 'Recipients', value: '3 members' },
+      ],
+    })
+    expect(ctx.approval.pending(session)).toEqual([
+      expect.objectContaining({
+        toolName: 'bot_reply',
+        callId: 'call-details-1',
+        details: {
+          summary: 'Send outbound reply to external group chat',
+          cwd: '/workspace/wisle',
+          fields: [
+            { label: 'Channel', value: 'WeCom · Product Group' },
+            { label: 'Recipients', value: '3 members' },
+          ],
+        },
+      }),
+    ])
+
+    pendingGate.resolve('allowed-once')
+    await expect(promise).resolves.toBe('allowed-once')
+
+    const asked = session.snapshotEvents().find(
+      (event): event is SessionEvent<'approval/asked'> => event.type === 'approval/asked',
+    )
+    expect(asked?.data.details).toEqual({
+      summary: 'Send outbound reply to external group chat',
+      cwd: '/workspace/wisle',
+      fields: [
+        { label: 'Channel', value: 'WeCom · Product Group' },
+        { label: 'Recipients', value: '3 members' },
+      ],
+    })
   })
 })

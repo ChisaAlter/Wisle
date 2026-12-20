@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { ApprovalCard } from './ApprovalCard.tsx'
 import { ApprovalPanel } from './ApprovalPanel.tsx'
-import { PendingApproval } from './contract/slots.ts'
+import { PendingApproval, type ApprovalRequestDetails } from './contract/slots.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
 export type {
@@ -19,6 +19,8 @@ export type {
   ApprovalDecision,
   ApprovalDetailOwnerProps,
   ApprovalPresentationRequest,
+  ApprovalRequestDetailField,
+  ApprovalRequestDetails,
   PendingApproval,
 } from './contract/slots.ts'
 export type { ApprovalKey } from './locales.ts'
@@ -44,6 +46,7 @@ async function answerApproval(
 ): Promise<ClientApprovalOutcome> {
   const sessionId = ctx.sessions.scopeOf(owner)
   if (sessionId === undefined) return next()
+  const details = (request as { readonly details?: ApprovalRequestDetails }).details
   const pending = new PendingApproval(sessionId, {
     ...request.requester === undefined ? {} : { requester: request.requester },
     ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
@@ -53,6 +56,7 @@ async function answerApproval(
       : { callId: request.callId }),
     ...(request.reason === undefined ? {} : { reason: request.reason }),
     ...(request.displayReason === undefined ? {} : { displayReason: request.displayReason }),
+    ...(details === undefined ? {} : { details }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   })
   const completed = Promise.withResolvers<void>()

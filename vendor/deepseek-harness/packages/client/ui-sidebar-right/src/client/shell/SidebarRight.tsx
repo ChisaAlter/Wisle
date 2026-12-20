@@ -47,7 +47,7 @@ import { dockLabels } from '../labels.ts'
 import type { SidebarRightFlash, SidebarRightOpenTabOptions } from '../service.ts'
 import type { SidebarRightTabDefinition } from '../tab-registry.ts'
 import type { createSidebarRightStore, SurfaceState } from '../stores.ts'
-import { canCloseTab } from '../stores.ts'
+import { canCloseTab, isRightbarDisabledPresentation } from '../stores.ts'
 import type { TabOccurrence } from '../tab-domain.ts'
 import type { SidebarRightTabNavigation } from '../contract/slots.ts'
 import type { TabHookContext } from '../tab-info.ts'
@@ -409,9 +409,9 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
  * measured and the automatic fullscreen rule of its frame width.
  */
 export function RightbarSeat({
-  sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom, reportAutoFullscreen,
-  openTab, closeTab, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, occurrence, retainTab,
-  active, useShortcuts, splitPane, toggleFullscreen, useFlash,
+  sessionId, width, viewportWidth, canShow, useSessions, useStore, actions, t, renderSlot, syncPresentation, measureRoom,
+  reportAutoFullscreen, openTab, closeTab, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, occurrence,
+  retainTab, active, useShortcuts, splitPane, toggleFullscreen, useFlash,
 }: RightbarSeatProps): ReactNode {
   const { getTriggerProps } = useContextMenu()
   const getTabTriggerProps: PanelProps['getTabTriggerProps'] = (tab, paneId, handlers) =>
@@ -419,10 +419,11 @@ export function RightbarSeat({
   // One store instance per session, so this map holds this session's surface.
   const tabMenuOpen = useContextMenuTarget(target => target?.kind === 'tab' && target.value.sessionId === sessionId)
   const shortcuts = useShortcuts(entries => entries)
+  const rightbarDisabled = useSessions(state => isRightbarDisabledPresentation(state.byId[sessionId]?.presentation))
   const surface = useStore(state => state.bySession[sessionId])
-  const shown = active && surface !== undefined && surface.layout.expanded
+  const shown = active && !rightbarDisabled && surface !== undefined && surface.layout.expanded
   const autoFullscreen = viewportWidth < 768
-  const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'
+  const fullscreen = !rightbarDisabled && (autoFullscreen || surface?.layout.mode === 'fullscreen')
   const panelRef = useRef<HTMLDivElement | null>(null)
   // A reading never re-renders anything: the service applies it when it splits.
   const reportRoom = useCallback((fits: ReadonlyMap<PaneId, HalvesFit>): void => {
@@ -431,8 +432,8 @@ export function RightbarSeat({
   const track = shown && !autoFullscreen
 
   useEffect(() => {
-    if (active && surface === undefined) actions.open(sessionId)
-  }, [actions, sessionId, surface, active])
+    if (active && !rightbarDisabled && surface === undefined) actions.open(sessionId)
+  }, [actions, sessionId, surface, active, rightbarDisabled])
 
   useLayoutEffect(() => {
     if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
@@ -449,12 +450,16 @@ export function RightbarSeat({
   // completes. Normal presentation and zero-duration transitions report before paint.
   useLayoutEffect(() => {
     if (!active) return
+    if (rightbarDisabled) {
+      syncPresentation({ shown: false, track: false, fullscreen: false })
+      return
+    }
     let disposed = false
     const reportWhenCovered = (): void => {
       if (disposed) return
       // A shown panel renders unconditionally and attaches its ref before this effect.
-      const entering = shown && fullscreen
-        ? (panelRef.current as HTMLDivElement).getAnimations({ subtree: true }).filter(animation =>
+      const entering = shown && fullscreen && panelRef.current !== null
+        ? panelRef.current.getAnimations({ subtree: true }).filter(animation =>
           'transitionProperty' in animation && animation.transitionProperty === 'transform'
           && animation.playState !== 'finished' && animation.playState !== 'idle')
         : []
@@ -467,7 +472,7 @@ export function RightbarSeat({
     }
     reportWhenCovered()
     return () => { disposed = true }
-  }, [sessionId, shown, track, fullscreen, syncPresentation, active])
+  }, [sessionId, shown, track, fullscreen, syncPresentation, active, rightbarDisabled])
   // Leaving is part of that report: a seat that unmounts with its session must
   // hand the track back rather than leave one sized for a surface nobody draws.
   useLayoutEffect(() => active
@@ -478,7 +483,7 @@ export function RightbarSeat({
   // store as the runtime minted it and reconciles on the store's own commits,
   // on screen or not.
 
-  if (surface === undefined) return null
+  if (rightbarDisabled || surface === undefined) return null
   const panel: PanelProps = {
     sessionId, actions, t, renderSlot, surface, openTab, closeTab, getTabTriggerProps, tabMenuOpen, useTabTypes, useTabNavigation,
     useStore, useFlash, occurrence,

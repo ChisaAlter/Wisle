@@ -19,7 +19,7 @@ export const SESSION = 's-test' as SessionId
 const t = ((key: string) => key) as Parameters<typeof guideDefinition>[0]
 
 /** Construct a controller without publishing its Session or creating its surface. */
-export function controllerHarness() {
+export function controllerHarness(options: { readonly isRightbarDisabled?: (sessionId: string) => boolean } = {}) {
   const tabs = new SidebarRightTabRegistry(new Context())
   tabs.register(guideDefinition(t))
   tabs.register({
@@ -27,12 +27,18 @@ export function controllerHarness() {
     title: address => address.slice(address.lastIndexOf('/') + 1),
   })
   const pin = vi.fn<(address: string, signal: AbortSignal) => void>()
+  const isRightbarDisabled = options.isRightbarDisabled ?? (() => false)
   const { controller, adopt, forget, show, measure } = createSidebarRightController(tabs, pin, {
     autoFullscreen: () => false,
     openWithFocus: (_sessionId, open) => { open() },
     closeWithFocus: (_sessionId, _paneId, close) => { close() },
+    isRightbarDisabled,
   })
-  const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'seed' }), kind => tabs.get(kind)?.floatingOnly === true).create()
+  const instance = createSidebarRightStore(
+    () => ({ kind: 'guide', title: 'seed' }),
+    kind => tabs.get(kind)?.floatingOnly === true,
+    isRightbarDisabled,
+  ).create()
   const unadopt = adopt(SESSION, instance)
   const layout = (): LayoutState => {
     const surface = instance.getSnapshot().bySession[SESSION]

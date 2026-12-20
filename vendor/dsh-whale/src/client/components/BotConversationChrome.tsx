@@ -110,7 +110,11 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
     : undefined;
 
   return (
-    <div className="dsh-bots-conv-lead" data-dsh-bots-conv-leading={bot.id}>
+    <div
+      className="dsh-bots-conv-lead"
+      data-dsh-bots-conv-leading={bot.id}
+      data-conversation-leading-title="true"
+    >
       <div
         className="dsh-bots-pmenu-wrap"
         onPointerEnter={(event) => {
@@ -254,17 +258,11 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
 export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
   const bot = useBotBySessionId(sessionId);
   const { locale, tr } = useBotsLocale();
-  const needsYouCount = useBotsState((state) => (bot ? (state.needsYou[bot.id] ?? bot.needsYouCount ?? 0) : 0));
-  const [toolbarRevealed, setToolbarRevealed] = useState(false);
 
   if (!bot) {
     return null;
   }
 
-  const workbenchLabel = locale === 'zh-CN' ? '工作台' : 'Workbench';
-  const homeLabel = needsYouCount > 0
-    ? `${workbenchLabel} (${needsYouCount})`
-    : workbenchLabel;
   const pauseLabel = bot.paused ? tr('bots.row.resume', 'Resume bot') : tr('bots.row.pause', 'Pause bot');
   const settingsLabel = locale === 'zh-CN' ? '队友设置' : 'Bot settings';
 
@@ -273,69 +271,29 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
       <span className="dsh-bots-conv-actions-sep" aria-hidden="true" />
       <div
         className="dsh-bots-conv-toolbar"
-        data-revealed={toolbarRevealed || bot.paused ? 'true' : 'false'}
         data-pinned={bot.paused ? 'true' : 'false'}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== 'touch') {
-            setToolbarRevealed(true);
-          }
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType !== 'touch') {
-            setToolbarRevealed(false);
-          }
-        }}
       >
         <button
           type="button"
-          className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-primary"
-          title={homeLabel}
-          aria-label={homeLabel}
-          data-dsh-bots-conv-action="home"
-          onClick={() => botsStore.setRightPanelTab('home', bot.id)}
+          className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
+          title={pauseLabel}
+          aria-label={pauseLabel}
+          aria-pressed={Boolean(bot.paused)}
+          data-dsh-bots-conv-action="pause"
+          onClick={() => void botsStore.updateBot(bot.id, { paused: !bot.paused })}
         >
-          <span className="dsh-bots-conv-icon-wrap">
-            <IconHome size={16} />
-            {needsYouCount > 0 && (
-              <span className="dsh-bots-conv-icon-badge" aria-hidden="true">
-                {needsYouCount > 99 ? '99+' : needsYouCount}
-              </span>
-            )}
-          </span>
-          <span className="dsh-bots-reveal-label">
-            <span className="dsh-bots-reveal-clip">
-              <span className="dsh-bots-reveal-text">{workbenchLabel}</span>
-            </span>
-          </span>
+          {bot.paused ? <IconPlay size={16} /> : <IconPause size={16} />}
         </button>
-
-        <span className="dsh-bots-reveal-slot">
-          <span className="dsh-bots-reveal-slot-clip">
-            <span className="dsh-bots-reveal-slot-inner">
-              <button
-                type="button"
-                className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
-                title={pauseLabel}
-                aria-label={pauseLabel}
-                aria-pressed={Boolean(bot.paused)}
-                data-dsh-bots-conv-action="pause"
-                onClick={() => void botsStore.updateBot(bot.id, { paused: !bot.paused })}
-              >
-                {bot.paused ? <IconPlay size={16} /> : <IconPause size={16} />}
-              </button>
-              <button
-                type="button"
-                className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
-                title={settingsLabel}
-                aria-label={settingsLabel}
-                data-dsh-bots-conv-action="settings"
-                onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel' })}
-              >
-                <IconSettings size={16} />
-              </button>
-            </span>
-          </span>
-        </span>
+        <button
+          type="button"
+          className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
+          title={settingsLabel}
+          aria-label={settingsLabel}
+          data-dsh-bots-conv-action="settings"
+          onClick={() => botsStore.openBotSettings(bot.id, { host: 'page' })}
+        >
+          <IconSettings size={16} />
+        </button>
       </div>
     </div>
   );
@@ -353,6 +311,7 @@ export interface BotConversationFrameProps {
   children: ReactNode;
   sessionId?: string | null;
   renderFirstScreen?: (bot: BotRecord, onDismiss: () => void) => ReactNode;
+  renderTaskDeck?: (bot: BotRecord, sessionId: string) => ReactNode;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -388,6 +347,7 @@ export function BotConversationFrame({
   children,
   sessionId,
   renderFirstScreen,
+  renderTaskDeck,
 }: BotConversationFrameProps) {
   const { tr } = useBotsLocale();
   const activeBotId = useBotsState((state) => state.activeBotId);
@@ -403,8 +363,65 @@ export function BotConversationFrame({
     return activeSessionId ? state.sessionToBotIndex.get(activeSessionId) ?? null : null;
   });
 
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
   const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
+
+  // Mirror live composer CSS vars published on `[data-conversation-scroll]` onto
+  // `.dsh-bots-conv-frame` so floating Task Deck and Pending Jump Pill inherit them
+  // (never mirror `--dsh-conversation-viewport-height`, which excludes `.dsh-bots-first-dock`).
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!bot || !frame) {
+      return undefined;
+    }
+    const VAR_NAMES = ['--dsh-composer-height', '--dsh-composer-live-height'] as const;
+    let scrollerObserver: MutationObserver | null = null;
+    let observedScroller: HTMLElement | null = null;
+
+    const syncVars = (scroller: HTMLElement | null) => {
+      if (!scroller) return;
+      for (const name of VAR_NAMES) {
+        const value = scroller.style.getPropertyValue(name);
+        if (value === frame.style.getPropertyValue(name)) continue;
+        if (value) frame.style.setProperty(name, value);
+        else frame.style.removeProperty(name);
+      }
+    };
+
+    const bindScroller = () => {
+      const next = frame.querySelector<HTMLElement>('[data-conversation-scroll]');
+      if (next === observedScroller) {
+        syncVars(next);
+        return;
+      }
+      scrollerObserver?.disconnect();
+      scrollerObserver = null;
+      observedScroller = next;
+      syncVars(next);
+      if (next && typeof MutationObserver !== 'undefined') {
+        scrollerObserver = new MutationObserver(() => syncVars(next));
+        scrollerObserver.observe(next, { attributes: true, attributeFilter: ['style'] });
+      }
+    };
+
+    bindScroller();
+    let treeObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      treeObserver = new MutationObserver(() => {
+        if (observedScroller && observedScroller.isConnected) return;
+        bindScroller();
+      });
+      treeObserver.observe(frame, { childList: true, subtree: true });
+    }
+    return () => {
+      treeObserver?.disconnect();
+      scrollerObserver?.disconnect();
+      for (const name of VAR_NAMES) {
+        frame.style.removeProperty(name);
+      }
+    };
+  }, [bot?.id, effectiveSessionId]);
 
   const kickoff = bot?.kickoff ?? null;
   const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== 'ready');
@@ -486,8 +503,10 @@ export function BotConversationFrame({
   }
 
   const showPausedBanner = Boolean(bot.paused);
+  const resolvedBotSessionId = effectiveSessionId || bot.chatSessionId || bot.homeSessionId || '';
+  const taskDeckNode = renderTaskDeck ? renderTaskDeck(bot, resolvedBotSessionId) : null;
 
-  if (!showPausedBanner && !showFirstScreen) {
+  if (!showPausedBanner && !showFirstScreen && !taskDeckNode) {
     return <>{children}</>;
   }
 
@@ -498,7 +517,12 @@ export function BotConversationFrame({
   ) : null;
 
   return (
-    <div className="dsh-bots-conv-frame" data-dsh-bots-conv-frame={bot.id}>
+    <div
+      ref={frameRef}
+      className="dsh-bots-conv-frame"
+      data-dsh-bots-conv-frame={bot.id}
+      data-dsh-bot-rightbar="none"
+    >
       {showPausedBanner && (
         <div className="dsh-bots-paused-banner" role="status">
           <div className="dsh-bots-paused-banner-left">
@@ -527,6 +551,7 @@ export function BotConversationFrame({
         </div>
       )}
       {children}
+      {taskDeckNode}
       {firstScreenNode && !isDocked && (
         <div className="dsh-bots-first-overlay" data-dsh-bots-first-surface="overlay">
           {firstScreenNode}

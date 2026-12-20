@@ -32,6 +32,19 @@ export function ApprovalRequestId(id: string): ApprovalRequestId {
  */
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
 
+/** One labeled display field attached to a non-shell or structured approval request. */
+export interface ApprovalDetailField {
+  readonly label: string
+  readonly value: string
+}
+
+/** Structured display context carried on non-shell or host-composed approval requests. */
+export interface ApprovalRequestDetails {
+  readonly summary?: string
+  readonly cwd?: string
+  readonly fields?: readonly ApprovalDetailField[]
+}
+
 /** Host-read execution identity and call, independent of the presenting conversation. */
 export interface ApprovalRequester {
   readonly sessionId: SessionId
@@ -48,13 +61,15 @@ declare module '@deepseek-ai/dsh-session/types' {
      * it with the `approval/decided` that always follows; `toolName` is the
      * tool the question is about, `callId` the exact tool call when the asker
      * had one, `reason` the asker's human-readable explanation (e.g. a hook's
-     * permission-decision reason).
+     * permission-decision reason), and `details` optional structured display
+     * context for non-shell or host-composed approvals.
      */
     'approval/asked': {
       id: ApprovalRequestId
       toolName: string
       callId?: ToolCallId
       reason?: string
+      details?: ApprovalRequestDetails
     }
     /**
      * The outcome of a prior `approval/asked` (same `id`) — log-only audit.
@@ -82,6 +97,13 @@ export interface ApprovalRequestEvent {
   readonly callId?: ToolCallId
   /** Human-readable reason supplied by the asker. */
   readonly reason?: string
+  /** Structured display context for non-shell or host-composed approval prompts. */
+  readonly details?: ApprovalRequestDetails
+  /**
+   * When true on an interactive root session in `danger-full-access`, routes
+   * the request to the answerer instead of silently auto-rejecting.
+   */
+  readonly explicitConfirm?: boolean
   /** Localized presentation only; never persisted in approval audit events. */
   readonly displayReason?: { readonly en: string; readonly [locale: string]: string }
   /** Cancellation lifetime of the pending request. */

@@ -23,7 +23,7 @@ import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the `useMobile` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
-import type { createSidebarRightStore } from '../stores.ts'
+import { isRightbarDisabledPresentation, type createSidebarRightStore } from '../stores.ts'
 import css from './ExpandButton.module.css'
 
 /** The button's props: the header corner seat, the shared store, and copy. */
@@ -34,14 +34,15 @@ export type ExpandButtonProps =
   & InjectFace<{ hooks: { shortcuts: HostObservable<readonly ShortcutCatalogEntry[]> } }>
 
 /** Opens a collapsed panel; when expanded, hides and disables on mobile devices and renders nothing on desktop devices. */
-export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, useMobile }: ExpandButtonProps): ReactNode {
+export function ExpandButton({ sessionId, useSessions, useStore, actions, t, useShortcuts, useMobile }: ExpandButtonProps): ReactNode {
   // A session with no surface yet is collapsed: the panel seat materializes the
   // surface on its own mount, and until then there is nothing expanded.
+  const rightbarDisabled = useSessions(state => isRightbarDisabledPresentation(state.byId[sessionId]?.presentation))
   const shortcut = useShortcuts(entries => entries.find(entry => entry.id === 'sidebar.right.toggle'))
   const expanded = useStore(state => state.bySession[sessionId]?.layout.expanded ?? false)
   const mobile = useMobile()
   const expand = useCallback(() => { actions.setExpanded(sessionId, true) }, [actions, sessionId])
-  if (expanded && !mobile) return null
+  if (rightbarDisabled || (expanded && !mobile)) return null
   return (
     <Tooltip label={t('chrome.expand')} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} disabled={expanded}>
       <Button

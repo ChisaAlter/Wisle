@@ -69,23 +69,136 @@ export async function verifyClientBundleFreshness(rootDir, runtimeRoot, options 
 async function waitForLayoutSettled(page) {
   await page.evaluate(async () => {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    await Promise.allSettled(
-      document.getAnimations()
-        .filter((anim) => anim.effect?.getComputedTiming().endTime !== Infinity)
-        .map((anim) => anim.finished),
-    );
+    const finiteRunning = document.getAnimations().filter((anim) => {
+      if (anim.playState !== 'running') return false;
+      const endTime = anim.effect?.getComputedTiming().endTime;
+      return typeof endTime === 'number' && Number.isFinite(endTime);
+    });
+    if (finiteRunning.length > 0) {
+      await Promise.race([
+        Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    }
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
 }
 
 /**
- * Open a bot conversation in `desktopTabs` mode and audit DOM + rendered pixel ink alignment
- * across a `zh-CN` / `en-US` × `light` / `dark` matrix on the provided Playwright `browser`.
+ * Assert a specific header button is visible and meets the strict single-row desktop geometry
+ * (`30 ± 0.5px` height, `|centerY - innerCenterY| <= 0.5px`).
+ * @param {any} page
+ * @param {{ headerSelector: string, controlSelector: string, label: string, innerCenterY: number }} opts
+ */
+async function assertHeaderControlAligned(page, opts) {
+  const box = await page.evaluate(
+    (/** @type {{ headerSelector: string, controlSelector: string }} */ params) => {
+      const header = document.querySelector(params.headerSelector);
+      const el = header?.querySelector(params.controlSelector);
+      if (!el) return null;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return null;
+      const r = el.getBoundingClientRect();
+      return {
+        width: r.width,
+        height: r.height,
+        centerY: (r.top + r.bottom) / 2,
+      };
+    },
+    { headerSelector: opts.headerSelector, controlSelector: opts.controlSelector },
+  );
+  assert.ok(box, `${opts.label} (${opts.controlSelector}) must be visible in desktop single-row header`);
+  const heightDelta = Math.abs(box.height - 30);
+  const midDelta = Math.abs(box.centerY - opts.innerCenterY);
+  assert.ok(
+    heightDelta <= 0.5,
+    `${opts.label} height ${box.height.toFixed(2)}px != 30px (±0.5px)`,
+  );
+  assert.ok(
+    midDelta <= 0.5,
+    `${opts.label} midDelta ${midDelta.toFixed(2)}px exceeds 0.5px (centerY=${box.centerY.toFixed(2)}, headerCenterY=${opts.innerCenterY.toFixed(2)})`,
+  );
+}
+
+/**
+ * Dismiss welcome / API-key onboarding modals when present on a fresh profile/page.
+ * @param {any} page
+ * @param {number} [timeout]
+ */
+async function dismissOnboardingIfVisible(page, timeout = 2500) {
+  const continueBtn = page.getByRole('button', { name: /^(继续|Continue)$/ });
+  if (await continueBtn.isVisible({ timeout }).catch(() => false)) {
+    await continueBtn.click();
+    await continueBtn.waitFor({ state: 'detached', timeout: 5000 }).catch((/** @type {unknown} */ err) => {
+      console.debug?.('header-alignment: welcome dialog already detached:', err instanceof Error ? err.message : String(err));
+    });
+  }
+  const laterBtn = page.getByRole('button', { name: /^(稍后配置|Later|Configure later|Skip)$/ });
+  if (await laterBtn.isVisible({ timeout: 500 }).catch(() => false)) {
+    await laterBtn.click();
+    await laterBtn.waitFor({ state: 'detached', timeout: 5000 }).catch((/** @type {unknown} */ err) => {
+      console.debug?.('header-alignment: onboarding dialog already detached:', err instanceof Error ? err.message : String(err));
+    });
+  }
+}
+
+/**
+ * Ensure an active non-blank ordinary session is open so `[data-panel-toggle="rightbar"]`
+ * can be audited alongside bot sessions.
+ * @param {any} page
+ * @param {string} ordinaryPrompt
+ */
+async function openOrCreateOrdinarySession(page, ordinaryPrompt) {
+  await dismissOnboardingIfVisible(page, 1000);
+  const existingRow = page.locator('[data-dsh-frame-region="sidebar"]').getByText(ordinaryPrompt).first();
+  if (await existingRow.isVisible().catch(() => false)) {
+    await existingRow.click();
+    await page.locator('[data-dsh-bots-conv-leading]').waitFor({ state: 'detached' });
+    return;
+  }
+  const newTabBtn = page.locator('[data-dsh-session-tab-new], [data-dsh-sidebar-new]').first();
+  await newTabBtn.waitFor({ state: 'visible' });
+  await newTabBtn.click();
+  await page.locator('[data-dsh-bots-conv-leading]').waitFor({ state: 'detached' });
+  await dismissOnboardingIfVisible(page, 1500);
+  const editor = page.locator('[data-composer-input][contenteditable="true"], [data-lexical-editor="true"][contenteditable="true"]').first();
+  await editor.waitFor({ state: 'visible' });
+  const sendBtn = page.getByRole('button', { name: /^(发送消息|Send message|发送|Send)$/i }).first();
+  const rightbarToggle = page.locator('[data-dsh-header][data-desktop-single-header="true"]').first().locator('[data-panel-toggle="rightbar"]');
+
+  // Type into the initialized contentEditable Lexical composer and wait for Send to flip enabled
+  // (ComposerContentEditable renders contentEditable="false" until Lexical mounts, and
+  // Playwright's `isEnabled()` does not wait for a disabled button to become enabled).
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+A').catch(() => undefined);
+    await page.keyboard.press('Backspace').catch(() => undefined);
+    await page.keyboard.type(ordinaryPrompt);
+    const enabled = await page.locator('button[aria-label="发送消息"]:not([disabled]), button[aria-label="Send message"]:not([disabled]), button[aria-label="发送"]:not([disabled]), button[aria-label="Send"]:not([disabled])')
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (enabled && await sendBtn.isEnabled().catch(() => false)) {
+      await sendBtn.click();
+    } else {
+      await page.keyboard.press('Enter');
+    }
+    const mounted = await rightbarToggle.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
+    if (mounted) return;
+  }
+}
+
+/**
+ * Open a bot conversation and an ordinary conversation in `desktopTabs` mode and audit DOM +
+ * rendered pixel ink alignment across a `zh-CN` / `en-US` × `light` / `dark` matrix on the
+ * provided Playwright `browser`.
  * @param {any} browser
  * @param {{
  *   url: string,
  *   outputDir: string,
  *   botName: string,
+ *   ordinaryPrompt?: string,
  *   locales?: readonly string[],
  *   themes?: readonly ('light' | 'dark')[],
  * }} options
@@ -93,8 +206,10 @@ async function waitForLayoutSettled(page) {
 export async function auditDesktopTabsHeaderMatrix(browser, options) {
   const locales = options.locales ?? ['zh-CN', 'en-US'];
   const themes = options.themes ?? ['light', 'dark'];
+  const ordinaryPrompt = options.ordinaryPrompt ?? 'Ordinary header alignment check';
+  const headerSelector = '[data-dsh-header][data-desktop-single-header="true"]';
   await fs.mkdir(options.outputDir, { recursive: true });
-  /** @type {Array<{ name: string, locale: string, theme: string, ok: boolean, violations: string[], measurements: ReturnType<typeof auditHeaderAlignment>['measurements'] }>} */
+  /** @type {Array<{ name: string, kind: 'bot' | 'ordinary', locale: string, theme: string, ok: boolean, violations: string[], measurements: ReturnType<typeof auditHeaderAlignment>['measurements'] }>} */
   const results = [];
 
   for (const locale of locales) {
@@ -104,6 +219,16 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
       locale,
     });
     page.setDefaultTimeout(15_000);
+    /** @type {string[]} */
+    const consoleErrors = [];
+    /** @type {string[]} */
+    const pageErrors = [];
+    page.on('console', (/** @type {any} */ msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (/** @type {any} */ err) => {
+      pageErrors.push(err instanceof Error ? err.message : String(err));
+    });
     await page.addInitScript(() => {
       window.localStorage.setItem('dsh.desktop.shellMode.v1', 'tabs');
       document.addEventListener('DOMContentLoaded', () => {
@@ -115,18 +240,24 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
     }));
     try {
       await page.goto(options.url, { waitUntil: 'load' });
-      const continueBtn = page.getByRole('button', { name: /^(继续|Continue)$/ });
-      if (await continueBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
-        await continueBtn.click();
-      }
       await page.waitForFunction(() => typeof (/** @type {any} */ (window)).__dshWhaleOpen === 'function');
+      await dismissOnboardingIfVisible(page, 2500);
       await page.getByText(options.botName, { exact: true }).first().waitFor();
       await page.evaluate(() => (/** @type {any} */ (window)).__dshWhaleOpen());
-      const header = page.locator('[data-dsh-header][data-desktop-single-header="true"]').first();
+      const header = page.locator(headerSelector).first();
       await header.waitFor({ state: 'visible' });
       await header.locator('[data-dsh-bots-conv-leading]').waitFor({ state: 'visible' });
-      await header.locator('[data-dsh-bots-conv-action="home"]').waitFor({ state: 'visible' });
-      await header.locator('[data-panel-toggle="rightbar"]').waitFor({ state: 'visible' });
+      await header.locator('[data-dsh-bots-conv-action="task-deck"]').waitFor({ state: 'visible' });
+      assert.equal(
+        await header.locator('[data-dsh-bots-conv-action="home"]').count(),
+        0,
+        'removed legacy [data-dsh-bots-conv-action="home"] button must not mount on bot sessions',
+      );
+      assert.equal(
+        await header.locator('[data-panel-toggle="rightbar"]').count(),
+        0,
+        '[data-panel-toggle="rightbar"] must be absent on rightbar=none bot sessions',
+      );
       // Wait briefly for the directory opener split pill when open-in-app is mounted.
       await header.locator('[data-open-target="directory"]').waitFor({ state: 'visible', timeout: 5000 }).catch((/** @type {unknown} */ err) => {
         console.debug?.('header-alignment: open-in-app pill not mounted:', err instanceof Error ? err.message : String(err));
@@ -141,8 +272,13 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
           await page.locator('body:not([data-ds-dark-theme])').waitFor({ timeout: 5000 });
         }
         await waitForLayoutSettled(page);
-        const snapshot = await page.evaluate(collectHeaderRowDomMetrics, {
-          headerSelector: '[data-dsh-header][data-desktop-single-header="true"]',
+        assert.equal(await header.locator('[data-panel-toggle="rightbar"]').count(), 0);
+        const snapshot = await page.evaluate(collectHeaderRowDomMetrics, { headerSelector });
+        await assertHeaderControlAligned(page, {
+          headerSelector,
+          controlSelector: '[data-dsh-bots-conv-action="task-deck"]',
+          label: `${caseName} bot task-deck toggle`,
+          innerCenterY: snapshot.innerCenterY,
         });
         const pngBuf = await header.screenshot({ animations: 'disabled' });
         await fs.writeFile(path.join(options.outputDir, `header-${caseName}.png`), pngBuf);
@@ -150,6 +286,7 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
         console.log(formatHeaderAlignmentReport(caseName, audit));
         results.push({
           name: caseName,
+          kind: 'bot',
           locale,
           theme,
           ok: audit.ok,
@@ -157,6 +294,63 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
           measurements: audit.measurements,
         });
       }
+
+      // Switch to an ordinary (non-bot) session and confirm `[data-panel-toggle="rightbar"]`
+      // remains present & aligned while bot-only controls stay absent.
+      await openOrCreateOrdinarySession(page, ordinaryPrompt);
+      await header.locator('[data-panel-toggle="rightbar"]').waitFor({ state: 'visible' });
+      assert.equal(
+        await header.locator('[data-dsh-bots-conv-action="task-deck"]').count(),
+        0,
+        '[data-dsh-bots-conv-action="task-deck"] must not mount on ordinary sessions',
+      );
+      assert.equal(
+        await header.locator('[data-dsh-bots-conv-leading]').count(),
+        0,
+        '[data-dsh-bots-conv-leading] must not mount on ordinary sessions',
+      );
+
+      for (const theme of themes) {
+        const caseName = `ordinary-${locale}-${theme}`;
+        await page.emulateMedia({ colorScheme: theme });
+        if (theme === 'dark') {
+          await page.locator('body[data-ds-dark-theme]').waitFor({ timeout: 5000 });
+        } else {
+          await page.locator('body:not([data-ds-dark-theme])').waitFor({ timeout: 5000 });
+        }
+        await waitForLayoutSettled(page);
+        const snapshot = await page.evaluate(collectHeaderRowDomMetrics, { headerSelector });
+        await assertHeaderControlAligned(page, {
+          headerSelector,
+          controlSelector: '[data-panel-toggle="rightbar"]',
+          label: `${caseName} ordinary rightbar toggle`,
+          innerCenterY: snapshot.innerCenterY,
+        });
+        const pngBuf = await header.screenshot({ animations: 'disabled' });
+        await fs.writeFile(path.join(options.outputDir, `header-${caseName}.png`), pngBuf);
+        const audit = auditHeaderAlignment(pngBuf, snapshot);
+        console.log(formatHeaderAlignmentReport(caseName, audit));
+        results.push({
+          name: caseName,
+          kind: 'ordinary',
+          locale,
+          theme,
+          ok: audit.ok,
+          violations: audit.violations,
+          measurements: audit.measurements,
+        });
+      }
+
+      assert.deepEqual(pageErrors, [], `unexpected page errors during ${locale} header audit: ${pageErrors.join('; ')}`);
+      const cordisProxyErrors = consoleErrors.filter((line) => /without inject/i.test(line));
+      assert.deepEqual(
+        cordisProxyErrors,
+        [],
+        `Cordis Proxy inject errors during ${locale} header audit: ${cordisProxyErrors.join('; ')}`,
+      );
+    } catch (error) {
+      await page.screenshot({ path: path.join(options.outputDir, `failure-${locale}.png`) }).catch(() => undefined);
+      throw error;
     } finally {
       await page.close();
     }
@@ -336,10 +530,18 @@ async function runCli() {
           return { provider, id, name: 'Header QA Model' };
         }
         async *stream() {
+          const text = 'Header QA ready.';
+          yield { type: 'block-start', index: 0, blockType: 'text' };
+          yield { type: 'text-delta', index: 0, text };
+          yield { type: 'block-end', index: 0, block: { type: 'text', text } };
           yield { type: 'finish', reason: { kind: 'stop' } };
         }
       }
       app.ctx.llm.registerAdapter(['scripted'], new Scripted());
+
+      const qaWorkspaceDir = path.join(home, 'qa-workspace');
+      await fs.mkdir(qaWorkspaceDir, { recursive: true });
+      await app.ctx.get?.('workspaceController')?.create?.({ path: qaWorkspaceDir });
 
       const url = resolveEntryUrl(app.ctx, port);
       const webRequire = createRequire(path.join(runtimeRoot, 'apps', 'web', 'package.json'));
@@ -349,8 +551,8 @@ async function runCli() {
 
       const botName = '鱼鱼';
       await seedBotInProfile(browser, url, botName);
-      await auditDesktopTabsHeaderMatrix(browser, { url, outputDir, botName });
-      console.log(`Header alignment QA passed (4/4 matrix cells); evidence: ${outputDir}`);
+      const matrix = await auditDesktopTabsHeaderMatrix(browser, { url, outputDir, botName });
+      console.log(`Header alignment QA passed (${matrix.length}/${matrix.length} matrix cells); evidence: ${outputDir}`);
     } finally {
       await browser?.close();
       await app?.dispose?.();

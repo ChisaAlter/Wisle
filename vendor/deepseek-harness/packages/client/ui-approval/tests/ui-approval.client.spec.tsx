@@ -409,6 +409,37 @@ describe('ApprovalPanel', () => {
     await expect(pending.result).resolves.toBe('allowed-once')
   })
 
+  it('forwards structured approval details to conversation.approval.detail with or without a callId', () => {
+    const details = {
+      summary: 'Move workspace directory',
+      cwd: '/Users/me/repo',
+      fields: [{ label: 'Target', value: '/Users/me/archive' }],
+    }
+    const pendingWithCall = new PendingApproval(id('s1'), {
+      toolName: 'bot_workspace_move',
+      callId: 'call-move' as ToolCallId,
+      reason: 'Confirm workspace move',
+      details,
+    })
+    const renderSlot = vi.fn((name: string) => name === 'conversation.approval.detail' ? <code>{details.summary}</code> : null)
+    const view = render(<ApprovalPanel {...panelProps(pendingWithCall, renderSlot)} />)
+    expect(screen.getByText('Move workspace directory')).toBeTruthy()
+    expect(renderSlot).toHaveBeenCalledWith('conversation.approval.detail', {
+      callId: 'call-move',
+      details,
+    })
+    view.unmount()
+
+    renderSlot.mockClear()
+    const pendingWithoutCall = new PendingApproval(id('s1'), {
+      toolName: 'bot_workspace_move',
+      reason: 'Confirm manual move',
+      details,
+    })
+    render(<ApprovalPanel {...panelProps(pendingWithoutCall, renderSlot)} />)
+    expect(renderSlot).toHaveBeenCalledWith('conversation.approval.detail', { details })
+  })
+
   it('keeps the audit reason intact and follows the UI language for presentation copy', () => {
     const pending = new PendingApproval(id('s1'), {
       toolName: 'bash',

@@ -110,11 +110,15 @@
           },
           "path": {
             "type": "string",
-            "description": "Directory to search in. Defaults to the session workspace; a relative path resolves against it."
+            "description": "Directory to search in. Defaults to the session workspace; a relative path resolves against it and leading \"~\" expands to the home directory."
           },
           "noIgnore": {
             "type": "boolean",
             "description": "Set true to include files ignored by .gitignore or .ignore rules (defaults to false)."
+          },
+          "max_depth": {
+            "type": "integer",
+            "description": "Maximum directory recursion depth to traverse (positive integer >= 1). Combined with any fixed-depth pattern bound via the smaller value; required (<= 4) on broad roots such as \"/\" or \"~\" unless the pattern itself has a fixed depth <= 4."
           }
         },
         "required": [
@@ -134,7 +138,7 @@
           },
           "path": {
             "type": "string",
-            "description": "File or directory to search. Defaults to the session workspace; a relative path resolves against it."
+            "description": "File or directory to search. Defaults to the session workspace; a relative path resolves against it and leading \"~\" expands to the home directory."
           },
           "include": {
             "type": "string",
@@ -160,6 +164,10 @@
           "head_limit": {
             "type": "integer",
             "description": "Limit output to the first N matches (content mode) or N files (files_with_matches/count modes)."
+          },
+          "max_depth": {
+            "type": "integer",
+            "description": "Maximum directory recursion depth to traverse (positive integer >= 1). Required (<= 4) on broad roots such as \"/\" or \"~\"."
           }
         },
         "required": [

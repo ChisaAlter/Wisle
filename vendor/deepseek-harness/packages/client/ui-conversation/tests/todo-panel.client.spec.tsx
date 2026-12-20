@@ -303,6 +303,17 @@ describe('TodoDock', () => {
     expect(screen.getByTestId('todo-panel')).toBeTruthy()
   })
 
+  it('keeps TodoDock above the composer when presentation.rightbar is none even while headerPlan is true', () => {
+    const sessions = sessionList({ owner: 'bots', title: 'Bot', rightbar: 'none' } as never)
+    sessions.byId[SID] = { ...sessions.byId[SID]!, retainedBy: { mainView: 1 } }
+    const todos = createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>({ value: LIST })
+    const props = dockProps(todos, createSnapshotStore(sessions))
+    const header = createSnapshotStore(true)
+    render(<TodoDock {...props} useHeaderPlan={bindSnapshotSelector(header)} />)
+    expect(screen.getByTestId('todo-panel')).toBeTruthy()
+    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
+  })
+
   it('registers before the goal and queue entries', () => {
     expect(todoDockEntry.name).toBe('conversation-todo-dock')
     expect(todoDockEntry.inject).toEqual(['slots'])

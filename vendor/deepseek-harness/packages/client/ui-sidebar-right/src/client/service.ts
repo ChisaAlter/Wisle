@@ -150,6 +150,11 @@ export interface SidebarRightHost {
    * @param close - the synchronous cleanup and removal.
    */
   readonly closeWithFocus: (sessionId: SessionId, paneId: PaneId, close: () => void) => void
+  /**
+   * Whether a Session's presentation explicitly suppresses the fixed right sidebar (`rightbar === 'none'`).
+   * Omitted defaults to enabled (`false`).
+   */
+  readonly isRightbarDisabled?: (sessionId: SessionId) => boolean
 }
 
 /** Where an open lands; every field is optional and the defaults are the common case. */
@@ -311,6 +316,11 @@ export interface ISidebarRight {
    * @returns `true` while expanded; `false` while collapsed to its rail.
    */
   isExpanded(): boolean
+  /**
+   * Whether the fixed right sidebar is suppressed for the Session (`presentation?.rightbar === 'none'`).
+   * @param sessionId - Session to inspect; defaults to the currently mounted Session.
+   */
+  isRightbarDisabled(sessionId?: SessionId): boolean
   /** Collapse the column, or expand it and focus its active dock pane. Recorded in the sequence. */
   toggleExpanded(): void
   /**
@@ -432,11 +442,21 @@ export class SidebarRightController implements ISidebarRight {
   }
 
   /**
+   * Whether the fixed right sidebar is suppressed by the Session's presentation (`rightbar === 'none'`).
+   * @param sessionId - Session to inspect; defaults to the currently mounted Session.
+   */
+  isRightbarDisabled(sessionId?: SessionId): boolean {
+    const target = sessionId ?? this.mounted.getSnapshot()
+    return target !== undefined && this.host.isRightbarDisabled?.(target) === true
+  }
+
+  /**
    * Open a resource: claim it, place it, reveal the column, record the navigation.
    * @param address - a `dsh-resource://<type>/…` address.
    * @param options - placement, the opening type, and navigation parameters.
    */
   openResource(address: string, options: SidebarRightOpenResourceOptions = {}): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     this.placeResource(sessionId, actions, address, options)
   }
@@ -444,6 +464,7 @@ export class SidebarRightController implements ISidebarRight {
   openContent<K extends Extract<keyof SidebarRightTabParamsMap, string>>(
     kind: K, content: SidebarRightTabParamsMap[K], options: SidebarRightOpenContentOptions = {},
   ): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     const address = `${contentPrefix(kind)}${encodeURIComponent(options.key ?? randomUUID())}`
     this.placeIn(sessionId, actions, this.tabs.claim(address, kind), address, options.destination ?? 'sidebar', content)
@@ -455,6 +476,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param options - placement and that kind's navigation parameters.
    */
   openTab<K extends string>(kind: K, options: SidebarRightOpenTabOptions<K> = {}): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     this.placeTab(sessionId, actions, kind, options)
   }
@@ -468,6 +490,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param options - placement, the opening type, and navigation parameters.
    */
   openResourceIn(sessionId: SessionId, address: string, options: SidebarRightOpenResourceOptions = {}): boolean {
+    if (this.isRightbarDisabled(sessionId)) return false
     const actions = this.actionsForOpen(sessionId)
     if (actions === undefined) return false
     this.placeResource(sessionId, actions, address, options)
@@ -483,6 +506,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param options - placement and that kind's navigation parameters.
    */
   openTabIn<K extends string>(sessionId: SessionId, kind: K, options: SidebarRightOpenTabOptions<K> = {}): boolean {
+    if (this.isRightbarDisabled(sessionId)) return false
     const actions = this.actionsForOpen(sessionId)
     if (actions === undefined) return false
     this.placeTab(sessionId, actions, kind, options)
@@ -686,11 +710,13 @@ export class SidebarRightController implements ISidebarRight {
    * @returns `true` while expanded; `false` while collapsed or without an on-screen surface.
    */
   isExpanded(): boolean {
+    if (this.isRightbarDisabled()) return false
     return this.mountedSurface()?.layout.expanded ?? false
   }
 
   /** Collapse the column, or expand it and focus its active dock pane after rendering. */
   toggleExpanded(): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     this.host.openWithFocus(sessionId, () => {
       actions.toggleExpanded(sessionId)
@@ -704,6 +730,7 @@ export class SidebarRightController implements ISidebarRight {
    * @returns `true` while showing fullscreen; `false` while collapsed, docked, or without an on-screen surface.
    */
   isFullscreen(): boolean {
+    if (this.isRightbarDisabled()) return false
     const surface = this.mountedSurface()
     if (surface === undefined || !surface.layout.expanded) return false
     return this.host.autoFullscreen() || surface.layout.mode === 'fullscreen'
@@ -711,12 +738,14 @@ export class SidebarRightController implements ISidebarRight {
 
   /** Expand (if collapsed) and show fullscreen presentation for the on-screen Session. Recorded when changed. */
   enterFullscreen(): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     actions.setFullscreen(sessionId, true, this.host.autoFullscreen())
   }
 
   /** Leave fullscreen presentation for the on-screen Session; collapsed and docked panels are unchanged. Recorded when changed. */
   exitFullscreen(): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     actions.setFullscreen(sessionId, false, this.host.autoFullscreen())
   }
@@ -726,6 +755,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param tabId - the tab to focus.
    */
   focus(tabId: TabId): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     if (this.mountedSurface()?.layout.tabs[tabId] === undefined) return
     actions.focusTab(sessionId, tabId)
@@ -737,6 +767,7 @@ export class SidebarRightController implements ISidebarRight {
    * @returns current focused page identity, or undefined outside a visible sidebar page.
    */
   focusedTarget(element: Element | null = document.activeElement): SidebarRightTarget | undefined {
+    if (this.isRightbarDisabled()) return undefined
     const screen = this.screen()
     return screen === undefined ? undefined
       : sidebarTargetFromElement(element, screen.sessionId, screen.surface.layout,
@@ -749,6 +780,7 @@ export class SidebarRightController implements ISidebarRight {
    * @returns captured target, or undefined without an on-screen surface.
    */
   commandTarget(element: Element | null = document.activeElement): SidebarRightTarget | undefined {
+    if (this.isRightbarDisabled()) return undefined
     const focused = this.focusedTarget(element)
     if (focused !== undefined || element?.closest('[data-sidebar-right-session]')) return focused
     const screen = this.screen()
@@ -767,7 +799,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param target - captured live pane and optional page.
    */
   openTabFromTarget(kind: string, target: SidebarRightTarget): void {
-    if (!this.isTargetCurrent(target)) return
+    if (this.isRightbarDisabled(target.sessionId) || !this.isTargetCurrent(target)) return
     const { sessionId, actions } = this.require()
     this.host.openWithFocus(sessionId, () => {
       const tab = target.tabId === undefined ? undefined : this.mountedSurface()?.layout.tabs[target.tabId]
@@ -855,7 +887,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param target - captured dock pane; floating and stale targets are unchanged.
    */
   toggleFullscreen(target: SidebarRightTarget): void {
-    if (!this.isTargetCurrent(target) || target.host === 'float' || !this.isExpanded()) return
+    if (this.isRightbarDisabled(target.sessionId) || !this.isTargetCurrent(target) || target.host === 'float' || !this.isExpanded()) return
     if (this.isFullscreen()) this.exitFullscreen()
     else this.enterFullscreen()
   }
@@ -866,6 +898,7 @@ export class SidebarRightController implements ISidebarRight {
    * @returns the new pane's id, or `undefined` when nothing was split.
    */
   split(paneId?: PaneId): PaneId | undefined {
+    if (this.isRightbarDisabled()) return undefined
     const { sessionId, actions } = this.require()
     const layout = this.mountedSurface()?.layout
     if (layout === undefined) return undefined
@@ -887,6 +920,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param rect - the panel's rectangle; defaults to the cascade from the last panel.
    */
   float(tabId: TabId, rect?: FloatRect): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     const layout = this.mountedSurface()?.layout
     if (layout === undefined || layout.tabs[tabId] === undefined) return
@@ -909,6 +943,7 @@ export class SidebarRightController implements ISidebarRight {
    * @param paneId - the floating pane.
    */
   dock(paneId: PaneId): void {
+    if (this.isRightbarDisabled()) return
     const { sessionId, actions } = this.require()
     const node = this.mountedSurface()?.layout.nodes[paneId]
     if (node === undefined || node.kind !== 'pane' || node.host !== 'float') return

@@ -87,4 +87,8 @@ describe('conversation header geometry', () => {
     expect(addRule).not.toMatch(/\btransform\b/)
     expect(addActiveRule).not.toMatch(/\btransform\b/)
   })
+
+  it('suppresses the redundant single-crumb classic title when the leading slot supplies a title while preserving subagent breadcrumbs', () => {
+    expect(css).toContain('.titleRow:has(> .headerLeading [data-conversation-leading-title]) .crumbs:not(:has(.crumbSep))')
+  })
 })

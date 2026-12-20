@@ -10,6 +10,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -40,8 +41,10 @@ import {
 } from '../store/rpc';
 import { BotAvatar, BotGroupAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { AccessibleMenu } from './Primitives';
+import { BotGroupItemsPanel } from './BotGroupItemsPanel';
+import { AccessibleMenu, TabList, TabPanel } from './Primitives';
 import { formatBotRelativeTime, isImeComposing } from './bot-ui-helpers';
+import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
 import {
   BotGroupReplyPicker,
   type BotGroupReplyModeValue,
@@ -60,6 +63,7 @@ import {
   IconShield,
   IconSpinner,
   IconStopSquare,
+  IconTrash,
   IconUpload,
   IconUsers,
   IconWrench,
@@ -809,8 +813,15 @@ export function BotGroupRoomView() {
   const activeGroupId = useBotsState((state) => state.activeGroupId);
   const groups = useBotsState((state) => state.groups);
   const bots = useBotsState((state) => state.bots);
+  const needsYouMap = useBotsState((state) => state.needsYou);
+  const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
   const changeSeq = useBotsState((state) => state.changeSeq);
   const storeGroup = useGroupById(activeGroupId ?? groups[0]?.id ?? null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchTab, setWorkbenchTab] = useState<'items' | 'members'>('items');
+  const workbenchTabsId = useId();
+  const workbenchTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const workbenchPopoverRef = useRef<HTMLElement | null>(null);
 
   const [groupDetail, setGroupDetail] = useState<BotGroupRecord | null>(null);
   const [threadId, setThreadId] = useState<string>('');
@@ -846,7 +857,47 @@ export function BotGroupRoomView() {
     setRenamingThreadId(null);
     setThreadMenu(null);
     setShowQuietWakes(false);
+    setWorkbenchTab('items');
+    setWorkbenchOpen(false);
   }, [storeGroup?.id]);
+
+  useEffect(() => {
+    if (storeGroup?.id && rightPanelItemId) {
+      setWorkbenchTab('items');
+      setWorkbenchOpen(true);
+    }
+  }, [storeGroup?.id, rightPanelItemId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    const onOpenWorkbench = (event: Event) => {
+      const detail = (event as CustomEvent<{ groupId?: string | null; tab?: 'items' | 'members' }> | null)?.detail;
+      if (detail?.groupId && storeGroup?.id && detail.groupId !== storeGroup.id) {
+        return;
+      }
+      setWorkbenchTab(detail?.tab === 'members' ? 'members' : 'items');
+      setWorkbenchOpen(true);
+    };
+    window.addEventListener('dsh:open-bot-group-workbench', onOpenWorkbench);
+    return () => {
+      window.removeEventListener('dsh:open-bot-group-workbench', onOpenWorkbench);
+    };
+  }, [storeGroup?.id]);
+
+  const closeWorkbench = useCallback(() => {
+    setWorkbenchOpen(false);
+  }, []);
+
+  useAnchoredPopoverDismiss({
+    open: workbenchOpen,
+    popoverRef: workbenchPopoverRef,
+    triggerRef: workbenchTriggerRef,
+    returnFocusRef: workbenchTriggerRef,
+    onClose: closeWorkbench,
+    ignoreSelector: '[role="menu"], [role="listbox"], .dsh-bots-pmenu, [data-dsh-bots-toast-host]',
+  });
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
@@ -1068,7 +1119,9 @@ export function BotGroupRoomView() {
   };
 
   const openItemWorkbench = useCallback((itemRef: string) => {
-    botsStore.openGroupWorkbench(itemRef);
+    botsStore.setRightPanelItemId(itemRef);
+    setWorkbenchTab('items');
+    setWorkbenchOpen(true);
   }, []);
 
   const hiddenQuietCount = useMemo(
@@ -1512,6 +1565,30 @@ export function BotGroupRoomView() {
         </div>
 
         <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          {(() => {
+            const groupNeedsYouCount = memberBots.reduce(
+              (sum, member) => sum + (needsYouMap[member.id] ?? member.needsYouCount ?? 0),
+              0,
+            );
+            return (
+              <button
+                ref={workbenchTriggerRef}
+                type="button"
+                className="dsh-bots-pbtn dsh-bots-group-workbench-trigger"
+                data-dsh-bots-group-workbench-toggle="true"
+                aria-expanded={workbenchOpen}
+                aria-label={zh ? '群工作项与成员' : 'Group items & members'}
+                onClick={() => setWorkbenchOpen((prev) => !prev)}
+              >
+                <IconCheck size={13} />
+                <span>{zh ? '群工作台' : 'Group deck'}</span>
+                {groupNeedsYouCount > 0 && (
+                  <span className="dsh-bots-badge dsh-bots-badge-warn">{groupNeedsYouCount}</span>
+                )}
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             className="dsh-bots-pbtn"
@@ -1534,6 +1611,154 @@ export function BotGroupRoomView() {
           )}
         </div>
       </div>
+
+      {workbenchOpen && (() => {
+        const groupNeedsYouCount = memberBots.reduce(
+          (sum, member) => sum + (needsYouMap[member.id] ?? member.needsYouCount ?? 0),
+          0,
+        );
+        return (
+          <aside
+            ref={workbenchPopoverRef}
+            className="dsh-bots-group-workbench-popover"
+            data-dsh-bots-popover="group-workbench"
+            data-dsh-bots-group-workbench={group.id}
+            aria-label={zh ? '群工作台' : 'Group deck'}
+          >
+            <div className="dsh-bots-group-workbench-head">
+              <div className="dsh-bots-row-left" style={{ minWidth: 0, gap: 8 }}>
+                <BotGroupAvatar members={memberBots} size={28} unread={group.unread} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="dsh-bots-ellipsis" style={{ fontSize: 13, fontWeight: 600 }}>
+                    {group.name}
+                  </div>
+                  <div className="dsh-bots-muted" style={{ fontSize: 11.5 }}>
+                    {zh ? `${memberBots.length} 位大肥鱼队友` : `${memberBots.length} member bots`}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-ghost"
+                aria-label={zh ? '关闭群工作台' : 'Close group deck'}
+                onClick={closeWorkbench}
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <div className="dsh-bots-panel-tabs-wrap">
+              <TabList<'items' | 'members'>
+                idPrefix={workbenchTabsId}
+                ariaLabel={zh ? '群工作台视图' : 'Group workbench views'}
+                activeId={workbenchTab}
+                onSelect={setWorkbenchTab}
+                tabs={[
+                  {
+                    id: 'items',
+                    label: zh ? '群工作项' : 'Items',
+                    icon: <IconCheck size={13} />,
+                    badge: groupNeedsYouCount > 0 ? (
+                      <span className="dsh-bots-badge dsh-bots-badge-warn">{groupNeedsYouCount}</span>
+                    ) : undefined,
+                  },
+                  {
+                    id: 'members',
+                    label: zh ? '群成员' : 'Members',
+                    icon: <IconUsers size={13} />,
+                    badge: <span className="dsh-bots-badge">{memberBots.length}</span>,
+                  },
+                ]}
+              />
+            </div>
+
+            <div className="dsh-bots-group-workbench-body">
+              <TabPanel idPrefix={workbenchTabsId} tabId="items" active={workbenchTab === 'items'}>
+                <BotGroupItemsPanel group={group} memberBots={memberBots} />
+              </TabPanel>
+              <TabPanel idPrefix={workbenchTabsId} tabId="members" active={workbenchTab === 'members'}>
+                <div className="dsh-bots-panel-scroll">
+                  <div className="dsh-bots-psection">
+                    <div className="dsh-bots-section-head">
+                      <span className="dsh-bots-section-title">
+                        <IconUsers size={13} />
+                        <span>{zh ? '群成员' : 'Members'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                        onClick={() => botsStore.openModal({ kind: 'group', groupId: group.id })}
+                      >
+                        {tr('bots.groups.manageMembers', 'Manage members…')}
+                      </button>
+                    </div>
+                    {memberBots.map((member) => {
+                      const memberNeedsYou = needsYouMap[member.id] ?? member.needsYouCount ?? 0;
+                      const memberDotState = memberNeedsYou > 0 ? 'attention' : (member.dotState ?? undefined);
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          className="dsh-bots-settings-row"
+                          onClick={() => {
+                            closeWorkbench();
+                            void botsStore.openBotHome(member.id);
+                          }}
+                        >
+                          <div className="dsh-bots-row-left">
+                            <BotAvatar
+                              botId={member.id}
+                              host={member}
+                              avatar={member.avatar}
+                              avatarColor={member.avatarColor}
+                              name={member.name}
+                              size={28}
+                              radius={8}
+                              paused={member.paused}
+                              status={memberDotState}
+                            />
+                            <span className="dsh-bots-ellipsis" style={{ fontWeight: 500 }}>{member.name}</span>
+                          </div>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            {memberNeedsYou > 0 && (
+                              <span className="dsh-bots-badge dsh-bots-badge-warn">
+                                {zh ? `${memberNeedsYou} 待处理` : `${memberNeedsYou} needs you`}
+                              </span>
+                            )}
+                            <span className="dsh-bots-muted">
+                              {member.paused
+                                ? tr('bots.row.paused', 'Paused')
+                                : member.disconnected
+                                  ? tr('bots.avatar.status.disconnected', 'Disconnected')
+                                  : member.usageLimit
+                                    ? tr('bots.avatar.status.usageLimit', 'Usage limit reached')
+                                    : memberDotState === 'working' || memberDotState === 'monitoring'
+                                      ? tr('bots.avatar.status.working', 'Working')
+                                      : memberDotState === 'failed'
+                                        ? tr('bots.avatar.status.failed', 'Action failed')
+                                        : memberDotState === 'attention' || memberDotState === 'permission' || memberDotState === 'unconfirmed'
+                                          ? tr('bots.avatar.status.attention', 'Needs your attention')
+                                          : tr('bots.panel.idle', 'Idle')}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className="dsh-bots-pbtn dsh-bots-pbtn-danger"
+                    onClick={() => botsStore.openModal({ kind: 'confirm-delete-group', groupId: group.id })}
+                  >
+                    <IconTrash size={13} />
+                    <span>{tr('bots.groups.delete', 'Delete group…')}</span>
+                  </button>
+                </div>
+              </TabPanel>
+            </div>
+          </aside>
+        );
+      })()}
 
       <div className="dsh-bots-group-threads">
         <button

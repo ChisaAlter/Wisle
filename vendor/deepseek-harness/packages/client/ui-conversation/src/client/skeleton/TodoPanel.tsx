@@ -129,6 +129,7 @@ export function TodoDock({ sessionId, useSession, useSessions, useProjection, us
   const planElsewhere = useSessions((value) => {
     const session = value.byId[sessionId]
     if (session?.presentation?.composer === 'managed') return false
+    if ((session?.presentation as { readonly rightbar?: string } | undefined)?.rightbar === 'none') return false
     return session?.presentation?.owner === 'project' || (headerPlan && (session?.retainedBy.mainView ?? 0) > 0)
   })
   const todos = useProjection('todos') ?? []

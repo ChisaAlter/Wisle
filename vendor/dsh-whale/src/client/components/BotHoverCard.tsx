@@ -284,9 +284,12 @@ export function BotHoverCard({
                   className="dsh-bots-link-btn"
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, fontSize: 12 }}
                   onClick={() => {
-                    botsStore.setRightPanelTab('home', bot.id);
                     botsStore.setRightPanelItemId(item.id);
-                    void botsStore.openBotHome(bot.id);
+                    void botsStore.openBotHome(bot.id).finally(() => {
+                      if (botsStore.getState().activeBotId === bot.id) {
+                        botsStore.openTaskDeck(bot.id, { open: true });
+                      }
+                    });
                     onClose();
                   }}
                 >

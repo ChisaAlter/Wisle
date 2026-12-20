@@ -15,6 +15,60 @@ export interface AnchoredPopoverDismissOptions {
   returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   closeOnScroll?: boolean;
+  /** CSS selector for portaled child menus/toasts whose presses must not dismiss this popover. */
+  ignoreSelector?: string;
+}
+
+const MODAL_SURFACE_SELECTOR = [
+  '[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  '[role="alertdialog"][aria-modal="true"]:not([aria-hidden="true"])',
+  '[data-dsh-modal="true"]:not([aria-hidden="true"])',
+  '.dsh-bots-modal:not([aria-hidden="true"])',
+].join(', ');
+
+const NODE_DOCUMENT_POSITION_FOLLOWING = 4;
+
+/**
+ * Whether an anchored popover sits behind a foreground modal dialog and must
+ * yield outside-press and Escape dismissal so only the modal handles them.
+ * Popovers opened by a trigger inside a modal sit ABOVE that modal and stay interactive.
+ */
+export function isPopoverBehindModal(
+  popoverEl: HTMLElement | null,
+  triggerEl?: HTMLElement | null,
+): boolean {
+  if (!popoverEl) {
+    return false;
+  }
+  if (popoverEl.getAttribute('aria-hidden') === 'true' || popoverEl.closest?.('[aria-hidden="true"], [inert]')) {
+    return true;
+  }
+  const doc = popoverEl.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.querySelectorAll !== 'function') {
+    return false;
+  }
+  const modals = [...doc.querySelectorAll<HTMLElement>(MODAL_SURFACE_SELECTOR)];
+  if (modals.length === 0) {
+    return false;
+  }
+  for (let i = modals.length - 1; i >= 0; i -= 1) {
+    const modal = modals[i];
+    if (!modal || modal === popoverEl || modal.contains(popoverEl)) {
+      continue;
+    }
+    if (triggerEl && modal.contains(triggerEl)) {
+      continue;
+    }
+    if (typeof popoverEl.compareDocumentPosition === 'function') {
+      const rel = popoverEl.compareDocumentPosition(modal);
+      if ((rel & NODE_DOCUMENT_POSITION_FOLLOWING) !== 0) {
+        return true;
+      }
+      continue;
+    }
+    return true;
+  }
+  return false;
 }
 
 function isDomNode(value: EventTarget | null): value is Node {
@@ -31,6 +85,7 @@ export function useAnchoredPopoverDismiss({
   returnFocusRef,
   onClose,
   closeOnScroll = false,
+  ignoreSelector,
 }: AnchoredPopoverDismissOptions): void {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -40,6 +95,8 @@ export function useAnchoredPopoverDismiss({
       return undefined;
     }
 
+    const resolveTrigger = (): HTMLElement | null => triggerEl ?? triggerRef?.current ?? null;
+
     const isInside = (target: EventTarget | null, button?: number): boolean => {
       if (!isDomNode(target)) {
         return false;
@@ -47,9 +104,17 @@ export function useAnchoredPopoverDismiss({
       if (popoverRef.current?.contains(target)) {
         return true;
       }
-      const trigger = triggerEl ?? triggerRef?.current ?? null;
+      const trigger = resolveTrigger();
       if (trigger?.contains(target)) {
         return true;
+      }
+      if (ignoreSelector) {
+        const el = typeof (target as { closest?: unknown }).closest === 'function'
+          ? (target as Element)
+          : (target.parentElement ?? null);
+        if (el && typeof el.closest === 'function' && el.closest(ignoreSelector)) {
+          return true;
+        }
       }
       if (button === 2) {
         const contextTrigger = contextTriggerEl ?? contextTriggerRef?.current ?? null;
@@ -72,6 +137,9 @@ export function useAnchoredPopoverDismiss({
     };
 
     const handlePointerDown = (event: PointerEvent) => {
+      if (isPopoverBehindModal(popoverRef.current, resolveTrigger())) {
+        return;
+      }
       if (isInside(event.target, event.button)) {
         return;
       }
@@ -90,6 +158,9 @@ export function useAnchoredPopoverDismiss({
         clearSuppressTimer();
         return;
       }
+      if (isPopoverBehindModal(popoverRef.current, resolveTrigger())) {
+        return;
+      }
       if (isInside(event.target, event.button)) {
         return;
       }
@@ -98,6 +169,9 @@ export function useAnchoredPopoverDismiss({
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) {
+        return;
+      }
+      if (isPopoverBehindModal(popoverRef.current, resolveTrigger())) {
         return;
       }
       event.preventDefault();
@@ -138,5 +212,5 @@ export function useAnchoredPopoverDismiss({
         window.removeEventListener('scroll', handleScroll, true);
       }
     };
-  }, [open, popoverRef, triggerRef, triggerEl, contextTriggerRef, contextTriggerEl, returnFocusRef, closeOnScroll]);
+  }, [open, popoverRef, triggerRef, triggerEl, contextTriggerRef, contextTriggerEl, returnFocusRef, closeOnScroll, ignoreSelector]);
 }

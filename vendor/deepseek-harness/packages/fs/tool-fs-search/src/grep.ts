@@ -12,12 +12,27 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { resolve } from 'node:path'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
 import type { GrepMatch } from './search-core.ts'
-import { SearchError, classifySearchRun, previewLine, retainGrepMatches, runRipgrep, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import {
+  BROAD_ROOT_EXCLUDES,
+  BROAD_ROOT_MAX_DEPTH,
+  SearchError,
+  broadRootError,
+  classifySearchRun,
+  expandHomePrefix,
+  isBroadSearchRoot,
+  previewLine,
+  retainGrepMatches,
+  runRipgrep,
+  toWorkdirRelative,
+  trySaveFormattedResult,
+  withPartialDiagnostics,
+} from './search-core.ts'
 import { grepSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 import { createExecHostSearch } from './exec-host.ts'
@@ -64,6 +79,13 @@ export interface GrepInput {
   case_insensitive?: boolean
   context_lines?: number
   head_limit?: number
+  max_depth?: number
+}
+
+/** Optional command-building flags for {@link buildGrepCommand}. */
+export interface GrepCommandOptions {
+  /** Apply Tier 2 broad-root directory exclusions when searching a bounded broad root. */
+  readonly broadRoot?: boolean
 }
 
 const VALID_OUTPUT_MODES: readonly GrepOutputMode[] = ['content', 'files_with_matches', 'count']
@@ -124,6 +146,7 @@ export function parseGrepArgs(args: {
   case_insensitive?: boolean
   context_lines?: number
   head_limit?: number
+  max_depth?: number
 }): GrepInput {
   if (args.pattern.length === 0) throw new ToolArgsError(['pattern must be a non-empty string'])
   if (args.path !== undefined && args.path.trim().length === 0) throw new ToolArgsError(['path must be a non-empty string when given'])
@@ -138,6 +161,9 @@ export function parseGrepArgs(args: {
   if (args.head_limit !== undefined && (!Number.isInteger(args.head_limit) || args.head_limit < 1)) {
     throw new ToolArgsError(['head_limit must be a positive integer'])
   }
+  if (args.max_depth !== undefined && (!Number.isInteger(args.max_depth) || args.max_depth < 1)) {
+    throw new ToolArgsError(['max_depth must be a positive integer'])
+  }
   return {
     pattern: args.pattern,
     ...args.path !== undefined ? { path: args.path } : {},
@@ -146,6 +172,7 @@ export function parseGrepArgs(args: {
     ...args.case_insensitive !== undefined ? { case_insensitive: args.case_insensitive } : {},
     ...args.context_lines !== undefined ? { context_lines: args.context_lines } : {},
     ...args.head_limit !== undefined ? { head_limit: args.head_limit } : {},
+    ...args.max_depth !== undefined ? { max_depth: args.max_depth } : {},
   }
 }
 
@@ -158,9 +185,10 @@ export function parseGrepArgs(args: {
  * a flag.
  *
  * @param input - the validated arguments.
+ * @param options - optional broad-root flags.
  * @returns the complete ripgrep argument vector (excluding the binary itself).
  */
-export function buildGrepCommand(input: GrepInput): string[] {
+export function buildGrepCommand(input: GrepInput, options?: GrepCommandOptions): string[] {
   const parts = ['--json', `--regexp=${input.pattern}`]
   if (input.case_insensitive) parts.push('--ignore-case')
   const mode = input.output_mode ?? 'content'
@@ -168,8 +196,14 @@ export function buildGrepCommand(input: GrepInput): string[] {
     parts.push(`--context=${input.context_lines}`)
   }
   if (mode === 'files_with_matches') parts.push('--max-count=1')
+  if (input.max_depth !== undefined) parts.push(`--max-depth=${input.max_depth}`)
   if (input.include !== undefined) {
     for (const glob of splitIncludeGlobs(input.include)) parts.push(`--glob=${glob}`)
+  }
+  if (options?.broadRoot === true) {
+    for (const name of BROAD_ROOT_EXCLUDES) {
+      parts.push(`--glob=!**/${name}`, `--glob=!**/${name}/**`)
+    }
   }
   if (input.path !== undefined) parts.push('--', input.path)
   return parts
@@ -425,12 +459,13 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       + `Returns up to ${caps.maxMatches} matches; a larger result reports where the complete match list was saved.`,
     parameters: {
       pattern: { type: 'string', required: true, description: 'Regular expression to search for (ripgrep syntax).' },
-      path: { type: 'string', description: 'File or directory to search. Defaults to the session workspace; a relative path resolves against it.' },
+      path: { type: 'string', description: 'File or directory to search. Defaults to the session workspace; a relative path resolves against it and leading "~" expands to the home directory.' },
       include: { type: 'string', description: 'Glob filter(s) for which files to search, supporting brace alternation, comma-separated globs, and "!" exclusions (e.g. "*.ts,!*.test.ts").' },
       output_mode: { type: 'string', enum: ['content', 'files_with_matches', 'count'], description: 'Output mode: "content" (matching lines, default), "files_with_matches" (file paths only), or "count" (match counts per file).' },
       case_insensitive: { type: 'boolean', description: 'Enable case-insensitive matching (-i).' },
       context_lines: { type: 'integer', description: 'Number of leading and trailing context lines around each match (-C) in content mode.' },
       head_limit: { type: 'integer', description: 'Limit output to the first N matches (content mode) or N files (files_with_matches/count modes).' },
+      max_depth: { type: 'integer', description: `Maximum directory recursion depth to traverse (positive integer >= 1). Required (<= ${BROAD_ROOT_MAX_DEPTH}) on broad roots such as "/" or "~".` },
     },
     timeoutMs: caps.timeoutMs,
     host: 'bound',
@@ -492,12 +527,45 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
     },
     async execute(args, exec) {
       const input = parseGrepArgs(args)
+      if (exec.signal.aborted) {
+        throw new SearchError('grep was aborted before completion (tool timeout or caller cancellation)', 'SEARCH_ABORTED')
+      }
       const mode = input.output_mode ?? 'content'
       const includeContext = mode === 'content' && (input.context_lines ?? 0) > 0
-      const argv = buildGrepCommand(input)
-      const run = exec.host === undefined
-        ? await runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-        : await searchExecHost(exec, exec.host, 'grep', argv, caps.rawOutputMaxBytes)
+      const exceedsBroadDepth = input.max_depth === undefined || input.max_depth > BROAD_ROOT_MAX_DEPTH
+      let run
+      if (exec.host === undefined) {
+        const workdir = exec.agent === undefined
+          ? process.cwd()
+          : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+        const expandedPath = input.path !== undefined ? expandHomePrefix(input.path) : undefined
+        const resolvedTarget = expandedPath !== undefined ? resolve(workdir, expandedPath) : resolve(workdir)
+        const broadRoot = isBroadSearchRoot(resolvedTarget)
+        if (broadRoot && exceedsBroadDepth) {
+          throw broadRootError('grep', resolvedTarget)
+        }
+        const argv = buildGrepCommand(
+          {
+            ...input,
+            ...expandedPath !== undefined ? { path: expandedPath } : {},
+          },
+          { broadRoot },
+        )
+        run = await runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes, { workdir })
+      } else {
+        const remoteTarget = await searchExecHost.resolveTarget(exec, exec.host, 'grep', input.path)
+        if (remoteTarget.broadRoot && exceedsBroadDepth) {
+          throw broadRootError('grep', remoteTarget.resolvedTarget ?? remoteTarget.expandedPath ?? '.')
+        }
+        const argv = buildGrepCommand(
+          {
+            ...input,
+            ...remoteTarget.expandedPath !== undefined ? { path: remoteTarget.expandedPath } : {},
+          },
+          { broadRoot: remoteTarget.broadRoot },
+        )
+        run = await searchExecHost.search(exec, exec.host, 'grep', argv, caps.rawOutputMaxBytes)
+      }
 
       const all: GrepMatch[] = []
       for (const raw of parseGrepMatches(run.stdout, includeContext)) {

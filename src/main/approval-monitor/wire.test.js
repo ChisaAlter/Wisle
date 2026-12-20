@@ -298,3 +298,59 @@ test('settle aborts and rejects with ETIMEDOUT when $events/result hangs past se
   assert.equal(client.hasRecipe('evt-hung'), true, 'failed settle must preserve recipe so user can retry');
   client.dispose();
 });
+
+test('normalizeWaterfallFrame forwards structured non-shell tool-approval details and formats rich preview', () => {
+  const origin = 'http://127.0.0.1:3080';
+  const normalized = normalizeWaterfallFrame({
+    type: 'waterfall',
+    event: 'approval/request',
+    eventId: 'e-bot-reply',
+    agentId: 's-bot-1',
+    request: {
+      toolName: 'bot_reply',
+      callId: 'call-99',
+      reason: 'Bot requests sending an external Feishu reply',
+      details: {
+        summary: 'Send Feishu thread reply',
+        cwd: '/Users/dev/repos/wisle',
+        fields: [
+          { label: 'Channel', value: 'feishu' },
+          { label: 'Effect', value: 'external' },
+          { label: '   ', value: 'ignored-empty-label' },
+        ],
+      },
+    },
+  }, { origin, connectionEpoch: 2, now: 200 });
+
+  assert.equal(normalized?.item.kind, 'tool-approval');
+  assert.equal(normalized?.item.toolName, 'bot_reply');
+  assert.equal(normalized?.item.callId, 'call-99');
+  assert.deepEqual(normalized?.item.details, {
+    summary: 'Send Feishu thread reply',
+    cwd: '/Users/dev/repos/wisle',
+    fields: [
+      { label: 'Channel', value: 'feishu' },
+      { label: 'Effect', value: 'external' },
+    ],
+  });
+  assert.match(normalized?.item.commandPreview ?? '', /Send Feishu thread reply/);
+  assert.match(normalized?.item.commandPreview ?? '', /cwd: \/Users\/dev\/repos\/wisle/);
+  assert.match(normalized?.item.commandPreview ?? '', /Channel: feishu/);
+
+  // Falls back to details.summary for description when reason is absent
+  const noReason = normalizeWaterfallFrame({
+    type: 'waterfall',
+    event: 'approval/request',
+    eventId: 'e-bot-tools',
+    agentId: 's-bot-1',
+    request: {
+      toolName: 'bot_tools_manage',
+      details: {
+        summary: 'Add MCP server github',
+        fields: [{ label: 'Action', value: 'add' }],
+      },
+    },
+  }, { origin, connectionEpoch: 2, now: 201 });
+  assert.equal(noReason?.item.description?.fallback, 'Add MCP server github');
+  assert.equal(noReason?.item.details?.fields?.length, 1);
+});

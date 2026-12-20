@@ -33,9 +33,15 @@ export const DEFAULT_ERROR_FINGERPRINT_THRESHOLDS: readonly number[] = [2, 4]
 /** Default consecutive same-error (across varying arguments) count that hard-stops the turn. */
 export const DEFAULT_ERROR_FINGERPRINT_HARD_STOP_THRESHOLD = 6
 
+const DEFAULT_TIMEOUT_REMINDER_THRESHOLD = 2
+const DEFAULT_TIMEOUT_BLOCK_THRESHOLD = 3
+const DEFAULT_TURN_TIMEOUT_HARD_STOP_THRESHOLD = 5
+const POST_BLOCK_HARD_STOP_THRESHOLD = 3
+const DEFAULT_SEARCH_TIMEOUT_GROUP: readonly string[] = ['glob', 'grep']
+
 const MAX_ERROR_FINGERPRINT_CHARS = 240
 
-/** Error codes representing cancellation, approval denial, or this guard's own hard stop (never retriable failures). */
+/** Error codes representing cancellation, approval denial, or this guard's own stops (never retriable failures). */
 const NON_RETRY_ERROR_CODES = new Set([
   'TOOL_ABORTED',
   'TOOL_ABORTED_BEFORE_DISPATCH',
@@ -43,6 +49,7 @@ const NON_RETRY_ERROR_CODES = new Set([
   'ASK_ABORTED',
   'ASK_CANCELLED',
   'REPEAT_TOOL_HARD_STOP',
+  'REPEAT_TOOL_TIMEOUT_BLOCKED',
 ])
 
 const EXPLORATORY_NOT_FOUND_PATTERN = /\b(?:ENOENT|NOT_FOUND|no such file or directory|file not found|path not found)\b/i
@@ -84,6 +91,14 @@ export interface Config {
    * always compares the FULL canonical string).
    */
   argumentsPreviewChars?: number
+  /** Per-bucket `TOOL_TIMEOUT` count within one turn that emits an urgent actionable reminder (default `2`). */
+  timeoutReminderThreshold?: number
+  /** Per-bucket `TOOL_TIMEOUT` count within one turn that blocks further calls in that bucket for this turn (default `3`). */
+  timeoutBlockThreshold?: number
+  /** Total `TOOL_TIMEOUT` count across all tools in one turn that hard-stops the turn (default `5`). */
+  turnTimeoutHardStopThreshold?: number
+  /** Named timeout groups mapping a bucket name to tool names that share a timeout budget (default `{ search: ['glob', 'grep'] }`). */
+  timeoutGroups?: Record<string, string[]>
 }
 
 export const Config: z<Config> = z.object({
@@ -95,6 +110,10 @@ export const Config: z<Config> = z.object({
   exclude: z.array(z.string()).default([]),
   restartCountAfter: z.array(z.string()).default([]),
   argumentsPreviewChars: z.number().default(500),
+  timeoutReminderThreshold: z.number().default(DEFAULT_TIMEOUT_REMINDER_THRESHOLD),
+  timeoutBlockThreshold: z.number().default(DEFAULT_TIMEOUT_BLOCK_THRESHOLD),
+  turnTimeoutHardStopThreshold: z.number().default(DEFAULT_TURN_TIMEOUT_HARD_STOP_THRESHOLD),
+  timeoutGroups: z.dict(z.array(z.string())).default({ search: [...DEFAULT_SEARCH_TIMEOUT_GROUP] }),
 })
 
 /**
@@ -169,6 +188,50 @@ function detailedErrorFingerprintReminder(
     + `- consecutive_same_errors: ${count} (${distinctArgsCount} distinct argument sets)\n`
     + `- normalized_error: ${fingerprint}\n`
     + 'Changing arguments is not resolving the underlying failure. Diagnose the root cause, verify environment/inputs, or stop and report the blocker.'
+}
+
+function formatTimeoutScope(toolName: string, bucket: string, members: readonly string[]): string {
+  return members.length > 1 ? `${bucket} (${members.join(', ')})` : toolName
+}
+
+function timeoutReminderMessage(
+  toolName: string,
+  bucket: string,
+  members: readonly string[],
+  bucketCount: number,
+  blockThreshold: number,
+): string {
+  const scopeLabel = formatTimeoutScope(toolName, bucket, members)
+  const remaining = Math.max(0, blockThreshold - bucketCount)
+  const warning = remaining === 1
+    ? `One more timeout in ${scopeLabel} will block these tools for the rest of this turn.`
+    : `Reaching ${blockThreshold} timeouts in ${scopeLabel} will block these tools for the rest of this turn.`
+  return 'Urgent timeout budget warning:\n'
+    + `- tool: ${toolName} (bucket: ${scopeLabel})\n`
+    + `- timeouts_this_turn: ${bucketCount}/${blockThreshold}\n`
+    + `${warning} Narrow your target immediately (smaller subdirectory, explicit max_depth, tighter pattern/scope) or switch to a different tool or strategy instead of retrying slow calls.`
+}
+
+function timeoutBlockedReason(
+  toolName: string,
+  bucket: string,
+  members: readonly string[],
+  bucketCount: number,
+): string {
+  const scopeLabel = formatTimeoutScope(toolName, bucket, members)
+  return `Timeout circuit breaker tripped: ${scopeLabel} reached ${bucketCount} timeouts in this turn (latest: "${toolName}") and is blocked for the rest of this turn. Do not call ${scopeLabel} again this turn; use other tools or reply to the user with what you have.`
+}
+
+function timeoutHardStopReason(
+  toolName: string,
+  bucket: string,
+  count: number,
+  mode: 'post-block' | 'turn-total',
+): string {
+  if (mode === 'post-block') {
+    return `Repeat tool guard hard stop: tool "${toolName}" (timeout bucket "${bucket}") hit ${count} post-block denials after the timeout circuit breaker tripped; blocking further execution to force convergence.`
+  }
+  return `Repeat tool guard hard stop: reached ${count} tool timeouts in this turn (latest: "${toolName}" in bucket "${bucket}"); blocking further execution to force convergence.`
 }
 
 /**
@@ -349,6 +412,19 @@ interface ErrorFingerprintChain {
   readonly distinctArgs: Set<string>
 }
 
+/** One blocked timeout bucket's circuit-breaker state for the current turn. */
+interface BlockedTimeoutBucket {
+  readonly reason: string
+  postBlockDenials: number
+}
+
+/** One agent's independent per-turn `TOOL_TIMEOUT` budget state. */
+interface TimeoutBudgetState {
+  totalTimeouts: number
+  readonly bucketCounts: Map<string, number>
+  readonly blockedBuckets: Map<string, BlockedTimeoutBucket>
+}
+
 type Observation =
   | { readonly kind: 'none' }
   | { readonly kind: 'reminder'; readonly message: UserMessage }
@@ -421,9 +497,50 @@ export function apply(ctx: Context, config: Config): void {
   if (!Number.isInteger(argumentsPreviewChars) || argumentsPreviewChars < 1) {
     throw new Error(`repeat-tool-reminder: invalid argumentsPreviewChars ${argumentsPreviewChars} — must be an integer >= 1`)
   }
+  const timeoutReminderThreshold = config.timeoutReminderThreshold ?? DEFAULT_TIMEOUT_REMINDER_THRESHOLD
+  if (!Number.isInteger(timeoutReminderThreshold) || timeoutReminderThreshold < 1) {
+    throw new Error(`repeat-tool-reminder: invalid timeoutReminderThreshold ${timeoutReminderThreshold} — must be an integer >= 1`)
+  }
+  const timeoutBlockThreshold = config.timeoutBlockThreshold ?? DEFAULT_TIMEOUT_BLOCK_THRESHOLD
+  if (!Number.isInteger(timeoutBlockThreshold) || timeoutBlockThreshold < 2) {
+    throw new Error(`repeat-tool-reminder: invalid timeoutBlockThreshold ${timeoutBlockThreshold} — must be an integer >= 2`)
+  }
+  if (timeoutReminderThreshold > timeoutBlockThreshold) {
+    throw new Error(
+      `repeat-tool-reminder: timeoutReminderThreshold (${timeoutReminderThreshold}) must not exceed timeoutBlockThreshold (${timeoutBlockThreshold})`,
+    )
+  }
+  const turnTimeoutHardStopThreshold = config.turnTimeoutHardStopThreshold ?? DEFAULT_TURN_TIMEOUT_HARD_STOP_THRESHOLD
+  if (!Number.isInteger(turnTimeoutHardStopThreshold) || turnTimeoutHardStopThreshold < 2) {
+    throw new Error(
+      `repeat-tool-reminder: invalid turnTimeoutHardStopThreshold ${turnTimeoutHardStopThreshold} — must be an integer >= 2`,
+    )
+  }
+  const rawTimeoutGroups = config.timeoutGroups ?? { search: [...DEFAULT_SEARCH_TIMEOUT_GROUP] }
+  const toolToTimeoutBucket = new Map<string, string>()
+  const bucketMembers = new Map<string, string[]>()
+  for (const [bucket, members] of Object.entries(rawTimeoutGroups)) {
+    if (bucket.trim().length === 0) {
+      throw new Error('repeat-tool-reminder: timeoutGroups bucket names must be non-empty strings')
+    }
+    const normalizedMembers: string[] = []
+    for (const member of members) {
+      if (member.trim().length === 0) {
+        throw new Error(`repeat-tool-reminder: timeoutGroups["${bucket}"] must not contain empty tool names`)
+      }
+      toolToTimeoutBucket.set(member, bucket)
+      normalizedMembers.push(member)
+    }
+    bucketMembers.set(bucket, normalizedMembers)
+  }
+
+  function timeoutBucketFor(toolName: string): string {
+    return toolToTimeoutBucket.get(toolName) ?? toolName
+  }
 
   const chains = new WeakMap<Agent, Chain>()
   const errorChains = new WeakMap<Agent, ErrorFingerprintChain>()
+  const timeoutBudgets = new WeakMap<Agent, TimeoutBudgetState>()
   const observedExecs = new WeakMap<ToolExecution, Observation>()
   const errorObservedExecs = new WeakSet<ToolExecution>()
   const hardStoppedAgents = new WeakMap<Agent, HardStopState>()
@@ -517,6 +634,59 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   /**
+   * Advance the independent per-turn `TOOL_TIMEOUT` budget for `agent` and return
+   * any urgent reminder, circuit-breaker notice, or turn-level hard stop.
+   */
+  function observeTimeoutResult(exec: ToolExecution, agent: Agent): Observation {
+    let state = timeoutBudgets.get(agent)
+    if (state === undefined) {
+      state = { totalTimeouts: 0, bucketCounts: new Map(), blockedBuckets: new Map() }
+      timeoutBudgets.set(agent, state)
+    }
+    const bucket = timeoutBucketFor(exec.name)
+    const members = bucketMembers.get(bucket) ?? [exec.name]
+    state.totalTimeouts += 1
+    const bucketCount = (state.bucketCounts.get(bucket) ?? 0) + 1
+    state.bucketCounts.set(bucket, bucketCount)
+
+    if (bucketCount >= timeoutBlockThreshold && !state.blockedBuckets.has(bucket)) {
+      const reason = timeoutBlockedReason(exec.name, bucket, members, bucketCount)
+      state.blockedBuckets.set(bucket, { reason, postBlockDenials: 0 })
+    }
+
+    if (state.totalTimeouts >= turnTimeoutHardStopThreshold) {
+      const reason = timeoutHardStopReason(exec.name, bucket, state.totalTimeouts, 'turn-total')
+      recordHardStop(agent, exec.name, reason, 'timeout hard-stop')
+      return { kind: 'hard-stop', reason }
+    }
+
+    if (bucketCount >= timeoutBlockThreshold) {
+      const blocked = state.blockedBuckets.get(bucket)
+      const text = blocked?.reason ?? timeoutBlockedReason(exec.name, bucket, members, bucketCount)
+      return {
+        kind: 'reminder',
+        message: createUserMessage({
+          content: [{ type: 'text', text }],
+          source: { ...REMINDER_SOURCE, form: 'notice', summary: `${bucket} timeout blocked × ${bucketCount}` },
+        }),
+      }
+    }
+
+    if (bucketCount >= timeoutReminderThreshold) {
+      const text = timeoutReminderMessage(exec.name, bucket, members, bucketCount, timeoutBlockThreshold)
+      return {
+        kind: 'reminder',
+        message: createUserMessage({
+          content: [{ type: 'text', text }],
+          source: { ...REMINDER_SOURCE, form: 'notice', summary: `${bucket} timeout × ${bucketCount}` },
+        }),
+      }
+    }
+
+    return { kind: 'none' }
+  }
+
+  /**
    * Track normalized error fingerprints across varying arguments for one
    * settled execution (idempotent across `tools/post-execute` and `tools/result`).
    */
@@ -529,6 +699,11 @@ export function apply(ctx: Context, config: Config): void {
     if (!result.isError) {
       errorChains.delete(exec.agent)
       return { kind: 'none' }
+    }
+    // Inspect TOOL_TIMEOUT before exec.signal.aborted / AbortError checks so
+    // cooperative timeouts are always counted while genuine user cancellations stay ignored.
+    if (result.error.info?.code === 'TOOL_TIMEOUT') {
+      return observeTimeoutResult(exec, exec.agent)
     }
     if (exec.signal.aborted) return { kind: 'none' }
     if (result.error?.info?.name === 'AbortError') return { kind: 'none' }
@@ -589,6 +764,28 @@ export function apply(ctx: Context, config: Config): void {
           info: { name: 'RepeatToolHardStopError', code: 'REPEAT_TOOL_HARD_STOP' },
         }
       }
+      if (tracked(exec.name)) {
+        const bucket = timeoutBucketFor(exec.name)
+        const blocked = timeoutBudgets.get(exec.agent)?.blockedBuckets.get(bucket)
+        if (blocked !== undefined) {
+          blocked.postBlockDenials += 1
+          observedExecs.set(exec, { kind: 'none' })
+          if (blocked.postBlockDenials >= POST_BLOCK_HARD_STOP_THRESHOLD) {
+            const reason = timeoutHardStopReason(exec.name, bucket, blocked.postBlockDenials, 'post-block')
+            recordHardStop(exec.agent, exec.name, reason, 'timeout hard-stop')
+            return {
+              kind: 'deny',
+              reason,
+              info: { name: 'RepeatToolTimeoutBlockedError', code: 'REPEAT_TOOL_TIMEOUT_BLOCKED' },
+            }
+          }
+          return {
+            kind: 'deny',
+            reason: blocked.reason,
+            info: { name: 'RepeatToolTimeoutBlockedError', code: 'REPEAT_TOOL_TIMEOUT_BLOCKED' },
+          }
+        }
+      }
     }
     if (!isRestartTool(exec.name)) {
       const observation = observe(exec)
@@ -628,7 +825,8 @@ export function apply(ctx: Context, config: Config): void {
       ? observeErrorResult(exec, effectiveResult)
       : { kind: 'none' }
     let additionalContexts = downstream.additionalContexts
-    if (errorObservation.kind === 'reminder' && observation.kind === 'none') {
+    const isTimeoutResult = effectiveResult.error?.info?.code === 'TOOL_TIMEOUT'
+    if (errorObservation.kind === 'reminder' && (observation.kind === 'none' || isTimeoutResult)) {
       additionalContexts = prependContext(errorObservation.message, additionalContexts)
     } else if (errorObservation.kind === 'hard-stop') {
       const stopNotice = exec.agent !== undefined
@@ -664,11 +862,12 @@ export function apply(ctx: Context, config: Config): void {
     }
   })
 
-  // Clear per-turn hard-stop state on turn/end so subsequent turns never stay locked.
+  // Clear per-turn timeout budget unconditionally and hard-stop state on turn/end so subsequent turns never stay locked.
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/end') return
     const agent = agentBySession.get(session) ?? ctx.get('agents')?.get(session.id)
     if (agent === undefined) return
+    timeoutBudgets.delete(agent)
     const wasHardStopped = hardStoppedAgents.delete(agent)
     const reasonKind = (event.data as { reason?: { kind?: string } } | undefined)?.reason?.kind
     if (wasHardStopped || reasonKind === 'blocked') {
@@ -685,6 +884,7 @@ export function apply(ctx: Context, config: Config): void {
       chains.delete(agent)
       errorChains.delete(agent)
       hardStoppedAgents.delete(agent)
+      timeoutBudgets.delete(agent)
       return next()
     }
     const hardStop = hardStoppedAgents.get(agent)
@@ -704,6 +904,7 @@ export function apply(ctx: Context, config: Config): void {
       hardStoppedAgents.delete(agent)
       chains.delete(agent)
       errorChains.delete(agent)
+      timeoutBudgets.delete(agent)
       return Promise.resolve({ kind: 'reject' })
     }
     return next()

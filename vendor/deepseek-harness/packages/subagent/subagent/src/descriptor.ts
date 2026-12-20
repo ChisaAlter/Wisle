@@ -24,6 +24,7 @@
  */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
@@ -82,6 +83,10 @@ export interface ContinuableSubagentDescriptorData extends SubagentDescriptorBas
   readonly agentPreset?: string
   /** Managed admission policy must exist before this child can be activated. */
   readonly admissionPolicy?: string
+  /** Host-selected per-child sandbox clamp applied at creation instead of parent inheritance. */
+  readonly sandboxModeOverride?: SandboxMode
+  /** When true, delegated approval bubbling to the direct parent is enabled and re-bound on cold resume. */
+  readonly delegatedApproval?: boolean
   readonly mode: 'continuable'
   /** The initial delegation's short `description`, used for durable enumeration. */
   readonly label: string
@@ -121,6 +126,8 @@ export interface OneShotSubagentDescriptorInput extends SubagentDescriptorInputB
 export interface ContinuableSubagentDescriptorInput extends SubagentDescriptorInputBase {
   readonly agentPreset?: string
   readonly admissionPolicy?: string
+  readonly sandboxModeOverride?: SandboxMode
+  readonly delegatedApproval?: boolean
   readonly mode: 'continuable'
   /** Initial delegation `description` used for durable enumeration. */
   readonly label: string
@@ -157,7 +164,10 @@ const CONTINUABLE_DESCRIPTOR_KEYS = new Set([
   'toolFilter',
   'agentPreset',
   'admissionPolicy',
+  'sandboxModeOverride',
+  'delegatedApproval',
 ])
+const VALID_SANDBOX_MODES: ReadonlySet<string> = new Set(['read-only', 'workspace-write', 'danger-full-access'])
 const TOOL_FILTER_KEYS = new Set(['allow', 'deny'])
 
 /** Whether a persisted JSON value is an object record. */
@@ -259,10 +269,26 @@ function parseSubagentDescriptor(value: unknown): SubagentDescriptorData | undef
   const persona = optionalString(value, 'persona')
   const agentPreset = optionalString(value, 'agentPreset')
   const admissionPolicy = optionalString(value, 'admissionPolicy')
-  if (version === 3 && (agentPreset !== undefined || admissionPolicy !== undefined)) {
+  const rawSandboxModeOverride = optionalString(value, 'sandboxModeOverride')
+  if (rawSandboxModeOverride !== undefined && !VALID_SANDBOX_MODES.has(rawSandboxModeOverride)) {
+    throw new Error('persisted subagent descriptor sandboxModeOverride must be a valid sandbox mode')
+  }
+  const sandboxModeOverride = rawSandboxModeOverride as SandboxMode | undefined
+  let delegatedApproval: boolean | undefined
+  if (Object.hasOwn(value, 'delegatedApproval')) {
+    if (typeof value['delegatedApproval'] !== 'boolean') {
+      throw new Error('persisted subagent descriptor delegatedApproval must be a boolean')
+    }
+    delegatedApproval = value['delegatedApproval']
+  }
+  const hasManagedField = agentPreset !== undefined
+    || admissionPolicy !== undefined
+    || sandboxModeOverride !== undefined
+    || delegatedApproval !== undefined
+  if (version === 3 && hasManagedField) {
     throw new Error('persisted v3 subagent descriptor cannot contain managed environment fields')
   }
-  if (version === MANAGED_SUBAGENT_DESCRIPTOR_VERSION && agentPreset === undefined && admissionPolicy === undefined) return undefined
+  if (version === MANAGED_SUBAGENT_DESCRIPTOR_VERSION && !hasManagedField) return undefined
   const toolFilter = Object.hasOwn(value, 'toolFilter')
     ? parseToolFilter(value['toolFilter'])
     : undefined
@@ -278,6 +304,8 @@ function parseSubagentDescriptor(value: unknown): SubagentDescriptorData | undef
     ...toolFilter !== undefined ? { toolFilter } : {},
     ...agentPreset !== undefined ? { agentPreset } : {},
     ...admissionPolicy !== undefined ? { admissionPolicy } : {},
+    ...sandboxModeOverride !== undefined ? { sandboxModeOverride } : {},
+    ...delegatedApproval !== undefined ? { delegatedApproval } : {},
   }
 }
 
@@ -311,7 +339,12 @@ export function snapshotSubagentDescriptor(input: SubagentDescriptorInput): Suba
       ...input.label !== undefined ? { label: input.label } : {},
     }
     : {
-      version: input.agentPreset !== undefined || input.admissionPolicy !== undefined ? MANAGED_SUBAGENT_DESCRIPTOR_VERSION : SUBAGENT_DESCRIPTOR_VERSION,
+      version: input.agentPreset !== undefined
+        || input.admissionPolicy !== undefined
+        || input.sandboxModeOverride !== undefined
+        || input.delegatedApproval !== undefined
+        ? MANAGED_SUBAGENT_DESCRIPTOR_VERSION
+        : SUBAGENT_DESCRIPTOR_VERSION,
       mode: input.mode,
       provider: input.provider,
       label: input.label,
@@ -322,6 +355,8 @@ export function snapshotSubagentDescriptor(input: SubagentDescriptorInput): Suba
       ...input.toolFilter !== undefined ? { toolFilter: input.toolFilter } : {},
       ...input.agentPreset !== undefined ? { agentPreset: input.agentPreset } : {},
       ...input.admissionPolicy !== undefined ? { admissionPolicy: input.admissionPolicy } : {},
+      ...input.sandboxModeOverride !== undefined ? { sandboxModeOverride: input.sandboxModeOverride } : {},
+      ...input.delegatedApproval !== undefined ? { delegatedApproval: input.delegatedApproval } : {},
     }
   const snapshot = snapshotJsonValue(candidate)
   if (snapshot === undefined) {

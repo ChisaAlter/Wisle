@@ -262,7 +262,7 @@ export const BOT_TEMPLATES_PERSONAL = Object.freeze([
         what: 'Standup notes',
         whatZh: '每日站会简报',
         rrule: '0 9 * * 1-5',
-        prompt: 'Write my owner’s standup notes with the status-brief skill: what they and their agents did yesterday (workspaces, merged pull requests, moved issues) and what is next.',
+        prompt: 'Write my owner’s standup notes with the status-brief skill: call bot_list_workspaces first (never scan $HOME or /) and use bot_delegate(mode="read-only") for per-repo git/PR inspection as needed to summarize what they and their agents did yesterday (workspaces, merged pull requests, moved issues) and what is next.',
       },
     ],
     events: [],

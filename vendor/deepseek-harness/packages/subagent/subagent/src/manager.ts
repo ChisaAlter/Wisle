@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
@@ -114,6 +115,8 @@ type MaterializeInputs = MaterializeBase & (
       /** Complete model choice captured at delegation. */
       initialModel: ModelSelection
     }
+    /** Pre-folded descriptor supplied by cold restoration so setup avoids a deprecated log scan. */
+    restoredDescriptor?: SubagentDescriptorData
     agentOptions: AgentOptions
     composition: ChildComposition
     outputSchema?: ObjectJsonSchema | undefined
@@ -730,16 +733,23 @@ export class SubagentManager {
       const childDepth = resolveChildDepth(parent, spec.maxDepth)
       const agentOptions = resolveChildAgentOptions(parent, spec.agentOptions, childDepth)
       const initialModel = requireInitialModel(agentOptions)
+      const sandboxModeOverride = spec.sandboxModeOverride ?? spec.environment?.sandboxModeOverride
+      const delegatedApproval = spec.delegatedApproval ?? spec.environment?.delegatedApproval
+      // Capture before the first await: a later parent switch belongs to the
+      // parent's future, not to this child. Also validates sandboxModeOverride synchronously.
+      const delegatedPolicies = captureDelegatedPolicyOverrides(
+        parent,
+        sandboxModeOverride === undefined ? undefined : { sandboxModeOverride },
+      )
       const descriptor = snapshotSubagentDescriptor({
         mode: 'continuable',
         provider: spec.provider,
         label: spec.label,
         ...spec.environment?.agentPreset === undefined ? {} : { agentPreset: spec.environment.agentPreset },
         ...spec.environment?.admissionPolicy === undefined ? {} : { admissionPolicy: spec.environment.admissionPolicy },
+        ...sandboxModeOverride === undefined ? {} : { sandboxModeOverride },
+        ...delegatedApproval === true ? { delegatedApproval: true } : {},
       })
-      // Capture before the first await: a later parent switch belongs to the
-      // parent's future, not to this child.
-      const delegatedPolicies = captureDelegatedPolicyOverrides(parent)
 
       if (spec.environment?.admissionPolicy !== undefined) {
         await this.host.admitContinuation(spec.environment.admissionPolicy, { parent, childId, reason: 'start' })
@@ -1385,6 +1395,7 @@ export class SubagentManager {
     const { provider, root } = inputs
     inputs.signal.throwIfAborted()
     let resource: ActivationResource
+    let activationRef: LocalActivation | undefined
     if (inputs.kind === 'external') {
       const controller = new AbortController()
       const cancelStartup = (): void => { controller.abort(inputs.signal.reason) }
@@ -1408,6 +1419,7 @@ export class SubagentManager {
       const forkAt = forkEvents?.findLast(event => event.type === 'turn/end')?.seq
       inputs.signal.throwIfAborted()
       let structured: StructuredAttachment | undefined
+      let releaseDelegatedApproval: (() => void) | undefined
       const setup = async (childCtx: Context, child: Agent): Promise<void> => {
         // Only fresh creation appends the descriptor and delegated policy after
         // the inherited marker; a cold resume replays those persisted events.
@@ -1435,6 +1447,34 @@ export class SubagentManager {
           await workingDirectory.set(child, create.cwd, inputs.signal)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
+        // Bind delegated approval inside setup (BEFORE agent publication, BEFORE
+        // resumePendingInteraction on cold resume, and BEFORE initial prompt wake).
+        if (inputs.maintenance !== true) {
+          const setupDescriptor = create !== undefined ? create.descriptor : inputs.restoredDescriptor
+          if (setupDescriptor?.mode === 'continuable' && setupDescriptor.delegatedApproval === true) {
+            const approval = this.ctx.get('approval')
+            const parentId = inputs.ancestors.at(-1)
+            const parent = create?.parent ?? (parentId === undefined ? undefined : this.ctx.agents.get(parentId))
+            if (approval !== undefined && parent !== undefined && child.session.header.parentSession === parent.id) {
+              if (approval.enableDelegatedRequests(child, parent)) {
+                const label = setupDescriptor.label.trim() || agentAddress(inputs.path, child.id)
+                releaseDelegatedApproval = approval.bindDelegatedRequester(child, {
+                  owner: parent,
+                  label,
+                  validate: () => {
+                    if (this.ctx.agents.get(parent.id) !== parent) return false
+                    if (activationRef === undefined) return !inputs.signal.aborted
+                    return this.resident.get(childId) === activationRef && activationRef.closing === undefined
+                  },
+                })
+                childCtx.effect(() => () => {
+                  releaseDelegatedApproval?.()
+                  releaseDelegatedApproval = undefined
+                }, 'subagent: delegated approval route')
+              }
+            }
+          }
+        }
         const hasSeedContext = (inputs.worktree?.baseMode === 'working-tree' && inputs.worktree.seedCommit !== undefined)
           || hasWorkingTreeSeed(child.session.snapshotEvents(child.session.inheritedEventCount))
         if (hasSeedContext) {
@@ -1483,6 +1523,7 @@ export class SubagentManager {
         failureAt: undefined,
         poke: Promise.withResolvers<void>(),
         omitClosingText: false,
+        ...(releaseDelegatedApproval === undefined ? {} : { releaseDelegatedApproval }),
       }
     }
     const childId = resource.kind === 'local' ? resource.handle.agent.id : resource.run.id
@@ -1505,6 +1546,7 @@ export class SubagentManager {
       accepted: false,
       maintenance: inputs.kind === 'local' && inputs.maintenance === true,
     }
+    if (activation.kind === 'local') activationRef = activation
     void activation.result.promise.catch(() => undefined)
     this.resident.set(childId, activation)
     try {
@@ -1586,6 +1628,10 @@ export class SubagentManager {
   private rollbackUnpublished(activation: Activation, error: unknown): Promise<void> {
     return this.close(activation, async () => {
       try {
+        if (activation.kind === 'local') {
+          activation.releaseDelegatedApproval?.()
+          activation.releaseDelegatedApproval = undefined
+        }
         await (activation.kind === 'local' ? activation.handle.dispose() : activation.run.dispose())
         if (activation.worktree !== undefined) {
           await rollbackIsolatedSubagentWorktree(activation.worktree)
@@ -1678,6 +1724,10 @@ export class SubagentManager {
   /** Stop and release one instance without affecting its creation descendants. */
   private async finishDisposal(activation: Activation, stop: boolean): Promise<void> {
     this.wake(activation)
+    if (activation.kind === 'local') {
+      activation.releaseDelegatedApproval?.()
+      activation.releaseDelegatedApproval = undefined
+    }
     const { childId } = activation
     const failures: SubagentError[] = []
     let result: SubagentResult = { output: [], stopReason: 'error' }
@@ -1967,6 +2017,7 @@ export class SubagentManager {
           root,
           ancestors,
           path,
+          restoredDescriptor: descriptor,
           agentOptions,
           composition: {
             agentPreset: agentPreset ?? descriptor.agentPreset,

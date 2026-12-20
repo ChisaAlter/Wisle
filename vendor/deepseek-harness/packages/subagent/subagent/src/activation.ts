@@ -102,6 +102,8 @@ export type ActivationResource =
      * no input was claimed since.
      */
     omitClosingText: boolean
+    /** Disposer for a pre-wake delegated approval route bound to this local activation. */
+    releaseDelegatedApproval?: (() => void) | undefined
   }
   | {
     readonly kind: 'external'

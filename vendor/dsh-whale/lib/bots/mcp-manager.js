@@ -13,6 +13,7 @@ import {
   botsRootDir,
   readBotToolCredentials,
 } from './fs-home.js';
+import { readCordisService } from './cordis-service.js';
 
 const ALLOWED_TRANSPORTS = new Set(['http', 'sse', 'streamable-http', 'stdio']);
 
@@ -187,19 +188,17 @@ function collectHostEntries(rawList, defaultSource, out) {
 function collectCtxHostMcpEntries(ctx, hostMap) {
   if (!ctx || typeof ctx !== 'object') return;
   try {
-    if (typeof ctx.mcpServersFile?.listManaged === 'function') {
-      collectHostEntries(ctx.mcpServersFile.listManaged(), 'host:mcpServersFile', hostMap);
-    }
-    const managedSvc = typeof ctx.get === 'function' ? ctx.get('mcpServersFile') : null;
+    const managedSvc = readCordisService(ctx, 'mcpServersFile');
     if (typeof managedSvc?.listManaged === 'function') {
       collectHostEntries(managedSvc.listManaged(), 'host:mcpServersFile', hostMap);
     }
-    const ctxHostList = typeof ctx.get === 'function' ? ctx.get('hostMcpServers') : ctx.hostMcpServers;
-    if (ctxHostList !== undefined) {
+    const ctxHostList = readCordisService(ctx, 'hostMcpServers');
+    if (ctxHostList !== null && ctxHostList !== undefined) {
       collectHostEntries(typeof ctxHostList === 'function' ? ctxHostList() : ctxHostList, 'host:ctx', hostMap);
     }
-    if (typeof ctx.listHostMcpServers === 'function') {
-      collectHostEntries(ctx.listHostMcpServers(), 'host:ctx', hostMap);
+    const listHostMcpServers = readCordisService(ctx, 'listHostMcpServers');
+    if (typeof listHostMcpServers === 'function') {
+      collectHostEntries(listHostMcpServers.call(ctx), 'host:ctx', hostMap);
     }
   } catch {
     /* Best-effort host MCP inspection; fall through to remaining sources. */

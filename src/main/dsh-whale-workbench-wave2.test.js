@@ -305,7 +305,31 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
       'bot-1': {
         botId: 'bot-1',
         chats: [
-          { chatId: 'sess-bot-1', sessionId: 'sess-bot-1', origin: 'home', title: 'Home Chat' },
+          {
+            chatId: 'sess-bot-1',
+            sessionId: 'sess-bot-1',
+            origin: 'home',
+            title: 'Home Chat',
+            running: [
+              {
+                id: 'task-run-1',
+                title: '审批生产发布计划',
+                state: 'running',
+                startedAt: Date.now() - 10_000,
+                parentSessionId: 'sess-bot-1',
+              },
+            ],
+            finished: [
+              {
+                id: 'task-done-1',
+                title: '整理本周周报',
+                state: 'done',
+                startedAt: Date.now() - 20_000,
+                finishedAt: Date.now() - 1_000,
+                parentSessionId: 'sess-bot-1',
+              },
+            ],
+          },
           { chatId: 'sess-side-1', sessionId: 'sess-side-1', origin: 'side', title: '发布复盘' },
         ],
       },
@@ -355,6 +379,34 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
       else if (method === 'bots.files.list') result = { files: [{ path: 'SOUL.md', size: 120, mtimeMs: Date.now() }] };
       else if (method === 'bots.connectors') result = { connectors: [] };
       else if (method === 'bots.agentChoices') result = { models: [] };
+      else if (method === 'bots.taskDeck.standing.list') {
+        result = {
+          items: [
+            {
+              id: 'standing-1',
+              botId: 'bot-1',
+              kind: 'schedule',
+              title: '每日巡检构建状态',
+              enabled: true,
+              status: 'active',
+              cadenceLabel: '每天 09:00',
+              schedule: { kind: 'daily', at: '09:00' },
+            },
+          ],
+        };
+      } else if (method === 'bots.taskDeck.task.detail') {
+        result = {
+          id: body.params?.taskId || 'task-run-1',
+          botId: 'bot-1',
+          title: '审批生产发布计划',
+          status: 'running',
+          kind: 'remote-execution',
+          startedAt: Date.now() - 10_000,
+          todos: [],
+          subagents: [],
+          toolActivity: [],
+        };
+      }
       return { ok: true, status: 200, statusText: 'OK', json: async () => ({ ok: true, result }) };
     }
     return { ok: true, status: 200, statusText: 'OK', json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
@@ -417,7 +469,15 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
   const rightTabs = [];
   const openedSessions = [];
   const cleanups = [];
-  const declared = new Set(['sidebar.right.pane.tab', 'shell.overlay', 'sidebar.sections.before']);
+  const declared = new Set([
+    'sidebar.right.pane.tab',
+    'shell.overlay',
+    'sidebar.sections.before',
+    'conversation.session.header.utilities',
+    'conversation.hero.frame',
+    'conversation.input.dock',
+    'tool.call.toolview',
+  ]);
   const sidebarRight = { openTab: () => {}, openTabIn: () => true };
   const sidebarRightTabs = {
     register: (def) => {
@@ -450,14 +510,23 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
 
   plugin.apply(ctx);
 
-  // Single native right-sidebar tab + lightweight BotsModalHost overlay (NO legacy shell.overlay workbench!).
-  assert.equal(rightTabs.length, 1);
-  assert.equal(rightTabs[0].id, 'dsh-whale:bots-panel');
-  assert.equal(rightTabs[0].kind, 'dsh-bots');
-  const rightTabSlot = registeredSlots.get('sidebar.right.pane.tab:dsh-whale:bots-panel');
+  // Zero fixed right-sidebar tab for Bots; Floating Right Task Deck + lightweight BotsModalHost instead.
+  assert.equal(rightTabs.length, 0, 'Bots must NOT register a fixed sidebarRightTabs entry');
+  assert.equal(
+    registeredSlots.has('sidebar.right.pane.tab:dsh-whale:bots-panel'),
+    false,
+    'fixed sidebar.right.pane.tab slot must be removed for Bots',
+  );
+  const deckToggleSlot = registeredSlots.get('conversation.session.header.utilities:dsh-bots-task-deck');
+  const frameSlot = registeredSlots.get('conversation.hero.frame:dsh-bots-frame');
+  const liveStripSlot = registeredSlots.get('conversation.input.dock:dsh-bots-live-strip');
+  const delegateToolSlot = registeredSlots.get('tool.call.toolview:bot_delegate');
   const modalHostSlot = registeredSlots.get('shell.overlay:dsh-bots.modals');
   const sidebarSlot = registeredSlots.get('sidebar.sections.before:dsh-bots');
-  assert.ok(rightTabSlot, 'native sidebar.right.pane.tab slot must be registered');
+  assert.ok(deckToggleSlot, 'conversation.session.header.utilities:dsh-bots-task-deck slot must be registered');
+  assert.ok(frameSlot, 'conversation.hero.frame:dsh-bots-frame slot must be registered');
+  assert.ok(liveStripSlot, 'conversation.input.dock:dsh-bots-live-strip slot must be registered');
+  assert.ok(delegateToolSlot, 'tool.call.toolview:bot_delegate slot must be registered');
   assert.ok(modalHostSlot, 'shell.overlay:dsh-bots.modals slot must be registered');
   assert.equal(registeredSlots.has('shell.overlay:dsh-whale.workbench'), false, 'legacy Big Fish workbench overlay must be removed');
 
@@ -484,7 +553,11 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
   await act(async () => {
     root.render(h('div', null,
       h(sidebarSlot.comp, { wide: true }),
-      h(rightTabSlot.comp, { sessionId: 'sess-bot-1' }),
+      h(deckToggleSlot.comp, { sessionId: 'sess-bot-1' }),
+      h(frameSlot.comp, { sessionId: 'sess-bot-1' },
+        h('div', { id: 'chat-stream' }, 'chat'),
+        h(liveStripSlot.comp, { sessionId: 'sess-bot-1' }),
+      ),
       h(modalHostSlot.comp, {}),
     ));
   });
@@ -494,11 +567,34 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
   assert.equal(intervals.includes(3000), false, '3s setInterval polling must not exist');
   assert.ok(eventSources.some((es) => es.url.includes('/dsh-bots/events')), 'must subscribe via EventSource /dsh-bots/events');
 
-  // Panel displays bot name and work items fetched via RPC.
+  // Open Floating Right Task Deck via header trigger button -> renders <aside data-bot-task-deck="true"> (never role="dialog").
+  const deckToggle = dom.window.document.querySelector('[data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggle, 'header must render BotTaskDeckToggle');
+  await act(async () => { deckToggle.click(); });
+  await flush();
+  const deckAside = dom.window.document.querySelector('aside[data-bot-task-deck="true"]');
+  assert.ok(deckAside, 'clicking BotTaskDeckToggle must mount floating Task Deck aside');
+  assert.notEqual(deckAside.getAttribute('role'), 'dialog', 'Task Deck popover must not use role="dialog"');
+
+  // Floating Task Deck displays bot name, running/recent tasks, and standing tasks.
   const initialText = dom.window.document.body.textContent;
   assert.match(initialText, /鲸鱼娘/);
   assert.match(initialText, /审批生产发布计划/);
   assert.match(initialText, /整理本周周报/);
+  assert.match(initialText, /每日巡检构建状态/);
+
+  // Clicking a running task card opens BotTaskDetailModal without dismissing the Task Deck behind it; Escape dismisses modal first.
+  const runCardTrigger = deckAside.querySelector('[data-task-card-id="task-run-1"] .dsh-td-card-trigger');
+  assert.ok(runCardTrigger, 'running task card trigger must render in Task Deck');
+  await act(async () => { runCardTrigger.click(); });
+  await flush();
+  assert.ok(dom.window.document.querySelector('[data-task-detail-variant="task"]'), 'clicking task card must open BotTaskDetailModal');
+  await act(async () => {
+    dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.equal(dom.window.document.querySelector('[data-task-detail-variant="task"]'), null, 'Escape must dismiss BotTaskDetailModal');
+  assert.ok(dom.window.document.querySelector('aside[data-bot-task-deck="true"]'), 'Task Deck must stay open while modal was dismissed');
 
   // Emit initial ready + granular bots:changed SSE event updating needsYou badge.
   await act(async () => {
@@ -615,7 +711,7 @@ nodeTest('createWhaleSseHub coalesces burst events into leading + trailing snaps
   };
   const scope = { get: () => ({ sessionId: 'resident-1', name: '鲸鱼娘' }) };
 
-  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 80 });
+  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 220 });
   t.after(() => hub.close());
 
   const req = new EventEmitter();
@@ -644,14 +740,14 @@ nodeTest('createWhaleSseHub coalesces burst events into leading + trailing snaps
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(parseSseFrames(res.bodyText()).length, 2, 'must not emit immediately during cooldown');
 
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, 260));
   frames = parseSseFrames(res.bodyText());
   assert.equal(frames.length, 3, 'must emit 1 trailing snapshot when cooldown expires');
   assert.equal(frames[2].data.reason, 'session:turn/end');
   assert.equal(listCalls, 3);
 
   // After trailing cooldown expires with no new events, no further snapshot is emitted.
-  await new Promise((resolve) => setTimeout(resolve, 110));
+  await new Promise((resolve) => setTimeout(resolve, 280));
   assert.equal(parseSseFrames(res.bodyText()).length, 3);
   assert.equal(listCalls, 3);
 

@@ -2918,39 +2918,6 @@
         "Parameter 'executable' implicitly has an 'any' type.": 1
       }
     },
-    "scripts/run-whale-big-fish-qa.mjs": {
-      "TS2339": {
-        "Property '__dshWhaleOpen' does not exist on type 'Window & typeof globalThis'.": 3,
-        "Property 'port' does not exist on type 'string | AddressInfo'.": 1
-      },
-      "TS2345": {
-        "Argument of type 'NonSharedBuffer' is not assignable to parameter of type 'string'.": 1
-      },
-      "TS2531": {
-        "Object is possibly 'null'.": 1
-      },
-      "TS2769": {
-        "No overload matches this call.": 3
-      },
-      "TS2810": {
-        "Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.": 1
-      },
-      "TS7005": {
-        "Variable 'app' implicitly has an 'any' type.": 1,
-        "Variable 'errors' implicitly has an 'any[]' type.": 2
-      },
-      "TS7006": {
-        "Parameter 'error' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'provider' implicitly has an 'any' type.": 2
-      },
-      "TS7034": {
-        "Variable 'app' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'errors' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "scripts/runtime-archive.js": {
       "TS7005": {
         "Variable 'rest' implicitly has an 'any[]' type.": 2,

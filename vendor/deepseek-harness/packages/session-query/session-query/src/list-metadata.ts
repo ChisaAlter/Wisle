@@ -13,6 +13,7 @@ const sessionListMetadataSchema: z.ZodType<SessionListMetadata> = z.object({
     title: z.string().min(1).max(240),
     workingDirectory: z.string().min(1).max(32768).optional(),
     composer: z.literal('managed').optional(),
+    rightbar: z.literal('none').optional(),
   }).optional(),
 })
 
