@@ -413,8 +413,12 @@ function checkElectronChromeSsot(root, violations) {
     if (hasHeightFork) {
       fail(violations, HARNESS_CHROME_INJECT_PATH, 'forbidden Classic vs Tabs chrome height fork (40/44 or 28/30); keep unified 40px/28px SSOT');
     }
-    if (!/\bconst\s+CAPTION_HEIGHT\s*=\s*40\b/.test(code) || !/\bconst\s+CONTROL_HEIGHT\s*=\s*28\b/.test(code)) {
-      fail(violations, HARNESS_CHROME_INJECT_PATH, 'must define unified CAPTION_HEIGHT = 40 and CONTROL_HEIGHT = 28');
+    if (
+      !/\bconst\s+CAPTION_HEIGHT\s*=\s*40\b/.test(code)
+      || !/\bconst\s+CONTROL_WIDTH\s*=\s*28\b/.test(code)
+      || !/\bconst\s+CONTROL_HEIGHT\s*=\s*28\b/.test(code)
+    ) {
+      fail(violations, HARNESS_CHROME_INJECT_PATH, 'must define unified CAPTION_HEIGHT = 40 and square CONTROL_WIDTH = 28 / CONTROL_HEIGHT = 28');
     }
     const rootThemeAttrs = /\bconst\s+ROOT_THEME_ATTRS\s*=\s*\[([^\]]*)\]/.exec(code);
     if (!rootThemeAttrs || !/['"]data-dsh-theme['"]/.test(rootThemeAttrs[1])) {

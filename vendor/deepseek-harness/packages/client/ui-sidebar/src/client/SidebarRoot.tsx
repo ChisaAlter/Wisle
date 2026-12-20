@@ -418,6 +418,7 @@ export function SidebarRoot({
   }
 
   const darwinDesktop = isDarwinDesktop()
+  const topStripBrandTitle = (process.env.DSH_CLIENT_TITLE ?? '').trim() || 'Wisle'
   // Rail resting state is the brand mark; hovering or focusing swaps in the panel icon
   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
   // panel icon.
@@ -541,10 +542,17 @@ export function SidebarRoot({
         >
           {unifiedChrome ? (
             wide ? (
-              <div className={css.topActions}>
-                {unifiedSearchBtn}
-                {toggle}
-              </div>
+              <>
+                {!windowsTitlebar && (
+                  <span className={css.topStripBrand} data-dsh-topbar-brand="true">
+                    {topStripBrandTitle}
+                  </span>
+                )}
+                <div className={css.topActions}>
+                  {unifiedSearchBtn}
+                  {toggle}
+                </div>
+              </>
             ) : toggle
           ) : (
             <>

@@ -1735,6 +1735,24 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
       vi.useRealTimers()
     }
   })
+
+  it('shows the Wisle product name in the expanded top-left corner on win32 and omits it on darwin or when collapsed', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    document.documentElement.dataset.platform = 'win32'
+    const win = mountFrame(1440)
+    const brand = win.frame.querySelector('[data-shell-leading-band] [data-dsh-topbar-brand="true"]')
+    expect(brand?.textContent).toBe('Wisle')
+    expect(brand?.tagName).toBe('SPAN')
+
+    act(() => { win.instance.actions.toggleSidebar() })
+    expect(win.frame.querySelector('[data-dsh-topbar-brand="true"]')).toBeNull()
+
+    cleanup()
+    document.documentElement.dataset.desktopTabs = 'true'
+    document.documentElement.dataset.platform = 'darwin'
+    const mac = mountFrame(1440)
+    expect(mac.frame.querySelector('[data-dsh-topbar-brand="true"]')).toBeNull()
+  })
 })
 
 describe('AppFrame — unmount with an in-flight resize frame', () => {
