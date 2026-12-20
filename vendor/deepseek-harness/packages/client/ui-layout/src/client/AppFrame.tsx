@@ -718,7 +718,10 @@ export function AppFrame({
   const onRightbarDrag = useCallback((dx: number) => {
     actions.setRightbar(rightbarBase.current - dx)
   }, [actions])
+  const darwinDesktop = document.documentElement.dataset.platform === 'darwin'
+  const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
   const productTitle = process.env.DSH_CLIENT_TITLE ?? t('brand.localBuild')
+  const topbarBrandTitle = (process.env.DSH_CLIENT_TITLE ?? '').trim() || 'Wisle'
   const sidebar = useMemo(() => renderSlot('sidebar', {
     collapsed: sidebarCollapsed,
     width: sidebarWidth,
@@ -859,6 +862,11 @@ export function AppFrame({
             data-shell-leading-band
             data-window-drag-controls
           >
+            {!sidebarCollapsed && !darwinDesktop && !windowsTitlebar && (
+              <span className={css.topbarBrand} data-dsh-topbar-brand="true">
+                {topbarBrandTitle}
+              </span>
+            )}
             {leadingSlot}
             {sidebarCollapsed && <span className={css.topbarCollapsedSep} aria-hidden="true" />}
           </div>

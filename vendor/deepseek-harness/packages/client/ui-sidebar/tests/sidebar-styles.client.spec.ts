@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/SidebarRoot.module.css', import.meta.url)), 'utf8')
 const leadingCss = readFileSync(fileURLToPath(new URL('../src/client/HeaderLeadingControls.module.css', import.meta.url)), 'utf8')
+const appFrameCss = readFileSync(fileURLToPath(new URL('../../ui-layout/src/client/AppFrame.module.css', import.meta.url)), 'utf8')
 
 /**
  * Split a selector list at its top-level commas, keeping commas inside `:is()`, `:where()` and `:not()`.
@@ -381,6 +382,25 @@ describe('SidebarRoot.module.css', () => {
 
     const dock = declarations(".root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true']")
     expect(dock?.get('padding')).toBe('0 0 0 4px')
+
+    const topStripBrand = declarations('.topStripBrand')
+    const topbarBrand = declarations('.topbarBrand', appFrameCss)
+    for (const prop of [
+      'margin-right',
+      'padding',
+      'font-family',
+      'font-size',
+      'font-weight',
+      'line-height',
+      'letter-spacing',
+      'color',
+      'pointer-events',
+    ]) {
+      expect(topStripBrand?.get(prop), `topStripBrand.${prop}`).toBe(topbarBrand?.get(prop))
+    }
+    expect(topStripBrand?.get('margin-right')).toBe('auto')
+    expect(topStripBrand?.get('pointer-events')).toBe('none')
+    expect(topStripBrand?.get('font-family')).toBe('var(--dsw-font-family-brand)')
   })
 
   it('uses margin-inline with flat shadow-free panel entries and restrained neutral elevation on unified search focus', () => {

@@ -774,6 +774,7 @@ test('cross-package desktop shell SSOT guard enforces shared tokens, zero 40/44 
     ].join('\n'),
     'src/main/harness-chrome-inject.js': [
       'const CAPTION_HEIGHT = 40;',
+      'const CONTROL_WIDTH = 28;',
       'const CONTROL_HEIGHT = 28;',
       "const ROOT_THEME_ATTRS = ['data-dsh-theme', 'data-dsh-skin', 'data-dsh-backdrop'];",
     ].join('\n'),
@@ -803,6 +804,7 @@ test('cross-package desktop shell SSOT guard enforces shared tokens, zero 40/44 
     'src/main/harness-chrome-inject.js': [
       'const CAPTION_HEIGHT = 40;',
       'const CLASSIC_CAPTION_HEIGHT = 44;',
+      'const CONTROL_WIDTH = 34;',
       'const CONTROL_HEIGHT = 28;',
       "const ROOT_THEME_ATTRS = ['data-dsh-skin'];",
     ].join('\n'),
@@ -821,6 +823,7 @@ test('cross-package desktop shell SSOT guard enforces shared tokens, zero 40/44 
   assert.match(out, /HeaderLeadingControls\.module\.css: must consume --dsh-sidebar-top-control-size SSOT token/);
   assert.match(out, /HeaderLeadingControls\.module\.css: must consume --dsh-sidebar-top-control-gap SSOT token/);
   assert.match(out, /harness-chrome-inject\.js: forbidden Classic vs Tabs chrome height fork/);
+  assert.match(out, /harness-chrome-inject\.js: must define unified CAPTION_HEIGHT = 40 and square CONTROL_WIDTH = 28 \/ CONTROL_HEIGHT = 28/);
   assert.match(out, /harness-chrome-inject\.js: ROOT_THEME_ATTRS must include "data-dsh-theme"/);
   assert.match(out, /chrome\.js: forbidden macOS traffic light Y fork/);
 });

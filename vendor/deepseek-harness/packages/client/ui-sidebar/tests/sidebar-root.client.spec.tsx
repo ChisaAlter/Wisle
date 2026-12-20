@@ -954,6 +954,12 @@ it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar dr
     const strip = sidebar.querySelector('[data-dsh-sidebar-top-strip][data-window-drag]')!
     expect(strip.querySelector('[data-dsh-sidebar-toggle]')).toBeTruthy()
     expect(strip.querySelector('[data-dsh-sidebar-search]')).toBeTruthy()
+    const brand = strip.querySelector('[data-dsh-topbar-brand="true"]')
+    if (platform === 'darwin') {
+      expect(brand).toBeNull()
+    } else {
+      expect(brand?.textContent).toBe('Wisle')
+    }
   }
   expectClassicRows()
   const dock = document.querySelector<HTMLElement>('[data-dsh-sidebar-dock="true"]')!
@@ -1023,6 +1029,7 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
   )
 
   expect(document.querySelector('[data-dsh-sidebar-top-strip="true"]')).toBeTruthy()
+  expect(document.querySelector('[data-dsh-sidebar-top-strip="true"] [data-dsh-topbar-brand="true"]')?.textContent).toBe('Wisle')
   expect(document.querySelector('[data-dsh-sidebar-brand]')).toBeNull()
   expect(document.querySelector('[data-dsh-sidebar-brand-identity]')).toBeNull()
   expect(receivedBefore.at(-1)?.searchQuery).toBe('')
@@ -1089,6 +1096,7 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
   )
   expect(document.querySelectorAll('[data-dsh-sidebar-toggle="true"]')).toHaveLength(1)
   expect(document.querySelector('[data-dsh-persistent-rail-bar]')).toBeNull()
+  expect(document.querySelector('[data-dsh-topbar-brand="true"]')).toBeNull()
   expect(screen.queryByTestId('unexpected-mark')).toBeNull()
 })
 

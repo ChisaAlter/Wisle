@@ -1317,6 +1317,28 @@
   flex: none;
 }
 
+.topStripBrand {
+  margin-right: auto;
+  padding: 0 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--dsw-font-family-brand);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary);
+  user-select: none;
+  pointer-events: none;
+}
+
+:global([data-platform='darwin']) .topStripBrand,
+:global([data-windows-titlebar]) .topStripBrand {
+  display: none;
+}
+
 .topActions .iconButton {
   width: var(--dsh-sidebar-top-control-size, 28px);
   height: var(--dsh-sidebar-top-control-size, 28px);

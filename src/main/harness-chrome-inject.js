@@ -4,7 +4,7 @@
     (/** @type {Window & { whaleDom?: import('../shared/dom.js') }} */ (window)).whaleDom);
   const STYLE_ID = 'dshd-shell-integrated-chrome';
   const CONTROLS_ID = 'dshd-shell-controls';
-  const CONTROL_WIDTH = 34;
+  const CONTROL_WIDTH = 28;
   const CONTROL_HEIGHT = 28;
   const CONTROL_GAP = 4;
   const FRAME_CANVAS_ID = 'dshd-frame-canvas';
@@ -298,6 +298,7 @@
       #${CONTROLS_ID} button {
         width: ${CONTROL_WIDTH}px;
         height: ${CONTROL_HEIGHT}px;
+        flex: none;
         margin: 0;
         padding: 0;
         display: inline-flex;
