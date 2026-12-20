@@ -1375,3 +1375,144 @@ test('harness window lifecycle registers one consolidated closed listener that c
     delete require.cache[require.resolve('./window.js')];
   }
 });
+
+test('revealHarnessView and window/boot focus hand off focus to harnessView without stealing focus from sibling child views', async () => {
+  const electronPath = require.resolve('electron');
+  const chromePath = require.resolve('./chrome.js');
+  const pathsPath = require.resolve('./paths.js');
+  const acrylicPath = require.resolve('./window-acrylic');
+  const cached = new Map([
+    [electronPath, require.cache[electronPath]],
+    [chromePath, require.cache[chromePath]],
+    [pathsPath, require.cache[pathsPath]],
+    [acrylicPath, require.cache[acrylicPath]],
+  ]);
+
+  let focusedContents = null;
+  class FakeWebContents extends EventEmitter {
+    constructor() { super(); this.destroyed = false; this.url = ''; this.focusCalls = 0; }
+    isDestroyed() { return this.destroyed; }
+    isFocused() { return focusedContents === this; }
+    focus() { this.focusCalls += 1; focusedContents = this; }
+    getURL() { return this.url; }
+    setWindowOpenHandler() {}
+    send() {}
+    invalidate() {}
+    insertCSS() { return Promise.resolve('css-key'); }
+    removeInsertedCSS() { return Promise.resolve(); }
+    close() { this.destroyed = true; }
+    loadURL(url) { this.url = url; return Promise.resolve(); }
+    executeJavaScript() {
+      return Promise.resolve({ pending: false, ready: 1, total: 1, failed: false, hasApp: true, error: '' });
+    }
+  }
+  class FakeWebContentsView {
+    constructor() { this.webContents = new FakeWebContents(); }
+    setBounds() {}
+  }
+  class FakeBrowserWindow extends EventEmitter {
+    constructor() {
+      super();
+      this.webContents = new FakeWebContents();
+      this.views = [];
+      this.focused = true;
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
+    }
+    isDestroyed() { return false; }
+    isFocused() { return this.focused; }
+    isMinimized() { return false; }
+    getContentBounds() { return { width: 1200, height: 800 }; }
+    setBackgroundColor() {}
+    show() {}
+    destroy() { this.emit('closed'); }
+    setAppDetails() {}
+    loadFile(file) { this.webContents.url = pathToFileURL(path.resolve(file)).href; return Promise.resolve(); }
+  }
+
+  require.cache[electronPath] = {
+    id: electronPath, filename: electronPath, loaded: true,
+    exports: {
+      app: { isPackaged: false, getAppPath: () => 'C:/app' },
+      WebContentsView: FakeWebContentsView, BrowserWindow: FakeBrowserWindow,
+      shell: { openExternal() {} }, nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+    },
+  };
+  require.cache[chromePath] = {
+    id: chromePath, filename: chromePath, loaded: true,
+    exports: {
+      shellWindowChrome: (o) => o, attachIntegratedChrome() {}, hideNativeMenu() {},
+      prepareHarnessChrome() {}, syncHarnessChrome() { return Promise.resolve(); },
+      reassertHarnessChrome() { return Promise.resolve(); },
+      currentTheme: () => ({ bg: '#ffffff' }), markWindowTransparent() {}, paintBackground() {},
+    },
+  };
+  require.cache[pathsPath] = {
+    id: pathsPath, filename: pathsPath, loaded: true,
+    exports: {
+      rendererFile: (n) => path.join(__dirname, '..', 'renderer', n),
+      assetFile: (n) => path.join(__dirname, '..', '..', 'assets', n),
+      preloadFile: () => 'C:/app/preload.js',
+    },
+  };
+  require.cache[acrylicPath] = {
+    id: acrylicPath, filename: acrylicPath, loaded: true,
+    exports: { prepareWindowAcrylic: () => false },
+  };
+  try {
+    delete require.cache[require.resolve('./window.js')];
+    const { getMainWindow, getHarnessWebContents, showBoot, showHarness, dismissMainWindow } = require('./window.js');
+    await showBoot();
+    const win = getMainWindow();
+    focusedContents = win.webContents;
+    await showHarness('http://127.0.0.1:3080/');
+    const harnessWc = getHarnessWebContents();
+    assert.equal(harnessWc.focusCalls, 1, 'revealHarnessView must hand focus to harnessView when window is focused');
+    assert.equal(focusedContents, harnessWc);
+
+    // Simulating OS window refocus landing on covered boot webContents hands focus back to harnessView.
+    focusedContents = win.webContents;
+    win.webContents.emit('focus');
+    assert.equal(harnessWc.focusCalls, 2);
+    assert.equal(focusedContents, harnessWc);
+
+    // Simulating async covered-blank boot navigation commit taking focus hands it right back to harnessView.
+    focusedContents = win.webContents;
+    win.webContents.emit('did-finish-load');
+    assert.equal(harnessWc.focusCalls, 3);
+    assert.equal(focusedContents, harnessWc);
+
+    // Unfocused window must not steal focus.
+    win.focused = false;
+    focusedContents = null;
+    win.emit('focus');
+    assert.equal(harnessWc.focusCalls, 3);
+
+    // Another focused sibling WebContentsView (e.g. preview pane) must retain focus.
+    win.focused = true;
+    const previewView = new FakeWebContentsView();
+    win.contentView.addChildView(previewView);
+    focusedContents = previewView.webContents;
+    win.emit('focus');
+    assert.equal(harnessWc.focusCalls, 3, 'must not steal focus from a focused sibling child WebContentsView');
+    assert.equal(focusedContents, previewView.webContents);
+
+    dismissMainWindow();
+  } finally {
+    for (const [modulePath, entry] of cached) {
+      if (entry) require.cache[modulePath] = entry;
+      else delete require.cache[modulePath];
+    }
+    delete require.cache[require.resolve('./window.js')];
+  }
+});

@@ -26,7 +26,7 @@ const {
 const { readSystemTransparencyEnabled, attachWindowTransparencySync } = require('./window-transparency');
 const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
-const { createForegroundPolicy } = require('./foreground');
+const { createForegroundPolicy, focusHarnessView, bindHarnessFocusHandoff } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
 const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
 const {
@@ -450,6 +450,7 @@ async function revealHarnessView(win) {
   }
   if (!current()) return;
   setBootHarnessCovered(win, true);
+  if (typeof focusHarnessView === 'function') focusHarnessView(win, view, harnessRevealed);
   emitHarnessViewEvent('show', win);
   consumePendingMarketplaceJump(win);
   consumePendingSessionJump(win);
@@ -598,6 +599,7 @@ function bindHarnessWindowLifecycle(win) {
     lastChromeAssert = now;
     void reassertHarnessChrome(win, harnessView.webContents);
   };
+  const cleanupFocusHandoff = bindHarnessFocusHandoff(win, () => ({ view: harnessView, revealed: harnessRevealed }));
   win.on('focus', reassertChrome);
   win.on('show', reassertChrome);
   /** @type {any} */
@@ -651,6 +653,7 @@ function bindHarnessWindowLifecycle(win) {
   }
   win.once('closed', () => {
     if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
+    cleanupFocusHandoff();
     cleanupTransparency();
     unwatchDisplayChanges();
     if (resumeRendering) {
