@@ -280,11 +280,23 @@ function createMockSessionController() {
   };
 }
 
+function removeTempDirSync(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+}
+
 function createRuntimeFixture(t, { nowFn = () => Date.now(), withController = true, runLookAroundSweep = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-taskdeck-'));
+  let runtime = null;
+  t.after(() => {
+    try {
+      runtime?.close?.();
+    } finally {
+      removeTempDirSync(root);
+    }
+  });
   const controller = withController ? createMockSessionController() : null;
   const ctx = createMockHarnessCtx({ nowFn, sessionController: controller });
-  const runtime = createBotsRuntime({
+  runtime = createBotsRuntime({
     ctx,
     dshHome: path.join(root, 'home'),
     allowLegacyMigration: false,
@@ -296,10 +308,6 @@ function createRuntimeFixture(t, { nowFn = () => Date.now(), withController = tr
     ...(controller ? { getController: () => controller } : {}),
     ...(runLookAroundSweep ? { runLookAroundSweep } : {}),
   });
-  t.after(() => {
-    runtime.close();
-    fs.rmSync(root, { recursive: true, force: true });
-  });
   return { root, ctx, controller, runtime, rpc: buildRpcDispatchTable(runtime) };
 }
 
@@ -309,6 +317,8 @@ function initGitRepo(repoPath) {
   git('init', '-b', 'main');
   git('config', 'user.name', 'TaskDeck Test');
   git('config', 'user.email', 'taskdeck@example.com');
+  git('config', 'core.autocrlf', 'false');
+  git('config', 'core.eol', 'lf');
   fs.writeFileSync(path.join(repoPath, 'README.md'), '# Wisle\nline-1\n');
   git('add', 'README.md');
   git('commit', '-m', 'initial commit');
@@ -1250,7 +1260,14 @@ test('task-deck-worktree enforces strict worktree boundary & tracked precedence 
 
 test('strict throwing Cordis Proxy: inspectLiveAgentContext (P1-D), taskDeck workspace lookup, and schedules-bridge never read uninjected properties', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-strict-td-cordis-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let runtime = null;
+  t.after(() => {
+    try {
+      runtime?.close?.();
+    } finally {
+      removeTempDirSync(root);
+    }
+  });
   const dshHome = path.join(root, 'dsh');
   const repoPath = path.join(root, 'strict-td-repo');
   initGitRepo(repoPath);
@@ -1293,7 +1310,7 @@ test('strict throwing Cordis Proxy: inspectLiveAgentContext (P1-D), taskDeck wor
   assert.throws(() => strictCtx.workspaceRegistry, /cannot get property "workspaceRegistry" without inject/);
   unauthorizedReads.length = 0;
 
-  const runtime = createBotsRuntime({
+  runtime = createBotsRuntime({
     ctx: strictCtx,
     dshHome,
     allowLegacyMigration: false,
@@ -1303,7 +1320,6 @@ test('strict throwing Cordis Proxy: inspectLiveAgentContext (P1-D), taskDeck wor
     _skipImActionBinding: true,
     installAgentPermissionSync: false,
   });
-  t.after(() => runtime.close());
 
   const { bot } = await runtime.botsService.createBot({ name: 'StrictDeckBot', skipKickoff: true });
   const homeSid = 'bot-home-strict-deck-1';

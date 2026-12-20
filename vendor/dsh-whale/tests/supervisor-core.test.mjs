@@ -46,9 +46,13 @@ import { BOT_TEMPLATES_CODING } from '../src/shared/bot-template-catalog-a.js';
 import { BOT_TEMPLATES_PERSONAL } from '../src/shared/bot-template-catalog-b.js';
 import { BOT_BUILTIN_SKILLS_PART_B } from '../src/shared/bot-builtin-skills-b.js';
 
+function removeTempDirSync(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+}
+
 function makeTempDir(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDirSync(dir));
   return dir;
 }
 
@@ -208,7 +212,7 @@ test('bot_list_workspaces: 0ms priority aggregation, needs_rebind, realpath dedu
   fs.mkdirSync(path.join(repoGit, '.git'), { recursive: true });
   fs.mkdirSync(repoPlain, { recursive: true });
   fs.mkdirSync(repoLegacy, { recursive: true });
-  fs.symlinkSync(repoGit, symlinkAlias);
+  fs.symlinkSync(repoGit, symlinkAlias, process.platform === 'win32' ? 'junction' : 'dir');
 
   const h = makeBotTestHarness(t, {
     projectId: 'missing-bound-ws',
@@ -738,7 +742,15 @@ test('Orca templates and workspace-hygiene skill instruct bot_list_workspaces + 
 });
 
 test('createBotsRuntime wires createHarnessApprovalConfirmationProvider so interactive bot tool actions invoke ctx.approval.request while preserving Cloud ALS and teardown', async (t) => {
-  const root = makeTempDir(t, 'dsh-wired-confirm-');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-wired-confirm-'));
+  let rt = null;
+  t.after(() => {
+    try {
+      rt?.close?.();
+    } finally {
+      removeTempDirSync(root);
+    }
+  });
   const dshHome = path.join(root, 'home');
   const approvalCalls = [];
   const approvalSvc = {
@@ -752,7 +764,7 @@ test('createBotsRuntime wires createHarnessApprovalConfirmationProvider so inter
     on: () => () => {},
   };
 
-  const rt = createBotsRuntime({
+  rt = createBotsRuntime({
     ctx: hostCtx,
     dshHome,
     allowLegacyMigration: false,
@@ -884,7 +896,15 @@ function createStrictCordisProxy({
 }
 
 test('strict throwing Cordis Proxy: listBindableWorkspaces, bots.projects.list, bot_list_workspaces, bot_delegate, confirmation-provider, permission-sync & prompt/guard never read uninjected properties', async (t) => {
-  const root = makeTempDir(t, 'dsh-strict-cordis-proxy-');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-strict-cordis-proxy-'));
+  let rt = null;
+  t.after(() => {
+    try {
+      rt?.close?.();
+    } finally {
+      removeTempDirSync(root);
+    }
+  });
   const dshHome = path.join(root, 'home');
   const wisleDir = path.join(root, 'Wisle');
   fs.mkdirSync(path.join(wisleDir, '.git'), { recursive: true });
@@ -946,7 +966,7 @@ test('strict throwing Cordis Proxy: listBindableWorkspaces, bots.projects.list, 
     brandCordis: true,
   });
 
-  const rt = createBotsRuntime({
+  rt = createBotsRuntime({
     ctx: hostCtx,
     dshHome,
     allowLegacyMigration: false,
@@ -956,7 +976,6 @@ test('strict throwing Cordis Proxy: listBindableWorkspaces, bots.projects.list, 
     _skipImActionBinding: true,
     installAgentPermissionSync: false,
   });
-  t.after(() => rt.close());
 
   const { bot } = await rt.botsService.createBot({ name: 'StrictProxyBot', projectId: 'ws-wisle', skipKickoff: true });
   const homeSid = 'bot-home-strict-1';

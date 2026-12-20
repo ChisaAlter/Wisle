@@ -404,7 +404,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'Optional detail for the Tool call correlated with an approval request.',
     registerOptions: [],
     ownerProps: [
-      '/** Stable identity handed to an optional approval-detail renderer. */\nexport interface ApprovalDetailOwnerProps {\n  /** Tool call correlated with the request. */\n  callId: ToolCallId\n  /** Host-read original member call; never resolve it from the presenting parent\'s chat. */\n  requester?: ApprovalRequester\n}',
+      '/** Stable identity handed to an optional approval-detail renderer. */\nexport interface ApprovalDetailOwnerProps {\n  /** Tool call correlated with the request, when one exists. */\n  callId?: ToolCallId | undefined\n  /** Host-read original member call; never resolve it from the presenting parent\'s chat. */\n  requester?: ApprovalRequester\n  /** Optional structured display context carried by non-shell approval requests. */\n  details?: ApprovalRequestDetails | undefined\n}',
     ],
     ownerPropsReferences: [
       'ApprovalRequester',
