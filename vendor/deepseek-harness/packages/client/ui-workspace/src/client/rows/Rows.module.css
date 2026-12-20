@@ -656,8 +656,9 @@
   min-height: 20px;
 }
 
+/* List entries that return null still keep an empty [data-slot-item] wrapper. */
 .cardSlot:empty,
-.cardSlot:has(> :global([data-slot='sidebar.session.row.leading']):empty) {
+.cardSlot:has(> [data-slot='sidebar.session.row.leading']:only-child):not(:has(> [data-slot='sidebar.session.row.leading'] > :not([data-slot-item]:empty))) {
   display: none;
 }
 
@@ -734,7 +735,8 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cardMetaTrailing:empty {
+.cardMetaTrailing:empty,
+.cardMetaTrailing:not(:has(> :not([data-slot]))):not(:has(> [data-slot] > :not([data-slot-item]:empty))) {
   display: none;
 }
 
