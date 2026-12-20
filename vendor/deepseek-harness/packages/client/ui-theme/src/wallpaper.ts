@@ -34,6 +34,7 @@ export {
   GRADIENT_BUSY_STEP_MS,
   GRADIENT_CLAUDE_STEP_MS,
   GRADIENT_FOCUS_RAMP_MS,
+  GRADIENT_LOW_POWER_MAX_PIXELS,
   GRADIENT_LOW_POWER_STEP_MS,
   GRADIENT_MAX_PIXELS,
   GRADIENT_PREVIEW_MAX_PIXELS,
@@ -47,12 +48,14 @@ export {
   WINDOW_HIDDEN_ATTR,
   clampBackgroundEffectCount,
   clampBackgroundEffectSpeed,
+  computeAmbientSpeedRate,
   computeGradientBufferSize,
   createAmbientFluidRenderer,
   isBackgroundEffectColor,
   sanitizeBackgroundEffectColors,
   type AmbientFluidOptions,
   type AmbientFluidRenderer,
+  type BackgroundEffectPreview,
   type GradientConfigState,
   type GradientVariant,
 } from './ambient-fluid.ts'
@@ -356,14 +359,16 @@ export async function decodeWallpaperBitmap(
   }
 
   let timedOut = false
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let bitmap: ImageBitmap | null = null
+  const state: { timer: ReturnType<typeof setTimeout> | null; bitmap: ImageBitmap | null } = {
+    timer: null,
+    bitmap: null,
+  }
 
   const abortPromise = new Promise<null>((resolve) => {
     const cleanup = (): void => {
-      if (timer !== null) {
-        clearTimeout(timer)
-        timer = null
+      if (state.timer !== null) {
+        clearTimeout(state.timer)
+        state.timer = null
       }
       signal?.removeEventListener('abort', onAbort)
     }
@@ -372,7 +377,7 @@ export async function decodeWallpaperBitmap(
       resolve(null)
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-    timer = setTimeout(() => {
+    state.timer = setTimeout(() => {
       timedOut = true
       cleanup()
       resolve(null)
@@ -385,24 +390,24 @@ export async function decodeWallpaperBitmap(
         try { result.close() } catch { /* ignore */ }
         return null
       }
-      bitmap = result
+      state.bitmap = result
       return result
     })
     const winner = await Promise.race([decodePromise, abortPromise])
-    if (winner === null && bitmap !== null) {
-      try { (bitmap as ImageBitmap).close() } catch { /* ignore */ }
-      bitmap = null
+    if (winner === null && state.bitmap !== null) {
+      try { state.bitmap.close() } catch { /* ignore */ }
+      state.bitmap = null
     }
     return winner
   } catch {
-    if (bitmap !== null) {
-      try { (bitmap as ImageBitmap).close() } catch { /* ignore */ }
+    if (state.bitmap !== null) {
+      try { state.bitmap.close() } catch { /* ignore */ }
     }
     return null
   } finally {
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
+    if (state.timer !== null) {
+      clearTimeout(state.timer)
+      state.timer = null
     }
   }
 }
@@ -783,10 +788,12 @@ function paintEdgeClampedSource(
   const { width: iw, height: ih } = sourceDimensions(image)
   if (iw <= 0 || ih <= 0) return
   // Replicate 1-pixel edge strips outward into the bleed margin to approximate clamp-to-edge.
+  const bottomMargin = Math.max(1, Math.ceil(targetH + pad - (dy + drawHeight)))
+  const rightMargin = Math.max(1, Math.ceil(targetW + pad - (dx + drawWidth)))
   ctx.drawImage(image, 0, 0, iw, 1, dx + pad, 0, drawWidth, Math.max(1, Math.ceil(dy + pad)))
-  ctx.drawImage(image, 0, ih - 1, iw, 1, dx + pad, dy + pad + drawHeight, drawWidth, Math.max(1, Math.ceil(targetH + pad - (dy + drawHeight))))
+  ctx.drawImage(image, 0, ih - 1, iw, 1, dx + pad, dy + pad + drawHeight, drawWidth, bottomMargin)
   ctx.drawImage(image, 0, 0, 1, ih, 0, dy + pad, Math.max(1, Math.ceil(dx + pad)), drawHeight)
-  ctx.drawImage(image, iw - 1, 0, 1, ih, dx + pad + drawWidth, dy + pad, Math.max(1, Math.ceil(targetW + pad - (dx + drawWidth))), drawHeight)
+  ctx.drawImage(image, iw - 1, 0, 1, ih, dx + pad + drawWidth, dy + pad, rightMargin, drawHeight)
 }
 
 /**
@@ -977,7 +984,6 @@ function redrawWallpaper(
 /** Write stored effect overrides onto `#dsh-gradient` and return normalized config. */
 function applyGradientConfig(gradientEl: HTMLElement, extras: {
   backgroundEffectColors?: readonly string[] | undefined
-  backgroundEffectVeil?: string | undefined
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined
@@ -991,7 +997,6 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
     : DEFAULT_BACKGROUND_EFFECT_VARIANT
   gradientEl.dataset.variant = variant
   const colors = sanitizeBackgroundEffectColors(extras.backgroundEffectColors)
-  gradientEl.style.setProperty('--dsh-gradient-veil', extras.backgroundEffectVeil ?? '')
   GRADIENT_COLOR_VARS.forEach((name, index) => {
     const value = colors[index] ?? ''
     if (value === '') gradientEl.style.removeProperty(name)
@@ -1048,7 +1053,6 @@ export function applyWallpaperLayer(extras: {
   wallpaperPixelate: number
   backgroundEffect?: string | undefined
   backgroundEffectColors?: readonly string[] | undefined
-  backgroundEffectVeil?: string | undefined
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined

@@ -81,8 +81,10 @@ describe('createAppearanceRowStore', () => {
 
   it('mirrors the ambient backdrop effect', () => {
     const store = createAppearanceRowStore().create()
+    expect(store.getSnapshot().backgroundEffect).toBe('none')
+    store.actions.sync(snap({ backgroundEffect: 'gradient' }), 0)
     expect(store.getSnapshot().backgroundEffect).toBe('gradient')
-    store.actions.sync(snap({ backgroundEffect: 'none' }), 0)
+    store.actions.sync(snap({ backgroundEffect: 'none' }), 1)
     expect(store.getSnapshot().backgroundEffect).toBe('none')
   })
 

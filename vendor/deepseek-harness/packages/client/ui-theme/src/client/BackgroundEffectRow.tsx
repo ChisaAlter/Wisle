@@ -4,7 +4,7 @@
  * or a custom scheme). The stored values survive a wallpaper being set —
  * the image always wins — and the effect resumes when the image is cleared.
  */
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   Button, IconSettingsOutline16, Modal, SettingsSelect, Switch, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -20,7 +20,10 @@ import {
 } from '../wallpaper.ts'
 import { DEFAULT_THEME_SETTINGS, lowPowerGpu, type ThemeSettings } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
-import { EFFECT_PRESETS, effectPalette, effectPreset, type EffectScheme } from './effect-presets.ts'
+import {
+  EFFECT_PRESETS, effectPalette, effectPreset, effectSchemeSwatchBackground,
+  type BackgroundEffectPreview, type EffectScheme,
+} from './effect-presets.ts'
 import { sliderFillStyle } from './slider.ts'
 import type { SetWallpaper } from './WallpaperRow.tsx'
 import css from './AppearanceSection.module.css'
@@ -79,54 +82,65 @@ function overrideVars(colors: readonly string[]): CSSProperties {
 }
 
 /**
- * Mini gradient strip for a scheme card: two bloom radials plus the base
+ * Mini gradient strip for a scheme card: all 5 bloom radials plus the base
  * wash, mixing preset hexes with theme-token var() references.
  */
 function schemeSwatchStyle(colors: readonly string[]): CSSProperties {
-  const slot = (index: number, token: string): string => {
-    const color = colors[index] ?? ''
-    return color !== '' ? color : `var(${token})`
-  }
-  return {
-    background: [
-      `radial-gradient(circle at 25% 70%, ${slot(2, '--dsw-specific-gradient-1')} 0%, transparent 45%)`,
-      `radial-gradient(circle at 75% 30%, ${slot(4, '--dsw-specific-gradient-3')} 0%, transparent 45%)`,
-      `linear-gradient(40deg, ${slot(0, '--dsw-specific-gradient-start')}, ${slot(1, '--dsw-specific-gradient-end')})`,
-    ].join(', '),
-  }
+  return { background: effectSchemeSwatchBackground(colors) }
 }
 
 /**
  * Scheme dialog: preset cards carry color bundles only — speed, count, and
  * the bloom variant stay user-adjustable for every scheme. Editing a color
- * slot or tunable marks the scheme custom. Save writes the draft as one settings patch.
+ * slot or tunable marks the scheme custom. Live edits preview directly on
+ * the desktop backdrop; Save writes the draft as one settings patch and
+ * Cancel/Close reverts cleanly.
  * @param props - open state, stored values, dialog callbacks, copy.
  * @returns the settings modal.
  */
-function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSave, t }: {
+function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSave, previewBackgroundEffect, t }: {
   mode: 'light' | 'dark'
   lightFamily: string
   open: boolean
   values: SchemeDraft
   onClose: () => void
   onSave: (draft: SchemeDraft) => void
+  previewBackgroundEffect?: (preview: BackgroundEffectPreview | null) => void
   t: (key: ThemeKey) => string
 }) {
   const [draft, setDraft] = useState<SchemeDraft>(values)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open && !wasOpen) {
+    setWasOpen(true)
+    setDraft(values)
+  } else if (!open && wasOpen) {
+    setWasOpen(false)
+  }
   const palette = effectPalette(draft.preset, draft.colors, mode, lightFamily)
-  const latestValues = useRef(values)
-  latestValues.current = values
+  const latestPreviewRef = useRef(previewBackgroundEffect)
+  latestPreviewRef.current = previewBackgroundEffect
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const previewEngineRef = useRef<AmbientFluidRenderer | null>(null)
 
-  // A theme publish may rerender the parent while the dialog is open. Only a
-  // new open replaces unsaved edits with the latest stored values.
+  // Mirror the open modal's live draft onto the desktop backdrop without
+  // persisting; closing or unmounting clears the transient preview.
   useEffect(() => {
-    if (open) setDraft(latestValues.current)
-  }, [open])
+    if (!open) {
+      latestPreviewRef.current?.(null)
+      return
+    }
+    latestPreviewRef.current?.({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: draft.preset,
+      backgroundEffectColors: draft.colors,
+      backgroundEffectSpeed: draft.speed,
+      backgroundEffectCount: draft.count,
+      backgroundEffectVariant: draft.variant,
+    })
+  }, [open, draft.preset, draft.colors, draft.speed, draft.count, draft.variant])
 
   // Drive the settings preview with the exact same ambient fluid renderer
-  // (`192×108 @ 20 FPS`) as the live desktop backdrop; tear down cleanly on close.
+  // (`<= 46,080 px @ 30 FPS`) as the live desktop backdrop; tear down cleanly on close.
   useEffect(() => {
     if (!open) {
       previewEngineRef.current?.destroy()
@@ -145,7 +159,7 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
     if (previewEngineRef.current === null) {
       previewEngineRef.current = createAmbientFluidRenderer(canvas, config, {
         maxPixels: GRADIENT_PREVIEW_MAX_PIXELS,
-        stepMs: 50,
+        stepMs: 33,
         preview: true,
         canvasId: 'dsh-gradient-preview-canvas',
       })
@@ -157,6 +171,7 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
   useEffect(() => () => {
     previewEngineRef.current?.destroy()
     previewEngineRef.current = null
+    latestPreviewRef.current?.(null)
   }, [])
 
   const markCustom = { preset: 'custom' as const }
@@ -167,7 +182,8 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
         (_, slot) => current.colors[slot] ?? '',
       )
       colors[index] = color
-      return { ...current, ...markCustom, colors }
+      const nextCount = index >= 2 && (index - 2) >= current.count ? index - 1 : current.count
+      return { ...current, ...markCustom, colors, count: nextCount }
     })
   }
   const slotLabel = (index: number): string => {
@@ -177,6 +193,8 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
   }
 
   const custom = draft.preset === 'custom' || effectPreset(draft.preset) === undefined
+  const baseSlots = SLOT_TOKENS.slice(0, 2)
+  const bloomSlots = SLOT_TOKENS.slice(2)
   return (
     <Modal
       open={open}
@@ -215,7 +233,6 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
           data-count={draft.count}
           style={{
             ...overrideVars(palette.colors),
-            '--dsh-gradient-veil': palette.veil,
             '--dsh-gradient-speed': `${draft.speed / 100}`,
           } as CSSProperties}
           role="img"
@@ -236,7 +253,10 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
                 setDraft(current => ({ ...current, preset: preset.id, colors: [...preset.colors] }))
               }}
             >
-              <span className={css.schemeSwatch} style={schemeSwatchStyle(effectPalette(preset.id, preset.colors, mode, lightFamily).colors)} />
+              <span
+                className={css.schemeSwatch}
+                style={schemeSwatchStyle(effectPalette(preset.id, preset.colors, mode, lightFamily).colors)}
+              />
               <span className={css.schemeName}>{t(`effect.preset.${preset.id}`)}</span>
             </button>
           ))}
@@ -248,23 +268,52 @@ function BackgroundEffectModal({ open, values, mode, lightFamily, onClose, onSav
             data-active={custom || undefined}
             onClick={() => { setDraft(current => ({ ...current, preset: 'custom' })) }}
           >
-            <span className={css.schemeSwatch} style={schemeSwatchStyle(draft.colors)} />
+            <span className={css.schemeSwatch} style={schemeSwatchStyle(palette.colors)} />
             <span className={css.schemeName}>{t('effect.preset.custom')}</span>
           </button>
         </div>
         <div className={css.effectCustom}>
-          <div className={css.effectSwatches} role="group" aria-label={t('effect.colors')}>
-            {SLOT_TOKENS.map((token, index) => (
-              <input
-                key={token}
-                type="color"
-                className={css.effectSwatch}
-                value={draft.colors[index] || resolvedTokenColor(token)}
-                title={slotLabel(index)}
-                aria-label={slotLabel(index)}
-                onChange={(event) => { setColor(index, event.currentTarget.value) }}
-              />
-            ))}
+          <div className={css.effectSwatchPanel} role="group" aria-label={t('effect.colors')}>
+            <div className={css.effectSwatchGroup}>
+              <span className={css.effectSwatchGroupLabel}>{t('effect.baseColors')} ({baseSlots.length})</span>
+              <div className={css.effectSwatches}>
+                {baseSlots.map((token, index) => (
+                  <input
+                    key={token}
+                    type="color"
+                    className={css.effectSwatch}
+                    value={draft.colors[index] || palette.colors[index] || resolvedTokenColor(token)}
+                    title={slotLabel(index)}
+                    aria-label={slotLabel(index)}
+                    onChange={(event) => { setColor(index, event.currentTarget.value) }}
+                  />
+                ))}
+              </div>
+            </div>
+            <span className={css.effectSwatchDivider} aria-hidden="true" />
+            <div className={css.effectSwatchGroup}>
+              <span className={css.effectSwatchGroupLabel}>
+                {t('effect.bloomColors')} ({draft.count}/{MAX_BACKGROUND_EFFECT_COUNT})
+              </span>
+              <div className={css.effectSwatches}>
+                {bloomSlots.map((token, bloomIndex) => {
+                  const index = bloomIndex + 2
+                  const inactive = bloomIndex >= draft.count
+                  return (
+                    <input
+                      key={token}
+                      type="color"
+                      className={css.effectSwatch}
+                      data-inactive={inactive ? 'true' : undefined}
+                      value={draft.colors[index] || palette.colors[index] || resolvedTokenColor(token)}
+                      title={inactive ? `${slotLabel(index)} (${t('effect.inactiveSlot')})` : slotLabel(index)}
+                      aria-label={slotLabel(index)}
+                      onChange={(event) => { setColor(index, event.currentTarget.value) }}
+                    />
+                  )
+                })}
+              </div>
+            </div>
           </div>
           <label className={css.field}>
             <span className={css.rowHead}>
@@ -353,6 +402,7 @@ export function BackgroundEffectRow({
   wallpaperSet,
   t,
   setWallpaper,
+  previewBackgroundEffect,
 }: {
   mode: 'light' | 'dark'
   lightFamily: string
@@ -365,6 +415,7 @@ export function BackgroundEffectRow({
   wallpaperSet: boolean
   t: (key: ThemeKey) => string
   setWallpaper: SetWallpaper
+  previewBackgroundEffect?: (preview: BackgroundEffectPreview | null) => void
 }) {
   const gradient = backgroundEffect === 'gradient'
   // Defer the preview and its computed palette until first use. A closed
@@ -377,6 +428,24 @@ export function BackgroundEffectRow({
     count: backgroundEffectCount,
     variant: backgroundEffectVariant,
   }
+  const handleClose = useCallback(() => {
+    previewBackgroundEffect?.(null)
+    setOpen(false)
+  }, [previewBackgroundEffect])
+  const handleSave = useCallback((draft: SchemeDraft) => {
+    setWallpaper({
+      // Saving the scheme is an explicit "apply": turn the layer on so
+      // the configured dynamic background actually shows on the page.
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: draft.preset,
+      backgroundEffectColors: [...draft.colors],
+      backgroundEffectSpeed: draft.speed,
+      backgroundEffectCount: draft.count,
+      backgroundEffectVariant: draft.variant,
+    })
+    previewBackgroundEffect?.(null)
+    setOpen(false)
+  }, [previewBackgroundEffect, setWallpaper])
   return (
     <section className={css.block} aria-labelledby="appearance-effect-heading">
       <div className={css.effectRow}>
@@ -413,20 +482,9 @@ export function BackgroundEffectRow({
         values={values}
         mode={mode}
         lightFamily={lightFamily}
-        onClose={() => { setOpen(false) }}
-        onSave={(draft) => {
-          setWallpaper({
-            // Saving the scheme is an explicit "apply": turn the layer on so
-            // the configured dynamic background actually shows on the page.
-            backgroundEffect: 'gradient',
-            backgroundEffectPreset: draft.preset,
-            backgroundEffectColors: [...draft.colors],
-            backgroundEffectSpeed: draft.speed,
-            backgroundEffectCount: draft.count,
-            backgroundEffectVariant: draft.variant,
-          })
-          setOpen(false)
-        }}
+        {...(previewBackgroundEffect === undefined ? {} : { previewBackgroundEffect })}
+        onClose={handleClose}
+        onSave={handleSave}
         t={t}
       />}
     </section>

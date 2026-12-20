@@ -7,7 +7,17 @@
  */
 
 import { DEFAULT_FAMILY_ID } from '../theme-family.ts'
-import { AURORA_BACKGROUND_EFFECT_COLORS, type ThemeSettings } from '../theme-settings.ts'
+import { AURORA_BACKGROUND_EFFECT_COLORS, type BackgroundEffect, type ThemeSettings } from '../theme-settings.ts'
+
+/** Transient ambient-backdrop draft previewed on the desktop before save. */
+export interface BackgroundEffectPreview {
+  readonly backgroundEffect: BackgroundEffect
+  readonly backgroundEffectPreset: ThemeSettings['backgroundEffectPreset']
+  readonly backgroundEffectColors: readonly string[]
+  readonly backgroundEffectSpeed: number
+  readonly backgroundEffectCount: number
+  readonly backgroundEffectVariant: ThemeSettings['backgroundEffectVariant']
+}
 
 /** Tunables the dialog draft carries (and the runtime consumes). */
 export interface EffectScheme {
@@ -23,7 +33,6 @@ export interface EffectScheme {
 
 interface EffectPalette {
   readonly colors: readonly string[]
-  readonly veil?: string
 }
 
 /** One selectable preset: a stable id plus the color bundle it writes. */
@@ -40,14 +49,6 @@ export const DEFAULT_EFFECT_PRESET: EffectPreset = {
   colors: [],
 }
 
-function lightPalette(colors: readonly string[], horizon: string, glow: string): EffectPalette {
-  return {
-    colors,
-    veil: 'radial-gradient(ellipse 60% 83% at 89% 19%, ' + horizon + ', transparent 97%), '
-      + 'radial-gradient(ellipse 51% 79% at 6% 88%, ' + glow + ', transparent 94%)',
-  }
-}
-
 /**
  * Built-in high-aesthetic fluid palettes. `default` follows the active theme's
  * calibrated `--dsw-specific-gradient-*` tokens; `aurora` shares its single
@@ -58,34 +59,22 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
   {
     id: 'aurora',
     colors: AURORA_BACKGROUND_EFFECT_COLORS,
-    light: lightPalette(
-      ['#f5f9fe', '#dce4ff', '#6bdab4', '#55cfe2', '#b08aed', '#74d892', '#63aff6'],
-      '#dfceff9e', '#b2f6d679',
-    ),
+    light: { colors: ['#f3f8ff', '#e0eaff', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'] },
   },
   {
     id: 'sunset',
     colors: ['', '', '#f97316', '#f43f5e', '#c084fc', '#fbbf24', '#fb7185'],
-    light: lightPalette(
-      ['#fff3de', '#ffe6ec', '#ffb25d', '#f98191', '#c699e9', '#ffcf77', '#fa93a1'],
-      '#decafb80', '#ffe2a591',
-    ),
+    light: { colors: ['#fff5e8', '#ffebf0', '#f97316', '#f43f5e', '#c084fc', '#fbbf24', '#fb7185'] },
   },
   {
     id: 'ocean',
     colors: ['', '', '#0ea5e9', '#14b8a6', '#3b82f6', '#06b6d4', '#6366f1'],
-    light: lightPalette(
-      ['#eafcff', '#d7e3ff', '#63bae4', '#51ceb4', '#779ff6', '#63d2e4', '#868ae4'],
-      '#bbceff90', '#acf1e782',
-    ),
+    light: { colors: ['#eefcff', '#dce8ff', '#0ea5e9', '#14b8a6', '#3b82f6', '#06b6d4', '#6366f1'] },
   },
   {
     id: 'sakura',
     colors: ['', '', '#f472b6', '#c084fc', '#fb7185', '#f9a8d4', '#93c5fd'],
-    light: lightPalette(
-      ['#fff4f3', '#f3e7ff', '#f795ba', '#ca9af1', '#fb889e', '#f9a8d4', '#94b7fc'],
-      '#e6d5ff98', '#ffcfdf91',
-    ),
+    light: { colors: ['#fff4f6', '#f3ebff', '#f472b6', '#c084fc', '#fb7185', '#f9a8d4', '#93c5fd'] },
   },
 ]
 
@@ -105,4 +94,24 @@ export function effectPalette(id: string, colors: readonly string[], mode: 'ligh
     return preset.light
   }
   return { colors }
+}
+
+/**
+ * Build the 7-slot CSS `background` value for a preset or custom scheme card:
+ * all 5 bloom radial spots layered over the 40° base-start → base-end wash,
+ * substituting theme `--dsw-specific-gradient-*` tokens for empty slots.
+ */
+export function effectSchemeSwatchBackground(colors: readonly string[]): string {
+  const slot = (index: number, token: string): string => {
+    const color = colors[index] ?? ''
+    return color !== '' ? color : `var(${token})`
+  }
+  return [
+    `radial-gradient(circle at 16% 68%, ${slot(2, '--dsw-specific-gradient-1')} 0%, transparent 52%)`,
+    `radial-gradient(circle at 38% 30%, ${slot(3, '--dsw-specific-gradient-2')} 0%, transparent 48%)`,
+    `radial-gradient(circle at 58% 72%, ${slot(4, '--dsw-specific-gradient-3')} 0%, transparent 50%)`,
+    `radial-gradient(circle at 78% 32%, ${slot(5, '--dsw-specific-gradient-4')} 0%, transparent 48%)`,
+    `radial-gradient(circle at 90% 74%, ${slot(6, '--dsw-specific-gradient-5')} 0%, transparent 48%)`,
+    `linear-gradient(40deg, ${slot(0, '--dsw-specific-gradient-start')}, ${slot(1, '--dsw-specific-gradient-end')})`,
+  ].join(', ')
 }

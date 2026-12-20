@@ -452,7 +452,7 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   wallpaperCatalogUrls: [],
   wallpaperSources: DEFAULT_WALLPAPER_SOURCES,
   wallpaperFavorites: [],
-  backgroundEffect: 'gradient',
+  backgroundEffect: 'none',
   backgroundEffectColors: [...DEFAULT_BACKGROUND_EFFECT_COLORS],
   backgroundEffectSpeed: DEFAULT_BACKGROUND_EFFECT_SPEED,
   backgroundEffectCount: DEFAULT_BACKGROUND_EFFECT_COUNT,
@@ -623,9 +623,10 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 }
 
 /**
- * Backdrop effect for a user who never chose one: the ambient gradient,
- * unless the desktop shell reports an integrated or software GPU, where the
- * animated full-window backdrop can saturate the GPU.
+ * Backdrop effect for a user who never chose one: defaults to `'none'`
+ * (`DEFAULT_THEME_SETTINGS.backgroundEffect`), keeping fresh installs on a
+ * crisp solid surface until the user opts in (and staying `'none'` on
+ * integrated / software GPUs).
  * @returns the default backdrop effect for this machine.
  */
 export function defaultBackgroundEffect(): BackgroundEffect {

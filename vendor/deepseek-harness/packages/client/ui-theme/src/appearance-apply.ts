@@ -79,8 +79,6 @@ export interface AppearanceDocumentExtras {
   backgroundEffect?: BackgroundEffect
   /** Ambient backdrop color overrides (theme tokens paint empty slots). */
   backgroundEffectColors?: readonly string[]
-  /** Optional light preset wash shared with the scheme preview. */
-  backgroundEffectVeil?: string | undefined
   /** Ambient backdrop speed percent. */
   backgroundEffectSpeed?: number
   /** Ambient backdrop bloom count. */
@@ -207,7 +205,6 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     wallpaperPixelate: extras.wallpaperPixelate ?? 0,
     backgroundEffect,
     backgroundEffectColors: extras.backgroundEffectColors ?? [],
-    backgroundEffectVeil: extras.backgroundEffectVeil,
     backgroundEffectSpeed: extras.backgroundEffectSpeed,
     backgroundEffectCount: extras.backgroundEffectCount,
     backgroundEffectVariant: extras.backgroundEffectVariant,

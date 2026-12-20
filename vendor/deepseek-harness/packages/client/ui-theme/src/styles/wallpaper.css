@@ -85,10 +85,10 @@ html[data-dsh-backdrop='gradient'] #root {
 }
 
 /*
- * Next-gen ambient fluid backdrop (`#dsh-gradient-canvas`, 288×162 <= 57,600 px,
- * DPR-decoupled WebGL2 / Canvas2D) bilinearly upscaled by the GPU compositor.
- * Zero full-screen CSS blur filters, zero blend-mode isolation layers, and zero
- * main-thread style invalidation during idle animation.
+ * Next-gen ambient fluid backdrop (`#dsh-gradient-canvas`, 480×270 <= 131,072 px,
+ * DPR-decoupled WebGL2 / WebGL1 / zero-filter Canvas2D) bilinearly upscaled by the
+ * GPU compositor. Zero full-screen CSS blur filters, zero blend-mode isolation layers,
+ * and zero main-thread style invalidation during idle animation.
  */
 #dsh-gradient {
   position: absolute;
@@ -99,14 +99,6 @@ html[data-dsh-backdrop='gradient'] #root {
     var(--dsh-gradient-start, var(--dsw-specific-gradient-start)),
     var(--dsh-gradient-end, var(--dsw-specific-gradient-end))
   );
-}
-
-html[data-dsh-theme='deepseek'] body:not([data-ds-dark-theme]) :is(#dsh-gradient, #dsh-gradient-preview)::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--dsh-gradient-veil, none);
 }
 
 #dsh-gradient-canvas {
@@ -121,7 +113,7 @@ html[data-dsh-theme='deepseek'] body:not([data-ds-dark-theme]) :is(#dsh-gradient
 
 /*
  * Unified settings scheme-picker preview (`#dsh-gradient-preview` in Appearance).
- * Powered by the exact same `createAmbientFluidRenderer` canvas (192×108 @ 20 FPS)
+ * Powered by the exact same `createAmbientFluidRenderer` canvas (<= 46,080 px @ 30 FPS)
  * for 100% WYSIWYG parity with the live desktop backdrop.
  */
 #dsh-gradient-preview {

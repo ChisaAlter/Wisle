@@ -22,6 +22,7 @@ import type { AppearanceSectionInjected } from './AppearanceSection.tsx'
 import { AppearanceSection } from './AppearanceSection.tsx'
 import {
   applyAppearanceDocumentExtras, disposeAppearanceDocumentExtras, resolveBackdropMode,
+  type BackdropMode,
 } from '../appearance-apply.ts'
 import { computeOpticalMaterial } from '../optical-material.ts'
 import { createAppearanceRowStore } from './settings-store.ts'
@@ -83,9 +84,10 @@ import {
   type ThemePreference, type ThemeSettings, type WallpaperFavorite, type WallpaperSource,
   type WindowMaterialMode,
 } from '../theme-settings.ts'
-import { effectPalette } from './effect-presets.ts'
+import { effectPalette, type BackgroundEffectPreview } from './effect-presets.ts'
 
 export type { AppearanceSectionComponentProps, AppearanceSectionInjected } from './AppearanceSection.tsx'
+export type { BackgroundEffectPreview } from './effect-presets.ts'
 export type { FontSizeRowComponentProps, FontSizeRowInjected } from './FontSizeRow.tsx'
 export type { FontSettingsGroupProps, FontSettingsInjected } from './FontSettingsGroup.tsx'
 export type { AppearanceRowState, FontRowState } from './settings-store.ts'
@@ -362,6 +364,8 @@ export class ThemeRuntime {
   private writeTimer: ReturnType<typeof setTimeout> | undefined
   private inFlightWrites = 0
   private previewedFamily: ThemeFamily | null = null
+  private previewedBackgroundEffect: BackgroundEffectPreview | null = null
+  private readonly backgroundPreviewListeners = new Set<() => void>()
   private lastAcrylicEffective = false
 
   /**
@@ -401,7 +405,11 @@ export class ThemeRuntime {
       }, 'ui-theme: system transparency listener')
     }
     ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
-    ctx.effect(() => () => { this.flushWrites() }, 'ui-theme: flush pending settings writes')
+    ctx.effect(() => () => {
+      this.previewedBackgroundEffect = null
+      this.backgroundPreviewListeners.clear()
+      this.flushWrites()
+    }, 'ui-theme: flush pending settings writes')
     this.adopt()
     installFontSizeShortcuts(ctx, (delta) => { this.adjustFontSizes(delta) })
   }
@@ -587,6 +595,77 @@ export class ThemeRuntime {
     if (this.previewedFamily === family) return
     this.previewedFamily = family
     this.publish()
+  }
+
+  /**
+   * Paint a transient ambient-backdrop draft over the desktop without
+   * persisting anything. Triggers a full `theme/change` publish only when the
+   * effective backdrop mode flips (e.g. `'solid' <-> 'gradient'`); in-modal
+   * slider, color, preset, and variant edits while already in `'gradient'`
+   * notify lightweight extras listeners directly with zero React re-renders.
+   * @param preview - draft ambient backdrop to preview, or null to restore stored settings.
+   */
+  setPreviewBackgroundEffect(preview: BackgroundEffectPreview | null): void {
+    const next = preview === null ? null : this.normalizeBackgroundEffectPreview(preview)
+    if (sameBackgroundEffectPreview(this.previewedBackgroundEffect, next)) return
+    const wallpaperImage = this.snapshot.effectiveWallpaperImage ?? ''
+    const beforeBackdrop = this.effectiveBackdropFor(wallpaperImage)
+    this.previewedBackgroundEffect = next
+    const afterBackdrop = this.effectiveBackdropFor(wallpaperImage)
+    if (beforeBackdrop !== afterBackdrop) {
+      this.publish()
+      return
+    }
+    for (const listener of this.backgroundPreviewListeners) listener()
+  }
+
+  /** Active transient background-effect preview, or `null` when showing durable settings. */
+  getPreviewBackgroundEffect(): BackgroundEffectPreview | null {
+    return this.previewedBackgroundEffect
+  }
+
+  /**
+   * Observe transient background-effect preview updates that do not change the
+   * active backdrop mode (keeping `theme/change` and React trees quiet during drags).
+   * @param listener - invoked when preview tunables change without a backdrop flip.
+   * @returns disposer detaching the listener.
+   */
+  onBackgroundEffectPreview(listener: () => void): () => void {
+    this.backgroundPreviewListeners.add(listener)
+    return () => { this.backgroundPreviewListeners.delete(listener) }
+  }
+
+  private normalizeBackgroundEffectPreview(preview: BackgroundEffectPreview): BackgroundEffectPreview {
+    const backgroundEffect: BackgroundEffect = BACKGROUND_EFFECTS.includes(preview.backgroundEffect)
+      ? preview.backgroundEffect
+      : 'none'
+    const backgroundEffectPreset = BACKGROUND_EFFECT_PRESETS.includes(preview.backgroundEffectPreset)
+      ? preview.backgroundEffectPreset
+      : 'custom'
+    const backgroundEffectVariant = BACKGROUND_EFFECT_VARIANTS.includes(preview.backgroundEffectVariant)
+      ? preview.backgroundEffectVariant
+      : DEFAULT_BACKGROUND_EFFECT_VARIANT
+    return Object.freeze({
+      backgroundEffect,
+      backgroundEffectPreset,
+      backgroundEffectColors: Object.freeze(sanitizeBackgroundEffectColors(preview.backgroundEffectColors)),
+      backgroundEffectSpeed: clampBackgroundEffectSpeed(preview.backgroundEffectSpeed),
+      backgroundEffectCount: clampBackgroundEffectCount(preview.backgroundEffectCount),
+      backgroundEffectVariant,
+    })
+  }
+
+  private effectiveBackdropFor(effectiveWallpaperImage: string): BackdropMode {
+    const crystal = this.crystalEffective()
+    const acrylic = this.acrylicEffective()
+    const effect = this.previewedBackgroundEffect?.backgroundEffect ?? this.settings.backgroundEffect
+    return resolveBackdropMode({
+      minimalMode: this.settings.minimalMode,
+      crystal,
+      acrylic,
+      wallpaperImage: crystal || acrylic ? '' : effectiveWallpaperImage,
+      backgroundEffect: crystal || acrylic ? 'none' : effect,
+    })
   }
 
   /**
@@ -1177,13 +1256,7 @@ export class ThemeRuntime {
     const crystal = this.crystalEffective()
     const acrylic = this.acrylicEffective()
     this.lastAcrylicEffective = acrylic
-    const backdrop = resolveBackdropMode({
-      minimalMode: this.settings.minimalMode,
-      crystal,
-      acrylic,
-      wallpaperImage: crystal || acrylic ? '' : effectiveWallpaperImage,
-      backgroundEffect: crystal || acrylic ? 'none' : this.settings.backgroundEffect,
-    })
+    const backdrop = this.effectiveBackdropFor(effectiveWallpaperImage)
     const opticalTokens = computeOpticalMaterial({
       backdrop,
       mode,
@@ -1216,6 +1289,21 @@ export class ThemeRuntime {
     this.snapshot = this.buildSnapshot()
     this.ctx.emit('theme/change', this.snapshot)
   }
+}
+
+function sameBackgroundEffectPreview(
+  left: BackgroundEffectPreview | null,
+  right: BackgroundEffectPreview | null,
+): boolean {
+  if (left === right) return true
+  if (left === null || right === null) return false
+  return left.backgroundEffect === right.backgroundEffect
+    && left.backgroundEffectPreset === right.backgroundEffectPreset
+    && left.backgroundEffectSpeed === right.backgroundEffectSpeed
+    && left.backgroundEffectCount === right.backgroundEffectCount
+    && left.backgroundEffectVariant === right.backgroundEffectVariant
+    && left.backgroundEffectColors.length === right.backgroundEffectColors.length
+    && left.backgroundEffectColors.every((color, index) => color === right.backgroundEffectColors[index])
 }
 
 function sameSettings(left: ThemeSettings, right: ThemeSettings): boolean {
@@ -1462,7 +1550,10 @@ export function apply(ctx: ClientContext): void {
   }
 
   const extras = (snapshot: ThemeSnapshot): void => {
-    const palette = effectPalette(snapshot.backgroundEffectPreset, snapshot.backgroundEffectColors,
+    const preview = theme.getPreviewBackgroundEffect()
+    const bgPreset = preview?.backgroundEffectPreset ?? snapshot.backgroundEffectPreset
+    const bgColors = preview?.backgroundEffectColors ?? snapshot.backgroundEffectColors
+    const palette = effectPalette(bgPreset, bgColors,
       snapshot.active.colorScheme, snapshot.activeLightThemeId)
     applyAppearanceDocumentExtras({
       minimalMode: snapshot.minimalMode === true,
@@ -1475,12 +1566,11 @@ export function apply(ctx: ClientContext): void {
       wallpaperImage: snapshot.effectiveWallpaperImage ?? '',
       wallpaperBlur: snapshot.wallpaperBlur,
       wallpaperPixelate: snapshot.wallpaperPixelate,
-      backgroundEffect: snapshot.backgroundEffect,
+      backgroundEffect: preview?.backgroundEffect ?? snapshot.backgroundEffect,
       backgroundEffectColors: palette.colors,
-      backgroundEffectVeil: palette.veil,
-      backgroundEffectSpeed: snapshot.backgroundEffectSpeed,
-      backgroundEffectCount: snapshot.backgroundEffectCount,
-      backgroundEffectVariant: snapshot.backgroundEffectVariant,
+      backgroundEffectSpeed: preview?.backgroundEffectSpeed ?? snapshot.backgroundEffectSpeed,
+      backgroundEffectCount: preview?.backgroundEffectCount ?? snapshot.backgroundEffectCount,
+      backgroundEffectVariant: preview?.backgroundEffectVariant ?? snapshot.backgroundEffectVariant,
       colorScheme: snapshot.active.colorScheme,
       skin: snapshot.active.skin ?? DEFAULT_THEME_SKIN,
       themeGradientTokens: resolveSnapshotGradientTokens(snapshot),
@@ -1498,8 +1588,10 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     extras(theme.getTheme())
     const off = ctx.on('theme/change', extras)
+    const offPreview = theme.onBackgroundEffectPreview(() => { extras(theme.getTheme()) })
     return () => {
       off()
+      offPreview()
       disposeAppearanceDocumentExtras()
     }
   }, 'ui-theme: appearance document extras')
@@ -1531,6 +1623,7 @@ export function apply(ctx: ClientContext): void {
       setWindowMaterial: (mode) => { theme.setWindowMaterial(mode) },
       setSidebarMask: (value) => { theme.setSidebarMask(value) },
       setWallpaper: (patch) => { theme.setWallpaper(patch) },
+      previewBackgroundEffect: (preview) => { theme.setPreviewBackgroundEffect(preview) },
       setCursorFx: (patch) => { theme.setCursorFx(patch) },
       setMetallicPaint: (value) => { theme.setMetallicPaint(value) },
       ...(desktopWallpaper ? {
