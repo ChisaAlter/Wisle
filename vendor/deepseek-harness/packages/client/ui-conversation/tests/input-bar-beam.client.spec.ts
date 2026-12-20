@@ -96,12 +96,28 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(inner?.get('mask-composite')).toBe('add')
   })
 
-  it('uses only the documented inset resting rim plus the hairline', () => {
-    const shadow = declarations(inputCss, '.card')?.get('box-shadow')
+  it('routes composer elevation through --dsh-composer-* tokens with frosted inset fallback and restrained focus lift', () => {
+    const card = declarations(inputCss, '.card')
+    const shadow = card?.get('box-shadow')
+    expect(shadow).toContain('var(--dsh-composer-shadow')
     expect(shadow).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
     expect(shadow).toContain('var(--dsw-elevation-stroke)')
     expect(shadow).not.toContain('0 0 30px')
     expect(shadow).not.toContain('--dsw-elevation-soft')
+    expect(card?.get('--dsw-elevation-stroke-color')).toBe('var(--dsh-composer-border, var(--dsw-alias-border-l2))')
+
+    const hover = declarations(inputCss, '.card:not(.cardWorkspaceTrigger):hover')
+    expect(hover?.get('box-shadow')).toContain('var(--dsh-composer-hover-shadow')
+
+    const focus = declarations(inputCss, '.card:not(.cardWorkspaceTrigger):focus-within')
+    expect(focus?.get('--dsh-composer-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    expect(focus?.get('--dsh-composer-hover-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    expect(focus?.has('transform')).toBe(false)
+
+    const trigger = declarations(inputCss, '.cardWorkspaceTrigger')
+    expect(trigger?.get('--dsh-composer-shadow')).toBe('none')
+    expect(trigger?.get('--dsh-composer-hover-shadow')).toBe('none')
+    expect(trigger?.get('--dsh-composer-focus-shadow')).toBe('none')
   })
 
   it('keeps customization on variables without changing beam geometry', () => {

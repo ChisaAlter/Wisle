@@ -927,25 +927,45 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
 
     const lightDerive = deriveThemeTokens(LIGHT, 'light')
     const darkDerive = deriveThemeTokens(DARK, 'dark')
+    expect(lightDerive['--dsh-composer-shadow']).toMatch(/^0 0 0 1px /)
+    expect(lightDerive['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
+    expect(lightDerive['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
+    expect(lightDerive['--dsh-composer-border']).toBe(lightDerive['--dsw-alias-border-l3'])
     expect(lightDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
     expect(darkDerive['--dsh-composer-focus-shadow']).toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
     const lightGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'light', glassOpacity: 40 })
     const darkGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
+    expect(lightGlass['--dsh-composer-shadow']).toMatch(/^0 0 0 1px /)
+    expect(lightGlass['--dsh-composer-hover-shadow']).toMatch(/^0 0 0 1px /)
+    expect(lightGlass['--dsh-composer-focus-shadow']).toMatch(/^0 0 0 1px /)
     expect(lightGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.28)')
     expect(lightGlass['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
     expect(darkGlass['--dsh-composer-focus-shadow']).toContain('0 24px 52px -12px')
+    expect(darkGlass['--dsh-composer-shadow']).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
 
-    // Built-in Codex & Claude skins carry Slot 1 hairline rims in their composer shadow tokens
+    // Base & Solid Light use a crisp 1px neutral rim so white composers stay clearly framed on white canvases,
+    // while Base Dark explicitly overrides --dsh-composer-border so it never inherits light dark-ink strokes.
+    const restShadowBlocks = [...platformCss.matchAll(/--dsh-composer-shadow:[\s\S]*?;/g)].map(m => m[0])
+    expect(restShadowBlocks.length).toBe(4)
+    expect(restShadowBlocks[0]).toMatch(/0 0 0 1px var\(--dsh-composer-border/)
+    expect(restShadowBlocks[2]).toMatch(/0 0 0 1px rgba\(18, 32, 62, 0\.16\)/)
+    const composerBorderBlocks = [...platformCss.matchAll(/--dsh-composer-border:\s*[^;]+;/g)].map(m => m[0])
+    expect(composerBorderBlocks.length).toBe(4)
+
+    // Built-in Codex & Claude skins carry Slot 1 rims in their composer shadow tokens
+    // (1px in light for crisp light-on-light separation, 0.5px -> 1px in dark)
     // so skins.css does not need redundant border/box-shadow overrides that break hover elevation.
     for (const familyId of ['codex', 'claude'] as const) {
       const family = BUILTIN_THEME_FAMILIES.find(item => item.id === familyId)!
       for (const mode of ['light', 'dark'] as const) {
         const derived = deriveThemeTokens(family[mode], mode)
-        expect(derived['--dsh-composer-shadow'], `${familyId}/${mode} rest rim`).toMatch(/^0 0 0 0\.5px /)
-        expect(derived['--dsh-composer-hover-shadow'], `${familyId}/${mode} hover rim`).toMatch(/^0 0 0 0\.5px /)
+        const restRim = mode === 'light' ? /^0 0 0 1px / : /^0 0 0 0\.5px /
+        expect(derived['--dsh-composer-shadow'], `${familyId}/${mode} rest rim`).toMatch(restRim)
+        expect(derived['--dsh-composer-hover-shadow'], `${familyId}/${mode} hover rim`).toMatch(restRim)
         expect(derived['--dsh-composer-focus-shadow'], `${familyId}/${mode} focus rim`).toMatch(/^0 0 0 1px /)
       }
     }
