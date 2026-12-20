@@ -83,7 +83,22 @@ test('fires once (debounced) when workspace.json is created', async () => {
 test('recovers arm-time missed native events via one-shot post-arm reconcile before steady-state poll', async (t) => {
   const dir = makeStoragesDir();
   t.mock.method(fs, 'watch', () => ({ on() {}, close() {} }));
+  const realStat = fs.promises.stat.bind(fs.promises);
+  let waitNextStatResolve = null;
+  const awaitNextStat = () => new Promise((resolve) => { waitNextStatResolve = resolve; });
+  t.mock.method(fs.promises, 'stat', async (...args) => {
+    try {
+      return await realStat(...args);
+    } finally {
+      if (waitNextStatResolve) {
+        const done = waitNextStatResolve;
+        waitNextStatResolve = null;
+        done();
+      }
+    }
+  });
   let fired = 0;
+  const initialStat1 = awaitNextStat();
   const stop = watchWorkspaceRegistrations(() => { fired += 1; }, {
     storagesDir: dir,
     debounceMs: 10,
@@ -91,6 +106,11 @@ test('recovers arm-time missed native events via one-shot post-arm reconcile bef
     pollMs: 30_000,
   });
   try {
+    // Wait for arm()'s initial stat to observe the empty dir and schedule the
+    // one-shot post-arm timer before writing, so recovery exercises post-arm
+    // reconcile rather than racing the initial stat.
+    await initialStat1;
+    await new Promise((resolve) => { setImmediate(resolve); });
     const registry = path.join(dir, WORKSPACE_REGISTRY_FILE);
     fs.writeFileSync(registry, '{"a":1}');
     await waitFor(() => fired === 1, { timeoutMs: 1_000 });
@@ -108,6 +128,7 @@ test('recovers arm-time missed native events via one-shot post-arm reconcile bef
   // Closing before postArmReconcileMs cancels the pending one-shot reconcile timer.
   const dir2 = makeStoragesDir();
   let fired2 = 0;
+  const initialStat2 = awaitNextStat();
   const stop2 = watchWorkspaceRegistrations(() => { fired2 += 1; }, {
     storagesDir: dir2,
     debounceMs: 10,
@@ -115,6 +136,8 @@ test('recovers arm-time missed native events via one-shot post-arm reconcile bef
     pollMs: 30_000,
   });
   try {
+    await initialStat2;
+    await new Promise((resolve) => { setImmediate(resolve); });
     fs.writeFileSync(path.join(dir2, WORKSPACE_REGISTRY_FILE), '{"b":1}');
     stop2();
     await delay(140);

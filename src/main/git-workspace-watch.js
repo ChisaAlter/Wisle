@@ -113,11 +113,13 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
 
   function arm() {
     if (closed || watcher !== null || storagesDir === null) return;
+    let nativeEventSeen = false;
     try {
       watcher = fs.watch(storagesDir, (_eventType, filename) => {
         // Platforms may omit the filename; treat those events as potential
         // registry writes rather than dropping them.
         if (filename && filename !== WORKSPACE_REGISTRY_FILE) return;
+        nativeEventSeen = true;
         clearPostArmTimer();
         fire();
       });
@@ -127,24 +129,29 @@ function watchWorkspaceRegistrations(onChange, options = {}) {
       scheduleRetry();
       return;
     }
+    const armedWatcher = watcher;
     // A registry write can land inside the unwatched retry gap (storages/
     // created and workspace.json written between two arm attempts). If the
     // file already exists when the watch comes up, signal once: a spurious
     // refresh is a cheap status re-read, a missed registration is the flake.
+    // Arm the one-shot post-arm reconcile only after this initial stat settles
+    // so an immediate post-arm write cannot satisfy the initial check while
+    // leaving postArmTimer armed for a second fire.
     void (async () => {
       const stamp = await registryStampAsync();
-      if (!closed && stamp !== null) fire();
+      if (closed || watcher !== armedWatcher) return;
+      if (!nativeEventSeen && stamp !== null) fire();
+      if (!nativeEventSeen) schedulePostArmReconcile();
     })();
-    schedulePostArmReconcile();
-    watcher.on('error', () => {
+    armedWatcher.on('error', () => {
       // Watch handle died (directory removed, EPERM); drop it and re-arm.
       clearPostArmTimer();
       try {
-        watcher.close();
+        armedWatcher.close();
       } catch {
         // close() on a broken handle: nothing left to release.
       }
-      watcher = null;
+      if (watcher === armedWatcher) watcher = null;
       scheduleRetry();
     });
   }
