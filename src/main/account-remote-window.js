@@ -11,10 +11,10 @@ const ORIGIN = 'https://wisle-remote.invalid';
 /**
  * Use the bundled remote UI in a private, non-persistent partition. Only the
  * local page can read the temporary credential. No account tokens enter it.
- * @param {{name: string, request: (body: Record<string, string>) => Promise<any>, onClosed: () => void}} options
+ * @param {{name: string, request: (body: Record<string, string>) => Promise<any>, onClosed: () => void, electron?: Pick<typeof import('electron'), 'BrowserWindow' | 'session'>}} options
  */
-function openAccountWindow({ name, request, onClosed }) {
-  const { BrowserWindow, session } = require('electron');
+function openAccountWindow({ name, request, onClosed, electron }) {
+  const { BrowserWindow, session } = electron || require('electron');
   const leaseId = randomUUID();
   const partition = session.fromPartition('account-remote-' + leaseId, { cache: false });
   const window = new BrowserWindow({
@@ -63,7 +63,9 @@ function openAccountWindow({ name, request, onClosed }) {
     if (req.method !== 'GET') return new Response(null, { status: 405 });
     if (url.pathname === '/account-connection') {
       if (!connection) return new Response(null, { status: 410 });
-      return Response.json(connection, { headers: { 'cache-control': 'no-store' } });
+      const payload = connection;
+      connection = undefined;
+      return Response.json(payload, { headers: { 'cache-control': 'no-store' } });
     }
     const asset = resolveSpaAsset(resolveMobileWebRoot(), url.pathname);
     if (!asset) return new Response(null, { status: 404 });
@@ -83,33 +85,46 @@ function openAccountWindow({ name, request, onClosed }) {
       const status = /** @type {any} */ (error)?.status;
       if (status >= 400 && status < 500 || Date.now() - lastRenewal > ACCOUNT_REMOTE_TTL - 15000) return close();
     }
-    if (!closed) timer = setTimeout(renew, 20000);
+    if (!closed) {
+      timer = setTimeout(renew, 20000);
+      timer.unref?.();
+    }
   }
 
   async function start() {
     const pair = await promisify(generateKeyPair)('rsa', { modulusLength: 2048 });
-    if (closed) return;
+    if (closed) throw new Error('Computer connection closed');
     const publicKey = pair.publicKey.export({ format: 'jwk' }).n;
     if (!publicKey) throw new Error('Remote key unavailable');
     openRequested = true;
     const result = await request({ action: 'open', leaseId, publicKey });
     // A close sent while approval was pending may have arrived before open.
-    if (closed) return release();
+    if (closed) {
+      await release();
+      throw new Error('Computer connection closed');
+    }
     if (result?.deviceId !== 'account_' + leaseId || !result.useTls) throw new Error('Invalid remote response');
     const secret = privateDecrypt({ key: pair.privateKey, oaepHash: 'sha256' }, Buffer.from(result.wrapped, 'base64'));
+    if (closed) {
+      await release();
+      throw new Error('Computer connection closed');
+    }
     connection = { deviceId: result.deviceId, serverId: result.serverId, daemonPublicKeyB64: result.daemonPublicKeyB64,
       relayEndpoint: result.relayEndpoint, useTls: result.useTls, deviceSecret: secret.toString('utf8') };
     lastRenewal = Date.now();
     timer = setTimeout(renew, 20000);
+    timer.unref?.();
     // Page load completes before the relay challenge and the remote handshake.
     const connected = new Promise(resolve => { reportConnection = resolve; });
     const timeout = setTimeout(() => reportConnection?.(false), 35000);
+    timeout.unref?.();
     try {
       void window.loadURL(ORIGIN + '/').catch(() => reportConnection?.(false));
       if (!await connected || closed) throw new Error('Computer connection failed');
       focus();
     } finally {
       clearTimeout(timeout);
+      connection = undefined;
       reportConnection = undefined;
     }
   }

@@ -168,6 +168,7 @@ function mount(
   const setWindowCrystal = vi.fn()
   const setSidebarMask = vi.fn()
   const setWallpaper = vi.fn()
+  const previewBackgroundEffect = vi.fn()
   const setCursorFx = vi.fn()
   const setMetallicPaint = vi.fn()
   const setTypography = vi.fn()
@@ -196,6 +197,7 @@ function mount(
     setWindowCrystal,
     setSidebarMask,
     setWallpaper,
+    previewBackgroundEffect,
     setCursorFx,
     setMetallicPaint,
     setTypography,
@@ -206,7 +208,7 @@ function mount(
   return {
     store, setMinimalMode, setMinimalModeSuggestions, setTheme, setThemeHalf, setCustomThemes, previewTheme,
     setGlassOpacity, setTerminalOpacity, setTransparentTheme, setWindowAcrylic, setWindowCrystal, setSidebarMask, setWallpaper,
-    setCursorFx, setMetallicPaint, setTypography, setWallpaperSources, setWallpaperFavorites, ...view,
+    previewBackgroundEffect, setCursorFx, setMetallicPaint, setTypography, setWallpaperSources, setWallpaperFavorites, ...view,
   }
 }
 
@@ -478,14 +480,13 @@ describe('AppearanceSection', () => {
   })
 
   it('writes terminal opacity independently of the glass slider and hints below the bound', () => {
-    const b = mount('system')
+    const b = mount('system', { backgroundEffect: 'gradient' })
     const slider = screen.getByRole('slider', { name: COPY['glass.terminal'] }) as HTMLInputElement
     expect(slider.disabled).toBe(false)
-    // The ambient gradient ships on, so the default copy describes the live rule.
     expect(screen.getByText(COPY['glass.terminalHint'])).toBeDefined()
     fireEvent.change(slider, { target: { value: '60' } })
     expect(b.setTerminalOpacity).toHaveBeenCalledWith(60)
-    act(() => { b.store.actions.sync(snap({ terminalOpacity: 60 }), 1) })
+    act(() => { b.store.actions.sync(snap({ terminalOpacity: 60, backgroundEffect: 'gradient' }), 1) })
     expect(screen.getByText(COPY['glass.terminalDeepHint'])).toBeDefined()
     act(() => { b.store.actions.sync(snap({ terminalOpacity: 60, backgroundEffect: 'none' }), 2) })
     expect(screen.getByText(COPY['glass.terminalNeedsBackdrop'])).toBeDefined()
@@ -1010,6 +1011,88 @@ describe('AppearanceSection', () => {
     expect(preview.dataset.count).toBe('2')
     expect(preview.style.getPropertyValue('--dsh-gradient-speed')).toBe('1.2')
     expect(b.setWallpaper).not.toHaveBeenCalled()
+  })
+
+  it('pushes live desktop previews while editing and reverts cleanly on cancel even when the switch is off', () => {
+    const b = mount('system', { backgroundEffect: 'none' })
+    const effectSection = screen.getByRole('heading', { name: COPY['effect.title'] }).closest('section')
+    expect(effectSection).not.toBeNull()
+    if (effectSection === null) return
+    expect((screen.getByRole('switch', { name: COPY['effect.gradient'] }) as HTMLInputElement).checked).toBe(false)
+
+    fireEvent.click(within(effectSection).getByRole('button', { name: COPY['effect.configure'] }))
+    expect(b.previewBackgroundEffect).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: DEFAULT_THEME_SETTINGS.backgroundEffectPreset,
+      backgroundEffectColors: DEFAULT_THEME_SETTINGS.backgroundEffectColors,
+      backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
+      backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
+      backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
+    })
+
+    fireEvent.click(screen.getByRole('radio', { name: COPY['effect.preset.ocean'] }))
+    fireEvent.change(screen.getByRole('slider', { name: COPY['effect.speed'] }), { target: { value: '240' } })
+    expect(b.previewBackgroundEffect).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'custom',
+      backgroundEffectColors: ['', '', '#0ea5e9', '#14b8a6', '#3b82f6', '#06b6d4', '#6366f1'],
+      backgroundEffectSpeed: 240,
+      backgroundEffectCount: 5,
+      backgroundEffectVariant: 'orbs',
+    })
+    expect(b.setWallpaper).not.toHaveBeenCalled()
+
+    // Cancel clears the desktop preview without persisting.
+    fireEvent.click(screen.getByRole('button', { name: COPY['effect.cancel'] }))
+    expect(b.previewBackgroundEffect).toHaveBeenLastCalledWith(null)
+    expect(b.setWallpaper).not.toHaveBeenCalled()
+
+    // Reopen + Save persists first and then clears the transient preview.
+    b.previewBackgroundEffect.mockClear()
+    fireEvent.click(within(effectSection).getByRole('button', { name: COPY['effect.configure'] }))
+    fireEvent.click(screen.getByRole('radio', { name: COPY['effect.preset.sakura'] }))
+    fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
+    expect(b.setWallpaper).toHaveBeenLastCalledWith({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'sakura',
+      backgroundEffectColors: ['', '', '#f472b6', '#c084fc', '#fb7185', '#f9a8d4', '#93c5fd'],
+      backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
+      backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
+      backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
+    })
+    expect(b.previewBackgroundEffect).toHaveBeenLastCalledWith(null)
+  })
+
+  it('groups base and bloom swatches, dims inactive slots by count, and renders 5-bloom preset thumbnails', () => {
+    mount('system', { backgroundEffect: 'gradient', backgroundEffectCount: 2 })
+    const effectSection = screen.getByRole('heading', { name: COPY['effect.title'] }).closest('section')
+    expect(effectSection).not.toBeNull()
+    if (effectSection === null) return
+    fireEvent.click(within(effectSection).getByRole('button', { name: COPY['effect.configure'] }))
+
+    // Grouped labels: Base (2) | Blooms (2/5).
+    expect(screen.getByText(`${COPY['effect.baseColors']} (2)`)).toBeDefined()
+    expect(screen.getByText(`${COPY['effect.bloomColors']} (2/5)`)).toBeDefined()
+
+    // Slots 1..2 active, slots 3..5 dimmed with data-inactive="true".
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 1`).getAttribute('data-inactive')).toBeNull()
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 2`).getAttribute('data-inactive')).toBeNull()
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 3`).getAttribute('data-inactive')).toBe('true')
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 4`).getAttribute('data-inactive')).toBe('true')
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 5`).getAttribute('data-inactive')).toBe('true')
+
+    // Editing an inactive bloom slot activates up to that slot so the change is immediately visible.
+    fireEvent.change(screen.getByLabelText(`${COPY['effect.colorBloom']} 4`), { target: { value: '#abcdef' } })
+    expect(screen.getByText(`${COPY['effect.bloomColors']} (4/5)`)).toBeDefined()
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 4`).getAttribute('data-inactive')).toBeNull()
+    expect(screen.getByLabelText(`${COPY['effect.colorBloom']} 5`).getAttribute('data-inactive')).toBe('true')
+
+    // Preset swatch thumbnail renders all 5 bloom radial layers + 2-color base gradient.
+    const auroraRadio = screen.getByRole('radio', { name: COPY['effect.preset.aurora'] })
+    const swatch = auroraRadio.querySelector('span') as HTMLElement
+    expect(swatch.style.background).toContain('radial-gradient')
+    expect(swatch.style.background.match(/radial-gradient\(/g)).toHaveLength(5)
+    expect(swatch.style.background).toContain('linear-gradient(')
   })
 
   it('toggles the pointer effect through setCursorFx', () => {

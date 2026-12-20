@@ -127,7 +127,10 @@ test('real web profile: persistent settings, native tools, file permissions, str
   const mount = ensureDesktopDeepSeekTools({ sourceDir: join(root, 'vendor/dsh-deepseek-tools'), profileDir });
   assert.equal(mount.ok, true, mount.error);
   const spillPatch = join(scratch, 'spill.patch.yml');
-  await writeFile(spillPatch, `${JSON.stringify([{ id: 'spill-local', config: { root: join(scratch, 'spill'), cleanupPeriodDays: 0 } }])}\n`);
+  await writeFile(spillPatch, `${JSON.stringify([
+    { id: 'spill-local', config: { root: join(scratch, 'spill'), cleanupPeriodDays: 0 } },
+    ...['ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows'].map(id => ({ id, disabled: true })),
+  ])}\n`);
   const launch = async () => (await runProfile({ profile: 'web', patchFiles: [spillPatch], args: ['--no-open', '--port', '0'], environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { ...process.env } }]) })).ctx;
   ctx = await launch();
   console.log('DeepSeek integration: initial profile ready');

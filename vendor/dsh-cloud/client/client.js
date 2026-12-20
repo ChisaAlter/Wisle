@@ -3527,7 +3527,7 @@ var zh = Object.freeze({
   "account.title": "\u8D26\u53F7",
   "account.summary": "Wisle \u4E91\u7AEF\u8D26\u53F7\u4E0E DeepSeek \u8D26\u53F7",
   "account.wisleTitle": "Wisle \u8D26\u53F7",
-  "account.wisleSummarySignedOut": "\u4E91\u7AEF\u6C99\u7BB1 \xB7 \u4F1A\u8BDD\u5907\u4EFD \xB7 \u4ED3\u5E93\u5FEB\u7167",
+  "account.wisleSummarySignedOut": "\u514D\u8D39\u8D26\u53F7 \xB7 \u591A\u7AEF\u4E92\u8054\u8FDC\u7A0B \xB7 \u652F\u6301\u81EA\u5EFA\u4E91\u7AEF",
   "account.wisleSummaryCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host}",
   "account.wisleSignIn": "\u767B\u5F55 Wisle",
   "account.wisleWaiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
@@ -3580,7 +3580,10 @@ var zh = Object.freeze({
   "account.billingQuotaUnlimited": "\u4E0D\u9650\u989D",
   "account.billingLedgerTitle": "\u6700\u8FD1\u8D26\u5355\u660E\u7EC6",
   "account.billingLedgerEmpty": "\u6682\u65E0\u8D26\u5355\u660E\u7EC6",
-  "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u8BA1\u8D39",
+  "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u5DF2\u53D6\u6D88\u6536\u8D39\uFF0C\u5168\u90E8\u672C\u5730\u4E0E\u4E92\u8054\u529F\u80FD\u514D\u8D39\u5F00\u653E",
+  "account.cloudSandboxPausedTitle": "\u5B98\u65B9\u4E91\u7AEF\u6C99\u7BB1\u6682\u5DF2\u5173\u95ED",
+  "account.cloudSandboxPausedDesc": "\u5F53\u524D\u8D26\u53F7\u4E0E\u8DE8\u8D26\u53F7\u8FDC\u7A0B\u4E92\u8054\u3001\u5BC6\u94A5\u5E93\u540C\u6B65\u5747\u514D\u8D39\u4F7F\u7528\uFF1B\u5982\u9700\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u53EF\u90E8\u7F72\u5E76\u8FDE\u63A5\u4F60\u7684\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
+  "account.cloudSandboxPausedAction": "\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.billingKind.usage": "\u7528\u91CF\u6263\u8D39",
   "account.billingKind.topup": "\u5145\u503C",
   "account.billingKind.credit": "\u989D\u5EA6\u5165\u8D26",
@@ -3891,7 +3894,7 @@ var en = Object.freeze({
   "account.title": "Account",
   "account.summary": "Wisle Cloud and DeepSeek accounts",
   "account.wisleTitle": "Wisle account",
-  "account.wisleSummarySignedOut": "Cloud sandboxes \xB7 Session backup \xB7 Snapshots",
+  "account.wisleSummarySignedOut": "Free account \xB7 Account remote \xB7 Self-hosted cloud",
   "account.wisleSummaryCustom": "Self-hosted: {host}",
   "account.wisleSignIn": "Sign in to Wisle",
   "account.wisleWaiting": "Waiting for browser\u2026",
@@ -3944,7 +3947,10 @@ var en = Object.freeze({
   "account.billingQuotaUnlimited": "Unlimited",
   "account.billingLedgerTitle": "Recent billing activity",
   "account.billingLedgerEmpty": "No billing entries yet",
-  "account.billingUnavailable": "Billing is not enabled on this server",
+  "account.billingUnavailable": "Billing is disabled; all local and remote interconnection features are free",
+  "account.cloudSandboxPausedTitle": "Official cloud sandboxes are paused",
+  "account.cloudSandboxPausedDesc": "Accounts, cross-account remote access, and credential sync remain free. Connect a self-hosted server if you need cloud sandboxes.",
+  "account.cloudSandboxPausedAction": "Connect self-hosted",
   "account.billingKind.usage": "Usage",
   "account.billingKind.topup": "Top-up",
   "account.billingKind.credit": "Credit",
@@ -5823,10 +5829,11 @@ function createCloudSyncController(ctx) {
     const bGen = ++epochs.billingGen;
     const lGen = ++epochs.linkedServersGen;
     const linkedPromise = callNoArg(bridge.listLinkedServers);
+    const billingCapabilityDisabled = immediateState.serverInfo?.capabilities?.billing === false;
     const [devRes, credRes, billRes] = await Promise.all([
       call(bridge.listDevices),
       call(bridge.listSyncedCredentials),
-      typeof bridge.getBillingSummary === "function" ? bridge.getBillingSummary(arg).catch((err) => ({ ok: false, code: err?.code })) : null
+      billingCapabilityDisabled ? Promise.resolve({ ok: false, enabled: false, code: "BILLING_DISABLED" }) : typeof bridge.getBillingSummary === "function" ? bridge.getBillingSummary(arg).catch((err) => ({ ok: false, code: err?.code })) : null
     ]);
     if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
     const linkedPending = /* @__PURE__ */ Symbol("linked-pending");
@@ -5978,6 +5985,10 @@ function createCloudSyncController(ctx) {
     if (isDisposed() || !bridge || typeof bridge.getBillingSummary !== "function") {
       return { ok: false, error: translateCloud(getActiveCloudLocale(), "error.operationUnavailable") };
     }
+    if (getState().serverInfo?.capabilities?.billing === false) {
+      setState((prev) => ({ ...prev, billingSummary: null, billingStatus: "disabled" }));
+      return { ok: false, enabled: false, code: "BILLING_DISABLED" };
+    }
     const reqId = ++epochs.billingGen;
     const startCtx = authContextOf(getState());
     const effectiveOpts = resolveBillingOpts(opts, startCtx.activeSpaceId);
@@ -6033,7 +6044,7 @@ function createCloudSyncController(ctx) {
         }
         const nextSnapshot = extractProfileSnapshot(res);
         if (nextSnapshot) syncExternalSnapshot(nextSnapshot);
-        if (includeBilling && getState().signedIn && typeof bridge.getBillingSummary === "function") {
+        if (includeBilling && getState().signedIn && getState().serverInfo?.capabilities?.billing !== false && typeof bridge.getBillingSummary === "function") {
           await getBillingSummary().catch(() => null);
         }
         return { ok: true, changed: Boolean(res?.changed) };
@@ -7252,15 +7263,56 @@ function resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus) 
   if (matched) return matched;
   return remoteStatus.host ? { id: sshConnectedId || "ssh", name: remoteStatus.host, host: remoteStatus.host } : null;
 }
+var MIRROR_CACHE_LIMIT = 256;
+var MIRROR_CACHE_TTL_MS = 6e4;
 var pendingMirrors = /* @__PURE__ */ new Map();
-function useSessionSshHost(cwd, remote) {
-  const [resolved, setResolved] = React2.useState({ cwd: "", host: "" });
+var resolvedMirrors = /* @__PURE__ */ new Map();
+function isMirrorWorkspacePath(cwd) {
+  return typeof cwd === "string" && cwd.replaceAll("\\", "/").includes("/remote-workspaces/");
+}
+function readCachedMirrorHost(cwd) {
+  const entry = resolvedMirrors.get(cwd);
+  if (!entry) return void 0;
+  if (entry.expiresAt <= Date.now()) {
+    resolvedMirrors.delete(cwd);
+    return void 0;
+  }
+  resolvedMirrors.delete(cwd);
+  resolvedMirrors.set(cwd, entry);
+  return entry.host;
+}
+function writeCachedMirrorHost(cwd, host) {
+  resolvedMirrors.delete(cwd);
+  resolvedMirrors.set(cwd, { host, expiresAt: Date.now() + MIRROR_CACHE_TTL_MS });
+  if (resolvedMirrors.size > MIRROR_CACHE_LIMIT) {
+    const oldest = resolvedMirrors.keys().next().value;
+    if (oldest !== void 0) resolvedMirrors.delete(oldest);
+  }
+}
+function useSessionSshHost(cwd) {
+  const mirrorPath = isMirrorWorkspacePath(cwd);
+  const cached = mirrorPath && cwd ? readCachedMirrorHost(cwd) : void 0;
+  const [resolved, setResolved] = React2.useState(() => ({
+    cwd: cached !== void 0 && cwd ? cwd : "",
+    host: cached ?? ""
+  }));
   React2.useEffect(() => {
-    if (!cwd || !cwd.replaceAll("\\", "/").includes("/remote-workspaces/") || typeof fetch !== "function") return;
+    if (!mirrorPath || !cwd || typeof fetch !== "function") return;
+    const hit = readCachedMirrorHost(cwd);
+    if (hit !== void 0) {
+      setResolved((prev) => prev.cwd === cwd && prev.host === hit ? prev : { cwd, host: hit });
+      return;
+    }
     let active = true;
     let query = pendingMirrors.get(cwd);
     if (!query) {
-      query = fetch("/api/dsh-remote/resolve-mirror?local=" + encodeURIComponent(cwd)).then((response) => response.ok ? response.json() : null).then((data) => data?.mode === "remote" && typeof data.host === "string" ? data.host : "").catch(() => "").finally(() => pendingMirrors.delete(cwd));
+      query = fetch("/api/dsh-remote/resolve-mirror?local=" + encodeURIComponent(cwd)).then(async (response) => {
+        if (!response.ok) return "";
+        const data = await response.json();
+        const host = data?.mode === "remote" && typeof data.host === "string" ? data.host : "";
+        writeCachedMirrorHost(cwd, host);
+        return host;
+      }).catch(() => "").finally(() => pendingMirrors.delete(cwd));
       pendingMirrors.set(cwd, query);
     }
     void query.then((host) => {
@@ -7269,10 +7321,10 @@ function useSessionSshHost(cwd, remote) {
     return () => {
       active = false;
     };
-  }, [cwd]);
-  if (cwd) return cwd === resolved.cwd ? resolved.host : "";
-  const machine = resolveActiveSshMachine(remote.machines, remote.currentId, remote.status);
-  return String(machine?.name || machine?.host || "");
+  }, [cwd, mirrorPath]);
+  if (!mirrorPath || !cwd) return "";
+  if (cached !== void 0) return cached;
+  return cwd === resolved.cwd ? resolved.host : "";
 }
 function resolveConversationEnvironment({
   sessionId,
@@ -7325,8 +7377,7 @@ function resolveConversationEnvironment({
 function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus) {
   if (activeTarget !== "local" || !remoteStatus?.connected) return null;
   const matched = remoteMachines.find((m) => String(m?.id || "") === sshConnectedId);
-  if (matched) return matched;
-  return remoteStatus.host ? { id: sshConnectedId || "ssh", name: remoteStatus.host, host: remoteStatus.host } : null;
+  return matched || resolveActiveSshMachine(remoteMachines, sshConnectedId, remoteStatus);
 }
 function locationHintKey(id) {
   if (id === "cloud-sandbox") return "machine.cloudFiles";
@@ -11528,9 +11579,53 @@ function WisleReconnectAction({ state, meta, cloudStore, t }) {
     meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
   );
 }
+function CloudSandboxPausedBanner({ visible, onOpenServerModal, t }) {
+  if (!visible) return null;
+  return h9(
+    "div",
+    { className: "dshc-infoBanner", "data-cloud-banner": "sandbox-paused", role: "status" },
+    h9(
+      "div",
+      { className: "dshc-rowBetween" },
+      h9(
+        "div",
+        { className: "dshc-col" },
+        h9("strong", null, t("account.cloudSandboxPausedTitle")),
+        h9("span", { className: "dshc-caption" }, t("account.cloudSandboxPausedDesc"))
+      ),
+      h9(
+        import_dsh_client_ui_primitives6.Button,
+        {
+          type: "button",
+          variant: "outline",
+          size: "sm",
+          "data-wisle-action": "switch-self-hosted",
+          onClick: onOpenServerModal
+        },
+        t("account.cloudSandboxPausedAction")
+      )
+    )
+  );
+}
+function WisleAdvancedBody({ state, cloudStore, billingDisabled, t }) {
+  return h9(
+    "div",
+    { className: "dshc-advancedBody" },
+    h9(CloudLinkedServersPanel, { state, cloudStore, t }),
+    h9("div", { className: "dshc-divider" }),
+    h9(SpacesPanel, { state, cloudStore, t }),
+    h9(DevicesPanel, { state, cloudStore, t }),
+    !billingDisabled ? h9("div", { className: "dshc-divider" }) : null,
+    !billingDisabled ? h9(BillingSummaryPanel, { state, cloudStore, t }) : null,
+    h9("div", { className: "dshc-divider" }),
+    h9(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
+  );
+}
 function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
   const [advancedOpen, setAdvancedOpen] = React9.useState(false);
   const meta = resolveWisleCardMeta(state, t);
+  const billingDisabled = state.serverInfo?.capabilities?.billing === false || state.billingStatus === "disabled";
+  const cloudSandboxPaused = state.serverInfo?.capabilities?.cloudSandbox === false;
   const handlePrimarySignIn = () => {
     if (!cloudStore.isAvailable()) return;
     if (state.serverMode === "self-hosted" && (!state.serverOrigin || meta.oauthDisabled)) {
@@ -11558,7 +11653,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h9("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
             h9(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
             h9(WisleReconnectAction, { state, meta, cloudStore, t }),
-            state.signedIn && state.billingSummary?.subscription?.planName ? h9("span", { "data-cloud-subscription": "header-plan" }, h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
+            !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName ? h9("span", { "data-cloud-subscription": "header-plan" }, h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
           meta.subtitle ? h9("div", { className: "dshc-cardSub" }, meta.subtitle) : null
         )
@@ -11577,6 +11672,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
       { className: "dshc-col", "data-cloud-section": "identity" },
       meta.taskCount > 0 ? h9("div", { className: "dshc-caption" }, t("account.activeTasks", { count: meta.taskCount })) : null,
       h9(DeviceStatusBanner, { state, cloudStore, t }),
+      h9(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
       h9("div", { className: "dshc-divider" }),
       h9(
         SafeDisclosureRow,
@@ -11586,18 +11682,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
           open: advancedOpen,
           onToggle: () => setAdvancedOpen((prev) => !prev)
         },
-        h9(
-          "div",
-          { className: "dshc-advancedBody" },
-          h9(CloudLinkedServersPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(SpacesPanel, { state, cloudStore, t }),
-          h9(DevicesPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(BillingSummaryPanel, { state, cloudStore, t }),
-          h9("div", { className: "dshc-divider" }),
-          h9(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
-        )
+        h9(WisleAdvancedBody, { state, cloudStore, billingDisabled, t })
       )
     ) : null
   );
@@ -13257,7 +13342,7 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
   function LocalSessionBadge({ sessionId, useSessions, t }) {
     const cwd = useSessions?.((s) => s?.byId?.[sessionId]?.cwd);
     const remote = React13.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
-    const sshHost = useSessionSshHost(cwd, remote);
+    const sshHost = useSessionSshHost(cwd);
     if (sshHost) return location("ssh", t("machine.sshLabel"), sshHost);
     return location("local", t("badge.local"), readDesktopHostname() || remote.presentHostName);
   }
@@ -14322,7 +14407,7 @@ function createHeroTargetSelector({
     );
     const isActiveConversation = variant === "composer" && Boolean(sessionId);
     const activeSessionDecoded = sessionId ? decodeCloudId6(sessionId) : null;
-    const sshHost = useSessionSshHost(isActiveConversation && !activeSessionDecoded ? sessionMeta?.cwd : void 0, remoteSnap);
+    const sshHost = useSessionSshHost(isActiveConversation && !activeSessionDecoded ? sessionMeta?.cwd : void 0);
     const {
       isSwitchingThisSession,
       isConfirmingThisSession,

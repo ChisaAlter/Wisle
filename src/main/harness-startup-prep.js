@@ -455,14 +455,24 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
   const { whale } = commitFeatureBuiltins(controller, patchFiles, out);
   const defaultPatchFile = commitPadBuiltin(controller, out);
 
+  const whalePeerPreExtractFailure = !whale?.ok
+    && /^Whale peers unavailable:/i.test(String(out.whale?.skipped?.reason || ''));
   /** @param {{ harnessRoot?: string }} [opts] */
   const prepareWhalePlugin = async ({ harnessRoot } = {}) => {
-    if (startConfig.whaleAssistantEnabled === false || !whale?.ok || !harnessRoot) return null;
-    if (whale.peersHarnessRoot && whale.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) return whale;
-    return controller.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => controller.ensureDshWhalePlugin({
+    if (startConfig.whaleAssistantEnabled === false || !harnessRoot) return null;
+    if (!whale?.ok && !whalePeerPreExtractFailure) return null;
+    if (whale?.ok && whale.peersHarnessRoot && whale.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) return whale;
+    const next = await controller.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => controller.ensureDshWhalePlugin({
       enabled: true,
       harnessRoot,
     }), checkCurrent);
+    if (whalePeerPreExtractFailure && next?.ok) {
+      controller.skippedBuiltins = controller.skippedBuiltins.filter(
+        /** @param {{ label: string }} row */ (row) => row.label !== '鲸鱼娘助理（dsh-whale）',
+      );
+      controller.dsh.log(next.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
+    }
+    return next;
   };
 
   return { patchFiles, defaultPatchFile, prepareWhalePlugin };

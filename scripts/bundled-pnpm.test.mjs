@@ -104,13 +104,15 @@ export async function runCli({ packageManager }) {
   const dshInstallAnchor = require('../src/shared/dsh-install-anchor');
   const fsSafe = require('../src/shared/fs-safe');
   const rootPnpmVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
-  const vendorPnpmPkg = path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'package.json');
-  const vendorPnpmEntry = path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
-  const sourcePnpmEntry = fs.existsSync(vendorPnpmEntry)
-    ? vendorPnpmEntry
-    : path.join(root, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
-  const sourcePnpmVersion = fs.existsSync(vendorPnpmEntry)
-    ? JSON.parse(fs.readFileSync(vendorPnpmPkg, 'utf8')).version
+  const sourcePnpmDir = [
+    path.join(root, 'build', 'office-runtime', 'primary-runtime', 'dependencies', 'pnpm'),
+    path.join(root, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm'),
+    path.join(root, 'node_modules', 'pnpm'),
+  ].find(dir => fs.existsSync(path.join(dir, 'bin', 'pnpm.mjs'))) || path.join(root, 'node_modules', 'pnpm');
+  const sourcePnpmEntry = path.join(sourcePnpmDir, 'bin', 'pnpm.mjs');
+  const sourcePnpmPkg = path.join(sourcePnpmDir, 'package.json');
+  const sourcePnpmVersion = fs.existsSync(sourcePnpmPkg)
+    ? JSON.parse(fs.readFileSync(sourcePnpmPkg, 'utf8')).version
     : rootPnpmVersion;
   for (const packaged of [false, true]) {
     const runtimeProcess = { platform: process.platform, env: baseEnv,
@@ -265,4 +267,25 @@ test('packaging refuses a native executable from a different pnpm version', t =>
   fs.writeFileSync(path.join(native, 'package.json'), JSON.stringify({ version: '12.3.3' }));
   assert.throws(() => copyBundledPnpm(temp, path.join(temp, 'resources'), { platform: 'win32', arch: 'x64' }),
     /pnpm 原生运行时版本不一致/);
+});
+
+test('resolvePnpmEntry source fallback prefers office-runtime over harness and root node_modules', t => {
+  const { resolvePnpmEntry } = require('../src/main/pnpm-runtime');
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'whale-pnpm-source-priority-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const rootEntry = path.join(temp, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+  const vendorEntry = path.join(temp, 'vendor', 'deepseek-harness', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs');
+  const officeEntry = path.join(temp, 'build', 'office-runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs');
+
+  fs.mkdirSync(path.dirname(rootEntry), { recursive: true });
+  fs.writeFileSync(rootEntry, '// root pnpm\n');
+  assert.equal(resolvePnpmEntry({ resourcesPath: '', projectRoot: temp, isPackaged: false }), rootEntry);
+
+  fs.mkdirSync(path.dirname(vendorEntry), { recursive: true });
+  fs.writeFileSync(vendorEntry, '// vendor pnpm\n');
+  assert.equal(resolvePnpmEntry({ resourcesPath: '', projectRoot: temp, isPackaged: false }), vendorEntry);
+
+  fs.mkdirSync(path.dirname(officeEntry), { recursive: true });
+  fs.writeFileSync(officeEntry, '// office-runtime pnpm\n');
+  assert.equal(resolvePnpmEntry({ resourcesPath: '', projectRoot: temp, isPackaged: false }), officeEntry);
 });

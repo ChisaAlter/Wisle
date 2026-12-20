@@ -349,6 +349,16 @@ function createCloudApiClient(options = {}) {
       timeoutMs: body?.action === 'open' ? ACCOUNT_REMOTE_OPEN_TIMEOUT : 12_000,
     });
   }
+  /** @param {{serverOrigin: string, accessToken: string}} s */
+  const accountRemoteAccess = (s) => requestJson(s.serverOrigin, '/api/v1/devices/account-remote/access', { method: 'GET', accessToken: s.accessToken, fallbackCode: 'ACCOUNT_REMOTE_ACCESS_FAILED' });
+  /** @param {{serverOrigin: string, accessToken: string}} s @param {Record<string, any>} [body] */
+  const createAccountRemoteInvitation = (s, body = {}) => requestJson(s.serverOrigin, '/api/v1/devices/account-remote/invitations', { method: 'POST', accessToken: s.accessToken, body, fallbackCode: 'ACCOUNT_REMOTE_INVITE_CREATE_FAILED' });
+  /** @param {{serverOrigin: string, accessToken: string}} s @param {string} id */
+  const revokeAccountRemoteInvitation = (s, id) => requestJson(s.serverOrigin, `/api/v1/devices/account-remote/invitations/${encodeURIComponent(normalizeNonEmptyId(id, 'invitationId', 256))}`, { method: 'DELETE', accessToken: s.accessToken, fallbackCode: 'ACCOUNT_REMOTE_INVITE_REVOKE_FAILED' });
+  /** @param {{serverOrigin: string, accessToken: string}} s @param {{ code: string }} body */
+  const acceptAccountRemoteInvitation = (s, body) => requestJson(s.serverOrigin, '/api/v1/devices/account-remote/invitations/accept', { method: 'POST', accessToken: s.accessToken, body, fallbackCode: 'ACCOUNT_REMOTE_INVITE_ACCEPT_FAILED' });
+  /** @param {{serverOrigin: string, accessToken: string}} s @param {string} id */
+  const revokeAccountRemoteGrant = (s, id) => requestJson(s.serverOrigin, `/api/v1/devices/account-remote/grants/${encodeURIComponent(normalizeNonEmptyId(id, 'grantId', 256))}`, { method: 'DELETE', accessToken: s.accessToken, fallbackCode: 'ACCOUNT_REMOTE_GRANT_REVOKE_FAILED' });
 
   /**
    * @param {string} serverOrigin
@@ -650,6 +660,11 @@ function createCloudApiClient(options = {}) {
     logout,
     registerDevice,
     accountRemote,
+    accountRemoteAccess,
+    createAccountRemoteInvitation,
+    revokeAccountRemoteInvitation,
+    acceptAccountRemoteInvitation,
+    revokeAccountRemoteGrant,
     listDevices,
     revokeDevice,
     createStandingGrantRemote,

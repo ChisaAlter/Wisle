@@ -121,7 +121,8 @@ function needsDeviceAutoConnect(devState, tunnelSnap) {
  *   startupRetryBaseMs: number,
  *   startupRetryMaxMs: number,
  *   resumeThrottleMs: number,
- *   apiClient: { fetchCurrentUser: (origin: string, token: string) => Promise<any> },
+ *   apiClient: { fetchCurrentUser: (origin: string, token: string) => Promise<any>, getServerInfo?: (origin: string) => Promise<any> },
+ *   setServerInfo?: (info: Record<string, any> | null, expectedEpoch: number) => void,
  *   cloudProxy: { start: () => Promise<any> },
  *   tunnelClient: { getState: () => any, forceReconnect: () => boolean },
  *   syncCoordinator: { syncProfile: (opts?: { skipAutoEnsureDevice?: boolean }) => Promise<any> },
@@ -250,6 +251,20 @@ function createCloudRecoveryController(deps) {
     }
   }
 
+  /** @param {number} startupEpoch */
+  async function tryFetchStartupServerInfo(startupEpoch) {
+    const active = deps.getActiveSession();
+    if (!active || typeof deps.apiClient.getServerInfo !== 'function' || typeof deps.setServerInfo !== 'function') return;
+    try {
+      const info = await deps.apiClient.getServerInfo(active.serverOrigin);
+      if (isSameActiveEpoch(startupEpoch)) {
+        deps.setServerInfo(info, startupEpoch);
+      }
+    } catch {
+      // Non-fatal: server-info capabilities remain best-effort on cold start.
+    }
+  }
+
   /**
    * Validate loaded startup session, connect device tunnel, and arm background retry if needed.
    * @param {number} startupEpoch
@@ -257,7 +272,11 @@ function createCloudRecoveryController(deps) {
   async function recoverStartupSession(startupEpoch) {
     const startupCaptured = captureExpectedSession(deps.getActiveSession(), startupEpoch);
     const startupProfileSeq = deps.nextProfileSyncSeq();
-    let shouldScheduleRetry = await tryFetchStartupProfile(startupCaptured, startupProfileSeq);
+    const [, profileRetry] = await Promise.all([
+      tryFetchStartupServerInfo(startupEpoch),
+      tryFetchStartupProfile(startupCaptured, startupProfileSeq),
+    ]);
+    let shouldScheduleRetry = profileRetry;
     if (isSameActiveEpoch(startupEpoch)) {
       const deviceRetry = await tryConnectStartupDevice();
       if (deviceRetry) shouldScheduleRetry = true;

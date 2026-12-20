@@ -132,6 +132,7 @@ function emptyCloudState() {
     activeSpaceId: '',
     user: null,
     spaces: [],
+    serverCapabilities: null,
     savedAt: 0,
     sessionEpoch: 0,
   };
@@ -192,6 +193,9 @@ function parseCloudSessionJson(raw) {
     activeSpaceId,
     user: normalizeUserSummary(parsed.user),
     spaces,
+    serverCapabilities: parsed.serverCapabilities && typeof parsed.serverCapabilities === 'object' && !Array.isArray(parsed.serverCapabilities)
+      ? /** @type {Record<string, boolean>} */ (parsed.serverCapabilities)
+      : null,
     savedAt: Number(parsed.savedAt) || 0,
     sessionEpoch: parseEpochValue(parsed.sessionEpoch),
   };
@@ -248,6 +252,7 @@ function clearReconciledWebSession(storage, state) {
     activeSpaceId: '',
     user: null,
     spaces: [],
+    serverCapabilities: null,
     savedAt: 0,
     sessionEpoch: allocateNextSessionEpoch(state.sessionEpoch),
   };
@@ -418,6 +423,11 @@ function buildNextCloudSession(safePatch, current, options = {}) {
   const { sessionEpoch, isNewAuthSession } = resolveNextSessionEpoch({
     safePatch, current, sameServer, nextUser, nextAccess, nextRefresh, options,
   });
+  const nextCapabilities = safePatch.serverCapabilities !== undefined
+    ? (safePatch.serverCapabilities && typeof safePatch.serverCapabilities === 'object' && !Array.isArray(safePatch.serverCapabilities)
+      ? /** @type {Record<string, boolean>} */ (safePatch.serverCapabilities)
+      : null)
+    : (sameServer ? (current.serverCapabilities ?? null) : null);
   /** @type {CloudSessionState} */
   const next = {
     serverOrigin,
@@ -430,6 +440,7 @@ function buildNextCloudSession(safePatch, current, options = {}) {
     activeSpaceId: nextActive || spaces[0]?.id || '',
     user: nextUser,
     spaces,
+    serverCapabilities: nextCapabilities,
     savedAt: typeof safePatch.savedAt === 'number' && Number.isFinite(safePatch.savedAt) ? safePatch.savedAt : Date.now(),
     sessionEpoch,
   };

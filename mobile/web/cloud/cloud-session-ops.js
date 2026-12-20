@@ -37,6 +37,7 @@ export {
  * @typedef {import('./cloud-api.js').CloudBillingSummary} CloudBillingSummary
  * @typedef {{
  *   billing: CloudBillingSummary | null,
+ *   billingDisabled?: boolean,
  *   billingKey: string,
  *   billingLoading: boolean,
  *   billingError: string,
@@ -183,6 +184,29 @@ function finishBillingSummaryLoad({ form, seq, key, session, getLiveState, onDon
   }
 }
 
+/** @param {CloudSessionUiForm} form @param {string} key @param {boolean} force @param {(() => void) | undefined} onDone */
+function markBillingDisabled(form, key, force, onDone) {
+  form.billing = null;
+  form.billingDisabled = true;
+  form.billingKey = key;
+  form.billingLoading = false;
+  form.billingError = '';
+  if (force) onDone?.();
+}
+
+/** @param {CloudSessionUiForm} form @param {unknown} error */
+function applyBillingFetchError(form, error) {
+  form.billing = null;
+  const errObj = error && typeof error === 'object' ? /** @type {{ status?: number, code?: string }} */ (error) : null;
+  if (errObj?.status === 404 || errObj?.code === 'BILLING_DISABLED') {
+    form.billingDisabled = true;
+    form.billingError = '';
+    return;
+  }
+  form.billingDisabled = false;
+  form.billingError = formatCloudUiError(error, '无法获取账户余额与配额');
+}
+
 /**
  * @param {{
  *   form: CloudSessionUiForm,
@@ -207,11 +231,15 @@ export async function loadBillingSummaryState({
 }) {
   const cleanSpace = String(spaceId || '').trim();
   const key = billingCacheKey(session, cleanSpace);
-  if (!force && form.billingKey === key && (form.billing || form.billingLoading || form.billingError)) {
+  if (session?.serverCapabilities?.billing === false) {
+    markBillingDisabled(form, key, force, onDone);
     return;
   }
+  const hasCachedOutcome = Boolean(form.billing || form.billingDisabled || form.billingLoading || form.billingError);
+  if (!force && form.billingKey === key && hasCachedOutcome) return;
   if (form.billingKey !== key) {
     form.billing = null;
+    form.billingDisabled = false;
     form.machineSizeMessage = '';
     form.machineSizeError = '';
   }
@@ -221,9 +249,7 @@ export async function loadBillingSummaryState({
   form.billingError = '';
   if (force) onDone?.();
   const stillActive = () =>
-    form.billingSeq === seq &&
-    form.billingKey === key &&
-    isLiveTargetActive(session, cleanSpace, getLiveState);
+    form.billingSeq === seq && form.billingKey === key && isLiveTargetActive(session, cleanSpace, getLiveState);
   try {
     const summary = await fetchWithCloudAuth({
       session,
@@ -232,13 +258,12 @@ export async function loadBillingSummaryState({
       getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
       run: (token) => fetchBillingSummary(session.serverOrigin, token, { spaceId: cleanSpace, fetchImpl }),
     });
-    if (stillActive()) form.billing = summary;
-  } catch (error) {
     if (stillActive()) {
-      form.billing = null;
-      form.billingError = error && typeof error === 'object' && 'status' in error && error.status === 404
-        ? '当前服务器未提供账单信息' : formatCloudUiError(error, '无法获取账户余额与配额');
+      form.billing = summary;
+      form.billingDisabled = false;
     }
+  } catch (error) {
+    if (stillActive()) applyBillingFetchError(form, error);
   } finally {
     finishBillingSummaryLoad({ form, seq, key, session, getLiveState, onDone });
   }

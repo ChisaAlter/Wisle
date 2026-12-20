@@ -83,6 +83,7 @@ const form = {
   externalAuthUrl: '',
   /** @type {CloudBillingSummary | null} */
   billing: null,
+  billingDisabled: false,
   billingKey: '',
   billingLoading: false,
   billingError: '',
@@ -379,7 +380,8 @@ async function probeConfiguredServer({ onConnect }) {
     const methods = Array.isArray(info?.authMethods)
       ? info.authMethods.map((/** @type {string} */ m) => methodLabels[m] || m).join('、')
       : '';
-    form.probeNote = `${info?.displayName || origin}（${modeLabel}）${methods ? ` · 支持 ${methods}` : ''}`;
+    const sandboxNote = info?.capabilities?.cloudSandbox === false ? ' · 官方云沙箱已暂停' : '';
+    form.probeNote = `${info?.displayName || origin}（${modeLabel}）${methods ? ` · 支持 ${methods}` : ''}${sandboxNote}`;
     if (Array.isArray(info?.authMethods) && !info.authMethods.includes('password')) {
       form.authKind = 'token';
     }
@@ -445,6 +447,11 @@ async function resolveInitialCredentials(origin) {
   };
 }
 
+/** @param {Record<string, any> | null} info */
+function extractServerCapabilities(info) {
+  return info?.capabilities && typeof info.capabilities === 'object' ? info.capabilities : null;
+}
+
 /**
  * @param {string} origin
  * @param {Record<string, any> | null} info
@@ -470,6 +477,7 @@ async function authenticateWithServer(origin, info) {
     user: me.user || initial.user,
     spaces: resolvedSpaces,
     activeSpaceId: resolvedActiveSpace,
+    serverCapabilities: extractServerCapabilities(info),
   };
 }
 
@@ -664,6 +672,14 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
     options.append(sectionNode('切换云端空间', null, switcherGroup));
   }
   if (!session) return;
+  if (session.serverCapabilities?.cloudSandbox === false) {
+    options.append(sectionNode(
+      '云端沙箱状态',
+      null,
+      descNode('官方云端沙箱暂已关闭，如需托管云端沙箱请部署并连接自建服务器；账号与跨账号远程互联功能免费开放。', 'cloud-info'),
+    ));
+    return;
+  }
   const sub = extractSubscription(form.billing);
   if (sub) {
     const activeSpace = resolveActiveCloudSpace(labels.spaces, cloud);
@@ -704,7 +720,10 @@ export function renderCloudBillingPane({ options, state, onRefresh }) {
   if (!session) return;
   const activeSpace = resolveActiveCloudSpace(labels.spaces, cloud);
   renderBillingSummarySection({
-    options, ui: settingsUi, billing: form.billing, loading: form.billingLoading, error: form.billingError, busy: form.bundleBusy,
+    options, ui: settingsUi, billing: form.billing,
+    billingDisabled: form.billingDisabled || session.serverCapabilities?.billing === false,
+    cloudSandboxPaused: session.serverCapabilities?.cloudSandbox === false,
+    loading: form.billingLoading, error: form.billingError, busy: form.bundleBusy,
     activeSpace, currentUserId: String(session.user?.id || ''),
     redeemCode: form.redeemCode, redeemBusy: form.redeemBusy, redeemMessage: form.redeemMessage, redeemError: form.redeemError,
     onRedeemCodeInput: (next) => { form.redeemCode = next; form.redeemError = ''; form.redeemMessage = ''; },

@@ -10,7 +10,7 @@
 import { resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { collectSlotEntries, oversizedSlotReports, renderClientCatalog, resolveSlotEntries, validateSlotContracts } from './gen-client-catalog.ts'
+import { collectSlotEntries, describeCatalogDifference, oversizedSlotReports, renderClientCatalog, resolveSlotEntries, validateSlotContracts } from './gen-client-catalog.ts'
 import { slotRegistrations } from './slot-walk.ts'
 import type { SlotDeclaration, SlotRegistration, TypeDeclaration } from './slot-walk.ts'
 
@@ -264,6 +264,55 @@ describe('the per-slot report budget', () => {
   it('passes a slot whose report stays within the budget', () => {
     const entries = resolveSlotEntries([declaration({ ownerType: 'DemoOwnerProps' })], [], OWNER_TYPES, new Map())
     expect(oversizedSlotReports(entries)).toEqual([])
+  })
+})
+
+describe('catalog freshness diff reporting', () => {
+  it('treats CRLF committed files with identical normalized text as up to date', () => {
+    const generated = 'line 1\nline 2\nline 3\n'
+    expect(describeCatalogDifference(generated, generated.replaceAll('\n', '\r\n'))).toBeNull()
+  })
+
+  it('normalizes CRLF before locating real content differences', () => {
+    const generated = 'line 1\nline 2\nvalue: fresh\n'
+    const committed = 'line 1\r\nline 2\r\nvalue: stale\r\n'
+    const diff = describeCatalogDifference(generated, committed)
+    expect(diff).toEqual({
+      offset: 'line 1\nline 2\nvalue: '.length,
+      generated: 'fresh\n',
+      committed: 'stale\n',
+    })
+  })
+
+  it('uses UTF-16 code units accurately past non-BMP emoji characters', () => {
+    const prefix = '/** 🚀 Slot header */\nvalue: '
+    const generated = `${prefix}new`
+    const committed = `${prefix}old`
+    const diff = describeCatalogDifference(generated, committed)
+    expect(diff).toEqual({
+      offset: prefix.length,
+      generated: 'new',
+      committed: 'old',
+    })
+  })
+
+  it('keeps differing emojis sharing a high surrogate intact in diff previews', () => {
+    const generated = 'slot 🚀 tail'
+    const committed = 'slot 🔥 tail'
+    const diff = describeCatalogDifference(generated, committed)
+    expect(diff).toEqual({
+      offset: 'slot '.length,
+      generated: '🚀 tail',
+      committed: '🔥 tail',
+    })
+  })
+
+  it('reports offset 0 when the committed catalog is missing', () => {
+    expect(describeCatalogDifference('export const x = 1\n', null)).toEqual({
+      offset: 0,
+      generated: 'export const x = 1\n',
+      committed: '',
+    })
   })
 })
 

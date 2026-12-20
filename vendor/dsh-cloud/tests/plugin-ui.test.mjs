@@ -514,14 +514,19 @@ test('vendor/dsh-cloud host plugin, package manifest, cordis patch, and browser 
   assert.notEqual(cloud.children[0].children[0].props.d, local.children[0].children[0].props.d);
 });
 
-test('session locations use the session mirror even when another SSH machine is active', async () => {
+test('session locations use cached session mirrors and never misattribute missing cwd to active SSH', async () => {
   const h = createUiHarness({});
   h.reactMock.useEffect = fn => { fn(); };
   const requests = [];
+  let failTransient = true;
   const loaded = await loadClientWithMocks(h, {
     shell: { hostname: 'local-mac' },
     fetch: async url => {
       requests.push(url);
+      if (url.includes('transient-mirror') && failTransient) {
+        failTransient = false;
+        return { ok: false, json: async () => null };
+      }
       return { ok: true, json: async () => ({ mode: 'remote', host: 'mirror-one' }) };
     },
   });
@@ -537,9 +542,33 @@ test('session locations use the session mirror even when another SSH machine is 
   assert.deepEqual(requests, ['/api/dsh-remote/resolve-mirror?local=' + encodeURIComponent(cwd)]);
   assert.equal(h.renderTree(Tab, props).props.title, 'SSH · mirror-one');
   assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'ssh');
+
+  // Remounting virtualized rows reuses cached mirror result synchronously with 0 repeat fetches.
+  h.resetHooks();
+  assert.equal(h.renderTree(Tab, props).props.title, 'SSH · mirror-one');
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'ssh');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+
+  // Local cwd and missing cwd (undefined) both stay Local even while an SSH machine is active.
   cwd = '/work/local';
   assert.equal(h.renderTree(Tab, props).props.title, 'Local · local-mac');
   assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+  cwd = undefined;
+  assert.equal(h.renderTree(Tab, props).props.title, 'Local · local-mac');
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+
+  // Non-OK mirror lookup is NOT cached, so a subsequent mount retries and succeeds.
+  cwd = '/work/remote-workspaces/transient-mirror/repo';
+  h.resetHooks();
+  h.renderTree(Badge, props);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+  h.resetHooks();
+  h.renderTree(Badge, props);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'ssh');
+  assert.equal(requests.filter(url => url.includes('transient-mirror')).length, 2);
 });
 
 test('CloudLauncher uses standard Menu items/side=top, preserves single Settings entry & remote action, and restores focus', async () => {
@@ -2891,6 +2920,7 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   };
 
   const fetchCalls = [];
+  const sshMirrorCwd = '/work/remote-workspaces/ssh-gpu-1/app';
   const fakeFetch = async (url) => {
     fetchCalls.push(url);
     if (url === '/api/dsh-remote/status') {
@@ -2904,6 +2934,9 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
           machines: [{ id: 'ssh-gpu-1', name: 'prod-gpu-01', host: '10.0.0.8', username: 'alex' }],
         }),
       };
+    }
+    if (url === '/api/dsh-remote/resolve-mirror?local=' + encodeURIComponent(sshMirrorCwd)) {
+      return { ok: true, json: async () => ({ mode: 'remote', host: 'prod-gpu-01' }) };
     }
     return { ok: false, json: async () => null };
   };
@@ -2920,10 +2953,12 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
 
   // 1) Blank draft menu keeps only clean mutually-exclusive targets (local, cloud-sandbox, other-devices) without open-folder or cloud-this-pc
   const controller = loaded.createCloudSessionController({ cloudStore: store, translate: tEn });
+  const sessionsSnap = { byId: { 'loc-ssh-1': { cwd: sshMirrorCwd }, 'loc-missing-cwd': {} } };
   const HeroTarget = loaded.createHeroTargetSelector({
     cloudStore: store,
     useCloudState,
     sessionController: controller,
+    getSessions: () => ({ list: { getSnapshot: () => sessionsSnap, subscribe: () => () => {} } }),
   });
   let heroTree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
   findAll(heroTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
@@ -2956,6 +2991,13 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'prod-gpu-01');
   assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), 'SSH remote');
   assert.equal(findAll(sshHeader, (n) => n.props.className === 'dshc-locationHint').length, 0);
+
+  // Active conversation with missing cwd must NOT inherit the active SSH machine.
+  h.resetHooks();
+  const missingCwdTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-missing-cwd', variant: 'composer' });
+  const missingCwdTrigger = findAll(missingCwdTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(missingCwdTrigger), 'dev-macbook');
+  assert.equal(findAll(missingCwdTrigger, (n) => n.props['data-icon'] === 'server').length, 0);
 
   // 3) Opening SessionTransferModal with empty activeSpaceId disables submit button, shows inline warning, and Browse… fills repo path
   let pickedPath = '/Users/alex/repos/wisle-app';

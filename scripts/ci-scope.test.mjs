@@ -258,7 +258,7 @@ test('only Windows desktop checks run automatically on development changes', () 
   }
 })
 
-test('development CI produces release assets on packaging runs; release has no rebuild and no PR trigger', () => {
+test('development CI produces release assets on packaging runs; release is manual-only with no rebuild and no PR trigger', () => {
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
   assert.ok(Object.hasOwn(ci.on, 'pull_request'))
@@ -310,9 +310,14 @@ test('development CI produces release assets on packaging runs; release has no r
   assert.match(uploadTestSigned.with.path, /signed-test-flat\/latest\.yml/)
   assert.equal(ci.jobs.windows.steps.filter(s => s.with?.name === 'Wisle-windows-x64').length, 1)
 
-  assert.ok(release.on.workflow_run.workflows.includes(ci.name))
-  assert.deepEqual(release.on.workflow_run.branches, ['main'])
+  assert.equal(release.on.workflow_run, undefined)
+  assert.equal(release.on.push, undefined)
   assert.equal(release.on.pull_request, undefined)
+  assert.equal(release.on.workflow_dispatch.inputs.run_id.required, true)
+  assert.equal(
+    release.jobs.publish.if,
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+  )
   assert.ok(release.jobs.publish.steps.some(s => s.run === 'node scripts/publish-release.mjs'))
   assert.ok(!release.jobs.publish.steps.some(s => /npm (test|run (dist|setup:harness))/.test(s.run || '')))
 })
@@ -667,9 +672,12 @@ test('bundled plugin path routing sets vendor_plugins while non-plugin edits sta
     const step = ci.jobs[jobName].steps.find(s => String(s.run || '').trim() === 'npm run test:plugins')
     assertActiveStep(step)
   }
-  const macRuns = ci.jobs.macos.steps.map(s => String(s.run || '').trim())
-  const macPackageIndex = macRuns.findIndex(run => run.includes('npm run dist:mac'))
-  assert.ok(macRuns.indexOf('npm run test:plugins') < macPackageIndex)
+  const macSteps = ci.jobs.macos.steps
+  const macPluginsIdx = macSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run test:plugins'))
+  const macPackageIdx = macSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run dist:mac'))
+  assert.ok(macPluginsIdx >= 0 && macPackageIdx > macPluginsIdx, 'test.yml#macos must run test:plugins before dist:mac')
+  assertActiveStep(macSteps[macPluginsIdx])
+  assertActiveStep(macSteps[macPackageIdx])
 })
 
 test('remote transport, mobile/web, and remote desktop changes trigger the targeted remote Vitest CI gate', () => {
@@ -849,5 +857,206 @@ test('types, tools, whale-ui, mobile, zizmor, desktop-qa, desktop-sdk, and non-d
     '.github/workflows/future-desktop.yml',
   ]) {
     assert.deepEqual(selectChecks([workflow]), scope({ product: true, packaging: true, tools: true }), workflow)
+  }
+})
+
+test('macOS release, test, and diagnostic workflows keep Chromium prereqs, clean Harness builds, and fail-closed signing guards', t => {
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  const macDiag = load(readFileSync(new URL('../.github/workflows/release-macos-diagnostic.yml', import.meta.url), 'utf8'))
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+
+  // DMG notarization is owned by the dedicated workflow step so raw PEM APPLE_API_KEY
+  // cannot collide with electron-builder's inner @electron/notarize file-path contract.
+  assert.equal(pkg.build?.mac?.notarize, false, 'package.json build.mac.notarize must stay false')
+
+  // No Refresh Harness stages band-aid in test.yml#macos; setup:harness runs once.
+  const macSteps = ci.jobs.macos.steps
+  assert.equal(
+    macSteps.filter(s => splitLogicalShellCommands(s.run).includes('npm run setup:harness')).length,
+    1,
+    'test.yml#macos must invoke setup:harness only once without a pre-pack refresh band-aid',
+  )
+  for (const step of macSteps) {
+    assert.doesNotMatch(String(step.name || ''), /refresh.*harness/i)
+    assert.equal(
+      String(step.run || '').includes('check-harness-client-freshness'),
+      false,
+      'test.yml#macos must rely on run-electron-builder freshness guard rather than a workflow refresh band-aid',
+    )
+  }
+
+  // Both macos and macos-tests must cache/install Playwright Chromium and export CHROME_PATH before npm test.
+  const playwrightCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install chromium'
+  for (const [label, job] of [
+    ['test.yml#macos', ci.jobs.macos],
+    ['test.yml#macos-tests', ci.jobs['macos-tests']],
+  ]) {
+    const setupStep = job.steps.find(s => s.uses === './.github/actions/setup-whale')
+    assert.ok(setupStep, `${label} must invoke setup-whale`)
+    assert.equal(setupStep.id, 'setup_whale', `${label} setup-whale must expose id setup_whale`)
+    assert.equal(setupStep.with?.['cache-playwright'], 'true', `${label} must enable Playwright cache`)
+
+    const setupHarnessIdx = job.steps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run setup:harness'))
+    const installChromiumIdx = job.steps.findIndex(s => splitLogicalShellCommands(s.run).includes(playwrightCmd))
+    const configChromeIdx = job.steps.findIndex(s => String(s.run || '').includes('CHROME_PATH='))
+    const npmTestIdx = job.steps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm test'))
+    assert.ok(setupHarnessIdx >= 0, `${label} must run setup:harness`)
+    assert.ok(installChromiumIdx > setupHarnessIdx, `${label} must install Chromium after setup:harness`)
+    assert.ok(configChromeIdx > installChromiumIdx, `${label} must configure CHROME_PATH after installing Chromium`)
+    assert.ok(npmTestIdx > configChromeIdx, `${label} must run npm test after configuring CHROME_PATH`)
+    assertActiveStep(job.steps[installChromiumIdx], "steps.setup_whale.outputs.pw-cache-hit != 'true'")
+    assertActiveStep(job.steps[configChromeIdx])
+  }
+
+  // Both macos packaging workflows must share identical fail-closed mac_sign and env-scrubbed mac_package steps.
+  const notarizeEnvKeys = [
+    'APPLE_ID',
+    'APPLE_APP_SPECIFIC_PASSWORD',
+    'APPLE_TEAM_ID',
+    'APPLE_API_KEY',
+    'APPLE_API_KEY_ID',
+    'APPLE_API_ISSUER',
+  ]
+  const packagingJobs = [
+    ['test.yml#macos', ci.jobs.macos],
+    ['release-macos-diagnostic.yml#packaged-chrome', macDiag.jobs['packaged-chrome']],
+  ]
+  for (const [label, job] of packagingJobs) {
+    const signStep = job.steps.find(s => s.id === 'mac_sign')
+    const pkgStep = job.steps.find(s => s.id === 'mac_package')
+    const notarizeStep = job.steps.find(s => s.name === 'Notarize and verify signed macOS DMG')
+    assert.ok(signStep, `${label} must define mac_sign`)
+    assertActiveStep(pkgStep)
+    assertActiveStep(notarizeStep, "steps.mac_sign.outputs.enabled == 'true'")
+    assert.equal(pkgStep.env?.MAC_SIGN_ENABLED, '${{ steps.mac_sign.outputs.enabled }}', `${label} mac_package must bind MAC_SIGN_ENABLED`)
+    for (const key of notarizeEnvKeys) {
+      assert.equal(pkgStep.env?.[key], undefined, `${label} mac_package must not pass ${key} to electron-builder`)
+    }
+    const pkgCmds = splitLogicalShellCommands(pkgStep.run)
+    assert.ok(pkgCmds.includes('npm run dist:mac'), `${label} mac_package must execute npm run dist:mac`)
+    assert.match(pkgStep.run, /unset CSC_LINK CSC_KEY_PASSWORD/)
+    assert.match(pkgStep.run, /unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER/)
+    assert.match(notarizeStep.run, /apple-notary-key\.p8/)
+  }
+  const ciSign = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
+  const diagSign = macDiag.jobs['packaged-chrome'].steps.find(s => s.id === 'mac_sign')
+  const ciPkg = ci.jobs.macos.steps.find(s => s.id === 'mac_package')
+  const diagPkg = macDiag.jobs['packaged-chrome'].steps.find(s => s.id === 'mac_package')
+  assert.equal(diagSign.run, ciSign.run, 'mac_sign script must stay identical across test.yml and release-macos-diagnostic.yml')
+  assert.equal(diagPkg.run, ciPkg.run, 'mac_package script must stay identical across test.yml and release-macos-diagnostic.yml')
+
+  if (process.platform !== 'win32') {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'whale-mac-sign-'))
+    t.after(() => rmSync(tmpDir, { recursive: true, force: true }))
+    const emptySecrets = {
+      APPLE_CSC_LINK: '',
+      APPLE_CSC_KEY_PASSWORD: '',
+      APPLE_ID: '',
+      APPLE_APP_SPECIFIC_PASSWORD: '',
+      APPLE_TEAM_ID: '',
+      APPLE_API_KEY: '',
+      APPLE_API_KEY_ID: '',
+      APPLE_API_ISSUER: '',
+    }
+    const runSign = (overrides = {}) => {
+      const outFile = join(tmpDir, `out-${Math.random().toString(36).slice(2)}.txt`)
+      writeFileSync(outFile, '', 'utf8')
+      const res = spawnSync('bash', ['-c', ciSign.run], {
+        env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, ...emptySecrets, ...overrides },
+        encoding: 'utf8',
+      })
+      const outputs = Object.fromEntries(
+        readFileSync(outFile, 'utf8')
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map(line => line.split('=')),
+      )
+      return { status: res.status, stderr: res.stderr, outputs }
+    }
+
+    assert.deepEqual(runSign().outputs, { enabled: 'false', notarize: 'false' })
+    assert.equal(runSign().status, 0)
+
+    const partialCases = [
+      [{ APPLE_CSC_LINK: 'cert-b64' }, /Partial macOS signing credentials/],
+      [{ APPLE_CSC_KEY_PASSWORD: 'pw' }, /Partial macOS signing credentials/],
+      [{ APPLE_ID: 'dev@example.com' }, /Partial Apple ID notarization credentials/],
+      [{ APPLE_ID: 'dev@example.com', APPLE_TEAM_ID: 'TEAM123' }, /Partial Apple ID notarization credentials/],
+      [{ APPLE_API_KEY: '-----BEGIN PRIVATE KEY-----' }, /Partial Apple API key notarization credentials/],
+      [{ APPLE_API_KEY: 'pem', APPLE_API_KEY_ID: 'KEY1' }, /Partial Apple API key notarization credentials/],
+      [{ APPLE_ID: 'dev@example.com', APPLE_APP_SPECIFIC_PASSWORD: 'pw', APPLE_TEAM_ID: 'TEAM' }, /without APPLE_CSC_LINK/],
+      [{ APPLE_API_KEY: 'pem', APPLE_API_KEY_ID: 'KEY1', APPLE_API_ISSUER: 'ISSUER' }, /without APPLE_CSC_LINK/],
+    ]
+    for (const [envOverrides, pattern] of partialCases) {
+      const res = runSign(envOverrides)
+      assert.notEqual(res.status, 0, `expected failure for ${JSON.stringify(Object.keys(envOverrides))}`)
+      assert.match(res.stderr, pattern)
+    }
+
+    const cscOnly = runSign({ APPLE_CSC_LINK: 'cert-b64', APPLE_CSC_KEY_PASSWORD: 'pw' })
+    assert.equal(cscOnly.status, 0)
+    assert.deepEqual(cscOnly.outputs, { enabled: 'true', notarize: 'false' })
+
+    const cscAppleId = runSign({
+      APPLE_CSC_LINK: 'cert-b64',
+      APPLE_CSC_KEY_PASSWORD: 'pw',
+      APPLE_ID: 'dev@example.com',
+      APPLE_APP_SPECIFIC_PASSWORD: 'pw',
+      APPLE_TEAM_ID: 'TEAM',
+    })
+    assert.equal(cscAppleId.status, 0)
+    assert.deepEqual(cscAppleId.outputs, { enabled: 'true', notarize: 'true' })
+
+    const cscApiKey = runSign({
+      APPLE_CSC_LINK: 'cert-b64',
+      APPLE_CSC_KEY_PASSWORD: 'pw',
+      APPLE_API_KEY: 'pem',
+      APPLE_API_KEY_ID: 'KEY1',
+      APPLE_API_ISSUER: 'ISSUER',
+    })
+    assert.equal(cscApiKey.status, 0)
+    assert.deepEqual(cscApiKey.outputs, { enabled: 'true', notarize: 'true' })
+
+    // Verify mac_package unsets empty CSC vars when unsigned and always unsets APPLE_* vars.
+    const fakeBin = join(tmpDir, 'bin')
+    mkdirSync(fakeBin, { recursive: true })
+    const probeEnvScript = `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  CSC_LINK: process.env.CSC_LINK ?? null,
+  CSC_KEY_PASSWORD: process.env.CSC_KEY_PASSWORD ?? null,
+  APPLE_API_KEY: process.env.APPLE_API_KEY ?? null,
+  APPLE_ID: process.env.APPLE_ID ?? null,
+}));
+`
+    writeFileSync(join(fakeBin, 'npm'), probeEnvScript, { mode: 0o755 })
+    const runPkgProbe = (env) => {
+      const res = spawnSync('bash', ['-c', ciPkg.run], {
+        env: { PATH: `${fakeBin}:${process.env.PATH}`, ...env },
+        encoding: 'utf8',
+      })
+      assert.equal(res.status, 0, res.stderr)
+      return JSON.parse(res.stdout)
+    }
+    assert.deepEqual(
+      runPkgProbe({
+        MAC_SIGN_ENABLED: 'false',
+        CSC_LINK: '',
+        CSC_KEY_PASSWORD: '',
+        APPLE_API_KEY: 'raw-pem',
+        APPLE_ID: 'dev@example.com',
+      }),
+      { CSC_LINK: null, CSC_KEY_PASSWORD: null, APPLE_API_KEY: null, APPLE_ID: null },
+    )
+    assert.deepEqual(
+      runPkgProbe({
+        MAC_SIGN_ENABLED: 'true',
+        CSC_LINK: 'cert-b64',
+        CSC_KEY_PASSWORD: 'pw',
+        APPLE_API_KEY: 'raw-pem',
+        APPLE_ID: 'dev@example.com',
+      }),
+      { CSC_LINK: 'cert-b64', CSC_KEY_PASSWORD: 'pw', APPLE_API_KEY: null, APPLE_ID: null },
+    )
   }
 })

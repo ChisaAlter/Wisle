@@ -6,15 +6,16 @@ import { EFFECT_PRESETS, effectPalette } from '../src/client/effect-presets.ts'
 import {
   GRADIENT_ATTR, GRADIENT_BASE_HEIGHT, GRADIENT_BASE_WIDTH, GRADIENT_BLOBS_ID,
   GRADIENT_BLUR_DECAY_MS, GRADIENT_BLUR_PAUSE_MS, GRADIENT_CANVAS_ID,
-  GRADIENT_CLAUDE_STEP_MS, GRADIENT_LAYER_ID, GRADIENT_MAX_PIXELS,
+  GRADIENT_CLAUDE_STEP_MS, GRADIENT_LAYER_ID, GRADIENT_LOW_POWER_MAX_PIXELS,
+  GRADIENT_LOW_POWER_STEP_MS, GRADIENT_MAX_PIXELS, GRADIENT_PREVIEW_MAX_PIXELS,
   GRADIENT_STEP_MS, MAX_WALLPAPER_CANVAS_SOLIDITY, MAX_WALLPAPER_DATA_URL_CHARS,
   MAX_WALLPAPER_PREBAKE_EDGE, TERMINAL_PANE_MIN_SOLIDITY, TRANSPARENT_ATTR,
   TRANSPARENT_GLASS_SOLIDITY, WALLPAPER_ATTR, WALLPAPER_INNER_ID, WALLPAPER_LAYER_ID,
   WALLPAPER_RESIZE_DEBOUNCE_MS, WALLPAPER_SETTLE_BAKE_MS, WINDOW_HIDDEN_ATTR,
   adaptiveWallpaperEdgeCap, applyWallpaperLayer, clampWallpaperEffect,
-  computeGradientBufferSize, cropWallpaper, decodeWallpaperBitmap,
-  disposeWallpaperLayer, downscaleWallpaper, encodeWallpaperFile,
-  isWallpaperDataUrl, mixWallpaperSurfaces, readFileAsDataUrl,
+  computeAmbientSpeedRate, computeGradientBufferSize, createAmbientFluidRenderer,
+  cropWallpaper, decodeWallpaperBitmap, disposeWallpaperLayer, downscaleWallpaper,
+  encodeWallpaperFile, isWallpaperDataUrl, mixWallpaperSurfaces, readFileAsDataUrl,
   wallpaperBlurPx, wallpaperCanvasSolidity, wallpaperPixelFactor,
 } from '../src/wallpaper.ts'
 
@@ -82,14 +83,22 @@ function createMockWebGL2Context() {
 
 function createMockCanvas2DContext() {
   const fillRect = vi.fn()
+  const clearRect = vi.fn()
+  const compositeOps: string[] = []
+  let compositeOp = 'source-over'
   const gradStops: Array<[number, string]> = []
   const grad = { addColorStop: vi.fn((stop: number, color: string) => { gradStops.push([stop, color]) }) }
   let filterAssigned = false
   const ctx = {
-    globalCompositeOperation: 'source-over',
+    get globalCompositeOperation() { return compositeOp },
+    set globalCompositeOperation(value: string) {
+      compositeOp = value
+      compositeOps.push(value)
+    },
     fillStyle: '' as unknown,
     createLinearGradient: vi.fn(() => grad),
     createRadialGradient: vi.fn(() => grad),
+    clearRect,
     fillRect,
     save: vi.fn(),
     restore: vi.fn(),
@@ -104,7 +113,7 @@ function createMockCanvas2DContext() {
     get filter() { return 'none' },
     set filter(_value: string) { filterAssigned = true },
   }
-  return { ctx, fillRect, gradStops, wasFilterAssigned: () => filterAssigned }
+  return { ctx, clearRect, fillRect, compositeOps, gradStops, wasFilterAssigned: () => filterAssigned }
 }
 
 describe('wallpaper helpers', () => {
@@ -119,16 +128,35 @@ describe('wallpaper helpers', () => {
     expect(wallpaperPixelFactor(100)).toBe(20)
   })
 
-  it('computes DPR-decoupled analytic gradient dimensions bounded by 8192 px', () => {
+  it('computes DPR-decoupled analytic gradient dimensions bounded by standard, low-power, and preview pixel budgets', () => {
+    expect(GRADIENT_MAX_PIXELS).toBe(131_072)
+    expect(GRADIENT_LOW_POWER_MAX_PIXELS).toBe(57_600)
+    expect(GRADIENT_PREVIEW_MAX_PIXELS).toBe(46_080)
     expect(computeGradientBufferSize(1920, 1080)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
     expect(computeGradientBufferSize(0, 0)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
     expect(computeGradientBufferSize(Number.NaN, 900)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
-    for (const [w, h] of [[1440, 920], [3840, 1080], [400, 1200], [5120, 1440]] as const) {
-      const size = computeGradientBufferSize(w, h)
-      expect(size.width * size.height).toBeLessThanOrEqual(GRADIENT_MAX_PIXELS)
-      expect(size.width).toBeGreaterThanOrEqual(16)
-      expect(size.height).toBeGreaterThanOrEqual(16)
+    for (const budget of [GRADIENT_MAX_PIXELS, GRADIENT_LOW_POWER_MAX_PIXELS, GRADIENT_PREVIEW_MAX_PIXELS] as const) {
+      const invalidSize = computeGradientBufferSize(0, 0, budget)
+      expect(invalidSize.width * invalidSize.height).toBeLessThanOrEqual(budget)
+      for (const [w, h] of [[1440, 900], [1440, 920], [3840, 1080], [400, 1200], [5120, 1440], [344, 114]] as const) {
+        const size = computeGradientBufferSize(w, h, budget)
+        expect(size.width * size.height).toBeLessThanOrEqual(budget)
+        expect(size.width).toBeGreaterThanOrEqual(16)
+        expect(size.height).toBeGreaterThanOrEqual(16)
+      }
     }
+  })
+
+  it('applies the Prototype v2 perceptual speed curve across 20%..300%', () => {
+    expect(computeAmbientSpeedRate(0)).toBe(0)
+    expect(computeAmbientSpeedRate(Number.NaN)).toBe(0)
+    expect(computeAmbientSpeedRate(1)).toBeCloseTo(1, 5)
+    expect(computeAmbientSpeedRate(0.2)).toBeCloseTo(0.2 ** 1.22, 5)
+    expect(computeAmbientSpeedRate(1.9)).toBeCloseTo(1.9 ** 1.22, 5)
+    expect(computeAmbientSpeedRate(3)).toBeCloseTo(3 ** 1.22, 5)
+    expect(computeAmbientSpeedRate(0.2)).toBeLessThan(computeAmbientSpeedRate(1))
+    expect(computeAmbientSpeedRate(1)).toBeLessThan(computeAmbientSpeedRate(1.9))
+    expect(computeAmbientSpeedRate(1.9)).toBeLessThan(computeAmbientSpeedRate(3))
   })
 
   it('accepts only bounded raster data URLs', () => {
@@ -364,7 +392,7 @@ describe('applyWallpaperLayer', () => {
     expect(document.getElementById(WALLPAPER_LAYER_ID)).toBeNull()
   })
 
-  it('renders on a DPR-decoupled 288x162 WebGL2 canvas at 30 FPS, smoothly decays to 0-rAF on blur, and releases GPU memory off gradient', () => {
+  it('renders on a DPR-decoupled 480x270 WebGL2 canvas at 30 FPS, smoothly decays to 0-rAF on blur, and releases GPU memory off gradient', () => {
     vi.useFakeTimers()
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
@@ -404,7 +432,8 @@ describe('applyWallpaperLayer', () => {
     }
 
     try {
-      expect(GRADIENT_STEP_MS).toBeCloseTo(1000 / 24, 5)
+      expect(GRADIENT_STEP_MS).toBeCloseTo(1000 / 30, 5)
+      expect(GRADIENT_LOW_POWER_STEP_MS).toBeCloseTo(1000 / 15, 5)
       expect(GRADIENT_CLAUDE_STEP_MS).toBeCloseTo(1000 / 15, 5)
       expect(GRADIENT_BLUR_PAUSE_MS).toBe(GRADIENT_BLUR_DECAY_MS)
       expect(GRADIENT_BLUR_DECAY_MS).toBe(1200)
@@ -566,6 +595,80 @@ describe('applyWallpaperLayer', () => {
 
     window.dispatchEvent(new Event('focus'))
     expect(raf.mock.calls.length + vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('reconciles focus when mounted unfocused and document.hasFocus becomes true before a focus event arrives', () => {
+    vi.useFakeTimers()
+    let hasFocus = false
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => hasFocus)
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', raf)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const webgl = createMockWebGL2Context()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) =>
+      type === 'webgl2' ? (webgl.ctx as unknown as WebGL2RenderingContext) : null)
+
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
+    expect(raf).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+
+    hasFocus = true
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectSpeed: 220,
+    })
+    expect(raf.mock.calls.length + vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('never leaves velocityScale stranded at 0 if releaseBackend interrupts an active focus ramp', () => {
+    vi.useFakeTimers()
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+    const flushRaf = (ts: number) => {
+      const pending = [...frames.entries()]
+      frames.clear()
+      for (const [, cb] of pending) cb(ts)
+    }
+    const instances: Array<ReturnType<typeof createMockWebGL2Context>> = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) => {
+      if (type !== 'webgl2') return null
+      const inst = createMockWebGL2Context()
+      instances.push(inst)
+      return inst.ctx as unknown as WebGL2RenderingContext
+    })
+
+    const gradient = { wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' as const }
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer(gradient)
+    // Focus arrives (starts ramp while velocityScale is still 0), then backend releases mid-ramp (e.g. Codex/solid toggle).
+    window.dispatchEvent(new Event('focus'))
+    document.documentElement.setAttribute('data-dsh-skin', 'codex')
+    applyWallpaperLayer(gradient)
+    // Returning to gradient while still focused must advance u_time instead of multiplying by stranded velocityScale=0.
+    document.documentElement.removeAttribute('data-dsh-skin')
+    applyWallpaperLayer(gradient)
+    const active = instances[instances.length - 1]!
+    const t0 = Number(active.uniforms.get('u_time')?.[0] ?? 0)
+    for (let i = 0; i < 4; i += 1) {
+      now += 60
+      vi.advanceTimersByTime(60)
+      flushRaf(now)
+    }
+    const t1 = Number(active.uniforms.get('u_time')?.[0] ?? 0)
+    expect(t1).toBeGreaterThan(t0)
   })
 
   it('preserves drawing buffer and repaints gradient canvas when skin or dark palette changes while stationary', async () => {
@@ -745,12 +848,138 @@ describe('applyWallpaperLayer', () => {
     expect(c2d.fillRect).toHaveBeenCalled()
   })
 
-  it('falls back to analytic Canvas2D rendering with calibrated source-over alpha and zero ctx.filter when WebGL is unavailable', () => {
+  it('caps low-power GPU and modal preview buffers to their budgets and paces low-power GPU at 15 FPS', () => {
+    vi.useFakeTimers()
+    let now = 3000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.stubGlobal('devicePixelRatio', 3)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1080 })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+    const flushPendingFrames = (timestamp: number) => {
+      now = timestamp
+      for (const cb of [...frames.values()]) {
+        frames.clear()
+        cb(timestamp)
+      }
+    }
+
+    const webglInstances: ReturnType<typeof createMockWebGL2Context>[] = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) => {
+      if (type !== 'webgl2') return null
+      const instance = createMockWebGL2Context()
+      webglInstances.push(instance)
+      return instance.ctx as unknown as WebGL2RenderingContext
+    })
+
+    // 1) lowPowerGpu() -> buffer <= 57,600 px and 15 FPS cadence (no draw at 35ms, draws past 67ms).
+    vi.stubGlobal('dshDesktop', { renderHints: { lowPowerGpu: true } })
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectVariant: 'rays',
+    })
+    const lowPowerCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(lowPowerCanvas.width * lowPowerCanvas.height).toBeLessThanOrEqual(GRADIENT_LOW_POWER_MAX_PIXELS)
+    expect(webglInstances[0]?.drawArrays).toHaveBeenCalledTimes(1)
+    expect(webglInstances[0]?.uniforms.get('u_variant')).toEqual([3])
+
+    now += 35
+    vi.advanceTimersByTime(35)
+    expect(frames.size).toBe(0)
+    expect(webglInstances[0]?.drawArrays).toHaveBeenCalledTimes(1)
+
+    const remainingLowPower = Math.ceil(GRADIENT_LOW_POWER_STEP_MS) - 35 + 3
+    now += remainingLowPower
+    vi.advanceTimersByTime(remainingLowPower)
+    expect(frames.size).toBe(1)
+    flushPendingFrames(now)
+    expect(webglInstances[0]?.drawArrays).toHaveBeenCalledTimes(2)
+
+    // 2) All 4 variants map cleanly to u_variant 0..3.
+    const variantChecks: ReadonlyArray<readonly ['orbs' | 'aurora' | 'chaos' | 'rays', number]> = [
+      ['orbs', 0],
+      ['aurora', 1],
+      ['chaos', 2],
+      ['rays', 3],
+    ]
+    for (const [variant, expectedIdx] of variantChecks) {
+      applyWallpaperLayer({
+        wallpaperImage: '',
+        wallpaperBlur: 0,
+        wallpaperPixelate: 0,
+        backgroundEffect: 'gradient',
+        backgroundEffectVariant: variant,
+      })
+      expect(webglInstances[0]?.uniforms.get('u_variant')).toEqual([expectedIdx])
+    }
+
+    // 3) Modal preview renderer caps strictly to GRADIENT_PREVIEW_MAX_PIXELS (<= 46,080 px).
+    const previewCanvas = document.createElement('canvas')
+    previewCanvas.id = 'dsh-gradient-preview-canvas'
+    vi.spyOn(previewCanvas, 'getBoundingClientRect').mockReturnValue({
+      width: 344,
+      height: 114,
+      top: 0,
+      left: 0,
+      bottom: 114,
+      right: 344,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    document.body.appendChild(previewCanvas)
+    const previewRenderer = createAmbientFluidRenderer(previewCanvas, {
+      variant: 'chaos',
+      count: 5,
+      speed: 1.9,
+      customColors: [],
+      isDark: false,
+    }, {
+      maxPixels: GRADIENT_PREVIEW_MAX_PIXELS,
+      stepMs: GRADIENT_STEP_MS,
+      preview: true,
+      canvasId: 'dsh-gradient-preview-canvas',
+    })
+    try {
+      expect(previewCanvas.width * previewCanvas.height).toBeLessThanOrEqual(GRADIENT_PREVIEW_MAX_PIXELS)
+      expect(webglInstances[1]?.uniforms.get('u_variant')).toEqual([2])
+    } finally {
+      previewRenderer.destroy()
+      previewCanvas.remove()
+    }
+  })
+
+  it('falls back to analytic Canvas2D rendering with <= 57,600 px @ 15 FPS, isolated hard-light, and zero ctx.filter across all 4 variants', () => {
+    vi.useFakeTimers()
+    let now = 4000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1080 })
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
     const c2d = createMockCanvas2DContext()
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) =>
       type === '2d' ? (c2d.ctx as unknown as CanvasRenderingContext2D) : null)
-    vi.stubGlobal('requestAnimationFrame', () => 1)
-    vi.stubGlobal('cancelAnimationFrame', () => {})
 
     document.body.setAttribute('data-ds-dark-theme', '')
     for (const variant of ['orbs', 'aurora', 'chaos', 'rays'] as const) {
@@ -763,15 +992,47 @@ describe('applyWallpaperLayer', () => {
         backgroundEffectCount: 4,
       })
     }
+    const canvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(GRADIENT_LOW_POWER_MAX_PIXELS)
+    expect(c2d.clearRect).toHaveBeenCalled()
     expect(c2d.fillRect).toHaveBeenCalled()
     expect(c2d.wasFilterAssigned()).toBe(false)
     expect(c2d.ctx.globalCompositeOperation).toBe('source-over')
-    // v0.3.17 hard-light bloom alpha (0.760 on orbs) + calibrated mask veil keeps dark Canvas2D crisp.
-    expect(c2d.gradStops.some(([, color]) => color.includes('0.760'))).toBe(true)
-    expect(c2d.ctx.fillStyle).toBe('rgba(0, 0, 0, 0.5)')
+    // Isolated-group compositing: blooms blend via hard-light before destination-over paints the base gradient behind.
+    expect(c2d.compositeOps).toContain('hard-light')
+    expect(c2d.compositeOps).toContain('destination-over')
+    // Prototype v2 calibrated hard-light bloom alpha (0.800 on orbs) + dark mask keeps Canvas2D soft and WCAG-safe.
+    expect(c2d.gradStops.some(([, color]) => color.includes('0.800'))).toBe(true)
+    expect(c2d.ctx.fillStyle).toBe('rgba(0, 0, 0, 0.50)')
+
+    // Canvas2D paces at 15 FPS (GRADIENT_LOW_POWER_STEP_MS): no rAF scheduled after only 35ms.
+    expect(frames.size).toBe(0)
+    now += 35
+    vi.advanceTimersByTime(35)
+    expect(frames.size).toBe(0)
+    now += Math.ceil(GRADIENT_LOW_POWER_STEP_MS) - 35 + 3
+    vi.advanceTimersByTime(Math.ceil(GRADIENT_LOW_POWER_STEP_MS) - 35 + 3)
+    expect(frames.size).toBe(1)
+
+    // Light mode uses isolated hard-light -> destination-over -> source-over with clean subtle sunlit contrast veil.
+    c2d.compositeOps.length = 0
+    document.body.removeAttribute('data-ds-dark-theme')
+    applyWallpaperLayer({
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient',
+      backgroundEffectVariant: 'orbs',
+      backgroundEffectCount: 5,
+    })
+    expect(c2d.compositeOps).toEqual(['hard-light', 'destination-over', 'source-over'])
+    expect(c2d.ctx.fillStyle).toBe('rgba(15, 25, 45, 0.06)')
+    expect(c2d.wasFilterAssigned()).toBe(false)
   })
 
-  it('adapts named light presets without rewriting saved colors, other families or custom overrides', () => {
+  it('adapts named light presets without static CSS veil overlays, rewriting saved colors, other families or custom overrides', () => {
+    const wallpaperCss = readFileSync(join(import.meta.dirname, '../src/styles/wallpaper.css'), 'utf8')
+    expect(wallpaperCss).not.toContain('--dsh-gradient-veil')
     for (const preset of EFFECT_PRESETS) {
       const { id, colors } = preset
       const light = effectPalette(id, colors, 'light', 'deepseek')
@@ -780,7 +1041,7 @@ describe('applyWallpaperLayer', () => {
         continue
       }
       expect(light.colors).toHaveLength(7)
-      expect(light.veil).toContain('radial-gradient')
+      expect(light.colors.slice(2)).toEqual(colors.slice(2))
       expect(effectPalette(id, colors, 'dark', 'deepseek')).toEqual({ colors })
       expect(effectPalette(id, colors, 'light', 'celadon')).toEqual({ colors })
       expect(effectPalette('custom', colors, 'light', 'deepseek')).toEqual({ colors })
@@ -904,13 +1165,18 @@ describe('applyWallpaperLayer', () => {
     expect(customBloom0[1]).toBeCloseTo(0x33 / 255, 2)
     expect(customBloom0[2]).toBeCloseTo(0xea / 255, 2)
 
-    // 4) Fragment shader uses v0.3.17 hard-light bloom compositing without hardcoded cool-blue washout.
+    // 4) Prototype v2 fragment shader uses analytical blurredRadial + isolated-group hard-light
+    //    + Dark mode soft-knee WCAG cap (Y <= 0.125) + IGN dithering without cool-blue washout.
     const shaderSources = webgl.ctx.shaderSource.mock.calls.map(call => String(call[1]))
     const fragmentSource = shaderSources.find(src => src.includes('u_bloom0')) ?? ''
     expect(fragmentSource).not.toContain('vec3(0.96, 0.97, 0.99)')
     expect(fragmentSource).not.toContain('mistBase = baseLin * 0.72')
+    expect(fragmentSource).toContain('blurredRadial(')
     expect(fragmentSource).toContain('hardLight(')
-    expect(fragmentSource).toMatch(/if \(u_isDark > 0\.5\) \{\s*col \*= 0\.50;/)
+    expect(fragmentSource).toContain('compositeIsolated(')
+    expect(fragmentSource).toContain('ign(')
+    expect(fragmentSource).toMatch(/if \(u_isDark > 0\.5\) \{[\s\S]{0,120}col \*= 0\.54;/)
+    expect(fragmentSource).toContain('if (y > 0.080)')
     expect(fragmentSource).not.toContain('mix(0.76, 0.50')
 
     // Cleanup inline body styles set by this test.
@@ -1123,7 +1389,7 @@ describe('downscaleWallpaper', () => {
     const bitmapAbort = new AbortController()
     const pendingBitmap = decodeWallpaperBitmap(new Blob(['img'], { type: 'image/png' }), { signal: bitmapAbort.signal })
     bitmapAbort.abort()
-    resolveBitmap({ width: 10, height: 10, close: lateClose } as unknown as ImageBitmap)
+    resolveBitmap({ width: 10, height: 10, close: lateClose })
     expect(await pendingBitmap).toBeNull()
     expect(lateClose).toHaveBeenCalledOnce()
 

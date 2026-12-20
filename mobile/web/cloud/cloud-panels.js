@@ -7,6 +7,7 @@ import {
   extractSubscription,
   formatComputeHours,
   formatPlanTierLabel,
+  renderBillingDisabledSection,
 } from './cloud-subscription-panel.js';
 
 let cloudFieldSeq = 0;
@@ -259,6 +260,8 @@ function billingOwnerLabel(owner, currentUser) {
  *   options: HTMLElement,
  *   ui: CloudSettingsUi,
  *   billing: CloudBillingSummary | null,
+ *   billingDisabled?: boolean,
+ *   cloudSandboxPaused?: boolean,
  *   loading?: boolean,
  *   error?: string,
  *   busy?: boolean,
@@ -278,7 +281,11 @@ function billingOwnerLabel(owner, currentUser) {
  * }} params
  */
 export function renderBillingSummarySection(params) {
-  const { options, ui, billing, loading = false, error = '', busy = false, onRefresh } = params;
+  const { options, ui, billing, billingDisabled = false, cloudSandboxPaused = false, loading = false, error = '', busy = false, onRefresh } = params;
+  if (billingDisabled) {
+    renderBillingDisabledSection(options, ui, cloudSandboxPaused);
+    return;
+  }
   const { sectionNode, descNode, ghostButton } = ui;
   const refreshBtn = ghostButton(loading ? '正在刷新余额…' : '刷新余额与配额', onRefresh);
   refreshBtn.disabled = busy || loading;
@@ -298,22 +305,13 @@ export function renderBillingSummarySection(params) {
 
   if (sub) {
     appendSubscriptionControls({
+      ...params,
       wrap,
       ui,
       sub,
       activeSpace: params.activeSpace ?? null,
       currentUserId: params.currentUserId ?? '',
       busy,
-      redeemCode: params.redeemCode ?? '',
-      redeemBusy: params.redeemBusy ?? false,
-      redeemMessage: params.redeemMessage ?? '',
-      redeemError: params.redeemError ?? '',
-      onRedeemCodeInput: params.onRedeemCodeInput,
-      onRedeemSubmit: params.onRedeemSubmit,
-      machineSizeBusy: params.machineSizeBusy ?? false,
-      machineSizeMessage: params.machineSizeMessage ?? '',
-      machineSizeError: params.machineSizeError ?? '',
-      onMachineSizeChange: params.onMachineSizeChange,
     });
   }
 

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
+  isHarnessRootReady,
   resolveHarnessPeerDirectories,
   stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
@@ -431,4 +432,17 @@ test('applyPreparedPluginOverlays runs whale preparer and appends overlayFile wi
     cancelledError: () => new Error('cancelled'),
   });
   assert.deepEqual(deduped.patchFiles, ['C:/existing.yml', 'C:/whale.yml']);
+});
+
+test('isHarnessRootReady rejects stale/incomplete extracts missing node_modules', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-stale-ready-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.mkdirSync(path.join(root, 'apps', 'cli', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'apps', 'cli', 'lib', 'bin.js'), 'export {}\n');
+  fs.writeFileSync(path.join(root, 'package.json'), '{"version":"0.1.0-rc.7"}\n');
+  assert.equal(isHarnessRootReady(root), false, 'stale extract without node_modules must not claim ready');
+
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  assert.equal(isHarnessRootReady(root), true, 'extract with manifest and node_modules is ready');
 });

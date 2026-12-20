@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -276,7 +277,17 @@ test('file preview caps concurrent windows at 5 and evicts the least recently us
   await controller.close();
 });
 
-test('file preview watches open text files and pushes live updates within 3000ms', async () => {
+async function waitForPreviewUpdate(win, timeoutMs, predicate = () => true) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const updateCall = win.sent.find(([channel, payload]) => channel === 'shell:file-preview-update' && predicate(payload));
+    if (updateCall) return updateCall;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  return undefined;
+}
+
+test('file preview watches open text files via native fs.watch and pushes live updates promptly', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-preview-live-'));
   const filePath = path.join(root, 'live.md');
   fs.writeFileSync(filePath, '# Initial\n');
@@ -301,7 +312,7 @@ test('file preview watches open text files and pushes live updates within 3000ms
     getLocale: () => 'en',
     preloadPath: 'preview-preload.js',
     htmlPath: 'preview.html',
-    watchPollMs: 100,
+    watchPollMs: 0,
   });
 
   try {
@@ -309,16 +320,138 @@ test('file preview watches open text files and pushes live updates within 3000ms
     const win = windows[0];
     fs.writeFileSync(filePath, '# Updated live\n\nSecond line.\n');
 
-    const deadline = Date.now() + 3000;
-    let updateCall;
-    while (Date.now() < deadline) {
-      updateCall = win.sent.find(([channel]) => channel === 'shell:file-preview-update');
-      if (updateCall) break;
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
-    assert.ok(updateCall, 'expected shell:file-preview-update within 3000ms');
+    const updateCall = await waitForPreviewUpdate(win, 1500, payload => /Updated live/.test(payload.text || ''));
+    assert.ok(updateCall, 'expected shell:file-preview-update within 1500ms');
     assert.equal(updateCall[1].kind, 'text');
     assert.match(updateCall[1].text, /Updated live/);
+
+    // Second write runs after the one-shot post-arm timer is spent/cleared with watchPollMs: 0,
+    // so only a live native fs.watch listener can deliver it.
+    fs.writeFileSync(filePath, '# Second native update\n\nThird line.\n');
+    const secondCall = await waitForPreviewUpdate(win, 1500, payload => /Second native update/.test(payload.text || ''));
+    assert.ok(secondCall, 'expected second shell:file-preview-update via native fs.watch within 1500ms');
+    assert.match(secondCall[1].text, /Second native update/);
+  } finally {
+    await controller.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('file preview never drops writes made during loadFile or immediately after open under libuv contention', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-preview-race-'));
+  const loadRacePath = path.join(root, 'during-load.md');
+  const postOpenPath = path.join(root, 'post-open.md');
+  fs.writeFileSync(loadRacePath, '# Initial during-load\n');
+  fs.writeFileSync(postOpenPath, '# Initial post-open\n');
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  let writeOnLoad = true;
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    async readFile(cwd, relativePath) {
+      return { ok: true, text: fs.readFileSync(path.join(cwd, relativePath), 'utf8') };
+    },
+    createWindow() {
+      const win = fakeWindow();
+      const baseLoad = win.loadFile;
+      win.loadFile = async (value) => {
+        await baseLoad(value);
+        if (writeOnLoad) {
+          writeOnLoad = false;
+          fs.writeFileSync(loadRacePath, '# Updated while loadFile awaited\n');
+        }
+      };
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'en',
+    preloadPath: 'preview-preload.js',
+    htmlPath: 'preview.html',
+    watchDebounceMs: 40,
+    watchPollMs: 0,
+  });
+
+  try {
+    // 1. Write landing between readFile and attachWatcher (during loadFile) is reconciled immediately.
+    await controller.open({ cwd: root, relativePath: 'during-load.md' });
+    const loadUpdate = await waitForPreviewUpdate(windows[0], 1500);
+    assert.ok(loadUpdate, 'expected write during loadFile to trigger shell:file-preview-update');
+    assert.match(loadUpdate[1].text, /Updated while loadFile awaited/);
+
+    // 2. Immediate post-open write under saturated libuv threadpool never poisons initial deliveredStamp.
+    const fillers = Array.from({ length: 4 }, () => new Promise(resolve => {
+      crypto.pbkdf2('a', 'b', 10_000, 32, 'sha512', resolve);
+    }));
+    await controller.open({ cwd: root, relativePath: 'post-open.md' });
+    fs.writeFileSync(postOpenPath, '# Updated under libuv contention\n');
+    await Promise.all(fillers);
+
+    const postOpenUpdate = await waitForPreviewUpdate(windows[1], 1500);
+    assert.ok(postOpenUpdate, 'expected immediate post-open write under libuv load to deliver update');
+    assert.match(postOpenUpdate[1].text, /Updated under libuv contention/);
+  } finally {
+    await controller.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('file preview polling fallback recovers updates when native fs.watch is silent or throws', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-preview-poll-'));
+  const silentPath = path.join(root, 'silent.md');
+  const failingPath = path.join(root, 'failing.md');
+  fs.writeFileSync(silentPath, '# Initial silent\n');
+  fs.writeFileSync(failingPath, '# Initial failing\n');
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  let watchCalls = 0;
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    async readFile(cwd, relativePath) {
+      return { ok: true, text: fs.readFileSync(path.join(cwd, relativePath), 'utf8') };
+    },
+    createWindow() {
+      const win = fakeWindow();
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'en',
+    preloadPath: 'preview-preload.js',
+    htmlPath: 'preview.html',
+    watchDebounceMs: 25,
+    watchPollMs: 40,
+    watchPostArmReconcileMs: 0,
+    watchRetryMs: 500,
+    watchFn() {
+      watchCalls += 1;
+      if (watchCalls === 2) throw new Error('simulated EACCES');
+      return /** @type {any} */ ({ on() {}, close() {}, unref() {} });
+    },
+  });
+
+  try {
+    await controller.open({ cwd: root, relativePath: 'silent.md' });
+    fs.writeFileSync(silentPath, '# Recovered from silent watcher\n');
+    const silentUpdate = await waitForPreviewUpdate(windows[0], 1500);
+    assert.ok(silentUpdate, 'expected polling fallback to recover missed native watch event');
+    assert.match(silentUpdate[1].text, /Recovered from silent watcher/);
+
+    await controller.open({ cwd: root, relativePath: 'failing.md' });
+    fs.writeFileSync(failingPath, '# Recovered after watch error\n');
+    const failingUpdate = await waitForPreviewUpdate(windows[1], 1500);
+    assert.ok(failingUpdate, 'expected polling fallback to recover when fs.watch throws');
+    assert.match(failingUpdate[1].text, /Recovered after watch error/);
   } finally {
     await controller.close();
     fs.rmSync(root, { recursive: true, force: true });

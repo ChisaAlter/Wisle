@@ -93,35 +93,81 @@ function resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus) 
   return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
 }
 
+const MIRROR_CACHE_LIMIT = 256;
+const MIRROR_CACHE_TTL_MS = 60_000;
 /** @type {Map<string, Promise<string>>} */
 const pendingMirrors = new Map();
+/** @type {Map<string, { host: string, expiresAt: number }>} */
+const resolvedMirrors = new Map();
+
+/** @param {string | undefined} cwd */
+function isMirrorWorkspacePath(cwd) {
+  return typeof cwd === 'string' && cwd.replaceAll('\\', '/').includes('/remote-workspaces/');
+}
+
+/** @param {string} cwd */
+function readCachedMirrorHost(cwd) {
+  const entry = resolvedMirrors.get(cwd);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    resolvedMirrors.delete(cwd);
+    return undefined;
+  }
+  resolvedMirrors.delete(cwd);
+  resolvedMirrors.set(cwd, entry);
+  return entry.host;
+}
+
+/** @param {string} cwd @param {string} host */
+function writeCachedMirrorHost(cwd, host) {
+  resolvedMirrors.delete(cwd);
+  resolvedMirrors.set(cwd, { host, expiresAt: Date.now() + MIRROR_CACHE_TTL_MS });
+  if (resolvedMirrors.size > MIRROR_CACHE_LIMIT) {
+    const oldest = resolvedMirrors.keys().next().value;
+    if (oldest !== undefined) resolvedMirrors.delete(oldest);
+  }
+}
 
 /**
- * The tab, sidebar and composer share one lookup per mirror. A session with a
- * known local cwd must not follow the machine selected for the next chat.
+ * The tab, sidebar and composer share one cached lookup per mirror. A session
+ * with a local or missing cwd must not follow the machine selected for the next chat.
  * @param {string | undefined} cwd
- * @param {{ machines: readonly Record<string, any>[], currentId: string, status: Record<string, any> | null }} remote
  */
-export function useSessionSshHost(cwd, remote) {
-  const [resolved, setResolved] = React.useState({ cwd: '', host: '' });
+export function useSessionSshHost(cwd) {
+  const mirrorPath = isMirrorWorkspacePath(cwd);
+  const cached = mirrorPath && cwd ? readCachedMirrorHost(cwd) : undefined;
+  const [resolved, setResolved] = React.useState(() => ({
+    cwd: cached !== undefined && cwd ? cwd : '',
+    host: cached ?? '',
+  }));
   React.useEffect(() => {
-    if (!cwd || !cwd.replaceAll('\\', '/').includes('/remote-workspaces/') || typeof fetch !== 'function') return;
+    if (!mirrorPath || !cwd || typeof fetch !== 'function') return;
+    const hit = readCachedMirrorHost(cwd);
+    if (hit !== undefined) {
+      setResolved((/** @type {{ cwd: string, host: string }} */ prev) => (prev.cwd === cwd && prev.host === hit ? prev : { cwd, host: hit }));
+      return;
+    }
     let active = true;
     let query = pendingMirrors.get(cwd);
     if (!query) {
       query = fetch('/api/dsh-remote/resolve-mirror?local=' + encodeURIComponent(cwd))
-        .then(response => response.ok ? response.json() : null)
-        .then(data => data?.mode === 'remote' && typeof data.host === 'string' ? data.host : '')
+        .then(async (response) => {
+          if (!response.ok) return '';
+          const data = await response.json();
+          const host = data?.mode === 'remote' && typeof data.host === 'string' ? data.host : '';
+          writeCachedMirrorHost(cwd, host);
+          return host;
+        })
         .catch(() => '')
         .finally(() => pendingMirrors.delete(cwd));
       pendingMirrors.set(cwd, query);
     }
-    void query.then(host => { if (active) setResolved({ cwd, host }); });
+    void query.then((host) => { if (active) setResolved({ cwd, host }); });
     return () => { active = false; };
-  }, [cwd]);
-  if (cwd) return cwd === resolved.cwd ? resolved.host : '';
-  const machine = resolveActiveSshMachine(remote.machines, remote.currentId, remote.status);
-  return String(machine?.name || machine?.host || '');
+  }, [cwd, mirrorPath]);
+  if (!mirrorPath || !cwd) return '';
+  if (cached !== undefined) return cached;
+  return cwd === resolved.cwd ? resolved.host : '';
 }
 
 /**
@@ -179,8 +225,7 @@ export function resolveConversationEnvironment({
 function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus) {
   if (activeTarget !== 'local' || !remoteStatus?.connected) return null;
   const matched = remoteMachines.find((m) => String(m?.id || '') === sshConnectedId);
-  if (matched) return matched;
-  return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
+  return matched || resolveActiveSshMachine(remoteMachines, sshConnectedId, remoteStatus);
 }
 
 /** @param {string} id */

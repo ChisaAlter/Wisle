@@ -126,3 +126,27 @@ test('getRoutableRemoteDevices excludes revoked zombies and partitionCloudDevice
   assert.equal(formatRelativeOfflineTime(nowMs - (2 * 86_400_000), tEn, nowMs), '2d ago');
   assert.equal(formatRelativeOfflineTime(readDeviceLastSeenMs(offlineDevices[2]), tZh, nowMs), '');
 });
+
+test('cloud-store skips billing requests when capabilities.billing is false and marks cloudSandbox paused', async (t) => {
+  let billingCalls = 0;
+  const freeState = {
+    ...context(),
+    serverInfo: {
+      serverMode: 'official',
+      capabilities: { billing: false, cloudSandbox: false, accountRemote: true, crossAccountRemote: true },
+    },
+  };
+  const bridge = {
+    getState: async () => freeState,
+    listDevices: async () => ({ localDevices: [], serverDevices: [] }),
+    listSyncedCredentials: async () => ({ items: [] }),
+    getBillingSummary: async () => { billingCalls += 1; return { ok: false, code: 'BILLING_DISABLED' }; },
+  };
+  const store = createCloudStore({ cloudApi: bridge });
+  t.after(() => store.dispose());
+  await store.start();
+  assert.equal(billingCalls, 0);
+  assert.equal(store.getSnapshot().billingStatus, 'disabled');
+  assert.equal(store.getSnapshot().billingSummary, null);
+  assert.equal(targetUnavailable(store.getSnapshot(), 'cloud-sandbox', ''), 'machine.nodeNoSandbox');
+});

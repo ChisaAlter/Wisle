@@ -393,3 +393,59 @@ test('verifyWindowsNativeHelpers fails closed when any Windows CUA/AppCast helpe
   // Non-win32 platforms are a no-op.
   assert.doesNotThrow(() => verifyWindowsNativeHelpers(root, { platform: 'darwin', arch: 'arm64' }));
 });
+
+test('packaged runtime filters exclude cua-macos and cua-windows native/.build directories while keeping shipped native/bin artifacts', t => {
+  assert.equal(
+    runtimeFileExclusion('@deepseek-ai/dsh-cua-macos', 'native/.build/arm64-apple-macosx/release/dsh-cua-native', 'darwin', 'arm64'),
+    true,
+  );
+  assert.equal(
+    runtimeFileExclusion('@deepseek-ai/dsh-cua-windows', 'native/.build/x64/Release/helper.obj', 'win32', 'x64'),
+    true,
+  );
+  assert.equal(
+    runtimeFileExclusion('@deepseek-ai/dsh-cua-macos', 'native/bin/current.json', 'darwin', 'arm64'),
+    false,
+  );
+  assert.equal(
+    runtimeFileExclusion('@deepseek-ai/dsh-cua-windows', 'native/bin/dsh-cua-windows.exe', 'win32', 'x64'),
+    false,
+  );
+
+  for (const target of [{ platform: 'darwin', arch: 'arm64' }, { platform: 'win32', arch: 'x64' }]) {
+    const { root, write } = fixture(t);
+    write('plugin');
+    const macDir = write('@deepseek-ai/dsh-cua-macos');
+    writeFile(macDir, 'lib/index.js', 'module.exports = "macos"');
+    writeFile(macDir, 'native/bin/current.json', '{"bundle":"abc"}');
+    writeFile(macDir, 'native/.build/arm64-apple-macosx/release/dsh-cua-native.o', 'swift-scratch');
+    writeFile(macDir, 'native/.build/build.db', 'sqlite-cache');
+
+    const winDir = write('@deepseek-ai/dsh-cua-windows');
+    writeFile(winDir, 'lib/index.js', 'module.exports = "windows"');
+    writeFile(winDir, 'native/bin/dsh-cua-windows.exe', 'win-helper');
+    writeFile(winDir, 'native/.build/x64/Release/helper.obj', 'msvc-scratch');
+
+    for (const [pkgDir, binRel] of [
+      [macDir, 'native/bin/current.json'],
+      [winDir, 'native/bin/dsh-cua-windows.exe'],
+    ]) {
+      const collected = collectFiles(pkgDir, path.join(root, 'dest'), false, false, null, target)
+        .map(item => path.relative(pkgDir, item.src).replaceAll('\\', '/'));
+      assert.ok(collected.includes('lib/index.js'), `${target.platform}: lib/index.js retained`);
+      assert.ok(collected.includes(binRel), `${target.platform}: ${binRel} retained`);
+      assert.ok(
+        !collected.some(file => file.includes('/.build/') || file.startsWith('.build/')),
+        `${target.platform}: native/.build must be excluded from collectFiles`,
+      );
+    }
+
+    pruneRuntimeFiles(root, target);
+    assert.equal(fs.existsSync(path.join(macDir, 'native/.build')), false, `${target.platform}: cua-macos native/.build pruned`);
+    assert.equal(fs.existsSync(path.join(winDir, 'native/.build')), false, `${target.platform}: cua-windows native/.build pruned`);
+    assert.equal(fs.existsSync(path.join(macDir, 'lib/index.js')), true);
+    assert.equal(fs.existsSync(path.join(macDir, 'native/bin/current.json')), true);
+    assert.equal(fs.existsSync(path.join(winDir, 'lib/index.js')), true);
+    assert.equal(fs.existsSync(path.join(winDir, 'native/bin/dsh-cua-windows.exe')), true);
+  }
+});

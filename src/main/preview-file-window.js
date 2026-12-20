@@ -18,6 +18,7 @@ const MAX_PREVIEW_WINDOWS = 5;
 const WATCH_DEBOUNCE_MS = 120;
 const WATCH_RETRY_MS = 2_000;
 const WATCH_RECONCILE_MS = 2_000;
+const WATCH_POST_ARM_RECONCILE_MS = 250;
 const IMAGE_EXTENSIONS = new Set(['.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp']);
 const VIDEO_EXTENSIONS = new Set(['.m4v', '.mov', '.mp4', '.ogv', '.webm']);
 const AUDIO_EXTENSIONS = new Set(['.aac', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.wav']);
@@ -65,6 +66,20 @@ function defaultLocale() {
 }
 
 /**
+ * Capture a synchronous stat fingerprint for a previewed file.
+ * @param {string} filePath
+ * @returns {string | null}
+ */
+function fileStampSync(filePath) {
+  try {
+    const stat = fs.statSync(filePath, { bigint: true });
+    return stat.isFile() ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Watch a single workspace file by observing its parent directory (so atomic
  * write+rename saves never drop the watch), modeled on `git-workspace-watch.js`.
  * @param {string} filePath
@@ -73,6 +88,8 @@ function defaultLocale() {
  *   debounceMs?: number,
  *   retryMs?: number,
  *   pollMs?: number,
+ *   postArmReconcileMs?: number,
+ *   initialStamp?: string | null,
  *   platform?: string,
  *   watchFn?: typeof fs.watch,
  * }} [options]
@@ -82,6 +99,7 @@ function watchPreviewFile(filePath, onChange, options = {}) {
   const debounceMs = options.debounceMs ?? WATCH_DEBOUNCE_MS;
   const retryMs = options.retryMs ?? WATCH_RETRY_MS;
   const pollMs = options.pollMs ?? WATCH_RECONCILE_MS;
+  const postArmReconcileMs = options.postArmReconcileMs ?? WATCH_POST_ARM_RECONCILE_MS;
   const platform = options.platform ?? process.platform;
   const watchFn = options.watchFn ?? fs.watch;
   const dir = path.dirname(filePath);
@@ -103,10 +121,12 @@ function watchPreviewFile(filePath, onChange, options = {}) {
   let debounceTimer = null;
   /** @type {ReturnType<typeof setInterval> | null} */
   let pollTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let postArmTimer = null;
   let closed = false;
   let polling = false;
   /** @type {string | null} */
-  let deliveredStamp = null;
+  let deliveredStamp = options.initialStamp !== undefined ? options.initialStamp : fileStampSync(filePath);
 
   const fileStampAsync = async () => {
     try {
@@ -131,6 +151,28 @@ function watchPreviewFile(filePath, onChange, options = {}) {
     if (typeof debounceTimer.unref === 'function') debounceTimer.unref();
   };
 
+  const clearPostArmTimer = () => {
+    if (postArmTimer !== null) {
+      clearTimeout(postArmTimer);
+      postArmTimer = null;
+    }
+  };
+
+  const schedulePostArmReconcile = () => {
+    clearPostArmTimer();
+    if (closed || postArmReconcileMs <= 0) return;
+    postArmTimer = setTimeout(() => {
+      postArmTimer = null;
+      if (closed || debounceTimer !== null) return;
+      void (async () => {
+        if (!closed && debounceTimer === null && await fileStampAsync() !== deliveredStamp) {
+          fire();
+        }
+      })();
+    }, postArmReconcileMs);
+    if (typeof postArmTimer.unref === 'function') postArmTimer.unref();
+  };
+
   const scheduleRetry = () => {
     if (closed || retryTimer !== null) return;
     retryTimer = setTimeout(() => {
@@ -145,6 +187,7 @@ function watchPreviewFile(filePath, onChange, options = {}) {
     try {
       watcher = watchFn(dir, (_eventType, filename) => {
         if (!matchName(filename)) return;
+        clearPostArmTimer();
         fire();
       });
       if (watcher && typeof watcher.unref === 'function') watcher.unref();
@@ -152,8 +195,10 @@ function watchPreviewFile(filePath, onChange, options = {}) {
       scheduleRetry();
       return;
     }
+    schedulePostArmReconcile();
     if (watcher && typeof watcher.on === 'function') {
       watcher.on('error', () => {
+        clearPostArmTimer();
         try {
           if (watcher) watcher.close();
         } catch {
@@ -165,10 +210,10 @@ function watchPreviewFile(filePath, onChange, options = {}) {
     }
   }
 
-  void fileStampAsync().then((stamp) => {
-    if (!closed) deliveredStamp = stamp;
-  });
   arm();
+  if (options.initialStamp !== undefined && fileStampSync(filePath) !== deliveredStamp) {
+    fire();
+  }
   if (pollMs > 0) {
     pollTimer = setInterval(() => {
       if (closed || polling) return;
@@ -188,6 +233,7 @@ function watchPreviewFile(filePath, onChange, options = {}) {
 
   return () => {
     closed = true;
+    clearPostArmTimer();
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -232,6 +278,7 @@ function createFilePreviewWindowController(options = {}) {
   const maxWindows = Math.max(1, Number.isInteger(options.maxWindows) ? options.maxWindows : MAX_PREVIEW_WINDOWS);
   const watchDebounceMs = options.watchDebounceMs ?? WATCH_DEBOUNCE_MS;
   const watchPollMs = options.watchPollMs ?? WATCH_RECONCILE_MS;
+  const watchPostArmReconcileMs = options.watchPostArmReconcileMs ?? WATCH_POST_ARM_RECONCILE_MS;
   const watchRetryMs = options.watchRetryMs ?? WATCH_RETRY_MS;
   const watchFn = options.watchFn;
   const onOpenInWorkbench = typeof options.onOpenInWorkbench === 'function' ? options.onOpenInWorkbench : null;
@@ -366,8 +413,8 @@ function createFilePreviewWindowController(options = {}) {
     return { kind, text, truncated, message };
   }
 
-  /** @param {any} entry */
-  function attachWatcher(entry) {
+  /** @param {any} entry @param {string | null} [initialStamp] */
+  function attachWatcher(entry, initialStamp) {
     stopEntryWatcher(entry);
     if (entry.state?.kind !== 'text') return;
     const filePath = resolveWatchTarget(entry.cwd, entry.relativePath);
@@ -414,6 +461,8 @@ function createFilePreviewWindowController(options = {}) {
         debounceMs: watchDebounceMs,
         retryMs: watchRetryMs,
         pollMs: watchPollMs,
+        postArmReconcileMs: watchPostArmReconcileMs,
+        initialStamp,
         platform,
         watchFn,
       },
@@ -522,7 +571,11 @@ function createFilePreviewWindowController(options = {}) {
     let text = null;
     let truncated = false;
     let message = null;
+    /** @type {string | null | undefined} */
+    let initialStamp;
     if (kind === 'text') {
+      const watchTarget = resolveWatchTarget(cwd, relativePath);
+      if (watchTarget) initialStamp = fileStampSync(watchTarget);
       const payload = await readTextPayload(cwd, relativePath, en);
       if (isStale()) return { ok: false, message: en ? 'Preview request was replaced.' : '预览请求已被替换。' };
       kind = payload.kind;
@@ -562,7 +615,7 @@ function createFilePreviewWindowController(options = {}) {
     if (isStale() || win.isDestroyed()) {
       return { ok: false, message: 'Preview request was replaced.' };
     }
-    attachWatcher(entry);
+    attachWatcher(entry, initialStamp);
     if (typeof win.showInactive === 'function') win.showInactive();
     else if (typeof win.show === 'function') win.show();
     return { ok: true };

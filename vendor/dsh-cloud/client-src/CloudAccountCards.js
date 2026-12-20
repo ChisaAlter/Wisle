@@ -268,6 +268,52 @@ function WisleReconnectAction({ state, meta, cloudStore, t }) {
   );
 }
 
+/** @param {{ visible: boolean, onOpenServerModal: () => void, t: Function }} props */
+function CloudSandboxPausedBanner({ visible, onOpenServerModal, t }) {
+  if (!visible) return null;
+  return h(
+    'div',
+    { className: 'dshc-infoBanner', 'data-cloud-banner': 'sandbox-paused', role: 'status' },
+    h(
+      'div',
+      { className: 'dshc-rowBetween' },
+      h(
+        'div',
+        { className: 'dshc-col' },
+        h('strong', null, t('account.cloudSandboxPausedTitle')),
+        h('span', { className: 'dshc-caption' }, t('account.cloudSandboxPausedDesc')),
+      ),
+      h(
+        Button,
+        {
+          type: 'button',
+          variant: 'outline',
+          size: 'sm',
+          'data-wisle-action': 'switch-self-hosted',
+          onClick: onOpenServerModal,
+        },
+        t('account.cloudSandboxPausedAction'),
+      ),
+    ),
+  );
+}
+
+/** @param {{ state: Record<string, any>, cloudStore: any, billingDisabled: boolean, t: Function }} props */
+function WisleAdvancedBody({ state, cloudStore, billingDisabled, t }) {
+  return h(
+    'div',
+    { className: 'dshc-advancedBody' },
+    h(CloudLinkedServersPanel, { state, cloudStore, t }),
+    h('div', { className: 'dshc-divider' }),
+    h(SpacesPanel, { state, cloudStore, t }),
+    h(DevicesPanel, { state, cloudStore, t }),
+    !billingDisabled ? h('div', { className: 'dshc-divider' }) : null,
+    !billingDisabled ? h(BillingSummaryPanel, { state, cloudStore, t }) : null,
+    h('div', { className: 'dshc-divider' }),
+    h(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t }),
+  );
+}
+
 /**
  * Render the unified Wisle Account card symmetrically with `DeepSeekAccountCard`.
  * @param {{ state: Record<string, any>, cloudStore: any, onOpenServerModal: () => void, t: Function }} props
@@ -275,6 +321,8 @@ function WisleReconnectAction({ state, meta, cloudStore, t }) {
 export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
   const meta = resolveWisleCardMeta(state, t);
+  const billingDisabled = state.serverInfo?.capabilities?.billing === false || state.billingStatus === 'disabled';
+  const cloudSandboxPaused = state.serverInfo?.capabilities?.cloudSandbox === false;
 
   const handlePrimarySignIn = () => {
     if (!cloudStore.isAvailable()) return;
@@ -306,7 +354,7 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h('span', null, state.signedIn ? meta.displayName : t('account.wisleTitle')),
             h(Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
             h(WisleReconnectAction, { state, meta, cloudStore, t }),
-            state.signedIn && state.billingSummary?.subscription?.planName
+            !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName
               ? h('span', { 'data-cloud-subscription': 'header-plan' }, h(Tag, { tone: 'outline' }, state.billingSummary.subscription.planName))
               : null,
           ),
@@ -332,28 +380,18 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             ? h('div', { className: 'dshc-caption' }, t('account.activeTasks', { count: meta.taskCount }))
             : null,
           h(DeviceStatusBanner, { state, cloudStore, t }),
+          h(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
           h('div', { className: 'dshc-divider' }),
-          h(
-            SafeDisclosureRow,
-            {
-              icon: h(IconSettingsOutlineRegular, { size: 16 }),
-              title: t('account.advancedTitle'),
-              open: advancedOpen,
-              onToggle: () => setAdvancedOpen((prev) => !prev),
-            },
             h(
-              'div',
-              { className: 'dshc-advancedBody' },
-              h(CloudLinkedServersPanel, { state, cloudStore, t }),
-              h('div', { className: 'dshc-divider' }),
-              h(SpacesPanel, { state, cloudStore, t }),
-              h(DevicesPanel, { state, cloudStore, t }),
-              h('div', { className: 'dshc-divider' }),
-              h(BillingSummaryPanel, { state, cloudStore, t }),
-              h('div', { className: 'dshc-divider' }),
-              h(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t }),
+              SafeDisclosureRow,
+              {
+                icon: h(IconSettingsOutlineRegular, { size: 16 }),
+                title: t('account.advancedTitle'),
+                open: advancedOpen,
+                onToggle: () => setAdvancedOpen((prev) => !prev),
+              },
+              h(WisleAdvancedBody, { state, cloudStore, billingDisabled, t }),
             ),
-          ),
         )
         : null),
   );

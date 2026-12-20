@@ -73,16 +73,16 @@ describe('ThemeRuntime', () => {
     const snapshot = theme.getTheme()
     expect(snapshot.preference).toBe('system')
     expect(snapshot.fontSizes.text).toBe(14)
-    // jsdom matchMedia is absent; system resolves to light.
+    // jsdom matchMedia is absent; system resolves to light on a crisp solid surface.
     expect(snapshot.active.id).toBe('deepseek')
     expect(snapshot.active.colorScheme).toBe('light')
-    expect(snapshot.active.tokens).toMatchObject({ '--dsw-alias-glass-opacity': '40%' })
+    expect(snapshot.active.tokens).toMatchObject({ '--dsw-alias-glass-opacity': '100%' })
     expect(snapshot.activeLightThemeId).toBe('deepseek')
     expect(snapshot.activeDarkThemeId).toBe('deepseek')
     expect(snapshot.themes.map(t => t.id)).toEqual(['light', 'dark'])
-    // Shipped backdrop defaults: Northern Aurora gradient at 190% and an unmasked rail.
+    // Shipped backdrop defaults: ambient effect off until opted in, with Northern Aurora ready at 190% and an unmasked rail.
     expect(snapshot.sidebarMaskHidden).toBe(true)
-    expect(snapshot.backgroundEffect).toBe('gradient')
+    expect(snapshot.backgroundEffect).toBe('none')
     expect(snapshot.backgroundEffectPreset).toBe('aurora')
     expect(snapshot.backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
     expect(snapshot.backgroundEffectSpeed).toBe(190)
@@ -615,6 +615,7 @@ describe('ThemeRuntime', () => {
 
   it('persists glass opacity and typography extras', () => {
     const { theme, host } = make()
+    theme.setWallpaper({ backgroundEffect: 'gradient' })
     theme.setGlassOpacity(60)
     expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('60%')
     flushWrites()
@@ -704,11 +705,19 @@ describe('ThemeRuntime', () => {
 
   it('persists the ambient backdrop effect and projects unified optical fills like a wallpaper', () => {
     const { theme, host } = make()
-    // Shipped default: the gradient is already on, L0 carries airy theme tint, and L2 mixes.
+    // Shipped default: ambient effect is off (solid surface) until opted in.
+    expect(theme.getTheme().backgroundEffect).toBe('none')
+    expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBeUndefined()
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBeUndefined()
+    expect(theme.getTheme().active.tokens['--dsh-material-solidity']).toBe('100%')
+    theme.setWallpaper({ backgroundEffect: 'gradient' })
     expect(theme.getTheme().backgroundEffect).toBe('gradient')
+    // Airy v0.3.17 gradient glass: L0 carries 15% theme tint and L2 uses the painted 12% curve.
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
     expect(theme.getTheme().active.tokens['--dsh-chrome-topbar-bg']).toBe('color-mix(in srgb, #fcfdff 15%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 46%, transparent)')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 12%, transparent)')
+    flushWrites()
+    expect(host.set).toHaveBeenCalledWith('backgroundEffect', 'gradient')
     theme.setWallpaper({ backgroundEffect: 'none' })
     expect(theme.getTheme().backgroundEffect).toBe('none')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBeUndefined()
@@ -716,11 +725,8 @@ describe('ThemeRuntime', () => {
     expect(theme.getTheme().active.tokens['--dsh-material-solidity']).toBe('100%')
     flushWrites()
     expect(host.set).toHaveBeenCalledWith('backgroundEffect', 'none')
-    theme.setWallpaper({ backgroundEffect: 'gradient' })
-    expect(theme.getTheme().backgroundEffect).toBe('gradient')
-    flushWrites()
-    expect(host.set).toHaveBeenCalledWith('backgroundEffect', 'gradient')
     // Unknown values fall back to none.
+    theme.setWallpaper({ backgroundEffect: 'gradient' })
     theme.setWallpaper({ backgroundEffect: 'fireworks' as never })
     expect(theme.getTheme().backgroundEffect).toBe('none')
     flushWrites()
@@ -730,6 +736,93 @@ describe('ThemeRuntime', () => {
     theme.setWallpaper({ backgroundEffect: 'gradient', wallpaperImage: png })
     expect(theme.getTheme().backgroundEffect).toBe('gradient')
     expect(theme.getTheme().wallpaperImage).toBe(png)
+  })
+
+  it('previews ambient backdrop drafts live without persisting and avoids theme/change churn during drags', () => {
+    const { theme, host, events } = make()
+    const previewTicks = vi.fn()
+    const offPreview = theme.onBackgroundEffectPreview(previewTicks)
+
+    // Durable state starts OFF ('none', solid).
+    expect(theme.getTheme().backgroundEffect).toBe('none')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBeUndefined()
+    const initialEvents = events.length
+
+    // Opening the modal pushes a gradient preview: flips solid -> gradient (1 publish),
+    // activating airy optical glass while keeping durable snapshot.backgroundEffect === 'none'.
+    theme.setPreviewBackgroundEffect({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'aurora',
+      backgroundEffectColors: ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'],
+      backgroundEffectSpeed: 190,
+      backgroundEffectCount: 5,
+      backgroundEffectVariant: 'orbs',
+    })
+    expect(events.length).toBe(initialEvents + 1)
+    expect(previewTicks).toHaveBeenCalledTimes(0)
+    expect(theme.getTheme().backgroundEffect).toBe('none')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #ffffff 12%, transparent)')
+    expect(theme.getPreviewBackgroundEffect()).toMatchObject({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'aurora',
+      backgroundEffectSpeed: 190,
+      backgroundEffectCount: 5,
+      backgroundEffectVariant: 'orbs',
+    })
+
+    // In-modal slider/color/variant drags keep backdrop === 'gradient':
+    // 0 extra theme/change publishes, lightweight preview listener fires directly.
+    theme.setPreviewBackgroundEffect({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'custom',
+      backgroundEffectColors: ['#112233', '', '#f97316'],
+      backgroundEffectSpeed: 260,
+      backgroundEffectCount: 3,
+      backgroundEffectVariant: 'rays',
+    })
+    expect(events.length).toBe(initialEvents + 1)
+    expect(previewTicks).toHaveBeenCalledTimes(1)
+    expect(theme.getPreviewBackgroundEffect()).toMatchObject({
+      backgroundEffectPreset: 'custom',
+      backgroundEffectColors: ['#112233', '', '#f97316'],
+      backgroundEffectSpeed: 260,
+      backgroundEffectCount: 3,
+      backgroundEffectVariant: 'rays',
+    })
+
+    // Cancelling clears preview, flips gradient -> solid (1 publish), and never writes to Host.
+    theme.setPreviewBackgroundEffect(null)
+    expect(events.length).toBe(initialEvents + 2)
+    expect(theme.getPreviewBackgroundEffect()).toBeNull()
+    expect(theme.getTheme().backgroundEffect).toBe('none')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toBeUndefined()
+    flushWrites()
+    expect(host.set).not.toHaveBeenCalled()
+
+    // Saving while previewing persists gradient first, then clearing preview causes 0 extra publishes.
+    theme.setPreviewBackgroundEffect({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'sunset',
+      backgroundEffectColors: ['', '', '#f97316', '#f43f5e', '#c084fc', '#fbbf24', '#fb7185'],
+      backgroundEffectSpeed: 220,
+      backgroundEffectCount: 4,
+      backgroundEffectVariant: 'aurora',
+    })
+    theme.setWallpaper({
+      backgroundEffect: 'gradient',
+      backgroundEffectPreset: 'sunset',
+      backgroundEffectColors: ['', '', '#f97316', '#f43f5e', '#c084fc', '#fbbf24', '#fb7185'],
+      backgroundEffectSpeed: 220,
+      backgroundEffectCount: 4,
+      backgroundEffectVariant: 'aurora',
+    })
+    const eventsAfterSave = events.length
+    theme.setPreviewBackgroundEffect(null)
+    expect(events.length).toBe(eventsAfterSave)
+    expect(theme.getTheme().backgroundEffect).toBe('gradient')
+    flushWrites()
+    expect(host.set).toHaveBeenCalledWith('backgroundEffect', 'gradient')
+    offPreview()
   })
 
   it('persists and sanitizes the ambient effect tunables', () => {
@@ -825,17 +918,17 @@ describe('ThemeRuntime', () => {
     // The gradient is not a wallpaper: the glass slider stays effective.
     expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('40%')
     expect(theme.getTheme().active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #ffffff 15%, transparent)')
-    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('46%')
+    expect(theme.getTheme().active.tokens['--dsh-workspace-surface-bg']).toContain('12%')
     expect(theme.getTheme().active.tokens['--dsh-chrome-tab-active-bg']).toBe(theme.getTheme().active.tokens['--dsh-sidebar-row-selected-bg'])
   })
 
   it('transparent theme drops L0-L2 surfaces to transparent while keeping L3 composer and terminal readable', () => {
     const { theme, host, events } = make()
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-    // Without a wallpaper the flag persists but the glass slider stays effective.
+    // Without a wallpaper or gradient, solid mode stays 100% opaque while persisting the flag.
     theme.setTransparentTheme(true)
     expect(theme.getTheme().transparentTheme).toBe(true)
-    expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('40%')
+    expect(theme.getTheme().active.tokens['--dsw-alias-glass-opacity']).toBe('100%')
     flushWrites()
     expect(host.set).toHaveBeenCalledWith('transparentTheme', true)
     // With a wallpaper L0-L2 go fully see-through while L3 composer keeps its legibility floor.
@@ -966,6 +1059,7 @@ describe('ThemeRuntime', () => {
   it('falls back to the active theme when OS transparency is disabled and hot-restores when re-enabled', async () => {
     vi.useRealTimers()
     const { theme } = make()
+    theme.setWallpaper({ backgroundEffect: 'gradient' })
     document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
     document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
     theme.setWindowAcrylic(true)
@@ -1139,12 +1233,13 @@ describe('ThemeRuntime', () => {
 
   it('preserves default aurora palette across toggles and distinct theme tokens on switch', () => {
     const { theme } = make()
-    // Default state: Northern Aurora preset with empty base slots that follow the active theme.
-    expect(theme.getTheme().backgroundEffect).toBe('gradient')
+    // Default state: effect starts off with Northern Aurora preset ready and empty base slots.
+    expect(theme.getTheme().backgroundEffect).toBe('none')
     expect(theme.getTheme().backgroundEffectPreset).toBe('aurora')
     expect(theme.getTheme().backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
 
-    // Turning effect off and back on preserves the active preset and colors.
+    // Turning effect on, off, and back on preserves the active preset and colors.
+    theme.setWallpaper({ backgroundEffect: 'gradient' })
     theme.setWallpaper({ backgroundEffect: 'none' })
     theme.setWallpaper({ backgroundEffect: 'gradient' })
     expect(theme.getTheme().backgroundEffectPreset).toBe('aurora')
@@ -1178,10 +1273,10 @@ describe('resolveThemeSettings background effect', () => {
     expect(ThemeSettingsSchema({ backgroundEffect: 'none' } as never).backgroundEffect).toBe('none')
   })
 
-  it('starts with the gradient off on a low-power GPU only when the user never chose', () => {
+  it('defaults omitted background effect to none on all GPUs while honoring explicit gradient opt-in', () => {
     const omitted = { ...DEFAULT_THEME_SETTINGS, backgroundEffect: undefined as never } as ThemeSettings
-    expect(resolveThemeSettings(omitted).backgroundEffect).toBe('gradient')
-    expect(resolveThemeSettings(undefined).backgroundEffect).toBe('gradient')
+    expect(resolveThemeSettings(omitted).backgroundEffect).toBe('none')
+    expect(resolveThemeSettings(undefined).backgroundEffect).toBe('none')
     expect(resolveThemeSettings(undefined).backgroundEffectPreset).toBe('aurora')
     expect(resolveThemeSettings(undefined).backgroundEffectColors).toEqual(['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'])
     expect(resolveThemeSettings({ ...DEFAULT_THEME_SETTINGS, backgroundEffectPreset: 'default', backgroundEffectColors: [] }).backgroundEffectPreset).toBe('default')
@@ -1190,7 +1285,8 @@ describe('resolveThemeSettings background effect', () => {
     expect(resolveThemeSettings(undefined).backgroundEffect).toBe('none')
     expect(resolveThemeSettings({ ...omitted, backgroundEffect: 'gradient' }).backgroundEffect).toBe('gradient')
     desktop(false)
-    expect(resolveThemeSettings(omitted).backgroundEffect).toBe('gradient')
+    expect(resolveThemeSettings(omitted).backgroundEffect).toBe('none')
+    expect(resolveThemeSettings({ ...omitted, backgroundEffect: 'gradient' }).backgroundEffect).toBe('gradient')
     expect(resolveThemeSettings({ ...omitted, backgroundEffect: 'none' }).backgroundEffect).toBe('none')
   })
 })

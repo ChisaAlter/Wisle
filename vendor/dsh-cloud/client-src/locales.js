@@ -43,7 +43,7 @@ export const zh = Object.freeze({
   'account.title': '账号',
   'account.summary': 'Wisle 云端账号与 DeepSeek 账号',
   'account.wisleTitle': 'Wisle 账号',
-  'account.wisleSummarySignedOut': '云端沙箱 · 会话备份 · 仓库快照',
+  'account.wisleSummarySignedOut': '免费账号 · 多端互联远程 · 支持自建云端',
   'account.wisleSummaryCustom': '自建服务器：{host}',
   'account.wisleSignIn': '登录 Wisle',
   'account.wisleWaiting': '等待浏览器授权…',
@@ -96,7 +96,10 @@ export const zh = Object.freeze({
   'account.billingQuotaUnlimited': '不限额',
   'account.billingLedgerTitle': '最近账单明细',
   'account.billingLedgerEmpty': '暂无账单明细',
-  'account.billingUnavailable': '当前服务器未开启计费',
+  'account.billingUnavailable': '当前服务器已取消收费，全部本地与互联功能免费开放',
+  'account.cloudSandboxPausedTitle': '官方云端沙箱暂已关闭',
+  'account.cloudSandboxPausedDesc': '当前账号与跨账号远程互联、密钥库同步均免费使用；如需云端沙箱，可部署并连接你的自建服务器。',
+  'account.cloudSandboxPausedAction': '连接自建服务器',
   'account.billingKind.usage': '用量扣费',
   'account.billingKind.topup': '充值',
   'account.billingKind.credit': '额度入账',
@@ -421,7 +424,7 @@ export const en = Object.freeze({
   'account.title': 'Account',
   'account.summary': 'Wisle Cloud and DeepSeek accounts',
   'account.wisleTitle': 'Wisle account',
-  'account.wisleSummarySignedOut': 'Cloud sandboxes · Session backup · Snapshots',
+  'account.wisleSummarySignedOut': 'Free account · Account remote · Self-hosted cloud',
   'account.wisleSummaryCustom': 'Self-hosted: {host}',
   'account.wisleSignIn': 'Sign in to Wisle',
   'account.wisleWaiting': 'Waiting for browser…',
@@ -474,7 +477,10 @@ export const en = Object.freeze({
   'account.billingQuotaUnlimited': 'Unlimited',
   'account.billingLedgerTitle': 'Recent billing activity',
   'account.billingLedgerEmpty': 'No billing entries yet',
-  'account.billingUnavailable': 'Billing is not enabled on this server',
+  'account.billingUnavailable': 'Billing is disabled; all local and remote interconnection features are free',
+  'account.cloudSandboxPausedTitle': 'Official cloud sandboxes are paused',
+  'account.cloudSandboxPausedDesc': 'Accounts, cross-account remote access, and credential sync remain free. Connect a self-hosted server if you need cloud sandboxes.',
+  'account.cloudSandboxPausedAction': 'Connect self-hosted',
   'account.billingKind.usage': 'Usage',
   'account.billingKind.topup': 'Top-up',
   'account.billingKind.credit': 'Credit',
@@ -764,30 +770,18 @@ export const en = Object.freeze({
 
 let activeCloudLocale = 'zh';
 
-/**
- * Update the active runtime locale used by non-React cloud store helpers.
- * @param {string | null | undefined} locale
- */
+/** @param {string | null | undefined} locale */
 export function setActiveCloudLocale(locale) {
   const value = typeof locale === 'string' ? locale.trim() : '';
   activeCloudLocale = value || 'zh';
 }
 
-/**
- * Return the active runtime locale for `dsh-cloud` store helpers.
- * @returns {string}
- */
+/** @returns {string} */
 export function getActiveCloudLocale() {
   return activeCloudLocale;
 }
 
-/**
- * Format a localized string with simple `{key}` placeholder substitution.
- * @param {'zh' | 'en' | string} locale
- * @param {string} key
- * @param {Record<string, string | number>} [vars]
- * @returns {string}
- */
+/** @param {'zh' | 'en' | string} locale @param {string} key @param {Record<string, string | number>} [vars] @returns {string} */
 export function translateCloud(locale, key, vars = {}) {
   const translated = /** @type {Readonly<Record<string, string>>} */ (String(locale || '').toLowerCase().startsWith('zh') ? zh : en);
   const raw = translated[key] ?? /** @type {Readonly<Record<string, string>>} */ (en)[key] ?? key;

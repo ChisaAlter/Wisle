@@ -345,12 +345,6 @@ function translucentSurface(
   return mixAlpha(tinted, alphaPercent)
 }
 
-// The slider starts at 40%. Older settings and preview callers may still pass 0–39.
-function gradientAlpha(solidity: number, low: number, atDefault: number, high: number): number {
-  if (solidity <= 40) return Math.round(low + (atDefault - low) * solidity / 40)
-  return Math.round(atDefault + (high - atDefault) * (solidity - 40) / 60)
-}
-
 function paintedLayerAlpha(s: number): number {
   return s >= 1 ? 94 : Math.round(3 + 8 * s + 36 * s * s)
 }
@@ -476,20 +470,11 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     }
   }
 
-  const gradient = input.backdrop === 'gradient'
-  const dark = input.mode === 'dark'
-  const l0TintPercent = gradient
-    ? gradientAlpha(effectiveSolidity, 5, dark ? 18 : 15, 88)
-    : s >= 1 ? 88 : Math.round(5 + 10 * s + 38 * s * s)
+  const l0TintPercent = s >= 1 ? 88 : Math.round(5 + 10 * s + 38 * s * s)
   const l1TabAlpha = Math.round(22 + 74 * s)
   const l1RowAlpha = Math.round(16 + 72 * s)
-  const l2SurfaceAlpha = gradient
-    ? gradientAlpha(effectiveSolidity, 3, dark ? 78 : 46, 94)
-    : paintedLayerAlpha(s)
-  const l3ComposerAlpha = gradient
-    ? gradientAlpha(effectiveSolidity, 24, dark ? 67 : 54, 100)
-    : Math.max(24, effectiveSolidity)
-  const composerFilter = gradient && !dark ? 'blur(18px) saturate(125%)' : 'blur(20px) saturate(140%)'
+  const l2SurfaceAlpha = paintedLayerAlpha(s)
+  const l3ComposerAlpha = Math.max(24, effectiveSolidity)
   const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
@@ -509,7 +494,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     l3PanelCardAlpha,
     l3ModalPanelAlpha,
     terminalAlpha,
-    composerBackdropFilter: s < 0.96 && !lowPower ? composerFilter : 'none',
+    composerBackdropFilter: s < 0.96 && !lowPower ? 'blur(20px) saturate(140%)' : 'none',
     modalBackdropFilter: s < 0.98
       ? (lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)')
       : 'none',

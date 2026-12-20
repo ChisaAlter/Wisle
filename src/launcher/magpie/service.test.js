@@ -960,6 +960,8 @@ test('waitForMagpieReady aborts immediately on child signalCode or foreign gw.pi
 
     let spawnMode = 'signal';
     let spawnedOnce = false;
+    let spawnAt = 0;
+    let bootPollCount = 0;
     const svc = createMagpieService({
       desktopStateDir,
       root,
@@ -981,7 +983,10 @@ test('waitForMagpieReady aborts immediately on child signalCode or foreign gw.pi
         if (s.endsWith('/v0.1.4708/SHA256SUMS')) {
           return new Response(`${sha256(v1Bytes)}  ${asset}\n`, { status: 200 });
         }
-        if (s.endsWith('/boot.js')) return new Response('boot', { status: spawnedOnce ? 200 : 503, headers: { 'content-type': 'application/javascript' } });
+        if (s.endsWith('/boot.js')) {
+          bootPollCount += 1;
+          return new Response('boot', { status: spawnedOnce ? 200 : 503, headers: { 'content-type': 'application/javascript' } });
+        }
         return new Response('', { status: 404 });
       },
       fetchJson: async (url) => {
@@ -997,6 +1002,7 @@ test('waitForMagpieReady aborts immediately on child signalCode or foreign gw.pi
       },
       spawn: () => {
         spawnedOnce = true;
+        spawnAt = Date.now();
         const child = new EventEmitter();
         child.pid = 6001;
         child.exitCode = null;
@@ -1013,11 +1019,13 @@ test('waitForMagpieReady aborts immediately on child signalCode or foreign gw.pi
       },
     });
 
-    const t0 = Date.now();
     const sigRes = await svc.install();
+    const waitElapsedMs = Date.now() - spawnAt;
     assert.equal(sigRes.ok, false);
     assert.match(sigRes.message, /SIGKILL/);
-    assert.ok(Date.now() - t0 < 10000, 'signal exit must abort without waiting for readyTimeoutMs');
+    assert.ok(spawnAt > 0, 'spawn must have been invoked');
+    assert.ok(bootPollCount <= 1, `signal exit must abort immediately without polling /boot.js (got ${bootPollCount} polls)`);
+    assert.ok(waitElapsedMs < 1500, `signal exit must abort immediately without waiting for readyTimeoutMs (took ${waitElapsedMs}ms)`);
 
     spawnMode = 'foreign-pid';
     spawnedOnce = false;

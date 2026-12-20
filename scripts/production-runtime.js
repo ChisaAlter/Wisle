@@ -120,7 +120,7 @@ const PACKAGE_EXCLUDED_TOP_DIRS = new Map([
 function runtimeFileExclusion(packageName, relative, platform = process.platform, arch = process.arch) {
   const parts = relative.split(/[\\/]/);
   const file = parts.at(-1);
-  if (parts.some(part => ['.bin', '.pnpm', '.modules.yaml', '.pnpm-workspace-state-v1.json'].includes(part))) return true;
+  if (parts.some(part => ['.bin', '.build', '.pnpm', '.modules.yaml', '.pnpm-workspace-state-v1.json'].includes(part))) return true;
   if (/\.(?:[cm]?[jt]s|css)\.map$/.test(file) || /\.d\.[cm]?ts$/.test(file) || /\.tsbuildinfo$/.test(file)) return true;
   if (PACKAGE_EXCLUDED_TOP_DIRS.get(packageName)?.has(parts[0])) return true;
   if (packageName === 'node-pty' && parts[0] === 'prebuilds') {

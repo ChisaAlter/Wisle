@@ -587,6 +587,44 @@ export function renderClientCatalog(entries: readonly SlotEntry[]): string {
   return lines.join('\n')
 }
 
+/** Normalize line endings before comparing or locating catalog diffs across platforms. */
+const normalizeLineEndings = (text: string): string => text.replace(/\r\n?/g, '\n')
+
+/**
+ * Locate the first UTF-16 code-unit mismatch between generated and committed
+ * catalog text, normalizing CRLF on the committed side. Returns `null` when equal.
+ * @param generated - freshly rendered catalog text.
+ * @param committed - committed file contents, or `null` when absent.
+ * @returns first UTF-16 offset and slices around the mismatch, or `null` when equal.
+ */
+export function describeCatalogDifference(
+  generated: string,
+  committed: string | null,
+): { offset: number; generated: string; committed: string } | null {
+  const expected = normalizeLineEndings(generated)
+  const actual = committed === null ? null : normalizeLineEndings(committed)
+  if (actual === expected) return null
+  let offset = 0
+  if (actual !== null) {
+    const limit = Math.min(expected.length, actual.length)
+    while (offset < limit && expected.charCodeAt(offset) === actual.charCodeAt(offset)) {
+      offset += 1
+    }
+    // Keep surrogate pairs intact when two non-BMP characters share a high surrogate.
+    if (offset > 0
+      && expected.charCodeAt(offset - 1) >= 0xd800 && expected.charCodeAt(offset - 1) <= 0xdbff
+      && ((offset < expected.length && expected.charCodeAt(offset) >= 0xdc00 && expected.charCodeAt(offset) <= 0xdfff)
+        || (offset < actual.length && actual.charCodeAt(offset) >= 0xdc00 && actual.charCodeAt(offset) <= 0xdfff))) {
+      offset -= 1
+    }
+  }
+  return {
+    offset,
+    generated: expected.slice(offset, offset + 160),
+    committed: actual === null ? '' : actual.slice(offset, offset + 160),
+  }
+}
+
 /**
  * CLI entry: regenerate the catalog, or with `--check` fail when it is stale.
  * @returns nothing; writes the artifact or reports freshness through the process.
@@ -603,13 +641,12 @@ export function main(): void {
       // same as a stale artifact's: regenerate.
       committed = null
     }
-    if (committed === content) {
+    const diff = describeCatalogDifference(content, committed)
+    if (diff === null) {
       console.log(`gen-client-catalog: ${OUT} is up to date.`)
       process.exit(0)
     }
-    const firstDifference = [...content].findIndex((character, index) => committed?.[index] !== character)
-    const offset = firstDifference < 0 ? Math.min(committed?.length ?? 0, content.length) : firstDifference
-    console.error(`gen-client-catalog: first difference at ${String(offset)} generated=${JSON.stringify(content.slice(offset, offset + 160))} committed=${JSON.stringify(committed?.slice(offset, offset + 160) ?? '')}`)
+    console.error(`gen-client-catalog: first difference at ${String(diff.offset)} generated=${JSON.stringify(diff.generated)} committed=${JSON.stringify(diff.committed)}`)
     console.error(`gen-client-catalog: stale — ${OUT}. Run \`pnpm run gen-client-catalog\` and commit the result.`)
     process.exit(1)
   }

@@ -836,11 +836,46 @@
   user-select: none;
 }
 
+/* Grouped effect color swatches: Base (2) | Blooms (count/5). */
+.effectSwatchPanel {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsh-panel-subtle-bg, var(--dsw-alias-bg-module-platform));
+  border: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.effectSwatchGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.effectSwatchGroupLabel {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.effectSwatchDivider {
+  width: var(--dsh-hairline-width, 0.5px);
+  align-self: stretch;
+  margin: 2px 0;
+  background: var(--dsw-alias-border-l2);
+  flex: none;
+}
+
 /* One compact swatch per effect color slot (base ×2, blooms ×5, pointer). */
 .effectSwatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .effectSwatch {
@@ -851,6 +886,12 @@
   border-radius: var(--dsw-radius-sm);
   background: transparent;
   cursor: pointer;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.effectSwatch[data-inactive] {
+  opacity: 0.28;
+  border-style: dashed;
 }
 
 .sourceToolbar {

@@ -507,13 +507,6 @@ jobs:
         run: node --test packages/desktop-sdk/index.test.js
       - name: Bundled plugin tests
         run: npm run test:plugins
-      - name: Refresh Harness stages before macOS packaging
-        run: |
-          if node scripts/check-harness-client-freshness.mjs; then
-            exit 0
-          fi
-          npm run setup:harness
-          node scripts/check-harness-client-freshness.mjs
       - name: Configure macOS signing
         id: mac_sign
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
@@ -528,14 +521,41 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          if [[ -n "$APPLE_CSC_LINK" && -n "$APPLE_CSC_KEY_PASSWORD" ]]; then
+          csc_count=0
+          if [[ -n "${APPLE_CSC_LINK:-}" ]]; then csc_count=$((csc_count + 1)); fi
+          if [[ -n "${APPLE_CSC_KEY_PASSWORD:-}" ]]; then csc_count=$((csc_count + 1)); fi
+          if (( csc_count == 1 )); then
+            echo "::error::Partial macOS signing credentials configured: APPLE_CSC_LINK and APPLE_CSC_KEY_PASSWORD must both be set." >&2
+            exit 1
+          fi
+          apple_id_count=0
+          if [[ -n "${APPLE_ID:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if [[ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if [[ -n "${APPLE_TEAM_ID:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if (( apple_id_count > 0 && apple_id_count < 3 )); then
+            echo "::error::Partial Apple ID notarization credentials configured: APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, and APPLE_TEAM_ID must all be set." >&2
+            exit 1
+          fi
+          api_key_count=0
+          if [[ -n "${APPLE_API_KEY:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if [[ -n "${APPLE_API_KEY_ID:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if [[ -n "${APPLE_API_ISSUER:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if (( api_key_count > 0 && api_key_count < 3 )); then
+            echo "::error::Partial Apple API key notarization credentials configured: APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER must all be set." >&2
+            exit 1
+          fi
+          if (( csc_count == 2 )); then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
-            if [[ (-n "$APPLE_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" && -n "$APPLE_TEAM_ID") || (-n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER") ]]; then
+            if (( apple_id_count == 3 || api_key_count == 3 )); then
               echo "notarize=true" >> "$GITHUB_OUTPUT"
             else
               echo "notarize=false" >> "$GITHUB_OUTPUT"
             fi
           else
+            if (( apple_id_count == 3 || api_key_count == 3 )); then
+              echo "::error::macOS notarization credentials are configured without APPLE_CSC_LINK and APPLE_CSC_KEY_PASSWORD." >&2
+              exit 1
+            fi
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "notarize=false" >> "$GITHUB_OUTPUT"
           fi
@@ -545,16 +565,11 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.mac_sign.outputs.enabled == 'true' && 'true' || 'false' }}
           CSC_LINK: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_API_KEY: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY || '' }}
-          APPLE_API_KEY_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER || '' }}
         run: |
-          if [[ "$MAC_SIGN_ENABLED" != "true" ]]; then
-            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+          if [[ "${MAC_SIGN_ENABLED:-}" != "true" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
           fi
+          unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
           npm run dist:mac
       - name: Notarize and verify signed macOS DMG
         if: steps.mac_sign.outputs.enabled == 'true'
@@ -683,17 +698,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-whale
+      - id: setup_whale
+        uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
           cache-harness: 'true'
           cache-office: 'false'
+          cache-playwright: 'true'
           is-release: ${{ needs.scope.outputs.release }}
           harness-changed: ${{ needs.scope.outputs.harness }}
       - run: npm ci
       - run: node node_modules/electron/install.js
       - name: Build the shipped Harness profile
         run: npm run setup:harness
+      - name: Install Chromium for browser tests
+        if: steps.setup_whale.outputs.pw-cache-hit != 'true'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install chromium
+      - name: Configure browser test executable
+        run: |
+          chrome_path="$(node -e 'const { createRequire } = require("node:module"); const { resolve } = require("node:path"); const requireFromWeb = createRequire(resolve("vendor/deepseek-harness/apps/web/package.json")); process.stdout.write(requireFromWeb("playwright").chromium.executablePath());')"
+          test -x "$chrome_path"
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - name: Build the vendored DSHD remote

@@ -42,6 +42,7 @@ import type { createAppearanceRowStore } from './settings-store.ts'
 import { ColorSchemeTiles } from './ColorSchemeTiles.tsx'
 import { ThemeLibrary } from './ThemeLibrary.tsx'
 import { BackgroundEffectRow } from './BackgroundEffectRow.tsx'
+import type { BackgroundEffectPreview } from './effect-presets.ts'
 import { CursorEffectRow } from './CursorEffectRow.tsx'
 import { MetallicPaintRow } from './MetallicPaintRow.tsx'
 import { WallpaperRow } from './WallpaperRow.tsx'
@@ -104,6 +105,8 @@ export interface AppearanceSectionInjected {
       | 'backgroundEffectPreset' | 'backgroundEffectVariant' | 'skinWallpaperEnabled'
     >>,
   ) => void
+  /** Preview a transient ambient-backdrop draft on the desktop; null restores durable settings. */
+  previewBackgroundEffect?: (preview: BackgroundEffectPreview | null) => void
   /** Persist the pointer decoration: enabled flag, chosen effect, and tunables. */
   setCursorFx: (
     patch: Partial<Pick<ThemeSettings,
@@ -156,6 +159,7 @@ export function AppearanceSection({
   setWindowMaterial,
   setSidebarMask,
   setWallpaper,
+  previewBackgroundEffect,
   setCursorFx,
   setMetallicPaint,
   setWallpaperSources,
@@ -303,6 +307,7 @@ export function AppearanceSection({
         wallpaperSet={effectiveWallpaperImage.length > 0}
         t={t}
         setWallpaper={setWallpaper}
+        {...(previewBackgroundEffect === undefined ? {} : { previewBackgroundEffect })}
       />
 
       <CursorEffectRow

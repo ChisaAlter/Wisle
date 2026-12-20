@@ -39,4 +39,65 @@ function createForegroundPolicy({ app, BrowserWindow, defer = setImmediate }) {
   };
 }
 
-module.exports = { createForegroundPolicy };
+/**
+ * @param {any} win
+ * @param {any} harnessView
+ * @returns {boolean}
+ */
+function hasFocusedSiblingView(win, harnessView) {
+  const children = win.contentView?.children;
+  if (!Array.isArray(children)) return false;
+  return children.some((child) => {
+    const wc = child?.webContents;
+    return child !== harnessView && Boolean(wc) && !wc.isDestroyed() && wc.isFocused?.() === true;
+  });
+}
+
+/**
+ * Hand keyboard/DOM focus from the covered boot `webContents` to `harnessView`
+ * so `document.hasFocus()` stays true on reveal and on OS focus returns without
+ * stealing focus from another focused child `WebContentsView`.
+ * @param {any} win
+ * @param {any} harnessView
+ * @param {boolean} revealed
+ * @returns {boolean}
+ */
+function focusHarnessView(win, harnessView, revealed) {
+  if (!revealed || !harnessView || !win || win.isDestroyed()) return false;
+  const wc = harnessView.webContents;
+  if (!wc || wc.isDestroyed()) return false;
+  if (typeof win.isFocused === 'function' && !win.isFocused()) return false;
+  if (hasFocusedSiblingView(win, harnessView) || wc.isFocused?.() === true) return false;
+  try {
+    wc.focus?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keep focus routed to the revealed Harness `WebContentsView` whenever the
+ * window or its covered boot `webContents` regains focus.
+ * @param {any} win
+ * @param {() => { view: any, revealed: boolean }} getState
+ * @returns {() => void}
+ */
+function bindHarnessFocusHandoff(win, getState) {
+  const handOff = () => {
+    const { view, revealed } = getState();
+    focusHarnessView(win, view, revealed);
+  };
+  win.on('focus', handOff);
+  win.webContents?.on?.('focus', handOff);
+  win.webContents?.on?.('did-finish-load', handOff);
+  return () => {
+    win.removeListener?.('focus', handOff);
+    if (win.webContents && !win.webContents.isDestroyed?.()) {
+      win.webContents.removeListener?.('focus', handOff);
+      win.webContents.removeListener?.('did-finish-load', handOff);
+    }
+  };
+}
+
+module.exports = { createForegroundPolicy, focusHarnessView, bindHarnessFocusHandoff };

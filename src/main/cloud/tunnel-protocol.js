@@ -130,6 +130,7 @@ function defaultWebSocketFactory(url, wsOptions) {
  *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean, partitionKey?: string | null }) => void,
  *   onAccountProfileUpdated: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated: (frame: Record<string, any>) => void,
+ *   onAccountRemoteRevoked: (frame: Record<string, any>) => void,
  *   log: (line: string) => void,
  * }}
  */
@@ -163,6 +164,7 @@ function normalizeTunnelClientOptions(options) {
     onHelloAck: fnOrDefault(options.onHelloAck, noop),
     onAccountProfileUpdated: fnOrDefault(options.onAccountProfileUpdated, noop),
     onAccountSubscriptionUpdated: fnOrDefault(options.onAccountSubscriptionUpdated, noop),
+    onAccountRemoteRevoked: fnOrDefault(options.onAccountRemoteRevoked, noop),
     log: fnOrDefault(options.log, noop),
   };
 }

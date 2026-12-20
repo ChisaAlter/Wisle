@@ -131,6 +131,19 @@ const NATIVE_PROMPT_BUILDERS = {
   'inbound-action': (prompt) => {
     const req = prompt.request || {};
     if (req.method === 'account.remote') {
+      if (req.accessKind === 'grant') {
+        const who = [
+          req.actorDisplayName ? String(req.actorDisplayName) : '',
+          req.actorUsername ? `@${String(req.actorUsername)}` : '',
+        ].filter(Boolean).join(' ') || String(req.actorUserId || '外部账号');
+        return {
+          title: '确认跨账号远程连接',
+          message: `允许外部账号「${who}」远程访问本机吗？`,
+          detail: `对方将可以查看会话并在本机执行操作。\n账号标识：${who}${req.grantId ? `\n授权 ID：${String(req.grantId)}` : ''}\n此次授权持续到连接断开、停止共享或撤销跨账号授权。`,
+          cancelLabel: '拒绝',
+          confirmLabel: '允许本次连接',
+        };
+      }
       return {
         title: '确认远程连接',
         message: '允许同一账号下的另一台电脑远程访问本机吗？',
@@ -162,6 +175,10 @@ const NATIVE_PROMPT_BUILDERS = {
   },
 };
 
+const MAX_UNSETTLED_NATIVE_DIALOGS = 4;
+/** @type {WeakMap<Function, number>} */
+const unsettledNativeDialogs = new WeakMap();
+
 /**
  * Prompt the user via native OS dialog (`presentNativeMessageBox`) with the
  * cancel button explicitly pinned to both `defaultId` and `cancelId` (index 0).
@@ -172,18 +189,56 @@ const NATIVE_PROMPT_BUILDERS = {
 async function runNativeTrustDialog(presentBox, prompt) {
   const builder = prompt && typeof prompt.kind === 'string' ? NATIVE_PROMPT_BUILDERS[prompt.kind] : null;
   if (!presentBox || !builder) return false;
+  const signal = /** @type {AbortSignal | undefined} */ (prompt.signal);
+  if (signal?.aborted) return false;
+  const currentUnsettled = unsettledNativeDialogs.get(presentBox) || 0;
+  if (currentUnsettled >= MAX_UNSETTLED_NATIVE_DIALOGS) return false;
   const spec = builder(prompt);
-  const res = await presentBox({
-    type: 'warning',
-    title: spec.title,
-    message: spec.message,
-    detail: spec.detail,
-    buttons: [spec.cancelLabel || '取消', spec.confirmLabel],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  });
-  return Boolean(res && res.response === 1);
+  unsettledNativeDialogs.set(presentBox, currentUnsettled + 1);
+  const releaseDialogSlot = () => {
+    const remaining = (unsettledNativeDialogs.get(presentBox) || 1) - 1;
+    if (remaining > 0) unsettledNativeDialogs.set(presentBox, remaining);
+    else unsettledNativeDialogs.delete(presentBox);
+  };
+  /** @type {Promise<{ response?: number, checkboxChecked?: boolean }>} */
+  let boxPromise;
+  try {
+    boxPromise = Promise.resolve(presentBox({
+      type: 'warning',
+      title: spec.title,
+      message: spec.message,
+      detail: spec.detail,
+      buttons: [spec.cancelLabel || '取消', spec.confirmLabel],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }));
+  } catch (error) {
+    releaseDialogSlot();
+    throw error;
+  }
+  // Track the real OS dialog until it settles (and suppress unhandled rejections after cancellation).
+  boxPromise.then(releaseDialogSlot, releaseDialogSlot);
+  if (!signal || typeof signal.addEventListener !== 'function') {
+    const res = await boxPromise;
+    return Boolean(res && res.response === 1);
+  }
+  /** @type {(() => void) | undefined} */
+  let onAbort;
+  try {
+    const res = await Promise.race([
+      boxPromise,
+      new Promise((resolve) => {
+        onAbort = () => resolve(null);
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    return Boolean(!signal.aborted && res && res.response === 1);
+  } finally {
+    if (onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 /**

@@ -116,7 +116,7 @@ test('/session binds a cold historical Session through the real Host without rep
     { id: 'session-persistence-jsonl', config: { root: join(home, 'sessions') } },
     { id: 'mcp-servers-file', config: { path: join(home, 'mcp-servers.yaml'), watch: false } },
     { id: 'agent-default-model', config: { provider: 'im-adoption', model: 'local' } },
-    ...['hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker'].map(id => ({ id, disabled: true })),
+    ...['hmr', 'web-runtime', 'session-telemetry-otel', 'modules', 'session-log-download', 'open-in-app', 'client-hmr', 'directory-picker', 'ui-cua', 'cua-runtime', 'cua-macos', 'cua-windows'].map(id => ({ id, disabled: true })),
   ];
   const prior = Object.fromEntries(['DSH_HOME', 'DSHD_HOME', 'DSH_TELEMETRY_DISABLED'].map(key => [key, process.env[key]]));
   Object.assign(process.env, { DSH_HOME: home, DSHD_HOME: home, DSH_TELEMETRY_DISABLED: '1' });
