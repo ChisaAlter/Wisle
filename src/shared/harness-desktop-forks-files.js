@@ -539,6 +539,7 @@ const FORK_FILES = [
   'packages/session/message-quotes/tests/quote-user-text.client.spec.tsx',
   'packages/subagent/subagent/tests/sandbox-and-delegated-approval.spec.ts',
   'snapshots/session/malformed-tool-call-retry/session.v4.jsonl',
+  'snapshots/session/malformed-tool-call-retry/tool-schemas.expected.json',
   'vitest.config.ts',
 ];
 

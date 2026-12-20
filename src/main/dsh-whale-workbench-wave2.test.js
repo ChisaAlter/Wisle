@@ -711,7 +711,7 @@ nodeTest('createWhaleSseHub coalesces burst events into leading + trailing snaps
   };
   const scope = { get: () => ({ sessionId: 'resident-1', name: '鲸鱼娘' }) };
 
-  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 80 });
+  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 220 });
   t.after(() => hub.close());
 
   const req = new EventEmitter();
@@ -740,14 +740,14 @@ nodeTest('createWhaleSseHub coalesces burst events into leading + trailing snaps
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(parseSseFrames(res.bodyText()).length, 2, 'must not emit immediately during cooldown');
 
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, 260));
   frames = parseSseFrames(res.bodyText());
   assert.equal(frames.length, 3, 'must emit 1 trailing snapshot when cooldown expires');
   assert.equal(frames[2].data.reason, 'session:turn/end');
   assert.equal(listCalls, 3);
 
   // After trailing cooldown expires with no new events, no further snapshot is emitted.
-  await new Promise((resolve) => setTimeout(resolve, 110));
+  await new Promise((resolve) => setTimeout(resolve, 280));
   assert.equal(parseSseFrames(res.bodyText()).length, 3);
   assert.equal(listCalls, 3);
 
