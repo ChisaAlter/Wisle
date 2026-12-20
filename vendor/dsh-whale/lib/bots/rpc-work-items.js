@@ -180,6 +180,7 @@ export function buildItemRpcHandlers(runtime, ownerPrincipal, triggerOwedMail, s
       status: p?.status,
       reason: p?.reason,
       note: p?.note,
+      ...(p?.force === true ? { force: true } : {}),
       requestId: p?.requestId,
     });
     const affected = [...new Set((res.updated ?? []).map((/** @type {any} */ i) => i.ownerBotId))];

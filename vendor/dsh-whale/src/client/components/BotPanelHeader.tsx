@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BOT_AVATAR_COLOR, normalizeBotAvatarColor } from '../../shared/bot-avatar-color.js';
 import { botLookAround, nextLookAroundAt } from '../../shared/bot-look-around.js';
-import { botsStore, useBotsLocale, useBotsState, useNow } from '../store/bots-store';
+import { botsStore, resolveBotAvatarDotState, useBotsLocale, useBotsState, useNow } from '../store/bots-store';
 import {
   RPC_METHODS,
   callBotRpc,
@@ -81,6 +81,7 @@ export function BotPanelHeader({
   const zh = locale === 'zh-CN';
   const now = useNow(60_000);
   const changeSeq = useBotsState((state) => state.changeSeq);
+  const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const avatarBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -251,7 +252,7 @@ export function BotPanelHeader({
           name={bot.name}
           size={32}
           radius={9}
-          status={bot.dotState ?? undefined}
+          status={resolveBotAvatarDotState(bot, liveNeedsYou)}
           unread={bot.unread}
           paused={bot.paused}
           usageLimit={Boolean(bot.usageLimit)}

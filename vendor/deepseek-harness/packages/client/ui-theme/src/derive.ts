@@ -532,9 +532,9 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
       if (value) tokens[name] = value
     }
   }
-  // Session tabs and sidebar rows share selection, including imported palette overrides.
-  tokens['--dsh-chrome-tab-active-bg'] = tokens['--dsh-sidebar-row-selected-bg'] ?? rowSelectedBg
-  tokens['--dsh-chrome-tab-active-shadow'] = tokens['--dsh-sidebar-row-selected-shadow'] ?? 'none'
+  // Active session tabs share the workspace surface background, including imported palette overrides.
+  tokens['--dsh-chrome-tab-active-bg'] = tokens['--dsh-workspace-surface-bg'] ?? surfaceBg
+  tokens['--dsh-chrome-tab-active-shadow'] = 'inset 0 0 0 0.5px var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1))'
   return tokens
 }
 

@@ -19,6 +19,7 @@ import {
 } from './bot-quick-ask';
 import {
   botsStore,
+  resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -56,7 +57,7 @@ import {
   type AskQuestionShape,
   type AskSubmitPayload,
 } from './BotItemQuestionStep';
-import { BotParkedBadge, BotWorkReviewPanel } from './BotWorkReviewPanel';
+import { BotParkedBadge, BotWorkReviewPanel, pickActiveReview } from './BotWorkReviewPanel';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -171,6 +172,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const selectedItemId = useBotsState((state) => state.rightPanelItemId);
+  const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
 
   const [scopeFilter, setScopeFilter] = useState<'all' | 'home' | 'side'>('all');
   const [statusFilter, setStatusFilter] = useState<InboxFilter>('all');
@@ -399,7 +401,10 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         orderedUids={orderedUids}
         onSelectUid={(uid) => botsStore.setRightPanelItemId(uid)}
         onBack={() => botsStore.setRightPanelItemId(null)}
-        onMutated={() => void reloadAll()}
+        onMutated={() => {
+          void reloadAll();
+          void botsStore.refresh();
+        }}
       />
     );
   }
@@ -413,6 +418,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_STATUS, { botId: bot.id, uids, uid: uids[0], status });
       setSelectedUids((prev) => prev.filter((id) => !uids.includes(id)));
       void reloadAll();
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
@@ -439,6 +445,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       });
       setSelectedUids((prev) => prev.filter((id) => !uids.includes(id)));
       void reloadAll();
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
@@ -462,7 +469,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       });
       answeredAskRef.current.add(askKey);
       setAnsweredAskKeys((prev) => ({ ...prev, [askKey]: true }));
-      await reloadAll();
+      await Promise.all([reloadAll(), botsStore.refresh()]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/item_changed|question has changed|no longer open/i.test(msg)) {
@@ -565,7 +572,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             name={bot.name}
             size={32}
             radius={9}
-            status={bot.dotState ?? undefined}
+            status={resolveBotAvatarDotState(bot, liveNeedsYou)}
           />
           <div className="dsh-bots-all-clear-body">
             <div className="dsh-bots-all-clear-title">
@@ -653,13 +660,25 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                     >
                       {item.title}
                     </button>
-                    <button
-                      type="button"
-                      className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                      onClick={() => botsStore.setRightPanelItemId(item.uid)}
-                    >
-                      {zh ? '详情' : 'Open'}
-                    </button>
+                    <div className="dsh-bots-decision-actions">
+                      <button
+                        type="button"
+                        className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                        onClick={() => botsStore.setRightPanelItemId(item.uid)}
+                      >
+                        {zh ? '详情' : 'Open'}
+                      </button>
+                      <button
+                        type="button"
+                        className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
+                        data-dsh-bots-decision-dismiss={item.uid}
+                        title={zh ? '忽略并取消此工作项' : 'Dismiss and cancel this item'}
+                        aria-label={zh ? '忽略' : 'Dismiss'}
+                        onClick={() => void batchStatus([item.uid], 'canceled')}
+                      >
+                        {zh ? '忽略' : 'Dismiss'}
+                      </button>
+                    </div>
                   </div>
 
                   {(recText || riskText) && (
@@ -803,7 +822,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                           )}
                           trailing={status !== 'done' && status !== 'canceled' && (
                             <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
-                              {item.status !== 'review' && (
+                              {(item.status !== 'review' || !pickActiveReview(item)?.reviewUid) && (
                                 <button
                                   type="button"
                                   className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -883,7 +902,10 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                             botId={bot.id}
                             item={item}
                             compact
-                            onMutated={() => void reloadAll()}
+                            onMutated={() => {
+                              void reloadAll();
+                              void botsStore.refresh();
+                            }}
                           />
                         )}
                         </div>

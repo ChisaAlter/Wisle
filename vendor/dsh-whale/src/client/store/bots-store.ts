@@ -247,6 +247,86 @@ function clearSeenDotState<T extends string | null | undefined>(dot: T): T {
   return dot === 'failed' || dot === 'interrupted' ? ('idle' as T) : dot;
 }
 
+export function resolveLiveBotNeedsYou(
+  bot: Pick<BotRecord, 'id' | 'needsYouCount'> | null | undefined,
+  needsYou: Record<string, number>,
+): number {
+  if (!bot) return 0;
+  return needsYou[bot.id] ?? bot.needsYouCount ?? 0;
+}
+
+export function resolveBotAvatarDotState(
+  bot: Pick<BotRecord, 'dotState' | 'chatDotState' | 'needsYouCount' | 'paused' | 'disconnected'> | null | undefined,
+  liveNeedsYouCount: number,
+): BotDotState | 'attention' | undefined {
+  if (!bot) return undefined;
+  if (liveNeedsYouCount > 0) return 'attention';
+  if (bot.dotState === 'permission') {
+    if (bot.chatDotState !== undefined) {
+      return bot.chatDotState ?? undefined;
+    }
+    if ((bot.needsYouCount ?? 0) > 0) {
+      return bot.paused ? 'paused' : (bot.disconnected ? 'disconnected' : 'idle');
+    }
+  }
+  return bot.dotState ?? undefined;
+}
+
+export function resolveConversationAvatarStatus(
+  bot: Pick<BotRecord, 'dotState' | 'chatDotState' | 'needsYouCount' | 'paused' | 'disconnected'> | null | undefined,
+  liveNeedsYouCount: number,
+): BotDotState | undefined {
+  if (!bot) return undefined;
+  if (bot.chatDotState !== undefined) {
+    return bot.chatDotState ?? undefined;
+  }
+  if (bot.dotState === 'permission' && (liveNeedsYouCount > 0 || (bot.needsYouCount ?? 0) > 0)) {
+    return bot.paused ? 'paused' : (bot.disconnected ? 'disconnected' : 'idle');
+  }
+  return bot.dotState ?? undefined;
+}
+
+function reconcileBotWithNeedsYou(bot: BotRecord, nextCount: number): BotRecord {
+  const prevNeedsYou = bot.needsYouCount ?? 0;
+  let nextDotState = bot.dotState;
+  if (nextCount > 0) {
+    nextDotState = 'permission';
+  } else if (bot.dotState === 'permission') {
+    if (bot.chatDotState !== undefined) {
+      nextDotState = bot.chatDotState;
+    } else if (prevNeedsYou > 0) {
+      nextDotState = bot.paused ? 'paused' : (bot.disconnected ? 'disconnected' : 'idle');
+    }
+  }
+
+  let nextActivityLine = bot.activityLine;
+  if (bot.activityLine && typeof bot.activityLine === 'object' && bot.activityLine.kind === 'needYouElsewhere') {
+    if (nextCount > 0) {
+      if (bot.activityLine.count !== nextCount) {
+        nextActivityLine = { ...bot.activityLine, count: nextCount };
+      }
+    } else if (bot.chatDotState !== 'permission') {
+      nextActivityLine = null;
+    }
+  } else if (nextCount > 0 && prevNeedsYou === 0 && !bot.paused && !bot.disconnected && !bot.usageLimit) {
+    nextActivityLine = { kind: 'needYouElsewhere', count: nextCount };
+  }
+
+  if (
+    bot.needsYouCount === nextCount
+    && nextDotState === bot.dotState
+    && nextActivityLine === bot.activityLine
+  ) {
+    return bot;
+  }
+  return {
+    ...bot,
+    needsYouCount: nextCount,
+    dotState: nextDotState,
+    activityLine: nextActivityLine,
+  };
+}
+
 function markTreeChatSeen(tree: BotChatTree | undefined, sessionId: string | null): BotChatTree | undefined {
   if (!tree) return undefined;
   const chats = tree.chats.map((c) => {
@@ -920,18 +1000,45 @@ class BotsStore {
     if (scope.needsYou) this.scheduleInboxRefresh(scope.needsYou.staleInMs ?? null);
     const kinds = scope.kinds ?? [];
     const itemsOnly = kinds.length === 1 && kinds[0] === 'items' && Boolean(scope.needsYou);
-    this.setState((prev) => ({
-      ...prev,
-      changeSeq: prev.changeSeq + 1,
-      lastChangeScope: scope,
-      ...(scope.needsYou
-        ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null }
-        : {}),
-    }));
+    let needsYouChanged = false;
+    this.setState((prev) => {
+      let nextBots = prev.bots;
+      if (scope.needsYou) {
+        const counts = scope.needsYou.counts ?? {};
+        const prevKeys = Object.keys(prev.needsYou);
+        const nextKeys = Object.keys(counts);
+        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== counts[id])) {
+          needsYouChanged = true;
+        }
+        let botsChanged = false;
+        const mapped = prev.bots.map((bot) => {
+          const hasBotCount = Object.prototype.hasOwnProperty.call(counts, bot.id);
+          const targeted = !scope.botIds?.length || scope.botIds.includes(bot.id);
+          if (!hasBotCount && !targeted) return bot;
+          const nextCount = hasBotCount ? (counts[bot.id] ?? 0) : 0;
+          const updated = reconcileBotWithNeedsYou(bot, nextCount);
+          if (updated !== bot) botsChanged = true;
+          return updated;
+        });
+        if (botsChanged) {
+          nextBots = mapped;
+          needsYouChanged = true;
+        }
+      }
+      return {
+        ...prev,
+        changeSeq: prev.changeSeq + 1,
+        lastChangeScope: scope,
+        ...(nextBots !== prev.bots ? { bots: nextBots } : {}),
+        ...(scope.needsYou
+          ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null }
+          : {}),
+      };
+    });
     for (const listener of [...this.changeListeners]) {
       try { listener(scope); } catch (err) { console.warn('[dsh-bots] Change listener failed', err); }
     }
-    if (!itemsOnly) this.scheduleRefresh();
+    if (!itemsOnly || needsYouChanged) this.scheduleRefresh();
   }
 
   private scheduleRefresh(): void {
@@ -1564,7 +1671,16 @@ class BotsStore {
   async markChatSeen(botId: string, sessionId: string | null, seen: boolean): Promise<void> {
     this.setState((prev) => {
       const nextTree = seen ? markTreeChatSeen(prev.chatsByBot[botId], sessionId) : undefined;
-      const bots = prev.bots.map((b) => (b.id !== botId ? b : { ...b, unread: !seen, ...(seen ? { dotState: clearSeenDotState(b.dotState) } : {}) }));
+      const bots = prev.bots.map((b) => (b.id !== botId ? b : {
+        ...b,
+        unread: !seen,
+        ...(seen
+          ? {
+            dotState: clearSeenDotState(b.dotState),
+            ...(b.chatDotState !== undefined ? { chatDotState: clearSeenDotState(b.chatDotState) } : {}),
+          }
+          : {}),
+      }));
       return { ...prev, bots, ...(nextTree ? { chatsByBot: { ...prev.chatsByBot, [botId]: nextTree } } : {}) };
     });
     try {

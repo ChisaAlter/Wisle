@@ -1083,3 +1083,190 @@ test('Phase 2 P0-2 / P1-5 / P2-12: active cloud beats retired local, cloud prefi
   assert.equal(botsStore.getState().activeGroupId, 'grp-target', 'late sideChat must not hijack activeGroupId');
   assert.equal(opened.length, 0, 'late sideChat must not call host.openSession after switching away');
 });
+
+test('items-only SSE reconciles bot dotState/activityLine when needsYou changes and avatar status helpers stay accurate', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const eventSources = [];
+  const fetchMethods = [];
+
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      this.closed = false;
+      eventSources.push(this);
+    }
+
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+
+    emit(type, evt) {
+      for (const fn of this.listeners.get(type) ?? []) fn(evt);
+    }
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  let listPayload = {
+    bots: [
+      {
+        id: 'bot-feiyu',
+        name: '鱼鱼',
+        needsYouCount: 1,
+        dotState: 'permission',
+        chatDotState: 'idle',
+        activityLine: { kind: 'needYouElsewhere', count: 1 },
+      },
+      {
+        id: 'bot-legacy',
+        name: '旧协议鱼',
+        needsYouCount: 1,
+        dotState: 'permission',
+        activityLine: { kind: 'needYouElsewhere', count: 1 },
+      },
+      {
+        id: 'bot-chat-perm',
+        name: '审批中鱼',
+        needsYouCount: 1,
+        dotState: 'permission',
+        chatDotState: 'permission',
+        activityLine: { kind: 'needYouElsewhere', count: 1 },
+      },
+    ],
+    needsYou: {
+      counts: { 'bot-feiyu': 1, 'bot-legacy': 1, 'bot-chat-perm': 1 },
+      at: Date.now(),
+      staleInMs: null,
+    },
+  };
+
+  const timers = [];
+  const fakeWindow = {
+    location: { origin: 'http://127.0.0.1:3123', protocol: 'http:', host: '127.0.0.1:3123' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
+    EventSource: FakeEventSource,
+  };
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+      AbortController,
+      Response,
+      EventSource: FakeEventSource,
+      window: fakeWindow,
+      fetch: async (_url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        fetchMethods.push(body.method);
+        if (body.method === 'bots.list') {
+          return new Response(JSON.stringify({ ok: true, result: listPayload }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, result: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    },
+  )((id) => {
+    if (id === 'react') return harness.React;
+    throw new Error(`Unexpected require: ${id}`);
+  }, storeMod, storeMod.exports);
+
+  const {
+    botsStore,
+    resolveBotAvatarDotState,
+    resolveConversationAvatarStatus,
+  } = storeMod.exports;
+
+  botsStore.start();
+  await botsStore.refresh();
+  fetchMethods.length = 0;
+  timers.length = 0;
+
+  // 1. Pure helpers distinguish workbench-only pending state vs real active-chat permission.
+  const feiyuBefore = botsStore.getState().bots.find((b) => b.id === 'bot-feiyu');
+  const legacyBefore = botsStore.getState().bots.find((b) => b.id === 'bot-legacy');
+  const chatPermBefore = botsStore.getState().bots.find((b) => b.id === 'bot-chat-perm');
+  assert.equal(resolveBotAvatarDotState(feiyuBefore, 1), 'attention');
+  assert.equal(resolveConversationAvatarStatus(feiyuBefore, 1), 'idle', 'conversation header must suppress workbench-only permission');
+  assert.equal(resolveConversationAvatarStatus(legacyBefore, 1), 'idle', 'legacy fallback must suppress workbench-only permission');
+  assert.equal(resolveConversationAvatarStatus(chatPermBefore, 1), 'permission', 'real chat permission must stay visible on conversation header');
+
+  // 2. items-only SSE dropping needsYou 1 -> 0 immediately reconciles bot records and schedules refresh.
+  eventSources.at(-1).emit('bots:changed', {
+    data: JSON.stringify({
+      botIds: ['bot-feiyu', 'bot-legacy', 'bot-chat-perm'],
+      kinds: ['items'],
+      needsYou: {
+        counts: { 'bot-feiyu': 0, 'bot-legacy': 0, 'bot-chat-perm': 0 },
+        at: Date.now(),
+        staleInMs: null,
+      },
+    }),
+  });
+
+  const feiyuAfter = botsStore.getState().bots.find((b) => b.id === 'bot-feiyu');
+  const legacyAfter = botsStore.getState().bots.find((b) => b.id === 'bot-legacy');
+  const chatPermAfter = botsStore.getState().bots.find((b) => b.id === 'bot-chat-perm');
+  assert.equal(feiyuAfter.needsYouCount, 0);
+  assert.equal(feiyuAfter.dotState, 'idle', 'items-only SSE must clear stale permission dotState');
+  assert.equal(feiyuAfter.activityLine, null, 'items-only SSE must clear stale needYouElsewhere activityLine');
+  assert.equal(legacyAfter.dotState, 'idle', 'legacy bot without chatDotState must also clear stale permission dotState');
+  assert.equal(legacyAfter.activityLine, null);
+  assert.equal(chatPermAfter.dotState, 'permission', 'bot with live chat permission keeps permission dotState');
+  assert.ok(timers.length >= 1, 'items-only SSE with needsYou change must schedule bots.list refresh');
+
+  // 3. Running scheduled refresh fetches authoritative bots.list; unchanged items-only SSE skips extra refresh.
+  listPayload = {
+    ...listPayload,
+    bots: listPayload.bots.map((b) => ({
+      ...b,
+      needsYouCount: 0,
+      dotState: b.chatDotState ?? 'idle',
+      activityLine: { kind: 'idle' },
+    })),
+    needsYou: { counts: { 'bot-feiyu': 0, 'bot-legacy': 0, 'bot-chat-perm': 0 }, at: Date.now(), staleInMs: null },
+  };
+  await timers.shift()();
+  assert.ok(fetchMethods.includes('bots.list'), 'scheduled refresh must invoke bots.list');
+
+  timers.length = 0;
+  eventSources.at(-1).emit('bots:changed', {
+    data: JSON.stringify({
+      botIds: ['bot-feiyu'],
+      kinds: ['items'],
+      needsYou: {
+        counts: { 'bot-feiyu': 0, 'bot-legacy': 0, 'bot-chat-perm': 0 },
+        at: Date.now(),
+        staleInMs: null,
+      },
+    }),
+  });
+  assert.equal(timers.length, 0, 'unchanged items-only SSE should not trigger redundant refresh');
+
+  botsStore.stop();
+});

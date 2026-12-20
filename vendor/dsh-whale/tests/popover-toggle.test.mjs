@@ -73,6 +73,9 @@ function createFakeEventSourceClass(bucket) {
     removeEventListener(type, fn) {
       this.listeners.get(type)?.delete(fn);
     }
+    emit(type, evt) {
+      for (const fn of this.listeners.get(type) ?? []) fn(evt);
+    }
     close() {
       this.closed = true;
       this.readyState = 2;
@@ -382,6 +385,7 @@ function createDomHarness(t, options = {}) {
     act,
     h,
     rpcCalls,
+    eventSources,
     fixtures,
     host,
     flush,
@@ -1836,4 +1840,212 @@ domTest('BotChatsTab and BotRightPanel adopt Primitives a11y contracts (ModalDia
   const memberButtons = [...doc.querySelectorAll('#right-panel-host button.dsh-bots-settings-row')];
   assert.equal(memberButtons.length, 2, 'group members must render as native <button class="dsh-bots-settings-row">');
   assert.equal(doc.querySelector('#right-panel-host div.dsh-bots-settings-row[role="button"]'), null, 'no div[role="button"] group member rows may remain');
+});
+
+domTest('Issue 2: attention avatar uses yellow dot without border, header suppresses workbench-only dot, SSE clears pending state, and decision/orphan items are clearable', async (t) => {
+  const fixtures = defaultFixtures();
+  fixtures.bots[0] = {
+    ...fixtures.bots[0],
+    name: '鱼鱼',
+    dotState: 'permission',
+    chatDotState: 'idle',
+    needsYouCount: 1,
+    activityLine: { kind: 'needYouElsewhere', count: 1 },
+  };
+  fixtures.bots[1] = {
+    ...fixtures.bots[1],
+    name: '审批鱼',
+    dotState: 'permission',
+    chatDotState: 'permission',
+    needsYouCount: 0,
+    activityLine: { kind: 'idle' },
+  };
+  fixtures.needsYou = { 'bot-whale': 1, 'bot-scout': 0 };
+
+  const itemsList = [
+    {
+      uid: 'item-ny-noq',
+      number: 21,
+      title: '自动化汇总待确认',
+      status: 'needs_you',
+      questionEvent: null,
+      questionEventId: null,
+      question: null,
+      lastActivityAt: Date.now() - 2000,
+    },
+    {
+      uid: 'item-review-orphan',
+      number: 22,
+      title: '孤立验收任务',
+      status: 'review',
+      activeReview: null,
+      reviews: [],
+      lastActivityAt: Date.now() - 3000,
+    },
+  ];
+
+  const { dom, doc, root, act, h, rpcCalls, eventSources, flush, pressAndClick, slotComp } = createDomHarness(t, {
+    fixtures,
+    rpcOverride: (method, params) => {
+      if (method === 'bots.items.owner.list') {
+        return { items: itemsList.map((i) => ({ ...i })), latestEventId: 990 };
+      }
+      if (method === 'bots.items.owner.show' || method === 'bots.items.detail') {
+        const found = itemsList.find((i) => i.uid === params.uid) ?? itemsList[0];
+        const events = found.uid === 'item-ny-noq'
+          ? [{ id: 77, kind: 'status', data: { from: 'working', to: 'needs_you' }, createdAt: Date.now() - 2000 }]
+          : [];
+        return { item: { ...found }, events, links: [], reviews: found.reviews ?? [] };
+      }
+      if (method === 'bots.items.owner.status') {
+        const targetUids = Array.isArray(params.uids) ? params.uids : (params.uid ? [params.uid] : []);
+        for (const uid of targetUids) {
+          const found = itemsList.find((i) => i.uid === uid);
+          if (found) found.status = params.status;
+        }
+        return { ok: true };
+      }
+      if (method === 'bots.items.owner.comment') {
+        return { ok: true };
+      }
+      if (method === 'bots.items.decisions' || method === 'bots.decisions.read') {
+        return { path: 'decisions/item.tsv', rows: [] };
+      }
+      return undefined;
+    },
+  });
+
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const ConvLeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
+  const ConvActionsComp = slotComp((d) => d.name === 'conversation.session.header.actions');
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+
+  await act(async () => {
+    root.render(
+      h('div', { id: 'issue2-shell' },
+        h('section', { id: 'sidebar-host' }, h(SidebarComp)),
+        h('header', { id: 'header-feiyu' },
+          h(ConvLeadingComp, { sessionId: 'sess-whale-home' }),
+          h(ConvActionsComp, { sessionId: 'sess-whale-home' }),
+        ),
+        h('header', { id: 'header-chat-perm' },
+          h(ConvLeadingComp, { sessionId: 'sess-scout-home' }),
+        ),
+        h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
+      ),
+    );
+  });
+  await flush();
+
+  // 1. Sidebar pending avatar shows clean yellow dot with NO warning border ring.
+  const feiyuCard = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card')]
+    .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
+  assert.ok(feiyuCard, 'feiyu sidebar card must render');
+  const sidebarAvatarWrap = feiyuCard.querySelector('.dsh-bots-avatar-wrap');
+  assert.equal(sidebarAvatarWrap?.getAttribute('data-ring'), null, 'attention avatar must NOT render amber warning border ring');
+  assert.equal(sidebarAvatarWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'attention avatar must render single yellow dot');
+  assert.match(feiyuCard.querySelector('.dsh-bots-card-line')?.textContent || '', /1 项需要你处理/);
+
+  // 2. Conversation header suppresses workbench-only pending dot while Workbench button keeps badge "1".
+  const headerFeiyuWrap = doc.querySelector('#header-feiyu .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
+  assert.ok(headerFeiyuWrap, 'conversation header avatar must render');
+  assert.equal(headerFeiyuWrap.getAttribute('data-ring'), null, 'conversation header avatar must NOT render warning ring');
+  assert.equal(headerFeiyuWrap.querySelector('.dsh-bots-avatar-dot'), null, 'conversation header avatar must NOT show dot for workbench-only items');
+  assert.equal(doc.querySelector('#header-feiyu .dsh-bots-conv-icon-badge')?.textContent?.trim(), '1', 'workbench button still shows pending badge 1');
+
+  // Real active-chat permission still shows yellow dot (without border) on conversation header.
+  const headerChatPermWrap = doc.querySelector('#header-chat-perm .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
+  assert.equal(headerChatPermWrap?.getAttribute('data-ring'), null, 'chat permission avatar must NOT render warning border ring');
+  assert.equal(headerChatPermWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'real chat permission still shows yellow dot');
+
+  // 3. Decision card exposes 1-click Dismiss ("忽略") button calling owner status canceled without reason.
+  const dismissBtn = doc.querySelector('[data-dsh-bots-decision-dismiss="item-ny-noq"]');
+  assert.ok(dismissBtn, 'decision card must render 1-click dismiss button');
+  await pressAndClick(dismissBtn);
+  const dismissRpc = rpcCalls.find((c) => c.method === 'bots.items.owner.status' && c.params?.uid === 'item-ny-noq' && c.params?.status === 'canceled');
+  assert.ok(dismissRpc, '1-click dismiss must call bots.items.owner.status with status=canceled');
+  assert.equal(dismissRpc.params?.reason, undefined, '1-click dismiss sends no required reason');
+
+  // 4. Restore item-ny-noq to needs_you and drill into detail: replying when questionEvent=null must NOT send status event id 77.
+  itemsList[0].status = 'needs_you';
+  rpcCalls.length = 0;
+  await act(async () => {
+    eventSources.at(-1).emit('bots:changed', {
+      data: JSON.stringify({
+        botIds: ['bot-whale'],
+        kinds: ['items'],
+        needsYou: { counts: { 'bot-whale': 1, 'bot-scout': 0 }, at: Date.now(), staleInMs: null },
+      }),
+    });
+  });
+  await flush();
+  const titleBtn = doc.querySelector('[data-dsh-bots-decision-card="item-ny-noq"] .dsh-bots-card-title-btn');
+  assert.ok(titleBtn, 'needs_you decision card title button must render');
+  await pressAndClick(titleBtn);
+
+  const composer = doc.querySelector('#right-panel-host .dsh-bots-composer-textarea');
+  assert.ok(composer, 'detail view composer must render');
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(composer, '已确认继续执行');
+    composer.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(composer).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof composer[propsKey]?.onChange === 'function') {
+      composer[propsKey].onChange({ target: composer, currentTarget: composer });
+    }
+  });
+  await flush();
+  const sendBtn = doc.querySelector('#right-panel-host .dsh-bots-item-composer button.dsh-bots-pbtn-primary');
+  assert.ok(sendBtn && !sendBtn.disabled, 'reply send button must be enabled');
+  await pressAndClick(sendBtn);
+  const replyRpc = rpcCalls.find((c) => c.method === 'bots.items.owner.comment' && c.params?.uid === 'item-ny-noq');
+  assert.ok(replyRpc, 'reply must invoke bots.items.owner.comment');
+  assert.equal(replyRpc.params?.questionEventId, undefined, 'must not fabricate questionEventId from status event when questionEvent is null');
+  assert.equal(replyRpc.params?.answers, undefined, 'must not fabricate answers ref when questionEvent is null');
+  assert.equal(replyRpc.params?.plain, undefined, 'reply should resolve needs_you instead of plain comment');
+
+  // 5. Orphaned review item (status=review, activeReview=null) exposes Done & Cancel recovery.
+  const backBtn = [...doc.querySelectorAll('#right-panel-host button')]
+    .find((b) => /返回|Back/.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || ''));
+  assert.ok(backBtn, 'detail back button must render');
+  await pressAndClick(backBtn);
+  const orphanRow = [...doc.querySelectorAll('#right-panel-host .dsh-bots-item-row')]
+    .find((el) => (el.textContent || '').includes('孤立验收任务'));
+  assert.ok(orphanRow, 'orphan review item row must render');
+  await pressAndClick(orphanRow);
+  const orphanBox = doc.querySelector('[data-dsh-bots-review-orphan="item-review-orphan"]');
+  assert.ok(orphanBox, 'orphaned review item must render recovery panel');
+  const orphanDoneBtn = [...orphanBox.querySelectorAll('button')].find((b) => /完成|Done/.test(b.textContent || ''));
+  assert.ok(orphanDoneBtn, 'orphaned review recovery panel must expose Done button');
+  await pressAndClick(orphanDoneBtn);
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.items.owner.status' && c.params?.uid === 'item-review-orphan' && c.params?.status === 'done'),
+    'orphaned review Done recovery must call bots.items.owner.status with status=done',
+  );
+
+  // 6. items-only SSE dropping needsYou 1 -> 0 clears sidebar "1 项需要你处理" and yellow dot immediately.
+  fixtures.bots[0] = {
+    ...fixtures.bots[0],
+    dotState: 'idle',
+    chatDotState: 'idle',
+    needsYouCount: 0,
+    activityLine: { kind: 'idle' },
+  };
+  fixtures.needsYou = { 'bot-whale': 0, 'bot-scout': 0 };
+  await act(async () => {
+    eventSources.at(-1).emit('bots:changed', {
+      data: JSON.stringify({
+        botIds: ['bot-whale'],
+        kinds: ['items'],
+        needsYou: { counts: { 'bot-whale': 0, 'bot-scout': 0 }, at: Date.now(), staleInMs: null },
+      }),
+    });
+  });
+  await flush();
+
+  const feiyuCardAfter = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card')]
+    .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
+  assert.equal(feiyuCardAfter?.querySelector('.dsh-bots-avatar-dot'), null, 'items-only SSE 1->0 must clear sidebar yellow dot');
+  assert.doesNotMatch(feiyuCardAfter?.querySelector('.dsh-bots-card-line')?.textContent || '', /项需要你处理/, 'items-only SSE 1->0 must clear sidebar pending text');
+  assert.equal(doc.querySelector('#header-feiyu .dsh-bots-conv-icon-badge'), null, 'workbench badge must disappear when needsYou drops to 0');
 });

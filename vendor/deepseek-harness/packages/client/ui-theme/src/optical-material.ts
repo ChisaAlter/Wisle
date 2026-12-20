@@ -793,7 +793,8 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     : (mode === 'light' && transparentLive
         ? 'rgba(255, 255, 255, 0.56)'
         : mixAlpha(viewpillSolid, mode === 'light' && s < 0.96 ? Math.max(m.l1TabAlpha, Math.round(62 + 36 * s)) : m.l1TabAlpha))
-  tokens['--dsh-workspace-surface-bg'] = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
+  const workspaceSurfaceBg = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
+  tokens['--dsh-workspace-surface-bg'] = workspaceSurfaceBg
   if (s < 0.96) {
     tokens['--dsh-dock-tab-active-shadow'] = mode === 'dark'
       ? '0 0 0 0.5px var(--dsh-workspace-surface-border), 0 1px 2px rgba(0, 0, 0, 0.08)'
@@ -1060,7 +1061,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     if (!input.lowPowerGpu) {
       const frost = isDark ? 'none' : m.composerBackdropFilter
       tokens['--dsh-gradient-frost'] = frost
-      tokens['--dsh-gradient-tab-frost'] = isDark ? 'blur(14px) saturate(135%)' : frost
+      tokens['--dsh-gradient-tab-frost'] = frost
     }
     if (defaultGradient) {
       if (isDark) {
@@ -1071,15 +1072,14 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsh-sidebar-row-selected-bg'] = isDark ? 'rgba(234, 243, 255, 0.12)' : 'rgba(255, 255, 255, 0.57)'
       tokens['--dsh-sidebar-row-hover-bg'] = isDark ? 'rgba(239, 245, 255, 0.075)' : 'rgba(255, 255, 255, 0.31)'
       tokens['--dsh-sidebar-row-selected-shadow'] = isDark ? 'none' : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.52)'
-      tokens['--dsh-chrome-tab-bg'] = isDark ? 'rgba(255, 255, 255, 0.025)' : 'rgba(255, 255, 255, 0.32)'
-      tokens['--dsh-chrome-tab-hover-bg'] = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.43)'
-      tokens['--dsh-chrome-tab-shadow'] = isDark
-        ? 'inset 0 0 0 0.5px rgba(160, 194, 232, 0.08)'
-        : 'inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 0 0 0.5px rgba(28, 57, 90, 0.09)'
       tokens['--dsh-workspace-surface-border'] = isDark ? 'rgba(225, 239, 255, 0.11)' : 'rgba(255, 255, 255, 0.46)'
     }
   }
-  tokens['--dsh-chrome-tab-active-bg'] = tokens['--dsh-sidebar-row-selected-bg']
-  tokens['--dsh-chrome-tab-active-shadow'] = tokens['--dsh-sidebar-row-selected-shadow'] ?? 'none'
+  tokens['--dsh-chrome-tab-active-bg'] = workspaceSurfaceBg
+  tokens['--dsh-chrome-tab-active-shadow'] = 'inset 0 0 0 0.5px var(--dsh-workspace-surface-border, var(--dsw-alias-border-l1))'
+  const transparentHoverBg = tokens['--dsw-alias-interactive-bg-hover']
+  if (transparentLive && transparentHoverBg !== undefined) {
+    tokens['--dsh-chrome-tab-hover-bg'] = transparentHoverBg
+  }
   return tokens
 }

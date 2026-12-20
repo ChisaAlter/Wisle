@@ -2353,6 +2353,13 @@ button.dsh-bots-settings-row {
 }
 }
 
+.dsh-bots-decision-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .dsh-bots-decision-meta {
   display: flex;
   flex-wrap: wrap;

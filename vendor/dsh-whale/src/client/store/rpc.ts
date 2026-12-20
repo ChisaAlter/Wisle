@@ -281,6 +281,7 @@ export interface BotRecord {
   chatPaneKey?: string | null;
   activityLine?: string | BotActivityLineObject | null;
   dotState?: BotDotState | null;
+  chatDotState?: BotDotState | null;
   status?: string | null;
   unread?: boolean;
   needsYouCount?: number;

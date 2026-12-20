@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   botsStore,
+  resolveBotAvatarDotState,
   useBotsLocale,
+  useBotsState,
 } from '../store/bots-store';
 import {
   RPC_METHODS,
@@ -43,6 +45,7 @@ export function BotHoverCard({
   onClose,
 }: BotHoverCardProps) {
   const { locale, tr } = useBotsLocale();
+  const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -180,7 +183,7 @@ export function BotHoverCard({
           name={bot.name}
           size={56}
           radius={12}
-          status={bot.dotState ?? undefined}
+          status={resolveBotAvatarDotState(bot, liveNeedsYou)}
           unread={bot.unread}
           paused={bot.paused}
           usageLimit={Boolean(bot.usageLimit)}

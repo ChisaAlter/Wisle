@@ -17,6 +17,7 @@ import {
 } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
+  resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -124,8 +125,21 @@ export function BotSidebarIconTile({
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
       return bot.activityLine;
     }
-    const resolved = bot.activityLine && typeof bot.activityLine === 'object'
-      ? bot.activityLine
+    const objLine = bot.activityLine && typeof bot.activityLine === 'object' ? bot.activityLine : null;
+    const staleNeedYouObj = Boolean(
+      objLine?.kind === 'needYouElsewhere'
+      && needsYouCount === 0
+      && bot.chatDotState !== 'permission',
+    );
+    const shouldPromoteNeedYou = Boolean(
+      needsYouCount > 0
+      && objLine
+      && !['disconnected', 'paused', 'usageLimit', 'needYouElsewhere'].includes(objLine.kind),
+    );
+    const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou
+      ? (objLine.kind === 'needYouElsewhere' && needsYouCount > 0
+        ? { ...objLine, count: needsYouCount }
+        : objLine)
       : resolveBotRowActivityLine({
         disconnected: bot.disconnected,
         hostName: bot.hostName,
@@ -182,7 +196,7 @@ export function BotSidebarIconTile({
   };
 
   const isActive = activeBotId === bot.id && !activeGroupId;
-  const avatarStatus = needsYouCount > 0 ? 'attention' : (bot.dotState ?? undefined);
+  const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} · ${lineText}` : bot.name;
 
   return (

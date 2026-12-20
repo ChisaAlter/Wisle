@@ -25,6 +25,7 @@ import {
 import {
   botsStore,
   isBotHostSwitchAvailable,
+  resolveBotAvatarDotState,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -475,6 +476,8 @@ export function BotSidebarCard({
         : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
     : undefined;
 
+  const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
+
   const { lineText, lineTone } = useMemo(() => {
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
       return { lineText: kickoffFailedTitle, lineTone: 'error' as const };
@@ -484,25 +487,39 @@ export function BotSidebarCard({
       && !bot.paused
       && !bot.disconnected
       && needsYouCount === 0
-      && bot.dotState !== 'working'
-      && bot.dotState !== 'failed'
-      && bot.dotState !== 'permission'
+      && effectiveDotState !== 'working'
+      && effectiveDotState !== 'failed'
+      && effectiveDotState !== 'permission'
+      && effectiveDotState !== 'attention'
       && !(typeof bot.activityLine === 'string' && bot.activityLine.trim())
     ) {
       return { lineText: reconcileStatusHint.text, lineTone: reconcileStatusHint.tone };
     }
     if (typeof bot.activityLine === 'string' && bot.activityLine.trim()) {
-      const tone = needsYouCount > 0 || bot.dotState === 'permission'
+      const tone = needsYouCount > 0 || effectiveDotState === 'permission' || effectiveDotState === 'attention'
         ? 'attention'
-        : bot.dotState === 'working'
+        : effectiveDotState === 'working'
           ? 'working'
-          : bot.dotState === 'failed'
+          : effectiveDotState === 'failed'
             ? 'error'
             : 'default';
       return { lineText: stripMarkdownPreview(bot.activityLine, 120), lineTone: tone };
     }
-    const resolved = bot.activityLine && typeof bot.activityLine === 'object'
-      ? bot.activityLine
+    const objLine = bot.activityLine && typeof bot.activityLine === 'object' ? bot.activityLine : null;
+    const staleNeedYouObj = Boolean(
+      objLine?.kind === 'needYouElsewhere'
+      && needsYouCount === 0
+      && bot.chatDotState !== 'permission',
+    );
+    const shouldPromoteNeedYou = Boolean(
+      needsYouCount > 0
+      && objLine
+      && !['disconnected', 'paused', 'usageLimit', 'needYouElsewhere'].includes(objLine.kind),
+    );
+    const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou
+      ? (objLine.kind === 'needYouElsewhere' && needsYouCount > 0
+        ? { ...objLine, count: needsYouCount }
+        : objLine)
       : resolveBotRowActivityLine({
         disconnected: bot.disconnected,
         hostName: bot.hostName,
@@ -532,7 +549,7 @@ export function BotSidebarCard({
         ? 'working'
         : 'default';
     return { lineText: text, lineTone: tone };
-  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
+  }, [bot, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
 
   const foldSignal = useMemo(() => {
     if (!collapsed) {
@@ -644,7 +661,7 @@ export function BotSidebarCard({
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
   const timeText = formatBotRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
-  const avatarStatus = needsYouCount > 0 ? 'attention' : (bot.dotState ?? undefined);
+  const avatarStatus = effectiveDotState;
 
   return (
     <div

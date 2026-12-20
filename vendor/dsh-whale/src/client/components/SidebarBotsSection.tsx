@@ -27,7 +27,16 @@ import {
   selectCollapsedPreviewBots,
   sortAndFilterBots,
 } from '../../shared/bot-sidebar-logic.js';
-import { botsStore, shallowEqual, useBotsLocale, useBotsState, useNow, type BotsState } from '../store/bots-store';
+import {
+  botsStore,
+  resolveBotAvatarDotState,
+  resolveLiveBotNeedsYou,
+  shallowEqual,
+  useBotsLocale,
+  useBotsState,
+  useNow,
+  type BotsState,
+} from '../store/bots-store';
 import type { BotGroupRecord, BotRecord, BotSidebarDisplayMode, BotSidebarSort, BotSidebarView } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure, useBotsPresence } from './BotDisclosure';
@@ -281,13 +290,17 @@ function CollapsedPreviewStrip({
   }, []);
 
   const preview = useMemo(() => {
-    const items = bots.map((bot) => ({
-      bot,
-      status: bot.dotState ?? bot.status ?? 'idle',
-      attention: (needsYou[bot.id] ?? bot.needsYouCount ?? 0) > 0 || bot.dotState === 'permission',
-      unread: Boolean(bot.unread),
-      paused: Boolean(bot.paused),
-    }));
+    const items = bots.map((bot) => {
+      const liveNeeds = resolveLiveBotNeedsYou(bot, needsYou);
+      const effectiveDot = resolveBotAvatarDotState(bot, liveNeeds);
+      return {
+        bot,
+        status: effectiveDot ?? bot.status ?? 'idle',
+        attention: liveNeeds > 0 || effectiveDot === 'attention' || effectiveDot === 'permission',
+        unread: Boolean(bot.unread),
+        paused: Boolean(bot.paused),
+      };
+    });
     const current = items.find((item) => item.bot.id === activeBotId) ?? null;
     const selectPreview = selectCollapsedPreviewBots as (
       list: typeof items,
@@ -555,7 +568,9 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
       if (entry.kind === 'group') {
         return { needsYou: Boolean(entry.group.unread), activityAt: entry.group.lastActiveAt ?? entry.group.createdAt ?? 0 };
       }
-      const need = (needsYou[entry.bot.id] ?? entry.bot.needsYouCount ?? 0) > 0 || entry.bot.dotState === 'permission';
+      const liveNeeds = resolveLiveBotNeedsYou(entry.bot, needsYou);
+      const effectiveDot = resolveBotAvatarDotState(entry.bot, liveNeeds);
+      const need = liveNeeds > 0 || effectiveDot === 'attention' || effectiveDot === 'permission';
       return { needsYou: need, activityAt: entry.bot.lastActiveAt ?? entry.bot.updatedAt ?? entry.bot.createdAt ?? 0 };
     });
   }, [allEntries, needsYou, view]);

@@ -43,7 +43,7 @@ html[data-dsh-theme][data-dsh-backdrop='gradient'] body {
   html[data-dsh-theme][data-dsh-backdrop='gradient']:not([data-dsh-minimal], [data-dsh-skin='codex'], [data-dshd-window-blurred], [data-dshd-window-hidden], [data-dsh-low-power-gpu], [data-window-transparency-disabled]) body {
     --dsh-workspace-surface-blur: var(--dsh-gradient-frost, none);
     --dsh-sidebar-row-selected-blur: var(--dsh-gradient-frost, none);
-    --dsh-chrome-tab-active-blur: var(--dsh-gradient-tab-frost, none);
+    --dsh-chrome-tab-active-blur: var(--dsh-workspace-surface-blur, none);
     --dsh-gradient-composer-blur: var(--dsh-composer-backdrop-filter);
   }
 }
@@ -107,6 +107,7 @@ html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop=
 /* Full translucency wallpaper mode strips workspace card & outer chrome fills. */
 html:not([data-dsh-minimal])[data-dsh-transparent] body {
   --dsh-chrome-topbar-bg: transparent;
+  --dsh-chrome-tab-active-bg: transparent;
   --dsh-workspace-surface-bg: transparent;
   --dsh-sidebar-bg: transparent;
 }
@@ -122,6 +123,7 @@ html[data-window-transparency-disabled] body {
   --dsh-composer-backdrop-filter: none;
   --dsh-modal-backdrop-filter: none;
   --dsh-workspace-surface-blur: none;
+  --dsh-chrome-tab-active-blur: none;
   --dsh-modal-panel-bg: var(--dsh-panel-bg);
   --dsh-modal-mask-bg: var(--dsw-alias-bg-mask-1);
 }

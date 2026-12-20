@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
   botsStore,
+  resolveBotAvatarDotState,
   useBotById,
   useBotBySessionId,
   useBotsLocale,
@@ -193,6 +194,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
               </div>
               {memberBots.map((member) => {
                 const memberNeedsYou = needsYouMap[member.id] ?? member.needsYouCount ?? 0;
+                const memberDotState = resolveBotAvatarDotState(member, memberNeedsYou);
                 return (
                   <button
                     key={member.id}
@@ -209,7 +211,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
                         size={28}
                         radius={8}
                         paused={member.paused}
-                        status={member.dotState ?? undefined}
+                        status={memberDotState}
                       />
                       <span className="dsh-bots-ellipsis" style={{ fontWeight: 500 }}>{member.name}</span>
                     </div>
@@ -226,11 +228,11 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
                             ? tr('bots.avatar.status.disconnected', 'Disconnected')
                             : member.usageLimit
                               ? tr('bots.avatar.status.usageLimit', 'Usage limit reached')
-                              : member.dotState === 'working' || member.dotState === 'monitoring'
+                              : memberDotState === 'working' || memberDotState === 'monitoring'
                                 ? tr('bots.avatar.status.working', 'Working')
-                                : member.dotState === 'failed'
+                                : memberDotState === 'failed'
                                   ? tr('bots.avatar.status.failed', 'Action failed')
-                                  : member.dotState === 'permission' || member.dotState === 'unconfirmed'
+                                  : memberDotState === 'attention' || memberDotState === 'permission' || memberDotState === 'unconfirmed'
                                     ? tr('bots.avatar.status.attention', 'Needs your attention')
                                     : tr('bots.panel.idle', 'Idle')}
                       </span>
