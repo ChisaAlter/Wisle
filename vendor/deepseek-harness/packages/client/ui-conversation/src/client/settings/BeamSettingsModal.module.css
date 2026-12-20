@@ -27,7 +27,7 @@
 }
 
 .previewCard {
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
   position: relative;
   display: flex;
   align-items: center;
@@ -38,9 +38,7 @@
   border-radius: var(--dsw-radius-composer);
   corner-shape: round;
   background: var(--dsw-specific-input-major);
-  box-shadow:
-    inset 0 0 12px 1px rgba(255, 255, 255, 0.25),
-    var(--dsw-elevation-stroke);
+  box-shadow: var(--dsh-composer-shadow, inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke));
 }
 
 .previewText {

@@ -296,24 +296,25 @@ body {
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: rgba(47, 107, 255, 0.16);
   --dsh-composer-bg: #ffffff;
-  --dsh-composer-border: rgba(0, 0, 0, 0.095);
+  --dsh-composer-border: rgba(17, 20, 26, 0.15);
+  --dsh-composer-border-hover: rgba(17, 20, 26, 0.20);
   --dsh-composer-shadow:
-    0 0 0 0.5px var(--dsh-composer-border, rgba(0, 0, 0, 0.095)),
-    0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.015),
-    0 3px 10px -4px rgb(var(--dsh-shadow-rgb) / 0.02),
+    0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.15)),
+    0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.045),
+    0 3px 12px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
     0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-hover-shadow:
-    0 0 0 0.5px rgba(17, 20, 26, 0.11),
-    0 2px 4px -1px rgb(var(--dsh-shadow-rgb) / 0.04),
-    0 6px 16px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
-    0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.035),
+    0 0 0 1px rgba(17, 20, 26, 0.19),
+    0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.055),
+    0 7px 18px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
+    0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
   --dsh-composer-focus-shadow:
-    0 0 0 1px rgba(17, 20, 26, 0.13),
-    0 3px 7px -2px rgb(var(--dsh-shadow-rgb) / 0.05),
-    0 10px 24px -6px rgb(var(--dsh-shadow-rgb) / 0.075),
-    0 20px 42px -12px rgb(var(--dsh-shadow-rgb) / 0.075),
+    0 0 0 1px rgba(17, 20, 26, 0.22),
+    0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.065),
+    0 11px 26px -6px rgb(var(--dsh-shadow-rgb) / 0.095),
+    0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.40);
   --dsh-input-shadow:
     0 2px 6px -1px rgb(var(--dsh-shadow-rgb) / 0),
@@ -542,24 +543,29 @@ body[data-ds-dark-theme] {
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: rgba(94, 155, 255, 0.24);
   --dsh-composer-bg: #22252d;
+  --dsh-composer-border: var(--dsw-alias-border-l2);
+  --dsh-composer-border-hover: var(--dsw-alias-border-l3);
   --dsh-composer-shadow:
     0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
     0 1px 3px -1px rgb(0 0 0 / 0.24),
     0 4px 18px -2px rgb(0 0 0 / 0.32),
     0 12px 30px -12px rgb(0 0 0 / 0),
-    inset 0 1px 0 var(--dsh-frame-ring-highlight);
+    inset 0 1px 0 var(--dsh-frame-ring-highlight),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
   --dsh-composer-hover-shadow:
     0 0 0 0.5px var(--dsw-alias-border-l3),
     0 3px 7px -2px rgb(0 0 0 / 0.30),
     0 10px 24px -6px rgb(0 0 0 / 0.42),
     0 16px 38px -14px rgb(0 0 0 / 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-focus-shadow:
     0 0 0 1px var(--dsw-alias-border-l3),
     0 4px 10px -2px rgb(0 0 0 / 0.34),
     0 14px 32px -8px rgb(0 0 0 / 0.50),
     0 22px 48px -14px rgb(0 0 0 / 0.40),
-    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.30);
   --dsh-input-shadow:
     0 2px 6px -1px rgb(0 0 0 / 0),
     0 1px 2px rgb(0 0 0 / 0);
@@ -744,25 +750,25 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
   --dsh-bubble-user-border: rgba(37, 99, 235, 0.22);
 
   --dsh-composer-bg: #ffffff;
-  --dsh-composer-border: rgba(18, 32, 62, 0.095);
-  --dsh-composer-border-hover: rgba(18, 32, 62, 0.14);
+  --dsh-composer-border: rgba(18, 32, 62, 0.16);
+  --dsh-composer-border-hover: rgba(18, 32, 62, 0.22);
   --dsh-composer-shadow:
-    0 0 0 0.5px rgba(18, 32, 62, 0.095),
-    0 1px 2px -0.5px rgba(15, 23, 42, 0.03),
-    0 3px 10px -4px rgba(15, 23, 42, 0.045),
+    0 0 0 1px rgba(18, 32, 62, 0.16),
+    0 1px 2px -0.5px rgba(15, 23, 42, 0.05),
+    0 3px 12px -4px rgba(15, 23, 42, 0.065),
     0 10px 24px -12px rgba(15, 23, 42, 0),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-composer-hover-shadow:
-    0 0 0 0.5px rgba(18, 32, 62, 0.13),
-    0 2px 5px -1px rgba(15, 23, 42, 0.045),
-    0 7px 18px -5px rgba(15, 23, 42, 0.065),
-    0 14px 30px -12px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(18, 32, 62, 0.20),
+    0 2px 5px -1px rgba(15, 23, 42, 0.055),
+    0 7px 18px -5px rgba(15, 23, 42, 0.08),
+    0 14px 30px -12px rgba(15, 23, 42, 0.045),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
   --dsh-composer-focus-shadow:
-    0 0 0 1px rgba(18, 32, 62, 0.15),
-    0 3px 8px -2px rgba(15, 23, 42, 0.055),
-    0 11px 26px -6px rgba(15, 23, 42, 0.085),
-    0 20px 44px -12px rgba(15, 23, 42, 0.08),
+    0 0 0 1px rgba(18, 32, 62, 0.22),
+    0 3px 8px -2px rgba(15, 23, 42, 0.065),
+    0 11px 26px -6px rgba(15, 23, 42, 0.095),
+    0 20px 44px -12px rgba(15, 23, 42, 0.09),
     inset 0 0 12px 1px rgba(255, 255, 255, 0.40);
   --dsh-send-shadow: 0 2px 6px rgba(37, 99, 235, 0.26);
   --dsh-send-disabled-bg: #b4cbff;
@@ -913,19 +919,22 @@ html[data-dsh-backdrop='solid'][data-dsh-theme='deepseek']:not([data-dsh-skin]) 
     0 2px 5px -1px rgba(0, 0, 0, 0.24),
     0 6px 18px -4px rgba(0, 0, 0, 0.34),
     0 12px 30px -12px rgba(0, 0, 0, 0),
-    inset 0 1px 0 rgba(226, 238, 255, 0.08);
+    inset 0 1px 0 rgba(226, 238, 255, 0.08),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.22);
   --dsh-composer-hover-shadow:
     0 0 0 0.5px rgba(186, 212, 255, 0.18),
     0 3px 8px -2px rgba(0, 0, 0, 0.30),
     0 10px 26px -6px rgba(0, 0, 0, 0.42),
     0 18px 40px -14px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(226, 238, 255, 0.12);
+    inset 0 1px 0 rgba(226, 238, 255, 0.12),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
   --dsh-composer-focus-shadow:
     0 0 0 1px rgba(196, 218, 255, 0.24),
     0 4px 10px -2px rgba(0, 0, 0, 0.34),
     0 14px 32px -8px rgba(0, 0, 0, 0.50),
     0 24px 52px -14px rgba(0, 0, 0, 0.40),
-    inset 0 1px 0 rgba(232, 242, 255, 0.16);
+    inset 0 1px 0 rgba(232, 242, 255, 0.16),
+    inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
   --dsh-send-shadow: 0 2px 8px rgba(91, 155, 255, 0.34);
   --dsh-send-disabled-bg: #313d56;
   --dsh-send-disabled-fg: #9eb4dc;
