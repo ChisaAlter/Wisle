@@ -1,11 +1,10 @@
 rules:
   dangerous-triggers:
     ignore:
-      # Intentional post-CI/post-release triggers: both workflows strictly verify
+      # Intentional post-release trigger: cnb-mirror.yml strictly verifies
       # head_repository == github.repository, head_branch == main, and success
-      # before reading trusted main artifacts (and are asserted by scripts/ci-scope.test.mjs).
+      # before mirroring published GitHub releases (asserted by scripts/sync-cnb.test.mjs).
       - cnb-mirror.yml
-      - release.yml
   cache-poisoning:
     ignore:
       # These workflows are restricted to ChisaAlter/Wisle main / release/android-*

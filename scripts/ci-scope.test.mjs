@@ -258,7 +258,7 @@ test('only Windows desktop checks run automatically on development changes', () 
   }
 })
 
-test('development CI produces release assets on packaging runs; release has no rebuild and no PR trigger', () => {
+test('development CI produces release assets on packaging runs; release is manual-only with no rebuild and no PR trigger', () => {
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
   assert.ok(Object.hasOwn(ci.on, 'pull_request'))
@@ -310,9 +310,14 @@ test('development CI produces release assets on packaging runs; release has no r
   assert.match(uploadTestSigned.with.path, /signed-test-flat\/latest\.yml/)
   assert.equal(ci.jobs.windows.steps.filter(s => s.with?.name === 'Wisle-windows-x64').length, 1)
 
-  assert.ok(release.on.workflow_run.workflows.includes(ci.name))
-  assert.deepEqual(release.on.workflow_run.branches, ['main'])
+  assert.equal(release.on.workflow_run, undefined)
+  assert.equal(release.on.push, undefined)
   assert.equal(release.on.pull_request, undefined)
+  assert.equal(release.on.workflow_dispatch.inputs.run_id.required, true)
+  assert.equal(
+    release.jobs.publish.if,
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+  )
   assert.ok(release.jobs.publish.steps.some(s => s.run === 'node scripts/publish-release.mjs'))
   assert.ok(!release.jobs.publish.steps.some(s => /npm (test|run (dist|setup:harness))/.test(s.run || '')))
 })

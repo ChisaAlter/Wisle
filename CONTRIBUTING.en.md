@@ -19,7 +19,7 @@ Open a PR from a work branch. Explain the requested behavior, changes, and valid
 - `npm run check` matches the CI `tools` checks. `npm test` covers product behavior and `npm run test:tools` covers tooling.
 - For changes to `.github/workflows/` or `.github/actions/`, CI runs `actionlint` and `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions` in the `workflow-lint` job. You can also run both checks locally.
 - Run `npm run docs:check` for documentation changes. For [mobile web](tools/mobile-web-qa/README.md) or [bundled modules](vendor/README.md), choose checks from the corresponding guide.
-- Only bump the version and update release notes in the same PR when a release is intended. Successful main CI then publishes the installers.
+- Only bump the version and update release notes in the same PR when a release is intended. After main CI succeeds, a maintainer manually dispatches the Release workflow to publish the installers.
 
 ## Where documentation belongs
 

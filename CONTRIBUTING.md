@@ -19,7 +19,7 @@
 - `npm run check` 对应 CI 的 `tools` 检查；`npm test` 覆盖产品行为，`npm run test:tools` 覆盖工具。
 - 改动 `.github/workflows/` 或 `.github/actions/` 时，CI 的 `workflow-lint` 任务会执行 `actionlint` 和 `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions`。本地也可按需运行这两项检查。
 - 文档改动运行 `npm run docs:check`。改动[移动网页](tools/mobile-web-qa/README.md)或[内置模块](vendor/README.md)时，按对应说明选择检查。
-- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 检查成功后自动分发。
+- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 检查成功后，由维护者手动触发 Release workflow 分发。
 
 ## 文档归属
 
