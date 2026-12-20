@@ -251,4 +251,19 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(rowDeclarations('.sessionRow:not(.selected):active')?.get('transform')).toBeUndefined()
     expect(rowDeclarations('.sessionRow:focus-visible')?.get('outline-offset')).toBe('-2px')
   })
+
+  it('collapses empty session card leading and meta-trailing slots even with null list wrappers', () => {
+    expect(rowDeclarations('.cardSlot:empty')?.get('display')).toBe('none')
+    expect(
+      rowDeclarations(
+        ".cardSlot:has(> [data-slot='sidebar.session.row.leading']:only-child):not(:has(> [data-slot='sidebar.session.row.leading'] > :not([data-slot-item]:empty)))",
+      )?.get('display'),
+    ).toBe('none')
+    expect(rowDeclarations('.cardMetaTrailing:empty')?.get('display')).toBe('none')
+    expect(
+      rowDeclarations(
+        '.cardMetaTrailing:not(:has(> :not([data-slot]))):not(:has(> [data-slot] > :not([data-slot-item]:empty)))',
+      )?.get('display'),
+    ).toBe('none')
+  })
 })
