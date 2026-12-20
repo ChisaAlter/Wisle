@@ -202,6 +202,16 @@ async function auditFloatingTaskDeckAndSettings(page, outputDir, botName) {
   await assertSupervisorHeaderContract(page, botName);
 }
 
+/** @param {any} ctx @param {string} home */
+async function seedQaWorkspace(ctx, home) {
+  const qaWorkspaceDir = path.join(home, 'qa-workspace');
+  await fs.mkdir(qaWorkspaceDir, { recursive: true });
+  const workspaceController = typeof ctx.get === 'function' ? ctx.get('workspaceController') : null;
+  if (workspaceController && typeof workspaceController.create === 'function') {
+    await workspaceController.create({ path: qaWorkspaceDir });
+  }
+}
+
 await withOwnedTempDir('whale-big-fish-qa-', async (home) => {
 const priorHome = process.env.DSH_HOME, priorTelemetry = process.env.DSH_TELEMETRY_DISABLED;
 process.env.DSH_HOME = home; process.env.DSH_TELEMETRY_DISABLED = '1';
@@ -272,6 +282,7 @@ try {
     }
   }
   app.ctx.llm.registerAdapter(['scripted'], new Scripted());
+  await seedQaWorkspace(app.ctx, home);
   const url = resolveQaEntryUrl(app.ctx, port);
   console.log(`QA_URL=${url}\nQA_HOME=${home}`);
   // --serve is useful for inspecting the same candidate, with cleanup on Ctrl+C.

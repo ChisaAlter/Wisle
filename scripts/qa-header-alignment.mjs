@@ -151,7 +151,7 @@ async function dismissOnboardingIfVisible(page, timeout = 2500) {
 async function openOrCreateOrdinarySession(page, ordinaryPrompt) {
   await dismissOnboardingIfVisible(page, 1000);
   const existingRow = page.locator('[data-dsh-frame-region="sidebar"]').getByText(ordinaryPrompt).first();
-  if (await existingRow.isVisible({ timeout: 1500 }).catch(() => false)) {
+  if (await existingRow.isVisible().catch(() => false)) {
     await existingRow.click();
     await page.locator('[data-dsh-bots-conv-leading]').waitFor({ state: 'detached' });
     return;
@@ -161,15 +161,31 @@ async function openOrCreateOrdinarySession(page, ordinaryPrompt) {
   await newTabBtn.click();
   await page.locator('[data-dsh-bots-conv-leading]').waitFor({ state: 'detached' });
   await dismissOnboardingIfVisible(page, 1500);
-  const editor = page.locator('[data-composer-input], [data-lexical-editor="true"], [role="textbox"]').first();
+  const editor = page.locator('[data-composer-input][contenteditable="true"], [data-lexical-editor="true"][contenteditable="true"]').first();
   await editor.waitFor({ state: 'visible' });
-  await editor.click();
-  await page.keyboard.type(ordinaryPrompt);
   const sendBtn = page.getByRole('button', { name: /^(发送消息|Send message|发送|Send)$/i }).first();
-  if (await sendBtn.isEnabled({ timeout: 3000 }).catch(() => false)) {
-    await sendBtn.click();
-  } else {
-    await page.keyboard.press('Enter');
+  const rightbarToggle = page.locator('[data-dsh-header][data-desktop-single-header="true"]').first().locator('[data-panel-toggle="rightbar"]');
+
+  // Type into the initialized contentEditable Lexical composer and wait for Send to flip enabled
+  // (ComposerContentEditable renders contentEditable="false" until Lexical mounts, and
+  // Playwright's `isEnabled()` does not wait for a disabled button to become enabled).
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+A').catch(() => undefined);
+    await page.keyboard.press('Backspace').catch(() => undefined);
+    await page.keyboard.type(ordinaryPrompt);
+    const enabled = await page.locator('button[aria-label="发送消息"]:not([disabled]), button[aria-label="Send message"]:not([disabled]), button[aria-label="发送"]:not([disabled]), button[aria-label="Send"]:not([disabled])')
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (enabled && await sendBtn.isEnabled().catch(() => false)) {
+      await sendBtn.click();
+    } else {
+      await page.keyboard.press('Enter');
+    }
+    const mounted = await rightbarToggle.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
+    if (mounted) return;
   }
 }
 
@@ -332,6 +348,9 @@ export async function auditDesktopTabsHeaderMatrix(browser, options) {
         [],
         `Cordis Proxy inject errors during ${locale} header audit: ${cordisProxyErrors.join('; ')}`,
       );
+    } catch (error) {
+      await page.screenshot({ path: path.join(options.outputDir, `failure-${locale}.png`) }).catch(() => undefined);
+      throw error;
     } finally {
       await page.close();
     }
