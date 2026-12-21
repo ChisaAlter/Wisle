@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   MACOS_ARTIFACT,
+  MACOS_DIAGNOSTIC_ARTIFACT,
   PRIMARY_RELEASE_WORKFLOW,
   RELEASE_CANDIDATE_ARTIFACT,
   RELEASE_CANDIDATE_FILENAME,
@@ -541,8 +542,14 @@ test('I-19: artifact ID cross-check, archiveDigest cross-check, disk file verifi
   ], { encoding: 'utf8' })
   const diagParsed = await readReleaseCandidateManifest(join(dir, 'diag-out'))
   assert.equal(diagParsed.intent, 'diagnostic')
+  assert.equal(diagParsed.artifacts[0].name, MACOS_DIAGNOSTIC_ARTIFACT)
   assert.equal(diagParsed.artifacts[0].archiveDigest, archiveDigest)
+  assert.throws(() => verifyReleaseCandidate(diagParsed, trustedObj, 'primary'), /Diagnostic release candidates/)
   assert.throws(() => verifyReleaseCandidate(diagParsed, trustedObj, 'macos-supplement'), /Diagnostic release candidates/)
+  assert.throws(
+    () => verifyReleaseCandidateDigestParity({ tag_name: TAG, target_commitish: SHA }, allPublishedFiles, diagParsed),
+    /diagnostic release candidate/,
+  )
 
   // Tampering a file on disk causes verifyArtifactFilesOnDisk to reject.
   writeFileSync(join(macDir, `Wisle-${VERSION}-mac-arm64.dmg`), 'tampered-bytes')
@@ -581,4 +588,127 @@ test('verifyTrustedReleaseRun rejects non-formal workflows directly', () => {
     /build-release\.yml/,
   )
   assert.throws(() => JSON.parse(readFileSync(CLI_PATH, 'utf8')), SyntaxError)
+})
+
+test('P1-5: create binds diagnostic macOS artifacts to Wisle-macos-diagnostic-arm64 while keeping formal intents bound to Wisle-macos-arm64', async (t) => {
+  assert.equal(MACOS_DIAGNOSTIC_ARTIFACT, 'Wisle-macos-diagnostic-arm64')
+
+  const dir = mkdtempSync(join(tmpdir(), 'rc-diag-name-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const macDir = join(dir, 'mac')
+  mkdirSync(macDir)
+  writeFileSync(join(macDir, `Wisle-${VERSION}-mac-arm64.dmg`), 'dmg-bytes')
+
+  const baseCreateArgs = [
+    CLI_PATH,
+    'create',
+    '--repository', REPO,
+    '--run-id', '42001',
+    '--run-attempt', '1',
+    '--source-sha', SHA,
+    '--ref', 'refs/heads/main',
+    '--version', VERSION,
+    '--macos-dir', macDir,
+    '--macos-artifact-id', '102',
+    '--macos-signing-policy', 'unsigned',
+  ]
+
+  // 1. Default diagnostic intent emits Wisle-macos-diagnostic-arm64 and is rejected by verifyReleaseCandidate for both formal intents.
+  const diagDefaultDir = join(dir, 'diag-default')
+  execFileSync(process.execPath, [
+    ...baseCreateArgs,
+    '--output', join(diagDefaultDir, RELEASE_CANDIDATE_FILENAME),
+    '--workflow-path', '.github/workflows/release-macos-diagnostic.yml',
+    '--intent', 'diagnostic',
+    '--ci-refs-json', '[]',
+  ], { encoding: 'utf8' })
+  const diagDefault = await readReleaseCandidateManifest(diagDefaultDir)
+  assert.equal(diagDefault.intent, 'diagnostic')
+  assert.equal(diagDefault.artifacts.length, 1)
+  assert.equal(diagDefault.artifacts[0].name, 'Wisle-macos-diagnostic-arm64')
+
+  const trustedWithDiagArtifact = makeTrustedRun({}, [
+    { id: 100, name: RELEASE_CANDIDATE_ARTIFACT, expired: false },
+    { id: 102, name: MACOS_DIAGNOSTIC_ARTIFACT, expired: false },
+  ])
+  assert.throws(() => verifyReleaseCandidate(diagDefault, trustedWithDiagArtifact, 'primary'), /Diagnostic release candidates/)
+  assert.throws(() => verifyReleaseCandidate(diagDefault, trustedWithDiagArtifact, 'macos-supplement'), /Diagnostic release candidates/)
+
+  // 2. Explicit --macos-artifact-name works for diagnostic intent and remains non-promotable.
+  const diagCustomDir = join(dir, 'diag-custom')
+  execFileSync(process.execPath, [
+    ...baseCreateArgs,
+    '--output', join(diagCustomDir, RELEASE_CANDIDATE_FILENAME),
+    '--workflow-path', '.github/workflows/release-macos-diagnostic.yml',
+    '--intent', 'diagnostic',
+    '--macos-artifact-name', 'Wisle-macos-diagnostic-custom',
+    '--ci-refs-json', '[]',
+  ], { encoding: 'utf8' })
+  const diagCustom = await readReleaseCandidateManifest(diagCustomDir)
+  assert.equal(diagCustom.intent, 'diagnostic')
+  assert.equal(diagCustom.artifacts[0].name, 'Wisle-macos-diagnostic-custom')
+  assert.throws(() => verifyReleaseCandidate(diagCustom, trustedWithDiagArtifact, 'primary'), /Diagnostic release candidates/)
+  assert.throws(() => verifyReleaseCandidate(diagCustom, trustedWithDiagArtifact, 'macos-supplement'), /Diagnostic release candidates/)
+
+  // 3. Formal primary and macos-supplement intents still emit Wisle-macos-arm64.
+  const primaryDir = join(dir, 'primary')
+  execFileSync(process.execPath, [
+    ...baseCreateArgs,
+    '--output', join(primaryDir, RELEASE_CANDIDATE_FILENAME),
+    '--workflow-path', PRIMARY_RELEASE_WORKFLOW,
+    '--intent', 'primary',
+    '--ci-ref', `.github/workflows/ci-core.yml=41001:success:${SHA}`,
+  ], { encoding: 'utf8' })
+  const primaryManifest = await readReleaseCandidateManifest(primaryDir)
+  assert.equal(primaryManifest.intent, 'primary')
+  assert.equal(primaryManifest.artifacts[0].name, 'Wisle-macos-arm64')
+
+  const supplementDir = join(dir, 'supplement')
+  execFileSync(process.execPath, [
+    ...baseCreateArgs,
+    '--output', join(supplementDir, RELEASE_CANDIDATE_FILENAME),
+    '--workflow-path', PRIMARY_RELEASE_WORKFLOW,
+    '--intent', 'macos-supplement',
+    '--ci-ref', `.github/workflows/ci-core.yml=41001:success:${SHA}`,
+  ], { encoding: 'utf8' })
+  const supplementManifest = await readReleaseCandidateManifest(supplementDir)
+  assert.equal(supplementManifest.intent, 'macos-supplement')
+  assert.equal(supplementManifest.artifacts[0].name, 'Wisle-macos-arm64')
+
+  // 4. Formal intents reject overriding --macos-artifact-name to anything other than Wisle-macos-arm64.
+  for (const formalIntent of ['primary', 'macos-supplement']) {
+    assert.throws(
+      () => execFileSync(process.execPath, [
+        ...baseCreateArgs,
+        '--output', join(dir, `bad-${formalIntent}`, RELEASE_CANDIDATE_FILENAME),
+        '--workflow-path', PRIMARY_RELEASE_WORKFLOW,
+        '--intent', formalIntent,
+        '--macos-artifact-name', MACOS_DIAGNOSTIC_ARTIFACT,
+        '--ci-ref', `.github/workflows/ci-core.yml=41001:success:${SHA}`,
+      ], { encoding: 'utf8', stdio: 'pipe' }),
+      (err) => err && typeof err.stderr === 'string' && err.stderr.includes(`Formal release intent ${formalIntent} requires macOS artifact name ${MACOS_ARTIFACT}`),
+    )
+  }
+
+  // 5. Even a manually forged formal manifest carrying Wisle-macos-diagnostic-arm64 is rejected by verifyReleaseCandidate.
+  const forgedPrimary = makeCandidate({
+    intent: 'primary',
+    artifacts: [makeWindowsArtifact(), { ...makeMacosArtifact(), name: MACOS_DIAGNOSTIC_ARTIFACT }],
+  })
+  assert.throws(
+    () => verifyReleaseCandidate(forgedPrimary, makeTrustedRun({}, [
+      { id: 100, name: RELEASE_CANDIDATE_ARTIFACT, expired: false },
+      { id: 101, name: WINDOWS_ARTIFACT, expired: false },
+      { id: 102, name: MACOS_DIAGNOSTIC_ARTIFACT, expired: false },
+    ]), 'primary'),
+    /Unexpected artifact in primary release candidate/,
+  )
+  const forgedSupplement = makeCandidate({
+    intent: 'macos-supplement',
+    artifacts: [{ ...makeMacosArtifact(), name: MACOS_DIAGNOSTIC_ARTIFACT }],
+  })
+  assert.throws(
+    () => verifyReleaseCandidate(forgedSupplement, trustedWithDiagArtifact, 'macos-supplement'),
+    /darwin\/arm64/,
+  )
 })

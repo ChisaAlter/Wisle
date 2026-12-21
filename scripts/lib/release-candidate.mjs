@@ -11,6 +11,7 @@ export const RELEASE_CANDIDATE_FILENAME = 'release-candidate.json'
 export const PRIMARY_RELEASE_WORKFLOW = '.github/workflows/build-release.yml'
 export const WINDOWS_ARTIFACT = 'Wisle-windows-x64'
 export const MACOS_ARTIFACT = 'Wisle-macos-arm64'
+export const MACOS_DIAGNOSTIC_ARTIFACT = 'Wisle-macos-diagnostic-arm64'
 
 const MAX_MANIFEST_BYTES = 256 * 1024
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/
@@ -518,6 +519,9 @@ export function verifyReleaseCandidate(candidate, trustedRun, releaseIntent, exp
  */
 export function verifyReleaseCandidateDigestParity(release, files, candidate) {
   const manifest = validateReleaseCandidateManifest(candidate)
+  if (manifest.intent === 'diagnostic') {
+    fail('Refusing to mirror diagnostic release candidate')
+  }
   if (manifest.signingPolicy === 'test-signing' || manifest.artifacts.some((/** @type {any} */ artifact) => artifact.signingPolicy === 'test-signing')) {
     fail('Refusing to mirror release candidate with test-signing policy')
   }
@@ -678,10 +682,22 @@ async function readCiRefsFromFlags(flags) {
   return refs
 }
 
+/** @param {string} intent @param {string} requestedName */
+function resolveMacosArtifactName(intent, requestedName) {
+  if (requestedName) {
+    if (FORMAL_INTENTS.has(intent) && requestedName !== MACOS_ARTIFACT) {
+      fail(`Formal release intent ${intent} requires macOS artifact name ${MACOS_ARTIFACT}; got ${requestedName}`)
+    }
+    return requestedName
+  }
+  return intent === 'diagnostic' ? MACOS_DIAGNOSTIC_ARTIFACT : MACOS_ARTIFACT
+}
+
 /** @param {Record<string, string[]>} flags */
 async function runCreateCli(flags) {
   const outputPath = getFlag(flags, 'output')
   if (!outputPath) fail('--output is required for create')
+  const intent = getFlag(flags, 'intent', 'primary')
   let version = getFlag(flags, 'version')
   if (!version) version = String(JSON.parse(await readFile(resolve(process.cwd(), 'package.json'), 'utf8')).version || '')
   const artifacts = []
@@ -700,7 +716,7 @@ async function runCreateCli(flags) {
   const macosDir = getFlag(flags, 'macos-dir')
   if (macosDir) {
     artifacts.push(await buildArtifactRecordFromDir({
-      name: MACOS_ARTIFACT,
+      name: resolveMacosArtifactName(intent, getFlag(flags, 'macos-artifact-name')),
       id: getFlag(flags, 'macos-artifact-id'),
       platform: 'darwin',
       arch: 'arm64',
@@ -718,7 +734,7 @@ async function runCreateCli(flags) {
     ref: getFlag(flags, 'ref', process.env.GITHUB_REF || ''),
     version,
     tag: getFlag(flags, 'tag', `v${version}`),
-    intent: getFlag(flags, 'intent', 'primary'),
+    intent,
     artifacts,
     ciVerificationRefs: await readCiRefsFromFlags(flags),
   })
