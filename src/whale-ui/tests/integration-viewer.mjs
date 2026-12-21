@@ -365,15 +365,17 @@ test('capabilities gate disallowed actions and offline host resources before pos
 test('heavy visualization nodes render streaming placeholder until settled', async () => {
   const app = await mount();
   try {
-    const program = 'root = Col([Title("Chart"),EChart({chart:"bar",data:[{label:"A",value:1}]})])';
+    const program = 'root = Col([Title("Chart"),EChart({chart:"bar",height:360,data:[{label:"A",value:1}]})])';
     await app.render(program, { streaming: true });
     const placeholder = app.element.querySelector('.whale-streaming-placeholder');
     assert.ok(placeholder, 'streaming EChart shows placeholder skeleton');
     assert.equal(placeholder.getAttribute('aria-busy'), 'true');
-    assert.equal(app.events.filter(event => event.type === 'bundle').length, 0, 'streaming placeholder does not fetch echarts bundle');
+    assert.equal(placeholder.style.minHeight, '360px');
+    assert.equal(app.element.querySelector('[data-genui-echart]'), null, 'streaming placeholder keeps EChart canvas unmounted');
+    assert.equal(app.events.filter(event => event.type === 'bundle' && event.name === 'echarts-core.js').length, 1, 'streaming placeholder proactively prefetches echarts-core bundle');
 
     await app.render(program, { streaming: false });
     assert.equal(app.element.querySelector('.whale-streaming-placeholder'), null, 'placeholder clears after settlement');
-    assert.ok(app.events.some(event => event.type === 'bundle' && event.name === 'echarts-core.js'), 'settled EChart requests bundle');
+    assert.equal(app.events.filter(event => event.type === 'bundle' && event.name === 'echarts-core.js').length, 1, 'settled EChart reuses prefetched bundle without duplicate fetch');
   } finally { await app.close(); }
 });

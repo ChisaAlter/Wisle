@@ -348,19 +348,20 @@ test('Map switches Carto basemaps on live theme changes in place without remount
  }
 });
 
-test('Map renders streaming placeholder without initializing MapLibre while streaming and mounts once settled',async()=>{
+test('Map renders streaming placeholder without mounting MapLibre while prefetching engine and mounts once settled',async()=>{
  const originalFetch=globalThis.fetch, probe=installMapEngineProbe(), requests=[];
  globalThis.fetch=async(url,init)=>{requests.push({url,signal:init.signal});return {ok:true,json:async()=>({points:[[35,139],[36,140]]})}};
  let app;
  try{
-  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true)])',{isStreaming:true});
+  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true, null, 380)])',{isStreaming:true});
   const placeholder=app.element.querySelector('.whale-streaming-placeholder');
   assert.ok(placeholder,'Map must render streaming placeholder while isStreaming is true');
   assert.equal(placeholder.getAttribute('role'),'status');
   assert.equal(placeholder.getAttribute('aria-busy'),'true');
-  assert.equal(probe.loads.length,0,'MapLibre engine must not load while streaming');
+  assert.equal(placeholder.style.minHeight,'380px');
+  assert.deepEqual(probe.loads,['maplibre'],'MapLibre engine proactively prefetches while streaming');
   assert.equal(probe.maps.length,0,'MapLibre must not mount while streaming');
-  assert.equal(requests.length,0,'Street route must not fetch while streaming');
+  assert.equal(requests.length,0,'Street route waits for marker stabilization before pre-warming');
 
   await app.change({isStreaming:false});
   assert.equal(app.element.querySelector('.whale-streaming-placeholder'),null,'placeholder clears after streaming ends');

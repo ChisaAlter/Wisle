@@ -7,21 +7,31 @@ import { color, colorSchema, content, define, Feedback, Glyph, imageUrl, radius,
 export { Chart } from "./chart";
 
 const fit = z.enum(["cover", "contain"]);
+const STREAMING_SEARCH_DEBOUNCE_MS = 350;
 function ImageSearch({ query, aspectRatio = 1.5, radius: rounding, fit: fitMode = "cover" }: any) {
+  const streaming = useIsStreaming();
+  const [effectiveQuery, setEffectiveQuery] = useState<string>(() => (streaming ? "" : query));
   const [result, setResult] = useState<{ query: string; images: string[]; error?: string }>({ query, images: [] });
   const [index, setIndex] = useState(0), [retry, setRetry] = useState(0);
   useEffect(() => {
-    const controller = new AbortController(); setIndex(0); setResult({ query, images: [] });
+    if (!streaming) { setEffectiveQuery(query); return; }
+    if (!query.trim()) { setEffectiveQuery(""); return; }
+    const timer = window.setTimeout(() => setEffectiveQuery(query), STREAMING_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [query, streaming]);
+  useEffect(() => {
+    if (!effectiveQuery && (streaming || query !== "")) return;
+    const controller = new AbortController(); setIndex(0); setResult({ query: effectiveQuery, images: [] });
     const load = async () => {
       try {
-        const response = await fetch(`/api/image-search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        const response = await fetch(`/api/image-search?q=${encodeURIComponent(effectiveQuery)}`, { signal: controller.signal });
         const json = await response.json(); if (!response.ok) throw new Error(json.error?.message ?? t("imageSearchFailed"));
         const images = (Array.isArray(json.images) ? json.images : []).filter((src: unknown): src is string => typeof src === "string" && !!imageUrl(src));
-        if (!controller.signal.aborted) setResult({ query, images, error: images.length ? undefined : t("noImages") });
-      } catch (error) { if (!controller.signal.aborted) setResult({ query, images: [], error: error instanceof Error ? error.message : t("imageSearchFailed") }); }
+        if (!controller.signal.aborted) setResult({ query: effectiveQuery, images, error: images.length ? undefined : t("noImages") });
+      } catch (error) { if (!controller.signal.aborted) setResult({ query: effectiveQuery, images: [], error: error instanceof Error ? error.message : t("imageSearchFailed") }); }
     };
     void load(); return () => controller.abort();
-  }, [query, retry]);
+  }, [effectiveQuery, retry]);
   const current: { query: string; images: string[]; error?: string } = result.query === query ? result : { query, images: [] };
   const src = current.images[index];
   return <div className="whale-image" style={{ aspectRatio: Math.max(.1, aspectRatio), borderRadius: radius(rounding) }}>{src ? <img src={src} alt={query} loading="lazy" style={{ objectFit: fitMode }} onError={() => { if (index + 1 < current.images.length) setIndex(index + 1); else setResult({ query, images: [], error: t("imagesFailed") }); }} /> : <div className="whale-image-status"><Glyph name="image" size={24} /><Feedback error={!!current.error}>{current.error ?? t("loadingImage")}</Feedback>{current.error && <button type="button" className="whale-button" data-variant="ghost" data-size="sm" onClick={() => setRetry(retry + 1)}>{t("retry")}</button>}</div>}</div>;
@@ -41,8 +51,8 @@ export const YouTube = define("YouTube", { video: z.string(), title: z.string().
   const id = youtubeId(p.video); return id ? <iframe className="whale-youtube" title={p.title ?? t("video")} src={`https://www.youtube-nocookie.com/embed/${id}`} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <Feedback error>{t("invalidVideo")}</Feedback>;
 });
 function FlashcardView(p: any) {
-  const [flipped, setFlipped] = useComponentState("flipped", false), streaming = useIsStreaming();
-  return <button type="button" className="whale-flashcard" data-flipped={flipped || undefined} aria-pressed={flipped} disabled={streaming} onClick={() => setFlipped(!flipped)}><span className="whale-flashcard-face">{p.render(flipped ? p.back : p.front)}</span><span className="whale-caption">{flipped ? t("showFront") : p.hint ?? t("reveal")}</span><span className="whale-sr-only">{flipped ? t("back") : t("front")}</span></button>;
+  const [flipped, setFlipped] = useComponentState("flipped", false);
+  return <button type="button" className="whale-flashcard" data-flipped={flipped || undefined} aria-pressed={flipped} onClick={() => setFlipped(!flipped)}><span className="whale-flashcard-face">{p.render(flipped ? p.back : p.front)}</span><span className="whale-caption">{flipped ? t("showFront") : p.hint ?? t("reveal")}</span><span className="whale-sr-only">{flipped ? t("back") : t("front")}</span></button>;
 }
 export const Flashcard = define("Flashcard", { front: content, back: content, hint: z.string().optional() }, "Tap to reveal a flashcard answer; flipped state persists across remounts.", (p, render) => <FlashcardView {...p} render={render} />);
 function CelebrationView({ when }: { when: boolean }) {

@@ -59,12 +59,49 @@ type HostContext = {
   capabilities: Required<WhaleCapabilities>;
 };
 
-class RenderBoundary extends Component<{ program: string; children: ReactNode; onError: (message: string) => void }, { error: string | null; program: string }> {
+const FALLBACK_MAX_LINES = 12;
+const FALLBACK_MAX_CHARS = 600;
+
+function buildFallbackExcerpt(source: string): string {
+  const trimmed = source.trim();
+  if (!trimmed) return '';
+  const lines = trimmed.split(/\r?\n/);
+  const slicedLines = lines.slice(0, FALLBACK_MAX_LINES);
+  let excerpt = slicedLines.join('\n');
+  let truncated = lines.length > FALLBACK_MAX_LINES;
+  if (excerpt.length > FALLBACK_MAX_CHARS) {
+    excerpt = excerpt.slice(0, FALLBACK_MAX_CHARS).trimEnd();
+    truncated = true;
+  }
+  return truncated ? `${excerpt}\n…` : excerpt;
+}
+
+function FallbackCard({ locale, program, error, hasDiagnostics }: { locale: 'zh' | 'en'; program: string; error?: string | null; hasDiagnostics?: boolean }) {
+  const excerpt = buildFallbackExcerpt(program);
+  const title = error
+    ? (locale === 'zh' ? '渲染时遇到问题' : 'Something went wrong while rendering')
+    : (locale === 'zh' ? '无法完整渲染此视图' : 'Unable to render this view');
+  const note = hasDiagnostics
+    ? (locale === 'zh' ? '以下为原始内容摘录，可展开下方诊断查看详情。' : 'Showing a readable excerpt below. Expand diagnostics for details.')
+    : (locale === 'zh' ? '以下为原始内容摘录。' : 'Showing a readable excerpt below.');
+  return (
+    <section className="whale-viewer-fallback" role={error ? 'alert' : 'region'} aria-label={title}>
+      <div className="whale-viewer-fallback-head">
+        <strong className="whale-viewer-fallback-title">{title}</strong>
+        {!error && <p className="whale-viewer-fallback-note">{note}</p>}
+      </div>
+      {error && <p className="whale-viewer-error">{error}</p>}
+      {excerpt && <pre className="whale-viewer-fallback-excerpt"><code>{excerpt}</code></pre>}
+    </section>
+  );
+}
+
+class RenderBoundary extends Component<{ program: string; rawProgram: string; locale: 'zh' | 'en'; children: ReactNode; onError: (message: string) => void }, { error: string | null; program: string }> {
   state = { error: null as string | null, program: this.props.program };
   static getDerivedStateFromProps(props: { program: string }, state: { program: string }) { return props.program !== state.program ? { error: null, program: props.program } : null; }
   static getDerivedStateFromError(error: Error) { return { error: error.message }; }
   componentDidCatch(error: Error) { this.props.onError(error.message); }
-  render() { return this.state.error ? <p role="alert" className="whale-viewer-error">{this.state.error}</p> : this.props.children; }
+  render() { return this.state.error ? <FallbackCard locale={this.props.locale} program={this.props.rawProgram} error={this.state.error} /> : this.props.children; }
 }
 
 function Viewer() {
@@ -82,6 +119,8 @@ function Viewer() {
   const reported = useRef('');
   const panelSource = useRef('');
   const currentKey = useRef('');
+  const streamingRef = useRef(false);
+  const measureRef = useRef<(() => void) | null>(null);
 
   const fault = useCallback((error: unknown, phase: Diagnostic['phase'] = 'render') => {
     setHostFault({ key: currentKey.current, error: { phase, code: 'runtime-error', message: error instanceof Error ? error.message : String(error) } });
@@ -163,7 +202,13 @@ function Viewer() {
     const assets = new Map<string, Promise<Uint8Array>>();
     const bytes = (name: string) => {
       let task = assets.get(name);
-      if (!task) { task = bridge.bundle(name); assets.set(name, task); }
+      if (!task) {
+        task = bridge.bundle(name).catch(error => {
+          if (assets.get(name) === task) assets.delete(name);
+          throw error;
+        });
+        assets.set(name, task);
+      }
       return task;
     };
     setGenuiBundleLoader(bytes);
@@ -193,29 +238,44 @@ function Viewer() {
     };
   }, [bridge, store, fault]);
 
+  streamingRef.current = renderDoc?.streaming === true;
+
   useEffect(() => {
     const element = root.current;
     if (!element) return;
     let frame = 0;
     let lastHeight = 0;
+    let streamFloor = 0;
     let lastTitle = '';
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const height = Math.ceil(element.getBoundingClientRect().height);
+        const rawHeight = Math.ceil(element.getBoundingClientRect().height);
+        let height = rawHeight;
+        if (streamingRef.current) {
+          streamFloor = Math.max(streamFloor, rawHeight);
+          height = streamFloor;
+        } else {
+          streamFloor = 0;
+        }
         if (height !== lastHeight) { lastHeight = height; bridge.post({ type: 'height', height }); }
         const title = (element.querySelector('h1, h2, h3, [role="heading"]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
         if (title !== lastTitle) { lastTitle = title; bridge.post({ type: 'title', title }); }
       });
     };
+    measureRef.current = measure;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     const content = new MutationObserver(measure);
     content.observe(element, { childList: true, subtree: true, characterData: true });
     measure();
     bridge.post({ type: 'ready' });
-    return () => { observer.disconnect(); content.disconnect(); cancelAnimationFrame(frame); };
+    return () => { measureRef.current = null; observer.disconnect(); content.disconnect(); cancelAnimationFrame(frame); };
   }, [bridge]);
+
+  useEffect(() => {
+    measureRef.current?.();
+  }, [renderDoc?.streaming]);
 
   useEffect(() => {
     if (!hostContext) return;
@@ -273,15 +333,24 @@ function Viewer() {
     else throw new Error(`Action "${event.type}" is not supported.`);
     return { ok: true };
   }, [bridge]);
+  const locale = hostContext?.locale === 'zh' ? 'zh' : 'en';
+  const compileFailed = compiled?.failed === true;
+  const hasRenderedRoot = !stateError && compiled !== null && !compileFailed && parse !== null && parse.root !== null;
+  const showFallback = !!renderDoc && !renderDoc.streaming && renderDoc.program.trim().length > 0 && !hasRenderedRoot
+    && (compileFailed || parseResult?.key === sourceKey || !!stateError);
   return <main ref={root} className="whale-viewer-root">
-    {renderDoc && compiled && !stateError && <RenderDiagnosticsContext.Provider value={renderDiagnosticsOwner}>
-      <RenderBoundary program={compiled.program} onError={fault}>
+    {renderDoc && compiled && !stateError && !compileFailed && <RenderDiagnosticsContext.Provider value={renderDiagnosticsOwner}>
+      <RenderBoundary program={compiled.program} rawProgram={renderDoc.program} locale={locale} onError={fault}>
         <Renderer response={compiled.program} library={library} isStreaming={renderDoc.streaming} store={store}
           initialState={initialState.current?.values ?? {}} onAction={onAction} onError={onError} onParseResult={onParseResult} />
       </RenderBoundary>
     </RenderDiagnosticsContext.Provider>}
-    {!renderDoc?.streaming && diagnostics.length > 0 && <details className="whale-viewer-diagnostics" open>
-      <summary>{hostContext?.locale === 'zh' ? '界面诊断' : 'Interface diagnostics'}</summary>
+    {showFallback && renderDoc && <FallbackCard locale={locale} program={renderDoc.program} hasDiagnostics={diagnostics.length > 0} />}
+    {!renderDoc?.streaming && diagnostics.length > 0 && <details className="whale-viewer-diagnostics">
+      <summary>
+        <span>{locale === 'zh' ? '界面诊断' : 'Interface diagnostics'}</span>
+        <span className="whale-viewer-diagnostics-count" aria-label={locale === 'zh' ? `${diagnostics.length} 项诊断` : `${diagnostics.length} diagnostics`}>{diagnostics.length}</span>
+      </summary>
       <ul>{diagnostics.map((diagnostic, index) => <li key={`${diagnostic.code}:${index}`}>{diagnostic.path ? `${diagnostic.path}: ` : ''}{diagnostic.message}</li>)}</ul>
     </details>}
   </main>;

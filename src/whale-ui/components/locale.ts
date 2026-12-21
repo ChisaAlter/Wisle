@@ -9,6 +9,7 @@ export const messages = {
   timer: ["Timer", "计时器"], start: ["Start", "开始"], pause: ["Pause", "暂停"], reset: ["Reset", "重置"], details: ["Details", "详情"], scrollableItems: ["Scrollable items", "可滚动列表"], table: ["Data table", "数据表"],
   video: ["YouTube video", "YouTube 视频"], invalidVideo: ["Invalid YouTube video URL or ID", "YouTube 视频链接或 ID 无效"], front: ["Front of flashcard; reveal answer", "闪卡正面；点击显示答案"], back: ["Back of flashcard; show front", "闪卡背面；点击显示正面"], showFront: ["Show front", "查看正面"], reveal: ["Reveal answer", "查看答案"], celebration: ["Celebration", "庆祝"], congratulations: ["Congratulations!", "恭喜！"],
   streetRouteUnavailable: ["Street route unavailable", "街道路线不可用"], noRoute: ["No street route found", "未找到街道路线"], route: ["Route", "路线"], mapTilesUnavailable: ["Map tiles unavailable", "地图图层加载失败"], mapFailed: ["Map could not be loaded", "地图加载失败"], streetMap: ["Street map", "街道地图"], noLocations: ["No valid map locations", "暂无有效的地图位置"], retryMap: ["Reload map", "重新加载地图"], loadingRoute: ["Loading street route…", "正在加载街道路线…"],
+  streamingMap: ["Preparing map…", "正在准备地图…"], streamingEchart: ["Preparing chart…", "正在准备图表…"], streamingPlot: ["Preparing plot…", "正在准备函数图像…"], streamingScene3d: ["Preparing 3D scene…", "正在准备 3D 场景…"], streamingMermaid: ["Preparing diagram…", "正在准备流程图…"], streamingDiagram: ["Preparing diagram…", "正在准备示意图…"], streamingVisual: ["Preparing view…", "正在准备视图…"],
   html: ["Interactive HTML", "交互式 HTML"], drawing: ["Interactive drawing", "交互式绘图"],
 } as const;
 export type MessageKey = keyof typeof messages;
