@@ -179,6 +179,7 @@ jobs:
           name: Wisle-macos-chrome-evidence
           path: dist/macos-chrome-evidence
           if-no-files-found: warn
+          overwrite: true
           retention-days: 30
       - id: upload_macos
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -187,6 +188,7 @@ jobs:
           name: Wisle-macos-diagnostic-arm64
           path: dist/Wisle-*.dmg
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
       - name: Emit non-releasable diagnostic provenance manifest
         if: success()
@@ -209,6 +211,7 @@ jobs:
             --ref "$GITHUB_REF" \
             --intent diagnostic \
             --macos-dir "$RUNNER_TEMP/whale-macos-diagnostic-dmg" \
+            --macos-artifact-name Wisle-macos-diagnostic-arm64 \
             --macos-artifact-id "$MAC_ARTIFACT_ID" \
             --macos-signing-policy "$MAC_SIGNING_POLICY" \
             --ci-refs-json '[]'
@@ -218,6 +221,7 @@ jobs:
           name: Wisle-macos-diagnostic-manifest
           path: ${{ runner.temp }}/whale-macos-diagnostic-manifest/diagnostic-manifest.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: success() && inputs.source_tag != ''
@@ -225,4 +229,5 @@ jobs:
           name: Wisle-macos-build-source
           path: ${{ runner.temp }}/whale-macos-build-tools/macos-build-source.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 30

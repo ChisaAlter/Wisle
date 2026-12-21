@@ -29,6 +29,10 @@ jobs:
       plan_version: ${{ steps.plan.outputs.plan_version }}
       event_intent: ${{ steps.plan.outputs.event_intent }}
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
+      run_harness_source: ${{ steps.plan.outputs.run_harness_source }}
+      run_harness_built: ${{ steps.plan.outputs.run_harness_built }}
+      run_assembly_verify: ${{ steps.plan.outputs.run_assembly_verify }}
+      run_windows_harness: ${{ steps.plan.outputs.run_windows_harness }}
       linux_source_shards: ${{ steps.plan.outputs.linux_source_shards }}
       linux_built_shards: ${{ steps.plan.outputs.linux_built_shards }}
       windows_harness_shards: ${{ steps.plan.outputs.windows_harness_shards }}
@@ -58,6 +62,7 @@ jobs:
           name: ci-plan-nightly
           path: work/ci-plan.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   linux-build:
@@ -83,71 +88,21 @@ jobs:
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
       - name: Package Linux nightly build bundle
-        env:
-          BUILD_BUNDLE_NAME: nightly-build-linux.tar.gz
-        run: |
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-            import { join } from "node:path";
-            const paths = [];
-            const addIfExists = (p) => { if (existsSync(p)) paths.push(p); };
-            addIfExists("vendor/deepseek-harness/.dsh-build");
-            addIfExists("vendor/deepseek-harness/apps/cli/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop-host/lib");
-            addIfExists("vendor/deepseek-harness/apps/plugin-market-generator/lib");
-            addIfExists("vendor/deepseek-harness/apps/web/dist");
-            addIfExists("vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts");
-            addIfExists("src/renderer/whale-ui");
-            addIfExists("mobile/web/whale-ui");
-            addIfExists("src/main/preview-guest-preload.bundle.js");
-            const collectGlob = (base, depth, leafNames, exclude = new Set()) => {
-              if (!existsSync(base)) return;
-              const walk = (dir, rem) => {
-                for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-                  if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-                  const rel = `${dir}/${entry.name}`;
-                  if (rem === 1) {
-                    for (const leaf of leafNames) {
-                      const target = `${rel}/${leaf}`;
-                      if (!exclude.has(target) && existsSync(target)) paths.push(target);
-                    }
-                  } else {
-                    walk(rel, rem - 1);
-                  }
-                }
-              };
-              walk(base, depth);
-            };
-            collectGlob("vendor/deepseek-harness/packages", 2, ["lib"], new Set(["vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib"]));
-            collectGlob("vendor/deepseek-harness/vendor", 1, ["lib"]);
-            collectGlob("vendor/deepseek-harness/native/system/packages", 1, ["bin", "lib"]);
-            mkdirSync("work/build-bundle", { recursive: true });
-            const listPath = join("work/build-bundle", "files.txt");
-            const archivePath = join("work/build-bundle", process.env.BUILD_BUNDLE_NAME);
-            writeFileSync(listPath, paths.join("\n") + "\n", "utf8");
-            execFileSync("tar", ["-czf", archivePath, "-T", listPath], { stdio: "inherit" });
-            const sha256 = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
-            writeFileSync(
-              join("work/build-bundle", "manifest.json"),
-              JSON.stringify({ schemaVersion: 1, sourceSha: process.env.GITHUB_SHA, os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH, archive: process.env.BUILD_BUNDLE_NAME, sha256 }, null, 2) + "\n",
-              "utf8",
-            );
-          '
+        run: node scripts/ci-build-bundle.mjs pack --flavor linux --out-dir work/build-bundle --name nightly-build-linux
       - name: Upload Linux nightly build bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nightly-build-linux
           path: |
             work/build-bundle/nightly-build-linux.tar.gz
-            work/build-bundle/manifest.json
+            work/build-bundle/nightly-build-linux.sha256.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   linux-harness-source:
     needs: plan
+    if: needs.plan.outputs.run_harness_source == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -194,10 +149,12 @@ jobs:
           name: nightly-shard-report-${{ matrix.shard.id }}
           path: work/shard-reports/${{ matrix.shard.id }}.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   linux-harness-built:
     needs: [plan, linux-build]
+    if: needs.plan.outputs.run_harness_built == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -231,17 +188,7 @@ jobs:
           mkdir -p work/shard-reports work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-nightly --dir work
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nightly-build-linux --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name nightly-build-linux
       - name: Run full Linux built Harness shard
         env:
           CI_PLAN_PATH: work/ci-plan.json
@@ -256,7 +203,50 @@ jobs:
           name: nightly-shard-report-${{ matrix.shard.id }}
           path: work/shard-reports/${{ matrix.shard.id }}.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
+
+  harness-assembly:
+    needs: [plan, linux-build]
+    if: needs.plan.outputs.run_assembly_verify == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: 'true'
+      - run: npm ci --ignore-scripts
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download nightly plan and Linux build bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-nightly --dir work
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nightly-build-linux --dir work/build-bundle
+          node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name nightly-build-linux
+      - name: Verify client UI catalog
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog
+      - name: Malformed tool recovery
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"
+      - name: Bundle assembly contracts
+        env:
+          CI_PLAN_PATH: work/ci-plan.json
+        run: node scripts/ci-scope.mjs --run-assembly-contracts
 
   windows-build:
     needs: plan
@@ -287,72 +277,21 @@ jobs:
         run: npm run prepare:whale-ui
       - name: Package Windows nightly build bundle
         shell: bash
-        env:
-          BUILD_BUNDLE_NAME: nightly-build-windows.tar.gz
-        run: |
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-            import { join } from "node:path";
-            const paths = [];
-            const addIfExists = (p) => { if (existsSync(p)) paths.push(p); };
-            addIfExists("vendor/deepseek-harness/.dsh-build");
-            addIfExists("vendor/deepseek-harness/apps/cli/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop-host/lib");
-            addIfExists("vendor/deepseek-harness/apps/plugin-market-generator/lib");
-            addIfExists("vendor/deepseek-harness/apps/web/dist");
-            addIfExists("vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts");
-            addIfExists("src/renderer/whale-ui");
-            addIfExists("mobile/web/whale-ui");
-            addIfExists("src/main/preview-guest-preload.bundle.js");
-            const collectGlob = (base, depth, leafNames, exclude = new Set()) => {
-              if (!existsSync(base)) return;
-              const walk = (dir, rem) => {
-                for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-                  if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-                  const rel = `${dir}/${entry.name}`;
-                  if (rem === 1) {
-                    for (const leaf of leafNames) {
-                      const target = `${rel}/${leaf}`;
-                      if (!exclude.has(target) && existsSync(target)) paths.push(target);
-                    }
-                  } else {
-                    walk(rel, rem - 1);
-                  }
-                }
-              };
-              walk(base, depth);
-            };
-            collectGlob("vendor/deepseek-harness/packages", 2, ["lib"], new Set(["vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib"]));
-            collectGlob("vendor/deepseek-harness/packages/computer-use", 1, ["native/bin"]);
-            collectGlob("vendor/deepseek-harness/vendor", 1, ["lib"]);
-            collectGlob("vendor/deepseek-harness/native/system/packages", 1, ["bin", "lib"]);
-            mkdirSync("work/build-bundle", { recursive: true });
-            const listPath = join("work/build-bundle", "files.txt");
-            const archivePath = join("work/build-bundle", process.env.BUILD_BUNDLE_NAME);
-            writeFileSync(listPath, paths.join("\n") + "\n", "utf8");
-            execFileSync("tar", ["-czf", archivePath, "-T", listPath], { stdio: "inherit" });
-            const sha256 = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
-            writeFileSync(
-              join("work/build-bundle", "manifest.json"),
-              JSON.stringify({ schemaVersion: 1, sourceSha: process.env.GITHUB_SHA, os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH, archive: process.env.BUILD_BUNDLE_NAME, sha256 }, null, 2) + "\n",
-              "utf8",
-            );
-          '
+        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name nightly-build-windows
       - name: Upload Windows nightly build bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nightly-build-windows
           path: |
             work/build-bundle/nightly-build-windows.tar.gz
-            work/build-bundle/manifest.json
+            work/build-bundle/nightly-build-windows.sha256.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   windows-harness:
     needs: [plan, windows-build]
+    if: needs.plan.outputs.run_windows_harness == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -388,17 +327,7 @@ jobs:
           mkdir -p work/shard-reports work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-nightly --dir work
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nightly-build-windows --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name nightly-build-windows
       - name: Run full W2 Windows Harness shard
         env:
           CI_PLAN_PATH: work/ci-plan.json
@@ -413,6 +342,7 @@ jobs:
           name: nightly-shard-report-${{ matrix.shard.id }}
           path: work/shard-reports/${{ matrix.shard.id }}.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   linux-desktop:
@@ -449,21 +379,16 @@ jobs:
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nightly-build-linux --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name nightly-build-linux
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Install Whale UI test dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Whale UI behavior tests
-        run: npm run test:whale-ui
+        run: |
+          set -euo pipefail
+          test -f src/renderer/whale-ui/host.cjs
+          node --test src/whale-ui/tests/*.mjs
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Allow Chromium sandbox user namespaces
@@ -485,6 +410,7 @@ jobs:
           name: nightly-source-ui-walk-${{ runner.os }}
           path: work/source-ui-walk
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       - name: Maturity eval harness
         run: |
@@ -547,6 +473,7 @@ jobs:
           name: nightly-source-ui-walk-${{ runner.os }}
           path: work/source-ui-walk
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
   windows-packaging-smoke:
@@ -584,17 +511,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nightly-build-windows --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name nightly-build-windows
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
       - name: Verify macOS release icon dimensions
@@ -622,30 +539,37 @@ jobs:
   nightly-gate:
     name: Nightly Gate
     if: always()
-    needs: [plan, linux-build, linux-harness-source, linux-harness-built, windows-build, windows-harness, linux-desktop, macos-desktop, windows-packaging-smoke]
+    needs: [plan, linux-build, linux-harness-source, linux-harness-built, harness-assembly, windows-build, windows-harness, linux-desktop, macos-desktop, windows-packaging-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Verify Nightly Gate results
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Download nightly validation plan and shard reports
+        if: needs.plan.result == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/shard-reports work/shard-reports-raw
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-nightly --dir work
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'nightly-shard-report-*' --dir work/shard-reports-raw || true
+          find work/shard-reports-raw -type f -name '*.json' -exec cp {} work/shard-reports/ \;
+      - name: Verify Nightly Gate contract
+        env:
+          CI_PLATFORM: nightly
+          CI_PLAN_PATH: work/ci-plan.json
+          CI_REPORTS_DIR: work/shard-reports
           RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
           INCLUDE_LINUX: ${{ inputs.include_linux_tests }}
           INCLUDE_MACOS: ${{ inputs.include_macos_tests }}
           INCLUDE_PACKAGING: ${{ inputs.include_packaging_smoke }}
-        run: |
-          node --input-type=module -e '
-            const results = JSON.parse(process.env.RESULTS);
-            const optional = new Set();
-            if (process.env.EVENT_NAME === "workflow_dispatch") {
-              if (process.env.INCLUDE_LINUX === "false") optional.add("linux-desktop");
-              if (process.env.INCLUDE_MACOS === "false") optional.add("macos-desktop");
-              if (process.env.INCLUDE_PACKAGING === "false") optional.add("windows-packaging-smoke");
-            }
-            for (const [name, job] of Object.entries(results)) {
-              console.log(`${name}: ${job.result}`);
-              if (job.result === "success") continue;
-              if (job.result === "skipped" && optional.has(name)) continue;
-              process.exitCode = 1;
-            }
-          '
+        run: node scripts/ci-scope.mjs --verify-gate

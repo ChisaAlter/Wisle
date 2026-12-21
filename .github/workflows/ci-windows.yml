@@ -57,6 +57,7 @@ jobs:
           name: ci-plan-windows
           path: work/ci-plan.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   windows-tools-contracts:
@@ -119,77 +120,16 @@ jobs:
         run: node --test scripts/windows-sandbox-revoke.test.mjs
       - name: Package Windows Harness and Whale UI build bundle
         shell: bash
-        env:
-          BUILD_BUNDLE_NAME: windows-build-x64.tar.gz
-        run: |
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-            import { join } from "node:path";
-            const paths = [];
-            const addIfExists = (p) => { if (existsSync(p)) paths.push(p); };
-            addIfExists("vendor/deepseek-harness/.dsh-build");
-            addIfExists("vendor/deepseek-harness/apps/cli/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop/lib");
-            addIfExists("vendor/deepseek-harness/apps/desktop-host/lib");
-            addIfExists("vendor/deepseek-harness/apps/plugin-market-generator/lib");
-            addIfExists("vendor/deepseek-harness/apps/web/dist");
-            addIfExists("vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts");
-            addIfExists("src/renderer/whale-ui");
-            addIfExists("mobile/web/whale-ui");
-            addIfExists("src/main/preview-guest-preload.bundle.js");
-            const collectGlob = (base, depth, leafNames, exclude = new Set()) => {
-              if (!existsSync(base)) return;
-              const walk = (dir, rem) => {
-                for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-                  if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-                  const rel = `${dir}/${entry.name}`;
-                  if (rem === 1) {
-                    for (const leaf of leafNames) {
-                      const target = `${rel}/${leaf}`;
-                      if (!exclude.has(target) && existsSync(target)) paths.push(target);
-                    }
-                  } else {
-                    walk(rel, rem - 1);
-                  }
-                }
-              };
-              walk(base, depth);
-            };
-            collectGlob("vendor/deepseek-harness/packages", 2, ["lib"], new Set(["vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib"]));
-            collectGlob("vendor/deepseek-harness/packages/computer-use", 1, ["native/bin"]);
-            collectGlob("vendor/deepseek-harness/vendor", 1, ["lib"]);
-            collectGlob("vendor/deepseek-harness/native/system/packages", 1, ["bin", "lib"]);
-            if (paths.length === 0) throw new Error("No Windows build outputs found to archive");
-            mkdirSync("work/build-bundle", { recursive: true });
-            const listPath = join("work/build-bundle", "files.txt");
-            const archivePath = join("work/build-bundle", process.env.BUILD_BUNDLE_NAME);
-            writeFileSync(listPath, paths.join("\n") + "\n", "utf8");
-            execFileSync("tar", ["-czf", archivePath, "-T", listPath], { stdio: "inherit" });
-            const sha256 = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
-            writeFileSync(
-              join("work/build-bundle", "manifest.json"),
-              JSON.stringify({
-                schemaVersion: 1,
-                sourceSha: process.env.GITHUB_SHA,
-                os: process.env.RUNNER_OS,
-                arch: process.env.RUNNER_ARCH,
-                archive: process.env.BUILD_BUNDLE_NAME,
-                sha256,
-                entries: paths.length,
-              }, null, 2) + "\n",
-              "utf8",
-            );
-          '
+        run: node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Upload Windows Harness build bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-build-x64
           path: |
             work/build-bundle/windows-build-x64.tar.gz
-            work/build-bundle/manifest.json
+            work/build-bundle/windows-build-x64.sha256.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   windows-harness:
@@ -239,17 +179,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Run planned Windows Harness shard
         env:
           CI_PLAN_PATH: work/ci-plan.json
@@ -264,6 +194,7 @@ jobs:
           name: windows-shard-report-${{ matrix.shard.id }}
           path: work/shard-reports/${{ matrix.shard.id }}.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 7
 
   windows-desktop:
@@ -302,21 +233,17 @@ jobs:
           set -euo pipefail
           mkdir -p work/build-bundle
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build-x64 --dir work/build-bundle
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
-            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
-            const archive = `work/build-bundle/${m.archive}`;
-            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
-            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
-            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
-          '
+          node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64
       - name: Ensure vendored plugin runtime dependencies
         run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Install Whale UI test dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Whale UI behavior tests
-        run: npm run test:whale-ui
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f src/renderer/whale-ui/host.cjs
+          node --test src/whale-ui/tests/*.mjs
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Remote transport and fork delta tests
@@ -339,6 +266,7 @@ jobs:
           name: source-ui-walk-${{ runner.os }}
           path: work/source-ui-walk
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
       - name: Update download network recovery
         run: npm run qa:update-download

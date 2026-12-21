@@ -59,7 +59,7 @@ test('setup-whale composite action enforces release isolation, out-of-workspace 
   assert.match(envRun, /isPr && !harnessChanged && !isRelease/);
 });
 
-test('Harness stage restores cannot overwrite the checked-in sidebar or native sources', () => {
+test('Harness stage restores include vendor/im/*/lib and apps/cli/docs and cannot overwrite the checked-in sidebar or native sources', () => {
   const action = readYaml('.github/actions/setup-whale/action.yml');
   const { path: paths, key, 'restore-keys': restoreKeys } = action.runs.steps
     .find((step) => step.name === 'Cache deepseek-harness stage artifacts').with;
@@ -67,10 +67,13 @@ test('Harness stage restores cannot overwrite the checked-in sidebar or native s
   const sidebar = `${vendor}/packages/client/ui-codex-sidebar/lib`;
   const patterns = paths.trim().split(/\r?\n/);
   assert.ok(patterns.indexOf(`!${sidebar}`) > patterns.indexOf(`${vendor}/packages/*/*/lib`));
+  assert.ok(patterns.includes(`${vendor}/vendor/im/*/lib`), 'dsh-stages cache must include vendor/im/*/lib (P1-2)');
+  assert.ok(patterns.includes(`${vendor}/apps/cli/docs`), 'dsh-stages cache must include apps/cli/docs (P1-2)');
   const native = patterns.filter((pattern) => pattern.startsWith(`${vendor}/native/system/packages`));
   assert.deepEqual(native, [`${vendor}/native/system/packages/*/bin`, `${vendor}/native/system/packages/*/lib`]);
   assert.ok(key.includes(`'${sidebar}/**'`));
-  assert.doesNotMatch(`${key}\n${restoreKeys}`, /dsh-stages-v1-/);
+  assert.ok(key.includes(`'${vendor}/vendor/**/src/**'`));
+  assert.doesNotMatch(`${key}\n${restoreKeys}`, /dsh-stages-v[12]-/);
 });
 
 test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, and marks release builds with is-release true', () => {
@@ -124,7 +127,7 @@ test('5-workflow CI architecture wires setup-whale, isolates clean source jobs, 
     assert.equal(setupStep.with['cache-harness-stages'], 'true');
     assert.equal(setupStep.with['is-release'], 'false');
   }
-  for (const jobName of ['linux-harness-source', 'linux-harness-built', 'windows-harness', 'linux-desktop', 'windows-packaging-smoke']) {
+  for (const jobName of ['linux-harness-source', 'linux-harness-built', 'harness-assembly', 'windows-harness', 'linux-desktop', 'windows-packaging-smoke']) {
     const setupStep = getSetupWhaleStep(nightlyWf, jobName);
     assert.ok(setupStep, `ci-nightly.yml job ${jobName} must use ./.github/actions/setup-whale`);
     assert.equal(setupStep.with['cache-harness-stages'], 'false');

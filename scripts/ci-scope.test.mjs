@@ -175,7 +175,7 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('zizmorcore/zizmor-action@')))
   assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('raven-actions/actionlint@')))
 
-  // Build Once, Test Many: single build-harness job + artifact verification in consumers
+  // Build Once, Test Many: single build-harness job + ci-build-bundle.mjs pack/unpack
   const buildJob = wf.jobs['build-harness']
   assert.equal(buildJob.needs, 'plan')
   assert.equal(buildJob.if, "needs.plan.outputs.run_build_harness == 'true'")
@@ -183,7 +183,15 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.ok(buildCmds.includes('npm run setup:harness'))
   assert.ok(buildCmds.includes('npm run prepare:whale-ui'))
   assert.ok(buildCmds.indexOf('npm run setup:harness') < buildCmds.indexOf('npm run prepare:whale-ui'))
-  assert.ok(buildJob.steps.some(s => s.with?.name === 'harness-build-linux' && s.with?.['if-no-files-found'] === 'error'))
+  assert.ok(
+    buildCmds.includes('node scripts/ci-build-bundle.mjs pack --flavor linux --out-dir work/build-bundle --name harness-build-linux'),
+    'ci-core.yml#build-harness must pack via scripts/ci-build-bundle.mjs',
+  )
+  const buildUpload = buildJob.steps.find(s => s.with?.name === 'harness-build-linux')
+  assert.ok(buildUpload && buildUpload.with?.['if-no-files-found'] === 'error')
+  assert.match(buildUpload.with.path, /work\/build-bundle\/harness-build-linux\.tar\.gz/)
+  assert.match(buildUpload.with.path, /work\/build-bundle\/harness-build-linux\.sha256\.json/)
+  assert.equal(buildUpload.with.overwrite, true)
 
   // Clean source harness shards (I-11: zero build-harness dependency, zero setup:harness, zero stage cache)
   const sourceJob = wf.jobs['harness-source']
@@ -200,13 +208,17 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assertActiveStep(sourceShardStep)
   assert.equal(sourceShardStep.env?.CI_SHARD_ID, '${{ matrix.shard.id }}')
 
-  // Built harness shards (reuse harness-build-linux without re-running setup:harness)
+  // Built harness shards (reuse harness-build-linux via ci-build-bundle.mjs without re-running setup:harness)
   const builtJob = wf.jobs['harness-built']
   assert.deepEqual(normalizeNeeds(builtJob.needs), ['plan', 'build-harness'])
   assert.equal(builtJob.if, "needs.plan.outputs.run_harness_built == 'true'")
   assert.equal(builtJob.strategy?.matrix?.shard, '${{ fromJSON(needs.plan.outputs.linux_built_shards) }}')
   assert.equal(builtJob.steps.some(s => String(s.run || '').includes('setup:harness')), false)
   assert.ok(builtJob.steps.some(s => String(s.run || '').includes('--name harness-build-linux')))
+  assert.ok(
+    builtJob.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name harness-build-linux')),
+    'ci-core.yml#harness-built must unpack via scripts/ci-build-bundle.mjs',
+  )
   assert.ok(builtJob.steps.some(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --run-harness-shard'))
 
   // Harness assembly contracts (P0-4 + I-06)
@@ -214,16 +226,24 @@ test('ci-core.yml implements Linux planning, tools/workflow-lint, Build-Once-Tes
   assert.deepEqual(normalizeNeeds(assemblyJob.needs), ['plan', 'build-harness'])
   assert.equal(assemblyJob.if, "needs.plan.outputs.run_assembly_verify == 'true'")
   const assemblyCmds = assemblyJob.steps.flatMap(s => splitLogicalShellCommands(s.run))
+  assert.ok(
+    assemblyCmds.includes('node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name harness-build-linux'),
+    'ci-core.yml#harness-assembly must unpack via scripts/ci-build-bundle.mjs',
+  )
   assert.ok(assemblyCmds.includes('node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog'))
   assert.ok(assemblyCmds.includes('node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"'))
   assert.ok(assemblyCmds.includes('node scripts/ci-scope.mjs --run-assembly-contracts'))
   assert.equal(assemblyJob.steps.some(s => String(s.run || '').includes('setup:harness')), false)
 
-  // Web E2E lane (reuses harness-build-linux, CSS gate before Playwright install)
+  // Web E2E lane (reuses harness-build-linux via ci-build-bundle.mjs, CSS gate before Playwright install)
   const webJob = wf.jobs.web
   assert.deepEqual(normalizeNeeds(webJob.needs), ['plan', 'build-harness'])
   assert.equal(webJob.if, "needs.plan.outputs.run_web == 'true'")
   assert.equal(webJob.steps.some(s => String(s.run || '').includes('setup:harness')), false)
+  assert.ok(
+    webJob.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name harness-build-linux')),
+    'ci-core.yml#web must unpack via scripts/ci-build-bundle.mjs',
+  )
   const webRuns = webJob.steps.map(s => String(s.run || '').trim())
   const cornerIdx = webRuns.indexOf('node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/client/ui-theme/tests/corner-shape-styles.client.spec.ts')
   const firstPwIdx = webRuns.findIndex(r => r.includes('playwright install'))
@@ -315,7 +335,15 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   assert.ok(setupWhaleIdx >= 0 && cssInvalidationIdx > setupWhaleIdx && cssInvalidationIdx < npmCiIdx)
   assert.ok(setupHarnessIdx > npmCiIdx && freshnessIdx > setupHarnessIdx && prepareWhaleIdx > setupHarnessIdx)
   assert.ok(revokeIdx > setupHarnessIdx, 'windows-sandbox-revoke.test.mjs must run post-build so sandbox-windows-acl/lib exists (I-10)')
-  assert.ok(buildSteps.some(s => s.with?.name === 'windows-build-x64' && s.with?.['if-no-files-found'] === 'error'))
+  assert.ok(
+    buildSteps.some(s => String(s.run || '').trim() === 'node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name windows-build-x64'),
+    'ci-windows.yml#windows-build must pack via scripts/ci-build-bundle.mjs',
+  )
+  const winBuildUpload = buildSteps.find(s => s.with?.name === 'windows-build-x64')
+  assert.ok(winBuildUpload && winBuildUpload.with?.['if-no-files-found'] === 'error')
+  assert.match(winBuildUpload.with.path, /work\/build-bundle\/windows-build-x64\.tar\.gz/)
+  assert.match(winBuildUpload.with.path, /work\/build-bundle\/windows-build-x64\.sha256\.json/)
+  assert.equal(winBuildUpload.with.overwrite, true)
 
   // Windows Harness shards (never runs raw packages/client jsdom glob on Windows)
   const winHarness = wf.jobs['windows-harness']
@@ -323,18 +351,30 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   assert.equal(winHarness.strategy?.matrix?.shard, '${{ fromJSON(needs.plan.outputs.windows_harness_shards) }}')
   assert.equal(winHarness.steps.some(s => String(s.run || '').includes('packages/client')), false, 'ci-windows.yml must never run the raw packages/client jsdom suite on Windows')
   assert.equal(winHarness.steps.some(s => String(s.run || '').includes('setup:harness')), false)
+  assert.ok(
+    winHarness.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64')),
+    'ci-windows.yml#windows-harness must unpack via scripts/ci-build-bundle.mjs',
+  )
   assert.ok(winHarness.steps.some(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --run-harness-shard'))
 
-  // Windows desktop QA (reuses windows-build-x64 without duplicate setup:harness, never uploads formal release installer)
+  // Windows desktop QA (reuses windows-build-x64 without duplicate setup:harness or prepare:whale-ui, never uploads formal release installer)
   const winDesktop = wf.jobs['windows-desktop']
   assert.equal(winDesktop['runs-on'], 'windows-latest')
   assert.deepEqual(normalizeNeeds(winDesktop.needs), ['plan', 'windows-build'])
   assert.equal(winDesktop.if, "needs.plan.outputs.run_windows_desktop == 'true'")
   assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('setup:harness')), false, 'windows-desktop must reuse windows-build-x64 instead of duplicating setup:harness')
+  assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('npm run test:whale-ui')), false, 'windows-desktop must not re-run prepare:whale-ui via npm run test:whale-ui (P1-4)')
+  assert.equal(winDesktop.steps.some(s => String(s.run || '').includes('prepare:whale-ui')), false, 'windows-desktop must reuse unpacked src/renderer/whale-ui instead of running prepare:whale-ui (P1-4)')
+  assert.ok(
+    winDesktop.steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name windows-build-x64')),
+    'ci-windows.yml#windows-desktop must unpack via scripts/ci-build-bundle.mjs',
+  )
   assert.equal(winDesktop.steps.some(s => s.with?.name === 'Wisle-windows-x64'), false, 'PR/main CI must never upload formal release artifact Wisle-windows-x64')
   const desktopSteps = winDesktop.steps
   const requiredDesktopChecks = [
-    ['npm run test:whale-ui', undefined],
+    ['node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts --prefer-offline', undefined],
+    ['test -f src/renderer/whale-ui/host.cjs', undefined],
+    ['node --test src/whale-ui/tests/*.mjs', undefined],
     ['npm run prepare:dshd-remote', undefined],
     ['npm run test:remote:ci', "needs.plan.outputs.run_windows_remote == 'true'"],
     ['npm test', undefined],
@@ -382,16 +422,69 @@ test('ci-windows.yml implements independent Windows planning, Windows script con
   assert.equal(verifyStep.env?.RESULTS, '${{ toJSON(needs) }}')
 })
 
-test('ci-nightly.yml covers full OS x shard matrices, impact coverage audit, cross-platform desktop compatibility, and strict Nightly Gate', () => {
+test('ci-nightly.yml covers full OS x shard matrices, empty-matrix guards, harness-assembly, ci-build-bundle, and strict Nightly Gate (--verify-gate)', () => {
   const wf = readWorkflow('ci-nightly.yml')
   assert.ok(Array.isArray(wf.on.schedule) && wf.on.schedule.length >= 1, 'ci-nightly.yml must run on schedule')
   assert.ok(Object.hasOwn(wf.on, 'workflow_dispatch'), 'ci-nightly.yml must support workflow_dispatch')
   assert.equal(wf.on.pull_request, undefined)
 
+  const expectedJobIds = [
+    'plan',
+    'linux-build',
+    'linux-harness-source',
+    'linux-harness-built',
+    'harness-assembly',
+    'windows-build',
+    'windows-harness',
+    'linux-desktop',
+    'macos-desktop',
+    'windows-packaging-smoke',
+    'nightly-gate',
+  ]
+  assert.deepEqual(Object.keys(wf.jobs), expectedJobIds)
+
   const planStep = wf.jobs.plan.steps.find(s => s.id === 'plan')
   assert.equal(planStep.env?.CI_EVENT_INTENT, 'nightly')
   assert.equal(planStep.env?.CI_PLATFORM, 'all')
   assert.ok(wf.jobs.plan.steps.some(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --audit-coverage'))
+  for (const key of ['run_harness_source', 'run_harness_built', 'run_assembly_verify', 'run_windows_harness']) {
+    assert.equal(wf.jobs.plan.outputs[key], `\${{ steps.plan.outputs.${key} }}`, `ci-nightly.yml plan missing output ${key}`)
+  }
+
+  // Empty-matrix if guards (P1-1)
+  assert.equal(wf.jobs['linux-harness-source'].if, "needs.plan.outputs.run_harness_source == 'true'")
+  assert.equal(wf.jobs['linux-harness-built'].if, "needs.plan.outputs.run_harness_built == 'true'")
+  assert.equal(wf.jobs['windows-harness'].if, "needs.plan.outputs.run_windows_harness == 'true'")
+
+  // Build bundle pack/unpack via scripts/ci-build-bundle.mjs (P0-3 + P1-2)
+  assert.ok(
+    wf.jobs['linux-build'].steps.some(s => String(s.run || '').trim() === 'node scripts/ci-build-bundle.mjs pack --flavor linux --out-dir work/build-bundle --name nightly-build-linux'),
+  )
+  assert.ok(
+    wf.jobs['windows-build'].steps.some(s => String(s.run || '').trim() === 'node scripts/ci-build-bundle.mjs pack --flavor windows --out-dir work/build-bundle --name nightly-build-windows'),
+  )
+  for (const jobName of ['linux-harness-built', 'harness-assembly', 'linux-desktop']) {
+    assert.ok(
+      wf.jobs[jobName].steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor linux --out-dir work/build-bundle --name nightly-build-linux')),
+      `ci-nightly.yml#${jobName} must unpack nightly-build-linux via scripts/ci-build-bundle.mjs`,
+    )
+  }
+  for (const jobName of ['windows-harness', 'windows-packaging-smoke']) {
+    assert.ok(
+      wf.jobs[jobName].steps.some(s => String(s.run || '').includes('node scripts/ci-build-bundle.mjs unpack --flavor windows --out-dir work/build-bundle --name nightly-build-windows')),
+      `ci-nightly.yml#${jobName} must unpack nightly-build-windows via scripts/ci-build-bundle.mjs`,
+    )
+  }
+
+  // Nightly harness-assembly job (P1-1)
+  const assemblyJob = wf.jobs['harness-assembly']
+  assert.deepEqual(normalizeNeeds(assemblyJob.needs), ['plan', 'linux-build'])
+  assert.equal(assemblyJob.if, "needs.plan.outputs.run_assembly_verify == 'true'")
+  const assemblyCmds = assemblyJob.steps.flatMap(s => splitLogicalShellCommands(s.run))
+  assert.ok(assemblyCmds.includes('node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog'))
+  assert.ok(assemblyCmds.includes('node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"'))
+  assert.ok(assemblyCmds.includes('node scripts/ci-scope.mjs --run-assembly-contracts'))
+  assert.equal(assemblyJob.steps.some(s => String(s.run || '').includes('setup:harness')), false)
 
   for (const jobName of ['linux-desktop', 'macos-desktop']) {
     const job = wf.jobs[jobName]
@@ -418,33 +511,29 @@ test('ci-nightly.yml covers full OS x shard matrices, impact coverage audit, cro
     'Nightly CI must never upload promotable release artifact Wisle-windows-x64',
   )
 
-  // Nightly Gate strict result script verification (I-15)
+  // Nightly Gate enforces I-09/I-10/I-15 via --verify-gate --platform nightly (P1-1)
   const gate = wf.jobs['nightly-gate']
   assert.equal(gate.name, 'Nightly Gate')
   assert.equal(gate.if, 'always()')
+  assert.deepEqual(gate.permissions, { contents: 'read', actions: 'read' })
   assert.deepEqual(
     normalizeNeeds(gate.needs).sort(),
-    Object.keys(wf.jobs).filter(id => id !== 'nightly-gate').sort(),
+    expectedJobIds.filter(id => id !== 'nightly-gate').sort(),
   )
-  const match = /node --input-type=module -e '([\s\S]+)'/.exec(gate.steps[0].run || '')
-  assert.ok(match, 'Nightly Gate must run inline verification script')
-  const runGate = (results, extraEnv = {}) => spawnSync(process.execPath, ['--input-type=module', '-e', match[1]], {
-    env: { ...process.env, RESULTS: JSON.stringify(results), EVENT_NAME: 'schedule', ...extraEnv },
-    encoding: 'utf8',
-  })
-  const allOk = Object.fromEntries(gate.needs.map(name => [name, { result: 'success' }]))
-  assert.equal(runGate(allOk).status, 0)
-  assert.equal(runGate({ ...allOk, 'windows-harness': { result: 'failure' } }).status, 1)
-  assert.equal(runGate({ ...allOk, 'windows-harness': { result: 'cancelled' } }).status, 1)
-  assert.equal(runGate({ ...allOk, 'macos-desktop': { result: 'skipped' } }).status, 1, 'schedule run must not allow unexpected skips')
-  assert.equal(
-    runGate(
-      { ...allOk, 'macos-desktop': { result: 'skipped' } },
-      { EVENT_NAME: 'workflow_dispatch', INCLUDE_MACOS: 'false', INCLUDE_LINUX: 'true', INCLUDE_PACKAGING: 'true' },
-    ).status,
-    0,
-    'explicitly disabled workflow_dispatch optional job may skip',
-  )
+  const downloadStep = gate.steps.find(s => String(s.run || '').includes('--name ci-plan-nightly'))
+  assert.ok(downloadStep, 'Nightly Gate must download ci-plan-nightly and nightly-shard-report-*')
+  assert.equal(downloadStep.if, "needs.plan.result == 'success'")
+  assert.match(downloadStep.run, /--pattern 'nightly-shard-report-\*'/)
+  const verifyStep = gate.steps.find(s => String(s.run || '').trim() === 'node scripts/ci-scope.mjs --verify-gate')
+  assertActiveStep(verifyStep)
+  assert.equal(verifyStep.env?.CI_PLATFORM, 'nightly')
+  assert.equal(verifyStep.env?.CI_PLAN_PATH, 'work/ci-plan.json')
+  assert.equal(verifyStep.env?.CI_REPORTS_DIR, 'work/shard-reports')
+  assert.equal(verifyStep.env?.RESULTS, '${{ toJSON(needs) }}')
+  assert.equal(verifyStep.env?.EVENT_NAME, '${{ github.event_name }}')
+  assert.equal(verifyStep.env?.INCLUDE_LINUX, '${{ inputs.include_linux_tests }}')
+  assert.equal(verifyStep.env?.INCLUDE_MACOS, '${{ inputs.include_macos_tests }}')
+  assert.equal(verifyStep.env?.INCLUDE_PACKAGING, '${{ inputs.include_packaging_smoke }}')
 })
 
 test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P0-1 provenance, I-16..I-18 segregation, and fail-closed macOS signing', t => {
@@ -531,13 +620,16 @@ test('build-release.yml, release.yml, and release-macos-diagnostic.yml enforce P
   assert.ok(release.jobs.publish.steps.some(s => s.run === 'node scripts/publish-release.mjs'))
   assert.ok(!release.jobs.publish.steps.some(s => /npm (test|run (dist|setup:harness))/.test(s.run || '')))
 
-  // release-macos-diagnostic.yml is strictly non-releasable diagnostic (I-18)
+  // release-macos-diagnostic.yml is strictly non-releasable diagnostic (I-18 + P1-5)
   const diagJob = macDiag.jobs['packaged-chrome']
   assert.equal(diagJob.steps.some(s => s.with?.name === 'Wisle-macos-arm64'), false, 'diagnostic workflow must not upload formal Wisle-macos-arm64 artifact')
   assert.equal(diagJob.steps.some(s => s.with?.name === 'Wisle-release-candidate'), false, 'diagnostic workflow must not upload formal Wisle-release-candidate artifact')
   assert.ok(diagJob.steps.some(s => s.with?.name === 'Wisle-macos-diagnostic-arm64'))
   assert.ok(diagJob.steps.some(s => s.with?.name === 'Wisle-macos-diagnostic-manifest'))
-  assert.ok(diagJob.steps.some(s => String(s.run || '').includes('--intent diagnostic')))
+  const diagManifestStep = diagJob.steps.find(s => String(s.run || '').includes('release-candidate.mjs') && String(s.run || '').includes(' create'))
+  assert.ok(diagManifestStep, 'release-macos-diagnostic.yml must invoke release-candidate.mjs create')
+  assert.match(diagManifestStep.run, /--intent diagnostic/)
+  assert.match(diagManifestStep.run, /--macos-artifact-name Wisle-macos-diagnostic-arm64/)
 
   // macOS release & diagnostic jobs: single setup:harness (no refresh band-aid), Chromium prereqs, identical fail-closed mac_sign & mac_package
   const macRel = buildRel.jobs['macos-release']
@@ -828,6 +920,60 @@ test('all workflows enforce read-only top-level permissions, SHA pinning, persis
   assert.equal(android.jobs['build-and-test'].permissions.attestations, undefined)
   assert.equal(android.jobs['sign-and-verify'].permissions['id-token'], undefined)
   assert.equal(android.jobs['sign-and-verify'].permissions.attestations, undefined)
+
+  // P0-1 & P0-3 invariants across workflows:
+  // 1. Zero duplicated inline tar pack/unpack scripts across workflows.
+  // 2. All CI & diagnostic upload-artifact@v4 steps set overwrite: true (so re-runs never 409).
+  // 3. Formal immutable release artifacts NEVER set overwrite: true.
+  const formalReleaseArtifacts = new Set([
+    'Wisle-windows-x64',
+    'Wisle-windows-x64-checksum',
+    'Wisle-windows-x64-test-signed',
+    'Wisle-macos-arm64',
+    'Wisle-release-candidate',
+  ])
+  const ciOverwriteWorkflows = new Set([
+    'ci-core.yml',
+    'ci-windows.yml',
+    'ci-nightly.yml',
+    'release-macos-diagnostic.yml',
+  ])
+  const uploadCounts = { 'ci-core.yml': 0, 'ci-windows.yml': 0, 'ci-nightly.yml': 0, 'release-macos-diagnostic.yml': 0 }
+
+  for (const [name, wf] of Object.entries(loaded)) {
+    for (const [jobName, job] of Object.entries(wf.jobs || {})) {
+      for (const step of job.steps || []) {
+        if (typeof step.run === 'string') {
+          assert.equal(
+            /execFileSync\(\s*["']tar["']|spawnSync\(\s*["']tar["']/.test(step.run),
+            false,
+            `${name} jobs.${jobName} must use scripts/ci-build-bundle.mjs instead of inline tar`,
+          )
+        }
+        if (typeof step.uses === 'string' && step.uses.startsWith('actions/upload-artifact@')) {
+          const artifactName = String(step.with?.name || '')
+          if (formalReleaseArtifacts.has(artifactName)) {
+            assert.equal(
+              step.with?.overwrite,
+              undefined,
+              `formal release artifact ${artifactName} in ${name} jobs.${jobName} must NOT set overwrite`,
+            )
+          } else if (ciOverwriteWorkflows.has(name) || (name === 'build-release.yml' && artifactName === 'Wisle-macos-chrome-evidence')) {
+            assert.equal(
+              step.with?.overwrite,
+              true,
+              `CI/diagnostic upload ${artifactName} in ${name} jobs.${jobName} must set overwrite: true (P0-1)`,
+            )
+            if (Object.hasOwn(uploadCounts, name)) uploadCounts[name] += 1
+          }
+        }
+      }
+    }
+  }
+  assert.equal(uploadCounts['ci-core.yml'], 6)
+  assert.equal(uploadCounts['ci-windows.yml'], 4)
+  assert.equal(uploadCounts['ci-nightly.yml'], 8)
+  assert.equal(uploadCounts['release-macos-diagnostic.yml'], 4)
 })
 
 test('planner API parity when Validation Planner exports are present on scripts/ci-scope.mjs', () => {
