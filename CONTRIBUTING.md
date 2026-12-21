@@ -2,7 +2,7 @@
 
 中文 | [English](CONTRIBUTING.en.md)
 
-从[源码启动说明](README.zh-CN.md#从源码运行)开始。首次运行 `npm run setup` 会安装本地 pre-commit 钩子；只需启用钩子时可运行 `npm run hooks:install`。
+从[源码启动说明](README.zh-CN.md#从源码运行)开始。首次运行 `npm run setup` 会安装本地 `pre-commit` 钩子；只需启用钩子时可运行 `npm run hooks:install`。
 
 ## DSH 生态兼容
 
@@ -14,12 +14,13 @@
 
 ## 验证与提交
 
-使用工作分支提出 PR，说明需求、改动和验证结果，由维护者决定是否合入 main。开发 CI 自动运行。本地只做改动相关的检查；影响界面、安装或数据时，还要核对真实操作结果。
+使用工作分支提出 PR，说明需求、改动和验证结果，由维护者决定是否合入 main。PR 与 main 提交由两条独立门禁自动验证：`Core CI`（`Core Gate`，Ubuntu：静态门禁、Harness 分片、Web E2E、Android）与 `Windows CI`（`Windows Gate`，Windows：原生脚本契约、W0/W1 Harness、Electron 桌面 QA）；完整全平台矩阵与覆盖审计在 `Nightly CI` 定期运行。本地只做改动相关的检查；影响界面、安装或数据时，还要核对真实操作结果。
 
-- `npm run check` 对应 CI 的 `tools` 检查；`npm test` 覆盖产品行为，`npm run test:tools` 覆盖工具。
-- 改动 `.github/workflows/` 或 `.github/actions/` 时，CI 的 `workflow-lint` 任务会执行 `actionlint` 和 `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions`。本地也可按需运行这两项检查。
+- **本地钩子分层**：`pre-commit` 仅检查已暂存内容（合并冲突标记、敏感信息扫描、暂存区 ESLint），保持秒级反馈；可选的 `pre-push` 钩子可通过 `WISLE_PRE_PUSH=1` 或 `node scripts/install-hooks.mjs --enable-pre-push` 启用（执行 `docs:check`、`check:guards`、`check:generated`），设置 `WISLE_SKIP_PRE_PUSH=1` 或 `WISLE_PRE_PUSH=0` 可临时跳过。CI 的 `Core CI` 仍强制执行完整门禁。
+- `npm run check` 对应 `Core CI` 的 `tools` 检查；`npm test` 覆盖产品行为，`npm run test:tools` 覆盖工具。
+- 改动 `.github/workflows/` 或 `.github/actions/` 时，`Core CI` 的 `workflow-lint` 任务会执行 `actionlint` 和 `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions`。本地也可按需运行这两项检查。
 - 文档改动运行 `npm run docs:check`。改动[移动网页](tools/mobile-web-qa/README.md)或[内置模块](vendor/README.md)时，按对应说明选择检查。
-- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 检查成功后，由维护者手动触发 Release workflow 分发。
+- 仅在计划发版时，在同一个 PR 更新版本和发布说明。main 的 `Core Gate` 与 `Windows Gate` 均通过后，由维护者先在 main 手动触发 `Build Release Candidate`（生成不可变候选清单），再触发 `Release` 分发。
 
 ## 文档归属
 

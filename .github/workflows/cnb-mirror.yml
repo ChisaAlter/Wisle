@@ -15,7 +15,7 @@ on:
         type: string
         required: false
       macos_run_id:
-        description: Successful tagged macOS build to supplement (requires tag)
+        description: Successful main Build Release Candidate run (macos-supplement) to supplement (requires tag)
         type: string
         required: false
 permissions:

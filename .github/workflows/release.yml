@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful main Development CI run (reuse its installers)
+        description: Successful main Build Release Candidate run (reuse its verified installers and candidate manifest)
         type: string
         required: true
       windows_only_tag:
@@ -27,7 +27,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Resolve successful main build
+      - name: Resolve successful main release candidate build
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,7 +38,7 @@ jobs:
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
           jq -e --arg repo "$GITHUB_REPOSITORY" '
             .status == "completed" and .conclusion == "success" and
-            .path == ".github/workflows/test.yml" and .head_branch == "main" and
+            .path == ".github/workflows/build-release.yml" and .head_branch == "main" and
             .head_repository.full_name == $repo and
             (.event == "push" or .event == "workflow_dispatch")
           ' <<< "$run" >/dev/null

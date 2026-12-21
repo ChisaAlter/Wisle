@@ -1,0 +1,462 @@
+name: Build Release Candidate
+on:
+  workflow_dispatch:
+    inputs:
+      intent:
+        description: Release candidate intent (primary builds release installers; macos-supplement builds only the macOS DMG on main)
+        type: choice
+        options:
+          - primary
+          - macos-supplement
+        default: primary
+      include_windows:
+        description: Build the Windows x64 NSIS installer and launcher package (primary intent)
+        type: boolean
+        default: true
+      include_macos:
+        description: Build the macOS arm64 DMG installer
+        type: boolean
+        default: true
+      include_windows_test_signing:
+        description: Also submit the Windows installer to SignPath test-signing (uploads a segregated, non-releasable Wisle-windows-x64-test-signed artifact)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      intent: ${{ steps.check.outputs.intent }}
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      build_windows: ${{ steps.check.outputs.build_windows }}
+      build_macos: ${{ steps.check.outputs.build_macos }}
+      ci_refs_json: ${{ steps.check.outputs.ci_refs_json }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - id: check
+        name: Verify protected main commit and green CI gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_INTENT: ${{ inputs.intent }}
+          INPUT_INCLUDE_WINDOWS: ${{ inputs.include_windows }}
+          INPUT_INCLUDE_MACOS: ${{ inputs.include_macos }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version')
+          tag="v${version}"
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&per_page=100")
+          ci_refs_json=$(jq -ce --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+            def pick($wf):
+              [ .workflow_runs[]
+                | select(
+                    .path == $wf
+                    and .status == "completed"
+                    and .conclusion == "success"
+                    and .head_branch == "main"
+                    and .head_repository.full_name == $repo
+                    and .head_sha == $sha
+                  )
+              ] | sort_by(.run_number) | last
+              | if . == null then error("Missing successful " + $wf + " run for " + $sha) else
+                  { workflow: $wf, runId: .id, conclusion: .conclusion, headSha: .head_sha }
+                end;
+            [ pick(".github/workflows/ci-core.yml"), pick(".github/workflows/ci-windows.yml") ]
+          ' <<< "$runs")
+          build_windows="false"
+          build_macos="false"
+          if [[ "$INPUT_INTENT" == "macos-supplement" ]]; then
+            build_macos="true"
+          else
+            if [[ "$INPUT_INCLUDE_WINDOWS" == "true" ]]; then build_windows="true"; fi
+            if [[ "$INPUT_INCLUDE_MACOS" == "true" ]]; then build_macos="true"; fi
+          fi
+          if [[ "$build_windows" != "true" && "$build_macos" != "true" ]]; then
+            echo "::error::At least one platform build must be enabled." >&2
+            exit 1
+          fi
+          {
+            echo "intent=${INPUT_INTENT}"
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "build_windows=${build_windows}"
+            echo "build_macos=${build_macos}"
+            echo "ci_refs_json=${ci_refs_json}"
+          } >> "$GITHUB_OUTPUT"
+
+  windows-release:
+    needs: verify
+    if: needs.verify.outputs.build_windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.upload_windows.outputs.artifact-id }}
+      signing_policy: unsigned
+    env:
+      LEFTHOOK: '0'
+      WHALE_REQUIRE_TEST_PREREQS: '1'
+      WHALE_REQUIRE_NATIVE_HELPERS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          cache-office: 'true'
+          is-release: 'true'
+          harness-changed: 'true'
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Build the shipped Harness profile
+        run: npm run setup:harness
+      - name: Harness client artifact freshness
+        run: node scripts/check-harness-client-freshness.mjs
+      - name: Build Whale UI host runtime
+        run: npm run prepare:whale-ui
+      - name: Build the vendored DSHD remote
+        run: npm run prepare:dshd-remote
+      - name: Verify macOS release icon dimensions
+        run: node scripts/check-mac-icon.js
+      - name: Build Windows installer
+        run: npm run dist
+      - name: Start the packaged application
+        env:
+          DSH_SMOKE_TIMEOUT_MS: '600000'
+        run: npm run smoke:packaged
+      - name: Build Windows launcher package
+        run: npm run pack:launcher
+      - name: Verify Windows launcher package artifacts
+        run: |
+          node --input-type=module -e '
+            import { statSync } from "node:fs";
+            for (const file of [
+              "dist-launcher/win-unpacked/Wisle Launcher.exe",
+              "dist-launcher/win-unpacked/resources/app.asar",
+            ]) {
+              if (statSync(file).size <= 0) throw new Error("Empty launcher artifact: " + file);
+            }
+          '
+      - name: Upload Windows installer
+        id: upload_windows
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-windows-x64
+          path: |
+            dist/Wisle-Setup-*.exe
+            dist/Wisle-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+      - name: Configure Windows test signing
+        id: win_sign
+        if: github.event_name == 'workflow_dispatch' && inputs.include_windows_test_signing && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=true"
+          }
+      - name: Submit signing request (test-signing)
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
+          project-slug: 'Wisle'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: 'windows-installer'
+          github-artifact-id: '${{ steps.upload_windows.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signed-test'
+      - name: Refresh test-signed release metadata
+        if: steps.win_sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path signed-test -Filter 'Wisle-Setup-*.exe' -Recurse | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'Test-signed installer not found under signed-test/' }
+          $dir = Split-Path $exe -Parent
+          $base = [System.IO.Path]::GetFileNameWithoutExtension($exe)
+          New-Item -ItemType Directory -Force -Path signed-test-flat | Out-Null
+          Copy-Item $exe signed-test-flat/
+          Copy-Item "$dir/$base.exe.blockmap" signed-test-flat/
+          Copy-Item "$dir/latest.yml" signed-test-flat/
+          node scripts/refresh-signed-release-meta.mjs "signed-test-flat/$base.exe" "signed-test-flat/$base.exe.blockmap" "signed-test-flat/latest.yml"
+      - name: Upload test-signed Windows installer
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-windows-x64-test-signed
+          path: |
+            signed-test-flat/Wisle-Setup-*.exe
+            signed-test-flat/Wisle-Setup-*.exe.blockmap
+            signed-test-flat/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+  macos-release:
+    needs: verify
+    if: needs.verify.outputs.build_macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    outputs:
+      artifact_id: ${{ steps.upload_macos.outputs.artifact-id }}
+      signing_policy: ${{ steps.mac_sign.outputs.enabled == 'true' && 'production' || 'unsigned' }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      LEFTHOOK: '0'
+      WHALE_REQUIRE_TEST_PREREQS: '1'
+      # The hosted macOS runner's smaller memory gives Node a ~2 GB default heap,
+      # below what the Harness client type check needs; match its own build limit.
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: setup_whale
+        uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          cache-office: 'false'
+          cache-playwright: 'true'
+          is-release: 'true'
+          harness-changed: 'true'
+      - run: node scripts/check-mac-icon.js
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run setup:harness
+      - name: Install Chromium for browser tests
+        if: steps.setup_whale.outputs.pw-cache-hit != 'true'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install chromium
+      - name: Configure browser test executable
+        run: |
+          chrome_path="$(node -e 'const { createRequire } = require("node:module"); const { resolve } = require("node:path"); const requireFromWeb = createRequire(resolve("vendor/deepseek-harness/apps/web/package.json")); process.stdout.write(requireFromWeb("playwright").chromium.executablePath());')"
+          test -x "$chrome_path"
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
+      - name: Build the vendored DSHD remote
+        run: npm run prepare:dshd-remote
+      - name: Whale UI behavior tests
+        run: npm run test:whale-ui
+      - run: npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
+      - name: Bundled plugin tests
+        run: npm run test:plugins
+      - name: Configure macOS signing
+        id: mac_sign
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
+        env:
+          APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
+          APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          csc_count=0
+          if [[ -n "${APPLE_CSC_LINK:-}" ]]; then csc_count=$((csc_count + 1)); fi
+          if [[ -n "${APPLE_CSC_KEY_PASSWORD:-}" ]]; then csc_count=$((csc_count + 1)); fi
+          if (( csc_count == 1 )); then
+            echo "::error::Partial macOS signing credentials configured: APPLE_CSC_LINK and APPLE_CSC_KEY_PASSWORD must both be set." >&2
+            exit 1
+          fi
+          apple_id_count=0
+          if [[ -n "${APPLE_ID:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if [[ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if [[ -n "${APPLE_TEAM_ID:-}" ]]; then apple_id_count=$((apple_id_count + 1)); fi
+          if (( apple_id_count > 0 && apple_id_count < 3 )); then
+            echo "::error::Partial Apple ID notarization credentials configured: APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, and APPLE_TEAM_ID must all be set." >&2
+            exit 1
+          fi
+          api_key_count=0
+          if [[ -n "${APPLE_API_KEY:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if [[ -n "${APPLE_API_KEY_ID:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if [[ -n "${APPLE_API_ISSUER:-}" ]]; then api_key_count=$((api_key_count + 1)); fi
+          if (( api_key_count > 0 && api_key_count < 3 )); then
+            echo "::error::Partial Apple API key notarization credentials configured: APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER must all be set." >&2
+            exit 1
+          fi
+          if (( csc_count == 2 )); then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            if (( apple_id_count == 3 || api_key_count == 3 )); then
+              echo "notarize=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "notarize=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if (( apple_id_count == 3 || api_key_count == 3 )); then
+              echo "::error::macOS notarization credentials are configured without APPLE_CSC_LINK and APPLE_CSC_KEY_PASSWORD." >&2
+              exit 1
+            fi
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+      - id: mac_package
+        env:
+          MAC_SIGN_ENABLED: ${{ steps.mac_sign.outputs.enabled }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.mac_sign.outputs.enabled == 'true' && 'true' || 'false' }}
+          CSC_LINK: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_KEY_PASSWORD || '' }}
+        run: |
+          if [[ "${MAC_SIGN_ENABLED:-}" != "true" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+          npm run dist:mac
+      - name: Notarize and verify signed macOS DMG
+        if: steps.mac_sign.outputs.enabled == 'true'
+        env:
+          NOTARIZE_ENABLED: ${{ steps.mac_sign.outputs.notarize }}
+          APPLE_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(dist/Wisle-*-mac-arm64.dmg)
+          test "${#dmgs[@]}" -ge 1
+          dmg="${dmgs[0]}"
+          test -f "$dmg"
+          codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Wisle.app
+          codesign --verify --verbose=2 "$dmg"
+          if [[ "$NOTARIZE_ENABLED" == "true" ]]; then
+            if [[ -n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER" ]]; then
+              key_file="$RUNNER_TEMP/apple-notary-key.p8"
+              printf '%s' "$APPLE_API_KEY" > "$key_file"
+              chmod 600 "$key_file"
+              trap 'rm -f "$key_file"' EXIT
+              xcrun notarytool submit "$dmg" --key "$key_file" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            else
+              xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            fi
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          fi
+      - run: npm run smoke:packaged
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Wisle-macos-chrome-evidence
+          path: dist/macos-chrome-evidence
+          if-no-files-found: warn
+          retention-days: 30
+      - id: upload_macos
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.mac_package.outcome == 'success'
+        with:
+          name: Wisle-macos-arm64
+          path: dist/Wisle-*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate-manifest:
+    needs: [verify, windows-release, macos-release]
+    if: "!cancelled() && needs.verify.result == 'success' && (needs.verify.outputs.build_windows != 'true' || needs.windows-release.result == 'success') && (needs.verify.outputs.build_macos != 'true' || needs.macos-release.result == 'success')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Generate immutable release candidate manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_INTENT: ${{ needs.verify.outputs.intent }}
+          BUILD_WINDOWS: ${{ needs.verify.outputs.build_windows }}
+          BUILD_MACOS: ${{ needs.verify.outputs.build_macos }}
+          WIN_ARTIFACT_ID: ${{ needs.windows-release.outputs.artifact_id }}
+          WIN_SIGNING_POLICY: ${{ needs.windows-release.outputs.signing_policy }}
+          MAC_ARTIFACT_ID: ${{ needs.macos-release.outputs.artifact_id }}
+          MAC_SIGNING_POLICY: ${{ needs.macos-release.outputs.signing_policy }}
+          CI_REFS_JSON: ${{ needs.verify.outputs.ci_refs_json }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/release-candidate work/candidate-windows work/candidate-macos
+          args=(
+            scripts/lib/release-candidate.mjs create
+            --output work/release-candidate/release-candidate.json
+            --repository "$GITHUB_REPOSITORY"
+            --workflow-path ".github/workflows/build-release.yml"
+            --run-id "$GITHUB_RUN_ID"
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+            --source-sha "$GITHUB_SHA"
+            --ref "$GITHUB_REF"
+            --intent "$CANDIDATE_INTENT"
+            --ci-refs-json "$CI_REFS_JSON"
+          )
+          if [[ "$BUILD_WINDOWS" == "true" ]]; then
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name Wisle-windows-x64 --dir work/candidate-windows
+            win_digest=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${WIN_ARTIFACT_ID}" --jq '.digest // ""')
+            if [[ "$win_digest" =~ ^[0-9a-f]{64}$ ]]; then win_digest="sha256:${win_digest}"; fi
+            args+=(
+              --windows-dir work/candidate-windows
+              --windows-artifact-id "$WIN_ARTIFACT_ID"
+              --windows-signing-policy "$WIN_SIGNING_POLICY"
+            )
+            if [[ -n "$win_digest" ]]; then
+              args+=(--windows-archive-digest "$win_digest")
+            fi
+          fi
+          if [[ "$BUILD_MACOS" == "true" ]]; then
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name Wisle-macos-arm64 --dir work/candidate-macos
+            mac_digest=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${MAC_ARTIFACT_ID}" --jq '.digest // ""')
+            if [[ "$mac_digest" =~ ^[0-9a-f]{64}$ ]]; then mac_digest="sha256:${mac_digest}"; fi
+            args+=(
+              --macos-dir work/candidate-macos
+              --macos-artifact-id "$MAC_ARTIFACT_ID"
+              --macos-signing-policy "$MAC_SIGNING_POLICY"
+            )
+            if [[ -n "$mac_digest" ]]; then
+              args+=(--macos-archive-digest "$mac_digest")
+            fi
+          fi
+          node "${args[@]}"
+      - name: Upload immutable release candidate manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-release-candidate
+          path: work/release-candidate/release-candidate.json
+          if-no-files-found: error
+          retention-days: 30

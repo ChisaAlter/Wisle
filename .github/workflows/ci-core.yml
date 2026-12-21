@@ -1,0 +1,562 @@
+name: Core CI
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-core-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plan_version: ${{ steps.plan.outputs.plan_version }}
+      event_intent: ${{ steps.plan.outputs.event_intent }}
+      platform: ${{ steps.plan.outputs.platform }}
+      plan_digest: ${{ steps.plan.outputs.plan_digest }}
+      fallback_full: ${{ steps.plan.outputs.fallback_full }}
+      fallback_reasons: ${{ steps.plan.outputs.fallback_reasons }}
+      release_authorized: ${{ steps.plan.outputs.release_authorized }}
+      harness_changed: ${{ steps.plan.outputs.harness_changed }}
+      run_tools: ${{ steps.plan.outputs.run_tools }}
+      run_workflow_lint: ${{ steps.plan.outputs.run_workflow_lint }}
+      run_build_harness: ${{ steps.plan.outputs.run_build_harness }}
+      run_harness_source: ${{ steps.plan.outputs.run_harness_source }}
+      run_harness_built: ${{ steps.plan.outputs.run_harness_built }}
+      run_assembly_verify: ${{ steps.plan.outputs.run_assembly_verify }}
+      run_web: ${{ steps.plan.outputs.run_web }}
+      run_android: ${{ steps.plan.outputs.run_android }}
+      linux_source_shards: ${{ steps.plan.outputs.linux_source_shards }}
+      linux_built_shards: ${{ steps.plan.outputs.linux_built_shards }}
+      required_jobs: ${{ steps.plan.outputs.required_jobs }}
+      allowed_skipped_jobs: ${{ steps.plan.outputs.allowed_skipped_jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - id: plan
+        name: Compute Linux validation plan
+        env:
+          CI_PLATFORM: linux
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          CI_PLAN_OUT: work/ci-plan.json
+        run: node scripts/ci-scope.mjs --plan
+      - name: Upload Linux validation plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-plan-linux
+          path: work/ci-plan.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Documentation links
+        run: node scripts/verify-md-links.mjs
+      - name: Regression guard invariants
+        run: node scripts/check-regression-guards.mjs
+
+  tools:
+    needs: plan
+    if: needs.plan.outputs.run_tools == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Lint
+        run: npm run lint
+      - name: Documentation links and regression guards
+        run: |
+          npm run docs:check
+          npm run check:guards
+      - name: Vendor provenance and artifact consistency
+        run: npm run check:vendor
+      - name: Checked-in generated artifacts
+        run: npm run check:generated
+      - name: Unused files, exports and dependencies
+        run: npm run check:unused
+      # Ubuntu 24.04 runners restrict unprivileged user namespaces; Electron's
+      # Chromium sandbox needs them for scripts/verify-preview-permissions.test.mjs.
+      - name: Allow Chromium sandbox user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tooling unit tests
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm run test:tools
+      - name: Critical-boundary mutation campaign
+        run: npm run check:mutation
+      - name: checkJs diagnostics baseline
+        run: npm run typecheck
+      - name: Prepare Whale UI runtime and dependencies
+        run: npm run prepare:whale-ui
+      - name: Whale UI TypeScript check
+        run: npm run typecheck:whale-ui
+
+  workflow-lint:
+    needs: plan
+    if: needs.plan.outputs.run_workflow_lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Audit workflows and actions with zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows .github/actions
+          config: .github/zizmor.yml
+          advanced-security: false
+          online-audits: false
+          annotations: true
+      - name: Lint workflows with actionlint
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+
+  build-harness:
+    needs: plan
+    if: needs.plan.outputs.run_build_harness == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'true'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci
+      - name: Build the shipped Harness profile
+        run: npm run setup:harness
+      - name: Harness client artifact freshness
+        if: needs.plan.outputs.harness_changed == 'true'
+        run: node scripts/check-harness-client-freshness.mjs
+      - name: Build Whale UI host runtime
+        run: npm run prepare:whale-ui
+      - name: Package Linux Harness and Whale UI build bundle
+        env:
+          BUILD_BUNDLE_NAME: harness-build-linux.tar.gz
+        run: |
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { createHash } from "node:crypto";
+            import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+            import { join } from "node:path";
+            const paths = [];
+            const addIfExists = (p) => { if (existsSync(p)) paths.push(p); };
+            addIfExists("vendor/deepseek-harness/.dsh-build");
+            addIfExists("vendor/deepseek-harness/apps/cli/lib");
+            addIfExists("vendor/deepseek-harness/apps/desktop/lib");
+            addIfExists("vendor/deepseek-harness/apps/desktop-host/lib");
+            addIfExists("vendor/deepseek-harness/apps/plugin-market-generator/lib");
+            addIfExists("vendor/deepseek-harness/apps/web/dist");
+            addIfExists("vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts");
+            addIfExists("src/renderer/whale-ui");
+            addIfExists("mobile/web/whale-ui");
+            addIfExists("src/main/preview-guest-preload.bundle.js");
+            const collectGlob = (base, depth, leafNames, exclude = new Set()) => {
+              if (!existsSync(base)) return;
+              const walk = (dir, rem) => {
+                for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+                  if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+                  const rel = `${dir}/${entry.name}`;
+                  if (rem === 1) {
+                    for (const leaf of leafNames) {
+                      const target = `${rel}/${leaf}`;
+                      if (!exclude.has(target) && existsSync(target)) paths.push(target);
+                    }
+                  } else {
+                    walk(rel, rem - 1);
+                  }
+                }
+              };
+              walk(base, depth);
+            };
+            collectGlob("vendor/deepseek-harness/packages", 2, ["lib"], new Set(["vendor/deepseek-harness/packages/client/ui-codex-sidebar/lib"]));
+            collectGlob("vendor/deepseek-harness/vendor", 1, ["lib"]);
+            collectGlob("vendor/deepseek-harness/native/system/packages", 1, ["bin", "lib"]);
+            if (paths.length === 0) throw new Error("No Linux build outputs found to archive");
+            mkdirSync("work/build-bundle", { recursive: true });
+            const listPath = join("work/build-bundle", "files.txt");
+            const archivePath = join("work/build-bundle", process.env.BUILD_BUNDLE_NAME);
+            writeFileSync(listPath, paths.join("\n") + "\n", "utf8");
+            execFileSync("tar", ["-czf", archivePath, "-T", listPath], { stdio: "inherit" });
+            const sha256 = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
+            writeFileSync(
+              join("work/build-bundle", "manifest.json"),
+              JSON.stringify({
+                schemaVersion: 1,
+                sourceSha: process.env.GITHUB_SHA,
+                os: process.env.RUNNER_OS,
+                arch: process.env.RUNNER_ARCH,
+                archive: process.env.BUILD_BUNDLE_NAME,
+                sha256,
+                entries: paths.length,
+              }, null, 2) + "\n",
+              "utf8",
+            );
+          '
+      - name: Upload Linux Harness build bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harness-build-linux
+          path: |
+            work/build-bundle/harness-build-linux.tar.gz
+            work/build-bundle/manifest.json
+          if-no-files-found: error
+          retention-days: 1
+
+  harness-source:
+    needs: plan
+    if: needs.plan.outputs.run_harness_source == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.linux_source_shards) }}
+    env:
+      LEFTHOOK: '0'
+      DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci --ignore-scripts
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download Linux validation plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/shard-reports
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-linux --dir work
+      - name: Run planned source Harness shard
+        env:
+          CI_PLAN_PATH: work/ci-plan.json
+          CI_SHARD_ID: ${{ matrix.shard.id }}
+          CI_REPORT_OUT: work/shard-reports/${{ matrix.shard.id }}.json
+          CI_MAX_WORKERS: '2'
+        run: node scripts/ci-scope.mjs --run-harness-shard
+      - name: Upload shard execution report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-shard-report-${{ matrix.shard.id }}
+          path: work/shard-reports/${{ matrix.shard.id }}.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  harness-built:
+    needs: [plan, build-harness]
+    if: needs.plan.outputs.run_harness_built == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.linux_built_shards) }}
+    env:
+      LEFTHOOK: '0'
+      DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci --ignore-scripts
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download plan and verified Linux build bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/shard-reports work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-linux --dir work
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name harness-build-linux --dir work/build-bundle
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { createHash } from "node:crypto";
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
+            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
+            const archive = `work/build-bundle/${m.archive}`;
+            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
+            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
+          '
+      - name: Run planned built Harness shard
+        env:
+          CI_PLAN_PATH: work/ci-plan.json
+          CI_SHARD_ID: ${{ matrix.shard.id }}
+          CI_REPORT_OUT: work/shard-reports/${{ matrix.shard.id }}.json
+          CI_MAX_WORKERS: '2'
+        run: node scripts/ci-scope.mjs --run-harness-shard
+      - name: Upload shard execution report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-shard-report-${{ matrix.shard.id }}
+          path: work/shard-reports/${{ matrix.shard.id }}.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  harness-assembly:
+    needs: [plan, build-harness]
+    if: needs.plan.outputs.run_assembly_verify == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci --ignore-scripts
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download plan and verified Linux build bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-linux --dir work
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name harness-build-linux --dir work/build-bundle
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { createHash } from "node:crypto";
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
+            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
+            const archive = `work/build-bundle/${m.archive}`;
+            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
+            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
+          '
+      - name: Verify client UI catalog
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog
+      - name: Malformed tool recovery
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"
+      - name: Bundle assembly contracts
+        env:
+          CI_PLAN_PATH: work/ci-plan.json
+        run: node scripts/ci-scope.mjs --run-assembly-contracts
+
+  web:
+    # Browser lanes for desktop forks of the web composition. They follow the
+    # upstream web e2e platform (Linux shell, sandbox and approval semantics).
+    needs: [plan, build-harness]
+    if: needs.plan.outputs.run_web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: setup_whale
+        uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'false'
+          cache-harness: 'true'
+          cache-harness-stages: 'false'
+          cache-playwright: 'true'
+          is-release: 'false'
+          harness-changed: ${{ needs.plan.outputs.harness_changed }}
+      - run: npm ci --ignore-scripts
+      - name: Install Harness workspace dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Download and verify Linux build bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/build-bundle
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name harness-build-linux --dir work/build-bundle
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { createHash } from "node:crypto";
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync("work/build-bundle/manifest.json", "utf8"));
+            if (m.sourceSha !== process.env.GITHUB_SHA) throw new Error(`Build bundle SHA mismatch: ${m.sourceSha} != ${process.env.GITHUB_SHA}`);
+            const archive = `work/build-bundle/${m.archive}`;
+            const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+            if (actual !== m.sha256) throw new Error(`Build bundle digest mismatch: ${actual} != ${m.sha256}`);
+            execFileSync("tar", ["-xzf", archive], { stdio: "inherit" });
+          '
+      - name: Ensure vendored plugin runtime dependencies
+        run: node -e 'require("./scripts/setup-harness").ensureVendoredPluginRuntimeDeps(process.cwd())'
+      - name: Corner-shape stylesheet contract
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/client/ui-theme/tests/corner-shape-styles.client.spec.ts
+      - name: Install Playwright Chromium system deps
+        if: steps.setup_whale.outputs.pw-cache-hit == 'true'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install-deps chromium
+      - name: Install the Chromium build apps/web's Playwright pins
+        if: steps.setup_whale.outputs.pw-cache-hit != 'true'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness/apps/web exec playwright install --with-deps chromium
+      - name: Big Fish workbench, panels and task cards
+        run: node scripts/run-whale-big-fish-qa.mjs
+      - name: Big Fish UI evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: big-fish-ui
+          path: work/whale-big-fish-qa
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Desktop profile defaults and package reload
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/boot/app-boot/tests/desktop-pad.spec.ts packages/boot/hmr/tests/package-reload.spec.ts --maxWorkers 2
+      - name: Desktop web composition lanes
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.web.config.ts apps/web/tests/caption-drag-dead-zones.e2e.ts apps/web/tests/approval-resize-geometry.e2e.ts apps/web/tests/composer-typing-keeps-reading.e2e.ts apps/web/tests/titlebar-fit.e2e.ts apps/web/tests/theme-surface-cascade.e2e.ts
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.run_android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/android/protocol/test-support/package-lock.json
+      - name: Validate Android version in Gradle
+        run: node scripts/android-version.mjs
+      - uses: actions/setup-java@b56ac6b525152af1c4d92b3c8b41a3d9746ef98c
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle.kts
+            mobile/android/gradle.properties
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Prepare Whale UI assets
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run prepare:whale-ui
+      - name: Build independent desktop protocol observer
+        working-directory: mobile/android/protocol/test-support
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node build.mjs
+      - name: Test, lint, and build unsigned release
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease -Pkotlin.compiler.execution.strategy=in-process --no-parallel --console=plain
+          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Android failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-ci-diagnostics
+          path: |
+            mobile/android/app/build/reports/lint-results-release.*
+            mobile/android/app/build/test-results/
+            mobile/android/protocol/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  core-gate:
+    name: Core Gate
+    if: always()
+    needs: [plan, tools, workflow-lint, build-harness, harness-source, harness-built, harness-assembly, web, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Download validation plan and shard reports
+        if: needs.plan.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/shard-reports work/shard-reports-raw
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ci-plan-linux --dir work
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'linux-shard-report-*' --dir work/shard-reports-raw || true
+          find work/shard-reports-raw -type f -name '*.json' -exec cp {} work/shard-reports/ \;
+      - name: Verify Core Gate contract
+        env:
+          CI_PLATFORM: linux
+          CI_PLAN_PATH: work/ci-plan.json
+          CI_REPORTS_DIR: work/shard-reports
+          RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/ci-scope.mjs --verify-gate

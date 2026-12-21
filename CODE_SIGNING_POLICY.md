@@ -17,7 +17,7 @@ First-party optional native helper binaries built from `src/native/` (`whale-win
 
 Third-party upstream open-source runtimes bundled inside the installer (such as Node.js, Python, and ripgrep) are not re-signed with the SignPath Foundation certificate; they remain unmodified upstream open-source components. All first-party and vendored components in this repository are distributed under OSI-approved open-source licenses (see [LICENSE](LICENSE) and each component's license file).
 
-Every signed binary carries consistent `ProductName` (`Wisle`) and `ProductVersion` metadata matching the released version in [package.json](package.json). After SignPath signs `Wisle-Setup-<version>.exe` in [.github/workflows/test.yml](.github/workflows/test.yml), the build refreshes `Wisle-Setup-<version>.exe.blockmap`, `latest.yml`, and the Windows build checksum from the final signed bytes before [.github/workflows/release.yml](.github/workflows/release.yml) verifies them, generates `SHA512SUMS.txt`, and publishes with SLSA provenance.
+Every signed binary carries consistent `ProductName` (`Wisle`) and `ProductVersion` metadata matching the released version in [package.json](package.json). After SignPath signs `Wisle-Setup-<version>.exe` in [.github/workflows/build-release.yml](.github/workflows/build-release.yml), the build refreshes `Wisle-Setup-<version>.exe.blockmap` and `latest.yml` from the final signed bytes, and records final file checksums in the immutable `Wisle-release-candidate` manifest before [.github/workflows/release.yml](.github/workflows/release.yml) verifies them, generates `SHA512SUMS.txt`, and publishes with SLSA provenance.
 
 ### macOS (Apple Developer ID & Notarization)
 
@@ -69,8 +69,8 @@ All team members with commit, review, or signing-approval privileges enforce mul
 
 ## Build integrity
 
-- Once SignPath onboarding is active, signed Windows release artifacts are built exclusively by automated **GitHub Actions** workflows ([.github/workflows/test.yml](.github/workflows/test.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) directly from the public repository [`ChisaAlter/Wisle`](https://github.com/ChisaAlter/Wisle) with SignPath origin verification enabled.
-- Signed macOS release DMGs are built exclusively on GitHub-hosted `macos-latest` runners via [.github/workflows/test.yml](.github/workflows/test.yml) or [.github/workflows/release-macos-diagnostic.yml](.github/workflows/release-macos-diagnostic.yml).
+- Once SignPath onboarding is active, signed Windows release artifacts are built exclusively by automated **GitHub Actions** workflows ([.github/workflows/build-release.yml](.github/workflows/build-release.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) directly from the public repository [`ChisaAlter/Wisle`](https://github.com/ChisaAlter/Wisle) with SignPath origin verification enabled.
+- Signed macOS release DMGs are built exclusively on GitHub-hosted `macos-latest` runners via [.github/workflows/build-release.yml](.github/workflows/build-release.yml) (diagnostic builds in [.github/workflows/release-macos-diagnostic.yml](.github/workflows/release-macos-diagnostic.yml) are non-releasable).
 - Binaries built on developer workstations are never submitted for release signing.
 - Published GitHub Releases include `SHA512SUMS.txt` checksums and SLSA provenance attestations generated from the final released artifacts, and every Windows installer includes an automatic uninstaller accessible via Windows Settings / Control Panel.
 

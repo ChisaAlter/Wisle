@@ -9,6 +9,10 @@ inputs:
     description: Restore and save pnpm store and deepseek-harness stage caches
     required: false
     default: 'true'
+  cache-harness-stages:
+    description: Restore and save deepseek-harness compiled stage caches (disable for clean source-only or artifact-consuming jobs)
+    required: false
+    default: 'true'
   cache-office:
     description: Restore and save build/office-runtime-cache
     required: false
@@ -68,7 +72,7 @@ runs:
           if (process.env.INPUT_CACHE_PLAYWRIGHT === "true") {
             lines.push(`PLAYWRIGHT_BROWSERS_PATH=${path.join(tempBase, "ms-playwright")}`);
           }
-          const isPr = process.env.EVENT_NAME === "pull_request";
+          const isPr = process.env.EVENT_NAME === "pull_request" || process.env.EVENT_NAME === "merge_group";
           const isRelease = process.env.INPUT_IS_RELEASE === "true";
           const harnessChanged = process.env.INPUT_HARNESS_CHANGED === "true";
           if (!harnessChanged && !isRelease) {
@@ -92,7 +96,7 @@ runs:
         restore-keys: |
           pnpm-store-v1-${{ runner.os }}-${{ runner.arch }}-
     - name: Cache deepseek-harness stage artifacts
-      if: inputs.cache-harness == 'true' && inputs.is-release != 'true'
+      if: inputs.cache-harness == 'true' && inputs.cache-harness-stages == 'true' && inputs.is-release != 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: |
