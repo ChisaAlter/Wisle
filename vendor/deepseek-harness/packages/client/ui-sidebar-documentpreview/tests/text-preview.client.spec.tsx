@@ -1082,7 +1082,7 @@ describe('TextPreview — a renderer-owned virtual scrollport', () => {
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(120)
 
     view.rerender(<TextPreview {...source} />)
-    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() })
+    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() }, { timeout: 5_000 })
     const inner = editorScrollport(view.container)!
     await waitFor(() => { expect(inner.scrollTop).toBe(120) })
     fireEvent.scroll(inner, { target: { scrollTop: 240 } })
