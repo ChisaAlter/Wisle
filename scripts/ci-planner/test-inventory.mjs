@@ -201,6 +201,30 @@ const WISLE_SHIPPED_EXACT_SPECS = new Set([
   'packages/boot/app-boot/tests/desktop-pad.spec.ts',
 ])
 
+// Upstream suites intentionally excluded from Wisle's shipped fallback/nightly gates:
+// - `sandbox-windows-acl/{acl,runner,diagnose-script}.spec.ts`: require non-elevated Windows
+//   accounts (GitHub `windows-latest` runs elevated as Admin; legacy `test.yml` explicitly ran
+//   only the other 8 runner-compatible specs).
+// - `packages/bundle/web-app/tests/cua-platform.spec.ts`: upstream CUA patch expectation;
+//   Wisle verifies desktop bundle composition via `check-skip-compose-contract.js` + `check-built-shell.mjs`.
+// - `session-persistence-sqlite`, `session-format-v3-to-v4`, `tool-pwsh`, `tool-pwsh-persistent`,
+//   `fs-exec-host`: unshipped upstream suites outside Wisle's desktop test surface (still tracked
+//   in `--audit-coverage` as `upstream-only` for I-08).
+const WISLE_SHIPPED_EXCLUDED_OWNERS = new Set([
+  'packages/session/session-persistence-sqlite',
+  'packages/session/session-format-v3-to-v4',
+  'packages/shell/tool-pwsh',
+  'packages/shell/tool-pwsh-persistent',
+  'packages/fs/fs-exec-host',
+])
+
+const WISLE_SHIPPED_EXCLUDED_SPECS = new Set([
+  'packages/bundle/web-app/tests/cua-platform.spec.ts',
+  'packages/sandbox/sandbox-windows-acl/tests/acl.spec.ts',
+  'packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts',
+  'packages/sandbox/sandbox-windows-acl/tests/diagnose-script.spec.ts',
+])
+
 /**
  * Classify whether a Harness test belongs to Wisle's shipped coverage or upstream-only policy/unshipped suites.
  * @param {string} id
@@ -208,6 +232,7 @@ const WISLE_SHIPPED_EXACT_SPECS = new Set([
  * @returns {TestScope}
  */
 function resolveTestScope(id, owner) {
+  if (WISLE_SHIPPED_EXCLUDED_SPECS.has(id) || WISLE_SHIPPED_EXCLUDED_OWNERS.has(owner)) return 'upstream-only'
   if (WISLE_SHIPPED_EXACT_SPECS.has(id) || WISLE_SHIPPED_EXACT_OWNERS.has(owner)) return 'wisle-shipped'
   if (WISLE_SHIPPED_OWNER_PREFIXES.some((prefix) => owner === prefix || owner.startsWith(prefix))) {
     return 'wisle-shipped'

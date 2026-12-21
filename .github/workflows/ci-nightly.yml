@@ -128,6 +128,8 @@ jobs:
           harness-changed: 'true'
       - run: npm ci --ignore-scripts
       - run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Build Harness native system addon
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run build:native-system
       - name: Download nightly plan
         env:
           GH_TOKEN: ${{ github.token }}

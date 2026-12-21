@@ -61,7 +61,9 @@ function selectPlannedTests(inventory, impact, changeSet) {
 
   for (const test of inventory) {
     if (test.owner.startsWith('packages/bundle/')) {
-      if (isFullLinux || assemblySet.has(test.owner)) assemblyTests.push(test)
+      if (test.scope === 'wisle-shipped' && (isFullLinux || assemblySet.has(test.owner))) {
+        assemblyTests.push(test)
+      }
       continue
     }
 

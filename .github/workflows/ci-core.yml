@@ -198,6 +198,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Install Harness workspace dependencies
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness install --frozen-lockfile --prefer-offline
+      - name: Build Harness native system addon
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run build:native-system
       - name: Download Linux validation plan
         env:
           GH_TOKEN: ${{ github.token }}
