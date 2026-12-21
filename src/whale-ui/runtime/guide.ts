@@ -41,12 +41,14 @@ export function generateWhaleGuide(): string {
     ],
     examples: [
       `A compact form puts its live result first and keeps detail available:
-root = Col([Title("Estimate","md"), Row([Col([Caption("Total"),Title(@Format(total,"currency",2,"USD"),"2xl")],1),Spacer(),Button("Reset",@Reset($quantity,$price),"outline","primary","sm")],3), Grid([Input($quantity,"Quantity","number"),Input($price,"Unit price","number")],2,240,3), Details("Calculation",[Text(qty + " × " + price + " = " + total)])],5)
+root = Col([Title("Estimate","md"), Row([Col([Caption("Total"),Title(@Format(total,"currency",2,"USD"),"2xl")],1),Spacer(),Button("Reset",@Reset($quantity,$price),"outline","primary","sm")],3), Grid([Stepper($quantity,1,100,1,"Quantity"),Input($price,"Unit price","number")],2,240,3), Details("Calculation",[Text(qty + " × " + price + " = " + total)])],5)
 $quantity = 1
 $price = 12
 qty = @Clamp(@Default($quantity,0),0,1000)
 price = @Clamp(@Default($price,0),0,10000)
 total = qty * price`,
+      `A sortable, searchable table lets users filter and rank multi-row comparisons locally:
+root = Col([Title("Plans","md"), Table(["Plan","Monthly","Seats"], [["Starter","$19",3],["Team","$49",10],["Scale","$129",25]], true, true)], 4)`,
       `An editable collection keeps one array as its data, a focused editor and local add/delete/toggle actions:
 root = Col([Title("Task list","md"),Text(@Count(@Filter($items,"done","==",false)) + " remaining"),Col(@Each($items,"t",Row([Button(t.done ? "Undo" : "Done",@Set($items,@Update($items,"id",t.id,"done",!t.done)),"ghost","primary","sm"),Text(t.name),Spacer(),Button("Edit",Action([@Set($selected,t.id),@Set($minutes,t.minutes)]),"outline","primary","sm"),Button("Delete",@Set($items,@Remove($items,"id",t.id)),"ghost","danger","sm")],2)),2),Details("Edit selected",[Text(selectedRow == null ? "Select a task to edit." : "Selected: " + selectedRow.name),selectedRow == null ? null : Input($minutes,"Minutes","number"),Button("Apply",@Set($items,@Update($items,"id",$selected,"minutes",@Clamp(@Default($minutes,0),0,10000))),"outline","primary","md",null,selectedRow == null)]),Row([Input($name,"New task"),Button("Add",Action([@Set($items,@Append($items,{id:$next,name:@Trim($name),minutes:15,done:false})),@Set($next,$next+1),@Reset($name)]),"solid","primary","md",null,@Trim($name)=="")],3)],4)
 $items = [{id:1,name:"Preparation",minutes:30,done:false}]
