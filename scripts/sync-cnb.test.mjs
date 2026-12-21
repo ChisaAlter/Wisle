@@ -7,6 +7,12 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { load } from 'js-yaml'
 import { cnbClient, mirrorRelease, resolveGitHubDesktopRelease, supplementMacosMirror, syncSource, validateMirrorAssets } from './sync-cnb.mjs'
+import {
+  PRIMARY_RELEASE_WORKFLOW,
+  WINDOWS_ARTIFACT,
+  computeArtifactDigest,
+  createReleaseCandidateManifest,
+} from './lib/release-candidate.mjs'
 
 test('validateMirrorAssets validates desktop vX.Y.Z assets and rejects retired whalebridge-v* tags', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'cnb-desktop-validate-'))
@@ -503,4 +509,76 @@ test('Mac supplement detects changed original asset IDs or published state in fi
     }
     await assert.rejects(supplementMacosMirror(f.options), /asset changed|release state changed/)
   }
+})
+
+test('I-19: mirrorRelease and validateMirrorAssets enforce release candidate manifest digest parity and reject test-signing', async t => {
+  const f = fixture(t)
+  f.options.release.target_commitish = sha
+  const winFiles = [...f.bytes]
+    .filter(([name]) => name !== 'SHA512SUMS.txt')
+    .map(([name, bytes]) => ({
+      name,
+      size: bytes.length,
+      sha256: digest(bytes, 'sha256'),
+      sha512: digest(bytes, 'sha512'),
+    }))
+  const candidate = createReleaseCandidateManifest({
+    repository: 'ChisaAlter/Wisle',
+    workflowPath: PRIMARY_RELEASE_WORKFLOW,
+    runId: '500',
+    runAttempt: 1,
+    sourceSha: sha,
+    ref: 'refs/heads/main',
+    version: '1.2.3',
+    tag: 'v1.2.3',
+    intent: 'primary',
+    artifacts: [{
+      name: WINDOWS_ARTIFACT,
+      id: 901,
+      platform: 'win32',
+      arch: 'x64',
+      signingPolicy: 'unsigned',
+      sha256: computeArtifactDigest(winFiles),
+      files: winFiles,
+    }],
+    ciVerificationRefs: [{ workflow: '.github/workflows/ci-core.yml', runId: '499', conclusion: 'success', headSha: sha }],
+  })
+
+  const result = await mirrorRelease({ ...f.options, candidate })
+  assert.equal(result.assets, 4)
+
+  // Tampered candidate digest must fail before any CNB write.
+  const fBad = fixture(t)
+  fBad.options.release.target_commitish = sha
+  const badWinFiles = winFiles.map(file => file.name.endsWith('.exe') ? { ...file, sha256: '0'.repeat(64) } : file)
+  const mismatchedCandidate = createReleaseCandidateManifest({
+    ...JSON.parse(JSON.stringify(candidate)),
+    artifacts: [{
+      name: WINDOWS_ARTIFACT,
+      id: 901,
+      platform: 'win32',
+      arch: 'x64',
+      signingPolicy: 'unsigned',
+      sha256: computeArtifactDigest(badWinFiles),
+      files: badWinFiles,
+    }],
+  })
+  await assert.rejects(mirrorRelease({ ...fBad.options, candidate: mismatchedCandidate }), /digest mismatch/)
+  assert.ok(!fBad.calls.some(([, o]) => o.method))
+
+  // test-signing candidate must be refused for CNB mirroring.
+  const testSignedCandidate = createReleaseCandidateManifest({
+    ...JSON.parse(JSON.stringify(candidate)),
+    signingPolicy: 'test-signing',
+    artifacts: [{
+      name: WINDOWS_ARTIFACT,
+      id: 901,
+      platform: 'win32',
+      arch: 'x64',
+      signingPolicy: 'test-signing',
+      sha256: computeArtifactDigest(winFiles),
+      files: winFiles,
+    }],
+  })
+  await assert.rejects(validateMirrorAssets(f.options.release, f.options.directory, { candidate: testSignedCandidate }), /test-signing/)
 })

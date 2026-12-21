@@ -1,25 +1,20 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
 import { cnbClient, supplementMacosMirror, validateMirrorAssets } from './sync-cnb.mjs'
+import {
+  MACOS_ARTIFACT,
+  RELEASE_CANDIDATE_ARTIFACT,
+  readReleaseCandidateManifest,
+  verifyArtifactFilesOnDisk,
+  verifyReleaseCandidate,
+  verifyTrustedReleaseRun,
+} from './lib/release-candidate.mjs'
 
-const workflow = '.github/workflows/release-macos-diagnostic.yml'
-const artifactName = 'Wisle-macos-arm64'
-const sourceArtifactName = 'Wisle-macos-build-source'
-const sourceFileName = 'macos-build-source.json'
-const buildToolPaths = ['scripts/prepare-dsh-feedback-clients.mjs', 'scripts/plugin-build-esbuild.mjs']
 const sumsName = 'SHA512SUMS.txt'
-
-async function hash(file, algorithm = 'sha512') {
-  const digest = createHash(algorithm)
-  for await (const chunk of createReadStream(file)) digest.update(chunk)
-  return digest.digest('hex')
-}
 
 function assetIdentity(asset) {
   return JSON.stringify([asset.id, asset.name, asset.size, asset.digest ?? null])
@@ -45,45 +40,36 @@ function requireAssets(release, names, macosName) {
   }
 }
 
-export function macosSupplementDecision({ repo, tag, run, release, tagSha, artifacts }) {
+/** @param {{ repo: string, tag: string, run: any, release: any, tagSha: string, artifacts: any[], candidate?: any }} options */
+export function macosSupplementDecision({ repo, tag, run, release, tagSha, artifacts, candidate = undefined }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^v\d+\.\d+\.\d+$/.test(tag) || !/^[a-f0-9]{40}$/.test(tagSha)) {
     throw new Error('Supplement requires a repository, stable release tag and existing source commit')
   }
   if (!release?.id || release.tag_name !== tag || release.draft !== false || release.prerelease !== false ||
-      release.target_commitish !== tagSha) throw new Error('Supplement requires the existing published release on its unchanged tag commit')
-  if (run.status !== 'completed' || run.conclusion !== 'success' || run.event !== 'workflow_dispatch' ||
-      run.path !== workflow || typeof run.head_branch !== 'string' || !run.head_branch || !/^[a-f0-9]{40}$/.test(run.head_sha) ||
-      run.head_repository?.full_name !== repo) throw new Error('Supplement requires a successful same-repository manual macOS run')
-  for (const name of [artifactName, sourceArtifactName]) {
+      release.target_commitish !== tagSha) {
+    throw new Error('Supplement requires the existing published release on its unchanged tag commit')
+  }
+  verifyTrustedReleaseRun(run, { repository: repo, sourceSha: tagSha, intent: 'macos-supplement' })
+  for (const name of [MACOS_ARTIFACT, RELEASE_CANDIDATE_ARTIFACT]) {
     const candidates = artifacts.filter(artifact => artifact.name === name)
     if (candidates.length !== 1 || candidates[0].expired !== false) {
       throw new Error('Supplement requires one unexpired original artifact: ' + name)
     }
   }
   const version = tag.slice(1)
-  return { macosName: 'Wisle-' + version + '-mac-arm64.dmg',
-    oldNames: ['Wisle-Setup-' + version + '.exe', 'Wisle-Setup-' + version + '.exe.blockmap', 'latest.yml', sumsName] }
-}
-
-export async function validateMacosBuildSource({ source, tag, tagSha, run, request, prefix }) {
-  if (source?.schemaVersion !== 1 || source.sourceTag !== tag || source.sourceSha !== tagSha || source.toolingSha !== run.head_sha ||
-      !Array.isArray(source.buildTools) || source.buildTools.length !== buildToolPaths.length ||
-      new Set(source.buildTools.map(tool => tool?.path)).size !== buildToolPaths.length ||
-      source.buildTools.some(tool => !buildToolPaths.includes(tool?.path) || !/^[a-f0-9]{64}$/.test(tool.sha256))) {
-    throw new Error('macOS build source does not bind the release tag and exact build-only tooling')
+  if (candidate !== undefined) {
+    verifyReleaseCandidate(candidate, { run, artifacts }, {
+      kind: 'macos-supplement',
+      repository: repo,
+      sourceSha: tagSha,
+      version,
+      tag,
+      release,
+    })
   }
-  const comparison = await request(prefix + '/compare/' + run.head_sha + '...main')
-  if (!['ahead', 'identical'].includes(comparison.status)) throw new Error('macOS build tooling commit is not contained in main')
-  for (const tool of source.buildTools) {
-    const content = await request(prefix + '/contents/' + tool.path + '?ref=' + run.head_sha)
-    if (content?.type !== 'file' || content.path !== tool.path || content.encoding !== 'base64' ||
-        typeof content.content !== 'string' || !/^[A-Za-z0-9+/=\r\n]+$/.test(content.content)) {
-      throw new Error('GitHub returned no source bytes for build tool: ' + tool.path)
-    }
-    const bytes = Buffer.from(content.content, 'base64')
-    if (bytes.length !== content.size || createHash('sha256').update(bytes).digest('hex') !== tool.sha256) {
-      throw new Error('macOS build tool hash does not match its tooling commit: ' + tool.path)
-    }
+  return {
+    macosName: 'Wisle-' + version + '-mac-arm64.dmg',
+    oldNames: ['Wisle-Setup-' + version + '.exe', 'Wisle-Setup-' + version + '.exe.blockmap', 'latest.yml', sumsName],
   }
 }
 
@@ -153,29 +139,10 @@ function protectState(before, after, names, macosName, { checksumMayChange = fal
  * @param {string} repo
  * @param {string} directory
  */
-async function downloadBuildSource(gh, runId, repo, directory) {
-  const sourceDir = join(directory, 'build-source')
-  await gh(['run', 'download', String(runId), '--repo', repo, '--name', sourceArtifactName, '--dir', sourceDir])
-  const sourceNames = await readdir(sourceDir)
-  const sourcePath = join(sourceDir, sourceFileName)
-  const sourceInfo = sourceNames.length === 1 && sourceNames[0] === sourceFileName ? await lstat(sourcePath) : null
-  if (!sourceInfo?.isFile() || sourceInfo.isSymbolicLink()) throw new Error('Build-source artifact must contain only macos-build-source.json')
-  return JSON.parse(await readFile(sourcePath, 'utf8'))
-}
-
-/** @param {string} macosDir @param {string} macosName */
-async function readVerifiedMacosArtifact(macosDir, macosName) {
-  const macosNames = await readdir(macosDir)
-  const macosPath = join(macosDir, macosName)
-  if (macosNames.length !== 1 || macosNames[0] !== macosName) {
-    throw new Error('Original macOS artifact must contain only the expected regular DMG file')
-  }
-  const info = await lstat(macosPath)
-  if (!info.isFile() || info.isSymbolicLink()) {
-    throw new Error('Original macOS artifact must contain only the expected regular DMG file')
-  }
-  if (info.size === 0) throw new Error('Original macOS artifact contains an empty DMG')
-  return { macosPath, macos: { name: macosName, size: info.size, sha512: await hash(macosPath) } }
+async function downloadReleaseCandidate(gh, runId, repo, directory) {
+  const candidateDir = join(directory, 'candidate')
+  await gh(['run', 'download', String(runId), '--repo', repo, '--name', RELEASE_CANDIDATE_ARTIFACT, '--dir', candidateDir])
+  return readReleaseCandidateManifest(candidateDir)
 }
 
 /**
@@ -183,12 +150,14 @@ async function readVerifiedMacosArtifact(macosDir, macosName) {
  * @param {string | number} runId
  * @param {string} repo
  * @param {string} directory
- * @param {string} macosName
+ * @param {any} macosArtifact
  */
-async function downloadOriginalMacos(gh, runId, repo, directory, macosName) {
+async function downloadOriginalMacos(gh, runId, repo, directory, macosArtifact) {
   const macosDir = join(directory, 'original-macos')
-  await gh(['run', 'download', String(runId), '--repo', repo, '--name', artifactName, '--dir', macosDir])
-  return readVerifiedMacosArtifact(macosDir, macosName)
+  await gh(['run', 'download', String(runId), '--repo', repo, '--name', MACOS_ARTIFACT, '--dir', macosDir])
+  const verified = await verifyArtifactFilesOnDisk(macosArtifact, macosDir)
+  const file = verified.files[0]
+  return { macosPath: file.path, macos: { name: file.name, size: file.size, sha512: file.sha512 } }
 }
 
 /**
@@ -219,8 +188,15 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
   const { macosName, oldNames } = macosSupplementDecision({ repo, tag, run, release: before.release, tagSha: before.sha, artifacts })
   requireAssets(before.release, oldNames, macosName)
   return withOwnedTempDir('whale-macos-supplement-', async (directory) => {
-    const source = await downloadBuildSource(gh, runId, repo, directory)
-    await validateMacosBuildSource({ source, tag, tagSha: before.sha, run, request, prefix })
+    const candidate = await downloadReleaseCandidate(gh, runId, repo, directory)
+    const verifiedCandidate = verifyReleaseCandidate(candidate, { run, artifacts }, {
+      kind: 'macos-supplement',
+      repository: repo,
+      sourceSha: before.sha,
+      version: tag.slice(1),
+      tag,
+      release: before.release,
+    })
     const originalDir = join(directory, 'published')
     await gh(['release', 'download', tag, '--repo', repo, '--dir', originalDir])
     const downloaded = await readdir(originalDir)
@@ -228,7 +204,7 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
       throw new Error('GitHub download did not contain the exact published asset set')
     }
     const oldFiles = await validateMirrorAssets(before.release, originalDir, { allowExtraChecksumNames: [macosName] })
-    const { macos, macosPath } = await downloadOriginalMacos(gh, runId, repo, directory, macosName)
+    const { macos, macosPath } = await downloadOriginalMacos(gh, runId, repo, directory, verifiedCandidate.macosArtifact)
     const existingMacos = oldFiles.find(file => file.name === macosName)
     if (existingMacos && (existingMacos.size !== macos.size || existingMacos.sha512 !== macos.sha512)) {
       throw new Error('Published macOS DMG does not match the original artifact; replacement is forbidden')
@@ -259,7 +235,7 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
       request: mirrorRequest, fetchImpl, repo: mirrorRepo, expectedMacos: macos, output })
     await stageSupplementFiles(stageDir, verifiedDir, [macosName, sumsName])
     output('Verified macOS supplement: ' + after.release.html_url)
-    return { url: after.release.html_url, sha: before.sha, macos, mirror: mirrored }
+    return { url: after.release.html_url, sha: before.sha, macos, mirror: mirrored, signingPolicy: verifiedCandidate.signingPolicy }
   })
 }
 

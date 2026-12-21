@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
 import { validateReleaseAssets } from './check-release-assets.mjs'
 import { cnbClient, uploadMirrorAsset, verifyDownload } from './lib/cnb-client.mjs'
+import { verifyReleaseCandidateDigestParity } from './lib/release-candidate.mjs'
 
 export { cnbClient, uploadMirrorAsset, verifyDownload }
 
@@ -102,11 +103,27 @@ async function verifyChecksumManifest(directory, files, allowExtraChecksumNames 
 }
 
 /**
+ * @param {{ name: string, size: number, digest?: string }} asset
+ * @param {string} directory
+ */
+async function inspectMirrorAsset(asset, directory) {
+  const file = join(directory, asset.name)
+  const info = await lstat(file)
+  if (info.isSymbolicLink() || !info.isFile()) throw new Error('GitHub asset must be a regular file: ' + asset.name)
+  if (info.size !== asset.size) throw new Error('GitHub asset size mismatch: ' + asset.name)
+  const sha256 = await fileHash(file, 'sha256')
+  if (asset.digest && (!/^sha256:[a-f0-9]{64}$/.test(asset.digest) || asset.digest !== 'sha256:' + sha256)) {
+    throw new Error('GitHub asset digest mismatch: ' + asset.name)
+  }
+  return { file, name: asset.name, size: info.size, sha256, sha512: await fileHash(file) }
+}
+
+/**
  * @param {any} release
  * @param {string} directory
- * @param {{ expectedSetupSha256?: string, allowExtraChecksumNames?: string[] }} [options]
+ * @param {{ expectedSetupSha256?: string, allowExtraChecksumNames?: string[], candidate?: any }} [options]
  */
-export async function validateMirrorAssets(release, directory, { expectedSetupSha256, allowExtraChecksumNames = [] } = {}) {
+export async function validateMirrorAssets(release, directory, { expectedSetupSha256, allowExtraChecksumNames = [], candidate } = {}) {
   if (!stableTag.test(release.tag_name) || release.draft || release.prerelease) {
     throw new Error('Mirror requires a published stable GitHub release')
   }
@@ -117,26 +134,23 @@ export async function validateMirrorAssets(release, directory, { expectedSetupSh
   }
   const files = []
   for (const asset of release.assets) {
-    const file = join(directory, asset.name)
-    const info = await lstat(file)
-    if (info.isSymbolicLink() || !info.isFile()) throw new Error('GitHub asset must be a regular file: ' + asset.name)
-    if (info.size !== asset.size) throw new Error('GitHub asset size mismatch: ' + asset.name)
-    if (asset.digest && (!/^sha256:[a-f0-9]{64}$/.test(asset.digest) || asset.digest !== 'sha256:' + await fileHash(file, 'sha256'))) {
-      throw new Error('GitHub asset digest mismatch: ' + asset.name)
-    }
-    files.push({ file, name: asset.name, size: info.size, sha512: await fileHash(file) })
+    files.push(await inspectMirrorAsset(asset, directory))
   }
   const version = tag.slice(1)
   const setupSha256 = resolveExpectedSetupSha256(release, version, expectedSetupSha256)
   await validateReleaseAssets({ assetDir: directory, releaseTag: tag, packageVersion: version, expectedSetupSha256: setupSha256 })
   await verifyChecksumManifest(directory, files, allowExtraChecksumNames)
+  if (candidate !== undefined) {
+    verifyReleaseCandidateDigestParity(release, files, candidate)
+  }
   return files
 }
 
 // Partial uploads remain prereleases. Reruns verify existing bytes and resume missing attachments.
-export async function mirrorRelease({ release, directory, sha, request, fetchImpl = fetch, repo, output = console.log }) {
-  if (!safeRepo.test(repo) || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Mirror repository and source commit are required')
-  const files = await validateMirrorAssets(release, directory)
+/** @param {{ release: any, directory: string, sha: string, request: any, fetchImpl?: typeof fetch, repo: string | undefined, candidate?: any, output?: (msg: string) => void }} options */
+export async function mirrorRelease({ release, directory, sha, request, fetchImpl = fetch, repo, candidate = undefined, output = console.log }) {
+  if (!repo || !safeRepo.test(repo) || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Mirror repository and source commit are required')
+  const files = await validateMirrorAssets(release, directory, { candidate })
   const tag = release.tag_name
   const prefix = '/' + repo + '/-'
   const sourceTag = await request(prefix + '/git/tags/' + encodeURIComponent(tag))
