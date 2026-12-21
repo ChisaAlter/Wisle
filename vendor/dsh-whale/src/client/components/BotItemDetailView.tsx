@@ -1,5 +1,5 @@
 // Detailed view for a single Bot Work Item inside the right panel:
-// prev/next keyboard navigation, cancel-reason dialog, loading skeleton, origin chat jump,
+// prev/next keyboard navigation, one-click cancel, loading skeleton, origin chat jump,
 // multi-step Ask stepper, Replying-To capsule with timeline flash highlight,
 // rich comment composer (auto-height, per-item drafts, paste/drop images & files, optimistic retry).
 
@@ -55,6 +55,7 @@ import { BotItemReplyingTo } from './BotItemReplyingTo';
 import {
   BotParkedBadge,
   BotWorkReviewPanel,
+  pickActiveReview,
   type WorkItemReviewSummary,
 } from './BotWorkReviewPanel';
 import { SettingsSelect } from './Primitives';
@@ -127,6 +128,7 @@ export interface WorkItemFull {
   askedInConversation?: string | null;
   links?: WorkItemLink[];
   events?: WorkItemEvent[];
+  questionEvent?: number | null;
   questionEventId?: number | string | null;
   question?: {
     id?: number | string;
@@ -505,10 +507,10 @@ export function BotItemDetailView({
   const questionEventId = resolveItemQuestionEventId(item, latestAskEvent);
   const askKey = askLockKey(itemUid, questionEventId);
   const questionKey = `${itemUid}:${questionEventId ?? 'none'}`;
-  const hasOpenQuestion = item?.status === 'needs_you' && Boolean(
-    askShape.decisions.length > 0 || item.question?.text || askShape.body || latestAskEvent,
-  );
+  const hasOpenQuestion = item?.status === 'needs_you';
   const replyingActive = hasOpenQuestion && dismissedQuestionKey !== questionKey;
+  const hasActiveReview = Boolean(item && pickActiveReview(item, reviews)?.reviewUid);
+  const allowDirectDone = item?.status !== 'review' || !hasActiveReview;
 
   const questionSummary = useMemo(() => {
     if (item?.question?.gist) {
@@ -1127,7 +1129,7 @@ export function BotItemDetailView({
                 value={item.status}
                 options={[
                   ...(BOT_ITEM_STATUSES.includes(item.status) ? [] : [{ id: item.status, label: statusLabel(item.status, tr) }]),
-                  ...BOT_ITEM_STATUSES.filter(st => st !== 'done' || item.status !== 'review').map((st) => ({ id: st, label: statusLabel(st, tr) })),
+                  ...BOT_ITEM_STATUSES.filter(st => st !== 'done' || allowDirectDone).map((st) => ({ id: st, label: statusLabel(st, tr) })),
                 ]}
                 onChange={(next) => {
                   const nextStatus = next as WorkItemFull['status'];
@@ -1135,7 +1137,7 @@ export function BotItemDetailView({
                 }}
               />
 
-              {item.status !== 'review' && (
+              {allowDirectDone && (
                 <button
                   type="button"
                   className="dsh-bots-pbtn dsh-bots-pbtn-xs"
@@ -1323,7 +1325,7 @@ export function BotItemDetailView({
             />
           )}
 
-          {item.status !== 'review' && closeBlockedMsg && (
+          {allowDirectDone && closeBlockedMsg && (
             <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">
               <div style={{ fontWeight: 600, fontSize: 12.5 }}>
                 {tr('bots.items.closeBlockedTitle', 'Cannot mark as done yet')}

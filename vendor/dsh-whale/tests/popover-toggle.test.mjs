@@ -76,6 +76,9 @@ function createFakeEventSourceClass(bucket) {
     removeEventListener(type, fn) {
       this.listeners.get(type)?.delete(fn);
     }
+    emit(type, evt) {
+      for (const fn of this.listeners.get(type) ?? []) fn(evt);
+    }
     close() {
       this.closed = true;
       this.readyState = 2;
@@ -385,6 +388,7 @@ function createDomHarness(t, options = {}) {
     act,
     h,
     rpcCalls,
+    eventSources,
     fixtures,
     host,
     flush,
@@ -1753,4 +1757,89 @@ domTest('Group Room floating workbench popover and Floating Task Deck adopt Prim
   // Escape closes group workbench popover cleanly.
   await pressKey(doc, 'Escape');
   assert.equal(doc.querySelector('#group-room-host aside[data-dsh-bots-popover="group-workbench"]'), null, 'Escape must dismiss group workbench popover');
+});
+
+domTest('Issue 2: attention avatar uses yellow dot without border, header suppresses workbench-only dot, and SSE clears pending state', async (t) => {
+  const fixtures = defaultFixtures();
+  fixtures.bots[0] = {
+    ...fixtures.bots[0],
+    name: '鱼鱼',
+    dotState: 'permission',
+    chatDotState: 'idle',
+    needsYouCount: 1,
+    activityLine: { kind: 'needYouElsewhere', count: 1 },
+  };
+  fixtures.bots[1] = {
+    ...fixtures.bots[1],
+    name: '审批鱼',
+    dotState: 'permission',
+    chatDotState: 'permission',
+    needsYouCount: 0,
+    activityLine: { kind: 'idle' },
+  };
+  fixtures.needsYou = { 'bot-whale': 1, 'bot-scout': 0 };
+
+  const { doc, root, act, h, eventSources, flush, slotComp } = createDomHarness(t, { fixtures });
+
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const ConvLeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
+
+  await act(async () => {
+    root.render(
+      h('div', { id: 'issue2-shell' },
+        h('section', { id: 'sidebar-host' }, h(SidebarComp)),
+        h('header', { id: 'header-feiyu' },
+          h(ConvLeadingComp, { sessionId: 'sess-whale-home' }),
+        ),
+        h('header', { id: 'header-chat-perm' },
+          h(ConvLeadingComp, { sessionId: 'sess-scout-home' }),
+        ),
+      ),
+    );
+  });
+  await flush();
+
+  // 1. Sidebar pending avatar shows clean yellow dot with NO warning border ring.
+  const feiyuCard = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card')]
+    .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
+  assert.ok(feiyuCard, 'feiyu sidebar card must render');
+  const sidebarAvatarWrap = feiyuCard.querySelector('.dsh-bots-avatar-wrap');
+  assert.equal(sidebarAvatarWrap?.getAttribute('data-ring'), null, 'attention avatar must NOT render amber warning border ring');
+  assert.equal(sidebarAvatarWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'attention avatar must render single yellow dot');
+  assert.match(feiyuCard.querySelector('.dsh-bots-card-line')?.textContent || '', /1 项需要你处理/);
+
+  // 2. Conversation header suppresses workbench-only pending dot; real active-chat permission keeps yellow dot (without border).
+  const headerFeiyuWrap = doc.querySelector('#header-feiyu .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
+  assert.ok(headerFeiyuWrap, 'conversation header avatar must render');
+  assert.equal(headerFeiyuWrap.getAttribute('data-ring'), null, 'conversation header avatar must NOT render warning ring');
+  assert.equal(headerFeiyuWrap.querySelector('.dsh-bots-avatar-dot'), null, 'conversation header avatar must NOT show dot for workbench-only items');
+
+  const headerChatPermWrap = doc.querySelector('#header-chat-perm .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
+  assert.equal(headerChatPermWrap?.getAttribute('data-ring'), null, 'chat permission avatar must NOT render warning border ring');
+  assert.equal(headerChatPermWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'real chat permission still shows yellow dot');
+
+  // 3. items-only SSE dropping needsYou 1 -> 0 clears sidebar "1 项需要你处理" and yellow dot immediately.
+  fixtures.bots[0] = {
+    ...fixtures.bots[0],
+    dotState: 'idle',
+    chatDotState: 'idle',
+    needsYouCount: 0,
+    activityLine: { kind: 'idle' },
+  };
+  fixtures.needsYou = { 'bot-whale': 0, 'bot-scout': 0 };
+  await act(async () => {
+    eventSources.at(-1).emit('bots:changed', {
+      data: JSON.stringify({
+        botIds: ['bot-whale'],
+        kinds: ['items'],
+        needsYou: { counts: { 'bot-whale': 0, 'bot-scout': 0 }, at: Date.now(), staleInMs: null },
+      }),
+    });
+  });
+  await flush();
+
+  const feiyuCardAfter = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card')]
+    .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
+  assert.equal(feiyuCardAfter?.querySelector('.dsh-bots-avatar-dot'), null, 'items-only SSE 1->0 must clear sidebar yellow dot');
+  assert.doesNotMatch(feiyuCardAfter?.querySelector('.dsh-bots-card-line')?.textContent || '', /项需要你处理/, 'items-only SSE 1->0 must clear sidebar pending text');
 });

@@ -85,7 +85,7 @@ if (typeof document !== "undefined") {
   __style3 = __existing3 || (typeof document.createElement === "function" ? document.createElement("style") : null);
   if (__style3) {
     if (typeof __style3.setAttribute === "function") __style3.setAttribute("data-dsh-whale-style", __id3);
-    __style3.textContent = "/* WhaleIsle Bots Wave 1 UI/UX Enhancements \u2014 strictly driven by DSHD design-language & motion tokens.\n * Zero theme branches, zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals.\n * Imported by Wave 2 in `src/client/index.tsx`. */\n\n/* ---- Shared Utility & Accessibility ---- */\n.dsh-bots-sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip: rect(0, 0, 0, 0);\n  white-space: nowrap;\n  border: 0;\n}\n\n.dsh-bots-text-danger {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dsh-bots-text-warn {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-text-success {\n  color: var(--dsw-alias-state-success-primary);\n}\n\n/* Instant focus-visible rings (no delayed transition lag) */\n.dsh-bots-qstep-option:focus-visible,\n.dsh-bots-qstep-held-pill:focus-visible,\n.dsh-bots-replying-to-main:focus-visible,\n.dsh-bots-replying-to-close:focus-visible,\n.dsh-bots-preview-more-btn:focus-visible,\n.dsh-bots-worker-stop-btn:focus-visible,\n.dsh-bots-tpl-chip:focus-visible,\n.dsh-bots-file-review-head:focus-visible,\n.dsh-bots-section-toggle:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 1px;\n  transition: none;\n}\n\n/* ---- Animations ---- */\n@keyframes dsh-bots-flash-bg {\n  0% {\n    background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);\n    border-color: var(--dsw-alias-state-business-primary);\n  }\n  100% {\n    background-color: transparent;\n  }\n}\n\n@keyframes dsh-bots-composer-glow {\n  0% {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n    border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l3));\n  }\n  100% {\n    background-color: var(--dsw-alias-bg-layer-1);\n    border-color: var(--dsw-alias-border-l2);\n  }\n}\n\n@keyframes dsh-bots-pane-rim-flash {\n  0% {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n  100% {\n    background-color: transparent;\n  }\n}\n\n@keyframes dsh-bots-skel-shimmer {\n  0%, 100% { opacity: 0.45; }\n  50% { opacity: 0.85; }\n}\n\n.dsh-bots-pane-rim-flash {\n  animation: dsh-bots-pane-rim-flash calc(var(--ds-transition-duration-slow) * 2.5) var(--ds-ease-in-out) 1;\n}\n\n/* Pause animations inside hidden/offscreen containers */\n[aria-hidden='true'] .dsh-bots-spin,\n[aria-hidden='true'] .dsh-bots-pulse,\n[hidden] .dsh-bots-spin,\n[hidden] .dsh-bots-pulse,\n.dsh-bots-disclosure[data-state='closed'] .dsh-bots-spin,\n.dsh-bots-disclosure[data-state='closed'] .dsh-bots-pulse {\n  animation-play-state: paused;\n}\n\n/* ---- Multi-Step Question Stepper (BotItemQuestionStep) ---- */\n.dsh-bots-qstep {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-compact {\n  gap: 6px;\n}\n\n.dsh-bots-qstep-body {\n  font-size: 12px;\n  line-height: 1.5;\n  white-space: pre-wrap;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dsh-bots-qstep-held-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.dsh-bots-qstep-held-pill {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px;\n  width: 100%;\n  padding: 5px 8px;\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px dashed var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  text-align: left;\n  cursor: pointer;\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n@media (hover: hover) {\n  .dsh-bots-qstep-held-pill:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-qstep-held-q {\n  max-width: 140px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.dsh-bots-qstep-held-arrow {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-held-a {\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-qstep-held-tag {\n  margin-left: auto;\n  font-size: 11px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-head {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-question {\n  font-size: 12.5px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.dsh-bots-qstep-nav {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n}\n\n.dsh-bots-qstep-counter {\n  font-size: 11.5px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n  color: var(--dsw-alias-label-secondary);\n  min-width: 34px;\n  text-align: center;\n}\n\n.dsh-bots-qstep-options {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.dsh-bots-qstep-option {\n  align-items: flex-start;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-marker {\n  width: 15px;\n  height: 15px;\n  margin-top: 2px;\n  border-radius: 50%;\n  corner-shape: round;\n  border: 1.5px solid var(--dsw-alias-border-l3);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex-shrink: 0;\n  color: var(--dsw-alias-label-primary-foreground);\n  background: transparent;\n}\n\n.dsh-bots-qstep-marker[data-multi='true'] {\n  border-radius: var(--dsw-radius-xs);\n}\n\n.dsh-bots-qstep-marker[data-selected='true'] {\n  background: var(--dsw-alias-brand-primary);\n  border-color: var(--dsw-alias-brand-primary);\n}\n\n.dsh-bots-qstep-opt-content {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n  text-align: left;\n}\n\n.dsh-bots-qstep-opt-label {\n  font-size: 12.5px;\n  line-height: 18px;\n  font-weight: 500;\n  word-break: break-word;\n}\n\n.dsh-bots-ask-star {\n  color: var(--dsw-alias-state-warn-primary);\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.dsh-bots-qstep-opt-detail {\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-footer {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-send-early {\n  border: 0;\n  padding: 0;\n  background: transparent;\n  color: var(--dsw-alias-link);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  font-weight: 500;\n  cursor: pointer;\n  text-decoration: underline;\n  text-underline-offset: 2px;\n}\n\n.dsh-bots-qstep-send-early:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.dsh-bots-qstep-hint {\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* ---- Replying-To Capsule & Rich Item Composer ---- */\n.dsh-bots-item-detail:focus:not(:focus-visible) {\n  outline: none;\n}\n\n.dsh-bots-item-detail:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n\n.dsh-bots-replying-to {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  padding: 4px 6px 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-interactive-bg-active);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-replying-to-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.dsh-bots-replying-to-icon {\n  color: var(--dsw-alias-label-primary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-replying-to-prefix {\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-replying-to-text {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.dsh-bots-replying-to-close {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n@media (hover: hover) {\n  .dsh-bots-replying-to-close:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-plain-banner {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-item-composer {\n  gap: 6px;\n  padding: 8px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-item-composer-drag {\n  border-color: var(--dsw-alias-border-l3);\n  background: var(--dsw-alias-interactive-bg-active);\n}\n\n.dsh-bots-composer-textarea {\n  resize: none;\n  overflow-y: auto;\n}\n\n.dsh-bots-composer-glow {\n  animation: dsh-bots-composer-glow calc(var(--ds-transition-duration-slow) * 4) var(--ds-ease-in-out) 1;\n}\n\n.dsh-bots-att-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-top: 4px;\n}\n\n.dsh-bots-att-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  max-width: 180px;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-2);\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dsh-bots-att-thumb {\n  width: 20px;\n  height: 20px;\n  border-radius: var(--dsw-radius-xs);\n  object-fit: cover;\n  flex-shrink: 0;\n}\n\n.dsh-bots-att-remove {\n  padding: 2px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n}\n\n@media (hover: hover) {\n  .dsh-bots-att-remove:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-timeline-flash {\n  animation: dsh-bots-flash-bg calc(var(--ds-transition-duration-slow) * 4) var(--ds-ease-in-out) 1;\n}\n\n.dsh-bots-timeline-pending {\n  opacity: 0.78;\n  border-style: dashed;\n}\n\n.dsh-bots-timeline-failed {\n  opacity: 1;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n}\n\n.dsh-bots-pending-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  margin-top: 4px;\n}\n\n.dsh-bots-pending-err {\n  font-size: 11.5px;\n  color: var(--dsw-alias-state-error-primary);\n  flex: 1 1 100%;\n}\n\n.dsh-bots-cancel-dialog {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);\n  gap: 8px;\n}\n\n/* ---- Item Detail Loading Skeleton ---- */\n.dsh-bots-item-skeleton {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.dsh-bots-skel-line,\n.dsh-bots-skel-pill {\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-interactive-bg-hover);\n  animation: dsh-bots-skel-shimmer calc(var(--ds-transition-duration-slow) * 5) var(--ds-ease-in-out) infinite;\n}\n\n.dsh-bots-skel-pill {\n  height: 24px;\n  border-radius: 999px;\n  corner-shape: round;\n}\n\n/* ---- Activity All Clear & Sticky Floating Bulk Pill ---- */\n.dsh-bots-activity-scroll {\n  position: relative;\n}\n\n.dsh-bots-all-clear {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 12px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-all-clear-body {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.dsh-bots-all-clear-title {\n  font-size: 13px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-bulk-pill {\n  position: sticky;\n  bottom: 8px;\n  z-index: 40;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 8px 6px 12px;\n  border-radius: 999px;\n  corner-shape: round;\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));\n  box-shadow: var(--dsw-shadow-lv3);\n}\n\n.dsh-bots-bulk-pill-count {\n  font-size: 12px;\n  line-height: 18px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.dsh-bots-bulk-pill-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.dsh-bots-pmenu-up {\n  top: auto;\n  bottom: calc(100% + 6px);\n}\n\n/* ---- Upcoming Automations & Up Next ---- */\n.dsh-bots-section-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 4px;\n  margin-left: -4px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n@media (hover: hover) {\n  .dsh-bots-section-toggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-auto-card-failed {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n}\n\n.dsh-bots-auto-error {\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-state-error-primary);\n  word-break: break-word;\n}\n\n.dsh-bots-unread-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-state-business-primary);\n  flex-shrink: 0;\n}\n\n/* ---- Settings Leave Guard & Delete Draft Blocker ---- */\n.dsh-bots-soul-conflict {\n  gap: 8px;\n}\n\n.dsh-bots-draft-blocker-list {\n  margin: 0;\n  padding-left: 18px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* ---- Sidebar Collapsed Overflow Button, Sub-chat Menu & Live Worker Row ---- */\n.dsh-bots-preview-more-btn {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 20px;\n  min-width: 24px;\n  padding: 0 5px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 10.5px;\n  line-height: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  flex-shrink: 0;\n  transition:\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n@media (hover: hover) {\n  .dsh-bots-preview-more-btn:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-preview-more-dot {\n  position: absolute;\n  top: -2px;\n  right: -2px;\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  corner-shape: round;\n  border: 1.5px solid var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));\n  background: var(--dsw-alias-state-business-primary);\n}\n\n.dsh-bots-preview-more-dot[data-signal='attention'] {\n  background: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-preview-more-dot[data-signal='working'] {\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dsh-bots-subrow-tail {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 0;\n  flex-shrink: 0;\n}\n\n.dsh-bots-subrow-more-btn {\n  width: 0;\n  min-width: 0;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  overflow: hidden;\n  opacity: 0;\n  pointer-events: none;\n  background: transparent;\n  flex-shrink: 0;\n}\n\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-more-btn,\n.dsh-bots-worker-row:focus-within .dsh-bots-subrow-more-btn,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-subrow-more-btn {\n  width: 22px;\n  height: 22px;\n  opacity: 1;\n  pointer-events: auto;\n}\n\n@media (hover: hover) {\n  .dsh-bots-subrow:hover .dsh-bots-subrow-more-btn,\n  .dsh-bots-worker-row:hover .dsh-bots-subrow-more-btn {\n    width: 22px;\n    height: 22px;\n    opacity: 1;\n    pointer-events: auto;\n}\n}\n\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn {\n  margin-left: 2px;\n}\n\n@media (hover: hover) {\n  .dsh-bots-subrow:hover .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n  .dsh-bots-subrow:hover .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn {\n    margin-left: 2px;\n}\n}\n\n.dsh-bots-menu-item-danger {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dsh-bots-menu-item-danger:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-danger);\n}\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-tail {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 0;\n  margin-left: auto;\n  flex-shrink: 0;\n}\n\n.dsh-bots-worker-row:focus-within .dsh-bots-worker-tail,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-tail {\n  gap: 2px;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row:hover .dsh-bots-worker-tail {\n    gap: 2px;\n}\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-elapsed {\n  font-size: 11px;\n  line-height: 15px;\n  font-variant-numeric: tabular-nums;\n  color: var(--dsw-alias-label-tertiary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-stop-btn {\n  position: static;\n  transform: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  height: 20px;\n  width: 0;\n  padding: 0;\n  border: 0;\n  overflow: hidden;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-2)));\n  color: var(--dsw-alias-state-error-primary);\n  font-family: inherit;\n  font-size: 11px;\n  line-height: 14px;\n  font-weight: 500;\n  white-space: nowrap;\n  cursor: pointer;\n  opacity: 0;\n  pointer-events: none;\n  flex-shrink: 0;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row .dsh-bots-worker-stop-btn:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-danger);\n}\n}\n\n.dsh-bots-worker-row:focus-within .dsh-bots-worker-stop-btn,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-stop-btn {\n  width: auto;\n  padding: 0 6px;\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);\n  opacity: 1;\n  pointer-events: auto;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row:hover .dsh-bots-worker-stop-btn {\n    width: auto;\n    padding: 0 6px;\n    border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);\n    opacity: 1;\n    pointer-events: auto;\n}\n}\n\n.dsh-bots-worker-row[data-active-worker='true']:focus-within .dsh-bots-worker-elapsed,\n.dsh-bots-worker-row[data-active-worker='true'][data-menu-open='true'] .dsh-bots-worker-elapsed {\n  display: none;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row[data-active-worker='true']:hover .dsh-bots-worker-elapsed {\n    display: none;\n}\n}\n\n/* ---- Share / Import Security Scan & File Review ---- */\n.dsh-bots-scan-box {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.dsh-bots-scan-box[data-status='clean'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent);\n}\n\n.dsh-bots-scan-box[data-status='warn'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 42%, transparent);\n}\n\n.dsh-bots-scan-box[data-status='blocked'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 46%, transparent);\n}\n\n.dsh-bots-scan-group {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.dsh-bots-scan-group-title {\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.dsh-bots-scan-group-title[data-severity='block'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dsh-bots-scan-group-title[data-severity='warn'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-scan-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-scan-item {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.dsh-bots-scan-item-head {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n\n.dsh-bots-scan-loc {\n  font-family: var(--ds-font-family-code);\n  font-size: 11px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-scan-reason {\n  font-size: 12px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-scan-snippet {\n  display: block;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\n  font-family: var(--ds-font-family-code);\n  font-size: 11px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n  overflow-x: auto;\n  white-space: pre;\n}\n\n.dsh-bots-file-review-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.dsh-bots-file-review-item {\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  overflow: hidden;\n}\n\n.dsh-bots-file-review-head {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 8px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n}\n\n@media (hover: hover) {\n  .dsh-bots-file-review-head:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n}\n}\n\n.dsh-bots-file-review-pre {\n  margin: 0;\n  padding: 8px 10px;\n  max-height: 220px;\n  overflow: auto;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\n  font-family: var(--ds-font-family-code);\n  font-size: 11.5px;\n  line-height: 17px;\n  color: var(--dsw-alias-label-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n.dsh-bots-review-ack {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n\n/* ---- NewBotDialog Compact Template Chips & Popovers ---- */\n.dsh-bots-tpl-chips-wrap {\n  position: relative;\n}\n\n.dsh-bots-tpl-chips-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.dsh-bots-tpl-chip-slot {\n  position: relative;\n}\n\n.dsh-bots-tpl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  height: 26px;\n  padding: 0 9px;\n  border-radius: 999px;\n  corner-shape: round;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  font-weight: 500;\n  cursor: pointer;\n  transition:\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n.dsh-bots-tpl-chip[data-active='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  border-color: var(--dsw-alias-border-l3);\n  color: var(--dsw-alias-label-primary);\n}\n\n@media (hover: hover) {\n  .dsh-bots-tpl-chip:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    border-color: var(--dsw-alias-border-l3);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-tpl-chip[data-muted='true'] {\n  opacity: 0.55;\n}\n\n.dsh-bots-tpl-chip-warn {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 42%, transparent);\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-tpl-popover {\n  position: absolute;\n  left: 0;\n  bottom: calc(100% + 6px);\n  z-index: 60;\n  min-width: 220px;\n  max-width: 300px;\n  max-height: 220px;\n  overflow-y: auto;\n  padding: 10px;\n  box-sizing: border-box;\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n.dsh-bots-tpl-popover-title {\n  font-size: 12px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-tpl-popover-row {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n\n.dsh-bots-tpl-popover-detail {\n  padding: 5px 7px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 11.5px;\n  line-height: 16px;\n}\n\n/* ---- Reduced Motion & Minimal Mode ---- */\n@media (prefers-reduced-motion: reduce) {\n  .dsh-bots-pane-rim-flash,\n  .dsh-bots-timeline-flash,\n  .dsh-bots-composer-glow,\n  .dsh-bots-skel-line,\n  .dsh-bots-skel-pill,\n  .dsh-bots-tpl-popover {\n    animation: none;\n  }\n\n  .dsh-bots-qstep-held-pill,\n  .dsh-bots-preview-more-btn,\n  .dsh-bots-tpl-chip {\n    transition: none;\n  }\n}\n\n:root[data-dsh-minimal] .dsh-bots-pane-rim-flash,\n:root[data-dsh-minimal] .dsh-bots-timeline-flash,\n:root[data-dsh-minimal] .dsh-bots-composer-glow,\n:root[data-dsh-minimal] .dsh-bots-skel-line,\n:root[data-dsh-minimal] .dsh-bots-skel-pill,\n:root[data-dsh-minimal] .dsh-bots-tpl-popover {\n  animation: none;\n}\n\n:root[data-dsh-minimal] .dsh-bots-qstep-held-pill,\n:root[data-dsh-minimal] .dsh-bots-preview-more-btn,\n:root[data-dsh-minimal] .dsh-bots-tpl-chip {\n  transition: none;\n}\n\n/* ---- P0-3 Single-Screen Quick Ask Expansion ---- */\n.dsh-bots-qstep-list {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.dsh-bots-qstep-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-qstep-summary-bar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.dsh-bots-qstep-qnum {\n  margin-right: 4px;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.dsh-bots-qstep-key {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 17px;\n  height: 17px;\n  margin-top: 1px;\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-xs);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10.5px;\n  line-height: 15px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  flex-shrink: 0;\n}\n\n.dsh-bots-qstep-option[data-recommended='true'] {\n  border-color: var(--dsh-accent-ring, color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, var(--dsw-alias-border-l2)));\n  background: var(--dsh-accent-soft, color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent));\n}\n\n.dsh-bots-qstep-opt-label {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.dsh-bots-qstep-rec {\n  font-size: 10.5px;\n  line-height: 14px;\n}\n\n.dsh-bots-qstep-opt-detail {\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n.dsh-bots-qstep-other-wrap {\n  display: flex;\n  flex-direction: column;\n}\n\n.dsh-bots-qstep-other-input {\n  min-height: 30px;\n  max-height: 126px;\n  line-height: 1.4;\n  resize: none;\n  overflow-y: auto;\n}\n\n/* ---- Wave 5: Non-Git writableDirs, Work Review Diff/Merge/Discard & Parked Badge ---- */\n.dsh-bots-writable-dir-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-writable-dir-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-writable-dir-path {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  line-height: 17px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-writable-dir-err {\n  display: flex;\n  align-items: flex-start;\n  gap: 6px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n  background: var(--dsw-alias-interactive-bg-hover-danger);\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 17px;\n  word-break: break-word;\n}\n\n.dsh-bots-badge-parked {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);\n  color: var(--dsw-alias-state-warn-primary);\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 38%, transparent);\n  font-weight: 600;\n}\n\n.dsh-bots-parked-reason {\n  max-width: 200px;\n  font-size: 11px;\n}\n\n.dsh-bots-work-review {\n  gap: 8px;\n  min-width: 0;\n  overflow-wrap: anywhere;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2));\n}\n\n.dsh-bots-work-review-compact {\n  padding: 8px 10px;\n}\n\n.dsh-bots-review-summary {\n  white-space: pre-wrap;\n  line-height: 1.6;\n  font-size: 13px;\n  max-height: 18rem;\n  overflow-y: auto;\n  user-select: text;\n}\n\n.dsh-bots-review-verification summary {\n  cursor: pointer;\n  font-size: 12px;\n}\n\n.dsh-bots-review-verification pre {\n  white-space: pre-wrap;\n  max-height: 10rem;\n  overflow: auto;\n  user-select: text;\n}\n\n.dsh-bots-review-return {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  align-items: flex-start;\n}\n\n.dsh-bots-review-return textarea {\n  box-sizing: border-box;\n  width: 100%;\n  padding: 8px;\n  resize: vertical;\n  font: inherit;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-1);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\n}\n\n.dsh-bots-review-return textarea:focus:not(:focus-visible) {\n  outline: none;\n  border-color: var(--dsw-alias-border-l3);\n}\n\n.dsh-bots-review-return textarea:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 0;\n}\n\n.dsh-bots-work-review-actions {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 5px;\n}\n\n.dsh-bots-work-diff-box {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n}\n\n.dsh-bots-work-diff-files {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.dsh-bots-work-diff-pre {\n  margin: 0;\n  max-height: 240px;\n  overflow: auto;\n  white-space: pre;\n  font-size: 11.5px;\n  line-height: 17px;\n}\n";
+    __style3.textContent = "/* WhaleIsle Bots Wave 1 UI/UX Enhancements \u2014 strictly driven by DSHD design-language & motion tokens.\n * Zero theme branches, zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals.\n * Imported by Wave 2 in `src/client/index.tsx`. */\n\n/* ---- Shared Utility & Accessibility ---- */\n.dsh-bots-sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip: rect(0, 0, 0, 0);\n  white-space: nowrap;\n  border: 0;\n}\n\n.dsh-bots-text-danger {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dsh-bots-text-warn {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-text-success {\n  color: var(--dsw-alias-state-success-primary);\n}\n\n/* Instant focus-visible rings (no delayed transition lag) */\n.dsh-bots-qstep-option:focus-visible,\n.dsh-bots-qstep-held-pill:focus-visible,\n.dsh-bots-replying-to-main:focus-visible,\n.dsh-bots-replying-to-close:focus-visible,\n.dsh-bots-preview-more-btn:focus-visible,\n.dsh-bots-worker-stop-btn:focus-visible,\n.dsh-bots-tpl-chip:focus-visible,\n.dsh-bots-file-review-head:focus-visible,\n.dsh-bots-section-toggle:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 1px;\n  transition: none;\n}\n\n/* ---- Animations ---- */\n@keyframes dsh-bots-flash-bg {\n  0% {\n    background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);\n    border-color: var(--dsw-alias-state-business-primary);\n  }\n  100% {\n    background-color: transparent;\n  }\n}\n\n@keyframes dsh-bots-composer-glow {\n  0% {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n    border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l3));\n  }\n  100% {\n    background-color: var(--dsw-alias-bg-layer-1);\n    border-color: var(--dsw-alias-border-l2);\n  }\n}\n\n@keyframes dsh-bots-pane-rim-flash {\n  0% {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n  100% {\n    background-color: transparent;\n  }\n}\n\n@keyframes dsh-bots-skel-shimmer {\n  0%, 100% { opacity: 0.45; }\n  50% { opacity: 0.85; }\n}\n\n.dsh-bots-pane-rim-flash {\n  animation: dsh-bots-pane-rim-flash calc(var(--ds-transition-duration-slow) * 2.5) var(--ds-ease-in-out) 1;\n}\n\n/* Pause animations inside hidden/offscreen containers */\n[aria-hidden='true'] .dsh-bots-spin,\n[aria-hidden='true'] .dsh-bots-pulse,\n[hidden] .dsh-bots-spin,\n[hidden] .dsh-bots-pulse,\n.dsh-bots-disclosure[data-state='closed'] .dsh-bots-spin,\n.dsh-bots-disclosure[data-state='closed'] .dsh-bots-pulse {\n  animation-play-state: paused;\n}\n\n/* ---- Multi-Step Question Stepper (BotItemQuestionStep) ---- */\n.dsh-bots-qstep {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-compact {\n  gap: 6px;\n}\n\n.dsh-bots-qstep-body {\n  font-size: 12px;\n  line-height: 1.5;\n  white-space: pre-wrap;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dsh-bots-qstep-held-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.dsh-bots-qstep-held-pill {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 4px;\n  width: 100%;\n  padding: 5px 8px;\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px dashed var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  text-align: left;\n  cursor: pointer;\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n@media (hover: hover) {\n  .dsh-bots-qstep-held-pill:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-qstep-held-q {\n  max-width: 140px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.dsh-bots-qstep-held-arrow {\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-held-a {\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-qstep-held-tag {\n  margin-left: auto;\n  font-size: 11px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-head {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-question {\n  font-size: 12.5px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.dsh-bots-qstep-nav {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n}\n\n.dsh-bots-qstep-counter {\n  font-size: 11.5px;\n  line-height: 16px;\n  font-variant-numeric: tabular-nums;\n  color: var(--dsw-alias-label-secondary);\n  min-width: 34px;\n  text-align: center;\n}\n\n.dsh-bots-qstep-options {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.dsh-bots-qstep-option {\n  align-items: flex-start;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-marker {\n  width: 15px;\n  height: 15px;\n  margin-top: 2px;\n  border-radius: 50%;\n  corner-shape: round;\n  border: 1.5px solid var(--dsw-alias-border-l3);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex-shrink: 0;\n  color: var(--dsw-alias-label-primary-foreground);\n  background: transparent;\n}\n\n.dsh-bots-qstep-marker[data-multi='true'] {\n  border-radius: var(--dsw-radius-xs);\n}\n\n.dsh-bots-qstep-marker[data-selected='true'] {\n  background: var(--dsw-alias-brand-primary);\n  border-color: var(--dsw-alias-brand-primary);\n}\n\n.dsh-bots-qstep-opt-content {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1 1 auto;\n  min-width: 0;\n  text-align: left;\n}\n\n.dsh-bots-qstep-opt-label {\n  font-size: 12.5px;\n  line-height: 18px;\n  font-weight: 500;\n  word-break: break-word;\n}\n\n.dsh-bots-ask-star {\n  color: var(--dsw-alias-state-warn-primary);\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.dsh-bots-qstep-opt-detail {\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-qstep-footer {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.dsh-bots-qstep-send-early {\n  border: 0;\n  padding: 0;\n  background: transparent;\n  color: var(--dsw-alias-link);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  font-weight: 500;\n  cursor: pointer;\n  text-decoration: underline;\n  text-underline-offset: 2px;\n}\n\n.dsh-bots-qstep-send-early:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.dsh-bots-qstep-hint {\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n/* ---- Replying-To Capsule & Rich Item Composer ---- */\n.dsh-bots-item-detail:focus:not(:focus-visible) {\n  outline: none;\n}\n\n.dsh-bots-item-detail:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n\n.dsh-bots-replying-to {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  padding: 4px 6px 4px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-interactive-bg-active);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-replying-to-main {\n  flex: 1 1 auto;\n  min-width: 0;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.dsh-bots-replying-to-icon {\n  color: var(--dsw-alias-label-primary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-replying-to-prefix {\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-replying-to-text {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.dsh-bots-replying-to-close {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  flex-shrink: 0;\n}\n\n@media (hover: hover) {\n  .dsh-bots-replying-to-close:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-plain-banner {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-item-composer {\n  gap: 6px;\n  padding: 8px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-item-composer-drag {\n  border-color: var(--dsw-alias-border-l3);\n  background: var(--dsw-alias-interactive-bg-active);\n}\n\n.dsh-bots-composer-textarea {\n  resize: none;\n  overflow-y: auto;\n}\n\n.dsh-bots-composer-glow {\n  animation: dsh-bots-composer-glow calc(var(--ds-transition-duration-slow) * 4) var(--ds-ease-in-out) 1;\n}\n\n.dsh-bots-att-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-top: 4px;\n}\n\n.dsh-bots-att-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  max-width: 180px;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-2);\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dsh-bots-att-thumb {\n  width: 20px;\n  height: 20px;\n  border-radius: var(--dsw-radius-xs);\n  object-fit: cover;\n  flex-shrink: 0;\n}\n\n.dsh-bots-att-remove {\n  padding: 2px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n}\n\n@media (hover: hover) {\n  .dsh-bots-att-remove:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-timeline-flash {\n  animation: dsh-bots-flash-bg calc(var(--ds-transition-duration-slow) * 4) var(--ds-ease-in-out) 1;\n}\n\n.dsh-bots-timeline-pending {\n  opacity: 0.78;\n  border-style: dashed;\n}\n\n.dsh-bots-timeline-failed {\n  opacity: 1;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n}\n\n.dsh-bots-pending-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  margin-top: 4px;\n}\n\n.dsh-bots-pending-err {\n  font-size: 11.5px;\n  color: var(--dsw-alias-state-error-primary);\n  flex: 1 1 100%;\n}\n\n/* ---- Item Detail Loading Skeleton ---- */\n.dsh-bots-item-skeleton {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.dsh-bots-skel-line,\n.dsh-bots-skel-pill {\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-interactive-bg-hover);\n  animation: dsh-bots-skel-shimmer calc(var(--ds-transition-duration-slow) * 5) var(--ds-ease-in-out) infinite;\n}\n\n.dsh-bots-skel-pill {\n  height: 24px;\n  border-radius: 999px;\n  corner-shape: round;\n}\n\n/* ---- Activity All Clear & Sticky Floating Bulk Pill ---- */\n.dsh-bots-activity-scroll {\n  position: relative;\n}\n\n.dsh-bots-all-clear {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 12px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-all-clear-body {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.dsh-bots-all-clear-title {\n  font-size: 13px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-bulk-pill {\n  position: sticky;\n  bottom: 8px;\n  z-index: 40;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 8px 6px 12px;\n  border-radius: 999px;\n  corner-shape: round;\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));\n  box-shadow: var(--dsw-shadow-lv3);\n}\n\n.dsh-bots-bulk-pill-count {\n  font-size: 12px;\n  line-height: 18px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.dsh-bots-bulk-pill-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.dsh-bots-pmenu-up {\n  top: auto;\n  bottom: calc(100% + 6px);\n}\n\n/* ---- Upcoming Automations & Up Next ---- */\n.dsh-bots-section-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 4px;\n  margin-left: -4px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n@media (hover: hover) {\n  .dsh-bots-section-toggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-auto-card-failed {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n}\n\n.dsh-bots-auto-error {\n  font-size: 11.5px;\n  line-height: 16px;\n  color: var(--dsw-alias-state-error-primary);\n  word-break: break-word;\n}\n\n.dsh-bots-unread-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-state-business-primary);\n  flex-shrink: 0;\n}\n\n/* ---- Settings Leave Guard & Delete Draft Blocker ---- */\n.dsh-bots-soul-conflict {\n  gap: 8px;\n}\n\n.dsh-bots-draft-blocker-list {\n  margin: 0;\n  padding-left: 18px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* ---- Sidebar Collapsed Overflow Button, Sub-chat Menu & Live Worker Row ---- */\n.dsh-bots-preview-more-btn {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 20px;\n  min-width: 24px;\n  padding: 0 5px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 10.5px;\n  line-height: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  flex-shrink: 0;\n  transition:\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n@media (hover: hover) {\n  .dsh-bots-preview-more-btn:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-preview-more-dot {\n  position: absolute;\n  top: -2px;\n  right: -2px;\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  corner-shape: round;\n  border: 1.5px solid var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));\n  background: var(--dsw-alias-state-business-primary);\n}\n\n.dsh-bots-preview-more-dot[data-signal='attention'] {\n  background: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-preview-more-dot[data-signal='working'] {\n  background: var(--dsw-alias-state-success-primary);\n}\n\n.dsh-bots-subrow-tail {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 0;\n  flex-shrink: 0;\n}\n\n.dsh-bots-subrow-more-btn {\n  width: 0;\n  min-width: 0;\n  padding: 0;\n  margin: 0;\n  border: 0;\n  overflow: hidden;\n  opacity: 0;\n  pointer-events: none;\n  background: transparent;\n  flex-shrink: 0;\n}\n\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-more-btn,\n.dsh-bots-worker-row:focus-within .dsh-bots-subrow-more-btn,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-subrow-more-btn {\n  width: 22px;\n  height: 22px;\n  opacity: 1;\n  pointer-events: auto;\n}\n\n@media (hover: hover) {\n  .dsh-bots-subrow:hover .dsh-bots-subrow-more-btn,\n  .dsh-bots-worker-row:hover .dsh-bots-subrow-more-btn {\n    width: 22px;\n    height: 22px;\n    opacity: 1;\n    pointer-events: auto;\n}\n}\n\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow:focus-within .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn,\n.dsh-bots-subrow[data-menu-open='true'] .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn {\n  margin-left: 2px;\n}\n\n@media (hover: hover) {\n  .dsh-bots-subrow:hover .dsh-bots-subrow-fold-meta + .dsh-bots-subrow-more-btn,\n  .dsh-bots-subrow:hover .dsh-bots-subrow-meta + .dsh-bots-subrow-more-btn {\n    margin-left: 2px;\n}\n}\n\n.dsh-bots-menu-item-danger {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n@media (hover: hover) {\n  .dsh-bots-menu-item-danger:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-danger);\n}\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-tail {\n  display: inline-flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 0;\n  margin-left: auto;\n  flex-shrink: 0;\n}\n\n.dsh-bots-worker-row:focus-within .dsh-bots-worker-tail,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-tail {\n  gap: 2px;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row:hover .dsh-bots-worker-tail {\n    gap: 2px;\n}\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-elapsed {\n  font-size: 11px;\n  line-height: 15px;\n  font-variant-numeric: tabular-nums;\n  color: var(--dsw-alias-label-tertiary);\n  flex-shrink: 0;\n}\n\n.dsh-bots-worker-row .dsh-bots-worker-stop-btn {\n  position: static;\n  transform: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  height: 20px;\n  width: 0;\n  padding: 0;\n  border: 0;\n  overflow: hidden;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-2)));\n  color: var(--dsw-alias-state-error-primary);\n  font-family: inherit;\n  font-size: 11px;\n  line-height: 14px;\n  font-weight: 500;\n  white-space: nowrap;\n  cursor: pointer;\n  opacity: 0;\n  pointer-events: none;\n  flex-shrink: 0;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row .dsh-bots-worker-stop-btn:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-danger);\n}\n}\n\n.dsh-bots-worker-row:focus-within .dsh-bots-worker-stop-btn,\n.dsh-bots-worker-row[data-menu-open='true'] .dsh-bots-worker-stop-btn {\n  width: auto;\n  padding: 0 6px;\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);\n  opacity: 1;\n  pointer-events: auto;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row:hover .dsh-bots-worker-stop-btn {\n    width: auto;\n    padding: 0 6px;\n    border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);\n    opacity: 1;\n    pointer-events: auto;\n}\n}\n\n.dsh-bots-worker-row[data-active-worker='true']:focus-within .dsh-bots-worker-elapsed,\n.dsh-bots-worker-row[data-active-worker='true'][data-menu-open='true'] .dsh-bots-worker-elapsed {\n  display: none;\n}\n\n@media (hover: hover) {\n  .dsh-bots-worker-row[data-active-worker='true']:hover .dsh-bots-worker-elapsed {\n    display: none;\n}\n}\n\n/* ---- Share / Import Security Scan & File Review ---- */\n.dsh-bots-scan-box {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px;\n  border-radius: var(--dsw-radius-md);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.dsh-bots-scan-box[data-status='clean'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent);\n}\n\n.dsh-bots-scan-box[data-status='warn'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 42%, transparent);\n}\n\n.dsh-bots-scan-box[data-status='blocked'] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 46%, transparent);\n}\n\n.dsh-bots-scan-group {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.dsh-bots-scan-group-title {\n  font-size: 11.5px;\n  font-weight: 600;\n}\n\n.dsh-bots-scan-group-title[data-severity='block'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dsh-bots-scan-group-title[data-severity='warn'] {\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-scan-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-scan-item {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-2);\n}\n\n.dsh-bots-scan-item-head {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n\n.dsh-bots-scan-loc {\n  font-family: var(--ds-font-family-code);\n  font-size: 11px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dsh-bots-scan-reason {\n  font-size: 12px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-scan-snippet {\n  display: block;\n  padding: 3px 6px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\n  font-family: var(--ds-font-family-code);\n  font-size: 11px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary);\n  overflow-x: auto;\n  white-space: pre;\n}\n\n.dsh-bots-file-review-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.dsh-bots-file-review-item {\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-bg-layer-1);\n  overflow: hidden;\n}\n\n.dsh-bots-file-review-head {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 8px;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n}\n\n@media (hover: hover) {\n  .dsh-bots-file-review-head:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n}\n}\n\n.dsh-bots-file-review-pre {\n  margin: 0;\n  padding: 8px 10px;\n  max-height: 220px;\n  overflow: auto;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\n  font-family: var(--ds-font-family-code);\n  font-size: 11.5px;\n  line-height: 17px;\n  color: var(--dsw-alias-label-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n.dsh-bots-review-ack {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n\n/* ---- NewBotDialog Compact Template Chips & Popovers ---- */\n.dsh-bots-tpl-chips-wrap {\n  position: relative;\n}\n\n.dsh-bots-tpl-chips-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.dsh-bots-tpl-chip-slot {\n  position: relative;\n}\n\n.dsh-bots-tpl-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  height: 26px;\n  padding: 0 9px;\n  border-radius: 999px;\n  corner-shape: round;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-secondary);\n  font-family: inherit;\n  font-size: 11.5px;\n  line-height: 16px;\n  font-weight: 500;\n  cursor: pointer;\n  transition:\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n.dsh-bots-tpl-chip[data-active='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  border-color: var(--dsw-alias-border-l3);\n  color: var(--dsw-alias-label-primary);\n}\n\n@media (hover: hover) {\n  .dsh-bots-tpl-chip:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    border-color: var(--dsw-alias-border-l3);\n    color: var(--dsw-alias-label-primary);\n}\n}\n\n.dsh-bots-tpl-chip[data-muted='true'] {\n  opacity: 0.55;\n}\n\n.dsh-bots-tpl-chip-warn {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 42%, transparent);\n  color: var(--dsw-alias-state-warn-primary);\n}\n\n.dsh-bots-tpl-popover {\n  position: absolute;\n  left: 0;\n  bottom: calc(100% + 6px);\n  z-index: 60;\n  min-width: 220px;\n  max-width: 300px;\n  max-height: 220px;\n  overflow-y: auto;\n  padding: 10px;\n  box-sizing: border-box;\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\n}\n\n.dsh-bots-tpl-popover-title {\n  font-size: 12px;\n  line-height: 18px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-tpl-popover-row {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n\n.dsh-bots-tpl-popover-detail {\n  padding: 5px 7px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-bg-layer-1);\n  font-size: 11.5px;\n  line-height: 16px;\n}\n\n/* ---- Reduced Motion & Minimal Mode ---- */\n@media (prefers-reduced-motion: reduce) {\n  .dsh-bots-pane-rim-flash,\n  .dsh-bots-timeline-flash,\n  .dsh-bots-composer-glow,\n  .dsh-bots-skel-line,\n  .dsh-bots-skel-pill,\n  .dsh-bots-tpl-popover {\n    animation: none;\n  }\n\n  .dsh-bots-qstep-held-pill,\n  .dsh-bots-preview-more-btn,\n  .dsh-bots-tpl-chip {\n    transition: none;\n  }\n}\n\n:root[data-dsh-minimal] .dsh-bots-pane-rim-flash,\n:root[data-dsh-minimal] .dsh-bots-timeline-flash,\n:root[data-dsh-minimal] .dsh-bots-composer-glow,\n:root[data-dsh-minimal] .dsh-bots-skel-line,\n:root[data-dsh-minimal] .dsh-bots-skel-pill,\n:root[data-dsh-minimal] .dsh-bots-tpl-popover {\n  animation: none;\n}\n\n:root[data-dsh-minimal] .dsh-bots-qstep-held-pill,\n:root[data-dsh-minimal] .dsh-bots-preview-more-btn,\n:root[data-dsh-minimal] .dsh-bots-tpl-chip {\n  transition: none;\n}\n\n/* ---- P0-3 Single-Screen Quick Ask Expansion ---- */\n.dsh-bots-qstep-list {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.dsh-bots-qstep-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-qstep-summary-bar {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.dsh-bots-qstep-qnum {\n  margin-right: 4px;\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n}\n\n.dsh-bots-qstep-key {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 17px;\n  height: 17px;\n  margin-top: 1px;\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-xs);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10.5px;\n  line-height: 15px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  flex-shrink: 0;\n}\n\n.dsh-bots-qstep-option[data-recommended='true'] {\n  border-color: var(--dsh-accent-ring, color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, var(--dsw-alias-border-l2)));\n  background: var(--dsh-accent-soft, color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent));\n}\n\n.dsh-bots-qstep-opt-label {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.dsh-bots-qstep-rec {\n  font-size: 10.5px;\n  line-height: 14px;\n}\n\n.dsh-bots-qstep-opt-detail {\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n.dsh-bots-qstep-other-wrap {\n  display: flex;\n  flex-direction: column;\n}\n\n.dsh-bots-qstep-other-input {\n  min-height: 30px;\n  max-height: 126px;\n  line-height: 1.4;\n  resize: none;\n  overflow-y: auto;\n}\n\n/* ---- Wave 5: Non-Git writableDirs, Work Review Diff/Merge/Discard & Parked Badge ---- */\n.dsh-bots-writable-dir-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.dsh-bots-writable-dir-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid var(--dsw-alias-border-l1);\n  background: var(--dsw-alias-bg-layer-1);\n}\n\n.dsh-bots-writable-dir-path {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  line-height: 17px;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dsh-bots-writable-dir-err {\n  display: flex;\n  align-items: flex-start;\n  gap: 6px;\n  padding: 6px 8px;\n  border-radius: var(--dsw-radius-sm);\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);\n  background: var(--dsw-alias-interactive-bg-hover-danger);\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 17px;\n  word-break: break-word;\n}\n\n.dsh-bots-badge-parked {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);\n  color: var(--dsw-alias-state-warn-primary);\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 38%, transparent);\n  font-weight: 600;\n}\n\n.dsh-bots-parked-reason {\n  max-width: 200px;\n  font-size: 11px;\n}\n\n.dsh-bots-work-review {\n  gap: 8px;\n  min-width: 0;\n  overflow-wrap: anywhere;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2));\n}\n\n.dsh-bots-work-review-compact {\n  padding: 8px 10px;\n}\n\n.dsh-bots-review-summary {\n  white-space: pre-wrap;\n  line-height: 1.6;\n  font-size: 13px;\n  max-height: 18rem;\n  overflow-y: auto;\n  user-select: text;\n}\n\n.dsh-bots-review-verification summary {\n  cursor: pointer;\n  font-size: 12px;\n}\n\n.dsh-bots-review-verification pre {\n  white-space: pre-wrap;\n  max-height: 10rem;\n  overflow: auto;\n  user-select: text;\n}\n\n.dsh-bots-review-return {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  align-items: flex-start;\n}\n\n.dsh-bots-review-return textarea {\n  box-sizing: border-box;\n  width: 100%;\n  padding: 8px;\n  resize: vertical;\n  font: inherit;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-1);\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\n}\n\n.dsh-bots-review-return textarea:focus:not(:focus-visible) {\n  outline: none;\n  border-color: var(--dsw-alias-border-l3);\n}\n\n.dsh-bots-review-return textarea:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 0;\n}\n\n.dsh-bots-work-review-actions {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 5px;\n}\n\n.dsh-bots-work-diff-box {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding-top: 4px;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n}\n\n.dsh-bots-work-diff-files {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.dsh-bots-work-diff-pre {\n  margin: 0;\n  max-height: 240px;\n  overflow: auto;\n  white-space: pre;\n  font-size: 11.5px;\n  line-height: 17px;\n}\n";
     if (!__existing3 && __head3 && typeof __head3.appendChild === "function") __head3.appendChild(__style3);
   }
 }
@@ -3365,6 +3365,67 @@ function normalizeChatsMap(raw) {
 function clearSeenDotState(dot) {
   return dot === "failed" || dot === "interrupted" ? "idle" : dot;
 }
+function resolveLiveBotNeedsYou(bot, needsYou) {
+  if (!bot) return 0;
+  return needsYou[bot.id] ?? bot.needsYouCount ?? 0;
+}
+function resolveBotAvatarDotState(bot, liveNeedsYouCount) {
+  if (!bot) return void 0;
+  if (liveNeedsYouCount > 0) return "attention";
+  if (bot.dotState === "permission") {
+    if (bot.chatDotState !== void 0) {
+      return bot.chatDotState ?? void 0;
+    }
+    if ((bot.needsYouCount ?? 0) > 0) {
+      return bot.paused ? "paused" : bot.disconnected ? "disconnected" : "idle";
+    }
+  }
+  return bot.dotState ?? void 0;
+}
+function resolveConversationAvatarStatus(bot, liveNeedsYouCount) {
+  if (!bot) return void 0;
+  if (bot.chatDotState !== void 0) {
+    return bot.chatDotState ?? void 0;
+  }
+  if (bot.dotState === "permission" && (liveNeedsYouCount > 0 || (bot.needsYouCount ?? 0) > 0)) {
+    return bot.paused ? "paused" : bot.disconnected ? "disconnected" : "idle";
+  }
+  return bot.dotState ?? void 0;
+}
+function reconcileBotWithNeedsYou(bot, nextCount) {
+  const prevNeedsYou = bot.needsYouCount ?? 0;
+  let nextDotState = bot.dotState;
+  if (nextCount > 0) {
+    nextDotState = "permission";
+  } else if (bot.dotState === "permission") {
+    if (bot.chatDotState !== void 0) {
+      nextDotState = bot.chatDotState;
+    } else if (prevNeedsYou > 0) {
+      nextDotState = bot.paused ? "paused" : bot.disconnected ? "disconnected" : "idle";
+    }
+  }
+  let nextActivityLine = bot.activityLine;
+  if (bot.activityLine && typeof bot.activityLine === "object" && bot.activityLine.kind === "needYouElsewhere") {
+    if (nextCount > 0) {
+      if (bot.activityLine.count !== nextCount) {
+        nextActivityLine = { ...bot.activityLine, count: nextCount };
+      }
+    } else if (bot.chatDotState !== "permission") {
+      nextActivityLine = null;
+    }
+  } else if (nextCount > 0 && prevNeedsYou === 0 && !bot.paused && !bot.disconnected && !bot.usageLimit) {
+    nextActivityLine = { kind: "needYouElsewhere", count: nextCount };
+  }
+  if (bot.needsYouCount === nextCount && nextDotState === bot.dotState && nextActivityLine === bot.activityLine) {
+    return bot;
+  }
+  return {
+    ...bot,
+    needsYouCount: nextCount,
+    dotState: nextDotState,
+    activityLine: nextActivityLine
+  };
+}
 function markTreeChatSeen(tree, sessionId) {
   if (!tree) return void 0;
   const chats = tree.chats.map((c) => {
@@ -4372,12 +4433,39 @@ var BotsStore = class {
     if (scope.needsYou) this.scheduleInboxRefresh(scope.needsYou.staleInMs ?? null);
     const kinds = scope.kinds ?? [];
     const itemsOnly = kinds.length === 1 && kinds[0] === "items" && Boolean(scope.needsYou);
-    this.setState((prev) => ({
-      ...prev,
-      changeSeq: prev.changeSeq + 1,
-      lastChangeScope: scope,
-      ...scope.needsYou ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null } : {}
-    }));
+    let needsYouChanged = false;
+    this.setState((prev) => {
+      let nextBots = prev.bots;
+      if (scope.needsYou) {
+        const counts = scope.needsYou.counts ?? {};
+        const prevKeys = Object.keys(prev.needsYou);
+        const nextKeys = Object.keys(counts);
+        if (prevKeys.length !== nextKeys.length || nextKeys.some((id) => prev.needsYou[id] !== counts[id])) {
+          needsYouChanged = true;
+        }
+        let botsChanged = false;
+        const mapped = prev.bots.map((bot) => {
+          const hasBotCount = Object.prototype.hasOwnProperty.call(counts, bot.id);
+          const targeted = !scope.botIds?.length || scope.botIds.includes(bot.id);
+          if (!hasBotCount && !targeted) return bot;
+          const nextCount = hasBotCount ? counts[bot.id] ?? 0 : 0;
+          const updated = reconcileBotWithNeedsYou(bot, nextCount);
+          if (updated !== bot) botsChanged = true;
+          return updated;
+        });
+        if (botsChanged) {
+          nextBots = mapped;
+          needsYouChanged = true;
+        }
+      }
+      return {
+        ...prev,
+        changeSeq: prev.changeSeq + 1,
+        lastChangeScope: scope,
+        ...nextBots !== prev.bots ? { bots: nextBots } : {},
+        ...scope.needsYou ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null } : {}
+      };
+    });
     for (const listener of [...this.changeListeners]) {
       try {
         listener(scope);
@@ -4385,7 +4473,7 @@ var BotsStore = class {
         console.warn("[dsh-bots] Change listener failed", err);
       }
     }
-    if (!itemsOnly) this.scheduleRefresh();
+    if (!itemsOnly || needsYouChanged) this.scheduleRefresh();
   }
   scheduleRefresh() {
     if (typeof window === "undefined") {
@@ -5032,7 +5120,14 @@ var BotsStore = class {
   async markChatSeen(botId, sessionId, seen) {
     this.setState((prev) => {
       const nextTree = seen ? markTreeChatSeen(prev.chatsByBot[botId], sessionId) : void 0;
-      const bots = prev.bots.map((b) => b.id !== botId ? b : { ...b, unread: !seen, ...seen ? { dotState: clearSeenDotState(b.dotState) } : {} });
+      const bots = prev.bots.map((b) => b.id !== botId ? b : {
+        ...b,
+        unread: !seen,
+        ...seen ? {
+          dotState: clearSeenDotState(b.dotState),
+          ...b.chatDotState !== void 0 ? { chatDotState: clearSeenDotState(b.chatDotState) } : {}
+        } : {}
+      });
       return { ...prev, bots, ...nextTree ? { chatsByBot: { ...prev.chatsByBot, [botId]: nextTree } } : {} };
     });
     try {
@@ -6134,7 +6229,7 @@ function getAvatarMaskStyle(size, hasDot, dotOnLeft = false) {
     return void 0;
   }
   const cutout = size <= 24 ? 5 : size <= 44 ? 6.5 : 8.5;
-  const inset = size <= 24 ? 2 : 3;
+  const inset = size <= 24 ? 2 : size <= 44 ? 3 : 4;
   const cx = dotOnLeft ? inset : size - inset;
   const cy = size - inset;
   const mask = `radial-gradient(circle ${cutout}px at ${cx}px ${cy}px, transparent 98%, #000 100%)`;
@@ -6296,7 +6391,7 @@ function BotAvatar({
   const resolvedBg = normalizeBotAvatarColor(avatarColor) ?? DEFAULT_BOT_AVATAR_COLOR;
   const isTransparent = isTransparentBotAvatarColor(resolvedBg);
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
-  const showWarningRing = effectiveStatus === "attention" || effectiveStatus === "usage-limit";
+  const showWarningRing = effectiveStatus === "usage-limit";
   const hasCutoutDot = Boolean(effectiveStatus);
   const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
   const cloud = isDeviceShared || host?.activeHostKind === "cloud-sandbox" || host?.activeHostKind === "cloud-local-target";
@@ -16570,6 +16665,7 @@ function BotConversationLeading({ sessionId }) {
   const bot = useBotBySessionId(sessionId);
   const { locale, tr } = useBotsLocale();
   const chatTree = useBotsState((state) => bot ? state.chatsByBot[bot.id] : void 0);
+  const liveNeedsYou = useBotsState((state) => bot ? state.needsYou[bot.id] ?? bot.needsYouCount ?? 0 : 0);
   const [menuOpen, setMenuOpen] = (0, import_react16.useState)(false);
   const [pillRevealed, setPillRevealed] = (0, import_react16.useState)(false);
   const pillRef = (0, import_react16.useRef)(null);
@@ -16595,6 +16691,7 @@ function BotConversationLeading({ sessionId }) {
   const activeLabel = activeChat ? chatLabel(activeChat) : tr("bots.chats.home", "Home Chat");
   const pillTooltip = `${bot.name} \xB7 ${activeLabel}`;
   const kickoffStatusLabel = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
+  const headerAvatarStatus = resolveConversationAvatarStatus(bot, liveNeedsYou);
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
     "div",
     {
@@ -16647,8 +16744,8 @@ function BotConversationLeading({ sessionId }) {
                       name: bot.name,
                       size: 20,
                       radius: 5,
-                      status: bot.dotState ?? void 0,
-                      statusLabel: !bot.usageLimit && !bot.paused && bot.dotState === "failed" ? kickoffStatusLabel : void 0,
+                      status: headerAvatarStatus,
+                      statusLabel: !bot.usageLimit && !bot.paused && headerAvatarStatus === "failed" ? kickoffStatusLabel : void 0,
                       paused: bot.paused,
                       usageLimit: Boolean(bot.usageLimit)
                     }
@@ -17195,7 +17292,7 @@ function BotFirstScreen({ bot, className, onDismiss }) {
                   name: bot.name,
                   size: 32,
                   radius: 9,
-                  status: bot.dotState ?? "idle",
+                  status: resolveBotAvatarDotState(bot, resolveLiveBotNeedsYou(bot, needsYouMap)) ?? "idle",
                   paused: bot.paused
                 }
               ),
@@ -18054,7 +18151,17 @@ function fnv1aHex(input) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 function resolveItemQuestionEventId(item, fallbackEvent) {
-  const candidate = item?.question?.eventId ?? item?.questionEventId ?? item?.question?.id ?? fallbackEvent?.eventId ?? fallbackEvent?.id;
+  const explicitFromItem = item?.question?.eventId ?? item?.questionEventId ?? item?.question?.id;
+  if (explicitFromItem !== null && explicitFromItem !== void 0) {
+    return explicitFromItem;
+  }
+  if (item?.questionEvent === null || item?.questionEventId === null) {
+    return void 0;
+  }
+  if (fallbackEvent?.kind === "status") {
+    return void 0;
+  }
+  const candidate = fallbackEvent?.eventId ?? fallbackEvent?.id;
   return candidate === null || candidate === void 0 ? void 0 : candidate;
 }
 function askLockKey(uid, questionEventId) {
@@ -18483,11 +18590,68 @@ function formatDiffFileLabel(file) {
   ].filter(Boolean).join(" ");
   return [file.status, file.path, stats].filter(Boolean).join(" ");
 }
+function OrphanReviewFallback({
+  botId,
+  item,
+  onMutated
+}) {
+  const { locale, tr } = useBotsLocale();
+  const zh = locale === "zh-CN";
+  const [busy, setBusy] = (0, import_react19.useState)(null);
+  async function recover(status) {
+    if (busy) return;
+    setBusy(status);
+    try {
+      await callBotRpc(RPC_METHODS2.ITEMS_OWNER_STATUS, {
+        botId,
+        uid: item.uid,
+        uids: [item.uid],
+        status
+      });
+      onMutated?.();
+      void botsStore.refresh();
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dsh-bots-pcard", role: "status", "data-dsh-bots-review-orphan": item.uid, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u6CA1\u6709\u53EF\u9A8C\u6536\u7684\u4EA4\u4ED8\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7ED3\u5355\u6216\u53D6\u6D88\u6B64\u9879\u3002" : "No active submission. You can mark this item done or cancel it." }),
+    /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dsh-bots-work-review-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+          disabled: busy !== null,
+          onClick: () => void recover("done"),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(IconCheck, { size: 11 }),
+            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("span", { children: tr("bots.items.status.done", "Done") })
+          ]
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost",
+          disabled: busy !== null,
+          onClick: () => void recover("canceled"),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(IconX, { size: 11 }),
+            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("span", { children: tr("bots.items.cancelDirect", tr("bots.items.status.canceled", "Canceled")) })
+          ]
+        }
+      )
+    ] })
+  ] });
+}
 function BotWorkReviewPanel(props) {
   const review = pickActiveReview(props.item, props.reviews);
-  const { locale } = useBotsLocale();
   if (!review?.reviewUid) {
-    return /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("div", { className: "dsh-bots-muted", role: "status", children: locale === "zh-CN" ? "\u6CA1\u6709\u53EF\u9A8C\u6536\u7684\u4EA4\u4ED8\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4\u3002" : "No active submission. Request a new review." });
+    return /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(OrphanReviewFallback, { botId: props.botId, item: props.item, onMutated: props.onMutated });
   }
   const key = JSON.stringify([props.botId, props.item.uid, review.reviewUid, review.dispatchId]);
   return /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(Submission, { ...props, review }, key);
@@ -19057,10 +19221,10 @@ function BotItemDetailView({
   const questionEventId = resolveItemQuestionEventId(item, latestAskEvent);
   const askKey = askLockKey(itemUid, questionEventId);
   const questionKey = `${itemUid}:${questionEventId ?? "none"}`;
-  const hasOpenQuestion = item?.status === "needs_you" && Boolean(
-    askShape.decisions.length > 0 || item.question?.text || askShape.body || latestAskEvent
-  );
+  const hasOpenQuestion = item?.status === "needs_you";
   const replyingActive = hasOpenQuestion && dismissedQuestionKey !== questionKey;
+  const hasActiveReview = Boolean(item && pickActiveReview(item, reviews)?.reviewUid);
+  const allowDirectDone = item?.status !== "review" || !hasActiveReview;
   const questionSummary = (0, import_react20.useMemo)(() => {
     if (item?.question?.gist) {
       return item.question.gist;
@@ -19590,7 +19754,7 @@ ${text}` : text);
               value: item.status,
               options: [
                 ...BOT_ITEM_STATUSES.includes(item.status) ? [] : [{ id: item.status, label: statusLabel(item.status, tr) }],
-                ...BOT_ITEM_STATUSES.filter((st) => st !== "done" || item.status !== "review").map((st) => ({ id: st, label: statusLabel(st, tr) }))
+                ...BOT_ITEM_STATUSES.filter((st) => st !== "done" || allowDirectDone).map((st) => ({ id: st, label: statusLabel(st, tr) }))
               ],
               onChange: (next) => {
                 const nextStatus = next;
@@ -19598,7 +19762,7 @@ ${text}` : text);
               }
             }
           ),
-          item.status !== "review" && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(
+          allowDirectDone && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(
             "button",
             {
               type: "button",
@@ -19800,7 +19964,7 @@ ${text}` : text);
           }
         }
       ),
-      item.status !== "review" && closeBlockedMsg && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", children: [
+      allowDirectDone && closeBlockedMsg && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", children: [
         /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("div", { style: { fontWeight: 600, fontSize: 12.5 }, children: tr("bots.items.closeBlockedTitle", "Cannot mark as done yet") }),
         /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("div", { className: "dsh-bots-muted", children: closeBlockedMsg }),
         /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
@@ -20252,6 +20416,7 @@ function BotGroupItemsPanel({
   const [fetchedAt, setFetchedAt] = (0, import_react21.useState)(0);
   const now = Math.max(useNow(6e4), fetchedAt);
   const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
+  const needsYouMap = useBotsState((state) => state.needsYou);
   const [selectedBotId, setSelectedBotId] = (0, import_react21.useState)(null);
   const [onlyNeedsYou, setOnlyNeedsYou] = (0, import_react21.useState)(false);
   const [statusFilter, setStatusFilter] = (0, import_react21.useState)("all");
@@ -20397,6 +20562,7 @@ function BotGroupItemsPanel({
         status
       });
       void loadItems(false);
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     }
@@ -20415,6 +20581,7 @@ function BotGroupItemsPanel({
         until
       });
       void loadItems(false);
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     }
@@ -20448,7 +20615,7 @@ function BotGroupItemsPanel({
               size: 20,
               radius: 8,
               paused: ownerBot?.paused,
-              status: ownerBot?.dotState ?? void 0
+              status: resolveBotAvatarDotState(ownerBot, resolveLiveBotNeedsYou(ownerBot, needsYouMap))
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: "dsh-bots-group-detail-owner-name", children: ownerBot?.name ?? selectedItem.botId })
@@ -20483,7 +20650,10 @@ function BotGroupItemsPanel({
             setSelectedItem(null);
             botsStore.setRightPanelItemId(null);
           },
-          onMutated: () => void loadItems(false)
+          onMutated: () => {
+            void loadItems(false);
+            void botsStore.refresh();
+          }
         }
       )
     ] });
@@ -20659,7 +20829,7 @@ function BotGroupItemsPanel({
                     children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconClock, { size: 12 })
                   }
                 ) }),
-                item.status !== "review" && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                (item.status !== "review" || !pickActiveReview(item)?.reviewUid) && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
                   "button",
                   {
                     type: "button",
@@ -31560,6 +31730,7 @@ function BotHoverCard({
   onClose
 }) {
   const { locale, tr } = useBotsLocale();
+  const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const allBots = useBotsState((state) => state.bots);
   const cloudDevices = useBotsState((state) => state.cloudDevices);
   const sourceBadge = resolveBotSourceBadge(bot, allBots, cloudDevices, locale);
@@ -31692,7 +31863,7 @@ function BotHoverCard({
                 name: bot.name,
                 size: 56,
                 radius: 12,
-                status: bot.dotState ?? void 0,
+                status: resolveBotAvatarDotState(bot, liveNeedsYou),
                 unread: bot.unread,
                 paused: bot.paused,
                 usageLimit: Boolean(bot.usageLimit)
@@ -32952,18 +33123,26 @@ function BotSidebarCard({
     }, 120);
   };
   const kickoffFailedTitle = bot.kickoff?.status === "failed" ? bot.kickoff.failure === "quota" ? tr("bots.firstScreen.titleQuota", "Model quota reached") : bot.kickoff.failure === "model" ? tr("bots.firstScreen.titleModel", "Connect a model to continue") : tr("bots.firstScreen.titleFailed", "First message incomplete") : void 0;
+  const effectiveDotState = resolveBotAvatarDotState(bot, needsYouCount);
   const { lineText, lineTone } = (0, import_react40.useMemo)(() => {
     if (kickoffFailedTitle && !bot.paused && !bot.disconnected && needsYouCount === 0) {
       return { lineText: kickoffFailedTitle, lineTone: "error" };
     }
-    if (reconcileStatusHint && !bot.paused && !bot.disconnected && needsYouCount === 0 && bot.dotState !== "working" && bot.dotState !== "failed" && bot.dotState !== "permission" && !(typeof bot.activityLine === "string" && bot.activityLine.trim())) {
+    if (reconcileStatusHint && !bot.paused && !bot.disconnected && needsYouCount === 0 && effectiveDotState !== "working" && effectiveDotState !== "failed" && effectiveDotState !== "permission" && effectiveDotState !== "attention" && !(typeof bot.activityLine === "string" && bot.activityLine.trim())) {
       return { lineText: reconcileStatusHint.text, lineTone: reconcileStatusHint.tone };
     }
     if (typeof bot.activityLine === "string" && bot.activityLine.trim()) {
-      const tone2 = needsYouCount > 0 || bot.dotState === "permission" ? "attention" : bot.dotState === "working" ? "working" : bot.dotState === "failed" ? "error" : "default";
+      const tone2 = needsYouCount > 0 || effectiveDotState === "permission" || effectiveDotState === "attention" ? "attention" : effectiveDotState === "working" ? "working" : effectiveDotState === "failed" ? "error" : "default";
       return { lineText: stripMarkdownPreview(bot.activityLine, 120), lineTone: tone2 };
     }
-    const resolved = bot.activityLine && typeof bot.activityLine === "object" ? bot.activityLine : resolveBotRowActivityLine({
+    const objLine = bot.activityLine && typeof bot.activityLine === "object" ? bot.activityLine : null;
+    const staleNeedYouObj = Boolean(
+      objLine?.kind === "needYouElsewhere" && needsYouCount === 0 && bot.chatDotState !== "permission"
+    );
+    const shouldPromoteNeedYou = Boolean(
+      needsYouCount > 0 && objLine && !["disconnected", "paused", "usageLimit", "needYouElsewhere"].includes(objLine.kind)
+    );
+    const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou ? objLine.kind === "needYouElsewhere" && needsYouCount > 0 ? { ...objLine, count: needsYouCount } : objLine : resolveBotRowActivityLine({
       disconnected: bot.disconnected,
       hostName: bot.hostName,
       paused: bot.paused,
@@ -32987,7 +33166,7 @@ function BotSidebarCard({
     const kind = resolved?.kind ?? "";
     const tone = kind === "needYouElsewhere" || kind === "usageLimit" || needsYouCount > 0 ? "attention" : kind === "workingElsewhere" || kind === "replying" || kind === "reading" ? "working" : "default";
     return { lineText: text, lineTone: tone };
-  }, [bot, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
+  }, [bot, effectiveDotState, kickoffFailedTitle, locale, needsYouCount, now, reconcileStatusHint, startingSessionIds, tr]);
   const foldSignal = (0, import_react40.useMemo)(() => {
     if (!collapsed) {
       return null;
@@ -33093,7 +33272,7 @@ function BotSidebarCard({
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
   const timeText = formatBotRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
-  const avatarStatus = needsYouCount > 0 ? "attention" : bot.dotState ?? void 0;
+  const avatarStatus = effectiveDotState;
   return /* @__PURE__ */ (0, import_jsx_runtime41.jsxs)(
     "div",
     {
@@ -33391,7 +33570,14 @@ function BotSidebarIconTile({
     if (typeof bot.activityLine === "string" && bot.activityLine.trim()) {
       return bot.activityLine;
     }
-    const resolved = bot.activityLine && typeof bot.activityLine === "object" ? bot.activityLine : resolveBotRowActivityLine({
+    const objLine = bot.activityLine && typeof bot.activityLine === "object" ? bot.activityLine : null;
+    const staleNeedYouObj = Boolean(
+      objLine?.kind === "needYouElsewhere" && needsYouCount === 0 && bot.chatDotState !== "permission"
+    );
+    const shouldPromoteNeedYou = Boolean(
+      needsYouCount > 0 && objLine && !["disconnected", "paused", "usageLimit", "needYouElsewhere"].includes(objLine.kind)
+    );
+    const resolved = objLine && !staleNeedYouObj && !shouldPromoteNeedYou ? objLine.kind === "needYouElsewhere" && needsYouCount > 0 ? { ...objLine, count: needsYouCount } : objLine : resolveBotRowActivityLine({
       disconnected: bot.disconnected,
       hostName: bot.hostName,
       paused: bot.paused,
@@ -33442,7 +33628,7 @@ function BotSidebarIconTile({
     }
   };
   const isActive = activeBotId === bot.id && !activeGroupId;
-  const avatarStatus = needsYouCount > 0 ? "attention" : bot.dotState ?? void 0;
+  const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} \xB7 ${lineText}` : bot.name;
   return /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)(
     "div",
@@ -33966,13 +34152,17 @@ function CollapsedPreviewStrip({
     return () => observer.disconnect();
   }, []);
   const preview = (0, import_react42.useMemo)(() => {
-    const items = bots.map((bot) => ({
-      bot,
-      status: bot.dotState ?? bot.status ?? "idle",
-      attention: (needsYou[bot.id] ?? bot.needsYouCount ?? 0) > 0 || bot.dotState === "permission",
-      unread: Boolean(bot.unread),
-      paused: Boolean(bot.paused)
-    }));
+    const items = bots.map((bot) => {
+      const liveNeeds = resolveLiveBotNeedsYou(bot, needsYou);
+      const effectiveDot = resolveBotAvatarDotState(bot, liveNeeds);
+      return {
+        bot,
+        status: effectiveDot ?? bot.status ?? "idle",
+        attention: liveNeeds > 0 || effectiveDot === "attention" || effectiveDot === "permission",
+        unread: Boolean(bot.unread),
+        paused: Boolean(bot.paused)
+      };
+    });
     const current = items.find((item) => item.bot.id === activeBotId) ?? null;
     const selectPreview = selectCollapsedPreviewBots;
     return selectPreview(items, botPreviewCapacity(stripWidth, items.length), current);
@@ -34216,7 +34406,9 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
       if (entry.kind === "group") {
         return { needsYou: Boolean(entry.group.unread), activityAt: entry.group.lastActiveAt ?? entry.group.createdAt ?? 0 };
       }
-      const need = (needsYou[entry.bot.id] ?? entry.bot.needsYouCount ?? 0) > 0 || entry.bot.dotState === "permission";
+      const liveNeeds = resolveLiveBotNeedsYou(entry.bot, needsYou);
+      const effectiveDot = resolveBotAvatarDotState(entry.bot, liveNeeds);
+      const need = liveNeeds > 0 || effectiveDot === "attention" || effectiveDot === "permission";
       return { needsYou: need, activityAt: entry.bot.lastActiveAt ?? entry.bot.updatedAt ?? entry.bot.createdAt ?? 0 };
     });
   }, [allEntries, needsYou, view]);

@@ -16,6 +16,7 @@ import {
   IconCheck,
   IconEye,
   IconTrash,
+  IconX,
 } from './Icons';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 
@@ -145,7 +146,7 @@ function shortOid(value: string | null | undefined): string {
   return clean.length > 10 ? clean.slice(0, 8) : clean;
 }
 
-function pickActiveReview(
+export function pickActiveReview(
   item: WorkReviewItemLike,
   reviews?: WorkItemReviewSummary[],
 ): WorkItemReviewSummary | null {
@@ -175,11 +176,67 @@ export interface BotWorkReviewPanelProps {
   onMutated?: () => void;
 }
 
+function OrphanReviewFallback({
+  botId,
+  item,
+  onMutated,
+}: Pick<BotWorkReviewPanelProps, 'botId' | 'item' | 'onMutated'>) {
+  const { locale, tr } = useBotsLocale();
+  const zh = locale === 'zh-CN';
+  const [busy, setBusy] = useState<'done' | 'canceled' | null>(null);
+
+  async function recover(status: 'done' | 'canceled') {
+    if (busy) return;
+    setBusy(status);
+    try {
+      await callBotRpc(RPC_METHODS.ITEMS_OWNER_STATUS, {
+        botId,
+        uid: item.uid,
+        uids: [item.uid],
+        status,
+      });
+      onMutated?.();
+      void botsStore.refresh();
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="dsh-bots-pcard" role="status" data-dsh-bots-review-orphan={item.uid}>
+      <div className="dsh-bots-muted">
+        {zh ? '没有可验收的交付，可以直接结单或取消此项。' : 'No active submission. You can mark this item done or cancel it.'}
+      </div>
+      <div className="dsh-bots-work-review-actions">
+        <button
+          type="button"
+          className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+          disabled={busy !== null}
+          onClick={() => void recover('done')}
+        >
+          <IconCheck size={11} />
+          <span>{tr('bots.items.status.done', 'Done')}</span>
+        </button>
+        <button
+          type="button"
+          className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
+          disabled={busy !== null}
+          onClick={() => void recover('canceled')}
+        >
+          <IconX size={11} />
+          <span>{tr('bots.items.cancelDirect', tr('bots.items.status.canceled', 'Canceled'))}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function BotWorkReviewPanel(props: BotWorkReviewPanelProps) {
   const review = pickActiveReview(props.item, props.reviews);
-  const { locale } = useBotsLocale();
   if (!review?.reviewUid) {
-    return <div className="dsh-bots-muted" role="status">{locale === 'zh-CN' ? '没有可验收的交付，请重新提交。' : 'No active submission. Request a new review.'}</div>;
+    return <OrphanReviewFallback botId={props.botId} item={props.item} onMutated={props.onMutated} />;
   }
   // Changing the submission unmounts its preview, errors and in-flight requests together.
   const key = JSON.stringify([props.botId, props.item.uid, review.reviewUid, review.dispatchId]);

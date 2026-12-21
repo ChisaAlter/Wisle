@@ -2,6 +2,7 @@
 
 export interface QuickAskItemLike {
   uid: string;
+  questionEvent?: number | null;
   questionEventId?: number | string | null;
   question?: {
     id?: number | string;
@@ -12,6 +13,7 @@ export interface QuickAskItemLike {
 export interface QuickAskEventLike {
   id?: number | string;
   eventId?: number | string;
+  kind?: string;
 }
 
 function fnv1aHex(input: string): string {
@@ -27,11 +29,19 @@ export function resolveItemQuestionEventId(
   item: QuickAskItemLike | null | undefined,
   fallbackEvent?: QuickAskEventLike | null,
 ): number | string | undefined {
-  const candidate = item?.question?.eventId
+  const explicitFromItem = item?.question?.eventId
     ?? item?.questionEventId
-    ?? item?.question?.id
-    ?? fallbackEvent?.eventId
-    ?? fallbackEvent?.id;
+    ?? item?.question?.id;
+  if (explicitFromItem !== null && explicitFromItem !== undefined) {
+    return explicitFromItem;
+  }
+  if (item?.questionEvent === null || item?.questionEventId === null) {
+    return undefined;
+  }
+  if (fallbackEvent?.kind === 'status') {
+    return undefined;
+  }
+  const candidate = fallbackEvent?.eventId ?? fallbackEvent?.id;
   return candidate === null || candidate === undefined ? undefined : candidate;
 }
 

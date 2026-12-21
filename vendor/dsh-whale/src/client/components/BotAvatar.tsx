@@ -106,7 +106,7 @@ export function getAvatarMaskStyle(size: number, hasDot: boolean, dotOnLeft = fa
     return undefined;
   }
   const cutout = size <= 24 ? 5 : size <= 44 ? 6.5 : 8.5;
-  const inset = size <= 24 ? 2 : 3;
+  const inset = size <= 24 ? 2 : size <= 44 ? 3 : 4;
   const cx = dotOnLeft ? inset : size - inset;
   const cy = size - inset;
   const mask = `radial-gradient(circle ${cutout}px at ${cx}px ${cy}px, transparent 98%, #000 100%)`;
@@ -292,7 +292,7 @@ export function BotAvatar({
   const resolvedBg = normalizeBotAvatarColor(avatarColor) ?? DEFAULT_BOT_AVATAR_COLOR;
   const isTransparent = isTransparentBotAvatarColor(resolvedBg);
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
-  const showWarningRing = effectiveStatus === 'attention' || effectiveStatus === 'usage-limit';
+  const showWarningRing = effectiveStatus === 'usage-limit';
   const hasCutoutDot = Boolean(effectiveStatus);
   const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
   const cloud = isDeviceShared

@@ -3,7 +3,13 @@
 // `kickoff.status === 'ready'` (with one-click conversational teammate builder entry).
 
 import { useContext, useEffect, useRef, useState } from 'react';
-import { botsStore, useBotsLocale, useBotsState } from '../store/bots-store';
+import {
+  botsStore,
+  resolveBotAvatarDotState,
+  resolveLiveBotNeedsYou,
+  useBotsLocale,
+  useBotsState,
+} from '../store/bots-store';
 import { SettingsSelect } from './Primitives';
 import { RPC_METHODS, callBotRpc, modelRoute, type BotRecord } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
@@ -185,7 +191,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
               name={bot.name}
               size={32}
               radius={9}
-              status={bot.dotState ?? 'idle'}
+              status={resolveBotAvatarDotState(bot, resolveLiveBotNeedsYou(bot, needsYouMap)) ?? 'idle'}
               paused={bot.paused}
             />
             <div className="dsh-bots-first-meta">

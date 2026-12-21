@@ -16,6 +16,8 @@ import {
 } from '../../shared/bot-items.js';
 import {
   botsStore,
+  resolveBotAvatarDotState,
+  resolveLiveBotNeedsYou,
   useBotsLocale,
   useBotsState,
   useNow,
@@ -30,7 +32,7 @@ import {
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotItemDetailView, type WorkItemFull } from './BotItemDetailView';
-import { BotParkedBadge } from './BotWorkReviewPanel';
+import { BotParkedBadge, pickActiveReview } from './BotWorkReviewPanel';
 import { AccessibleMenu, SplitRow } from './Primitives';
 import { formatBotRelativeTime, toLocalDateTimeInputValue } from './bot-ui-helpers';
 import {
@@ -167,6 +169,7 @@ export function BotGroupItemsPanel({
   const now = Math.max(useNow(60_000), fetchedAt);
   const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
 
+  const needsYouMap = useBotsState((state) => state.needsYou);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [onlyNeedsYou, setOnlyNeedsYou] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | DigestStatus>('all');
@@ -335,6 +338,7 @@ export function BotGroupItemsPanel({
         status,
       });
       void loadItems(false);
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
@@ -354,6 +358,7 @@ export function BotGroupItemsPanel({
         until,
       });
       void loadItems(false);
+      void botsStore.refresh();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
@@ -387,7 +392,7 @@ export function BotGroupItemsPanel({
               size={20}
               radius={8}
               paused={ownerBot?.paused}
-              status={ownerBot?.dotState ?? undefined}
+              status={resolveBotAvatarDotState(ownerBot, resolveLiveBotNeedsYou(ownerBot, needsYouMap))}
             />
             <span className="dsh-bots-group-detail-owner-name">
               {ownerBot?.name ?? selectedItem.botId}
@@ -421,7 +426,10 @@ export function BotGroupItemsPanel({
             setSelectedItem(null);
             botsStore.setRightPanelItemId(null);
           }}
-          onMutated={() => void loadItems(false)}
+          onMutated={() => {
+            void loadItems(false);
+            void botsStore.refresh();
+          }}
         />
       </div>
     );
@@ -612,7 +620,7 @@ export function BotGroupItemsPanel({
                                 </button>
                               </div>
 
-                              {item.status !== 'review' && (
+                              {(item.status !== 'review' || !pickActiveReview(item)?.reviewUid) && (
                                 <button
                                   type="button"
                                   className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"

@@ -16,7 +16,6 @@ import {
   eventText,
   sessionIdFromRow,
   sessionRowsFrom,
-  trimTo,
 } from '../shared.js';
 import { botsRootDir, readSoul } from './fs-home.js';
 import { assertBotLeaseActive, defaultFence, getBotPlacementFence } from './fencing-guard.js';
@@ -26,7 +25,13 @@ import { BOT_PRESET_ID } from './prompt-engine.js';
 import { formatTakeOverPrompt, validateLocalWorkspaceCwd } from './service-projects.js';
 import { createKickoffService } from './session-kickoff.js';
 import { createOwedMailDrainer } from './session-mail.js';
-import { createResetHomeChatHelper } from './session-handover.js';
+import {
+  createResetHomeChatHelper,
+  installLiveSessionLifecycleGuards,
+  liveUpdatedAtForState,
+  nextLiveStateFromEvent,
+  settleActiveLiveSession,
+} from './session-handover.js';
 import {
   buildSideChatSpec,
   createSessionWorkOps,
@@ -141,27 +146,6 @@ function normalizeModelCatalog(catalog) {
       defaultEffort: String(m.reasoning?.defaultEffort ?? ''),
     })),
   })).filter((g) => g.id && g.models.length > 0);
-}
-
-/** @param {any} event @param {{ state: string, preview: string | null }} prev */
-function nextLiveStateFromEvent(event, prev) {
-  const type = event?.type;
-  if (type === 'turn/start' || type === 'approval/decided' || type === 'user-questions/answered') {
-    return { state: 'working', preview: prev.preview };
-  }
-  if (type === 'approval/asked' || type === 'user-questions/asked') {
-    return { state: 'permission', preview: prev.preview };
-  }
-  if (type === 'assistant/message') {
-    const text = eventText(event).trim();
-    return { state: prev.state, preview: text ? trimTo(text.replace(/\s+/gu, ' '), 180) : prev.preview };
-  }
-  if (type === 'turn/end') {
-    const kind = event?.data?.reason?.kind;
-    const state = kind === 'error' ? 'failed' : (kind === 'aborted' ? 'interrupted' : 'idle');
-    return { state, preview: prev.preview };
-  }
-  return null;
 }
 
 /** @param {any} ctrl @param {any} launch @param {boolean} fallbackDefault @param {boolean} strictRequire */
@@ -541,13 +525,7 @@ export function createSessionRuntime(deps) {
       }
     }
 
-    const live = liveBySession.get(sid);
-    if (live && (live.state === 'working' || live.state === 'permission' || live.state === 'monitoring')) {
-      liveBySession.set(sid, { ...live, state: 'interrupted', updatedAt: Date.now() });
-      if (live.lastBotId) {
-        eventBus.emit({ botIds: [live.lastBotId], kinds: ['status', 'chats'] });
-      }
-    }
+    settleActiveLiveSession({ liveBySession, botsStore, eventBus, sessionId: sid, nextState: 'interrupted' });
     return { ok: true, sessionId: sid, cancelled };
   }
 
@@ -580,6 +558,17 @@ export function createSessionRuntime(deps) {
     const effectiveSource = resolveTurnSource(source, sourceKind, requestId);
     return executeControllerTurn({
       ctx, controller, sessionId, promptText, images, timeoutMs, requestId, effectiveSource, registerInFlight, eventText,
+    }).then((result) => {
+      if (result && !result.ok) {
+        settleActiveLiveSession({
+          liveBySession,
+          botsStore,
+          eventBus,
+          sessionId: String(sessionId),
+          nextState: result.reason === 'aborted' ? 'interrupted' : 'failed',
+        });
+      }
+      return result;
     });
   }
 
@@ -637,6 +626,7 @@ export function createSessionRuntime(deps) {
     botsStore,
     workStore,
     eventBus,
+    liveBySession,
     requireBot,
     ensureControllerSession,
     homeDirFor,
@@ -692,7 +682,8 @@ export function createSessionRuntime(deps) {
     });
     const ownDot = homeChat?.dotState ?? 'idle';
     const otherDots = chats.filter((c) => !c.isHome).map((c) => c.dotState);
-    const dotState = needsYouCount > 0 ? 'permission' : rollUpBotStatus(ownDot, otherDots);
+    const chatDotState = rollUpBotStatus(ownDot, otherDots);
+    const dotState = needsYouCount > 0 ? 'permission' : chatDotState;
     const unread = chats.some((c) => c.unread);
     const lastActiveAt = Math.max(bot.updatedAt ?? 0, ...chats.map((c) => c.lastActiveAt ?? 0));
     const kickoff = kickoffService.view(bot);
@@ -704,6 +695,7 @@ export function createSessionRuntime(deps) {
       description,
       activityLine,
       dotState,
+      chatDotState,
       unread,
       needsYouCount,
       upNextCount,
@@ -725,10 +717,13 @@ export function createSessionRuntime(deps) {
       const prev = liveBySession.get(sid) ?? { state: 'idle', updatedAt: now, preview: null, lastBotId: chat.botId };
       const delta = nextLiveStateFromEvent(event, prev);
       if (!delta) return;
-      liveBySession.set(sid, { ...delta, updatedAt: now, lastBotId: chat.botId });
+      const updatedAt = liveUpdatedAtForState(delta.state, chat, now);
+      liveBySession.set(sid, { ...delta, updatedAt, lastBotId: chat.botId });
       eventBus.emit({ botIds: [chat.botId], kinds: ['status', 'chats'] });
     }, { global: true })
     : null;
+
+  const offLifecycleGuards = installLiveSessionLifecycleGuards({ ctx, botsStore, eventBus, liveBySession });
 
   const offAgentPermissionSync = deps.installAgentPermissionSync === false
     ? () => {}
@@ -736,6 +731,7 @@ export function createSessionRuntime(deps) {
 
   function close() {
     try { offEvents?.(); } catch { /* Ignore cleanup error. */ }
+    offLifecycleGuards();
     offAgentPermissionSync();
     staleInboxPruner.dispose();
     try { offItemClosed?.(); } catch { /* Ignore item close listener cleanup error. */ }

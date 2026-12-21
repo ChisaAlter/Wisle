@@ -8,7 +8,7 @@ import path from 'node:path';
 import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
 import { isSilentTurnEndReason } from './runtime-live-wiring.js';
-import { createSessionHandoverOps } from './session-handover.js';
+import { ACTIVE_LIVE_STATES, createSessionHandoverOps } from './session-handover.js';
 
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
 const LEGACY_WORKER_MATCH_AFTER_MS = 60_000;
@@ -216,6 +216,7 @@ export function createSessionWorkOps(deps) {
   /** @param {any} chat @param {any} live @param {any} linkedWork */
   function resolveChatDotState(chat, live, linkedWork) {
     const raw = live?.state ?? 'idle';
+    if (chat?.closedAt && ACTIVE_LIVE_STATES.has(raw)) return 'idle';
     const base = (raw === 'failed' || raw === 'interrupted') && !isChatUnread(chat, live) ? 'idle' : raw;
     return base === 'idle' && linkedWork && !linkedWork.closedAt ? 'working' : base;
   }

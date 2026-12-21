@@ -477,11 +477,6 @@
   flex: 1 1 100%;
 }
 
-.dsh-bots-cancel-dialog {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
-  gap: 8px;
-}
-
 /* ---- Item Detail Loading Skeleton ---- */
 .dsh-bots-item-skeleton {
   display: flex;

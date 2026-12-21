@@ -193,8 +193,8 @@
 }
 
 .tabActive {
-  background: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none);
+  background: var(--dsh-chrome-tab-active-bg, var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base)));
+  box-shadow: var(--dsh-chrome-tab-active-shadow, none);
   backdrop-filter: var(--dsh-chrome-tab-active-blur, none);
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
@@ -202,7 +202,7 @@
 
 @media (hover: hover) {
   .tabActive:hover {
-    background: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+    background: var(--dsh-chrome-tab-active-bg, var(--dsh-workspace-surface-bg, var(--dsw-alias-bg-base)));
   }
 }
 

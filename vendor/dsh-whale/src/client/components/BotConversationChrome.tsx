@@ -6,6 +6,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { orderBotChats } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
+  resolveConversationAvatarStatus,
   useBotBySessionId,
   useBotsLocale,
   useBotsState,
@@ -69,6 +70,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
   const bot = useBotBySessionId(sessionId);
   const { locale, tr } = useBotsLocale();
   const chatTree = useBotsState((state) => (bot ? state.chatsByBot[bot.id] : undefined));
+  const liveNeedsYou = useBotsState((state) => (bot ? (state.needsYou[bot.id] ?? bot.needsYouCount ?? 0) : 0));
   const [menuOpen, setMenuOpen] = useState(false);
   const [pillRevealed, setPillRevealed] = useState(false);
   const pillRef = useRef<HTMLButtonElement | null>(null);
@@ -109,6 +111,8 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
         ? tr('bots.firstScreen.titleModel', 'Connect a model to continue')
         : tr('bots.firstScreen.titleFailed', 'First message incomplete'))
     : undefined;
+
+  const headerAvatarStatus = resolveConversationAvatarStatus(bot, liveNeedsYou);
 
   return (
     <div
@@ -156,8 +160,8 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
             name={bot.name}
             size={20}
             radius={5}
-            status={bot.dotState ?? undefined}
-            statusLabel={!bot.usageLimit && !bot.paused && bot.dotState === 'failed' ? kickoffStatusLabel : undefined}
+            status={headerAvatarStatus}
+            statusLabel={!bot.usageLimit && !bot.paused && headerAvatarStatus === 'failed' ? kickoffStatusLabel : undefined}
             paused={bot.paused}
             usageLimit={Boolean(bot.usageLimit)}
           />
