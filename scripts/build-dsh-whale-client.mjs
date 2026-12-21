@@ -85,7 +85,7 @@ function inlineCssPlugin(packageRoot) {
     name: 'dsh-whale-inline-css',
     setup(pluginBuild) {
       pluginBuild.onLoad({ filter: /\.css$/ }, async (args) => {
-        const cssText = await fs.promises.readFile(args.path, 'utf8');
+        const cssText = (await fs.promises.readFile(args.path, 'utf8')).replace(/\r\n/g, '\n');
         const styleId = path.relative(packageRoot, args.path).split(path.sep).join('/');
         const contents = [
           'if (typeof document !== "undefined") {',
@@ -102,6 +102,44 @@ function inlineCssPlugin(packageRoot) {
           `export default ${JSON.stringify(cssText)};`,
         ].join('\n');
         return { contents, loader: 'js' };
+      });
+    },
+  };
+}
+
+/**
+ * Resolve `dsh-shared` bare imports directly against the sibling `../dsh-shared`
+ * directory when present so isolated rebuilds and git worktrees never leak host
+ * paths through a symlinked `node_modules/dsh-shared`.
+ * @param {string} sharedRoot
+ * @returns {import('esbuild').Plugin}
+ */
+function resolveSiblingDshSharedPlugin(sharedRoot) {
+  let exportsMap = null;
+  const pkgPath = path.join(sharedRoot, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      if (pkg && typeof pkg.exports === 'object' && pkg.exports !== null) {
+        exportsMap = pkg.exports;
+      }
+    } catch {
+      exportsMap = null;
+    }
+  }
+  return {
+    name: 'dsh-whale-resolve-sibling-dsh-shared',
+    setup(pluginBuild) {
+      if (!exportsMap) return;
+      pluginBuild.onResolve({ filter: /^dsh-shared(?:\/.+)?$/ }, (args) => {
+        const key = args.path === 'dsh-shared' ? '.' : `./${args.path.slice('dsh-shared/'.length)}`;
+        const target = exportsMap[key];
+        const relTarget = typeof target === 'string'
+          ? target
+          : (typeof target?.import === 'string' ? target.import : target?.default);
+        if (typeof relTarget !== 'string') return null;
+        const resolved = path.resolve(sharedRoot, relTarget);
+        return fs.existsSync(resolved) ? { path: resolved } : null;
       });
     },
   };
@@ -149,8 +187,15 @@ function writeAtomic(output, content) {
  * @param {{ packageRoot: string, entry: string, minify: boolean }} opts
  */
 async function bundleEntry({ packageRoot, entry, minify }) {
+  const realPackageRoot = fs.realpathSync(packageRoot);
+  const realEntry = fs.realpathSync(entry);
+  const absWorkingDir = path.basename(path.dirname(realPackageRoot)) === 'vendor'
+    ? path.resolve(realPackageRoot, '..', '..')
+    : realPackageRoot;
+  const sharedRoot = path.resolve(realPackageRoot, '..', 'dsh-shared');
   const result = await build({
-    entryPoints: [entry],
+    absWorkingDir,
+    entryPoints: [realEntry],
     bundle: true,
     format: 'cjs',
     platform: 'browser',
@@ -158,7 +203,10 @@ async function bundleEntry({ packageRoot, entry, minify }) {
     jsx: 'automatic',
     external: [...HARNESS_CLIENT_EXTERNALS],
     loader: { '.svg': 'text', '.md': 'text', '.txt': 'text' },
-    plugins: [inlineCssPlugin(fs.realpathSync(packageRoot))],
+    plugins: [
+      resolveSiblingDshSharedPlugin(sharedRoot),
+      inlineCssPlugin(realPackageRoot),
+    ],
     write: false,
     minify,
     legalComments: 'none',
@@ -170,7 +218,7 @@ async function bundleEntry({ packageRoot, entry, minify }) {
   if (!bundled) {
     throw new Error('[dsh-whale] esbuild produced no client bundle output');
   }
-  const wrapped = wrapModuleLoaderClient(bundled);
+  const wrapped = wrapModuleLoaderClient(bundled.replace(/\r\n/g, '\n'));
   if (!hasValidLoaderHeader(wrapped)) {
     throw new Error('[dsh-whale] wrapped client bundle failed ModuleLoader header check');
   }
@@ -236,7 +284,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const args = new Set(process.argv.slice(2));
   buildDshWhaleClient({
     force: args.has('--force'),
-    minify: args.has('--minify') || process.env.NODE_ENV === 'production',
+    minify: args.has('--no-minify') ? false : (args.has('--minify') || process.env.NODE_ENV === 'production'),
     strict: args.has('--strict'),
   }).catch((error) => {
     console.error(error instanceof Error ? error.message : error);

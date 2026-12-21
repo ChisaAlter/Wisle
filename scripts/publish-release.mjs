@@ -9,24 +9,29 @@ import semver from 'semver'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
 import { assertReleaseVersion } from './check-release-version.mjs'
 import { validateReleaseAssets } from './check-release-assets.mjs'
+import {
+  MACOS_ARTIFACT,
+  RELEASE_CANDIDATE_ARTIFACT,
+  WINDOWS_ARTIFACT,
+  readReleaseCandidateManifest,
+  verifyArtifactFilesOnDisk,
+  verifyReleaseCandidate,
+  verifyTrustedReleaseRun,
+} from './lib/release-candidate.mjs'
 
 // Magpie and Android publish under their own tag schemes; only vX.Y.Z
 // tags are desktop releases for the version comparison below.
 const DESKTOP_TAG = /^v\d+\.\d+\.\d+$/
-const WINDOWS_ARTIFACT = 'Wisle-windows-x64'
-const WINDOWS_CHECKSUM_ARTIFACT = 'Wisle-windows-x64-checksum'
-const WINDOWS_CHECKSUM_FILE = 'windows-build-checksum.json'
-const MAX_CHECKSUM_BYTES = 64 * 1024
 
 /** @param {Array<{ name?: string, expired?: boolean }>} artifacts */
-function requireWindowsArtifacts(artifacts) {
+function requireReleaseArtifacts(artifacts) {
   const windows = artifacts.filter(a => a.name === WINDOWS_ARTIFACT)
-  if (!windows.length) return { skip: 'This CI run has no installer (documentation or tools only)' }
+  if (!windows.length) return { skip: 'This release build run has no installer artifact' }
   if (windows.length !== 1) throw new Error('Expected one Windows installer artifact')
-  if (windows[0].expired) throw new Error('Installer artifact expired; a new development build is needed')
-  const checksums = artifacts.filter(a => a.name === WINDOWS_CHECKSUM_ARTIFACT)
-  if (checksums.length !== 1) throw new Error('Expected one Windows build checksum artifact')
-  if (checksums[0].expired) throw new Error('Windows build checksum artifact expired; a new development build is needed')
+  if (windows[0].expired) throw new Error('Installer artifact expired; a new release build is needed')
+  const manifests = artifacts.filter(a => a.name === RELEASE_CANDIDATE_ARTIFACT)
+  if (manifests.length !== 1) throw new Error('Expected one release candidate manifest artifact')
+  if (manifests[0].expired) throw new Error('Release candidate manifest artifact expired; a new release build is needed')
   return null
 }
 
@@ -41,79 +46,45 @@ async function stagePublishedFiles(stageDir, files) {
   }
 }
 
-export function releaseDecision({ run, repo, sha, version, latest, existing, artifacts, windowsOnlyTag = '' }) {
-  if (run.status !== 'completed' || run.conclusion !== 'success' ||
-      run.path !== '.github/workflows/test.yml' || run.head_branch !== 'main' ||
-      run.head_repository?.full_name !== repo || !['push', 'workflow_dispatch'].includes(run.event) ||
-      run.head_sha !== sha) throw new Error('Release requires a successful main Development CI run for the checked-out commit')
+/** @param {{ run: any, repo: string, sha: string, version: string, latest: any, existing: any, artifacts: any[], candidate?: any, windowsOnlyTag?: string }} options */
+export function releaseDecision({ run, repo, sha, version, latest, existing, artifacts, candidate = undefined, windowsOnlyTag = '' }) {
+  verifyTrustedReleaseRun(run, { repository: repo, sourceSha: sha, intent: 'primary' })
   const tag = 'v' + version
   assertReleaseVersion(tag, version)
   if (existing && !existing.draft) return { skip: tag + ' is already published' }
   const latestDesktop = latest && DESKTOP_TAG.test(latest.tag_name || '') ? latest : null
   if (latestDesktop && !semver.gt(version, latestDesktop.tag_name)) return { skip: tag + ' is not newer than ' + latestDesktop.tag_name }
-  const skipped = requireWindowsArtifacts(artifacts)
+  const skipped = requireReleaseArtifacts(artifacts)
   if (skipped) return skipped
   if (existing && existing.target_commitish !== sha) throw new Error('Existing draft belongs to another commit')
-  const macos = artifacts.some(a => a.name === 'Wisle-macos-arm64' && !a.expired)
+  if (candidate !== undefined) {
+    verifyReleaseCandidate(candidate, { run, artifacts }, {
+      kind: 'primary',
+      repository: repo,
+      sourceSha: sha,
+      version,
+      tag,
+    })
+  }
+  const macos = artifacts.some(a => a.name === MACOS_ARTIFACT && a.expired === false)
   return { tag, macos: macosPublishRequirement({ tag, latestDesktop, macos, windowsOnlyTag }) }
 }
+
 /** @param {{ tag: string, latestDesktop: { tag_name?: string } | null, macos: boolean, windowsOnlyTag: string }} gate @returns {boolean} */
 function macosPublishRequirement({ tag, latestDesktop, macos, windowsOnlyTag }) {
   if (latestDesktop && !macos) {
-    if (windowsOnlyTag !== tag) throw new Error('Refusing to publish ' + tag + ' without a macOS installer artifact (missing or expired): it supersedes ' + latestDesktop.tag_name + '; rerun Development CI on main with include_macos; or dispatch Release with windows_only_tag=' + tag)
+    if (windowsOnlyTag !== tag) throw new Error('Refusing to publish ' + tag + ' without a macOS installer artifact (missing or expired): it supersedes ' + latestDesktop.tag_name + '; rerun build-release on main with include_macos; or dispatch Release with windows_only_tag=' + tag)
     return false
   }
   return macos
 }
+
 async function hash(file, algorithm) {
   const digest = createHash(algorithm)
   for await (const chunk of createReadStream(file)) digest.update(chunk)
   return digest.digest('hex')
 }
-/** @param {string} checksumDir @param {string} setupName @returns {Promise<string>} */
-async function readBuildChecksum(checksumDir, setupName) {
-  const names = await readdir(checksumDir)
-  if (names.length !== 1 || names[0] !== WINDOWS_CHECKSUM_FILE) {
-    throw new Error('Windows build checksum artifact must contain only ' + WINDOWS_CHECKSUM_FILE)
-  }
-  const checksumPath = join(checksumDir, WINDOWS_CHECKSUM_FILE)
-  const info = await lstat(checksumPath)
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new Error('Windows build checksum must be a regular file')
-  }
-  if (info.size === 0 || info.size > MAX_CHECKSUM_BYTES) {
-    throw new Error('Windows build checksum size is out of bounds')
-  }
-  let parsed
-  try {
-    parsed = JSON.parse(await readFile(checksumPath, 'utf8'))
-  } catch {
-    throw new Error('Windows build checksum is not valid JSON')
-  }
-  if (!parsed || typeof parsed !== 'object' || parsed.file !== setupName ||
-      typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.sha256)) {
-    throw new Error('Windows build checksum does not match ' + setupName)
-  }
-  if (parsed.signingPolicy === 'test-signing') {
-    throw new Error('Refusing to publish Windows installer signed with test-signing policy')
-  }
-  return parsed.sha256
-}
-/** @param {string} macDir @param {string} version @returns {Promise<string>} */
-async function validateMacosArtifact(macDir, version) {
-  const names = await readdir(macDir)
-  const expected = 'Wisle-' + version + '-mac-arm64.dmg'
-  if (names.length !== 1 || names[0] !== expected) {
-    throw new Error('macOS artifact does not match the release version')
-  }
-  const macosPath = join(macDir, expected)
-  const info = await lstat(macosPath)
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new Error('macOS artifact must contain a regular DMG file')
-  }
-  if (info.size === 0) throw new Error('macOS artifact contains an empty DMG')
-  return macosPath
-}
+
 /**
  * @param {{
  *   gh: (args: string[]) => any,
@@ -151,6 +122,7 @@ async function verifyUploadedAssets({ gh, repo, tag, directory, expectedFiles, c
     throw new Error('Uploaded draft checksum manifest bytes do not match')
   }
 }
+
 // The tag endpoint is documented for published releases. List releases also
 // includes drafts for this workflow's write token, so interrupted uploads
 // resume. One paginated scan finds both the release for this tag and the
@@ -169,6 +141,7 @@ async function scanReleases(request, prefix, tag) {
     if (releases.length < 100) return { existing, latest }
   }
 }
+
 export async function publish({
   repo,
   runId,
@@ -189,7 +162,8 @@ export async function publish({
     scanReleases(request, prefix, tag),
     request(prefix + '/actions/runs/' + runId + '/artifacts?per_page=100'),
   ])
-  const decision = releaseDecision({ run, repo, sha, version, latest, existing, artifacts: artifactList.artifacts, windowsOnlyTag })
+  const artifacts = artifactList.artifacts
+  const decision = releaseDecision({ run, repo, sha, version, latest, existing, artifacts, windowsOnlyTag })
   if ('skip' in decision) { output(decision.skip); return { skipped: decision.skip } }
   const tagRef = await request(prefix + '/git/ref/tags/' + tag, { missing: true })
   if (tagRef) {
@@ -198,18 +172,32 @@ export async function publish({
   }
 
   return withOwnedTempDir('whale-release-', async (directory) => {
+    const candidateDir = join(directory, 'candidate')
+    await gh(['run', 'download', String(runId), '--repo', repo, '--name', RELEASE_CANDIDATE_ARTIFACT, '--dir', candidateDir])
+    const candidate = await readReleaseCandidateManifest(candidateDir)
+    const verifiedCandidate = verifyReleaseCandidate(candidate, { run, artifacts }, {
+      kind: 'primary',
+      repository: repo,
+      sourceSha: sha,
+      version,
+      tag,
+    })
+    if (verifiedCandidate.hasMacos !== decision.macos) {
+      throw new Error('Release candidate macOS artifact presence does not match release decision')
+    }
+
     const windowsDir = join(directory, 'windows')
-    const checksumDir = join(directory, 'windows-checksum')
     await gh(['run', 'download', String(runId), '--repo', repo, '--name', WINDOWS_ARTIFACT, '--dir', windowsDir])
-    await gh(['run', 'download', String(runId), '--repo', repo, '--name', WINDOWS_CHECKSUM_ARTIFACT, '--dir', checksumDir])
+    await verifyArtifactFilesOnDisk(verifiedCandidate.windowsArtifact, windowsDir)
     const setupName = 'Wisle-Setup-' + version + '.exe'
-    const expectedSetupSha256 = await readBuildChecksum(checksumDir, setupName)
+    const expectedSetupSha256 = verifiedCandidate.windowsArtifact.files.find((/** @type {any} */ file) => file.name === setupName).sha256
     const verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256 })
     const files = [setupName, verified.blockmapName, 'latest.yml'].map(name => join(windowsDir, name))
     if (decision.macos) {
       const macDir = join(directory, 'macos')
-      await gh(['run', 'download', String(runId), '--repo', repo, '--name', 'Wisle-macos-arm64', '--dir', macDir])
-      files.push(await validateMacosArtifact(macDir, version))
+      await gh(['run', 'download', String(runId), '--repo', repo, '--name', MACOS_ARTIFACT, '--dir', macDir])
+      const verifiedMac = await verifyArtifactFilesOnDisk(verifiedCandidate.macosArtifact, macDir)
+      files.push(verifiedMac.files[0].path)
     }
     // The installed updater consumes this filename and SHA-512 format.
     const expectedFiles = await Promise.all(files.map(async file => ({
@@ -237,7 +225,7 @@ export async function publish({
       await stagePublishedFiles(stageDir, files)
     }
     output(published.html_url)
-    return { url: published.html_url, sha256: verified.sha256, tag }
+    return { url: published.html_url, sha256: verified.sha256, tag, signingPolicy: verifiedCandidate.signingPolicy }
   })
 }
 

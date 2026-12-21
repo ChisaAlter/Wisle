@@ -2565,10 +2565,8 @@
       "TS7006": {
         "Parameter 'after' implicitly has an 'any' type.": 1,
         "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'artifact' implicitly has an 'any' type.": 1,
         "Parameter 'asset' implicitly has an 'any' type.": 8,
         "Parameter 'before' implicitly has an 'any' type.": 1,
-        "Parameter 'file' implicitly has an 'any' type.": 1,
         "Parameter 'macos' implicitly has an 'any' type.": 1,
         "Parameter 'macosName' implicitly has an 'any' type.": 2,
         "Parameter 'name' implicitly has an 'any' type.": 3,
@@ -2580,23 +2578,16 @@
         "Parameter 'release' implicitly has an 'any' type.": 3,
         "Parameter 'request' implicitly has an 'any' type.": 2,
         "Parameter 'runId' implicitly has an 'any' type.": 1,
-        "Parameter 'tag' implicitly has an 'any' type.": 1,
-        "Parameter 'tool' implicitly has an 'any' type.": 2
+        "Parameter 'tag' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'artifacts' implicitly has an 'any' type.": 1,
         "Binding element 'gh' implicitly has an 'any' type.": 1,
         "Binding element 'mirrorRepo' implicitly has an 'any' type.": 1,
         "Binding element 'mirrorRequest' implicitly has an 'any' type.": 1,
-        "Binding element 'prefix' implicitly has an 'any' type.": 1,
-        "Binding element 'release' implicitly has an 'any' type.": 1,
-        "Binding element 'repo' implicitly has an 'any' type.": 2,
-        "Binding element 'request' implicitly has an 'any' type.": 2,
-        "Binding element 'run' implicitly has an 'any' type.": 2,
+        "Binding element 'repo' implicitly has an 'any' type.": 1,
+        "Binding element 'request' implicitly has an 'any' type.": 1,
         "Binding element 'runId' implicitly has an 'any' type.": 1,
-        "Binding element 'source' implicitly has an 'any' type.": 1,
-        "Binding element 'tag' implicitly has an 'any' type.": 3,
-        "Binding element 'tagSha' implicitly has an 'any' type.": 2
+        "Binding element 'tag' implicitly has an 'any' type.": 1
       }
     },
     "scripts/publish-release.mjs": {
@@ -2607,7 +2598,6 @@
         "Property 'body' does not exist on type '{ method?: string | undefined; missing?: boolean | undefined; }'.": 1
       },
       "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 1,
         "Parameter 'algorithm' implicitly has an 'any' type.": 1,
         "Parameter 'args' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
@@ -2620,16 +2610,11 @@
         "Could not find a declaration file for module 'semver'. '<node_modules>/semver/index.js' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'artifacts' implicitly has an 'any' type.": 1,
-        "Binding element 'existing' implicitly has an 'any' type.": 1,
         "Binding element 'gh' implicitly has an 'any' type.": 1,
-        "Binding element 'latest' implicitly has an 'any' type.": 1,
-        "Binding element 'repo' implicitly has an 'any' type.": 2,
+        "Binding element 'repo' implicitly has an 'any' type.": 1,
         "Binding element 'request' implicitly has an 'any' type.": 1,
-        "Binding element 'run' implicitly has an 'any' type.": 1,
         "Binding element 'runId' implicitly has an 'any' type.": 1,
-        "Binding element 'sha' implicitly has an 'any' type.": 2,
-        "Binding element 'version' implicitly has an 'any' type.": 1
+        "Binding element 'sha' implicitly has an 'any' type.": 1
       }
     },
     "scripts/qa-update-download.cjs": {
@@ -3040,12 +3025,12 @@
         "Parameter 'row' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'directory' implicitly has an 'any' type.": 2,
+        "Binding element 'directory' implicitly has an 'any' type.": 1,
         "Binding element 'expectedMacos' implicitly has an 'any' type.": 1,
-        "Binding element 'release' implicitly has an 'any' type.": 2,
-        "Binding element 'repo' implicitly has an 'any' type.": 3,
-        "Binding element 'request' implicitly has an 'any' type.": 2,
-        "Binding element 'sha' implicitly has an 'any' type.": 2,
+        "Binding element 'release' implicitly has an 'any' type.": 1,
+        "Binding element 'repo' implicitly has an 'any' type.": 2,
+        "Binding element 'request' implicitly has an 'any' type.": 1,
+        "Binding element 'sha' implicitly has an 'any' type.": 1,
         "Binding element 'token' implicitly has an 'any' type.": 1
       }
     },

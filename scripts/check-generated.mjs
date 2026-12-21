@@ -40,7 +40,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import { collectFiles, contentDigest, hashFileSet, diffFileSets } from './check-vendor-provenance.mjs';
@@ -49,6 +49,19 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const REGISTRY_REL = path.join('scripts', 'generated-artifacts.json');
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.tmp', 'coverage', '.codegraph']);
 const KNOWN_KINDS = new Set(['rebuild', 'hashed', 'artifacts']);
+export const KNOWN_CLASSIFICATIONS = Object.freeze([
+  'native-dsh-plugin-bundle',
+  'internal-deterministic-generated',
+  'vendored-upstream-dist',
+  'platform-rendered-asset',
+]);
+export const KNOWN_TRACKING_POLICIES = Object.freeze([
+  'tracked-plugin-delivery',
+  'tracked-deterministic-rebuild',
+  'tracked-hash-locked',
+]);
+const CLASSIFICATION_SET = new Set(KNOWN_CLASSIFICATIONS);
+const TRACKING_POLICY_SET = new Set(KNOWN_TRACKING_POLICIES);
 
 export function registryPath(rootDir) {
   return path.join(rootDir, REGISTRY_REL);
@@ -117,6 +130,35 @@ function staleMessage(name, entry, tail) {
     `record with \`node scripts/check-generated.mjs --record ${name}\`.`;
 }
 
+/**
+ * @param {string} tmpDir
+ * @param {string[]} relPaths
+ * @returns {string[]}
+ */
+function tempPathLeakProblems(tmpDir, relPaths) {
+  const markers = new Set([path.basename(tmpDir)]);
+  const variants = [tmpDir];
+  try {
+    variants.push(fs.realpathSync(tmpDir));
+  } catch { /* temp dir always exists during check */ }
+  for (const dir of variants) {
+    markers.add(dir);
+    markers.add(dir.split(path.sep).join('/'));
+  }
+  const problems = [];
+  for (const rel of relPaths) {
+    const abs = path.join(tmpDir, rel);
+    const buf = fs.readFileSync(abs);
+    if (buf.includes(0)) continue;
+    const text = buf.toString('utf8');
+    const leaked = [...markers].find((m) => m && text.includes(m));
+    if (leaked) {
+      problems.push(`rebuilt "${rel}" embeds build temp directory path (non-deterministic output)`);
+    }
+  }
+  return problems;
+}
+
 async function checkRebuildEntry(name, spec, rootDir, rebuildCommand) {
   const problems = [];
   await withOwnedTempDir('generated-artifacts-', async (tmp) => {
@@ -157,6 +199,7 @@ async function checkRebuildEntry(name, spec, rootDir, rebuildCommand) {
         problems.push(`rebuild did not produce "${output}"`);
         continue;
       }
+      problems.push(...tempPathLeakProblems(tmp, [...rebuilt.files.keys()]));
       const diffs = diffFileSets(current.files, rebuilt.files);
       if (diffs.length) {
         problems.push(
@@ -222,6 +265,30 @@ function checkArtifactsEntry(name, entry, rootDir) {
   return problems;
 }
 
+/**
+ * @param {Record<string, any>} entry
+ * @returns {string[]}
+ */
+function checkGovernanceMetadata(entry) {
+  const problems = [];
+  if (entry.classification !== undefined && !CLASSIFICATION_SET.has(entry.classification)) {
+    problems.push(`unknown classification "${entry.classification}"`);
+  }
+  if (entry.trackingPolicy !== undefined && !TRACKING_POLICY_SET.has(entry.trackingPolicy)) {
+    problems.push(`unknown trackingPolicy "${entry.trackingPolicy}"`);
+  }
+  if (entry.classification === 'native-dsh-plugin-bundle' && entry.trackingPolicy !== 'tracked-plugin-delivery') {
+    problems.push('classification "native-dsh-plugin-bundle" requires trackingPolicy "tracked-plugin-delivery"');
+  }
+  if (entry.consumers !== undefined) {
+    const valid = Array.isArray(entry.consumers)
+      && entry.consumers.length > 0
+      && entry.consumers.every((/** @type {unknown} */ item) => typeof item === 'string' && item.trim().length > 0);
+    if (!valid) problems.push('"consumers" must be a non-empty array of non-empty strings');
+  }
+  return problems;
+}
+
 function checkSchema(name, entry) {
   const problems = [];
   if (!KNOWN_KINDS.has(entry.kind)) {
@@ -229,6 +296,7 @@ function checkSchema(name, entry) {
   }
   if (!entry.origin) problems.push('entry requires "origin"');
   if (!entry.rebuildCommand) problems.push('entry requires "rebuildCommand"');
+  problems.push(...checkGovernanceMetadata(entry));
   if (entry.kind === 'rebuild') {
     const spec = entry.rebuild;
     if (!spec || !Array.isArray(spec.commands) || spec.commands.length === 0 ||

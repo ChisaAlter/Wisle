@@ -51,8 +51,14 @@ function loadEsbuild() {
  */
 export async function buildDshCloudClient() {
   const esbuild = loadEsbuild();
+  const realPluginRoot = fs.realpathSync(PLUGIN_ROOT);
+  const realEntryFile = fs.realpathSync(ENTRY_FILE);
+  const absWorkingDir = path.basename(path.dirname(realPluginRoot)) === 'vendor'
+    ? path.resolve(realPluginRoot, '..', '..')
+    : realPluginRoot;
   const result = await esbuild.build({
-    entryPoints: [ENTRY_FILE],
+    absWorkingDir,
+    entryPoints: [realEntryFile],
     bundle: true,
     write: false,
     format: 'cjs',
@@ -65,7 +71,7 @@ export async function buildDshCloudClient() {
       'process.env.NODE_ENV': '"production"',
     },
   });
-  const code = result.outputFiles[0].text;
+  const code = result.outputFiles[0].text.replace(/\r\n/g, '\n');
   const wrapped = [
     'window.__ModuleLoader__.load({',
     '  id: "dsh-cloud",',
@@ -83,7 +89,20 @@ export async function buildDshCloudClient() {
   return OUT_FILE;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * @param {string} argvPath
+ * @param {string} moduleUrl
+ * @returns {boolean}
+ */
+function isMainEntry(argvPath, moduleUrl) {
+  try {
+    return fs.realpathSync(argvPath) === fs.realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return path.resolve(argvPath) === fileURLToPath(moduleUrl);
+  }
+}
+
+if (process.argv[1] && isMainEntry(process.argv[1], import.meta.url)) {
   buildDshCloudClient()
     .then((out) => {
       console.log(`Built ${path.relative(PLUGIN_ROOT, out)}`);

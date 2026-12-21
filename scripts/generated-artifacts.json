@@ -3,6 +3,12 @@
   "artifacts": {
     "src/main/preview-guest-preload.bundle.js": {
       "kind": "rebuild",
+      "classification": "internal-deterministic-generated",
+      "trackingPolicy": "tracked-deterministic-rebuild",
+      "consumers": [
+        "src/main",
+        "electron-desktop"
+      ],
       "origin": "Electron sandbox guest preload: esbuild IIFE bundle of src/main/preview-guest-preload.js and its require() closure (scripts/prepare-preview-guest-preload.cjs)",
       "rebuildCommand": "npm run prepare:preview-guest",
       "rebuild": {
@@ -26,6 +32,12 @@
     },
     "mobile/web/chisacode/daemon-client.bundle.js": {
       "kind": "hashed",
+      "classification": "internal-deterministic-generated",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "mobile/web",
+        "electron-desktop"
+      ],
       "origin": "esbuild bundle of mobile/web/chisacode/entry.mjs over the vendored @chisacode workspace sources (scripts/bundle-chisacode-mobile-client.mjs). The build needs vendor/chisacode-remote's installed node_modules and its sourcemap records the building machine's layout, so it is hash-recorded rather than rebuilt here",
       "rebuildCommand": "npm run prepare:dshd-remote",
       "hashed": {
@@ -61,6 +73,12 @@
     },
     "dsh-acp/lib/vendor": {
       "kind": "hashed",
+      "classification": "internal-deterministic-generated",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "dsh-acp",
+        "electron-desktop"
+      ],
       "origin": "esbuild bundles of the pinned t3tools ACP server snapshot plus a desktop tar-selection patch (dsh-acp/tools/runtime-build). Rebuild needs that directory's installed node_modules",
       "rebuildCommand": "npm --prefix dsh-acp/tools/runtime-build ci && node dsh-acp/tools/runtime-build/build.mjs",
       "hashed": {
@@ -88,7 +106,14 @@
     },
     "dsh-acp/client/client.js": {
       "kind": "rebuild",
-      "origin": "esbuild CJS bundle wrapped in window.__ModuleLoader__.load from dsh-acp/client-src/index.js (dsh-acp/tools/build-client.mjs)",
+      "classification": "native-dsh-plugin-bundle",
+      "trackingPolicy": "tracked-plugin-delivery",
+      "consumers": [
+        "dsh-web-plugin-loader",
+        "electron-desktop",
+        "electron-builder-extraResources"
+      ],
+      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from dsh-acp/client-src/index.js (dsh-acp/tools/build-client.mjs)",
       "rebuildCommand": "node dsh-acp/tools/build-client.mjs",
       "rebuild": {
         "inputs": [
@@ -110,8 +135,81 @@
         ]
       }
     },
+    "vendor/dsh-whale/client/client.js": {
+      "kind": "rebuild",
+      "classification": "native-dsh-plugin-bundle",
+      "trackingPolicy": "tracked-plugin-delivery",
+      "consumers": [
+        "dsh-web-plugin-loader",
+        "electron-desktop",
+        "electron-builder-extraResources"
+      ],
+      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-whale/src/client/index.tsx (scripts/build-dsh-whale-client.mjs)",
+      "rebuildCommand": "npm run prepare:dsh-whale-client -- --force --no-minify",
+      "rebuild": {
+        "inputs": [
+          "scripts/build-dsh-whale-client.mjs",
+          "vendor/dsh-whale/package.json",
+          "vendor/dsh-whale/src",
+          "vendor/dsh-shared/package.json",
+          "vendor/dsh-shared/lib"
+        ],
+        "links": [
+          "node_modules"
+        ],
+        "commands": [
+          [
+            "scripts/build-dsh-whale-client.mjs",
+            "--force",
+            "--no-minify"
+          ]
+        ],
+        "outputs": [
+          "vendor/dsh-whale/client/client.js"
+        ]
+      }
+    },
+    "vendor/dsh-cloud/client/client.js": {
+      "kind": "rebuild",
+      "classification": "native-dsh-plugin-bundle",
+      "trackingPolicy": "tracked-plugin-delivery",
+      "consumers": [
+        "dsh-web-plugin-loader",
+        "electron-desktop",
+        "electron-builder-extraResources"
+      ],
+      "origin": "Native dsh web plugin delivery bundle (exports[\"./client\"]): esbuild CJS bundle wrapped in window.__ModuleLoader__.load from vendor/dsh-cloud/client-src/index.js (vendor/dsh-cloud/scripts/build.mjs)",
+      "rebuildCommand": "node vendor/dsh-cloud/scripts/build.mjs",
+      "rebuild": {
+        "inputs": [
+          "vendor/dsh-cloud/package.json",
+          "vendor/dsh-cloud/scripts/build.mjs",
+          "vendor/dsh-cloud/client-src",
+          "vendor/dsh-shared/package.json",
+          "vendor/dsh-shared/lib",
+          "src/shared/cloud-multiplexer"
+        ],
+        "links": [
+          "node_modules"
+        ],
+        "commands": [
+          [
+            "vendor/dsh-cloud/scripts/build.mjs"
+          ]
+        ],
+        "outputs": [
+          "vendor/dsh-cloud/client/client.js"
+        ]
+      }
+    },
     "src/renderer/pet-live2d/ort": {
       "kind": "artifacts",
+      "classification": "vendored-upstream-dist",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "src/renderer/pet-live2d",
+        "electron-desktop"
+      ],
       "origin": "onnxruntime-web@1.22.0 vendored dist: ort.all.min.js loader + JSEP backend; non-JSEP pair omitted (unreferenced by loader or runtime)",
       "rebuildCommand": "copy the dist files out of the onnxruntime-web 1.22.0 npm package",
       "artifacts": {
@@ -123,6 +221,12 @@
     },
     "src/renderer/pet-live2d/anime4k.js": {
       "kind": "artifacts",
+      "classification": "vendored-upstream-dist",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "src/renderer/pet-live2d",
+        "electron-desktop"
+      ],
       "origin": "Trimmed IIFE bundle (ImageUpscaler + ANIME4KJS_SIMPLE_M_2X) built by scripts/prepare-anime4k.mjs from anime4k.js@1.1.3 npm tarball (shasum 9f976d8edd381089e73436116fc191d6fd6edc0e); MIT (monyone + bloc97)",
       "rebuildCommand": "node scripts/prepare-anime4k.mjs --source <anime4k.js@1.1.3>",
       "artifacts": {
@@ -138,6 +242,12 @@
     },
     "assets/icon.png": {
       "kind": "artifacts",
+      "classification": "platform-rendered-asset",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "electron-builder",
+        "electron-desktop"
+      ],
       "origin": "Rendered from assets/icon.svg by scripts/render-icon.js inside Electron; Chromium raster output is environment-dependent",
       "rebuildCommand": "npm run icon",
       "artifacts": {
@@ -156,6 +266,12 @@
     },
     "assets/pet-head.png": {
       "kind": "artifacts",
+      "classification": "platform-rendered-asset",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "src/renderer",
+        "electron-desktop"
+      ],
       "origin": "Desktop-pet head icon rendered by scripts/render-pet-head.js inside Electron",
       "rebuildCommand": "npm run icon:pet",
       "artifacts": {
@@ -172,6 +288,11 @@
     },
     "build/installerHeader.bmp": {
       "kind": "artifacts",
+      "classification": "platform-rendered-asset",
+      "trackingPolicy": "tracked-hash-locked",
+      "consumers": [
+        "electron-builder-nsis"
+      ],
       "origin": "NSIS bitmaps rendered by scripts/render-installer-assets.js inside Electron from assets/icon.png and the light token table",
       "rebuildCommand": "npm run installer:assets",
       "artifacts": {
@@ -190,6 +311,13 @@
     },
     "token-mirrors": {
       "kind": "rebuild",
+      "classification": "internal-deterministic-generated",
+      "trackingPolicy": "tracked-deterministic-rebuild",
+      "consumers": [
+        "src/shared",
+        "mobile/web",
+        "src/whale-ui"
+      ],
       "origin": "Deterministic token mirrors generated from vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css and scripts/token-mirrors.config.json (scripts/generate-token-mirrors.mjs)",
       "rebuildCommand": "npm run generate:tokens",
       "rebuild": {

@@ -8,14 +8,19 @@ rules:
   cache-poisoning:
     ignore:
       # These workflows are restricted to ChisaAlter/Wisle main / release/android-*
-      # branches (never pull_request) and intentionally reuse dependency caches.
+      # branches (never pull_request) and intentionally reuse dependency caches
+      # (build-release.yml also disables dsh-stages restoration via is-release: 'true').
+      - build-release.yml
       - cnb-mirror.yml
       - release.yml
       - release-android.yml
   self-repository:
     ignore:
       # Local composite action path `./.github/actions/setup-whale` is intentional
-      # and explicitly asserted by scripts/ci-scope.test.mjs.
+      # and explicitly asserted by scripts/ci-scope.test.mjs and scripts/ci-cache-contract.test.mjs.
+      - build-release.yml
+      - ci-core.yml
+      - ci-nightly.yml
+      - ci-windows.yml
       - flaky.yml
       - release-macos-diagnostic.yml
-      - test.yml

@@ -4,56 +4,102 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
-import { parse as parseYaml } from 'yaml'
 import { releaseDecision, publish } from './publish-release.mjs'
+import {
+  MACOS_ARTIFACT,
+  PRIMARY_RELEASE_WORKFLOW,
+  RELEASE_CANDIDATE_ARTIFACT,
+  RELEASE_CANDIDATE_FILENAME,
+  WINDOWS_ARTIFACT,
+  computeArtifactDigest,
+  createReleaseCandidateManifest,
+} from './lib/release-candidate.mjs'
 
 const sha = 'a'.repeat(40)
 const repo = 'owner/project'
-const run = { status: 'completed', conclusion: 'success', path: '.github/workflows/test.yml', head_branch: 'main',
-  head_repository: { full_name: repo }, event: 'push', head_sha: sha, html_url: 'https://github.com/owner/project/actions/runs/12' }
-const artifact = { name: 'Wisle-windows-x64', expired: false }
-const checksumArtifact = { name: 'Wisle-windows-x64-checksum', expired: false }
-const macosArtifact = { name: 'Wisle-macos-arm64', expired: false }
-const state = () => ({ run: { ...run }, repo, sha, version: '1.2.3', latest: { tag_name: 'v1.2.2' }, existing: null, artifacts: [artifact, checksumArtifact, macosArtifact] })
+const run = {
+  id: 12,
+  run_attempt: 1,
+  status: 'completed',
+  conclusion: 'success',
+  path: PRIMARY_RELEASE_WORKFLOW,
+  head_branch: 'main',
+  head_repository: { full_name: repo },
+  event: 'workflow_dispatch',
+  head_sha: sha,
+  html_url: 'https://github.com/owner/project/actions/runs/12',
+}
+const artifact = { id: 101, name: WINDOWS_ARTIFACT, expired: false }
+const candidateArtifact = { id: 100, name: RELEASE_CANDIDATE_ARTIFACT, expired: false }
+const macosArtifact = { id: 102, name: MACOS_ARTIFACT, expired: false }
+const state = () => ({
+  run: { ...run },
+  repo,
+  sha,
+  version: '1.2.3',
+  latest: { tag_name: 'v1.2.2' },
+  existing: null,
+  artifacts: [candidateArtifact, artifact, macosArtifact],
+})
 
-test('only a successful matching main build may publish', () => {
+const hash = (bytes, algorithm = 'sha256', encoding = 'hex') => createHash(algorithm).update(bytes).digest(encoding)
+
+test('only a successful matching main build-release.yml run may publish', () => {
   assert.deepEqual(releaseDecision(state()), { tag: 'v1.2.3', macos: true })
-  for (const change of [{ conclusion: 'failure' }, { conclusion: 'cancelled' }, { status: 'in_progress' },
-    { event: 'pull_request' }, { head_branch: 'feature' }, { head_sha: 'b'.repeat(40) },
-    { head_repository: { full_name: 'fork/project' } }, { path: '.github/workflows/old.yml' }]) {
-    assert.throws(() => releaseDecision({ ...state(), run: { ...run, ...change } }), /successful main/)
+  assert.deepEqual(releaseDecision({ ...state(), run: { ...run, event: 'push' } }), { tag: 'v1.2.3', macos: true })
+  for (const change of [
+    { conclusion: 'failure' },
+    { conclusion: 'cancelled' },
+    { status: 'in_progress' },
+    { event: 'pull_request' },
+    { head_branch: 'feature' },
+    { head_sha: 'b'.repeat(40) },
+    { head_repository: { full_name: 'fork/project' } },
+    { path: '.github/workflows/test.yml' },
+    { path: '.github/workflows/release-macos-diagnostic.yml' },
+    { path: '.github/workflows/old.yml' },
+  ]) {
+    assert.throws(
+      () => releaseDecision({ ...state(), run: { ...run, ...change } }),
+      /build-release|main branch|repository|head_sha|push or workflow_dispatch|completed successful/,
+    )
   }
 })
+
 test('same or older versions never replace a published release', () => {
   assert.match(releaseDecision({ ...state(), existing: { draft: false } }).skip, /already published/)
   assert.match(releaseDecision({ ...state(), latest: { tag_name: 'v1.3.0' } }).skip, /not newer/)
   assert.equal(releaseDecision({ ...state(), latest: null }).tag, 'v1.2.3')
 })
+
 test('a non-desktop latest tag never breaks the version comparison', () => {
   for (const tagName of ['magpie-v0.1.4708', 'whalebridge-v1.1.0', 'android-v2', 'nightly']) {
     assert.deepEqual(releaseDecision({ ...state(), latest: { tag_name: tagName } }), { tag: 'v1.2.3', macos: true })
-    assert.equal(releaseDecision({ ...state(), latest: { tag_name: tagName }, artifacts: [artifact, checksumArtifact] }).macos, false)
+    assert.equal(releaseDecision({ ...state(), latest: { tag_name: tagName }, artifacts: [candidateArtifact, artifact] }).macos, false)
   }
 })
+
 test('a version bump without a macOS installer is refused instead of publishing Windows-only', () => {
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, checksumArtifact] }), /macOS installer/)
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, checksumArtifact, { ...macosArtifact, expired: true }] }), /macOS installer/)
-  assert.equal(releaseDecision({ ...state(), artifacts: [artifact, checksumArtifact, { ...macosArtifact, expired: false }] }).macos, true)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [candidateArtifact, artifact] }), /macOS installer/)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [candidateArtifact, artifact, { ...macosArtifact, expired: true }] }), /macOS installer/)
+  assert.equal(releaseDecision({ ...state(), artifacts: [candidateArtifact, artifact, { ...macosArtifact, expired: false }] }).macos, true)
   // The first published desktop release has no predecessor to supersede.
-  assert.equal(releaseDecision({ ...state(), latest: null, artifacts: [artifact, checksumArtifact] }).macos, false)
+  assert.equal(releaseDecision({ ...state(), latest: null, artifacts: [candidateArtifact, artifact] }).macos, false)
 })
+
 test('a Windows-only publish needs windowsOnlyTag to equal the version tag exactly', () => {
-  const windowsOnly = { ...state(), artifacts: [artifact, checksumArtifact] }
+  const windowsOnly = { ...state(), artifacts: [candidateArtifact, artifact] }
   assert.throws(() => releaseDecision(windowsOnly), /macOS installer/)
   assert.deepEqual(releaseDecision({ ...windowsOnly, windowsOnlyTag: 'v1.2.3' }), { tag: 'v1.2.3', macos: false })
   assert.throws(() => releaseDecision({ ...windowsOnly, windowsOnlyTag: 'v9.9.9' }), /macOS installer/)
 })
-test('documentation-only builds skip publishing; expired, missing checksum, and foreign drafts do not pass', () => {
+
+test('runs with no installer skip publishing; expired, missing candidate manifest, and foreign drafts do not pass', () => {
   assert.match(releaseDecision({ ...state(), artifacts: [] }).skip, /no installer/)
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [{ ...artifact, expired: true }, checksumArtifact] }), /expired/)
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, macosArtifact] }), /checksum artifact/)
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, checksumArtifact, checksumArtifact, macosArtifact] }), /checksum artifact/)
-  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, { ...checksumArtifact, expired: true }, macosArtifact] }), /checksum artifact expired/)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [{ ...artifact, expired: true }, candidateArtifact] }), /expired/)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, macosArtifact] }), /candidate manifest artifact/)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, candidateArtifact, candidateArtifact, macosArtifact] }), /candidate manifest artifact/)
+  assert.throws(() => releaseDecision({ ...state(), artifacts: [artifact, { ...candidateArtifact, expired: true }, macosArtifact] }), /candidate manifest artifact expired/)
   assert.throws(() => releaseDecision({ ...state(), existing: { draft: true, target_commitish: 'b'.repeat(40) } }), /another commit/)
 })
 
@@ -63,9 +109,12 @@ function fixture(t, {
   existing = null,
   tagSha = null,
   macos = true,
-  checksumOverride = null,
-  checksumSymlink = false,
-  extraChecksumFile = false,
+  windowsSigningPolicy = 'unsigned',
+  macosSigningPolicy = 'production',
+  candidateOverride = null,
+  candidateRawOverride = null,
+  candidateSymlink = false,
+  extraCandidateFile = false,
   dmgSymlink = false,
   dmgEmpty = false,
   dmgDirectory = false,
@@ -74,6 +123,7 @@ function fixture(t, {
   draftSymlink = null,
   missingDraftAsset = null,
   extraDraftAsset = false,
+  extraArtifacts = [],
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -81,11 +131,64 @@ function fixture(t, {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.2.3' }))
   writeFileSync(join(root, '.github/release-notes.md'), '中文发布说明')
   writeFileSync(join(root, '.github/release-notes.en.md'), 'Release notes')
-  const bytes = Buffer.from('installer bytes')
+  const setupBytes = Buffer.from('installer bytes')
+  const blockmapBytes = Buffer.from('blockmap')
+  const dmgBytes = Buffer.from('dmg bytes')
   const setupName = 'Wisle-Setup-1.2.3.exe'
+  const blockmapName = `${setupName}.blockmap`
   const dmgName = 'Wisle-1.2.3-mac-arm64.dmg'
-  const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const sha512 = createHash('sha512').update(bytes).digest('base64')
+  const latestBytes = Buffer.from(JSON.stringify({
+    version: '1.2.3',
+    files: [{ url: setupName, sha512: hash(setupBytes, 'sha512', 'base64'), size: setupBytes.length }],
+  }))
+
+  const winFiles = [
+    { name: setupName, size: setupBytes.length, sha256: hash(setupBytes), sha512: hash(setupBytes, 'sha512') },
+    { name: blockmapName, size: blockmapBytes.length, sha256: hash(blockmapBytes), sha512: hash(blockmapBytes, 'sha512') },
+    { name: 'latest.yml', size: latestBytes.length, sha256: hash(latestBytes), sha512: hash(latestBytes, 'sha512') },
+  ]
+  const macFiles = [
+    { name: dmgName, size: dmgBytes.length, sha256: hash(dmgBytes), sha512: hash(dmgBytes, 'sha512') },
+  ]
+  const candidateArtifacts = [
+    {
+      name: WINDOWS_ARTIFACT,
+      id: artifact.id,
+      platform: 'win32',
+      arch: 'x64',
+      signingPolicy: windowsSigningPolicy,
+      sha256: computeArtifactDigest(winFiles),
+      files: winFiles,
+    },
+    ...(macos
+      ? [{
+        name: MACOS_ARTIFACT,
+        id: macosArtifact.id,
+        platform: 'darwin',
+        arch: 'arm64',
+        signingPolicy: macosSigningPolicy,
+        sha256: computeArtifactDigest(macFiles),
+        files: macFiles,
+      }]
+      : []),
+  ]
+  const defaultManifest = createReleaseCandidateManifest({
+    repository: repo,
+    workflowPath: PRIMARY_RELEASE_WORKFLOW,
+    runId: String(run.id),
+    runAttempt: run.run_attempt,
+    sourceSha: sha,
+    ref: 'refs/heads/main',
+    version: '1.2.3',
+    tag: 'v1.2.3',
+    intent: 'primary',
+    artifacts: candidateArtifacts,
+    ciVerificationRefs: [
+      { workflow: '.github/workflows/ci-core.yml', runId: '10', conclusion: 'success', headSha: sha },
+      { workflow: '.github/workflows/ci-windows.yml', runId: '11', conclusion: 'success', headSha: sha },
+    ],
+  })
+
   const calls = []
   const downloads = []
   const uploadedFiles = new Map()
@@ -100,7 +203,8 @@ function fixture(t, {
     if (path.endsWith('/actions/runs/12')) return run
     if (path.includes('/releases?')) return releases
     if (path.includes('/artifacts?')) {
-      return { artifacts: macos ? [artifact, checksumArtifact, macosArtifact] : [artifact, checksumArtifact] }
+      const base = macos ? [candidateArtifact, artifact, macosArtifact] : [candidateArtifact, artifact]
+      return { artifacts: [...base, ...extraArtifacts] }
     }
     if (path.endsWith('/git/ref/tags/v1.2.3')) return tagSha ? { ref: 'refs/tags/v1.2.3' } : null
     if (path.endsWith('/commits/v1.2.3')) {
@@ -122,35 +226,37 @@ function fixture(t, {
       const name = args[args.indexOf('--name') + 1]
       downloads.push(directory)
       mkdirSync(directory, { recursive: true })
-      if (name === 'Wisle-windows-x64-checksum') {
-        const target = join(directory, 'windows-build-checksum.json')
-        const payload = checksumOverride !== null ? checksumOverride : JSON.stringify({ file: setupName, sha256 })
-        if (checksumSymlink) {
-          const real = join(root, 'real-checksum.json')
+      if (name === RELEASE_CANDIDATE_ARTIFACT) {
+        const target = join(directory, RELEASE_CANDIDATE_FILENAME)
+        const payload = candidateRawOverride !== null
+          ? candidateRawOverride
+          : JSON.stringify(candidateOverride !== null ? candidateOverride : defaultManifest)
+        if (candidateSymlink) {
+          const real = join(root, 'real-candidate.json')
           writeFileSync(real, payload)
           symlinkSync(real, target)
         } else {
           writeFileSync(target, payload)
         }
-        if (extraChecksumFile) writeFileSync(join(directory, 'extra.json'), '{}')
+        if (extraCandidateFile) writeFileSync(join(directory, 'extra.json'), '{}')
         return
       }
-      if (name === 'Wisle-macos-arm64') {
+      if (name === MACOS_ARTIFACT) {
         const target = join(directory, dmgName)
         if (dmgSymlink) {
           const real = join(root, 'real.dmg')
-          writeFileSync(real, 'dmg bytes')
+          writeFileSync(real, dmgBytes)
           symlinkSync(real, target)
         } else if (dmgDirectory) {
           mkdirSync(target)
         } else {
-          writeFileSync(target, dmgEmpty ? '' : 'dmg bytes')
+          writeFileSync(target, dmgEmpty ? '' : dmgBytes)
         }
         return
       }
-      writeFileSync(join(directory, setupName), corrupt ? 'changed bytes' : bytes)
-      writeFileSync(join(directory, setupName + '.blockmap'), 'blockmap')
-      writeFileSync(join(directory, 'latest.yml'), JSON.stringify({ version: '1.2.3', files: [{ url: setupName, sha512, size: bytes.length }] }))
+      writeFileSync(join(directory, setupName), corrupt ? 'changed bytes' : setupBytes)
+      writeFileSync(join(directory, blockmapName), blockmapBytes)
+      writeFileSync(join(directory, 'latest.yml'), latestBytes)
     } else if (args[0] === 'release' && args[1] === 'upload') {
       if (failUpload) throw new Error('upload interrupted')
       const repoFlag = args.indexOf('--repo')
@@ -187,15 +293,19 @@ function fixture(t, {
   t.after(() => {
     for (const path of downloads) rmSync(join(path, '..'), { recursive: true, force: true })
   })
-  return { options: { repo, runId: '12', request, gh, sha, root, output: () => {} }, calls, sums: () => uploadedSums }
+  return { options: { repo, runId: '12', request, gh, sha, root, output: () => {} }, calls, sums: () => uploadedSums, defaultManifest }
 }
-test('actual publication path validates bytes, emits updater checksums, re-downloads draft assets and uploads before making public', async t => {
-  const f = fixture(t)
+
+test('actual publication path verifies candidate manifest, validates bytes, emits updater checksums, re-downloads draft assets and uploads before making public', async t => {
+  const f = fixture(t, {
+    extraArtifacts: [{ id: 103, name: 'Wisle-windows-x64-test-signed', expired: false }],
+  })
   const result = await publish(f.options)
   assert.match(result.url, /v1.2.3$/)
-  assert.equal(result.sha256, createHash('sha256').update('installer bytes').digest('hex'))
-  assert.match(f.sums(), new RegExp(createHash('sha512').update('installer bytes').digest('hex') + '  Wisle-Setup-1.2.3.exe'))
-  assert.match(f.sums(), new RegExp(createHash('sha512').update('dmg bytes').digest('hex') + '  Wisle-1.2.3-mac-arm64.dmg'))
+  assert.equal(result.sha256, hash(Buffer.from('installer bytes')))
+  assert.equal(result.signingPolicy, 'unsigned')
+  assert.match(f.sums(), new RegExp(hash(Buffer.from('installer bytes'), 'sha512') + '  Wisle-Setup-1.2.3.exe'))
+  assert.match(f.sums(), new RegExp(hash(Buffer.from('dmg bytes'), 'sha512') + '  Wisle-1.2.3-mac-arm64.dmg'))
   const upload = f.calls.findIndex(([name, args]) => name === 'gh' && args[0] === 'release' && args[1] === 'upload')
   const verifyDownload = f.calls.findIndex(([name, args]) => name === 'gh' && args[0] === 'release' && args[1] === 'download')
   const makePublic = f.calls.findIndex(([, o]) => o.method === 'PATCH')
@@ -207,7 +317,7 @@ test('actual publication path validates bytes, emits updater checksums, re-downl
   assert.ok(!f.calls.some(([path]) => path.endsWith('/commits/v1.2.3')))
 })
 
-test('a version bump whose CI run has no macOS artifact is refused before any upload', async t => {
+test('a version bump whose build-release run has no macOS artifact is refused before any upload', async t => {
   const f = fixture(t, { macos: false })
   await assert.rejects(publish(f.options), /macOS installer/)
   assert.ok(!f.calls.some(([name, args]) => name === 'gh' && args[0] === 'release'))
@@ -219,42 +329,42 @@ test('an existing matching tag resolves its commit and may resume publication', 
   assert.match((await publish(f.options)).url, /v1.2.3$/)
   assert.ok(f.calls.some(([path]) => path.endsWith('/commits/v1.2.3')))
 })
-test('corrupt assets, build-time checksum failures, test-signing policy, and a tag on another commit never upload', async t => {
-  const validSha256 = createHash('sha256').update('installer bytes').digest('hex')
+
+test('corrupt assets, candidate manifest failures, test-signing policy, and a tag on another commit never upload', async t => {
   const cases = [
     { corrupt: true },
     { tagSha: 'b'.repeat(40) },
-    { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: '0'.repeat(64) }) },
-    { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-9.9.9.exe', sha256: '0'.repeat(64) }) },
-    { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'test-signing' }) },
-    { checksumOverride: '{not json' },
-    { checksumSymlink: true },
-    { extraChecksumFile: true },
+    { windowsSigningPolicy: 'test-signing' },
+    { macosSigningPolicy: 'test-signing' },
+    { candidateRawOverride: '{not json' },
+    { candidateSymlink: true },
+    { extraCandidateFile: true },
   ]
   for (const input of cases) {
     const f = fixture(t, input)
-    await assert.rejects(publish(f.options))
+    await assert.rejects(publish(f.options), /mismatch|another commit|test-signing|JSON|regular file|contain only/)
     assert.ok(!f.calls.some(([name, args]) => name === 'gh' && args[0] === 'release'))
     assert.ok(!f.calls.some(([, o]) => o.method === 'POST'))
   }
-  const rejectedTestSigned = fixture(t, {
-    checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'test-signing' }),
-  })
+
+  const rejectedTestSigned = fixture(t, { windowsSigningPolicy: 'test-signing' })
   await assert.rejects(publish(rejectedTestSigned.options), /test-signing/)
 
-  const unsignedExplicit = fixture(t, {
-    checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'unsigned' }),
-  })
-  assert.match((await publish(unsignedExplicit.options)).url, /v1\.2\.3$/)
+  const productionExplicit = fixture(t, { windowsSigningPolicy: 'production', macosSigningPolicy: 'production' })
+  const prodResult = await publish(productionExplicit.options)
+  assert.match(prodResult.url, /v1\.2\.3$/)
+  assert.equal(prodResult.signingPolicy, 'production')
 })
+
 test('macOS DMG symlinks, directories, and zero-byte files are rejected before any upload', async t => {
   for (const input of [{ dmgSymlink: true }, { dmgDirectory: true }, { dmgEmpty: true }]) {
     const f = fixture(t, input)
-    await assert.rejects(publish(f.options), /regular DMG|empty DMG/)
+    await assert.rejects(publish(f.options), /regular file|size mismatch/)
     assert.ok(!f.calls.some(([name, args]) => name === 'gh' && args[0] === 'release'))
     assert.ok(!f.calls.some(([, o]) => o.method === 'POST'))
   }
 })
+
 test('post-upload draft verification mismatch blocks PATCH and leaves release as draft', async t => {
   const cases = [
     { corruptDraftAsset: 'Wisle-Setup-1.2.3.exe' },
@@ -273,7 +383,8 @@ test('post-upload draft verification mismatch blocks PATCH and leaves release as
     assert.ok(!f.calls.some(([, o]) => o.method === 'PATCH'))
   }
 })
-test('upload failure leaves a draft; retry uses the same CI artifact and draft', async t => {
+
+test('upload failure leaves a draft; retry uses the same build-release artifact and draft', async t => {
   const failing = fixture(t, { failUpload: true })
   await assert.rejects(publish(failing.options), /upload interrupted/)
   assert.ok(!failing.calls.some(([, o]) => o.method === 'PATCH'))
@@ -282,6 +393,7 @@ test('upload failure leaves a draft; retry uses the same CI artifact and draft',
   assert.ok(!retry.calls.some(([, o]) => o.method === 'POST'))
   assert.ok(retry.calls.some(([name, args]) => name === 'gh' && args[0] === 'run' && args[2] === '12'))
 })
+
 test('stageDir captures all verified published release assets and SHA512SUMS.txt for SLSA attestation', async t => {
   const f = fixture(t)
   const stageDir = mkdtempSync(join(tmpdir(), 'publish-stage-'))
@@ -304,29 +416,7 @@ test('stageDir captures all verified published release assets and SHA512SUMS.txt
   const stagedSums = readFileSync(join(stageDir, 'SHA512SUMS.txt'), 'utf8')
   assert.equal(stagedSums, f.sums())
   for (const name of ['Wisle-Setup-1.2.3.exe', 'Wisle-Setup-1.2.3.exe.blockmap', 'latest.yml', 'Wisle-1.2.3-mac-arm64.dmg']) {
-    const expectedHex = createHash('sha512').update(readFileSync(join(stageDir, name))).digest('hex')
+    const expectedHex = hash(readFileSync(join(stageDir, name)), 'sha512')
     assert.match(stagedSums, new RegExp(expectedHex + '  ' + name.replaceAll('.', '\\.')))
   }
-})
-
-test('Development CI emits and uploads the separate Windows build checksum artifact without test-signing overwrite', () => {
-  const ci = parseYaml(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
-  const steps = ci.jobs.windows.steps
-  const distIndex = steps.findIndex(s => s.run === 'npm run dist')
-  const checksumSteps = steps.filter(s => String(s.run || '').includes('dist/windows-build-checksum.json'))
-  assert.equal(checksumSteps.length, 1, 'only the unsigned SHA-256 recording step may write dist/windows-build-checksum.json')
-  const checksumIndex = steps.indexOf(checksumSteps[0])
-  assert.ok(distIndex >= 0 && checksumIndex > distIndex)
-  assert.equal(steps[checksumIndex].if, "needs.scope.outputs.packaging == 'true'")
-  const upload = steps.find(s => s.with?.name === 'Wisle-windows-x64-checksum')
-  assert.ok(upload)
-  assert.equal(upload.if, "needs.scope.outputs.packaging == 'true'")
-  assert.equal(upload.with.path, 'dist/windows-build-checksum.json')
-  assert.equal(upload.with['if-no-files-found'], 'error')
-  assert.equal(upload.with['retention-days'], 30)
-
-  const testSignedUpload = steps.find(s => s.with?.name === 'Wisle-windows-x64-test-signed')
-  assert.ok(testSignedUpload)
-  assert.equal(testSignedUpload.if, "steps.win_sign.outputs.enabled == 'true'")
-  assert.match(testSignedUpload.with.path, /signed-test-flat\//)
 })
