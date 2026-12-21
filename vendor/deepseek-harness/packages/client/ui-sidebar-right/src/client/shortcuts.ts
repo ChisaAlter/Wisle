@@ -35,6 +35,16 @@ export function registerSidebarShortcuts(shortcuts: Pick<Shortcuts, 'register' |
     },
     regions: ['page', 'editable', 'terminal'], modals: [],
     resolve: () => {
+      if (sidebar.isRightbarDisabled()) {
+        return {
+          status: 'handled',
+          run: () => {
+            if (sidebar.isRightbarDisabled() && typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('dsh:toggle-bot-task-deck'))
+            }
+          },
+        }
+      }
       const target = sidebar.commandTarget(null)
       if (target === undefined) return { status: 'blocked', reason: t('command.noSession') }
       return { status: 'handled', run: () => { if (sidebar.isTargetCurrent(target)) sidebar.toggleExpanded() } }

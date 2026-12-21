@@ -19,6 +19,8 @@ const { createDeviceTrustManager } = require('./device-trust');
 const { getHandoffPackStagingDir } = require('./handoff-git');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
 const { createTunnelClient, createTunnelPool, defaultWebSocketFactory } = require('./tunnel-client');
+const { createCloudShareExclusionsStore } = require('./cloud-share-exclusions');
+const { TUNNEL_FRAME_TYPES } = require('./tunnel-protocol');
 
 function createMockSafeStorage() {
   return {
@@ -37,6 +39,7 @@ class FakeWebSocket extends EventEmitter {
     this.readyState = 0;
     /** @type {any[]} */
     this.sent = [];
+    this.bufferedAmount = 0;
     this.pingCount = 0;
     this.terminated = false;
   }
@@ -46,9 +49,10 @@ class FakeWebSocket extends EventEmitter {
     this.emit('open');
   }
 
-  /** @param {string} raw */
-  send(raw) {
+  /** @param {string} raw @param {(err?: Error) => void} [cb] */
+  send(raw, cb) {
     this.sent.push(JSON.parse(raw));
+    if (typeof cb === 'function') cb();
   }
 
   ping() {
@@ -2334,6 +2338,542 @@ test('tunnel dispatcher unifies RPC path alias resolution and blocks decoy/empty
       assert.equal(fs.readFileSync(path.join(allowedDir, 'equiv-ok.txt'), 'utf8'), 'equiv-ok');
     } finally {
       await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel-client and tunnel-pool route cloud_share replay, going_offline flush, stream.* frames, and credential.revoked', async () => {
+  await withOwnedTempDir('wisle-tunnel-v4frames-', async (tmpDir) => {
+    const safeStorage = createMockSafeStorage();
+    const deviceStore = createCloudDeviceStore({ userDataDir: tmpDir, safeStorage });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+    });
+    deviceTrust.ensureInitialized();
+    deviceStore.savePairing({
+      serverOrigin: 'https://cloud.wisle.example',
+      spaceId: 'sp_hub',
+      userId: 'u_owner',
+      deviceId: 'dev_hub',
+      deviceSecret: 'sec_hub',
+    });
+    deviceStore.savePairing({
+      serverOrigin: 'https://cloud.wisle.example',
+      spaceId: 'sp_team',
+      userId: 'u_owner',
+      deviceId: 'dev_team',
+      deviceSecret: 'sec_team',
+    });
+
+    /** @type {Map<string, FakeWebSocket[]>} */
+    const socketsByDevice = new Map();
+    /** @type {any[]} */
+    const streamFrames = [];
+    /** @type {any[]} */
+    const revokedFrames = [];
+    /** @type {any[]} */
+    const disconnects = [];
+
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      dispatcher: {
+        dispatch: async () => ({ ok: true }),
+        activeShellWork: () => [],
+        dispose: async () => undefined,
+      },
+      webSocketFactory: (url, wsOptions) => {
+        const ws = new FakeWebSocket(url, wsOptions);
+        const did = String(wsOptions?.headers?.['X-Wisle-Device-Id'] || '');
+        if (!socketsByDevice.has(did)) socketsByDevice.set(did, []);
+        socketsByDevice.get(did)?.push(ws);
+        return ws;
+      },
+      baseReconnectMs: 15,
+      maxReconnectMs: 25,
+      randomFn: () => 0.5,
+      onStreamFrame: (frame, meta) => streamFrames.push({ frame, meta }),
+      onCredentialRevoked: (frame, meta) => revokedFrames.push({ frame, meta }),
+      onDisconnected: (meta) => disconnects.push(meta),
+    });
+
+    const machineId = 'mch_11111111111111111111111111111111';
+    try {
+      await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        spaceId: 'sp_hub',
+        subject: 'u_owner',
+        deviceId: 'dev_hub',
+        deviceSecret: 'sec_hub',
+        clientVersion: '1.0.0',
+      });
+      await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        spaceId: 'sp_team',
+        subject: 'u_owner',
+        deviceId: 'dev_team',
+        deviceSecret: 'sec_team',
+        clientVersion: '1.0.0',
+      });
+      const hubWs1 = socketsByDevice.get('dev_hub')?.[0];
+      const teamWs1 = socketsByDevice.get('dev_team')?.[0];
+      assert.ok(hubWs1 && teamWs1);
+      hubWs1.openNow();
+      hubWs1.receiveFromServer({ type: 'device.hello_ack' });
+      teamWs1.openNow();
+      teamWs1.receiveFromServer({ type: 'device.hello_ack' });
+
+      // Partition-targeted publishCloudShare hits ONLY sp_hub, NOT sp_team.
+      const hubFilter = { serverOrigin: 'https://cloud.wisle.example', subject: 'u_owner', spaceId: 'sp_hub' };
+      assert.equal(
+        pool.publishCloudShare('sp_hub', { enabled: true, machineId, shareCapabilities: ['conversations', 'bots'] }),
+        true,
+      );
+      assert.ok(hubWs1.sent.some((f) => f.type === TUNNEL_FRAME_TYPES.DEVICE_CLOUD_SHARE && f.enabled === true && f.machineId === machineId));
+      assert.equal(teamWs1.sent.some((f) => f.type === TUNNEL_FRAME_TYPES.DEVICE_CLOUD_SHARE), false);
+
+      // Inbound stream.open & credential.revoked route cleanly with partition metadata.
+      hubWs1.receiveFromServer({ type: TUNNEL_FRAME_TYPES.STREAM_OPEN, streamId: 's1', endpoint: 'session/follow', payload: { args: { sessionId: 'ses_1' } } });
+      hubWs1.receiveFromServer({ type: TUNNEL_FRAME_TYPES.CREDENTIAL_REVOKED, refId: 'cred_ref_1', reason: 'rotated' });
+      assert.equal(streamFrames.length, 1);
+      assert.equal(streamFrames[0].frame.streamId, 's1');
+      assert.equal(streamFrames[0].meta.spaceId, 'sp_hub');
+      assert.equal(revokedFrames.length, 1);
+      assert.equal(revokedFrames[0].frame.refId, 'cred_ref_1');
+
+      // sendGoingOffline flushes device.going_offline { reason: 'sleep' } only on target partition.
+      const flushed = await pool.sendGoingOffline(hubFilter, 'sleep', { machineId });
+      assert.equal(flushed, true);
+      assert.ok(hubWs1.sent.some((f) => f.type === TUNNEL_FRAME_TYPES.DEVICE_GOING_OFFLINE && f.reason === 'sleep' && f.machineId === machineId));
+      assert.equal(teamWs1.sent.some((f) => f.type === TUNNEL_FRAME_TYPES.DEVICE_GOING_OFFLINE), false);
+
+      // Reconnecting hub triggers onDisconnected and automatically replays device.cloud_share after hello_ack.
+      hubWs1.close(1006, 'network-drop');
+      assert.ok(disconnects.some((d) => d.spaceId === 'sp_hub'));
+      const deadline = Date.now() + 1500;
+      while ((socketsByDevice.get('dev_hub')?.length || 0) < 2 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const hubWs2 = socketsByDevice.get('dev_hub')?.[1];
+      assert.ok(hubWs2);
+      hubWs2.openNow();
+      hubWs2.receiveFromServer({ type: 'device.hello_ack' });
+      assert.ok(hubWs2.sent.some((f) => f.type === TUNNEL_FRAME_TYPES.DEVICE_CLOUD_SHARE && f.enabled === true && f.machineId === machineId));
+    } finally {
+      await pool.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel dispatcher enforces Wave 1B triple gate, exclusions, secret-file barrier, paginated fs.list, ranged fs.read, fs.readImage, host.workspaceFiles.*, host.session.*, and host.dshBots.{read,mutate}', async () => {
+  await withOwnedTempDir('wisle-tunnel-wave1b-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const pubDir = path.join(tmpDir, 'pub-repo');
+    const privDir = path.join(tmpDir, 'priv-repo');
+    const bigDir = path.join(pubDir, 'many-files');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(pubDir, { recursive: true });
+    fs.mkdirSync(privDir, { recursive: true });
+    fs.mkdirSync(bigDir, { recursive: true });
+
+    // Create secret files & allowed templates & raster image & >1 MiB file & >500 entries directory.
+    fs.writeFileSync(path.join(pubDir, '.env'), 'SECRET_KEY=topsecret\n', 'utf8');
+    fs.writeFileSync(path.join(pubDir, '.ENV.local'), 'LOCAL_SECRET=1\n', 'utf8');
+    fs.writeFileSync(path.join(pubDir, '.env.example'), 'PUBLIC_TEMPLATE=1\n', 'utf8');
+    fs.mkdirSync(path.join(pubDir, '.kube'), { recursive: true });
+    fs.writeFileSync(path.join(pubDir, '.kube', 'config'), 'kubeconfig-secret\n', 'utf8');
+    fs.writeFileSync(path.join(pubDir, 'readme.txt'), 'hello-pub', 'utf8');
+    fs.writeFileSync(path.join(privDir, 'notes.txt'), 'private-notes', 'utf8');
+
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    fs.writeFileSync(path.join(pubDir, 'logo.png'), pngBytes);
+    fs.writeFileSync(path.join(pubDir, 'fake.png'), 'not-a-real-png', 'utf8');
+    const largeBuf = Buffer.alloc((1024 * 1024) + 128, 'A');
+    Buffer.from('TAIL_MARKER_1234').copy(largeBuf, 1024 * 1024);
+    fs.writeFileSync(path.join(pubDir, 'large.bin'), largeBuf);
+    for (let i = 0; i < 530; i += 1) {
+      fs.writeFileSync(path.join(bigDir, `f_${String(i).padStart(4, '0')}.txt`), 'x', 'utf8');
+    }
+
+    const exclusionsStore = createCloudShareExclusionsStore({ userDataDir });
+    exclusionsStore.setWorkspaceExcluded({ workspaceId: 'ws_priv', path: privDir, excluded: true });
+    exclusionsStore.setBotExcluded('bot_priv', true);
+    exclusionsStore.setSessionExcluded('s_excluded_root', true);
+
+    const authority = createWorkspaceAuthority({ workspace: pubDir, extraWorkspaces: [privDir] });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => false,
+    });
+    deviceTrust.ensureInitialized();
+
+    const machineId = 'mch_22222222222222222222222222222222';
+    let cloudShareEnabled = true;
+    /** @type {Array<{ url: string, body: any }>} */
+    const harnessCalls = [];
+    let promptCalls = 0;
+    /** @type {typeof fetch} */
+    const fakeHarnessFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      harnessCalls.push({ url, body });
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+      if (url.endsWith('/api/session/page') || url.endsWith('/api/session/history')) {
+        return okRpc({ records: [{ id: 'rec_1', role: 'user', text: 'hi' }], nextCursor: null });
+      }
+      if (url.endsWith('/api/session/create')) {
+        return okRpc({ sessionId: 's_created_1', permissionPreset: body.payload?.args?.permissionPreset || body.payload?.permissionPreset });
+      }
+      if (url.endsWith('/api/session/prompt')) {
+        promptCalls += 1;
+        return okRpc({ turnId: `turn_${promptCalls}`, receivedPreset: body.payload?.args?.permissionPreset || body.payload?.permissionPreset });
+      }
+      if (url.endsWith('/api/session/cancel')) {
+        return okRpc({ cancelled: true });
+      }
+      if (url.endsWith('/dsh-bots/rpc')) {
+        if (body.method === 'bots.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { bots: [{ id: 'bot_pub', name: 'Pub' }, { id: 'bot_priv', name: 'Priv' }] },
+          }), { status: 200 });
+        }
+        if (body.method === 'bots.groups.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              groups: [
+                { id: 'grp_clean', memberBotIds: ['bot_pub'] },
+                { id: 'grp_mixed', memberBotIds: ['bot_pub', 'bot_priv'] },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (body.method === 'bots.groups.read') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { id: body.params?.groupId, memberBotIds: ['bot_pub', 'bot_priv'], messages: ['secret'] },
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { echoedMethod: body.method, params: body.params } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    });
+
+    /** @type {Record<string, Record<string, any>>} */
+    const sessions = {
+      s_pub: { sessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubDir },
+      s_excluded_root: { sessionId: 's_excluded_root', workspaceId: 'ws_pub', cwd: pubDir },
+      s_excluded_child: { sessionId: 's_excluded_child', parentSessionId: 's_excluded_root', workspaceId: 'ws_pub', cwd: pubDir },
+      s_excluded_grandchild: { sessionId: 's_excluded_grandchild', parentSessionId: 's_excluded_child', workspaceId: 'ws_pub', cwd: pubDir },
+    };
+    const workspaces = {
+      ws_pub: { workspaceId: 'ws_pub', path: pubDir },
+      ws_priv: { workspaceId: 'ws_priv', path: privDir },
+    };
+
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      exclusionsStore,
+      getCloudShareContext: () => ({
+        cloudShareEnabled,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId,
+        exclusionsStore,
+        resolveWorkspaceById: (id) => workspaces[/** @type {keyof typeof workspaces} */ (id)] || null,
+        resolveSessionContext: (id) => sessions[/** @type {keyof typeof sessions} */ (id)] || null,
+        resolveParentSession: (id) => sessions[/** @type {keyof typeof sessions} */ (id)] || null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43121',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeHarnessFetch,
+      }),
+    });
+
+    const baseHubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+    try {
+      // 1) Client-side triple gate checks (disabled, wrong spaceId, wrong actorUserId).
+      cloudShareEnabled = false;
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'tg-1', method: 'host.workspaceFiles.list', params: { workspaceFileScopeId: 'ws~ws_pub' } }),
+        { code: 'CLOUD_SHARE_DISABLED' },
+      );
+      cloudShareEnabled = true;
+      await assert.rejects(
+        () => dispatcher.dispatch({ spaceId: 'sp_team', actorUserId: 'u_owner', rpcId: 'tg-2', method: 'host.workspaceFiles.list', params: { workspaceFileScopeId: 'ws~ws_pub' } }),
+        { code: 'CLOUD_SHARE_SPACE_MISMATCH' },
+      );
+      await assert.rejects(
+        () => dispatcher.dispatch({ spaceId: 'sp_hub', actorUserId: 'u_other', rpcId: 'tg-3', method: 'host.workspaceFiles.list', params: { workspaceFileScopeId: 'ws~ws_pub' } }),
+        { code: 'CLOUD_SHARE_ACTOR_MISMATCH' },
+      );
+
+      // 2) Exclusion-Filtered Authority + Secret-File Barrier across fs.* and host.workspaceFiles.*.
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'ex-fs', method: 'fs.read', params: { workspacePath: privDir, targetPath: 'notes.txt' } }),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+      );
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'ex-ws', method: 'host.workspaceFiles.list', params: { workspaceFileScopeId: 'ws~ws_priv' } }),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+      );
+      const isSensitiveBlocked = (/** @type {any} */ err) => (
+        err?.code === 'SENSITIVE_PATH_BLOCKED'
+        || (err?.code === 'DEVICE_TRUST_DENIED' && /sensitive-path-blocked/i.test(String(err?.message || '')))
+      );
+      for (const secretRel of ['.env', '.ENV.local', '.kube/config']) {
+        await assert.rejects(
+          () => dispatcher.dispatch({ ...baseHubReq, rpcId: `sec-${secretRel}`, method: 'fs.read', params: { workspacePath: pubDir, targetPath: secretRel } }),
+          isSensitiveBlocked,
+        );
+        await assert.rejects(
+          () => dispatcher.dispatch({ ...baseHubReq, rpcId: `ws-sec-${secretRel}`, method: 'host.workspaceFiles.read', params: { workspaceFileScopeId: 'ws~ws_pub', path: secretRel } }),
+          isSensitiveBlocked,
+        );
+      }
+      // Safe template .env.example IS allowed; secret entries are omitted from directory listing.
+      const envEx = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'env-ex', method: 'host.workspaceFiles.read', params: { workspaceFileScopeId: 'ws~ws_pub', path: '.env.example' },
+      });
+      assert.equal(envEx.content, 'PUBLIC_TEMPLATE=1\n');
+      const rootList = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'root-list', method: 'fs.list', params: { workspacePath: pubDir },
+      });
+      assert.equal(rootList.entries.some((/** @type {any} */ e) => e.name === '.env' || e.name === '.ENV.local' || e.name === '.kube'), false);
+      assert.equal(rootList.entries.some((/** @type {any} */ e) => e.name === '.env.example'), true);
+
+      // 3) Cursor-paginated fs.list beyond 500 entries + ranged fs.read on >1 MiB file + fs.readImage.
+      const page1 = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'list-p1', method: 'fs.list', params: { workspacePath: pubDir, subPath: 'many-files' },
+      });
+      assert.equal(page1.entries.length, 500);
+      assert.equal(page1.hasMore, true);
+      assert.equal(page1.totalCount, 530);
+      assert.ok(typeof page1.nextCursor === 'string' && page1.nextCursor.length > 0);
+      const page2 = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'list-p2', method: 'fs.list', params: { workspacePath: pubDir, subPath: 'many-files', cursor: page1.nextCursor },
+      });
+      assert.equal(page2.entries.length, 30);
+      assert.equal(page2.hasMore, false);
+      assert.equal(page2.nextCursor, null);
+
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'read-full-big', method: 'fs.read', params: { workspacePath: pubDir, targetPath: 'large.bin' } }),
+        { code: 'FILE_TOO_LARGE' },
+      );
+      const ranged = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'read-range-big', method: 'fs.read', params: { workspacePath: pubDir, targetPath: 'large.bin', offset: 1024 * 1024, length: 16 },
+      });
+      assert.equal(ranged.content, 'TAIL_MARKER_1234');
+      assert.equal(ranged.eof, false);
+
+      const img = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'img-ok', method: 'fs.readImage', params: { workspacePath: pubDir, targetPath: 'logo.png' },
+      });
+      assert.equal(img.mediaType, 'image/png');
+      assert.equal(Buffer.from(img.data, 'base64').equals(pngBytes), true);
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'img-bad', method: 'fs.readImage', params: { workspacePath: pubDir, targetPath: 'fake.png' } }),
+        { code: 'UNSUPPORTED_MEDIA_TYPE' },
+      );
+
+      // 4) host.workspaceFiles.changes returns non-fatal workspace-file/watch-unsupported.
+      const changesRes = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'ws-changes', method: 'host.workspaceFiles.changes', params: { workspaceFileScopeId: 'ws~ws_pub' },
+      });
+      assert.equal(changesRes.kind, 'ready');
+      assert.equal(changesRes.code, 'workspace-file/watch-unsupported');
+
+      // 5) host.session.* recursive ancestor exclusions, DPAPI ownerLiveShareRunGrant gating, preset cap, & clientRequestId idempotency.
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'sess-anc', method: 'host.session.page', params: { sessionId: 's_excluded_grandchild' } }),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+      );
+      const pageRes = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'sess-page-ok', method: 'host.session.page', params: { sessionId: 's_pub' },
+      });
+      // Wire mode 'harness' preserves native `records` array without rewriting to `events`!
+      assert.ok(Array.isArray(pageRes.records));
+      assert.equal(pageRes.records[0].id, 'rec_1');
+
+      // Without DPAPI ownerLiveShareRunGrant, run-tier host.session.prompt is denied when native prompt declines.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          ...baseHubReq, rpcId: 'sess-prompt-denied', method: 'host.session.prompt',
+          params: { sessionId: 's_pub', clientRequestId: 'req_1', text: 'hi' },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+
+      // Mint DPAPI-sealed ownerLiveShareRunGrant -> host.session.prompt succeeds with preset cap + idempotency + turn_ack!
+      await deviceTrust.grantOwnerLiveShareRun(
+        { spaceId: 'sp_hub', userId: 'u_owner', machineId },
+        { confirmNative: async () => true },
+      );
+      const p1 = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'sess-prompt-1', method: 'host.session.prompt',
+        params: { sessionId: 's_pub', clientRequestId: 'req_idem_1', text: 'hi', permissionPreset: 'bypass-permissions' },
+      });
+      assert.equal(p1.accepted, true);
+      assert.equal(p1.deduplicated, false);
+      assert.equal(p1.permissionPresetCapped, true);
+      assert.equal(p1.remotePermissionPresetCap, 'workspace-write');
+      assert.equal(p1.turn_ack?.clientRequestId, 'req_idem_1');
+      assert.equal(promptCalls, 1);
+
+      const p2 = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'sess-prompt-2', method: 'host.session.prompt',
+        params: { sessionId: 's_pub', clientRequestId: 'req_idem_1', text: 'hi' },
+      });
+      assert.equal(p2.deduplicated, true);
+      assert.equal(promptCalls, 1, 'duplicate clientRequestId must not invoke Harness twice');
+
+      // 6) host.dshBots.{read,mutate}: split allowlists, blocked admin methods, mixed-group fail-closed, & aggregate stripping.
+      await assert.rejects(
+        () => dispatcher.dispatch({ ...baseHubReq, rpcId: 'bot-r-mut', method: 'host.dshBots.read', params: { method: 'bots.chat.open', params: { botId: 'bot_pub' } } }),
+        { code: 'DSH_BOTS_METHOD_FORBIDDEN' },
+      );
+      for (const blocked of ['bots.delete', 'bots.settings.set', 'bots.connectors.update']) {
+        await assert.rejects(
+          () => dispatcher.dispatch({ ...baseHubReq, rpcId: `bot-blk-${blocked}`, method: 'host.dshBots.mutate', params: { method: blocked, params: { botId: 'bot_pub' } } }),
+          { code: 'DSH_BOTS_METHOD_FORBIDDEN' },
+        );
+      }
+      const botList = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'bot-list', method: 'host.dshBots.read', params: { method: 'bots.list', params: {} },
+      });
+      assert.deepEqual(botList.bots.map((/** @type {any} */ b) => b.id), ['bot_pub']);
+
+      const grpList = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'grp-list', method: 'host.dshBots.read', params: { method: 'bots.groups.list', params: {} },
+      });
+      assert.deepEqual(grpList.groups.map((/** @type {any} */ g) => g.id), ['grp_clean']);
+
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          ...baseHubReq, rpcId: 'grp-mixed', method: 'host.dshBots.read',
+          params: { method: 'bots.groups.read', params: { groupId: 'grp_mixed' } },
+        }),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+      );
+
+      const botMutate = await dispatcher.dispatch({
+        ...baseHubReq, rpcId: 'bot-mut-ok', method: 'host.dshBots.mutate',
+        params: { method: 'bots.chat.open', params: { botId: 'bot_pub' } },
+      });
+      assert.equal(botMutate.echoedMethod, 'bots.chat.open');
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('BUG-04 regression: tunnel-client connect() and tunnel-pool connectPartition() are idempotent no-ops on identical healthy sockets', async () => {
+  await withOwnedTempDir('wisle-tunnel-bug04-', async (tmpDir) => {
+    const safeStorage = createMockSafeStorage();
+    const deviceStore = createCloudDeviceStore({ userDataDir: tmpDir, safeStorage });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+    });
+    deviceTrust.ensureInitialized();
+
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {any[]} */
+    const disconnects = [];
+    const dispatcher = {
+      dispatch: async () => ({ ok: true }),
+      activeShellWork: () => [],
+      dispose: async () => undefined,
+    };
+
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      dispatcher,
+      onDisconnected: (meta) => disconnects.push(meta),
+      webSocketFactory: (url, wsOptions) => {
+        const ws = new FakeWebSocket(url, wsOptions);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    const hubTarget = {
+      serverOrigin: 'https://cloud.wisle.example',
+      subject: 'u_owner',
+      spaceId: 'sp_hub',
+      deviceId: 'dev_hub',
+      deviceSecret: 'sec_hub_1',
+      clientVersion: '1.0.0',
+    };
+
+    try {
+      await pool.connectPartition(hubTarget);
+      assert.equal(sockets.length, 1);
+      // Duplicate connectPartition while connecting (in-flight handshake) must not tear down socket #0.
+      await pool.connectPartition(hubTarget);
+      assert.equal(sockets.length, 1);
+
+      const ws0 = sockets[0];
+      ws0.openNow();
+      ws0.receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(pool.getActivePartitionState({ serverOrigin: hubTarget.serverOrigin, subject: 'u_owner', spaceId: 'sp_hub' }).connected, true);
+
+      // Duplicate connectPartition while connected & healthy must be an idempotent no-op (0 teardowns, 0 disconnects).
+      await pool.connectPartition(hubTarget);
+      assert.equal(sockets.length, 1);
+      assert.equal(ws0.readyState, 1);
+      assert.equal(disconnects.length, 0);
+
+      // Rotating deviceSecret MUST reconnect cleanly.
+      await pool.connectPartition({ ...hubTarget, deviceSecret: 'sec_hub_2' });
+      assert.equal(sockets.length, 2);
+      assert.equal(ws0.readyState, 3);
+      assert.equal(disconnects.length, 1);
+      const ws1 = sockets[1];
+      ws1.openNow();
+      ws1.receiveFromServer({ type: 'device.hello_ack' });
+
+      // Direct createTunnelClient.connect() is also idempotent on identical healthy target.
+      /** @type {FakeWebSocket[]} */
+      const directSockets = [];
+      let directDisconnects = 0;
+      const client = createTunnelClient({
+        deviceStore,
+        deviceTrust,
+        dispatcher,
+        onDisconnected: () => { directDisconnects += 1; },
+        webSocketFactory: (url, wsOptions) => {
+          const ws = new FakeWebSocket(url, wsOptions);
+          directSockets.push(ws);
+          return ws;
+        },
+      });
+      try {
+        await client.connect(hubTarget);
+        assert.equal(directSockets.length, 1);
+        directSockets[0].openNow();
+        directSockets[0].receiveFromServer({ type: 'device.hello_ack' });
+        await client.connect(hubTarget);
+        assert.equal(directSockets.length, 1);
+        assert.equal(directSockets[0].readyState, 1);
+        assert.equal(directDisconnects, 0);
+      } finally {
+        await client.stop();
+      }
+    } finally {
+      await pool.stop();
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });

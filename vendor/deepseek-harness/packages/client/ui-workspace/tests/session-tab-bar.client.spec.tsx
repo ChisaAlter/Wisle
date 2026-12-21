@@ -754,4 +754,23 @@ describe('SessionTabBar', () => {
     dispatchDrag('drop', tabs[2]!, 560)
     expect(h.tabIds()).toEqual(['s2', 's3', 's1'])
   })
+
+  it('BUG-D1: immediately purges matching cloud tabs on dsh:sessions-purged event and updates localStorage', () => {
+    const cloudId = 'cloud:spc_hub_a:peer~mch_00000000000000000000000000001111~sess_a'
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', cloudId]))
+    const h = makeHarness([
+      makeSession('s1', '本地会话', false),
+      makeSession(cloudId, 'Account A 远端会话', true),
+    ])
+    expect(h.tabIds()).toEqual(['s1', cloudId])
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('dsh:sessions-purged', {
+        detail: { predicate: (id: string) => id.startsWith('cloud:') },
+      }))
+    })
+
+    expect(h.tabIds()).toEqual(['s1'])
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s1'])
+  })
 })

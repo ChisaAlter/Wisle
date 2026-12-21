@@ -48,6 +48,59 @@ import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/devi
 const { decodeCloudId } = muxPkg;
 const h = React.createElement;
 const noopSub = () => () => {};
+const useNoopSession = () => undefined;
+
+/** @param {any} snap */
+function isPeerOfflineSessionSnap(snap) {
+  return Boolean(
+    snap
+    && typeof snap === 'object'
+    && (snap.openState === 'error' || snap.removed)
+    && snap.openError?.code === 'peer/offline',
+  );
+}
+
+/** @param {any} snap */
+function readPeerOfflineErrorDetails(snap) {
+  if (!isPeerOfflineSessionSnap(snap)) return null;
+  return snap.openError?.details && typeof snap.openError.details === 'object' ? snap.openError.details : null;
+}
+
+/** @param {any} sessionsSvc @param {string | undefined} sessionId */
+function useSessionPeerOfflineSlice(sessionsSvc, sessionId) {
+  const face = sessionId
+    ? (sessionsSvc?.binding?.(sessionId)?.session || sessionsSvc?.get?.(sessionId) || null)
+    : null;
+  const subscribeFace = React.useCallback(
+    (/** @type {() => void} */ listener) => (typeof face?.subscribe === 'function' ? face.subscribe(listener) : noopSub()),
+    [face],
+  );
+  const offline = React.useSyncExternalStore(
+    subscribeFace,
+    () => isPeerOfflineSessionSnap(face?.getSnapshot?.()),
+    () => false,
+  );
+  const details = offline ? readPeerOfflineErrorDetails(face?.getSnapshot?.()) : null;
+  return { offline, details };
+}
+
+/** @param {any} sessionsSvc @param {string | undefined} sessionId @param {Function | undefined} useSession @param {any} sessionMeta */
+function usePeerOfflineState(sessionsSvc, sessionId, useSession, sessionMeta) {
+  const sessionHook = typeof useSession === 'function' ? useSession : useNoopSession;
+  const hookPeerOffline = Boolean(sessionHook(isPeerOfflineSessionSnap));
+  const hookPeerDetails = sessionHook(readPeerOfflineErrorDetails);
+  const svcPeerState = useSessionPeerOfflineSlice(sessionsSvc, sessionId);
+  return {
+    offline: hookPeerOffline || svcPeerState.offline,
+    effectiveMeta: sessionMeta || hookPeerDetails || svcPeerState.details || undefined,
+  };
+}
+
+/** @param {Record<string, any>} env @param {boolean} isActiveConversation @param {boolean} offline @param {Function} t */
+function applyPeerOfflineEnv(env, isActiveConversation, offline, t) {
+  if (!isActiveConversation || !offline) return env;
+  return { ...env, triggerDotClass: 'dshc-machineDot', locationHint: t('machine.offline') };
+}
 
 function readErrorMessage(err, fallback) {
   if (err && typeof err === 'object' && typeof err.message === 'string' && err.message.trim()) {
@@ -510,8 +563,8 @@ export function createHeroTargetSelector({
   getUiWorkspace,
   getWorkspaces,
 }) {
-  /** @param {{ t: Function, sessionId?: string, variant?: 'hero' | 'composer', openWithDraft?: (id: string) => void, onOpenWorkspacePicker?: () => void }} props */
-  return function HeroTargetSelector({ t, sessionId, variant = 'hero', openWithDraft, onOpenWorkspacePicker }) {
+  /** @param {{ t: Function, sessionId?: string, variant?: 'hero' | 'composer', openWithDraft?: (id: string) => void, onOpenWorkspacePicker?: () => void, useSession?: Function }} props */
+  return function HeroTargetSelector({ t, sessionId, variant = 'hero', openWithDraft, onOpenWorkspacePicker, useSession }) {
     const state = useCloudState();
     const hasDesktopShell = Boolean(getDesktopShell());
     const [open, setOpen] = React.useState(false);
@@ -520,6 +573,7 @@ export function createHeroTargetSelector({
 
     const sessionsSvc = typeof getSessions === 'function' ? getSessions() : null;
     const sessionMeta = useSessionMetaSlice(sessionsSvc, sessionId);
+    const peerState = usePeerOfflineState(sessionsSvc, sessionId, useSession, sessionMeta);
     const controllerSnap = React.useSyncExternalStore(
       (/** @type {() => void} */ listener) => (typeof sessionController?.subscribe === 'function' ? sessionController.subscribe(listener) : noopSub()),
       () => (typeof sessionController?.getSnapshot === 'function' ? sessionController.getSnapshot() : null),
@@ -558,20 +612,12 @@ export function createHeroTargetSelector({
 
     const { presentHostName, machines: remoteMachines, currentId: remoteCurrentId, status: remoteStatus } = remoteSnap;
     const localHostname = readDesktopHostname() || presentHostName || t('target.local');
-    const {
-      otherCloudDevices,
-      env,
-      activeTarget,
-      sshConnectedId,
-      activeSshMachine,
-      selectedTopId,
-      envSubtitle,
-    } = resolveSelectorContext({
+    const selectorCtx = resolveSelectorContext({
       sshHost,
       isActiveConversation,
       sessionId,
       activeSessionDecoded,
-      sessionMeta,
+      sessionMeta: peerState.effectiveMeta,
       state,
       localHostname,
       remoteMachines,
@@ -579,6 +625,15 @@ export function createHeroTargetSelector({
       remoteStatus,
       t,
     });
+    const {
+      otherCloudDevices,
+      activeTarget,
+      sshConnectedId,
+      activeSshMachine,
+      selectedTopId,
+      envSubtitle,
+    } = selectorCtx;
+    const env = applyPeerOfflineEnv(selectorCtx.env, isActiveConversation, peerState.offline, t);
 
     const clearActiveSsh = async (seq) => {
       if (!canFetch || (!sshConnectedId && !remoteCurrentId)) return true;

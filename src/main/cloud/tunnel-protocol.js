@@ -21,6 +21,31 @@ const DEFAULT_HELLO_ACK_TIMEOUT_MS = 10_000;
 const DEFAULT_LIVENESS_IDLE_MS = 45_000;
 const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_IN_FLIGHT_RPCS = 32;
+const DEFAULT_GOING_OFFLINE_FLUSH_MS = 200;
+
+const TUNNEL_FRAME_TYPES = Object.freeze({
+  DEVICE_CLOUD_SHARE: 'device.cloud_share',
+  DEVICE_GOING_OFFLINE: 'device.going_offline',
+  SHARE_CATALOG_SYNC: 'share.catalog_sync',
+  SHARE_CATALOG_DELTA: 'share.catalog_delta',
+  SHARE_EVICT: 'share.evict',
+  BOT_EVENTS_CHANGED: 'bot.events_changed',
+  STREAM_OPEN: 'stream.open',
+  STREAM_ITEM: 'stream.item',
+  STREAM_END: 'stream.end',
+  STREAM_ERROR: 'stream.error',
+  STREAM_CANCEL: 'stream.cancel',
+  CREDENTIAL_REVOKED: 'credential.revoked',
+});
+
+const TUNNEL_STREAM_FRAME_TYPES = Object.freeze(new Set([
+  TUNNEL_FRAME_TYPES.STREAM_OPEN,
+  TUNNEL_FRAME_TYPES.STREAM_ITEM,
+  TUNNEL_FRAME_TYPES.STREAM_END,
+  TUNNEL_FRAME_TYPES.STREAM_ERROR,
+  TUNNEL_FRAME_TYPES.STREAM_CANCEL,
+]));
+
 const DEFAULT_CAPABILITIES = Object.freeze([
   'worktree',
   'handoff',
@@ -131,6 +156,11 @@ function defaultWebSocketFactory(url, wsOptions) {
  *   onAccountProfileUpdated: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated: (frame: Record<string, any>) => void,
  *   onAccountRemoteRevoked: (frame: Record<string, any>) => void,
+ *   onStreamFrame: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onCredentialRevoked: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onTunnelFrame: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onDisconnected: (meta: Record<string, any>) => void,
+ *   onTerminalState: (verdict: Record<string, any>, meta: Record<string, any>) => void,
  *   log: (line: string) => void,
  * }}
  */
@@ -165,6 +195,11 @@ function normalizeTunnelClientOptions(options) {
     onAccountProfileUpdated: fnOrDefault(options.onAccountProfileUpdated, noop),
     onAccountSubscriptionUpdated: fnOrDefault(options.onAccountSubscriptionUpdated, noop),
     onAccountRemoteRevoked: fnOrDefault(options.onAccountRemoteRevoked, noop),
+    onStreamFrame: fnOrDefault(options.onStreamFrame, noop),
+    onCredentialRevoked: fnOrDefault(options.onCredentialRevoked, noop),
+    onTunnelFrame: fnOrDefault(options.onTunnelFrame, noop),
+    onDisconnected: fnOrDefault(options.onDisconnected, noop),
+    onTerminalState: fnOrDefault(options.onTerminalState, noop),
     log: fnOrDefault(options.log, noop),
   };
 }
@@ -374,9 +409,157 @@ function attachSocketListeners(ws, handlers) {
   }
 }
 
+/** @param {Record<string, any> | null | undefined} frame @returns {boolean} */
+function isStreamFrame(frame) {
+  return Boolean(frame && typeof frame.type === 'string' && /** @type {Set<string>} */ (TUNNEL_STREAM_FRAME_TYPES).has(frame.type));
+}
+
+/** @param {Record<string, any> | null | undefined} frame @returns {boolean} */
+function isCredentialRevokedFrame(frame) {
+  return Boolean(frame && frame.type === TUNNEL_FRAME_TYPES.CREDENTIAL_REVOKED);
+}
+
+/**
+ * Build a `device.cloud_share` control frame.
+ * @param {{ enabled: boolean, machineId?: string | null, shareCapabilities?: string[] }} input
+ */
+function buildCloudShareFrame(input) {
+  return {
+    type: TUNNEL_FRAME_TYPES.DEVICE_CLOUD_SHARE,
+    enabled: Boolean(input?.enabled),
+    ...(typeof input?.machineId === 'string' && input.machineId.trim() ? { machineId: input.machineId.trim() } : {}),
+    ...(Array.isArray(input?.shareCapabilities) ? { shareCapabilities: input.shareCapabilities.slice() } : {}),
+  };
+}
+
+/**
+ * Build a `device.going_offline` frame (sent before OS sleep for 0ms gateway eviction).
+ * @param {string} [reason]
+ * @param {{ machineId?: string | null, tsMs?: number }} [meta]
+ */
+function buildGoingOfflineFrame(reason = 'sleep', meta = {}) {
+  return {
+    type: TUNNEL_FRAME_TYPES.DEVICE_GOING_OFFLINE,
+    reason: typeof reason === 'string' && reason.trim() ? reason.trim() : 'sleep',
+    tsMs: typeof meta?.tsMs === 'number' && Number.isFinite(meta.tsMs) ? Math.trunc(meta.tsMs) : Date.now(),
+    ...(typeof meta?.machineId === 'string' && meta.machineId.trim() ? { machineId: meta.machineId.trim() } : {}),
+  };
+}
+
+/** @param {Record<string, unknown>} payload */
+function buildCatalogSyncFrame(payload) {
+  return { type: TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC, ...payload };
+}
+
+/** @param {Record<string, unknown>} payload */
+function buildCatalogDeltaFrame(payload) {
+  return { type: TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA, ...payload };
+}
+
+/** @param {{ machineId: string, workspaceIds?: string[], sessionIds?: string[], botIds?: string[] }} payload */
+function buildShareEvictFrame(payload) {
+  return {
+    type: TUNNEL_FRAME_TYPES.SHARE_EVICT,
+    machineId: payload.machineId,
+    workspaceIds: Array.isArray(payload.workspaceIds) ? payload.workspaceIds : [],
+    sessionIds: Array.isArray(payload.sessionIds) ? payload.sessionIds : [],
+    botIds: Array.isArray(payload.botIds) ? payload.botIds : [],
+  };
+}
+
+/** @param {string} streamId @param {unknown} value @param {number} [seq] */
+function buildStreamItemFrame(streamId, value, seq) {
+  return {
+    type: TUNNEL_FRAME_TYPES.STREAM_ITEM,
+    streamId,
+    value,
+    ...(Number.isInteger(seq) ? { seq } : {}),
+  };
+}
+
+/** @param {string} streamId @param {string} [reason] */
+function buildStreamEndFrame(streamId, reason) {
+  return {
+    type: TUNNEL_FRAME_TYPES.STREAM_END,
+    streamId,
+    ...(typeof reason === 'string' && reason ? { reason } : {}),
+  };
+}
+
+/** @param {string} streamId @param {string} code @param {string} message @param {Record<string, unknown>} [details] */
+function buildStreamErrorFrame(streamId, code, message, details) {
+  return {
+    type: TUNNEL_FRAME_TYPES.STREAM_ERROR,
+    streamId,
+    error: { code, message, ...(isPlainObject(details) ? { details } : {}) },
+  };
+}
+
+/** @param {string} streamId @param {string} [reason] */
+function buildStreamCancelFrame(streamId, reason) {
+  return {
+    type: TUNNEL_FRAME_TYPES.STREAM_CANCEL,
+    streamId,
+    ...(typeof reason === 'string' && reason ? { reason } : {}),
+  };
+}
+
+/** @param {Record<string, any> | null} target */
+function buildTargetMeta(target) {
+  return {
+    partitionKey: target?.partitionKey || null,
+    spaceId: target?.spaceId || null,
+    deviceId: target?.deviceId || null,
+    serverOrigin: target?.serverOrigin || null,
+    subject: target?.subject || null,
+  };
+}
+
+/** @param {{ enabled: boolean, machineId?: string | null, shareCapabilities?: string[] } | null} cfg */
+function normalizeCloudShareConfig(cfg) {
+  if (!cfg) return null;
+  return {
+    enabled: Boolean(cfg.enabled),
+    machineId: typeof cfg.machineId === 'string' && cfg.machineId.trim() ? cfg.machineId.trim() : null,
+    ...(Array.isArray(cfg.shareCapabilities) ? { shareCapabilities: cfg.shareCapabilities.slice() } : {}),
+  };
+}
+
+/**
+ * Send JSON frame on an open WebSocket and wait up to `timeoutMs` for write callback flush.
+ * @param {any} targetWs
+ * @param {Record<string, any>} payload
+ * @param {number} [timeoutMs]
+ * @param {(line: string) => void} [log]
+ * @returns {Promise<boolean>}
+ */
+function sendJsonFrameWithFlush(targetWs, payload, timeoutMs = DEFAULT_GOING_OFFLINE_FLUSH_MS, log = noop) {
+  if (!targetWs || targetWs.readyState !== 1) return Promise.resolve(false);
+  const serialized = JSON.stringify(payload);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (/** @type {boolean} */ ok) => { if (!done) { done = true; clearTimeout(timer); resolve(ok); } };
+    const timer = setTimeout(() => finish(true), Math.max(10, timeoutMs));
+    timer.unref?.();
+    try {
+      if (typeof targetWs.send === 'function' && targetWs.send.length >= 2) {
+        targetWs.send(serialized, (/** @type {unknown} */ err) => finish(!err));
+      } else {
+        targetWs.send(serialized);
+        queueMicrotask(() => finish(true));
+      }
+    } catch (error) {
+      log(`tunnel flush send failed: ${error instanceof Error ? error.message : String(error)}`);
+      finish(false);
+    }
+  });
+}
+
 module.exports = {
   PROTOCOL_VERSION,
   DEFAULT_CAPABILITIES,
+  DEFAULT_GOING_OFFLINE_FLUSH_MS,
+  TUNNEL_FRAME_TYPES,
   buildTunnelWebSocketUrl,
   enableSocketKeepAlive,
   defaultWebSocketFactory,
@@ -389,4 +572,17 @@ module.exports = {
   computeReconnectDelayMs,
   persistTerminalDeviceState,
   attachSocketListeners,
+  isStreamFrame,
+  isCredentialRevokedFrame,
+  buildCloudShareFrame,
+  buildGoingOfflineFrame,
+  buildCatalogSyncFrame,
+  buildCatalogDeltaFrame,
+  buildShareEvictFrame,
+  buildStreamItemFrame,
+  buildStreamEndFrame,
+  buildStreamErrorFrame,
+  buildTargetMeta,
+  normalizeCloudShareConfig,
+  sendJsonFrameWithFlush,
 };

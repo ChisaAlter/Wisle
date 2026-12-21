@@ -49,6 +49,9 @@ const ALL_SLOT_SPECS = [
   'sidebar.sections.before',
   'conversation.session.header.leading',
   'conversation.session.header.actions',
+  'conversation.session.header.utilities',
+  'conversation.input.dock',
+  'tool.call.toolview',
   'conversation.hero.frame',
   'main',
   'sidebar.right.pane.tab',
@@ -149,13 +152,14 @@ function makeHarnessCtx(disposers) {
     sidebarRight: { openTab: () => {}, openTabIn: () => true },
     sidebarRightTabs: { register: () => () => {} },
   };
+  const selectedPanels = [];
   const ctx = {
     locale: {
       register: () => () => {},
       getLocale: () => ({ active: 'zh-CN' }),
       subscribe: () => () => {},
     },
-    layout: { selectPanel: () => {} },
+    layout: { selectPanel: (id) => { selectedPanels.push(id); } },
     settingsNavigation: { open: () => {}, close: () => {} },
     ...services,
     slots: {
@@ -178,7 +182,7 @@ function makeHarnessCtx(disposers) {
       return () => dispose?.();
     },
   };
-  return { ctx, registrations };
+  return { ctx, registrations, selectedPanels };
 }
 
 function createDomHarness(t, options = {}) {
@@ -378,6 +382,7 @@ function createDomHarness(t, options = {}) {
     root,
     act,
     h,
+    host,
     rpcCalls,
     uploadCalls,
     flush,
@@ -387,27 +392,35 @@ function createDomHarness(t, options = {}) {
   };
 }
 
-domTest('BotSettingsView (host="panel") scopes image paste to non-editable targets in the root profile view', async (t) => {
-  const { doc, root, act, h, flush, click, dispatchPaste, uploadCalls, slotComp } = createDomHarness(t);
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
-  assert.ok(RightPanelComp, 'BotRightPanel slot must be registered');
+domTest('BotSettingsView (opened full-page from conversation header) scopes image paste to non-editable targets in the root profile view', async (t) => {
+  const { doc, root, act, h, host, flush, click, dispatchPaste, uploadCalls, slotComp } = createDomHarness(t);
+  assert.equal(
+    slotComp((d) => d.name === 'sidebar.right.pane.tab'),
+    undefined,
+    'fixed sidebar.right.pane.tab slot must be removed for Bots',
+  );
+  const ConvActionsComp = slotComp((d) => d.name === 'conversation.session.header.actions');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
+  assert.ok(ConvActionsComp && SettingsPageComp, 'header actions and full-page settings slots must be registered');
 
   await act(async () => {
     root.render(h('div', { id: 'workspace-shell' },
       h('textarea', { id: 'in-tree-composer' }),
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
+      h('header', { id: 'conv-actions-host' }, h(ConvActionsComp, { sessionId: 'sess-whale-home' })),
+      h('section', { id: 'settings-page-host' }, h(SettingsPageComp, {})),
     ));
   });
   await flush();
 
-  // Open inline BotSettingsView in the right panel.
-  const openSettingsBtn = doc.querySelector('#right-panel-host button[aria-label="设置"], #right-panel-host button[aria-label="Settings"]');
-  assert.ok(openSettingsBtn, 'BotPanelHeader settings button must render');
+  // Clicking conversation header settings button routes directly to full-page BotSettingsView (host="page").
+  const openSettingsBtn = doc.querySelector('#conv-actions-host [data-dsh-bots-conv-action="settings"]');
+  assert.ok(openSettingsBtn, 'conversation header settings button must render');
   await click(openSettingsBtn);
+  assert.ok(host.selectedPanels.includes('dsh-bots:settings'), 'settings button must select main dsh-bots:settings panel');
 
-  const settingsRoot = doc.querySelector('[data-dsh-bots-settings-host="panel"]');
-  assert.ok(settingsRoot, 'BotSettingsView host="panel" must render');
-  assert.equal(settingsRoot.getAttribute('tabindex'), '-1', 'panel settings root must be programmatically focusable');
+  const settingsRoot = doc.querySelector('[data-dsh-bots-settings-host="page"]');
+  assert.ok(settingsRoot, 'BotSettingsView host="page" must render');
+  assert.equal(settingsRoot.getAttribute('tabindex'), '-1', 'settings root must be programmatically focusable');
 
   // 1. External chat composer pastes (both outside React root and sibling inside React tree) must NOT be intercepted.
   const externalComposer = doc.querySelector('#chat-composer');

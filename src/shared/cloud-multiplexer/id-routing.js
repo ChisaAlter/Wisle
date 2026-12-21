@@ -5,6 +5,15 @@
  * collision avoidance against local UUIDs, and RPC endpoint/payload target resolution.
  */
 
+const {
+  LIVE_PEER_DELETE_SOURCE_ONLY,
+  createSelfEchoTracker,
+  isLivePeerSelfEcho,
+  isPeerVirtualId,
+  parsePeerRawId,
+  parsePeerVirtualId,
+} = require('./peer-routing.js');
+
 const CLOUD_ID_PREFIX = 'cloud:';
 const CLOUD_EVENT_ID_PREFIX = 'cloud::';
 const SPACE_ID_INVALID_RE = /[:/\s\u0000-\u001f\u007f]/;
@@ -594,14 +603,24 @@ function resolveConsistentRefs(refs, activeRouter) {
     entry: activeRouter.resolve(ref.kind, ref.id),
   }));
   const primary = resolved[0];
+  const primaryPeerMachine = primary.entry.backend === 'cloud'
+    ? (parsePeerRawId(primary.entry.rawId)?.machineId ?? null)
+    : null;
   for (let i = 1; i < resolved.length; i += 1) {
     const current = resolved[i];
-    if (current.entry.backend !== primary.entry.backend || current.entry.spaceId !== primary.entry.spaceId) {
+    const currentPeerMachine = current.entry.backend === 'cloud'
+      ? (parsePeerRawId(current.entry.rawId)?.machineId ?? null)
+      : null;
+    if (
+      current.entry.backend !== primary.entry.backend
+      || current.entry.spaceId !== primary.entry.spaceId
+      || currentPeerMachine !== primaryPeerMachine
+    ) {
       return {
         kind: 'conflict',
         backend: null,
         spaceId: null,
-        error: `Cross-backend target conflict between ${primary.ref.field} (${primary.entry.backend}:${primary.entry.spaceId ?? 'local'}) and ${current.ref.field} (${current.entry.backend}:${current.entry.spaceId ?? 'local'})`,
+        error: `Cross-backend target conflict between ${primary.ref.field} (${primary.entry.backend}:${primary.entry.spaceId ?? 'local'}${primaryPeerMachine ? `:${primaryPeerMachine}` : ''}) and ${current.ref.field} (${current.entry.backend}:${current.entry.spaceId ?? 'local'}${currentPeerMachine ? `:${currentPeerMachine}` : ''})`,
       };
     }
   }
@@ -658,14 +677,20 @@ function extractTargetFromCall(endpoint, payload, router) {
 
 module.exports = {
   IdRouter,
+  LIVE_PEER_DELETE_SOURCE_ONLY,
   createIdRouter,
+  createSelfEchoTracker,
   decodeCloudEventId,
   decodeCloudId,
   encodeCloudEventId,
   encodeCloudId,
   extractTargetFromCall,
   isHostGlobalEndpoint,
+  isLivePeerSelfEcho,
+  isPeerVirtualId,
   isPlainRecord,
   normalizeEndpoint,
+  parsePeerRawId,
+  parsePeerVirtualId,
   HOST_GLOBAL_NAMESPACES,
 };

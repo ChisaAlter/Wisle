@@ -5,8 +5,9 @@ import './styles/bots.css';
 import './styles/bots-panels.css';
 import './styles/bots-enhancements.css';
 import './styles/bots-group-enhancements.css';
+import './styles/bot-task-deck.css';
 
-import { useEffect, type ComponentType, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { resolveActiveBotSelection } from '../shared/bot-sidebar-logic.js';
 import { LOCALES, normalizeLocale } from '../shared/locales.js';
 import { BotsModalHost } from './components/BotConfirmDialogs';
@@ -19,11 +20,13 @@ import {
 } from './components/BotConversationChrome';
 import { BotFirstScreen } from './components/BotFirstScreen';
 import { BotGroupRoomView } from './components/BotGroupRoomView';
-import { BotRightPanel, type BotRightPanelProps } from './components/BotRightPanel';
+import { BotDelegateToolView, type BotDelegateToolViewProps } from './components/BotInlineTaskCards';
+import { BotLiveStrip, BotPendingJumpPill } from './components/BotLiveStrip';
 import { BotSettingsView } from './components/BotSettingsView';
+import { BotTaskDeckPopover, BotTaskDeckToggle } from './components/BotTaskDeckPopover';
 import { GlobalBotsSettings } from './components/GlobalBotsSettings';
-import { IconBot } from './components/Icons';
 import { SidebarBotsSection } from './components/SidebarBotsSection';
+import { setTaskDeckClientContext, type TaskDeckCtxLike } from './hooks/useBotTaskDeck';
 import {
   BOT_FORK_OWNERS,
   forkBotSessionToFocusDirectory,
@@ -32,12 +35,12 @@ import {
   type FocusSessionSummary,
   type FocusWorkspaceView,
 } from './store/bot-fork-focus';
-import { botsStore, type BotRightPanelTab, type HandToBotWorkspace } from './store/bots-store';
+import { botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
+import { readOptionalService, watchOptionalServices } from './store/ctx-service';
+import { parsePeerEntityId } from './store/peer-routing';
 import type { BotRecord } from './store/rpc';
 
 const NS = 'dsh-whale';
-const BOTS_RIGHT_TAB_ID = 'dsh-whale:bots-panel';
-const BOTS_RIGHT_TAB_KIND = 'dsh-bots';
 const GROUP_PANEL_ID = 'dsh-bots:group';
 const SETTINGS_PANEL_ID = 'dsh-bots:settings';
 const LEGACY_WHALE_PANEL_ID = 'whale';
@@ -125,6 +128,14 @@ interface SessionsServiceLike {
   handleSessionAdded?: (summary: Record<string, unknown>) => void;
   binding?: (sessionId: string) => {
     ctx?: unknown;
+    session?: {
+      getSnapshot?: () => {
+        openState?: string;
+        removed?: boolean;
+        openError?: { code?: string; message?: string } | null;
+      };
+      resync?: () => Promise<void> | void;
+    };
     eventSource?: {
       getSnapshot?: () => { entries?: readonly FocusSessionEventEntry[] };
     };
@@ -151,30 +162,6 @@ interface WorkspacesServiceLike {
     subscribe?: (listener: () => void) => () => void;
   };
   create?: (input: { path: string }) => Promise<{ workspaceId: string; path: string }>;
-}
-
-interface SidebarRightTabsLike {
-  register: (definition: {
-    id: string;
-    kind: string;
-    priority: 'extension' | 'builtin' | 'fallback';
-    keepMounted?: boolean;
-    title: () => string;
-    guide?: readonly {
-      id: string;
-      order: number;
-      title: () => string;
-      description?: () => string;
-      icon?: ComponentType<{ size?: number; className?: string }>;
-    }[];
-  }) => () => void;
-}
-
-interface SidebarRightControllerLike {
-  openTab?: (kind: string, options?: { expand?: boolean }) => void;
-  openTabIn?: (sessionId: string, kind: string, options?: { expand?: boolean }) => boolean;
-  isExpanded?: () => boolean;
-  toggleExpanded?: () => void;
 }
 
 interface WorkspaceContextMenuTarget {
@@ -232,13 +219,6 @@ interface HarnessClientContext {
       getSnapshot?: () => { activePanelId?: string | null };
       subscribe?: (listener: () => void) => () => void;
     };
-    chrome?: {
-      getSnapshot?: () => { rightbarShown?: boolean };
-      subscribe?: (listener: () => void) => () => void;
-    };
-    openRightbar?: (track: boolean, fullscreen: boolean) => void;
-    closeRightbar?: () => void;
-    toggleRightbar?: () => boolean;
   };
   settingsNavigation?: {
     open?: (section?: string) => Promise<void> | void;
@@ -246,35 +226,11 @@ interface HarnessClientContext {
     subscribe?: (listener: () => void) => () => void;
     close?: () => void;
   };
-  sidebarRight?: SidebarRightControllerLike;
-  sidebarRightTabs?: SidebarRightTabsLike;
+  remote?: TaskDeckCtxLike['remote'];
+  uiSession?: TaskDeckCtxLike['uiSession'];
   get?: (key: string) => unknown;
-  inject?: (deps: string[], callback: (scoped: HarnessClientContext) => void) => () => void;
+  inject?: (deps: string[], callback: (scoped: HarnessClientContext) => void) => unknown;
   effect: (callback: () => (() => void) | void, label?: string) => () => void;
-}
-
-function readOptionalService<T>(ctx: HarnessClientContext, key: string): T | undefined {
-  if (typeof ctx.get === 'function') {
-    try {
-      const resolved = ctx.get(key) as T | undefined;
-      if (resolved !== undefined) {
-        return resolved;
-      }
-    } catch (err) {
-      console.warn(`[dsh-whale] Optional service "${key}" unavailable`, err);
-    }
-    const ownDesc = Object.getOwnPropertyDescriptor(ctx, key);
-    return ownDesc && 'value' in ownDesc ? (ownDesc.value as T | undefined) : undefined;
-  }
-  try {
-    const direct = (ctx as unknown as Record<string, unknown>)[key];
-    if (direct !== undefined) {
-      return direct as T;
-    }
-  } catch (err) {
-    console.warn(`[dsh-whale] Optional service "${key}" direct lookup blocked`, err);
-  }
-  return undefined;
 }
 
 function readLocaleActive(locale: LocaleServiceLike | undefined): string {
@@ -387,6 +343,7 @@ function registerSlotWhenDeclared(
 function BotConversationFrameSeat(props: {
   children?: ReactNode;
   sessionId?: string | null;
+  ctx: TaskDeckCtxLike;
 }) {
   return (
     <BotConversationFrame
@@ -395,6 +352,12 @@ function BotConversationFrameSeat(props: {
         <div style={{ width: '100%', maxWidth: 460 }}>
           <BotFirstScreen key={bot.id} bot={bot} onDismiss={onDismiss} />
         </div>
+      )}
+      renderTaskDeck={(bot, sid) => (
+        <>
+          <BotTaskDeckPopover ctx={props.ctx} botId={bot.id} sessionId={sid} />
+          <BotPendingJumpPill ctx={props.ctx} botId={bot.id} sessionId={sid} />
+        </>
       )}
     >
       {props.children}
@@ -413,18 +376,109 @@ function LegacyWhaleRedirect({ openDefaultBot }: { openDefaultBot: () => Promise
   return null;
 }
 
+function buildManagedBotSessionSummary(
+  id: string,
+  options?: BotSessionOpenOptions,
+): Record<string, unknown> {
+  const parsedPeer = parsePeerEntityId(id) ?? parsePeerEntityId(options?.botId);
+  const isDeviceShared = options?.hostKind === 'device-shared'
+    || options?.shareSource === 'live-peer'
+    || Boolean(parsedPeer);
+  const isCloudLocalTarget = options?.hostKind === 'cloud-local-target';
+  const isCloud = isDeviceShared || id.startsWith('cloud:') || (options?.hostKind && options.hostKind !== 'local');
+  const decodedSpaceId = id.startsWith('cloud:')
+    ? id.slice('cloud:'.length).split(':')[0] || options?.spaceId || undefined
+    : options?.spaceId || undefined;
+  const originMachineId = options?.originMachineId || parsedPeer?.machineId || undefined;
+  const originDeviceId = options?.originDeviceId || undefined;
+  const originHostName = options?.originHostName || undefined;
+  const originPlatform = options?.originPlatform || undefined;
+  const cloudTargetMeta = isDeviceShared
+    ? {
+      backend: 'cloud',
+      ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+      targetMode: 'live-peer',
+      shareSource: 'live-peer',
+      executionTarget: {
+        kind: 'device-shared',
+        ...(originMachineId ? { machineId: originMachineId } : {}),
+        ...(originDeviceId ? { deviceId: originDeviceId } : {}),
+        ...(originHostName ? { hostName: originHostName } : {}),
+        ...(originPlatform ? { platform: originPlatform } : {}),
+      },
+      ...(originMachineId ? { originMachineId } : {}),
+      ...(originDeviceId ? { originDeviceId, targetDeviceId: originDeviceId } : {}),
+      ...(originHostName ? { originHostName } : {}),
+      ...(originPlatform ? { originPlatform } : {}),
+    }
+    : isCloudLocalTarget
+      ? {
+        backend: 'cloud',
+        ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+        targetMode: 'local-target',
+        executionTarget: {
+          kind: 'local-daemon',
+          ...(originDeviceId ? { deviceId: originDeviceId } : {}),
+        },
+        ...(originDeviceId ? { targetDeviceId: originDeviceId } : {}),
+      }
+      : {
+        backend: 'cloud',
+        ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+        targetMode: 'sandbox',
+        executionTarget: { kind: 'sandbox' },
+      };
+  return {
+    sessionId: id,
+    ...(options?.cwd ? { cwd: options.cwd } : {}),
+    updatedAt: Date.now(),
+    running: false,
+    blank: false,
+    agentAvailable: true,
+    presentation: {
+      owner: options?.owner || 'dsh-bots:home',
+      title: options?.botName || id,
+      rightbar: 'none',
+    },
+    ...(options?.botId ? { botId: options.botId } : {}),
+    ...(isCloud ? cloudTargetMeta : {}),
+  };
+}
+
+function resyncSessionViaHost(
+  ctx: HarnessClientContext,
+  sessions: SessionsServiceLike | undefined,
+  sessionId: string,
+  options?: BotSessionOpenOptions,
+): void {
+  const id = String(sessionId ?? '').trim();
+  if (!id) {
+    return;
+  }
+  const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+  const boundSession = liveSessions?.binding?.(id)?.session;
+  const snap = boundSession?.getSnapshot?.();
+  const needsRecovery = Boolean(
+    snap && (snap.removed || snap.openState === 'error' || snap.openError?.code === 'peer/offline'),
+  );
+  if (!needsRecovery) {
+    return;
+  }
+  if (typeof liveSessions?.handleSessionAdded === 'function') {
+    liveSessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
+  }
+  // Defense-in-depth: if `handleSessionAdded` did not already initiate a resync, force one directly.
+  const afterSnap = boundSession?.getSnapshot?.();
+  if (afterSnap && (afterSnap.openState === 'error' || afterSnap.removed) && typeof boundSession?.resync === 'function') {
+    void boundSession.resync();
+  }
+}
+
 function openSessionViaHost(
   ctx: HarnessClientContext,
   sessions: SessionsServiceLike | undefined,
   sessionId: string,
-  options?: {
-    botId?: string;
-    botName?: string;
-    owner?: string;
-    hostKind?: string;
-    spaceId?: string | null;
-    cwd?: string | null;
-  },
+  options?: BotSessionOpenOptions,
 ): void {
   const id = String(sessionId ?? '').trim();
   if (!id) {
@@ -436,31 +490,7 @@ function openSessionViaHost(
   // without leaking it into ordinary sidebar/tab/workspace lists.
   const existingRow = sessions?.list?.getSnapshot?.()?.byId?.[id];
   if (!existingRow && typeof sessions?.handleSessionAdded === 'function') {
-    const isCloud = id.startsWith('cloud:') || (options?.hostKind && options.hostKind !== 'local');
-    const decodedSpaceId = id.startsWith('cloud:')
-      ? id.slice('cloud:'.length).split(':')[0] || options?.spaceId || undefined
-      : options?.spaceId || undefined;
-    sessions.handleSessionAdded({
-      sessionId: id,
-      ...(options?.cwd ? { cwd: options.cwd } : {}),
-      updatedAt: Date.now(),
-      running: false,
-      blank: false,
-      agentAvailable: true,
-      presentation: {
-        owner: options?.owner || 'dsh-bots:home',
-        title: options?.botName || id,
-      },
-      ...(options?.botId ? { botId: options.botId } : {}),
-      ...(isCloud
-        ? {
-          backend: 'cloud',
-          ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
-          targetMode: 'sandbox',
-          executionTarget: { kind: 'sandbox' },
-        }
-        : {}),
-    });
+    sessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
   }
   const uiWorkspace = readOptionalService<{ openSession?: (sid: string) => Promise<void> | void }>(ctx, 'uiWorkspace');
   const tryOpen = () => Promise.resolve().then(() => {
@@ -505,55 +535,6 @@ function openSessionViaHost(
     });
 }
 
-function readRightbarExpanded(
-  ctx: HarnessClientContext,
-  rightbar: SidebarRightControllerLike | null | undefined,
-): boolean | null {
-  try {
-    if (typeof rightbar?.isExpanded === 'function') {
-      return Boolean(rightbar.isExpanded());
-    }
-    if (typeof ctx.layout?.chrome?.getSnapshot === 'function') {
-      const snap = ctx.layout.chrome.getSnapshot();
-      if (snap && typeof snap.rightbarShown === 'boolean') {
-        return snap.rightbarShown;
-      }
-    }
-  } catch (err) {
-    console.warn('[dsh-whale] Failed to read rightbar expanded state', err);
-  }
-  return null;
-}
-
-function setRightbarExpanded(
-  ctx: HarnessClientContext,
-  rightbar: SidebarRightControllerLike | null | undefined,
-  wantOpen: boolean,
-): void {
-  const current = readRightbarExpanded(ctx, rightbar);
-  if (current !== null && current === wantOpen) {
-    return;
-  }
-  try {
-    if (typeof rightbar?.isExpanded === 'function' && typeof rightbar?.toggleExpanded === 'function') {
-      rightbar.toggleExpanded();
-      return;
-    }
-    if (current !== null && typeof ctx.layout?.toggleRightbar === 'function') {
-      if (ctx.layout.toggleRightbar()) {
-        return;
-      }
-    }
-    if (wantOpen) {
-      ctx.layout?.openRightbar?.(true, false);
-    } else {
-      ctx.layout?.closeRightbar?.();
-    }
-  } catch (err) {
-    console.warn('[dsh-whale] Failed to restore rightbar expanded state', err);
-  }
-}
-
 export function readOpenSessionTabIds(activeSessionId?: string | null): string[] {
   const collected: string[] = [];
   const seen = new Set<string>();
@@ -589,43 +570,6 @@ export function readOpenSessionTabIds(activeSessionId?: string | null): string[]
   }
   add(activeSessionId);
   return collected;
-}
-
-function openNativeRightPanel(
-  ctx: HarnessClientContext,
-  sessions: SessionsServiceLike | undefined,
-  capturedRightbar: SidebarRightControllerLike | null,
-  botId: string,
-  _tab?: BotRightPanelTab,
-  lastOrdinaryRightbarOpen?: boolean | null,
-): void {
-  const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
-  if (!rightbar) {
-    return;
-  }
-  const state = botsStore.getState();
-  if (!state.activeBotId && !state.activeGroupId && state.rightSidebarOpenBeforeBots === null) {
-    const snap = readRightbarExpanded(ctx, rightbar) ?? lastOrdinaryRightbarOpen ?? null;
-    if (snap !== null) {
-      botsStore.setRightSidebarOpenBeforeBots(snap);
-    }
-  }
-  const targetBot = botId ? state.bots.find((entry) => entry.id === botId) : undefined;
-  const botSessionId = targetBot?.chatSessionId ?? targetBot?.homeSessionId;
-  const candidateSessionId = (botId ? botSessionId : null)
-    ?? state.activeSessionId
-    ?? readMainSessionId(sessions);
-  try {
-    if (candidateSessionId && typeof rightbar.openTabIn === 'function') {
-      const opened = rightbar.openTabIn(candidateSessionId, BOTS_RIGHT_TAB_KIND, { expand: true });
-      if (opened) {
-        return;
-      }
-    }
-    rightbar.openTab?.(BOTS_RIGHT_TAB_KIND, { expand: true });
-  } catch (err) {
-    console.warn('[dsh-whale] Failed to open native right sidebar tab', err);
-  }
 }
 
 function registerWorkspaceHandToBotMenu(ctx: HarnessClientContext): void {
@@ -861,60 +805,6 @@ function resolveChatPaneTarget(sessionId?: string | null): HTMLElement | null {
   return null;
 }
 
-function registerNativeRightSidebarTab(
-  ctx: HarnessClientContext,
-  onRightbarChange: (controller: SidebarRightControllerLike | null) => void,
-): void {
-  const attach = (scoped: HarnessClientContext) => {
-    const rightbar = readOptionalService<SidebarRightControllerLike>(scoped, 'sidebarRight');
-    if (rightbar) {
-      onRightbarChange(rightbar);
-      scoped.effect(() => () => {
-        onRightbarChange(null);
-      }, 'dsh-whale: sidebarRight controller ref');
-    }
-    const tabs = readOptionalService<SidebarRightTabsLike>(scoped, 'sidebarRightTabs');
-    if (!tabs) {
-      return;
-    }
-    const labelOf = (zh: string, en: string) => (readLocaleActive(ctx.locale) === 'zh-CN' ? zh : en);
-
-    scoped.effect(
-      () => tabs.register({
-        id: BOTS_RIGHT_TAB_ID,
-        kind: BOTS_RIGHT_TAB_KIND,
-        priority: 'extension',
-        keepMounted: true,
-        title: () => labelOf('大肥鱼', 'Whale Bot'),
-        guide: [{
-          id: 'dsh-bots',
-          order: 15,
-          title: () => labelOf('大肥鱼工作台', 'Whale Bot panel'),
-          description: () => labelOf('概览、待处理、连接器、对话与文件', 'Overview, connectors, chats, and files'),
-          icon: IconBot,
-        }],
-      }),
-      'dsh-whale: sidebarRight tab type',
-    );
-
-    registerSlotWhenDeclared(
-      scoped,
-      'sidebar.right.pane.tab',
-      () => scoped.slots.register(
-        { name: 'sidebar.right.pane.tab', key: BOTS_RIGHT_TAB_ID, locale: NS },
-        (props: BotRightPanelProps) => <BotRightPanel sessionId={props.sessionId} botId={props.botId} />,
-      ),
-      'dsh-whale: sidebarRight tab body',
-    );
-  };
-
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['sidebarRight', 'sidebarRightTabs'], attach);
-  } else {
-    attach(ctx);
-  }
-}
-
 function isBotHomeSession(
   bot: BotRecord,
   chatsByBot: ReturnType<typeof botsStore.getState>['chatsByBot'],
@@ -970,9 +860,22 @@ function markEnteredBotSessionSeen(
 export function apply(ctx: HarnessClientContext): void {
   const sessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions');
   const getWorkspaces = () => readOptionalService<WorkspacesServiceLike>(ctx, 'workspaces');
-  let capturedRightbar: SidebarRightControllerLike | null = null;
-  let lastOrdinaryRightbarOpen: boolean | null = null;
+  const taskDeckCtx = ctx as unknown as TaskDeckCtxLike;
   let lastFocusedWorkspace: { workspaceId: string; path: string } | null = null;
+
+  ctx.effect(() => {
+    setTaskDeckClientContext(taskDeckCtx);
+    const stopWatchingOptional = watchOptionalServices(ctx, [
+      'uiSession',
+      'uiSession.sessionStatus',
+      'remote.subagents',
+      'remote.session',
+    ]);
+    return () => {
+      stopWatchingOptional();
+      setTaskDeckClientContext(null);
+    };
+  }, 'dsh-whale: task deck client context');
 
   ctx.effect(() => ctx.locale?.register?.(NS, {
     zh: LOCALES['zh-CN'],
@@ -1004,6 +907,7 @@ export function apply(ctx: HarnessClientContext): void {
 
   botsStore.bindHost({
     openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
+    resyncSession: (sessionId, options) => resyncSessionViaHost(ctx, sessions, sessionId, options),
     selectPanel: (panelId) => {
       try {
         ctx.layout?.selectPanel?.(panelId || null);
@@ -1011,7 +915,6 @@ export function apply(ctx: HarnessClientContext): void {
         console.warn(`[dsh-whale] Failed to select panel "${panelId}"`, err);
       }
     },
-    openRightPanel: (botId, tab) => openNativeRightPanel(ctx, sessions, capturedRightbar, botId, tab, lastOrdinaryRightbarOpen),
     openModelSettings: () => ctx.settingsNavigation?.open?.('models'),
     openGlobalSettings: () => {
       void Promise.resolve(ctx.settingsNavigation?.open?.('pet')).catch((err) => {
@@ -1139,14 +1042,7 @@ export function apply(ctx: HarnessClientContext): void {
 
       // Fast path for ordinary non-Bot session switches (`prevBot === null && nextBot === null`):
       // zero botsStore writes, zero localStorage reads, zero DOM tab queries, zero sweepQuiet HTTP calls.
-      if (panelId === null && !wasInBotContext && !nextBot && !settingsBotId) {
-        if (sid) {
-          const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
-          const expanded = readRightbarExpanded(ctx, rightbar);
-          if (expanded !== null) {
-            lastOrdinaryRightbarOpen = expanded;
-          }
-        }
+      if (panelId === null && !wasInBotContext && !nextBot && !settingsBotId && !currentState.offlineActiveBotBanner) {
         return;
       }
 
@@ -1165,28 +1061,21 @@ export function apply(ctx: HarnessClientContext): void {
         closePageSettings: boolean;
       };
 
-      const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
+      const preservedOfflineBanner = Boolean(
+        panelId === null
+        && !next.botId
+        && !next.groupId
+        && currentState.offlineActiveBotBanner
+        && (
+          (sid && currentState.offlineActiveBotBanner.sessionId === sid)
+          || (!sid && currentState.activeBotId === currentState.offlineActiveBotBanner.botId)
+        ),
+      );
+      if (preservedOfflineBanner && currentState.offlineActiveBotBanner) {
+        next.botId = currentState.offlineActiveBotBanner.botId;
+      }
+
       const nextInBotContext = Boolean(next.botId || next.groupId);
-      if (!wasInBotContext && nextInBotContext) {
-        if (currentState.rightSidebarOpenBeforeBots === null) {
-          const snap = lastOrdinaryRightbarOpen ?? readRightbarExpanded(ctx, rightbar);
-          if (snap !== null) {
-            botsStore.setRightSidebarOpenBeforeBots(snap);
-          }
-        }
-      } else if (wasInBotContext && !nextInBotContext && sid && panelId === null) {
-        const restoreOpen = botsStore.getState().rightSidebarOpenBeforeBots;
-        if (restoreOpen !== null) {
-          botsStore.setRightSidebarOpenBeforeBots(null);
-          setRightbarExpanded(ctx, rightbar, restoreOpen);
-        }
-      }
-      if (!nextInBotContext && sid && panelId === null) {
-        const expanded = readRightbarExpanded(ctx, rightbar);
-        if (expanded !== null) {
-          lastOrdinaryRightbarOpen = expanded;
-        }
-      }
 
       if (next.closePageSettings && settingsBotId) {
         botsStore.closeBotSettings();
@@ -1213,18 +1102,6 @@ export function apply(ctx: HarnessClientContext): void {
     syncMainSelection(true);
     const unsubSessions = subscribeMainSessionId(sessions, () => syncMainSelection(false));
     const unsubPanel = ctx.layout?.panelInfo?.subscribe?.(() => syncMainSelection(false));
-    const unsubChrome = ctx.layout?.chrome?.subscribe?.(() => {
-      const state = botsStore.getState();
-      const sid = readMainSessionId(sessions);
-      const panelId = readActivePanelId(ctx.layout);
-      if (!state.activeBotId && !state.activeGroupId && sid && panelId === null) {
-        const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
-        const expanded = readRightbarExpanded(ctx, rightbar);
-        if (expanded !== null) {
-          lastOrdinaryRightbarOpen = expanded;
-        }
-      }
-    });
     const unsubStore = botsStore.subscribe(() => syncMainSelection(false));
     const sweepTimer = typeof window !== 'undefined' && typeof window.setInterval === 'function'
       ? window.setInterval(() => {
@@ -1242,7 +1119,6 @@ export function apply(ctx: HarnessClientContext): void {
       }
       unsubSessions?.();
       unsubPanel?.();
-      unsubChrome?.();
       unsubStore();
     };
   }, 'dsh-whale: active session sync');
@@ -1362,10 +1238,48 @@ export function apply(ctx: HarnessClientContext): void {
 
   registerSlotWhenDeclared(
     ctx,
+    'conversation.session.header.utilities',
+    () => ctx.slots.register(
+      { name: 'conversation.session.header.utilities', id: 'dsh-bots-task-deck', order: 50, locale: NS },
+      (props: BotHeaderSlotProps) => (
+        <BotTaskDeckToggle ctx={taskDeckCtx} sessionId={props.sessionId ?? undefined} />
+      ),
+    ),
+    'dsh-whale: task deck header toggle',
+  );
+
+  registerSlotWhenDeclared(
+    ctx,
+    'conversation.input.dock',
+    () => ctx.slots.register(
+      { name: 'conversation.input.dock', id: 'dsh-bots-live-strip', order: -10, locale: NS },
+      (props: BotHeaderSlotProps) => (
+        <BotLiveStrip ctx={taskDeckCtx} sessionId={props.sessionId ?? undefined} />
+      ),
+    ),
+    'dsh-whale: live strip above composer',
+  );
+
+  registerSlotWhenDeclared(
+    ctx,
+    'tool.call.toolview',
+    () => ctx.slots.register(
+      { name: 'tool.call.toolview', key: 'bot_delegate', locale: NS },
+      (props: BotDelegateToolViewProps) => <BotDelegateToolView {...props} ctx={taskDeckCtx} />,
+    ),
+    'dsh-whale: bot_delegate inline tool card',
+  );
+
+  registerSlotWhenDeclared(
+    ctx,
     'conversation.hero.frame',
     () => ctx.slots.register(
       { name: 'conversation.hero.frame', id: 'dsh-bots-frame', order: 20, locale: NS },
-      BotConversationFrameSeat,
+      (props: { children?: ReactNode; sessionId?: string | null }) => (
+        <BotConversationFrameSeat sessionId={props.sessionId} ctx={taskDeckCtx}>
+          {props.children}
+        </BotConversationFrameSeat>
+      ),
     ),
     'dsh-whale: conversation frame wrapper',
   );
@@ -1410,10 +1324,6 @@ export function apply(ctx: HarnessClientContext): void {
     ),
     'dsh-whale: legacy whale redirect panel',
   );
-
-  registerNativeRightSidebarTab(ctx, (controller) => {
-    capturedRightbar = controller;
-  });
 
   registerWorkspaceHandToBotMenu(ctx);
 
@@ -1614,7 +1524,8 @@ export function apply(ctx: HarnessClientContext): void {
       if (pendingDrafts.has(botId)) {
         return true;
       }
-      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+      const resolvedInput = resolveSessionInputForId(ctx, liveSessions, homeSessionId);
       if (resolvedInput) {
         const snap = resolvedInput.input.state?.getSnapshot?.();
         if (snap) {
@@ -1645,7 +1556,8 @@ export function apply(ctx: HarnessClientContext): void {
       }
       clearPrefillTimersForBot(botId);
 
-      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+      const resolvedInput = resolveSessionInputForId(ctx, liveSessions, homeSessionId);
       if (resolvedInput) {
         const { conversation, input } = resolvedInput;
         try {
@@ -1692,7 +1604,8 @@ export function apply(ctx: HarnessClientContext): void {
     };
 
     const defaultFocusMainComposer = (_botId: string, homeSessionId?: string | null): boolean => {
-      const resolvedInput = resolveSessionInputForId(ctx, ctx.sessions, homeSessionId);
+      const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+      const resolvedInput = resolveSessionInputForId(ctx, liveSessions, homeSessionId);
       if (typeof resolvedInput?.input.focus === 'function') {
         try {
           resolvedInput.input.focus();

@@ -240,22 +240,45 @@ export interface DelegatedPolicyOverrides {
   readonly approvalPolicy: 'never' | undefined
 }
 
+/** Optional overrides applied when capturing delegated policy at child creation. */
+export interface CaptureDelegatedPolicyOptions {
+  /**
+   * Explicit per-child sandbox mode overriding the parent's sandbox mode
+   * (e.g. `'read-only'` for exploration or unattended workers under a writable parent).
+   */
+  readonly sandboxModeOverride?: SandboxMode | undefined
+}
+
+const VALID_SANDBOX_MODES: ReadonlySet<string> = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+
 /**
  * Capture the permission state to seed into one delegation. Call synchronously before
  * the child start's first await: a later parent switch belongs to the
  * parent's future, not to this child. Auto and Full access identities are
  * inherited only through the in-process DSH path so either can replace a stale
- * same-bundle fork value. Only the parent session's explicit sandbox override
- * is captured — never deployment defaults or one-shot grants — and the approval
- * policy is pinned to `'never'` regardless of the parent's own policy.
+ * same-bundle fork value — unless `sandboxModeOverride` clamps the child to a
+ * stricter sandbox mode, in which case those high-privilege preset identities
+ * are intentionally omitted. Only the parent session's explicit sandbox override
+ * is captured — never deployment defaults or one-shot grants — unless
+ * `sandboxModeOverride` is supplied, and the approval policy is pinned to
+ * `'never'` regardless of the parent's own policy.
  * @param parent - the delegating parent agent.
+ * @param options - optional per-child policy overrides.
  * @returns the sandbox override (or `undefined` without one) and the approval pin.
  */
-export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyOverrides {
+export function captureDelegatedPolicyOverrides(
+  parent: Agent,
+  options?: CaptureDelegatedPolicyOptions,
+): DelegatedPolicyOverrides {
+  const sandboxModeOverride = options?.sandboxModeOverride
+  if (sandboxModeOverride !== undefined && !VALID_SANDBOX_MODES.has(sandboxModeOverride)) {
+    throw new TypeError('sandboxModeOverride must be one of "read-only", "workspace-write", or "danger-full-access"')
+  }
   const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
+  const inheritPreset = sandboxModeOverride === undefined || sandboxModeOverride === 'danger-full-access'
   return {
-    permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
-    sandboxMode: parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
+    permissionPreset: inheritPreset && (preset === 'auto' || preset === 'danger-full-access') ? preset : undefined,
+    sandboxMode: sandboxModeOverride ?? parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
     approvalPolicy: parent.ctx.get('approval') === undefined ? undefined : 'never',
   }
 }

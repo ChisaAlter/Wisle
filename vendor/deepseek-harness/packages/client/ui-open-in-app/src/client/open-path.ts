@@ -33,6 +33,16 @@ function sameApplications(left: Applications, right: Applications): boolean {
   })
 }
 
+/**
+ * Whether an entity (workspace or session) targets the local Host rather than a cloud / live-peer backend.
+ * Non-local entities must disable native Finder/Explorer/Editor opens while keeping clipboard copy intact.
+ */
+export function isLocalEntityTarget(entityId: string | undefined, backend?: string): boolean {
+  if (backend !== undefined && backend !== 'local') return false
+  if (typeof entityId === 'string' && entityId.startsWith('cloud:')) return false
+  return true
+}
+
 /** What a path gesture asks of the Host desktop: the default application, or the file manager showing the file. */
 export type OpenInAppPathAction = 'open' | 'reveal'
 
@@ -82,6 +92,14 @@ export class OpenInAppPathController {
   load(): Promise<void> {
     this.loading ??= this.run()
     return this.loading
+  }
+
+  /**
+   * Whether native desktop opening is available for the given workspace or session entity.
+   * Always returns false for non-local (cloud / live-peer) entities.
+   */
+  canOpenEntity(entityId: string | undefined, backend?: string): boolean {
+    return this.desktop.getSnapshot() === true && isLocalEntityTarget(entityId, backend)
   }
 
   /**

@@ -1,0 +1,1324 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
+const { withOwnedTempDir } = require('../../shared/fs-safe');
+const { createSharedLoopbackMux } = require('../approval-monitor/shared-mux');
+const { createDecisionCoordinator } = require('../approval-monitor/decision-coordinator');
+const { createDeliveryLedger } = require('../approval-monitor/delivery-ledger');
+const { createApprovalWireClient } = require('../approval-monitor/wire');
+const { createCloudShareExclusionsStore, EXCLUSIONS_FILENAME } = require('./cloud-share-exclusions');
+const { createCloudShareBridge } = require('./cloud-share-bridge');
+const { createCloudShareDispatchHandlers, isCloudShareRpcMethod } = require('./cloud-share-dispatch');
+const { createWorkspaceAuthority } = require('../workspace-authority');
+const {
+  MAX_CATALOG_BOTS,
+  MAX_CATALOG_SESSIONS,
+  MAX_CATALOG_SYNC_BYTES,
+  MAX_CATALOG_WORKSPACES,
+  buildBoundedCatalogSyncFrame,
+} = require('./cloud-share-streams');
+const { TUNNEL_FRAME_TYPES } = require('./tunnel-protocol');
+
+class FakeLoopbackWs extends EventEmitter {
+  static OPEN = 1;
+  static CLOSED = 3;
+
+  /** @param {string} url @param {Record<string, any>} [opts] */
+  constructor(url, opts = {}) {
+    super();
+    this.url = url;
+    this.opts = opts;
+    this.readyState = 0;
+    /** @type {any[]} */
+    this.sent = [];
+    /** @type {Array<{ id: string, endpoint: string, payload: any }>} */
+    this.opens = [];
+    this.closed = false;
+  }
+
+  openNow() {
+    this.readyState = FakeLoopbackWs.OPEN;
+    this.emit('open');
+  }
+
+  /** @param {string} raw */
+  send(raw) {
+    const msg = JSON.parse(raw);
+    this.sent.push(msg);
+    if (msg.type === 'open') {
+      this.opens.push({ id: msg.streamId, endpoint: msg.endpoint, payload: msg.payload });
+    }
+  }
+
+  /** @param {Record<string, any>} msg */
+  receive(msg) {
+    this.emit('message', JSON.stringify(msg));
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = FakeLoopbackWs.CLOSED;
+    this.emit('close', 1000, 'closed');
+  }
+}
+
+/** @param {() => boolean} pred @param {number} [timeoutMs] */
+async function waitUntil(pred, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!pred()) {
+    if (Date.now() > deadline) throw new Error('waitUntil timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+function createFakePowerSaveBlocker() {
+  let nextId = 10;
+  /** @type {Set<number>} */
+  const active = new Set();
+  /** @type {Array<{ op: string, type?: string, id: number }>} */
+  const log = [];
+  return {
+    active,
+    log,
+    start(/** @type {string} */ type) {
+      const id = nextId++;
+      active.add(id);
+      log.push({ op: 'start', type, id });
+      return id;
+    },
+    stop(/** @type {number} */ id) {
+      active.delete(id);
+      log.push({ op: 'stop', id });
+    },
+    isStarted: (/** @type {number} */ id) => active.has(id),
+  };
+}
+
+test('cloud-share-bridge defaults OFF, isolates owner key across accounts, and gates powerSaveBlocker on enabled+online', async () => {
+  await withOwnedTempDir('wisle-csb-owner-', async (tmpDir) => {
+    let session = /** @type {{ serverOrigin: string, userId: string } | null} */ ({
+      serverOrigin: 'https://cloud.example',
+      userId: 'u_alice',
+    });
+    let hubConnected = false;
+    const psb = createFakePowerSaveBlocker();
+    /** @type {any[]} */
+    const publishedConfigs = [];
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => session,
+      getAccountHubSpaceId: () => 'sp_hub_alice',
+      getDeviceId: () => 'dev_1',
+      isHubTunnelConnected: () => hubConnected,
+      publishHubCloudShare: (cfg) => { publishedConfigs.push(cfg); return true; },
+      powerSaveBlocker: psb,
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+
+    try {
+      const init = bridge.getStatus();
+      assert.match(init.machineId, /^mch_[0-9a-f]{32}$/);
+      assert.equal(init.enabled, false);
+      assert.equal(init.online, false);
+      assert.equal(init.powerSaveBlockerActive, false);
+      assert.equal(psb.active.size, 0);
+
+      // Enable with preventSuspendWhenSharing while hub is offline: blocker stays OFF until hub connects.
+      await bridge.setConfig({ enabled: true, preventSuspendWhenSharing: true });
+      assert.equal(bridge.isEnabled(), true);
+      assert.equal(psb.active.size, 0);
+      assert.equal(publishedConfigs.at(-1)?.enabled, true);
+
+      // Connect hub -> blocker starts with prevent-app-suspension.
+      hubConnected = true;
+      await bridge.handleHubConnected();
+      assert.equal(bridge.isOnline(), true);
+      assert.equal(psb.active.size, 1);
+      assert.equal(psb.log.at(-1)?.type, 'prevent-app-suspension');
+
+      // Disconnect hub -> blocker stops immediately.
+      hubConnected = false;
+      bridge.handleHubDisconnected('ws-closed');
+      assert.equal(bridge.isOnline(), false);
+      assert.equal(psb.active.size, 0);
+
+      // Re-instantiate with SAME account -> persisted enabled survives; DIFFERENT account -> fails closed!
+      const bridgeSame = createCloudShareBridge({
+        userDataDir: tmpDir,
+        getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+        getAccountHubSpaceId: () => 'sp_hub_alice',
+        powerSaveBlocker: createFakePowerSaveBlocker(),
+        sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+      });
+      assert.equal(bridgeSame.machineId, init.machineId);
+      assert.equal(bridgeSame.isEnabled(), true);
+      bridgeSame.dispose();
+
+      const bridgeOther = createCloudShareBridge({
+        userDataDir: tmpDir,
+        getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_bob' }),
+        getAccountHubSpaceId: () => 'sp_hub_bob',
+        powerSaveBlocker: createFakePowerSaveBlocker(),
+        sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+      });
+      assert.equal(bridgeOther.isEnabled(), false);
+      bridgeOther.dispose();
+
+      // Account switch on live bridge -> reconcileAccountSession disables and clears owner binding.
+      session = { serverOrigin: 'https://cloud.example', userId: 'u_bob' };
+      bridge.reconcileAccountSession();
+      assert.equal(bridge.isEnabled(), false);
+      assert.equal(publishedConfigs.at(-1)?.enabled, false);
+    } finally {
+      bridge.dispose();
+    }
+  });
+});
+
+test('cloud-share-bridge fails closed when exclusions file is corrupt and recovers only after explicit reset', async () => {
+  await withOwnedTempDir('wisle-csb-corrupt-', async (tmpDir) => {
+    fs.writeFileSync(path.join(tmpDir, EXCLUSIONS_FILENAME), '{corrupt-json', 'utf8');
+    /** @type {any[]} */
+    const published = [];
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      isHubTunnelConnected: () => true,
+      publishHubCloudShare: (cfg) => { published.push(cfg); return true; },
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      sharedMux: createSharedLoopbackMux({ WebSocketImpl: FakeLoopbackWs }),
+    });
+
+    try {
+      const st = bridge.getStatus();
+      assert.equal(st.corrupt, true);
+      assert.equal(st.status, 'halted');
+      assert.equal(st.enabled, false);
+
+      await assert.rejects(
+        () => bridge.setConfig({ enabled: true }),
+        { code: 'EXCLUSIONS_CORRUPT' },
+      );
+
+      await bridge.handleHubConnected();
+      assert.equal(published.at(-1)?.enabled, false);
+
+      const resetStatus = await bridge.setExclusion({ kind: 'reset' });
+      assert.equal(resetStatus.corrupt, false);
+      const enabledStatus = await bridge.setConfig({ enabled: true });
+      assert.equal(enabledStatus.enabled, true);
+    } finally {
+      bridge.dispose();
+    }
+  });
+});
+
+test('buildBoundedCatalogSyncFrame enforces 512 KiB budget, deterministic 200/2000/200 caps, updatedAt sort, exclusions, and scratch metadata', async () => {
+  await withOwnedTempDir('wisle-csb-catalog-', async (tmpDir) => {
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    const excludedDir = path.join(tmpDir, 'secret-ws');
+    fs.mkdirSync(excludedDir, { recursive: true });
+    store.setWorkspaceExcluded({ workspaceId: 'ws_0', path: excludedDir, excluded: true });
+    store.setBotExcluded('bot_0', true);
+    store.setSessionExcluded('sess_parent_excluded', true);
+
+    const workspaces = Array.from({ length: 220 }, (_, i) => ({
+      workspaceId: `ws_${i}`,
+      title: `Workspace ${i}`,
+      path: i === 0 ? excludedDir : path.join(tmpDir, `pub_${i}`),
+      sessionIds: [`sess_${i}`],
+    }));
+
+    const sessions = [
+      { sessionId: 'sess_parent_excluded', workspaceId: 'ws_1', updatedAtMs: 9_999_999 },
+      { sessionId: 'sess_child_of_excluded', parentSessionId: 'sess_parent_excluded', workspaceId: 'ws_1', updatedAtMs: 9_999_998 },
+      { sessionId: 'sess_scratch', cwd: '/tmp/scratch-home', updatedAtMs: 9_999_997 },
+      ...Array.from({ length: 2050 }, (_, i) => ({
+        sessionId: `sess_${i}`,
+        workspaceId: i === 0 ? 'ws_0' : 'ws_1',
+        cwd: i === 0 ? excludedDir : path.join(tmpDir, 'pub_1'),
+        updatedAtMs: 1000 + i,
+      })),
+    ];
+
+    const bots = Array.from({ length: 220 }, (_, i) => ({
+      id: `bot_${i}`,
+      name: `Bot ${i}`,
+      homePath: `/home/bot_${i}`,
+    }));
+
+    const frame = buildBoundedCatalogSyncFrame({
+      machineId: 'mch_0123456789abcdef0123456789abcdef',
+      deviceId: 'dev_1',
+      hostName: 'mac-studio',
+      platform: 'darwin',
+      exclusionsStore: store,
+      workspaces,
+      sessions,
+      bots,
+      pinnedSessionIds: ['sess_2049', 'sess_parent_excluded'],
+      scratchCwd: '/tmp/scratch-home',
+    });
+
+    assert.equal(frame.type, TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC);
+    assert.equal(frame.truncated, true);
+    assert.ok(frame.workspaces.length <= MAX_CATALOG_WORKSPACES && frame.workspaces.length > 0);
+    assert.ok(frame.sessions.length <= MAX_CATALOG_SESSIONS && frame.sessions.length > 0);
+    assert.ok(frame.bots.length <= MAX_CATALOG_BOTS && frame.bots.length > 0);
+    assert.ok(Buffer.byteLength(JSON.stringify(frame), 'utf8') <= MAX_CATALOG_SYNC_BYTES);
+
+    // Deterministic 200 / 2000 / 200 item caps when byte budget does not bind first.
+    const itemCapFrame = buildBoundedCatalogSyncFrame({
+      machineId: 'mch_0123456789abcdef0123456789abcdef',
+      deviceId: 'dev_1',
+      hostName: 'mac-studio',
+      platform: 'darwin',
+      exclusionsStore: store,
+      workspaces,
+      sessions,
+      bots,
+      pinnedSessionIds: ['sess_2049', 'sess_parent_excluded'],
+      scratchCwd: '/tmp/scratch-home',
+      maxBytes: 4 * 1024 * 1024,
+    });
+    assert.equal(itemCapFrame.truncated, true);
+    assert.equal(itemCapFrame.workspaces.length, MAX_CATALOG_WORKSPACES);
+    assert.equal(itemCapFrame.sessions.length, MAX_CATALOG_SESSIONS);
+    assert.equal(itemCapFrame.bots.length, MAX_CATALOG_BOTS);
+
+    // Excluded workspace, bot, excluded session, and child of excluded session are completely stripped.
+    assert.equal(frame.workspaces.some((/** @type {any} */ w) => w.workspaceId === 'ws_0'), false);
+    assert.equal(frame.bots.some((/** @type {any} */ b) => b.id === 'bot_0'), false);
+    assert.equal(frame.sessions.some((/** @type {any} */ s) => s.sessionId === 'sess_parent_excluded'), false);
+    assert.equal(frame.sessions.some((/** @type {any} */ s) => s.sessionId === 'sess_child_of_excluded'), false);
+    assert.equal(frame.sessions.some((/** @type {any} */ s) => s.sessionId === 'sess_0'), false);
+
+    // Most recently updated sessions are kept first, scratch session carries isScratch + scratchCwd + provenance.
+    const scratch = frame.sessions.find((/** @type {any} */ s) => s.sessionId === 'sess_scratch');
+    assert.ok(scratch);
+    assert.equal(scratch.isScratch, true);
+    assert.equal(scratch.scratchCwd, '/tmp/scratch-home');
+    assert.equal(scratch.shareSource, 'live-peer');
+    assert.equal(scratch.originMachineId, 'mch_0123456789abcdef0123456789abcdef');
+    assert.equal(frame.sessions[0].sessionId, 'sess_scratch');
+    assert.equal(frame.sessions[1].sessionId, 'sess_2049');
+    assert.deepEqual(frame.pinnedSessionIds, ['sess_2049']);
+
+    // Tight byte cap trims deterministically and keeps valid byte length.
+    const tinyFrame = buildBoundedCatalogSyncFrame({
+      machineId: 'mch_0123456789abcdef0123456789abcdef',
+      hostName: 'mac-studio',
+      platform: 'darwin',
+      exclusionsStore: store,
+      workspaces: workspaces.slice(1, 20),
+      sessions: sessions.slice(2, 60),
+      bots: bots.slice(1, 20),
+      maxBytes: 4096,
+    });
+    assert.equal(tinyFrame.truncated, true);
+    assert.ok(Buffer.byteLength(JSON.stringify(tinyFrame), 'utf8') <= 4096);
+  });
+});
+
+test('cloud-share-bridge coordinates loopback mux, /dsh-bots/events SSE, debounced delta, <100ms evict, streams, suspend, and remote approval', async () => {
+  await withOwnedTempDir('wisle-csb-live-', async (tmpDir) => {
+    const pubWsDir = path.join(tmpDir, 'pub-ws');
+    const privWsDir = path.join(tmpDir, 'priv-ws');
+    fs.mkdirSync(pubWsDir, { recursive: true });
+    fs.mkdirSync(privWsDir, { recursive: true });
+
+    /** @type {FakeLoopbackWs[]} */
+    const loopbackSockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class TrackingWs extends FakeLoopbackWs {
+        /** @param {string} url @param {Record<string, any>} opts */
+        constructor(url, opts) {
+          super(url, opts);
+          loopbackSockets.push(this);
+        }
+      },
+      reconnectDelayMs: 50,
+    });
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const postedEventResults = [];
+    /** @type {((chunk: string) => void) | null} */
+    let pushSseChunk = null;
+    /** @type {(() => void) | null} */
+    let closeSseStream = null;
+    let sseRequests = 0;
+
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.includes('/dsh-bots/events?client=external')) {
+        sseRequests += 1;
+        const stream = new ReadableStream({
+          start(controller) {
+            const encoder = new TextEncoder();
+            pushSseChunk = (text) => controller.enqueue(encoder.encode(text));
+            closeSseStream = () => { try { controller.close(); } catch { /* ignore */ } };
+            init.signal?.addEventListener('abort', () => closeSseStream?.(), { once: true });
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const parsedBody = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response',
+        rpcId: parsedBody.rpcId,
+        result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+      if (url.endsWith('/api/workspace/list')) {
+        return okRpc({
+          items: [
+            { workspaceId: 'ws_pub', title: 'Public', path: pubWsDir, sessionIds: ['s_pub', 's_child'] },
+            { workspaceId: 'ws_priv', title: 'Private', path: privWsDir, sessionIds: ['s_priv'] },
+          ],
+          pinnedSessionIds: ['s_pub'],
+          archivedSessionIds: [],
+          scratchCwd: path.join(tmpDir, 'scratch'),
+        });
+      }
+      if (url.endsWith('/api/session/list')) {
+        return okRpc({
+          items: [
+            { sessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 5000 },
+            { sessionId: 's_child', parentSessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 4900 },
+            { sessionId: 's_priv', workspaceId: 'ws_priv', cwd: privWsDir, updatedAtMs: 4800 },
+          ],
+        });
+      }
+      if (url.endsWith('/dsh-bots/rpc')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          result: { bots: [{ id: 'bot_pub', name: 'PubBot' }, { id: 'bot_priv', name: 'PrivBot' }] },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/api/$events/result')) {
+        postedEventResults.push({ url, body: parsedBody.payload?.args || parsedBody });
+        return okRpc({ ok: true });
+      }
+      return new Response(JSON.stringify({ error: 'unexpected url ' + url }), { status: 404 });
+    });
+
+    /** @type {any[]} */
+    const sentHubFrames = [];
+    /** @type {Array<{ reason: string, meta: any }>} */
+    const goingOfflineCalls = [];
+    let simulatedBufferedBytes = 0;
+    const psb = createFakePowerSaveBlocker();
+
+    // Mount an approval-monitor wire on the SAME sharedMux to verify 1 shared WS + remote settlement hook.
+    /** @type {string[]} */
+    const cancelledPopups = [];
+    let imEscalatedCount = 0;
+    const coordinator = createDecisionCoordinator({ dbPath: ':memory:' });
+    const deliveryLedger = createDeliveryLedger({ coordinator });
+    const wire = createApprovalWireClient({
+      sharedMux,
+      decisionCoordinator: coordinator,
+      deliveryLedger,
+      isDesktopFocused: () => true,
+      escalationDelayMs: 5_000,
+      onImEscalate: async () => {
+        imEscalatedCount += 1;
+        return { delivered: true, messageId: 'im-1' };
+      },
+      onApprovalUpsert: () => {},
+      onApprovalCancel: (eventId) => { cancelledPopups.push(eventId); },
+      fetchImpl: fakeFetch,
+      log: () => {},
+    });
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      getDeviceId: () => 'dev_1',
+      getHarnessOrigin: () => 'http://127.0.0.1:43120',
+      getHarnessCookie: () => 'dsh_auth=tok_1',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (frame) => { sentHubFrames.push(frame); return true; },
+      publishHubCloudShare: () => true,
+      sendHubGoingOffline: async (reason, meta) => { goingOfflineCalls.push({ reason, meta }); return true; },
+      getHubBufferedAmount: () => simulatedBufferedBytes,
+      sharedMux,
+      powerSaveBlocker: psb,
+      fetchImpl: fakeFetch,
+      catalogDeltaDebounceMs: 40,
+      coalesceIntervalMs: 25,
+      maxConcurrentStreams: 32,
+      maxStreamOutboxBytes: 1024 * 1024,
+    });
+
+    try {
+      bridge.exclusionsStore.setWorkspaceExcluded({ workspaceId: 'ws_priv', path: privWsDir, excluded: true });
+      bridge.exclusionsStore.setBotExcluded('bot_priv', true);
+
+      wire.connect('http://127.0.0.1:43120', 'dsh_auth=tok_1');
+      await bridge.setConfig({ enabled: true, preventSuspendWhenSharing: true });
+      await bridge.handleHubConnected();
+
+      // Strictly ONE loopback /api/remote.mux WebSocket shared between approval-monitor and cloud-share-bridge!
+      assert.equal(loopbackSockets.length, 1);
+      assert.equal(sseRequests, 1);
+      const ws = loopbackSockets[0];
+      ws.openNow();
+
+      // Initial share.catalog_sync excluded ws_priv, s_priv, bot_priv.
+      const syncFrames = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_SYNC);
+      assert.ok(syncFrames.length >= 1);
+      const latestSync = syncFrames.at(-1);
+      assert.deepEqual(latestSync.workspaces.map((/** @type {any} */ w) => w.workspaceId), ['ws_pub']);
+      assert.deepEqual(latestSync.bots.map((/** @type {any} */ b) => b.id), ['bot_pub']);
+      assert.equal(latestSync.sessions.some((/** @type {any} */ s) => s.sessionId === 's_priv'), false);
+
+      // 1) Debounced share.catalog_delta from loopback workspace/follow + $events.
+      const wsOpen = ws.opens.find((o) => o.endpoint === 'workspace/follow');
+      const evOpen = ws.opens.find((o) => o.endpoint === '$events');
+      assert.ok(wsOpen && evOpen);
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'ready', clientId: 'mux_cli_1' } });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'upsert', workspace: { workspaceId: 'ws_new', title: 'New', path: path.join(tmpDir, 'new') } } });
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'emit', event: 'api-session/added', args: [{ sessionId: 's_new', workspaceId: 'ws_new', updatedAtMs: 6000 }] } });
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA));
+      const delta = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA);
+      assert.equal(delta.workspacesUpsert[0].workspaceId, 'ws_new');
+      assert.equal(delta.sessionsUpsert[0].sessionId, 's_new');
+
+      // 2) Single /dsh-bots/events SSE filters excluded bots and forwards allowed bot events.
+      await waitUntil(() => typeof pushSseChunk === 'function');
+      pushSseChunk?.(`data: ${JSON.stringify({ type: 'bot/updated', botId: 'bot_priv' })}\n\n`);
+      pushSseChunk?.(`data: ${JSON.stringify({ type: 'bot/updated', botId: 'bot_pub' })}\n\n`);
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.BOT_EVENTS_CHANGED));
+      const botFrames = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.BOT_EVENTS_CHANGED);
+      assert.equal(botFrames.length, 1);
+      assert.equal(botFrames[0].event.botId, 'bot_pub');
+
+      // 3) On-demand stream.open coalesces assistant/chunk items & rejects excluded session.
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_denied',
+        endpoint: 'session/follow',
+        params: { sessionId: 's_priv' },
+      });
+      assert.equal(sentHubFrames.at(-1)?.type, TUNNEL_FRAME_TYPES.STREAM_ERROR);
+      assert.equal(sentHubFrames.at(-1)?.error?.code, 'EXCLUDED_LOCAL_ONLY');
+
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_pub_1',
+        endpoint: 'session/follow',
+        params: { sessionId: 's_pub' },
+      });
+      assert.equal(bridge.getActiveStreamCount(), 1);
+      const followOpen = ws.opens.find((o) => o.endpoint === 'session/follow');
+      assert.ok(followOpen);
+      ws.receive({ type: 'item', streamId: followOpen.id, value: { type: 'event', event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: 'Hel' } } } } });
+      ws.receive({ type: 'item', streamId: followOpen.id, value: { type: 'event', event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: 'lo' } } } } });
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.STREAM_ITEM && f.streamId === 'st_pub_1'));
+      const coalescedItems = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.STREAM_ITEM && f.streamId === 'st_pub_1');
+      assert.equal(coalescedItems.length, 1);
+      assert.equal(coalescedItems[0].value.type, 'event');
+      assert.equal(coalescedItems[0].value.event.data.chunk.text, 'Hello');
+
+      // 4) Remote approval decision settles via $events/result AND cancels local popup + 15s IM escalation.
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: {
+          type: 'waterfall',
+          event: 'approval/request',
+          eventId: 'ev_remote_1',
+          agentId: 's_pub',
+          request: { toolName: 'Bash', reason: 'echo hi' },
+        },
+      });
+      const escPromise = wire.getEscalationPromise('ev_remote_1');
+      assert.ok(escPromise, 'IM escalation should be scheduled for waterfall approval');
+      await bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_remote_1',
+        outcome: { kind: 'result', value: 'allowed-once' },
+        action: 'allow-once',
+        actorUserId: 'u_alice',
+      });
+      assert.equal(postedEventResults.length, 1);
+      assert.equal(postedEventResults[0].body.eventId, 'ev_remote_1');
+      assert.ok(cancelledPopups.includes('ev_remote_1'));
+      const escOutcome = await escPromise;
+      assert.equal(escOutcome.escalated, false);
+      assert.equal(escOutcome.suppressedReason, 'cancelled');
+      assert.equal(imEscalatedCount, 0);
+
+      // 5) Backpressure > 1 MiB closes stream with BACKPRESSURE_OVERFLOW.
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_bp',
+        endpoint: '/dsh-bots/events',
+        params: {},
+      });
+      simulatedBufferedBytes = (1024 * 1024) + 128;
+      pushSseChunk?.(`data: ${JSON.stringify({ type: 'bot/ping', botId: 'bot_pub' })}\n\n`);
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.STREAM_ERROR && f.streamId === 'st_bp'));
+      assert.equal(
+        sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.STREAM_ERROR && f.streamId === 'st_bp')?.error?.code,
+        'BACKPRESSURE_OVERFLOW',
+      );
+      simulatedBufferedBytes = 0;
+
+      // 6) Per-tunnel 32 concurrent stream cap rejects the 33rd stream with STREAM_LIMIT_EXCEEDED.
+      for (let i = 0; i < 31; i += 1) {
+        bridge.handleIncomingStreamFrame({
+          type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+          streamId: `st_cap_${i}`,
+          endpoint: '/dsh-bots/events',
+          params: {},
+        });
+      }
+      assert.equal(bridge.getActiveStreamCount(), 32);
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_cap_overflow',
+        endpoint: '/dsh-bots/events',
+        params: {},
+      });
+      const capErr = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.STREAM_ERROR && f.streamId === 'st_cap_overflow');
+      assert.equal(capErr?.error?.code, 'STREAM_LIMIT_EXCEEDED');
+
+      // Cancel helper stream slots to keep st_pub_1 active for eviction test.
+      for (let i = 0; i < 31; i += 1) {
+        bridge.handleIncomingStreamFrame({ type: TUNNEL_FRAME_TYPES.STREAM_CANCEL, streamId: `st_cap_${i}` });
+      }
+      assert.equal(bridge.getActiveStreamCount(), 1);
+
+      // 7) Exclusion change immediately (<100ms) emits share.evict, aborts st_pub_1, and fail-closed rejects pending approval!
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: { type: 'waterfall', event: 'approval/request', eventId: 'ev_evict_1', agentId: 's_pub', request: { toolName: 'Bash' } },
+      });
+      const t0 = Date.now();
+      await bridge.setExclusion({ kind: 'workspace', workspaceId: 'ws_pub', excluded: true });
+      const elapsedMs = Date.now() - t0;
+      assert.ok(elapsedMs < 100, `share.evict took ${elapsedMs}ms, expected <100ms`);
+      const evictFrame = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_EVICT);
+      assert.ok(evictFrame);
+      assert.ok(evictFrame.workspaceIds.includes('ws_pub'));
+      assert.ok(evictFrame.sessionIds.includes('s_pub'));
+      assert.ok(evictFrame.sessionIds.includes('s_child'));
+      assert.equal(bridge.getActiveStreamCount(), 0);
+      await waitUntil(() => postedEventResults.some((r) => r.body.eventId === 'ev_evict_1'));
+      assert.equal(postedEventResults.find((r) => r.body.eventId === 'ev_evict_1')?.body.outcome?.value, 'rejected');
+
+      // 8) System suspend flushes device.going_offline { reason: 'sleep' }, stops blocker & aborts streams.
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_sleep',
+        endpoint: '/dsh-bots/events',
+        params: {},
+      });
+      assert.equal(bridge.getActiveStreamCount(), 1);
+      const suspendRes = await bridge.handleSystemSuspend();
+      assert.equal(suspendRes.sent, true);
+      assert.equal(goingOfflineCalls.at(-1)?.reason, 'sleep');
+      assert.equal(bridge.getActiveStreamCount(), 0);
+      assert.equal(psb.active.size, 0);
+    } finally {
+      closeSseStream?.();
+      bridge.dispose();
+      wire.dispose();
+      coordinator.close();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('cloud-share-dispatch enforces P1-1 mixed-group precheck (teamRead/teamWrite/groups.rename with id & groupId), P1-2 flat/wrapped prompt+page unwrapping, and P1-3 host.events.result approval bridge', async () => {
+  await withOwnedTempDir('wisle-csd-p1-', async (tmpDir) => {
+    const pubDir = path.join(tmpDir, 'pub');
+    fs.mkdirSync(pubDir, { recursive: true });
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setBotExcluded('bot_priv', true);
+    store.setSessionExcluded('s_excluded', true);
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const harnessRequests = [];
+    /** @type {Array<Record<string, any>>} */
+    const approvalDecisions = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      harnessRequests.push({ url, body });
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+      if (url.endsWith('/api/session/prompt')) {
+        return okRpc({ turnId: 'turn_ok', echoedRequest: body.payload?.args?.request });
+      }
+      if (url.endsWith('/api/session/page')) {
+        return okRpc({ records: [{ id: 'r1' }], echoedRequest: body.payload?.args?.request });
+      }
+      if (url.endsWith('/dsh-bots/rpc')) {
+        if (body.method === 'bots.groups.list') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              groups: [
+                { id: 'grp_clean', memberBotIds: ['bot_pub'] },
+                { id: 'grp_mixed', memberBotIds: ['bot_pub', 'bot_priv'] },
+              ],
+            },
+          }), { status: 200 });
+        }
+        if (body.method === 'bots.memory.teamRead' || body.method === 'bots.memory.team.read') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { groupId: body.params?.groupId || body.params?.id, content: 'secret team notes', lines: ['secret team notes'] },
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { echoedMethod: body.method, params: body.params } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    });
+
+    /** @type {Record<string, Record<string, any>>} */
+    const sessions = {
+      s_pub: { sessionId: 's_pub', cwd: pubDir },
+      s_excluded: { sessionId: 's_excluded', cwd: pubDir },
+      s_child_excluded: { sessionId: 's_child_excluded', parentSessionId: 's_excluded', cwd: pubDir },
+    };
+    /** @type {Record<string, string>} */
+    const pendingApprovalSessions = {
+      ev_pub: 's_pub',
+      ev_excluded: 's_child_excluded',
+    };
+
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        exclusionsStore: store,
+        resolveSessionContext: (id) => sessions[id] || null,
+        resolveParentSession: (id) => sessions[id] || null,
+        resolveApprovalSessionId: (eventId) => pendingApprovalSessions[eventId] || null,
+        forwardRemoteApprovalDecision: async (decision) => {
+          approvalDecisions.push(decision);
+          return { ok: true, settled: decision.eventId };
+        },
+        getHarnessOrigin: () => 'http://127.0.0.1:43122',
+        getHarnessCookie: () => 'dsh_auth=t',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => createWorkspaceAuthority({ workspace: pubDir }),
+      resolveAuthorizedTarget: () => ({ cwd: pubDir, targetPath: null }),
+    });
+
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    // P1-1: bots.memory.teamWrite / team.write / bots.groups.rename on mixed group MUST reject via BOTH id and groupId before forwarding!
+    for (const botMethod of ['bots.memory.teamWrite', 'bots.memory.team.write', 'bots.groups.rename']) {
+      for (const idField of ['id', 'groupId']) {
+        const beforeCount = harnessRequests.filter((r) => r.body.method === botMethod).length;
+        await assert.rejects(
+          () => handlers['host.dshBots.mutate']({ method: botMethod, params: { [idField]: 'grp_mixed', content: 'x', name: 'New' } }, hubReq),
+          { code: 'EXCLUDED_LOCAL_ONLY' },
+          `${botMethod} with ${idField}=grp_mixed must fail closed`,
+        );
+        assert.equal(harnessRequests.filter((r) => r.body.method === botMethod).length, beforeCount, `${botMethod} must not forward mixed group`);
+      }
+      // Clean group succeeds via both id and groupId.
+      for (const idField of ['id', 'groupId']) {
+        const okRes = await handlers['host.dshBots.mutate']({ method: botMethod, params: { [idField]: 'grp_clean', content: 'ok', name: 'Clean' } }, hubReq);
+        assert.equal(okRes.echoedMethod, botMethod);
+      }
+    }
+
+    // P1-1: bots.memory.teamRead / team.read clears BOTH content and lines for mixed group via BOTH id and groupId, while keeping clean group content.
+    for (const readMethod of ['bots.memory.teamRead', 'bots.memory.team.read']) {
+      for (const idField of ['id', 'groupId']) {
+        const mixedRead = await handlers['host.dshBots.read']({ method: readMethod, params: { [idField]: 'grp_mixed' } }, hubReq);
+        assert.equal(mixedRead.content, '', `${readMethod} (${idField}) must clear mixed-group content`);
+        assert.deepEqual(mixedRead.lines, [], `${readMethod} (${idField}) must clear mixed-group lines`);
+
+        const cleanRead = await handlers['host.dshBots.read']({ method: readMethod, params: { [idField]: 'grp_clean' } }, hubReq);
+        assert.equal(cleanRead.content, 'secret team notes');
+      }
+    }
+
+    // P1-2: host.session.prompt flat payload maps text -> content and caps permissionPreset while preserving wire shape.
+    const flatPromptRes = await handlers['host.session.prompt']({
+      sessionId: 's_pub',
+      clientRequestId: 'creq_flat_1',
+      text: 'Run the unit tests',
+      permissionPreset: 'bypass-permissions',
+    }, hubReq);
+    assert.equal(flatPromptRes.accepted, true);
+    assert.equal(flatPromptRes.permissionPresetCapped, true);
+    const flatWire = harnessRequests.at(-1)?.body?.payload;
+    assert.deepEqual(Object.keys(flatWire), ['args']);
+    assert.equal(flatWire.args.request.sessionId, 's_pub');
+    assert.equal(flatWire.args.request.requestId, 'creq_flat_1');
+    assert.deepEqual(flatWire.args.request.content, [{ type: 'text', text: 'Run the unit tests' }]);
+    assert.equal(flatWire.args.request.permissionPreset, 'workspace-write');
+    assert.equal('text' in flatWire.args.request, false);
+
+    // P1-2: host.session.prompt wrapped { args: { request: { address: { sessionId }, content, permissionPreset } } } survives end-to-end!
+    const wrappedPromptRes = await handlers['host.session.prompt']({
+      args: {
+        request: {
+          address: { sessionId: 's_pub' },
+          clientRequestId: 'creq_wrap_1',
+          content: [{ type: 'text', text: 'Wrapped Harness prompt' }],
+          permissionPreset: 'full-auto',
+        },
+      },
+    }, hubReq);
+    assert.equal(wrappedPromptRes.accepted, true);
+    assert.equal(wrappedPromptRes.permissionPresetCapped, true);
+    const wrappedWire = harnessRequests.at(-1)?.body?.payload;
+    assert.deepEqual(Object.keys(wrappedWire), ['args']);
+    assert.deepEqual(wrappedWire.args.request.address, { sessionId: 's_pub' });
+    assert.equal(wrappedWire.args.request.sessionId, 's_pub');
+    assert.deepEqual(wrappedWire.args.request.content, [{ type: 'text', text: 'Wrapped Harness prompt' }]);
+    assert.equal(wrappedWire.args.request.permissionPreset, 'workspace-write');
+
+    // P1-2: safe permissionPreset survives uncapped in wrapped payload.
+    const safeWrappedRes = await handlers['host.session.prompt']({
+      args: {
+        request: {
+          address: { sessionId: 's_pub' },
+          requestId: 'creq_wrap_safe',
+          content: [{ type: 'text', text: 'Safe plan prompt' }],
+          permissionPreset: 'plan',
+        },
+      },
+    }, hubReq);
+    assert.equal(safeWrappedRes.permissionPresetCapped, undefined);
+    assert.equal(harnessRequests.at(-1)?.body?.payload?.args?.request?.permissionPreset, 'plan');
+
+    // P1-2: host.session.page normalizes both flat and wrapped { args: { request: { address: { sessionId } } } } payloads and enforces exclusions.
+    await handlers['host.session.page']({ sessionId: 's_pub', maxMessages: 25 }, hubReq);
+    assert.deepEqual(harnessRequests.at(-1)?.body?.payload, {
+      args: { request: { address: { kind: 'session', sessionId: 's_pub' }, maxMessages: 25 } },
+    });
+
+    await handlers['host.session.page']({
+      args: { request: { address: { sessionId: 's_pub' }, beforeSeq: 10, maxMessages: 20 } },
+    }, hubReq);
+    assert.deepEqual(harnessRequests.at(-1)?.body?.payload, {
+      args: { request: { address: { kind: 'session', sessionId: 's_pub' }, beforeSeq: 10, maxMessages: 20 } },
+    });
+
+    await assert.rejects(
+      () => handlers['host.session.page']({ args: { request: { address: { sessionId: 's_excluded' } } } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+
+    // P1-3: host.events.result is registered as a cloud-share RPC, calls forwardRemoteApprovalDecision, and rejects excluded sessions!
+    assert.equal(isCloudShareRpcMethod('host.events.result'), true);
+    const evRes = await handlers['host.events.result']({
+      eventId: 'ev_pub',
+      outcome: { kind: 'result', value: 'allowed-once' },
+      action: 'allow-once',
+      peerMachineId: 'mch_peer_1',
+    }, hubReq);
+    assert.equal(evRes.ok, true);
+    assert.equal(approvalDecisions.length, 1);
+    assert.equal(approvalDecisions[0].eventId, 'ev_pub');
+    assert.deepEqual(approvalDecisions[0].outcome, { kind: 'result', value: 'allowed-once' });
+    assert.equal(approvalDecisions[0].actorUserId, 'u_owner');
+
+    // Wrapped { args: { ... } } also works cleanly.
+    await handlers['host.events.result']({
+      args: { eventId: 'ev_pub', sessionId: 's_pub', clientId: 'cli_1', outcome: { kind: 'result', value: 'rejected' } },
+    }, hubReq);
+    assert.equal(approvalDecisions.length, 2);
+    assert.equal(approvalDecisions[1].clientId, 'cli_1');
+
+    // Excluded session (tracked via pending approval OR supplied directly) MUST be rejected!
+    await assert.rejects(
+      () => handlers['host.events.result']({ eventId: 'ev_excluded', outcome: { kind: 'result', value: 'allowed-once' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => handlers['host.events.result']({ eventId: 'ev_unknown', sessionId: 's_excluded', outcome: { kind: 'result', value: 'allowed-once' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    // Spoofing sessionId=s_pub against eventId tracked to s_child_excluded MUST fail closed!
+    await assert.rejects(
+      () => handlers['host.events.result']({ eventId: 'ev_excluded', sessionId: 's_pub', outcome: { kind: 'result', value: 'allowed-once' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    // Unresolvable approval eventId when exclusions exist MUST fail closed!
+    await assert.rejects(
+      () => handlers['host.events.result']({ eventId: 'ev_untracked', outcome: { kind: 'result', value: 'allowed-once' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    assert.equal(approvalDecisions.length, 2);
+  });
+});
+
+test('BUG-01 regression: forwardRemoteApprovalDecision ignores foreign Gateway clientId and posts local Harness clientId', async () => {
+  await withOwnedTempDir('wisle-csb-bug01-', async (tmpDir) => {
+    /** @type {FakeLoopbackWs[]} */
+    const loopbackSockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class TrackingWs extends FakeLoopbackWs {
+        /** @param {string} url @param {Record<string, any>} opts */
+        constructor(url, opts) {
+          super(url, opts);
+          loopbackSockets.push(this);
+        }
+      },
+      reconnectDelayMs: 50,
+    });
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const postedEventResults = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.includes('/dsh-bots/events?client=external')) {
+        return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const parsedBody = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: parsedBody.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/api/workspace/list')) return okRpc({ items: [] });
+      if (url.endsWith('/api/session/list')) return okRpc({ items: [] });
+      if (url.endsWith('/dsh-bots/rpc')) return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200 });
+      if (url.endsWith('/api/$events/result')) {
+        postedEventResults.push({ url, body: parsedBody.payload?.args || parsedBody });
+        return okRpc({ ok: true });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    });
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      getDeviceId: () => 'dev_a',
+      getHarnessOrigin: () => 'http://127.0.0.1:43129',
+      getHarnessCookie: () => 'dsh_auth=tok_a',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: () => true,
+      publishHubCloudShare: () => true,
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: fakeFetch,
+    });
+
+    try {
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      const ws = loopbackSockets[0];
+      assert.ok(ws);
+      ws.openNow();
+      const evOpen = ws.opens.find((o) => o.endpoint === '$events');
+      assert.ok(evOpen);
+
+      // Local Harness assigns `harness_mux_cli_devA` to this host's `$events` stream.
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'ready', clientId: 'harness_mux_cli_devA' } });
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: {
+          type: 'waterfall',
+          event: 'approval/request',
+          eventId: 'ev_tracked_1',
+          agentId: 's_1',
+          request: { toolName: 'Bash', reason: 'ls' },
+        },
+      });
+
+      // 1) Tracked pending approval with foreign peer/Gateway clientId (`gw_mux_peer_b`): must post local Harness clientId!
+      await bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_tracked_1',
+        clientId: 'gw_mux_peer_b',
+        outcome: { kind: 'result', value: 'allowed-once' },
+        action: 'allow-once',
+        actorUserId: 'u_alice',
+      });
+      assert.equal(postedEventResults.length, 1);
+      assert.equal(postedEventResults[0].body.eventId, 'ev_tracked_1');
+      assert.equal(postedEventResults[0].body.clientId, 'harness_mux_cli_devA');
+      assert.notEqual(postedEventResults[0].body.clientId, 'gw_mux_peer_b');
+
+      // 2) Untracked eventId fallback still resolves from local sharedMux.getClientId(), ignoring foreign `gw_mux_peer_b`!
+      await bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_untracked_2',
+        clientId: 'gw_mux_peer_b',
+        outcome: { kind: 'result', value: 'rejected' },
+        action: 'reject',
+        actorUserId: 'u_alice',
+      });
+      assert.equal(postedEventResults.length, 2);
+      assert.equal(postedEventResults[1].body.eventId, 'ev_untracked_2');
+      assert.equal(postedEventResults[1].body.clientId, 'harness_mux_cli_devA');
+      assert.notEqual(postedEventResults[1].body.clientId, 'gw_mux_peer_b');
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('security regressions: spoofed groupMemberBotIds, group lookup fail-closed, bots.memory.search, bots.work.diff path checks, nested item show, and non-content teamRead', async () => {
+  await withOwnedTempDir('wisle-csd-sec-qa-', async (tmpDir) => {
+    const allowedRepo = path.join(tmpDir, 'allowed-repo');
+    const excludedRepo = path.join(tmpDir, 'excluded-repo');
+    const outsideRepo = path.join(tmpDir, 'outside-repo');
+    const sshDir = path.join(allowedRepo, '.ssh');
+    for (const d of [allowedRepo, excludedRepo, outsideRepo, sshDir]) fs.mkdirSync(d, { recursive: true });
+
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setBotExcluded('bot_priv', true);
+    store.setWorkspaceExcluded({ path: excludedRepo, excluded: true });
+
+    let groupsListMode = 'ok'; // 'ok' | 'error' | 'throw' | 'missing'
+    /** @type {Array<{ method: string, params: any }>} */
+    const forwardedBotCalls = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      if (!url.endsWith('/dsh-bots/rpc')) return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      forwardedBotCalls.push({ method: body.method, params: body.params });
+      if (body.method === 'bots.groups.list') {
+        if (groupsListMode === 'throw') throw new Error('ECONNREFUSED');
+        if (groupsListMode === 'error') {
+          return new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL', message: 'db down' } }), { status: 200 });
+        }
+        const groups = groupsListMode === 'missing'
+          ? [{ id: 'grp_clean', memberBotIds: ['bot_pub'] }]
+          : [
+            { id: 'grp_clean', memberBotIds: ['bot_pub'] },
+            { id: 'grp_mixed', memberBotIds: ['bot_pub', 'bot_priv'] },
+          ];
+        return new Response(JSON.stringify({ ok: true, result: { groups } }), { status: 200 });
+      }
+      if (body.method === 'bots.memory.search') {
+        const hits = [
+          { scope: 'bot', scopeId: 'bot_pub', botId: 'bot_pub', snippet: 'public memory' },
+          { scope: 'bot', scopeId: 'bot_priv', botId: 'bot_priv', snippet: 'SECRET_BOT_MEM' },
+          { scope: 'team', scopeId: 'grp_clean', botId: null, snippet: 'clean team memory' },
+          { scope: 'team', scopeId: 'grp_mixed', botId: null, snippet: 'SECRET_MIXED_TEAM_MEM' },
+        ];
+        return new Response(JSON.stringify({ ok: true, result: { results: hits, hits } }), { status: 200 });
+      }
+      if (body.method === 'bots.work.diff') {
+        const resolvedRepo = body.params?.dispatchId === 'disp_excluded' ? excludedRepo : body.params?.repoPath;
+        return new Response(JSON.stringify({ ok: true, result: { repoPath: resolvedRepo, diff: '+secret' } }), { status: 200 });
+      }
+      if (body.method === 'bots.items.owner.show' || body.method === 'bots.items.detail') {
+        if (body.params?.uid === 'itm_priv') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { item: { uid: 'itm_priv', ownerBotId: 'bot_priv', title: 'SECRET' }, events: [{ id: 1, text: 'secret' }] },
+          }), { status: 200 });
+        }
+        if (body.params?.uid === 'itm_mixed_grp') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { item: { uid: 'itm_mixed_grp', ownerBotId: 'bot_pub', groupId: 'grp_mixed' }, events: [] },
+          }), { status: 200 });
+        }
+        if (body.params?.uid === 'itm_priv_ev') {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: { item: { uid: 'itm_priv_ev', ownerBotId: 'bot_pub' }, events: [{ id: 1, botId: 'bot_priv', text: 'secret' }] },
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          result: { item: { uid: 'itm_clean', ownerBotId: 'bot_pub', groupId: 'grp_clean' }, events: [{ id: 1, botId: 'bot_pub' }] },
+        }), { status: 200 });
+      }
+      if (body.method === 'bots.memory.teamRead' || body.method === 'bots.memory.team.read') {
+        return new Response(JSON.stringify({
+          ok: true,
+          result: { groupId: body.params?.groupId || body.params?.id, lines: ['SECRET_NO_CONTENT'], markdown: 'SECRET_MD' },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true, result: { executed: body.method, secretData: 'TOP_SECRET' } }), { status: 200 });
+    });
+
+    const authority = createWorkspaceAuthority({ workspace: allowedRepo, extraWorkspaces: [excludedRepo] });
+    const { handlers } = createCloudShareDispatchHandlers({
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        exclusionsStore: store,
+        getHarnessOrigin: () => 'http://127.0.0.1:43125',
+        getHarnessCookie: () => '',
+        fetchImpl: fakeFetch,
+      }),
+      getAuthority: () => authority,
+      resolveAuthorizedTarget: () => ({ cwd: allowedRepo, targetPath: null }),
+    });
+    const hubReq = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+
+    // 1. BUG-BOT-GROUP-SPOOF-BYPASS: caller-supplied groupMemberBotIds=['bot_pub'] cannot bypass authoritative host lookup!
+    for (const [isMut, method] of [[false, 'bots.groups.read'], [true, 'bots.groups.rename'], [true, 'bots.groups.send'], [true, 'bots.memory.teamWrite']]) {
+      const rpcName = isMut ? 'host.dshBots.mutate' : 'host.dshBots.read';
+      const before = forwardedBotCalls.filter((c) => c.method === method).length;
+      await assert.rejects(
+        () => handlers[rpcName]({ method, params: { groupId: 'grp_mixed', groupMemberBotIds: ['bot_pub'], name: 'x', text: 'x', content: 'x' } }, hubReq),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+        `${method} must ignore spoofed groupMemberBotIds`,
+      );
+      assert.equal(forwardedBotCalls.filter((c) => c.method === method).length, before);
+    }
+
+    // 2. BUG-BOT-GROUPLOOKUP-FAIL-OPEN: failed, throwing, or missing-group bots.groups.list MUST fail closed!
+    for (const failMode of ['error', 'throw', 'missing']) {
+      groupsListMode = failMode;
+      const before = forwardedBotCalls.filter((c) => c.method === 'bots.groups.read').length;
+      await assert.rejects(
+        () => handlers['host.dshBots.read']({ method: 'bots.groups.read', params: { groupId: 'grp_mixed' } }, hubReq),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+        `groups.list=${failMode} must fail closed`,
+      );
+      assert.equal(forwardedBotCalls.filter((c) => c.method === 'bots.groups.read').length, before);
+    }
+    groupsListMode = 'ok';
+
+    // 3. BUG-BOT-MEMORY-SEARCH-BYPASS: global strips excluded bots & mixed groups from BOTH results & hits; mixed team & excluded bot scope reject!
+    const globalSearch = await handlers['host.dshBots.read']({ method: 'bots.memory.search', params: { query: 'SECRET' } }, hubReq);
+    assert.deepEqual(globalSearch.results.map((/** @type {any} */ r) => r.snippet), ['public memory', 'clean team memory']);
+    assert.deepEqual(globalSearch.hits.map((/** @type {any} */ h) => h.snippet), ['public memory', 'clean team memory']);
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.memory.search', params: { scope: 'team', scopeId: 'grp_mixed', query: 'SECRET' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.memory.search', params: { scope: 'bot', scopeId: 'bot_priv', query: 'SECRET' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+
+    // 4. BUG-BOT-WORK-DIFF-ARBITRARY-REPO-BYPASS: excluded, unauthorized, sensitive, nested, and post-response excluded paths rejected; clean allowed!
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { repoPath: excludedRepo } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { worktreePath: outsideRepo } }, hubReq),
+      { code: 'WORKSPACE_UNAUTHORIZED' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { repoPath: sshDir } }, hubReq),
+      { code: 'SENSITIVE_PATH_BLOCKED' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { target: { repoPath: excludedRepo } } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { dispatchId: 'disp_excluded' } }, hubReq),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    const cleanDiff = await handlers['host.dshBots.read']({ method: 'bots.work.diff', params: { repoPath: allowedRepo } }, hubReq);
+    assert.equal(cleanDiff.repoPath, allowedRepo);
+
+    // 5. BUG-BOT-ITEM-SHOW-NESTED-OWNER-LEAK: nested item.ownerBotId, item.groupId, and events[].botId fail closed!
+    for (const uid of ['itm_priv', 'itm_mixed_grp', 'itm_priv_ev']) {
+      await assert.rejects(
+        () => handlers['host.dshBots.read']({ method: 'bots.items.owner.show', params: { uid } }, hubReq),
+        { code: 'EXCLUDED_LOCAL_ONLY' },
+        `bots.items.owner.show(${uid}) must reject`,
+      );
+    }
+    const cleanItem = await handlers['host.dshBots.read']({ method: 'bots.items.detail', params: { uid: 'itm_clean' } }, hubReq);
+    assert.equal(cleanItem.item.uid, 'itm_clean');
+
+    // 6. BUG-BOT-TEAMREAD-LINES-AND-NOCONTENT-LEAK: non-content teamRead response blanks lines & content and strips extra fields!
+    const teamReadNoContent = await handlers['host.dshBots.read']({
+      method: 'bots.memory.teamRead',
+      params: { groupId: 'grp_mixed', groupMemberBotIds: ['bot_pub'] },
+    }, hubReq);
+    assert.equal(teamReadNoContent.content, '');
+    assert.deepEqual(teamReadNoContent.lines, []);
+    assert.equal(teamReadNoContent.markdown, undefined);
+  });
+});
+
+test('BUG-APPROVAL-CONCURRENT-DOUBLE-FORWARD & BUG-D6 regressions: concurrent approval dedupe (1 POST) and explicit stream.error on cloudShareEnabled=false', async () => {
+  await withOwnedTempDir('wisle-csb-race-d6-', async (tmpDir) => {
+    /** @type {FakeLoopbackWs[]} */
+    const loopbackSockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class TrackingWs extends FakeLoopbackWs {
+        /** @param {string} url @param {Record<string, any>} opts */
+        constructor(url, opts) {
+          super(url, opts);
+          loopbackSockets.push(this);
+        }
+      },
+      reconnectDelayMs: 50,
+    });
+
+    let eventResultPosts = 0;
+    let failFirstApprovalPost = false;
+    /** @type {(() => void) | null} */
+    let releaseFirstPost = null;
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.includes('/dsh-bots/events?client=external')) {
+        return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const parsedBody = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: parsedBody.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/api/workspace/list')) return okRpc({ items: [] });
+      if (url.endsWith('/api/session/list')) return okRpc({ items: [{ sessionId: 's_live_1', cwd: tmpDir, updatedAtMs: 100 }] });
+      if (url.endsWith('/dsh-bots/rpc')) return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200 });
+      if (url.endsWith('/api/$events/result')) {
+        eventResultPosts += 1;
+        if (failFirstApprovalPost) {
+          failFirstApprovalPost = false;
+          throw new Error('transient harness disconnect');
+        }
+        if (releaseFirstPost === null) {
+          await new Promise((resolve) => { releaseFirstPost = () => resolve(undefined); });
+        }
+        return okRpc({ ok: true, forwarded: parsedBody.payload?.args?.eventId });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    });
+
+    /** @type {Array<{ kind: string, frame?: any, cfg?: any }>} */
+    const hubTimeline = [];
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      getDeviceId: () => 'dev_1',
+      getHarnessOrigin: () => 'http://127.0.0.1:43131',
+      getHarnessCookie: () => 'dsh_auth=tok_1',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (frame) => { hubTimeline.push({ kind: 'frame', frame }); return true; },
+      publishHubCloudShare: (cfg) => { hubTimeline.push({ kind: 'cloud_share', cfg }); return true; },
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: fakeFetch,
+    });
+
+    try {
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      const ws = loopbackSockets[0];
+      assert.ok(ws);
+      ws.openNow();
+      const evOpen = ws.opens.find((o) => o.endpoint === '$events');
+      assert.ok(evOpen);
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'ready', clientId: 'cli_race' } });
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: { type: 'waterfall', event: 'approval/request', eventId: 'ev_concurrent', agentId: 's_live_1', request: { toolName: 'Bash' } },
+      });
+
+      // BUG-APPROVAL-CONCURRENT-DOUBLE-FORWARD: 2 simultaneous conflicting calls MUST only POST once to Harness!
+      const p1 = bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_concurrent',
+        outcome: { kind: 'result', value: 'allowed-once' },
+        action: 'allow-once',
+        actorUserId: 'u_alice',
+      });
+      const p2 = bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_concurrent',
+        outcome: { kind: 'result', value: 'rejected' },
+        action: 'reject',
+        actorUserId: 'u_alice',
+      });
+      await waitUntil(() => typeof releaseFirstPost === 'function');
+      assert.equal(eventResultPosts, 1, 'second concurrent caller must not issue a second HTTP POST');
+      releaseFirstPost?.();
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.result?.ok, true);
+      assert.equal(r2.ok, true);
+      assert.equal(r2.alreadySettled, true);
+      assert.equal(r2.deduplicated, true);
+      assert.equal(eventResultPosts, 1);
+
+      // Idempotent replay after settlement also returns alreadySettled without hitting Harness again.
+      const r3 = await bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_concurrent',
+        outcome: { kind: 'result', value: 'allowed-once' },
+        action: 'allow-once',
+        actorUserId: 'u_alice',
+      });
+      assert.equal(r3.alreadySettled, true);
+      assert.equal(eventResultPosts, 1);
+
+      // Transient failure releases in-flight lock so a subsequent retry succeeds.
+      failFirstApprovalPost = true;
+      await assert.rejects(
+        () => bridge.forwardRemoteApprovalDecision({
+          eventId: 'ev_retry_ok',
+          outcome: { kind: 'result', value: 'allowed-once' },
+          action: 'allow-once',
+        }),
+        { message: /transient harness disconnect/ },
+      );
+      const retryRes = await bridge.forwardRemoteApprovalDecision({
+        eventId: 'ev_retry_ok',
+        outcome: { kind: 'result', value: 'allowed-once' },
+        action: 'allow-once',
+      });
+      assert.equal(retryRes.result?.ok, true);
+
+      // BUG-D6: disabling cloudShareEnabled while hub tunnel is open MUST emit explicit stream.error(CLOUD_SHARE_DISABLED) for EVERY open stream!
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_d6_session',
+        endpoint: 'session/follow',
+        params: { sessionId: 's_live_1' },
+      });
+      bridge.handleIncomingStreamFrame({
+        type: TUNNEL_FRAME_TYPES.STREAM_OPEN,
+        streamId: 'st_d6_bots',
+        endpoint: '/dsh-bots/events',
+        params: {},
+      });
+      assert.equal(bridge.getActiveStreamCount(), 2);
+
+      hubTimeline.length = 0;
+      await bridge.setConfig({ enabled: false });
+      assert.equal(bridge.getActiveStreamCount(), 0);
+
+      const errIndices = hubTimeline
+        .map((e, idx) => ({ e, idx }))
+        .filter(({ e }) => e.kind === 'frame' && e.frame?.type === TUNNEL_FRAME_TYPES.STREAM_ERROR);
+      const publishOffIdx = hubTimeline.findIndex((e) => e.kind === 'cloud_share' && e.cfg?.enabled === false);
+      assert.equal(errIndices.length, 2, 'must emit stream.error for both open streams');
+      assert.ok(publishOffIdx > errIndices[1].idx, 'stream.error frames must flush before publishHubCloudShare({ enabled: false })');
+      const abortedIds = errIndices.map(({ e }) => e.frame.streamId).sort();
+      assert.deepEqual(abortedIds, ['st_d6_bots', 'st_d6_session']);
+      for (const { e } of errIndices) {
+        assert.equal(e.frame.error?.code, 'CLOUD_SHARE_DISABLED');
+      }
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});

@@ -6,6 +6,13 @@ import type {} from './contract/slots.ts'
 import css from './ApprovalPanel.module.css'
 import { ApprovalWarning } from './ApprovalWarning.tsx'
 
+/**
+ * Minimum card height so the header strip, scrollable details body (>= 56px),
+ * and action row remain legible even when the hidden empty composer is shorter
+ * (~98px), while still matching a taller user-resized composer rect verbatim.
+ */
+const MIN_APPROVAL_CARD_HEIGHT_PX = 176
+
 /** Untransformed distance from the offset root, summed through offset parents. */
 function layoutTop(element: HTMLElement): number {
   let top = 0
@@ -24,9 +31,13 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
   const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, rejectCountdown, t } = props
-  const detail = props.callId === undefined
+  const detail = props.callId === undefined && props.details === undefined
     ? null
-    : props.renderSlot('conversation.approval.detail', { callId: props.callId, ...props.requester === undefined ? {} : { requester: props.requester } })
+    : props.renderSlot('conversation.approval.detail', {
+      ...(props.callId === undefined ? {} : { callId: props.callId }),
+      ...(props.requester === undefined ? {} : { requester: props.requester }),
+      ...(props.details === undefined ? {} : { details: props.details }),
+    })
   const controls = props.renderSlot('conversation.approval.actions', {})
   const Portal = props.useDocumentPortal()
   const [answered, setAnswered] = useState(false)
@@ -44,8 +55,9 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     const frame = card.closest<HTMLElement>('[data-chain-overlay-fallback="conversation.composer"]')
     const syncSize = () => {
       const box = card.getBoundingClientRect()
+      const cardHeight = Math.max(box.height, MIN_APPROVAL_CARD_HEIGHT_PX)
       root.style.setProperty('--dsh-approval-card-width', `${box.width}px`)
-      root.style.setProperty('--dsh-approval-card-height', `${box.height}px`)
+      root.style.setProperty('--dsh-approval-card-height', `${cardHeight}px`)
       if (frame === null) return
       // Layout offsets, not client rects: the card may still be gliding under a
       // transform, and the observer does not fire again when that motion ends.

@@ -296,6 +296,7 @@ test('proactive <60s refresh rotates token before expiry and applies updated use
           refreshToken: 'ref-1',
           expiresInSec: 120,
           user: { id: 'u1', email: 'u1@example.com', username: 'u1', displayName: 'Old', avatarUrl: null, updatedAtMs: 100 },
+          accountHubSpaceId: 'sp_1',
           defaultSpace: { id: 'sp_1', name: 'P', role: 'owner' },
         });
       }

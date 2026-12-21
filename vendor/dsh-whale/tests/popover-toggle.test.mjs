@@ -49,6 +49,9 @@ const ALL_SLOT_SPECS = [
   'sidebar.sections.before',
   'conversation.session.header.leading',
   'conversation.session.header.actions',
+  'conversation.session.header.utilities',
+  'conversation.input.dock',
+  'tool.call.toolview',
   'conversation.hero.frame',
   'main',
   'sidebar.right.pane.tab',
@@ -494,7 +497,7 @@ domTest('SidebarBotsSection top action popovers toggle closed on second click, s
   assert.equal(doc.querySelector('.dsh-bots-section'), null, 'zero-match unified search must hide bots section');
 });
 
-domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus toggle closed cleanly on second click', async (t) => {
+domTest('BotSubChatList, Task Deck, AvatarPickerPopover, and inline menus toggle closed cleanly on second click', async (t) => {
   const {
     dom,
     doc,
@@ -507,15 +510,22 @@ domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus togg
     slotComp,
   } = createDomHarness(t);
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
   const LeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
+  const UtilitiesComp = slotComp((d) => d.name === 'conversation.session.header.utilities');
+  const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined, 'fixed sidebar.right.pane.tab must be removed');
 
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
-      h('section', { id: 'leading-host' }, h(LeadingComp, { sessionId: 'sess-whale-home' })),
+      h('section', { id: 'settings-host' }, h(SettingsPageComp, {})),
+      h('section', { id: 'leading-host' },
+        h(LeadingComp, { sessionId: 'sess-whale-home' }),
+        h(UtilitiesComp, { sessionId: 'sess-whale-home' }),
+      ),
+      h('section', { id: 'frame-host' }, h(FrameComp, { sessionId: 'sess-whale-home' }, h('div', null, 'chat'))),
       h(OverlayComp, {}),
     ));
   });
@@ -546,9 +556,9 @@ domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus togg
   await pressKey(doc, 'Escape');
   assert.equal(hasEl('.dsh-bots-chat-row-menu'), false, 'Escape must close BotSubChatList menu');
 
-  // 2. BotPanelHeader AvatarPickerPopover: open -> second click closes -> outside click closes -> Escape closes.
-  const headerAvatarBtn = doc.querySelector('#right-panel-host .dsh-bots-panel-avatar-trigger');
-  assert.ok(headerAvatarBtn, 'BotPanelHeader avatar trigger must render');
+  // 2. BotSettingsView AvatarPickerPopover: open -> second click closes -> outside click closes -> Escape closes.
+  const headerAvatarBtn = doc.querySelector('#settings-host .dsh-bots-panel-avatar-trigger');
+  assert.ok(headerAvatarBtn, 'BotSettingsView avatar trigger must render');
   await pressAndClick(headerAvatarBtn);
   assert.equal(hasEl('[data-dsh-bots-popover="avatar-picker"]'), true, 'AvatarPickerPopover must open on first click');
   assert.equal(headerAvatarBtn.getAttribute('aria-expanded'), 'true');
@@ -567,13 +577,26 @@ domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus togg
   await pressKey(doc, 'Escape');
   assert.equal(hasEl('[data-dsh-bots-popover="avatar-picker"]'), false, 'Escape must close AvatarPickerPopover');
 
-  // 3. BotPanelHeader inline '...' menu regression check.
-  const panelMoreBtn = doc.querySelector('#right-panel-host .dsh-bots-pmenu-wrap > button[aria-haspopup="menu"]');
-  assert.ok(panelMoreBtn);
-  await pressAndClick(panelMoreBtn);
-  assert.equal(panelMoreBtn.getAttribute('aria-expanded'), 'true');
-  await pressAndClick(panelMoreBtn);
-  assert.equal(panelMoreBtn.getAttribute('aria-expanded'), 'false');
+  // 3. Floating Right Task Deck toggle: open -> second click closes -> outside click closes -> Escape closes.
+  const deckToggleBtn = doc.querySelector('#leading-host [data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggleBtn, 'BotTaskDeckToggle must render in header utilities');
+  await pressAndClick(deckToggleBtn);
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), true, 'Task Deck popover must open on first click');
+  assert.equal(deckToggleBtn.getAttribute('aria-expanded'), 'true');
+
+  await pressAndClick(deckToggleBtn);
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), false, 'Task Deck popover must close on second click');
+  assert.equal(deckToggleBtn.getAttribute('aria-expanded'), 'false');
+
+  await pressAndClick(deckToggleBtn);
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), true);
+  await pressAndClick(outsideTarget);
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), false, 'outside click must close Task Deck popover');
+
+  await pressAndClick(deckToggleBtn);
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), true);
+  await pressKey(doc, 'Escape');
+  assert.equal(hasEl('aside[data-bot-task-deck="true"]'), false, 'Escape must close Task Deck popover');
 
   // 4. BotConversationLeading pill menu regression check.
   const leadingPill = doc.querySelector('#leading-host .dsh-bots-conv-pill');
@@ -583,43 +606,7 @@ domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus togg
   await pressAndClick(leadingPill);
   assert.equal(leadingPill.getAttribute('aria-expanded'), 'false');
 
-  // 5. BotChatsTab '...' row action menu: open -> second click closes -> switch to another row -> outside click closes.
-  const tabBtns = [...doc.querySelectorAll('#right-panel-host [role="tab"]')];
-  assert.equal(tabBtns.length, 4);
-  await pressAndClick(tabBtns[2]);
-  const chatMoreBtns = [...doc.querySelectorAll('#right-panel-host .dsh-bots-chat-more-btn')];
-  assert.ok(chatMoreBtns.length >= 2, 'BotChatsTab must render at least 2 chat row more buttons');
-  const [chatMore1, chatMore2] = chatMoreBtns;
-
-  await pressAndClick(chatMore1);
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), true, 'BotChatsTab menu must open on first click');
-  assert.equal(chatMore1.getAttribute('aria-expanded'), 'true');
-
-  await pressAndClick(chatMore1.querySelector('svg') ?? chatMore1);
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), false, 'BotChatsTab menu must close on second click');
-  assert.equal(chatMore1.getAttribute('aria-expanded'), 'false');
-
-  await pressAndClick(chatMore1);
-  await pressAndClick(chatMore2);
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), true, 'clicking second chat row button must switch menu');
-  assert.equal(chatMore1.getAttribute('aria-expanded'), 'false');
-  assert.equal(chatMore2.getAttribute('aria-expanded'), 'true');
-
-  await pressAndClick(outsideTarget);
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), false, 'outside click must close BotChatsTab menu');
-
-  // BotChatsTab closeOnScroll: scrolling any ancestor/container closes the row action menu.
-  await pressAndClick(chatMore1);
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), true, 'BotChatsTab menu must reopen before scroll check');
-  const scrollTarget = doc.querySelector('#right-panel-host .dsh-bots-panel-scroll') ?? doc.querySelector('#right-panel-host');
-  assert.ok(scrollTarget);
-  await act(async () => {
-    scrollTarget.dispatchEvent(new dom.window.Event('scroll', { bubbles: false }));
-  });
-  await flush();
-  assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), false, 'scrolling must close BotChatsTab menu via closeOnScroll');
-
-  // 6. NewBotDialog AvatarPickerPopover: open from sidebar '+' -> toggle avatar picker -> Escape closes picker first, then modal.
+  // 5. NewBotDialog AvatarPickerPopover: open from sidebar '+' -> toggle avatar picker -> Escape closes picker first, then modal.
   const createBtn = doc.querySelector('[data-dsh-bots-trigger="create"]');
   await pressAndClick(createBtn);
   const startFromScratchBtn = doc.querySelector('[data-dsh-bots-popover="create"] button');
@@ -1027,18 +1014,18 @@ domTest('AvatarPicker keeps background swatches visible for custom uploaded avat
   });
 
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
 
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
+      h('section', { id: 'settings-host' }, h(SettingsPageComp, {})),
     ));
   });
   await flush();
 
   // 1. Open AvatarPickerPopover for custom-upload bot -> custom upload slide is active AND swatches + transparent + hex input stay visible.
-  const headerAvatarBtn = doc.querySelector('#right-panel-host .dsh-bots-panel-avatar-trigger');
+  const headerAvatarBtn = doc.querySelector('#settings-host .dsh-bots-panel-avatar-trigger');
   assert.ok(headerAvatarBtn);
   await pressAndClick(headerAvatarBtn);
 
@@ -1068,7 +1055,7 @@ domTest('AvatarPicker keeps background swatches visible for custom uploaded avat
     'selecting transparent swatch must persist avatarColor="transparent"',
   );
 
-  const headerTile = doc.querySelector('#right-panel-host .dsh-bots-panel-avatar-trigger .dsh-bots-avatar-tile');
+  const headerTile = doc.querySelector('#settings-host .dsh-bots-panel-avatar-trigger .dsh-bots-avatar-tile');
   assert.ok(headerTile);
   assert.equal(headerTile.getAttribute('data-transparent'), 'true');
   assert.equal(headerTile.style.backgroundColor, 'transparent');
@@ -1370,13 +1357,13 @@ domTest('Existing bot keeps newly uploaded custom avatar selectable when browsin
   });
   mockImg.installCanvas(dom);
 
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
   await act(async () => {
-    root.render(h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })));
+    root.render(h('section', { id: 'settings-host' }, h(SettingsPageComp, {})));
   });
   await flush();
 
-  const headerAvatarBtn = doc.querySelector('#right-panel-host .dsh-bots-panel-avatar-trigger');
+  const headerAvatarBtn = doc.querySelector('#settings-host .dsh-bots-panel-avatar-trigger');
   assert.ok(headerAvatarBtn);
   await pressAndClick(headerAvatarBtn);
 
@@ -1437,10 +1424,19 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
     homeSessionId: 'sess-helper-home',
     chatSessionId: 'sess-helper-home',
   });
+  fixtures.groups = [
+    {
+      id: 'group-ask',
+      name: '发布确认群',
+      members: [{ botId: 'bot-whale' }, { botId: 'bot-helper' }],
+      unread: false,
+    },
+  ];
   const itemsList = [
     {
       uid: 'item-ask-1',
       number: 11,
+      botId: 'bot-whale',
       title: '发布前确认事项',
       status: 'needs_you',
       lastActivityAt: Date.now(),
@@ -1474,6 +1470,7 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
     {
       uid: 'item-wait-2',
       number: 12,
+      botId: 'bot-whale',
       title: '等待上游 CI 归档',
       status: 'waiting',
       waitNote: '等待 nightly 流水线完成签名',
@@ -1484,8 +1481,11 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
   const { dom, doc, root, act, h, rpcCalls, flush, pressAndClick, slotComp } = createDomHarness(t, {
     fixtures,
     rpcOverride: (method, params) => {
-      if (method === 'bots.items.owner.list') {
+      if (method === 'bots.items.owner.list' || method === 'bots.groups.items' || method === 'bots.items.group.list') {
         return { items: itemsList, latestEventId: 901 };
+      }
+      if (method === 'bots.groups.messages') {
+        return { messages: [], cursor: null };
       }
       if (method === 'bots.items.owner.show' || method === 'bots.items.detail') {
         const found = itemsList.find((i) => i.uid === params.uid) ?? itemsList[0];
@@ -1506,10 +1506,29 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
     },
   });
 
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
   await act(async () => {
-    root.render(h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })));
+    root.render(h('div', null,
+      h('section', { id: 'sidebar-host' }, h(SidebarComp, { wide: true })),
+      h('section', { id: 'group-room-host' }, h(GroupRoomComp, {})),
+    ));
   });
+  await flush();
+
+  // Select group in sidebar and open Group Room floating workbench popover -> drill into item-ask-1.
+  const groupCardBtn = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card > button.dsh-bots-split-row-primary')]
+    .find((btn) => (btn.textContent || '').includes('发布确认群'));
+  assert.ok(groupCardBtn, 'group card must render');
+  await pressAndClick(groupCardBtn);
+  const groupWbBtn = doc.querySelector('#group-room-host [data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(groupWbBtn, 'Group Room must render floating workbench toggle');
+  await pressAndClick(groupWbBtn);
+
+  const askRow = [...doc.querySelectorAll('#group-room-host .dsh-bots-item-row')]
+    .find((el) => el.textContent?.includes('发布前确认事项'));
+  assert.ok(askRow, 'needs_you item row must render inside Group Room workbench popover');
+  await act(async () => { askRow.click(); });
   await flush();
 
   // 1. Single-screen expansion: zero < 1/N > stepper controls, both questions rendered simultaneously.
@@ -1549,9 +1568,13 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
   assert.deepEqual(commentCall.params?.decisions?.[0]?.picks, [1], 'recommended original index 1 preserved even after pinning first');
   assert.equal(commentCall.params?.decisions?.[1]?.otherText, '自定义补充说明');
 
-  // 4. Waiting section & badge visible in BotActivityTab; drill into waiting item detail.
+  // 4. Return to group items list -> waiting row visible -> drill into waiting item detail.
+  const detailBackBtn = [...doc.querySelectorAll('#group-room-host button')]
+    .find((b) => /返回|Back/.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || ''));
+  assert.ok(detailBackBtn, 'detail back button must render');
+  await pressAndClick(detailBackBtn);
   const waitingRow = [...doc.querySelectorAll('.dsh-bots-item-row')].find((el) => el.textContent?.includes('等待上游 CI 归档'));
-  assert.ok(waitingRow, 'waiting status item must appear in activity groups');
+  assert.ok(waitingRow, 'waiting status item must appear in group items list');
   assert.ok(waitingRow.querySelector('.dsh-bots-badge-waiting .dsh-bots-waiting-ring'), 'waiting row must display gray ring badge');
   await act(async () => { waitingRow.click(); });
   await flush();
@@ -1581,7 +1604,7 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
   );
 });
 
-domTest('BotChatsTab and BotRightPanel adopt Primitives a11y contracts (ModalDialog, SplitRow, AccessibleMenu, tooltip, ARIA, 24px targets)', async (t) => {
+domTest('Group Room floating workbench popover and Floating Task Deck adopt Primitives a11y contracts (TabList, SplitRow, ModalDialog, modal-behind-popover guard)', async (t) => {
   const fixtures = defaultFixtures();
   fixtures.bots.push({
     id: 'bot-helper',
@@ -1636,34 +1659,29 @@ domTest('BotChatsTab and BotRightPanel adopt Primitives a11y contracts (ModalDia
     ],
   };
 
-  const crewRows = [
-    {
-      sessionId: 'sess-crew-1',
-      title: '前端重构船员',
-      role: 'crew',
-      cwd: '/repo/wisle/client',
-    },
-  ];
-
-  const { dom, doc, root, act, h, host, flush, pressAndClick, pressKey, slotComp } = createDomHarness(t, {
+  const { doc, root, act, h, flush, pressAndClick, pressKey, slotComp } = createDomHarness(t, {
     fixtures,
-    rpcOverride: (method) => {
-      if (method === 'bots.crew.list') {
-        return crewRows;
+    rpcOverride: (method, params) => {
+      if (method === 'bots.groups.messages') {
+        return { messages: [], cursor: null };
       }
-      if (method === 'bots.chats.search') {
+      if (method === 'bots.groups.items' || method === 'bots.items.group.list') {
+        return { items: [] };
+      }
+      if (method === 'bots.taskDeck.standing.list') {
+        return { items: [] };
+      }
+      if (method === 'bots.taskDeck.task.detail') {
         return {
-          chats: fixtures.chatsByBot['bot-whale'].chats,
-          workers: [
-            {
-              id: 'work-run-1',
-              title: '扫描仓库无障碍',
-              state: 'running',
-              startedAt: Date.now() - 5000,
-              cwd: '/repo/wisle',
-              parentSessionId: 'sess-whale-home',
-            },
-          ],
+          id: params?.taskId || 'work-run-1',
+          botId: 'bot-whale',
+          title: '扫描仓库无障碍',
+          status: 'running',
+          kind: 'remote-execution',
+          startedAt: Date.now() - 5000,
+          todos: [],
+          subagents: [],
+          toolActivity: [],
         };
       }
       return undefined;
@@ -1671,178 +1689,77 @@ domTest('BotChatsTab and BotRightPanel adopt Primitives a11y contracts (ModalDia
   });
 
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
+  const UtilitiesComp = slotComp((d) => d.name === 'conversation.session.header.utilities');
+  const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
+  const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined, 'fixed sidebar.right.pane.tab must be removed');
+
   await act(async () => {
     root.render(
       h('div', { id: 'a11y-test-shell' },
         h('section', { id: 'sidebar-host' }, h(SidebarComp)),
-        h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
+        h('section', { id: 'header-host' }, h(UtilitiesComp, { sessionId: 'sess-whale-home' })),
+        h('section', { id: 'frame-host' }, h(FrameComp, { sessionId: 'sess-whale-home' }, h('div', null, 'chat'))),
+        h('section', { id: 'group-room-host' }, h(GroupRoomComp)),
+        h(OverlayComp, {}),
       ),
     );
   });
   await flush();
 
-  // Switch to Chats tab
-  const tabBtns = [...doc.querySelectorAll('#right-panel-host [role="tab"]')];
-  await pressAndClick(tabBtns[2]);
+  // 1. Floating Task Deck opens as non-modal <aside>, task card opens ModalDialog (`role="dialog"`), Escape closes modal FIRST leaving deck open.
+  const deckToggle = doc.querySelector('#header-host [data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggle, 'BotTaskDeckToggle must render');
+  await pressAndClick(deckToggle);
+  const deckAside = doc.querySelector('#frame-host aside[data-bot-task-deck="true"]');
+  assert.ok(deckAside, 'Task Deck popover must mount inside frame');
+  assert.notEqual(deckAside.getAttribute('role'), 'dialog');
 
-  // 1. Search input ARIA label & 24x24 clear button
-  const searchInput = doc.querySelector('#right-panel-host input.dsh-bots-pinput');
-  assert.ok(searchInput, 'search input must render');
-  assert.ok((searchInput.getAttribute('aria-label') || '').trim().length > 0, 'search input must have aria-label');
-  const inputSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
-  await act(async () => {
-    inputSetter.call(searchInput, '无障碍');
-    searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-    const propsKey = Object.keys(searchInput).find((k) => k.startsWith('__reactProps$'));
-    if (propsKey && typeof searchInput[propsKey]?.onChange === 'function') {
-      searchInput[propsKey].onChange({ target: searchInput, currentTarget: searchInput });
-    }
-  });
-  await flush();
-  const clearBtn = doc.querySelector('#right-panel-host .dsh-bots-search-clear-btn');
-  assert.ok(clearBtn, 'clear search button must render when query is non-empty');
-  assert.equal(clearBtn.style.width, '24px', 'clear search button width must be at least 24px');
-  assert.equal(clearBtn.style.height, '24px', 'clear search button height must be at least 24px');
-  await pressAndClick(clearBtn);
+  const taskCardTrigger = deckAside.querySelector('[data-task-card-id="work-run-1"] .dsh-td-card-trigger');
+  assert.ok(taskCardTrigger, 'running task card trigger must render in Task Deck');
+  await pressAndClick(taskCardTrigger);
+  const detailDialog = doc.querySelector('[role="dialog"]');
+  assert.ok(detailDialog, 'clicking task card must open BotTaskDetailModal with role="dialog"');
+  assert.equal(detailDialog.getAttribute('aria-modal'), 'true');
+  assert.ok(detailDialog.querySelector('[data-task-detail-variant="task"]'));
 
-  // 2. Adopted crew toggle aria-expanded & aria-controls, and SplitRow crew row without nested buttons
-  const crewToggleBtn = doc.querySelector('#right-panel-host .dsh-bots-item-group-btn');
-  assert.ok(crewToggleBtn);
-  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'true');
-  const crewControlsId = crewToggleBtn.getAttribute('aria-controls');
-  assert.ok(crewControlsId && doc.getElementById(crewControlsId), 'aria-controls must point to an existing container');
-
-  const crewRow = doc.querySelector('#right-panel-host [data-dsh-bots-crew-row="sess-crew-1"]');
-  assert.ok(crewRow, 'adopted crew row must render');
-  const crewPrimary = crewRow.querySelector(':scope > button.dsh-bots-split-row-primary');
-  assert.ok(crewPrimary, 'adopted crew row must use SplitRow native primary button');
-  assert.equal(crewPrimary.querySelector('button'), null, 'crew primary button must not contain nested buttons');
-
-  await pressAndClick(crewToggleBtn);
-  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'false', 'crew toggle must update aria-expanded when collapsed');
-  await pressAndClick(crewToggleBtn);
-  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'true', 'crew toggle must update aria-expanded when expanded');
-
-  // 3. Adopt modal uses ModalDialog: aria-labelledby, aria-describedby, initial focus, background inert/aria-hidden, Tab trap, Escape focus restore
-  const adoptTrigger = doc.querySelector('#right-panel-host [data-dsh-bots-adopt-trigger]');
-  assert.ok(adoptTrigger);
-  adoptTrigger.focus();
-  await pressAndClick(adoptTrigger);
-
-  const adoptDialog = doc.querySelector('[data-dsh-bots-adopt-modal][role="dialog"]');
-  assert.ok(adoptDialog, 'adopt modal must render with role="dialog" and data-dsh-bots-adopt-modal');
-  assert.equal(adoptDialog.getAttribute('aria-modal'), 'true');
-  const labelledBy = adoptDialog.getAttribute('aria-labelledby');
-  const describedBy = adoptDialog.getAttribute('aria-describedby');
-  assert.ok(labelledBy && doc.getElementById(labelledBy), 'adopt modal must link aria-labelledby to title');
-  assert.ok(describedBy && doc.getElementById(describedBy), 'adopt modal must link aria-describedby to description');
-
-  const sessionIdInput = adoptDialog.querySelector('input.dsh-bots-input');
-  assert.equal(doc.activeElement, sessionIdInput, 'initial focus must land on session ID input');
-  const mainEl = doc.querySelector('main');
-  assert.equal(mainEl?.getAttribute('aria-hidden'), 'true', 'background content must be aria-hidden while modal is open');
-
-  // Verify Tab wraps inside dialog
-  const dialogFocusables = [...adoptDialog.querySelectorAll('button:not([disabled]), input:not([disabled])')];
-  assert.ok(dialogFocusables.length >= 2);
-  dialogFocusables[dialogFocusables.length - 1].focus();
-  await pressKey(doc, 'Tab');
-  assert.equal(doc.activeElement, dialogFocusables[0], 'Tab from last focusable must wrap to first focusable inside modal');
-  await act(async () => {
-    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
-  });
-  await flush();
-  assert.equal(doc.activeElement, dialogFocusables[dialogFocusables.length - 1], 'Shift+Tab from first focusable must wrap to last focusable inside modal');
-
-  // Escape closes modal and restores focus to trigger
   await pressKey(doc, 'Escape');
-  assert.equal(doc.querySelector('[data-dsh-bots-adopt-modal]'), null, 'Escape must close adopt modal');
-  assert.equal(doc.activeElement, adoptTrigger, 'closing adopt modal must restore focus to adopt trigger button');
-
-  // 4. Chat rows use SplitRow with >=24px expand button and no nested interactive buttons
-  const chatRow = doc.querySelector('#right-panel-host .dsh-bots-tree-row.dsh-bots-chat-row');
-  assert.ok(chatRow);
-  const chatPrimary = chatRow.querySelector(':scope > button.dsh-bots-split-row-primary');
-  assert.ok(chatPrimary, 'chat row must use SplitRow native primary button');
-  assert.equal(chatPrimary.querySelector('button'), null, 'chat primary button must not contain nested buttons');
-  const expandBtn = chatRow.querySelector(':scope > button[aria-expanded]');
-  assert.ok(expandBtn, 'chat with workers must render leading expand button');
-  assert.equal(expandBtn.style.minWidth, '24px', 'expand button minWidth must be 24px');
-  assert.equal(expandBtn.style.minHeight, '24px', 'expand button minHeight must be 24px');
-
-  // Expand workers
-  await pressAndClick(expandBtn);
-  assert.equal(expandBtn.getAttribute('aria-expanded'), 'true');
-
-  // 5. Worker row uses SplitRow, no nested stop button, tooltip on focus + Escape dismiss without moving focus, parentSessionId fallback
-  const workerRow = doc.querySelector('#right-panel-host .dsh-bots-worker-monitor-row');
-  assert.ok(workerRow, 'worker row must render after expanding');
-  const workerPrimary = workerRow.querySelector(':scope > button.dsh-bots-split-row-primary');
-  assert.ok(workerPrimary, 'worker row must use SplitRow native primary button');
-  assert.equal(workerPrimary.querySelector('button'), null, 'worker primary button must not contain nested stop button');
-  const stopBtn = workerRow.querySelector('.dsh-bots-worker-stop-btn');
-  assert.ok(stopBtn, 'running worker must render sibling stop button');
-
-  // Focus worker primary button -> tooltip appears immediately with linked id
-  await act(async () => {
-    workerPrimary.focus();
-  });
-  await flush();
-  const tooltipEl = doc.querySelector('[role="tooltip"].dsh-bots-worker-tooltip');
-  assert.ok(tooltipEl, 'focusing worker primary button must immediately show tooltip');
-  assert.ok(tooltipEl.id, 'tooltip must have a unique id');
-  assert.equal(workerPrimary.getAttribute('aria-describedby'), tooltipEl.id, 'worker primary button must reference tooltip via aria-describedby');
-
-  // Escape dismisses tooltip while keeping focus on worker primary button
+  assert.equal(doc.querySelector('[data-task-detail-variant="task"]'), null, 'first Escape must close BotTaskDetailModal');
+  assert.ok(doc.querySelector('#frame-host aside[data-bot-task-deck="true"]'), 'Task Deck popover must stay open while modal was dismissed');
   await pressKey(doc, 'Escape');
-  assert.equal(doc.querySelector('[role="tooltip"].dsh-bots-worker-tooltip'), null, 'Escape must dismiss worker tooltip');
-  assert.equal(doc.activeElement, workerPrimary, 'dismissing tooltip with Escape must not move focus');
+  assert.equal(doc.querySelector('#frame-host aside[data-bot-task-deck="true"]'), null, 'second Escape must close Task Deck popover');
 
-  // Activating worker primary button without sessionId falls back to parentSessionId
-  const openCountBefore = host.calls.openSession.length;
-  await pressAndClick(workerPrimary);
-  assert.equal(host.calls.openSession.length, openCountBefore + 1, 'activating worker without sessionId must open parentSessionId');
-  assert.equal(host.calls.openSession.at(-1), 'sess-whale-home');
-
-  // 6. Row action menu uses AccessibleMenu with aria-label, arrow navigation, and Escape focus restore
-  const moreBtn = chatRow.querySelector('.dsh-bots-chat-more-btn');
-  assert.ok(moreBtn);
-  moreBtn.focus();
-  await pressAndClick(moreBtn);
-  const rowMenu = doc.querySelector('[data-dsh-bots-popover="chats-row-menu"][role="menu"]');
-  assert.ok(rowMenu, 'row action menu must render with role="menu"');
-  assert.ok((rowMenu.getAttribute('aria-label') || '').trim().length > 0, 'row action menu must have aria-label');
-  const firstMenuItem = rowMenu.querySelector('[role="menuitem"]:not([disabled])');
-  assert.equal(doc.activeElement, firstMenuItem, 'opening AccessibleMenu must focus first enabled menuitem');
-  await pressKey(doc, 'Escape');
-  assert.equal(doc.querySelector('[data-dsh-bots-popover="chats-row-menu"]'), null, 'Escape must close row action menu');
-  assert.equal(doc.activeElement, moreBtn, 'closing row action menu with Escape must restore focus to trigger');
-
-  // 7. BotRightPanel Group Members tab uses native <button class="dsh-bots-settings-row">
-  await act(async () => {
-    root.render(
-      h('div', { id: 'a11y-test-shell-group' },
-        h('section', { id: 'sidebar-host' }, h(SidebarComp)),
-        h('section', { id: 'right-panel-host' }, h(RightPanelComp)),
-      ),
-    );
-  });
-  await flush();
+  // 2. Group Room floating workbench popover: TabList roving focus + Members tab uses native <button class="dsh-bots-settings-row">.
   const groupCardPrimary = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card > button.dsh-bots-split-row-primary')]
     .find((btn) => (btn.textContent || '').includes('海洋协作群'));
   assert.ok(groupCardPrimary, 'group sidebar card must render');
   await pressAndClick(groupCardPrimary);
-  const groupTabs = [...doc.querySelectorAll('#right-panel-host [role="tab"]')];
-  assert.equal(groupTabs.length, 2, 'group right panel must render Items and Members tabs');
-  await pressAndClick(groupTabs[1]);
 
-  const memberButtons = [...doc.querySelectorAll('#right-panel-host button.dsh-bots-settings-row')];
+  const groupWbBtn = doc.querySelector('#group-room-host [data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(groupWbBtn, 'Group Room must expose floating workbench trigger');
+  await pressAndClick(groupWbBtn);
+
+  const groupPopover = doc.querySelector('#group-room-host aside[data-dsh-bots-popover="group-workbench"]');
+  assert.ok(groupPopover, 'Group Room floating workbench popover must render as non-modal <aside>');
+  assert.notEqual(groupPopover.getAttribute('role'), 'dialog');
+
+  const groupTabs = [...groupPopover.querySelectorAll('[role="tab"]')];
+  assert.equal(groupTabs.length, 2, 'group workbench popover must render Items and Members tabs');
+  assert.equal(groupTabs[0].getAttribute('aria-selected'), 'true');
+  await pressAndClick(groupTabs[1]);
+  assert.equal(groupTabs[1].getAttribute('aria-selected'), 'true');
+
+  const memberButtons = [...groupPopover.querySelectorAll('button.dsh-bots-settings-row')];
   assert.equal(memberButtons.length, 2, 'group members must render as native <button class="dsh-bots-settings-row">');
-  assert.equal(doc.querySelector('#right-panel-host div.dsh-bots-settings-row[role="button"]'), null, 'no div[role="button"] group member rows may remain');
+  assert.equal(groupPopover.querySelector('div.dsh-bots-settings-row[role="button"]'), null, 'no div[role="button"] group member rows may remain');
+
+  // Escape closes group workbench popover cleanly.
+  await pressKey(doc, 'Escape');
+  assert.equal(doc.querySelector('#group-room-host aside[data-dsh-bots-popover="group-workbench"]'), null, 'Escape must dismiss group workbench popover');
 });
 
-domTest('Issue 2: attention avatar uses yellow dot without border, header suppresses workbench-only dot, SSE clears pending state, and decision/orphan items are clearable', async (t) => {
+domTest('Issue 2: attention avatar uses yellow dot without border, header suppresses workbench-only dot, and SSE clears pending state', async (t) => {
   const fixtures = defaultFixtures();
   fixtures.bots[0] = {
     ...fixtures.bots[0],
@@ -1862,63 +1779,10 @@ domTest('Issue 2: attention avatar uses yellow dot without border, header suppre
   };
   fixtures.needsYou = { 'bot-whale': 1, 'bot-scout': 0 };
 
-  const itemsList = [
-    {
-      uid: 'item-ny-noq',
-      number: 21,
-      title: '自动化汇总待确认',
-      status: 'needs_you',
-      questionEvent: null,
-      questionEventId: null,
-      question: null,
-      lastActivityAt: Date.now() - 2000,
-    },
-    {
-      uid: 'item-review-orphan',
-      number: 22,
-      title: '孤立验收任务',
-      status: 'review',
-      activeReview: null,
-      reviews: [],
-      lastActivityAt: Date.now() - 3000,
-    },
-  ];
-
-  const { dom, doc, root, act, h, rpcCalls, eventSources, flush, pressAndClick, slotComp } = createDomHarness(t, {
-    fixtures,
-    rpcOverride: (method, params) => {
-      if (method === 'bots.items.owner.list') {
-        return { items: itemsList.map((i) => ({ ...i })), latestEventId: 990 };
-      }
-      if (method === 'bots.items.owner.show' || method === 'bots.items.detail') {
-        const found = itemsList.find((i) => i.uid === params.uid) ?? itemsList[0];
-        const events = found.uid === 'item-ny-noq'
-          ? [{ id: 77, kind: 'status', data: { from: 'working', to: 'needs_you' }, createdAt: Date.now() - 2000 }]
-          : [];
-        return { item: { ...found }, events, links: [], reviews: found.reviews ?? [] };
-      }
-      if (method === 'bots.items.owner.status') {
-        const targetUids = Array.isArray(params.uids) ? params.uids : (params.uid ? [params.uid] : []);
-        for (const uid of targetUids) {
-          const found = itemsList.find((i) => i.uid === uid);
-          if (found) found.status = params.status;
-        }
-        return { ok: true };
-      }
-      if (method === 'bots.items.owner.comment') {
-        return { ok: true };
-      }
-      if (method === 'bots.items.decisions' || method === 'bots.decisions.read') {
-        return { path: 'decisions/item.tsv', rows: [] };
-      }
-      return undefined;
-    },
-  });
+  const { doc, root, act, h, eventSources, flush, slotComp } = createDomHarness(t, { fixtures });
 
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
   const ConvLeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
-  const ConvActionsComp = slotComp((d) => d.name === 'conversation.session.header.actions');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
 
   await act(async () => {
     root.render(
@@ -1926,12 +1790,10 @@ domTest('Issue 2: attention avatar uses yellow dot without border, header suppre
         h('section', { id: 'sidebar-host' }, h(SidebarComp)),
         h('header', { id: 'header-feiyu' },
           h(ConvLeadingComp, { sessionId: 'sess-whale-home' }),
-          h(ConvActionsComp, { sessionId: 'sess-whale-home' }),
         ),
         h('header', { id: 'header-chat-perm' },
           h(ConvLeadingComp, { sessionId: 'sess-scout-home' }),
         ),
-        h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
       ),
     );
   });
@@ -1946,84 +1808,17 @@ domTest('Issue 2: attention avatar uses yellow dot without border, header suppre
   assert.equal(sidebarAvatarWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'attention avatar must render single yellow dot');
   assert.match(feiyuCard.querySelector('.dsh-bots-card-line')?.textContent || '', /1 项需要你处理/);
 
-  // 2. Conversation header suppresses workbench-only pending dot while Workbench button keeps badge "1".
+  // 2. Conversation header suppresses workbench-only pending dot; real active-chat permission keeps yellow dot (without border).
   const headerFeiyuWrap = doc.querySelector('#header-feiyu .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
   assert.ok(headerFeiyuWrap, 'conversation header avatar must render');
   assert.equal(headerFeiyuWrap.getAttribute('data-ring'), null, 'conversation header avatar must NOT render warning ring');
   assert.equal(headerFeiyuWrap.querySelector('.dsh-bots-avatar-dot'), null, 'conversation header avatar must NOT show dot for workbench-only items');
-  assert.equal(doc.querySelector('#header-feiyu .dsh-bots-conv-icon-badge')?.textContent?.trim(), '1', 'workbench button still shows pending badge 1');
 
-  // Real active-chat permission still shows yellow dot (without border) on conversation header.
   const headerChatPermWrap = doc.querySelector('#header-chat-perm .dsh-bots-conv-lead .dsh-bots-avatar-wrap');
   assert.equal(headerChatPermWrap?.getAttribute('data-ring'), null, 'chat permission avatar must NOT render warning border ring');
   assert.equal(headerChatPermWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'attention', 'real chat permission still shows yellow dot');
 
-  // 3. Decision card exposes 1-click Dismiss ("忽略") button calling owner status canceled without reason.
-  const dismissBtn = doc.querySelector('[data-dsh-bots-decision-dismiss="item-ny-noq"]');
-  assert.ok(dismissBtn, 'decision card must render 1-click dismiss button');
-  await pressAndClick(dismissBtn);
-  const dismissRpc = rpcCalls.find((c) => c.method === 'bots.items.owner.status' && c.params?.uid === 'item-ny-noq' && c.params?.status === 'canceled');
-  assert.ok(dismissRpc, '1-click dismiss must call bots.items.owner.status with status=canceled');
-  assert.equal(dismissRpc.params?.reason, undefined, '1-click dismiss sends no required reason');
-
-  // 4. Restore item-ny-noq to needs_you and drill into detail: replying when questionEvent=null must NOT send status event id 77.
-  itemsList[0].status = 'needs_you';
-  rpcCalls.length = 0;
-  await act(async () => {
-    eventSources.at(-1).emit('bots:changed', {
-      data: JSON.stringify({
-        botIds: ['bot-whale'],
-        kinds: ['items'],
-        needsYou: { counts: { 'bot-whale': 1, 'bot-scout': 0 }, at: Date.now(), staleInMs: null },
-      }),
-    });
-  });
-  await flush();
-  const titleBtn = doc.querySelector('[data-dsh-bots-decision-card="item-ny-noq"] .dsh-bots-card-title-btn');
-  assert.ok(titleBtn, 'needs_you decision card title button must render');
-  await pressAndClick(titleBtn);
-
-  const composer = doc.querySelector('#right-panel-host .dsh-bots-composer-textarea');
-  assert.ok(composer, 'detail view composer must render');
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
-    setter.call(composer, '已确认继续执行');
-    composer.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-    const propsKey = Object.keys(composer).find((k) => k.startsWith('__reactProps$'));
-    if (propsKey && typeof composer[propsKey]?.onChange === 'function') {
-      composer[propsKey].onChange({ target: composer, currentTarget: composer });
-    }
-  });
-  await flush();
-  const sendBtn = doc.querySelector('#right-panel-host .dsh-bots-item-composer button.dsh-bots-pbtn-primary');
-  assert.ok(sendBtn && !sendBtn.disabled, 'reply send button must be enabled');
-  await pressAndClick(sendBtn);
-  const replyRpc = rpcCalls.find((c) => c.method === 'bots.items.owner.comment' && c.params?.uid === 'item-ny-noq');
-  assert.ok(replyRpc, 'reply must invoke bots.items.owner.comment');
-  assert.equal(replyRpc.params?.questionEventId, undefined, 'must not fabricate questionEventId from status event when questionEvent is null');
-  assert.equal(replyRpc.params?.answers, undefined, 'must not fabricate answers ref when questionEvent is null');
-  assert.equal(replyRpc.params?.plain, undefined, 'reply should resolve needs_you instead of plain comment');
-
-  // 5. Orphaned review item (status=review, activeReview=null) exposes Done & Cancel recovery.
-  const backBtn = [...doc.querySelectorAll('#right-panel-host button')]
-    .find((b) => /返回|Back/.test(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || ''));
-  assert.ok(backBtn, 'detail back button must render');
-  await pressAndClick(backBtn);
-  const orphanRow = [...doc.querySelectorAll('#right-panel-host .dsh-bots-item-row')]
-    .find((el) => (el.textContent || '').includes('孤立验收任务'));
-  assert.ok(orphanRow, 'orphan review item row must render');
-  await pressAndClick(orphanRow);
-  const orphanBox = doc.querySelector('[data-dsh-bots-review-orphan="item-review-orphan"]');
-  assert.ok(orphanBox, 'orphaned review item must render recovery panel');
-  const orphanDoneBtn = [...orphanBox.querySelectorAll('button')].find((b) => /完成|Done/.test(b.textContent || ''));
-  assert.ok(orphanDoneBtn, 'orphaned review recovery panel must expose Done button');
-  await pressAndClick(orphanDoneBtn);
-  assert.ok(
-    rpcCalls.some((c) => c.method === 'bots.items.owner.status' && c.params?.uid === 'item-review-orphan' && c.params?.status === 'done'),
-    'orphaned review Done recovery must call bots.items.owner.status with status=done',
-  );
-
-  // 6. items-only SSE dropping needsYou 1 -> 0 clears sidebar "1 项需要你处理" and yellow dot immediately.
+  // 3. items-only SSE dropping needsYou 1 -> 0 clears sidebar "1 项需要你处理" and yellow dot immediately.
   fixtures.bots[0] = {
     ...fixtures.bots[0],
     dotState: 'idle',
@@ -2047,5 +1842,4 @@ domTest('Issue 2: attention avatar uses yellow dot without border, header suppre
     .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
   assert.equal(feiyuCardAfter?.querySelector('.dsh-bots-avatar-dot'), null, 'items-only SSE 1->0 must clear sidebar yellow dot');
   assert.doesNotMatch(feiyuCardAfter?.querySelector('.dsh-bots-card-line')?.textContent || '', /项需要你处理/, 'items-only SSE 1->0 must clear sidebar pending text');
-  assert.equal(doc.querySelector('#header-feiyu .dsh-bots-conv-icon-badge'), null, 'workbench badge must disappear when needsYou drops to 0');
 });

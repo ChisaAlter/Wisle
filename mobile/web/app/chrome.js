@@ -30,7 +30,7 @@ export function updateDocumentTitle() {
     return;
   }
   const row = currentRow();
-  const prefix = totalPending > 0 ? `(${totalPending}) 待审批 · ` : row?.running ? '● ' : '';
+  const prefix = totalPending > 0 ? `(${totalPending}) 待审批 · ` : (!state.offlinePeerBanner && row?.running) ? '● ' : '';
   document.title = `${prefix}${row ? sessionTitle(row) : '新会话'} · ${BASE_TITLE}`;
 }
 
@@ -143,9 +143,11 @@ export function showBanner(message) {
 }
 
 export function renderConnBanner() {
-  const visible = (state.transport === 'chisacode' || state.transport === 'cloud') && state.connected && state.connPhase !== 'online';
+  const connOffline = (state.transport === 'chisacode' || state.transport === 'cloud') && state.connected && state.connPhase !== 'online';
+  const peerOffline = state.transport === 'cloud' && state.connected && !connOffline && Boolean(state.offlinePeerBanner);
+  const visible = connOffline || peerOffline;
   connBanner.classList.toggle('hidden', !visible);
-  if (visible) {
+  if (connOffline) {
     const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
     const authError = paired?.getAuthError?.() || null;
     const action = connBannerAction({ connPhase: state.connPhase, authError, transport: state.transport });
@@ -162,6 +164,12 @@ export function renderConnBanner() {
       retry.addEventListener('click', () => window.dispatchEvent(new Event(action.event)));
       connBanner.append(' ', retry);
     }
+  } else if (peerOffline) {
+    connBanner.dataset.phase = 'peer-offline';
+    const text = document.createElement('span');
+    text.className = 'conn-banner-text';
+    text.textContent = state.offlinePeerBanner?.message || '源设备已离线，上线后自动恢复';
+    connBanner.replaceChildren(text);
   } else {
     delete connBanner.dataset.phase;
     connBanner.replaceChildren();

@@ -620,24 +620,34 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     const execCtx = { agent: { id: sid, session: { id: sid } } };
 
     // 1. Plugin tool registration isolation:
-    // bot-tools registers 30 bot_* tools + built-in end_turn (0 whale_*); worker-tools registers WORKER_ALLOWED_TOOLS + end_turn
+    // bot-tools registers 32 bot_* tools + 4 bot-scoped schedule_* tools + built-in end_turn (0 whale_*); worker-tools registers WORKER_ALLOWED_TOOLS + end_turn
     const botToolNames = [];
     registerBotTools({ tools: { register: (t) => { botToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
-    assert.equal(botToolNames.length, 31);
+    assert.equal(botToolNames.length, 37);
     assert.equal(botToolNames.includes('end_turn'), true);
+    assert.equal(botToolNames.includes('schedule_create'), true);
+    assert.equal(botToolNames.includes('schedule_list'), true);
+    assert.equal(botToolNames.includes('schedule_view'), true);
+    assert.equal(botToolNames.includes('schedule_edit'), true);
+    assert.equal(botToolNames.includes('bot_list_workspaces'), true);
+    assert.equal(botToolNames.includes('bot_delegate'), true);
     assert.equal(botToolNames.includes('bot_git_inspect'), true);
     assert.equal(botToolNames.includes('bot_gh_inspect'), true);
     assert.equal(botToolNames.includes('bot_file_write'), true);
     assert.equal(botToolNames.includes('bot_file_edit'), true);
     assert.equal(botToolNames.includes('bot_machine_list'), true);
     assert.equal(botToolNames.includes('bot_workspace_move'), true);
-    assert.equal(botToolNames.every((n) => n.startsWith('bot_') || n === 'end_turn'), true);
+    assert.equal(botToolNames.every((n) => n.startsWith('bot_') || n.startsWith('schedule_') || n === 'end_turn'), true);
     assert.equal(botToolNames.some((n) => n.startsWith('whale_')), false);
 
     const workerToolNames = [];
     registerWorkerTools({ tools: { register: (t) => { workerToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
     assert.deepEqual([...workerToolNames].sort(), [...WORKER_ALLOWED_TOOLS, 'end_turn'].sort());
-    for (const forbidden of ['bot_reply', 'bot_send', 'bot_work_start', 'bot_tools_manage', 'bot_automation_create', 'bot_crew_adopt', 'bot_new_chat', 'bot_machine_list', 'bot_workspace_move']) {
+    for (const forbidden of [
+      'bot_reply', 'bot_send', 'bot_work_start', 'bot_tools_manage', 'bot_automation_create',
+      'bot_crew_adopt', 'bot_new_chat', 'bot_machine_list', 'bot_workspace_move',
+      'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+    ]) {
       assert.equal(workerToolNames.includes(forbidden), false, `Worker must strip ${forbidden}`);
     }
 

@@ -11,8 +11,8 @@ import type { SessionProjectionSnapshot } from '@deepseek-ai/dsh-api-session-con
 import {
   type ArchivedFilter,
   currentGroupKey, currentRowSessionId, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, isNoDirectorySession,
-  orderByRecency, owningGroupKey, owningParentFolder, sessionSearchIndex,
-  pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, UNGROUPED_KEY,
+  orderByRecency, owningGroupKey, owningParentFolder, sameWorkspaceBackendScope, sessionSearchIndex,
+  pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, workspaceScopeKey, UNGROUPED_KEY,
 } from '../src/client/tree.ts'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
 
@@ -1214,4 +1214,37 @@ it('leaves unnamed history titles empty for locale-owned row labels', () => {
   item.displayTitle = 'Default workspace'
   const sessions = list(item)
   expect(deriveFlat(sessions, [item.id], noRows, noAttention)[0]?.title).toBe('')
+})
+
+describe('live federation scoping and cross-OS scratch', () => {
+  it('isolates workspace scopes across local, cloud sandbox, and distinct live-peer machines', () => {
+    const localWs = workspace('ws-1', [])
+    const sandboxWs: WorkspaceView = { ...workspace('cloud:sp-hub:ws-1', []), backend: 'cloud', spaceId: 'sp-hub' }
+    const peerA: WorkspaceView = {
+      ...workspace('cloud:sp-hub:peer~mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~ws-1', []),
+      backend: 'cloud', spaceId: 'sp-hub', originMachineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    }
+    const peerB: WorkspaceView = {
+      ...workspace('cloud:sp-hub:peer~mch_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb~ws-1', []),
+      backend: 'cloud', spaceId: 'sp-hub', originMachineId: 'mch_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    }
+    expect(workspaceScopeKey(localWs)).toBe('local::')
+    expect(workspaceScopeKey(sandboxWs)).toBe('cloud:sp-hub:')
+    expect(workspaceScopeKey(peerA)).toBe('cloud:sp-hub:mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+    expect(sameWorkspaceBackendScope(localWs, sandboxWs)).toBe(false)
+    expect(sameWorkspaceBackendScope(peerA, peerB)).toBe(false)
+    expect(sameWorkspaceBackendScope(peerA, { ...peerA, workspaceId: wid('cloud:sp-hub:peer~mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~ws-2') })).toBe(true)
+  })
+
+  it('lists cross-OS remote scratch sessions via isScratch and remoteScratchCwds', () => {
+    const winScratch = { ...summary('cloud:sp-hub:peer~mch_a~s1', 2, 'C:\\Users\\alice\\no-workspace'), isScratch: true }
+    const linuxScratch = summary('cloud:sp-hub:peer~mch_b~s2', 1, '/home/bob/no-workspace')
+    const sessions = list(winScratch, linuxScratch)
+    expect(isNoDirectorySession(winScratch, new Set(), SCRATCH)).toBe(true)
+    expect(isNoDirectorySession(linuxScratch, new Set(), SCRATCH, ['/home/bob/no-workspace'])).toBe(true)
+    const groups = deriveGroups(sessions, [], noRows, noAttention, view([UNGROUPED_KEY]), SCRATCH, {
+      remoteScratchCwds: ['/home/bob/no-workspace'],
+    })
+    expect(groups.find(g => g.key === UNGROUPED_KEY)?.sessions.map(s => s.id)).toEqual([winScratch.id, linuxScratch.id])
+  })
 })

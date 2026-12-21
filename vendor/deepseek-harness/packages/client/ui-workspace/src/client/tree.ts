@@ -34,23 +34,65 @@ export const UNGROUPED_KEY = ''
 export const PINNED_SECTION_KEY = '::pinned'
 
 /**
+ * Derive a deterministic backend/host scope key `(backend, spaceId, originMachineId)` for a Workspace
+ * so path nesting and drag-reorder stay isolated per backend, cloud Space, and live-peer machine.
+ * @param workspace - Workspace view.
+ * @returns scope key string.
+ */
+export function workspaceScopeKey(workspace: WorkspaceView): string {
+  const id = String(workspace.workspaceId)
+  const isCloud = workspace.backend === 'cloud' || id.startsWith('cloud:')
+  if (!isCloud) return 'local::'
+  let spaceId = workspace.spaceId ?? ''
+  let originMachineId = workspace.originMachineId ?? ''
+  if (id.startsWith('cloud:')) {
+    const rest = id.slice('cloud:'.length)
+    const sep = rest.indexOf(':')
+    if (sep > 0) {
+      if (spaceId === '') spaceId = rest.slice(0, sep)
+      const rawId = rest.slice(sep + 1)
+      if (originMachineId === '' && rawId.startsWith('peer~')) {
+        const afterPrefix = rawId.slice('peer~'.length)
+        const secondTilde = afterPrefix.indexOf('~')
+        if (secondTilde > 0) originMachineId = afterPrefix.slice(0, secondTilde)
+      }
+    }
+  }
+  return `cloud:${spaceId}:${originMachineId}`
+}
+
+/**
+ * Whether two Workspaces share the exact same `(backend, spaceId, originMachineId)` scope.
+ */
+export function sameWorkspaceBackendScope(
+  left: WorkspaceView | undefined,
+  right: WorkspaceView | undefined,
+): boolean {
+  return left !== undefined && right !== undefined && workspaceScopeKey(left) === workspaceScopeKey(right)
+}
+
+/**
  * Whether a Session is a no-directory task: no Workspace accounts it and it
- * runs in the Host scratch cwd. Until the Workspace baseline supplies that cwd
- * nothing qualifies.
+ * runs in the Host scratch cwd, a known remote scratch cwd, or carries `isScratch: true`.
  * @param session - list summary.
  * @param accounted - ids every registered Workspace accounts.
  * @param scratchCwd - Host scratch cwd from the Workspace baseline.
+ * @param remoteScratchCwds - Optional cross-OS scratch cwds reported by remote hosts.
  * @returns true for a listable no-directory Session.
  */
 export function isNoDirectorySession(
   session: SessionSummary,
   accounted: ReadonlySet<SessionId>,
   scratchCwd: string | undefined,
+  remoteScratchCwds?: readonly string[],
 ): boolean {
-  return session.presentation === undefined
-    && scratchCwd !== undefined
-    && session.cwd === scratchCwd
-    && !accounted.has(session.id)
+  if (session.presentation !== undefined || accounted.has(session.id)) return false
+  if (session.isScratch === true) return true
+  if (session.cwd === undefined) return false
+  if (scratchCwd !== undefined && session.cwd === scratchCwd) return true
+  if (session.scratchCwd !== undefined && session.cwd === session.scratchCwd) return true
+  if (remoteScratchCwds !== undefined && remoteScratchCwds.includes(session.cwd)) return true
+  return false
 }
 
 /** Ids accounted by the registered Workspaces (membership, never cwd). */
@@ -63,9 +105,14 @@ function accountedIds(workspaces: readonly WorkspaceView[]): Set<SessionId> {
 }
 
 /** A Session the browser may list at all: Workspace member or no-directory task. */
-function listed(session: SessionSummary, accounted: ReadonlySet<SessionId>, scratchCwd: string | undefined): boolean {
+function listed(
+  session: SessionSummary,
+  accounted: ReadonlySet<SessionId>,
+  scratchCwd: string | undefined,
+  remoteScratchCwds?: readonly string[],
+): boolean {
   return (session.presentation === undefined || navigationOwned(session))
-    && (accounted.has(session.id) || isNoDirectorySession(session, accounted, scratchCwd))
+    && (accounted.has(session.id) || isNoDirectorySession(session, accounted, scratchCwd, remoteScratchCwds))
 }
 
 /**
@@ -130,6 +177,8 @@ export interface SessionNode {
   context?: string | undefined
   /** Session working directory; absent when the Host reports none or an empty path. */
   cwd?: string
+  /** True when the Session belongs to a non-local (cloud / live-peer) backend. */
+  isRemote?: boolean
   /** Resolved Workspace display label attached for flat card rendering. */
   workspaceLabel?: string | undefined
 }
@@ -145,6 +194,10 @@ export interface GroupNode {
   /** Backing Workspace id; absent only for the no-directory bucket. */
   workspaceId: WorkspaceId | undefined
   cwd: string | undefined
+  /** Optional display path hint for non-local Workspaces (bypasses local home abbreviation). */
+  hostPathHint?: string | undefined
+  /** True when the Workspace belongs to a non-local (cloud / live-peer) backend. */
+  isRemote?: boolean | undefined
   /** Workspace creation time (epoch ms); absent only for the no-directory bucket. */
   createdAt: number | undefined
   label: string
@@ -194,6 +247,8 @@ interface Group {
   key: string
   workspaceId: WorkspaceId | undefined
   cwd: string | undefined
+  hostPathHint?: string | undefined
+  isRemote?: boolean | undefined
   createdAt: number | undefined
   label: string
   sessions: SessionSummary[]
@@ -407,6 +462,7 @@ function groupByWorkspace(
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
   scratchCwd: string | undefined,
+  remoteScratchCwds?: readonly string[],
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
@@ -430,12 +486,14 @@ function groupByWorkspace(
       (workspace as NavigationWorkspace).navigationOnly ? undefined : Date.parse(workspace.createdAt), workspace.title, members,
     )
     group.navigationOnly = (workspace as NavigationWorkspace).navigationOnly
+    if (workspace.hostPathHint !== undefined) group.hostPathHint = workspace.hostPathHint
+    if (workspace.backend === 'cloud' || String(workspace.workspaceId).startsWith('cloud:')) group.isRemote = true
     groups.push(group)
   }
   const stray = list.ids
     .map(id => list.byId[id])
     .filter((s): s is SessionSummary =>
-      s !== undefined && isNoDirectorySession(s, accounted, scratchCwd)
+      s !== undefined && isNoDirectorySession(s, accounted, scratchCwd, remoteScratchCwds)
       && sessionVisible(s, current, archived, archivedFilter))
   if (stray.length > 0) {
     groups.push(buildGroup(
@@ -457,12 +515,14 @@ function groupByWorkspace(
  * @param list - sessions list snapshot.
  * @param workspaces - real workspaces.
  * @param scratchCwd - Host scratch cwd from the Workspace baseline.
+ * @param remoteScratchCwds - Optional remote scratch cwds from the Workspace baseline.
  * @returns the account key, or undefined.
  */
 export function currentGroupKey(
   list: SessionListState,
   workspaces: readonly WorkspaceView[],
   scratchCwd: string | undefined,
+  remoteScratchCwds?: readonly string[],
 ): string | undefined {
   const current = currentRowSessionId(list)
   if (current === undefined) return undefined
@@ -470,7 +530,7 @@ export function currentGroupKey(
   const owner = workspaces.find(w => w.sessionIds.includes(current))
   if (owner !== undefined) return owner.workspaceId
   const summary = list.byId[current]
-  return summary !== undefined && isNoDirectorySession(summary, accountedIds(workspaces), scratchCwd)
+  return summary !== undefined && isNoDirectorySession(summary, accountedIds(workspaces), scratchCwd, remoteScratchCwds)
     ? UNGROUPED_KEY
     : undefined
 }
@@ -518,6 +578,7 @@ function sessionNode(
     archived: archived.has(s.id),
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
+    ...(s.backend === 'cloud' || String(s.id).startsWith('cloud:') ? { isRemote: true } : {}),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
   }
 }
@@ -529,6 +590,7 @@ export function deriveArchived(
   archivedSessionIds: readonly SessionId[],
   scratchCwd: string | undefined,
   missingTitle = 'Missing session',
+  remoteScratchCwds?: readonly string[],
 ): SessionNode[] {
   const accounted = accountedIds(workspaces)
   const archived = new Set(archivedSessionIds)
@@ -537,7 +599,7 @@ export function deriveArchived(
   for (const id of archivedSessionIds) {
     const summary = list.byId[id]
     if (summary?.origin === 'subagent') continue
-    if (summary !== undefined && !listed(summary, accounted, scratchCwd)) continue
+    if (summary !== undefined && !listed(summary, accounted, scratchCwd, remoteScratchCwds)) continue
     const session: SessionSummary = summary ?? {
       id, title: missingTitle, displayTitle: missingTitle, running: false, retainedBy: {}, blank: false, updatedAt: 0,
     }
@@ -572,7 +634,7 @@ export function deriveGroups(
   statuses: SessionStatuses,
   view: TreeView,
   scratchCwd: string | undefined,
-  options: { hoistPinned?: boolean } = {},
+  options: { hoistPinned?: boolean; remoteScratchCwds?: readonly string[] | undefined } = {},
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
@@ -582,13 +644,15 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd)) {
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd, options.remoteScratchCwds)) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
       navigationOnly: g.navigationOnly,
       workspaceId: g.workspaceId,
       cwd: g.cwd,
+      ...(g.hostPathHint !== undefined ? { hostPathHint: g.hostPathHint } : {}),
+      ...(g.isRemote === true ? { isRemote: true } : {}),
       createdAt: g.createdAt,
       label: g.label,
       sessionCount: g.sessions.length,
@@ -633,6 +697,7 @@ export function derivePinned(
   statuses: SessionStatuses,
   scratchCwd: string | undefined,
   ungroupedLabel: string,
+  remoteScratchCwds?: readonly string[],
 ): SessionNode[] {
   if (rowState.archivedFilter === 'only') return []
   const archived = new Set(rowState.archivedSessionIds)
@@ -647,7 +712,7 @@ export function derivePinned(
   for (const id of rowState.pinnedSessionIds) {
     const session = list.byId[id]
     if (session === undefined || !hoisted(session, pinned, archived)) continue
-    if (!listed(session, accounted, scratchCwd)) continue
+    if (!listed(session, accounted, scratchCwd, remoteScratchCwds)) continue
     if (!sessionVisible(session, current, archived, rowState.archivedFilter)) continue
     rows.push({ ...sessionNode(session, list, statuses, pinned, archived), context: owners.get(id) ?? ungroupedLabel })
   }
@@ -660,9 +725,9 @@ export function derivePinned(
  * @returns known ordinary Session ids, including archives and only the current blank.
  */
 export function sessionMemberIds(
-  list: SessionListState, workspaces: readonly WorkspaceView[] = [], scratchCwd?: string,
+  list: SessionListState, workspaces: readonly WorkspaceView[] = [], scratchCwd?: string, remoteScratchCwds?: readonly string[],
 ): SessionId[] {
-  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd)
+  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd, remoteScratchCwds)
 }
 
 /**
@@ -679,13 +744,14 @@ export function visibleSessionIds(
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
   scratchCwd?: string,
+  remoteScratchCwds?: readonly string[],
 ): SessionId[] {
   const archived = new Set(archivedSessionIds)
   const accounted = accountedIds(workspaces)
   const current = currentRowSessionId(list)
   return list.ids.filter((id) => {
     const s = list.byId[id]
-    return s !== undefined && listed(s, accounted, scratchCwd)
+    return s !== undefined && listed(s, accounted, scratchCwd, remoteScratchCwds)
       && sessionVisible(s, current, archived, archivedFilter)
   })
 }
@@ -756,6 +822,7 @@ export function sessionSearchIndex(
   archivedFilter: ArchivedFilter,
   scratchCwd?: string | undefined,
   previous?: TextSearchIndex<SessionSummary>,
+  remoteScratchCwds?: readonly string[],
 ): TextSearchIndex<SessionSummary> {
   const archived = new Set(archivedSessionIds)
   const current = currentRowSessionId(list)
@@ -764,7 +831,7 @@ export function sessionSearchIndex(
   const visible = list.ids.filter((id) => {
     const summary = list.byId[id]
     return summary !== undefined && !summary.blank
-      && listed(summary, accounted, scratchCwd)
+      && listed(summary, accounted, scratchCwd, remoteScratchCwds)
       && sessionVisible(summary, current, archived, archivedFilter)
   })
   const sessions = orderByRecency(visible, list.byId).map(id => list.byId[id] as SessionSummary)
@@ -800,6 +867,7 @@ export function deriveSearchResults(
   limit: number,
   scratchCwd: string | undefined,
   index: TextSearchIndex<SessionSummary>,
+  remoteScratchCwds?: readonly string[],
 ): SearchResultSet {
   if (query.trim() === '') return { items: [], hasMore: false }
   const archived = new Set(archivedSessionIds)
@@ -814,7 +882,7 @@ export function deriveSearchResults(
     // Blank placeholders never match a query (their canonical title displays
     // localized, so matching it would tie search to one language).
     summary !== undefined && !summary.blank
-    && listed(summary, accounted, scratchCwd)
+    && listed(summary, accounted, scratchCwd, remoteScratchCwds)
     && sessionVisible(summary, current, archived, archivedFilter)
 
   const orderedLocal = index.search(query)

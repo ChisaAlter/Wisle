@@ -76,4 +76,28 @@ describe('Session-list metadata', () => {
     await ctx.plugin(TestSessionQueryEngine)
     expect(ctx.sessionQuery.getListMetadata(session)).toEqual({ blank: false, lastPromptAt: event.time })
   })
+
+  it('retains presentation.rightbar = "none" in folded and checkpointed list metadata', async () => {
+    const ctx = await setup()
+    await ctx.plugin(TestSessionQueryEngine)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('list-metadata-rightbar-none') })
+    const presentation = { owner: 'dsh-bots', title: 'Supervisor Bot', composer: 'managed' as const, rightbar: 'none' as const }
+    session.append('session/presentation', presentation)
+
+    expect(ctx.sessionQuery.getListMetadata(session)).toEqual({
+      blank: true,
+      lastPromptAt: null,
+      presentation,
+    })
+    expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata).toEqual({
+      blank: true,
+      lastPromptAt: null,
+      presentation,
+    })
+    expect(checkpointRowsOf(ctx, session).sessionListMetadata?.val).toEqual({
+      blank: true,
+      lastPromptAt: null,
+      presentation,
+    })
+  })
 })

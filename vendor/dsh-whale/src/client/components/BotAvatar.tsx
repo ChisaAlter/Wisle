@@ -15,8 +15,12 @@ import {
   type BotDotState,
   type BotRecord,
 } from '../store/rpc';
-import { useBotsLocale } from '../store/bots-store';
+import { useBotsLocale, useBotsState } from '../store/bots-store';
+import { isDeviceSharedBot, resolveBotSourceBadge, type CloudDeviceSummary } from './bot-host-display';
 import { IconCloud, IconGauge, IconLaptop, IconPause } from './Icons';
+
+const EMPTY_BOTS: readonly BotRecord[] = [];
+const EMPTY_DEVICES: readonly CloudDeviceSummary[] = [];
 
 export type AvatarStatusKind =
   | 'attention'
@@ -36,7 +40,10 @@ export interface BotAvatarProps {
   avatar?: string | null;
   avatarColor?: string | null;
   name?: string | null;
-  host?: Pick<BotRecord, 'activeHostKind' | 'hostName' | 'hostState'>;
+  host?: Pick<
+    BotRecord,
+    'activeHostKind' | 'hostName' | 'hostState' | 'shareSource' | 'originMachineId' | 'originDeviceId' | 'originHostName' | 'originPlatform'
+  > & { id?: string | null };
   size?: number;
   radius?: number;
   dataUrlOverride?: string | null;
@@ -257,7 +264,10 @@ export function BotAvatar({
   className,
   style,
 }: BotAvatarProps) {
-  const { tr } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
+  const isDeviceShared = isDeviceSharedBot(host ? { ...host, id: host.id ?? botId ?? undefined } : null);
+  const allBots = useBotsState((state) => (isDeviceShared ? state.bots : EMPTY_BOTS));
+  const cloudDevices = useBotsState((state) => (isDeviceShared ? state.cloudDevices : EMPTY_DEVICES));
   const effectiveStatus = resolveAvatarStatus({ status, unread, usageLimit, paused });
   const resolvedStatusLabel = statusLabel ?? defaultStatusLabel(effectiveStatus, tr);
   const borderRadius = radius ?? defaultRadiusForSize(size);
@@ -285,17 +295,30 @@ export function BotAvatar({
   const showWarningRing = effectiveStatus === 'usage-limit';
   const hasCutoutDot = Boolean(effectiveStatus);
   const maskStyle = getAvatarMaskStyle(size, hasCutoutDot, Boolean(host));
-  const cloud = host?.activeHostKind === 'cloud-sandbox' || host?.activeHostKind === 'cloud-local-target';
+  const cloud = isDeviceShared
+    || host?.activeHostKind === 'cloud-sandbox'
+    || host?.activeHostKind === 'cloud-local-target';
   const takenOver = host?.hostState === 'taken_over';
   const HostIcon = cloud ? IconCloud : IconLaptop;
   const compact = size <= 24;
   let hostLabel: string | undefined;
   if (host) {
-    hostLabel = tr(cloud ? 'bots.avatar.host.cloud' : 'bots.avatar.host.local');
-    if (takenOver) hostLabel = tr('bots.avatar.host.takenOver');
-    const shell = (globalThis.window as Window & { shell?: { hostname?: string } })?.shell;
-    const hostName = host.hostName?.trim() || (!cloud && shell?.hostname?.trim());
-    if (hostName) hostLabel += ` · ${hostName}`;
+    if (takenOver) {
+      hostLabel = tr('bots.avatar.host.takenOver');
+    } else if (cloud) {
+      const badge = resolveBotSourceBadge(
+        { ...host, id: host.id ?? botId ?? undefined },
+        allBots,
+        cloudDevices,
+        locale,
+      );
+      hostLabel = badge?.tooltip ?? tr('bots.avatar.host.cloud');
+    } else {
+      hostLabel = tr('bots.avatar.host.local');
+      const shell = (globalThis.window as Window & { shell?: { hostname?: string } })?.shell;
+      const hostName = host.hostName?.trim() || shell?.hostname?.trim();
+      if (hostName) hostLabel += ` · ${hostName}`;
+    }
   }
   const showImage = Boolean(src && imgState !== 'error');
   const showFallback = !src || imgState !== 'loaded';
@@ -367,7 +390,7 @@ export function BotAvatar({
       {host && (
         <span
           className="dsh-bots-avatar-host"
-          data-host-badge={cloud ? 'cloud' : 'local'}
+          data-host-badge={isDeviceShared ? 'device-shared' : (cloud ? 'cloud' : 'local')}
           data-host-state={takenOver ? 'taken_over' : undefined}
           role="img"
           aria-label={hostLabel}

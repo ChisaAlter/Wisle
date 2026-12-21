@@ -39,6 +39,11 @@ import {
 import { GUIDE_KIND, pageAddress, type SidebarRightSeed } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
 
+/** Whether a Session's presentation explicitly suppresses the fixed right sidebar. */
+export function isRightbarDisabledPresentation(presentation: unknown): boolean {
+  return (presentation as { readonly rightbar?: string } | null | undefined)?.rightbar === 'none'
+}
+
 /** One session's docking surface: the layout, its sequence, and the id counter. */
 export interface SurfaceState {
   readonly layout: LayoutState
@@ -332,6 +337,7 @@ function stepped(surface: SurfaceState, step: HistoryStepper): SurfaceState {
 export function createSidebarRightStore(
   seed: () => SidebarRightSeed,
   floatingOnly: (kind: string) => boolean = () => false,
+  isRightbarDisabled: (sessionId: string) => boolean = () => false,
 ): EngineStoreHandle<SidebarRightState, SidebarRightActions> {
   // A restored layout can predate a type's presentation policy. Move only its
   // affected tabs; the old sequence cannot undo a newly required presentation.
@@ -360,9 +366,11 @@ export function createSidebarRightStore(
       open: (d, sessionId: string) => { d.bySession = seat(d, sessionId, surface => surface) },
       reconcileFloating: (d, sessionId: string) => { d.bySession = seat(d, sessionId, reconcile) },
       setExpanded: (d, sessionId: string, expanded: boolean) => {
+        if (expanded && isRightbarDisabled(sessionId)) return
         d.bySession = seat(d, sessionId, s => advance(s, state => planSetExpanded(state, expanded), seed))
       },
       toggleExpanded: (d, sessionId: string) => {
+        if (isRightbarDisabled(sessionId)) return
         d.bySession = seat(d, sessionId, s => advance(s, state => planSetExpanded(state, !state.expanded), seed))
       },
       // Switching presentation is recorded like any other change, so stepping
@@ -373,6 +381,7 @@ export function createSidebarRightStore(
       // Enter or leave fullscreen as one history entry, expanding when entering from collapsed and collapsing
       // when leaving automatic narrow-viewport fullscreen without mutating manual mode on narrow entry.
       setFullscreen: (d, sessionId: string, fullscreen: boolean, autoFullscreen: boolean) => {
+        if (fullscreen && isRightbarDisabled(sessionId)) return
         d.bySession = seat(d, sessionId, s => advance(s, (state) => {
           if (fullscreen) {
             return autoFullscreen
@@ -408,6 +417,7 @@ export function createSidebarRightStore(
       // content replaces. `settled` reports the tab the planner landed on,
       // synchronously, because actions return nothing.
       openContent: (d, sessionId: string, intent, settled) => {
+        if (isRightbarDisabled(sessionId)) return
         d.bySession = seat(d, sessionId, s => advance(s, (state, mint) => {
           if (intent.destination !== undefined) {
             const planned = planOpenIn(state, mint, intent, intent.destination)
@@ -531,6 +541,7 @@ export function createSidebarRightStore(
       // lands in the active docked pane, and only a page is subject to the
       // merge rule there.
       unfloatPane: (d, sessionId: string, paneId: PaneId) => {
+        if (isRightbarDisabled(sessionId)) return
         d.bySession = seat(d, sessionId, s => advance(s, (state) => {
           const floated = getPane(state, paneId).tabs[0]
           if (floated !== undefined && floatingOnly(state.tabs[floated]!.kind)) return []

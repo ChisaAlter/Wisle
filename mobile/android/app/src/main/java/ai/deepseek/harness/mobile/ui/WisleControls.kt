@@ -638,3 +638,88 @@ internal fun WisleDonutGauge(
         }
     }
 }
+
+/**
+ * Restrained Cloud / Live-Peer provenance badge (`DESIGN.md`: 4.dp radius, neutral hairline border,
+ * subdued foreground, single-line ellipsis, optical vertical symmetry pt <= pb).
+ */
+@Composable
+internal fun CloudSourceBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 148.dp,
+) {
+    val clean = text.trim()
+    if (clean.isEmpty()) return
+    val colors = dsh()
+    Surface(
+        modifier = modifier.widthIn(max = maxWidth),
+        shape = RoundedCornerShape(4.dp),
+        color = colors.bgModule,
+        border = BorderStroke(0.5.dp, colors.borderL2),
+    ) {
+        Text(
+            text = clean,
+            color = colors.labelSecondary,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 5.dp, end = 5.dp, top = 1.dp, bottom = 2.dp),
+        )
+    }
+}
+
+/**
+ * Non-destructive offline live-peer banner displayed above the composer while preserving
+ * open chat content, draft text, and image/file attachments.
+ */
+@Composable
+internal fun NativeOfflinePeerBannerCard(
+    banner: NativeOfflinePeerBanner,
+    modifier: Modifier = Modifier,
+) {
+    val colors = dsh()
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.bgLayer1,
+        border = BorderStroke(0.75.dp, colors.borderL2),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(colors.warn),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = banner.message,
+                    color = colors.labelPrimary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "已保留当前对话与草稿附件，源设备恢复在线后将自动同步。",
+                    color = colors.labelTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

@@ -30,7 +30,15 @@ import {
   useBotsState,
 } from '../store/bots-store';
 import type { BotChatRow, BotRecord } from '../store/rpc';
+import { botHostScopeOf } from '../store/peer-routing';
 import { BotAvatar } from './BotAvatar';
+import {
+  formatPlatformLabel,
+  isCloudSandboxOrTargetBot,
+  isDeviceSharedBot,
+  resolveBotSourceBadge,
+  resolvePeerDeviceDisplayName,
+} from './bot-host-display';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotHoverCard } from './BotHoverCard';
 import { BotSubChatList } from './BotSubChatList';
@@ -56,6 +64,7 @@ import {
   IconPause,
   IconPlay,
   IconSettings,
+  IconShield,
   IconTrash,
 } from './Icons';
 
@@ -131,8 +140,19 @@ export function BotContextMenu({
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
-  const canSwitchHost = isBotHostSwitchAvailable();
-  const isCloudBot = bot.activeHostKind === 'cloud-sandbox' || bot.activeHostKind === 'cloud-local-target';
+  const cloudShareEnabled = useBotsState((state) => state.cloudShareEnabled);
+  const cloudShareExcludedBotIds = useBotsState((state) => state.cloudShareExcludedBotIds);
+  const allBots = useBotsState((state) => state.bots);
+  const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const isDeviceShared = isDeviceSharedBot(bot);
+  const isCloudBot = isCloudSandboxOrTargetBot(bot);
+  const isLocalBot = !isDeviceShared && !isCloudBot;
+  const canSwitchHost = !isDeviceShared && isBotHostSwitchAvailable();
+  const isExcludedLocalOnly = isLocalBot && cloudShareExcludedBotIds.includes(bot.id);
+  const peerDeviceName = isDeviceShared
+    ? resolvePeerDeviceDisplayName(bot, allBots, cloudDevices) || (zh ? '云端设备' : 'Cloud device')
+    : '';
+  const peerPlatform = isDeviceShared ? formatPlatformLabel(bot.originPlatform) : '';
 
   if (typeof document === 'undefined') {
     return null;
@@ -212,6 +232,24 @@ export function BotContextMenu({
         {bot.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
         <span>{bot.muted ? tr('bots.row.unmute', 'Unmute notifications') : tr('bots.row.mute', 'Mute notifications')}</span>
       </button>
+      {isDeviceShared && (
+        <div
+          className="dsh-bots-menu-info"
+          data-bot-source-info="true"
+          title={peerPlatform ? `${peerDeviceName} · ${peerPlatform}` : peerDeviceName}
+        >
+          <div className="dsh-bots-menu-info-title">
+            <IconCloud size={13} />
+            <span className="dsh-bots-ellipsis">
+              {tr('bots.row.sourceDevice', zh ? `来源设备：${peerDeviceName}` : `Source device: ${peerDeviceName}`, { device: peerDeviceName })}
+              {peerPlatform ? ` · ${peerPlatform}` : ''}
+            </span>
+          </div>
+          <div className="dsh-bots-menu-info-hint">
+            {tr('bots.row.peerManageHint', zh ? '仅可在源设备切换宿主或移除' : 'Host switch & remove are managed on the source device')}
+          </div>
+        </div>
+      )}
       {canSwitchHost && (
         <button
           type="button"
@@ -232,6 +270,26 @@ export function BotContextMenu({
         >
           {isCloudBot ? <IconLaptop size={14} /> : <IconCloud size={14} />}
           <span>{switchLabel}</span>
+        </button>
+      )}
+      {isLocalBot && cloudShareEnabled && (
+        <button
+          type="button"
+          role="menuitem"
+          className="dsh-bots-menu-item"
+          data-bot-action="cloud-share-exclusion"
+          data-excluded={isExcludedLocalOnly ? 'true' : 'false'}
+          onClick={() => {
+            onClose();
+            void botsStore.setBotCloudShareExclusion(bot.id, !isExcludedLocalOnly);
+          }}
+        >
+          {isExcludedLocalOnly ? <IconCloud size={14} /> : <IconShield size={14} />}
+          <span>
+            {isExcludedLocalOnly
+              ? tr('bots.row.restoreCloudShare', zh ? '恢复云端共享' : 'Restore cloud sharing')
+              : tr('bots.row.setLocalOnly', zh ? '设为仅本地' : 'Keep local only')}
+          </span>
         </button>
       )}
       {manualSort && (
@@ -304,20 +362,24 @@ export function BotContextMenu({
         {hasUnreadSignal ? <IconEye size={14} /> : <IconEyeOff size={14} />}
         <span>{hasUnreadSignal ? tr('bots.row.markRead', 'Mark Read') : tr('bots.row.markUnread', 'Mark Unread')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="dsh-bots-menu-item"
-        data-danger="true"
-        onClick={() => {
-          onClose();
-          botsStore.openModal({ kind: 'confirm-delete-bot', botId: bot.id });
-        }}
-      >
-        <IconTrash size={14} />
-        <span>{tr('bots.row.delete', 'Delete bot')}</span>
-      </button>
+      {!isDeviceShared && (
+        <>
+          <div className="dsh-bots-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="dsh-bots-menu-item"
+            data-danger="true"
+            onClick={() => {
+              onClose();
+              botsStore.openModal({ kind: 'confirm-delete-bot', botId: bot.id });
+            }}
+          >
+            <IconTrash size={14} />
+            <span>{tr('bots.row.delete', 'Delete bot')}</span>
+          </button>
+        </>
+      )}
     </AccessibleMenu>
   );
 }
@@ -350,6 +412,13 @@ export function BotSidebarCard({
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const switchProgress = useBotsState((state) => state.switchingBotIds[bot.id] ?? null);
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
+  const allBots = useBotsState((state) => state.bots);
+  const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const sourceBadge = useMemo(
+    () => resolveBotSourceBadge(bot, allBots, cloudDevices, locale),
+    [allBots, bot, cloudDevices, locale],
+  );
+  const hostScope = useMemo(() => botHostScopeOf(bot), [bot]);
   const isSwitching = Boolean(switchProgress) || bot.hostState === 'switching' || bot.hostState === 'confirming';
   const pendingDraftCount = bot.pendingDraftCount ?? 0;
   const pendingConflictCount = bot.pendingConflictCount ?? 0;
@@ -649,14 +718,14 @@ export function BotSidebarCard({
         }
         continue;
       }
-      const foldKey = botChatFoldKey('local', bot.id, chatKey);
+      const foldKey = botChatFoldKey(hostScope, bot.id, chatKey);
       const folded = chatFolds[foldKey] ? chatFolds[foldKey] === 'folded' : !chatFoldCounts(chat);
       if (!folded && workers.some((w) => w.sessionId === activeSessionId)) {
         return true;
       }
     }
     return false;
-  }, [activeSessionId, bot.id, chatFolds, hideSleepingWorkers, isHomeSession, ownedChatTree, showExpandedTree]);
+  }, [activeSessionId, bot.id, chatFolds, hideSleepingWorkers, hostScope, isHomeSession, ownedChatTree, showExpandedTree]);
 
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
@@ -709,7 +778,7 @@ export function BotSidebarCard({
                   void botsStore.markUpNextSeen(bot.id);
                   void botsStore.openBotHome(bot.id).finally(() => {
                     if (botsStore.getState().activeBotId === bot.id) {
-                      botsStore.setRightPanelTab('home', bot.id);
+                      botsStore.openTaskDeck(bot.id, { open: true });
                     }
                   });
                 }}
@@ -806,6 +875,15 @@ export function BotSidebarCard({
                 ) : (
                   bot.name
                 )}
+              </span>
+            )}
+            {!renaming && sourceBadge && (
+              <span
+                className="dsh-bots-source-badge"
+                data-source-kind={sourceBadge.kind}
+                title={sourceBadge.tooltip}
+              >
+                <span className="dsh-bots-source-badge-text">{sourceBadge.label}</span>
               </span>
             )}
             {!renaming && isSwitching && (

@@ -1197,3 +1197,41 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBe(flashed)
   })
 })
+
+describe('SidebarRightController — rightbar disabled presentation', () => {
+  it('turns programmatic opens and expansions into safe no-ops when rightbar is disabled', () => {
+    let disabled = true
+    const h = harness({ isRightbarDisabled: id => disabled && id === SESSION })
+    h.tabs.register({ id: 'test/preview', kind: 'test-preview', title: () => 'Preview' })
+    const release = h.publish()
+    try {
+      expect(h.controller.isRightbarDisabled()).toBe(true)
+      expect(h.controller.isExpanded()).toBe(false)
+      expect(h.controller.isFullscreen()).toBe(false)
+      expect(h.controller.commandTarget(null)).toBeUndefined()
+      expect(h.controller.focusedTarget(null)).toBeUndefined()
+
+      expect(() => { h.controller.toggleExpanded() }).not.toThrow()
+      expect(() => { h.controller.enterFullscreen() }).not.toThrow()
+      expect(() => { h.controller.openTab('guide') }).not.toThrow()
+      expect(() => { h.controller.openContent('test-preview', { source: 'x' }) }).not.toThrow()
+      expect(() => { h.controller.openResource('dsh-resource://file/session/s-test/a.txt') }).not.toThrow()
+      expect(h.controller.openTabIn(SESSION, 'guide')).toBe(false)
+      expect(h.controller.openResourceIn(SESSION, 'dsh-resource://file/session/s-test/a.txt')).toBe(false)
+      expect(h.controller.split()).toBeUndefined()
+
+      // Store actions guard expanding/opening while still allowing collapse.
+      h.instance.actions.setExpanded(SESSION, true)
+      h.instance.actions.toggleExpanded(SESSION)
+      h.instance.actions.openContent(SESSION, { kind: 'guide', contentId: 'sidebar://guide', title: 'Start' }, () => {})
+      expect(h.instance.getSnapshot().bySession[SESSION]).toBeUndefined()
+
+      // Ordinary sessions remain completely unaffected once disabled is false.
+      disabled = false
+      expect(h.controller.isRightbarDisabled()).toBe(false)
+      h.controller.openResource('dsh-resource://file/session/s-test/a.txt')
+      expect(h.layout().expanded).toBe(true)
+      expect(h.titles()).toContain('a.txt')
+    } finally { release() }
+  })
+})

@@ -301,4 +301,26 @@ describe('DirectoryNode', () => {
     expect(script.list).toHaveBeenCalledTimes(1)
     await stream.released.promise
   })
+
+  it('handles peer/offline watch and load errors gracefully without crashing or looping refresh', async () => {
+    const { script, reported } = mount()
+    const stream = await script.watches.forPath(ROOT)
+    const offlineErr = Object.assign(new Error('peer offline'), { code: 'peer/offline' })
+    stream.fail(offlineErr)
+    expect(await reported.promise).toEqual([ROOT, offlineErr])
+    expect(script.list).not.toHaveBeenCalled()
+    await stream.released.promise
+
+    const loadFailed = vi.fn()
+    const loadOfflineNode = new DirectoryNode(
+      ROOT,
+      async () => { throw offlineErr },
+      async function* () {},
+      loadFailed,
+      new AbortController().signal,
+    )
+    onTestFinished(() => loadOfflineNode.close())
+    await expect(loadOfflineNode.refresh()).resolves.toBeUndefined()
+    expect(loadFailed).toHaveBeenCalledWith(ROOT, offlineErr)
+  })
 })

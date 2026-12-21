@@ -10,12 +10,24 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { stat } from 'node:fs/promises'
+import { lstat, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
-import { SearchError, classifySearchRun, runRipgrep, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import {
+  BROAD_ROOT_EXCLUDES,
+  BROAD_ROOT_MAX_DEPTH,
+  SearchError,
+  broadRootError,
+  classifySearchRun,
+  expandHomePrefix,
+  isBroadSearchRoot,
+  runRipgrep,
+  toWorkdirRelative,
+  trySaveFormattedResult,
+  withPartialDiagnostics,
+} from './search-core.ts'
 import { globSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 import { createExecHostSearch } from './exec-host.ts'
@@ -25,6 +37,12 @@ import { createExecHostSearch } from './exec-host.ts'
  * config), matching Claude Code's default `GlobTool` result limit.
  */
 export const GLOB_MAX_RESULTS = 100
+
+/** Maximum path count eligible for JS-side `stat()` modification-time sorting. */
+export const GLOB_MTIME_SORT_MAX_FILES = 10_000
+
+/** Maximum concurrent `stat()` / `lstat()` calls in flight while sorting glob paths. */
+export const GLOB_MTIME_STAT_CONCURRENCY = 32
 
 /**
  * Directory names ripgrep must never descend into for a discovery listing: VCS
@@ -61,6 +79,30 @@ export interface GlobInput {
   pattern: string
   path?: string
   noIgnore?: boolean
+  max_depth?: number
+}
+
+/** Optional command-building flags for {@link buildGlobCommand}. */
+export interface GlobCommandOptions {
+  /**
+   * Apply Tier 2 broad-root protections (exclude heavy OS/cache directories and
+   * omit `--hidden` when the pattern does not target dot-entries) whenever
+   * `input.noIgnore !== true`.
+   */
+  readonly broadRoot?: boolean
+}
+
+/** One entry queued for bounded JS-side modification-time sorting. */
+export interface SortableGlobEntry {
+  readonly displayPath: string
+  readonly fsPath: string
+}
+
+/** Outcome of {@link sortGlobPathsByMtime}. */
+export interface SortGlobPathsResult {
+  readonly paths: string[]
+  readonly sorted: boolean
+  readonly statSuccessCount: number
 }
 
 /** The canonical `glob` value a direct call produced, read back for over-cap staging. */
@@ -74,20 +116,56 @@ interface GlobValue {
 
 /**
  * Validate value constraints the schema DSL can't express: a non-blank
- * `pattern`, and a non-blank `path` when given. Throws `ToolArgsError`
- * (`INVALID_ARGS`) otherwise.
+ * `pattern`, a non-blank `path` when given, and a positive integer `max_depth`
+ * when given. Throws `ToolArgsError` (`INVALID_ARGS`) otherwise.
  *
  * @param args - the schema-validated `glob` arguments.
  * @returns the accepted input with optional fields preserved when provided.
  */
-export function parseGlobArgs(args: { pattern: string; path?: string; noIgnore?: boolean }): GlobInput {
+export function parseGlobArgs(args: { pattern: string; path?: string; noIgnore?: boolean; max_depth?: number }): GlobInput {
   if (args.pattern.trim().length === 0) throw new ToolArgsError(['pattern must be a non-empty string'])
   if (args.path !== undefined && args.path.trim().length === 0) throw new ToolArgsError(['path must be a non-empty string when given'])
+  if (args.max_depth !== undefined && (!Number.isInteger(args.max_depth) || args.max_depth < 1)) {
+    throw new ToolArgsError(['max_depth must be a positive integer'])
+  }
   return {
     pattern: args.pattern,
     ...args.path !== undefined ? { path: args.path } : {},
     ...args.noIgnore !== undefined ? { noIgnore: args.noIgnore } : {},
+    ...args.max_depth !== undefined ? { max_depth: args.max_depth } : {},
   }
+}
+
+/**
+ * Combine an explicit user `max_depth` with a pattern-derived depth bound via
+ * `Math.min` when both exist, preserving whichever bound is present otherwise.
+ *
+ * @param userMaxDepth - caller-supplied `max_depth`.
+ * @param derivedMaxDepth - depth derived from the glob pattern.
+ * @returns the effective positive integer `--max-depth`, or `undefined`.
+ */
+export function combineMaxDepth(userMaxDepth?: number, derivedMaxDepth?: number): number | undefined {
+  if (userMaxDepth !== undefined && derivedMaxDepth !== undefined) {
+    return Math.min(userMaxDepth, derivedMaxDepth)
+  }
+  return userMaxDepth ?? derivedMaxDepth
+}
+
+/**
+ * Whether a glob pattern explicitly targets hidden (dot-prefixed) entries
+ * (excluding `.` and `..` path segments), used to decide whether Tier 2
+ * broad-root shallow scans should retain `--hidden`.
+ *
+ * @param pattern - the glob pattern.
+ * @returns true when at least one segment or brace alternative targets a dot-entry.
+ */
+export function globTargetsHidden(pattern: string): boolean {
+  for (const segment of pattern.split('/')) {
+    if (segment.length === 0 || segment === '.' || segment === '..') continue
+    if (segment.startsWith('.')) return true
+    if (segment.includes('{') && /[{,]\.(?![.},])/.test(segment)) return true
+  }
+  return false
 }
 
 /**
@@ -146,30 +224,159 @@ function isInsideVcsExclude(targetPath: string): boolean {
 /**
  * Decide whether `rg` should run with the resolved `path` directory as its `cwd`
  * (omitting `-- <path>` so relative multi-segment globs match against paths relative
- * to `path`) or keep `workdir` as `cwd` with `-- <path>`.
+ * to `path`) or keep `workdir` as `cwd` with `-- <path>`. Expands leading `~`
+ * prefixes before resolving and evaluates broad-root classification prior to
+ * calling `stat` so Tier 1 refusals short-circuit in 0ms.
  *
  * Keeps `-- <path>` for bare `.`, paths at or inside a VCS-excluded directory,
  * single-file targets, and missing/inaccessible (or virtual test) paths so VCS
  * exclusion and ripgrep's own `SEARCH_FAILED` diagnostics stay intact.
+ *
+ * @param inputPath - optional caller-supplied search path.
+ * @param workdir - resolved session working directory.
+ * @param options - optional home/platform overrides and Tier 1 fail-fast flag.
+ * @returns the resolved target directory/argv facts and broad-root flag.
  */
-async function resolveGlobSearchTarget(
+export async function resolveGlobSearchTarget(
   inputPath: string | undefined,
   workdir: string,
-): Promise<{ targetCwd?: string; argvPath?: string }> {
-  if (inputPath === undefined) return {}
-  if (inputPath === '.' || inputPath === './' || inputPath === '.\\') {
-    return { argvPath: inputPath }
+  options?: {
+    readonly homeDir?: string
+    readonly platform?: string
+    readonly failOnBroadRoot?: boolean
+  },
+): Promise<{
+  targetCwd?: string
+  argvPath?: string
+  resolvedTarget: string
+  expandedPath?: string
+  broadRoot: boolean
+}> {
+  if (inputPath === undefined) {
+    const resolvedTarget = resolve(workdir)
+    const broadRoot = isBroadSearchRoot(resolvedTarget, options?.homeDir, options?.platform)
+    if (broadRoot && options?.failOnBroadRoot === true) {
+      throw broadRootError('glob', resolvedTarget)
+    }
+    return { resolvedTarget, broadRoot }
   }
-  const resolvedPath = resolve(workdir, inputPath)
+  const expanded = expandHomePrefix(inputPath, options?.homeDir, options?.platform)
+  if (expanded === '.' || expanded === './' || expanded === '.\\') {
+    const resolvedTarget = resolve(workdir)
+    const broadRoot = isBroadSearchRoot(resolvedTarget, options?.homeDir, options?.platform)
+    if (broadRoot && options?.failOnBroadRoot === true) {
+      throw broadRootError('glob', resolvedTarget)
+    }
+    return { argvPath: expanded, resolvedTarget, expandedPath: expanded, broadRoot }
+  }
+  const resolvedPath = resolve(workdir, expanded)
+  const broadRoot = isBroadSearchRoot(resolvedPath, options?.homeDir, options?.platform)
+  if (broadRoot && options?.failOnBroadRoot === true) {
+    throw broadRootError('glob', resolvedPath)
+  }
   if (isInsideVcsExclude(resolvedPath)) {
-    return { argvPath: inputPath }
+    return { argvPath: expanded, resolvedTarget: resolvedPath, expandedPath: expanded, broadRoot }
   }
   try {
     const info = await stat(resolvedPath)
-    if (info.isDirectory()) return { targetCwd: resolvedPath }
-    return { argvPath: inputPath }
-  } catch {
-    return { argvPath: inputPath }
+    if (info.isDirectory()) return { targetCwd: resolvedPath, resolvedTarget: resolvedPath, expandedPath: expanded, broadRoot }
+    return { argvPath: expanded, resolvedTarget: resolvedPath, expandedPath: expanded, broadRoot }
+  } catch (_statErr) {
+    // Missing, inaccessible, or virtual test path falls back to `-- <path>` for ripgrep diagnostics.
+    return { argvPath: expanded, resolvedTarget: resolvedPath, expandedPath: expanded, broadRoot }
+  }
+}
+
+/**
+ * Sort discovered glob paths ascending by modification time (`mtimeMs`, oldest
+ * first) with concurrency-bounded `stat()` (falling back to `lstat()` for broken
+ * symlinks). Preserves original ripgrep order verbatim when `entries.length <= 1`,
+ * `entries.length > maxFiles`, or every `stat`/`lstat` fails (`statSuccessCount === 0`,
+ * e.g. virtual test paths). Uses deterministic code-unit lexical ordering on
+ * `displayPath` as a tie-breaker when modification times match.
+ *
+ * @param entries - discovered display/filesystem path pairs.
+ * @param options - optional overrides for max files, concurrency, and stat functions.
+ * @returns the ordered display paths and sort statistics.
+ */
+export async function sortGlobPathsByMtime(
+  entries: readonly SortableGlobEntry[],
+  options?: {
+    readonly maxFiles?: number
+    readonly concurrency?: number
+    readonly statFn?: typeof stat
+    readonly lstatFn?: typeof lstat
+  },
+): Promise<SortGlobPathsResult> {
+  const maxFiles = options?.maxFiles ?? GLOB_MTIME_SORT_MAX_FILES
+  if (entries.length <= 1 || entries.length > maxFiles) {
+    return {
+      paths: entries.map(entry => entry.displayPath),
+      sorted: false,
+      statSuccessCount: 0,
+    }
+  }
+  const concurrency = Math.max(1, Math.min(options?.concurrency ?? GLOB_MTIME_STAT_CONCURRENCY, entries.length))
+  const statFn = options?.statFn ?? stat
+  const lstatFn = options?.lstatFn ?? lstat
+  const items = entries.map(entry => ({
+    displayPath: entry.displayPath,
+    fsPath: entry.fsPath,
+    mtimeMs: Number.POSITIVE_INFINITY,
+  }))
+  let statSuccessCount = 0
+  let nextIndex = 0
+
+  const readEntryMtime = async (fsPath: string): Promise<number | undefined> => {
+    try {
+      return (await statFn(fsPath)).mtimeMs
+    } catch (_statErr) {
+      // Broken symlink or missing target: fall back to lstat.
+    }
+    try {
+      return (await lstatFn(fsPath)).mtimeMs
+    } catch (_lstatErr) {
+      // Missing or virtual path: leave mtime unset.
+      return undefined
+    }
+  }
+
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = nextIndex
+      if (index >= items.length) return
+      nextIndex += 1
+      const item = items[index]
+      if (item === undefined) return
+      const mtime = await readEntryMtime(item.fsPath)
+      if (mtime !== undefined) {
+        item.mtimeMs = mtime
+        statSuccessCount += 1
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()))
+
+  if (statSuccessCount === 0) {
+    return {
+      paths: entries.map(entry => entry.displayPath),
+      sorted: false,
+      statSuccessCount: 0,
+    }
+  }
+
+  items.sort((a, b) => {
+    if (a.mtimeMs !== b.mtimeMs) return a.mtimeMs - b.mtimeMs
+    if (a.displayPath < b.displayPath) return -1
+    if (a.displayPath > b.displayPath) return 1
+    return 0
+  })
+
+  return {
+    paths: items.map(item => item.displayPath),
+    sorted: true,
+    statSuccessCount,
   }
 }
 
@@ -178,21 +385,25 @@ async function resolveGlobSearchTarget(
  * model-controlled value ({@link GlobInput.pattern}, {@link GlobInput.path})
  * is a plain argv element — no shell layer exists, so no quoting applies; the
  * search root rides behind `--` so a leading-dash path can never be parsed as
- * a flag. `--sort=modified` orders by modification time, `--hidden` searches
- * hidden files while `.gitignore`/`.ignore` rules are respected by default
- * unless `noIgnore` is true (`--no-ignore`), and {@link GLOB_VCS_EXCLUDES} keeps
- * VCS metadata out. Fixed-depth relative patterns also receive a conservative
- * `--max-depth=<N>` bound via {@link deriveGlobMaxDepth} so ripgrep stops
- * descending past the pattern's maximum depth. Simple directory prefixes prune
- * unrelated subtrees through directory-name globs without changing the search
- * root, path separators, or symlink handling. The last matching glob wins. A
- * fixed 8 KiB budget bounds added argv bytes; larger additions retain the
- * original traversal, since even linear growth can exceed command-line limits.
+ * a flag. Ripgrep streams multi-threaded without `--sort=modified` (bounded
+ * ascending modification-time sorting runs in JS afterward), `--hidden`
+ * searches hidden files on normal workspaces (omitted on Tier 2 broad-root
+ * shallow scans unless the pattern targets dot-entries), `.gitignore`/`.ignore`
+ * rules are respected by default unless `noIgnore` is true (`--no-ignore`),
+ * and {@link GLOB_VCS_EXCLUDES} keeps VCS metadata out. Explicit `max_depth`
+ * and fixed-depth relative patterns combine via `Math.min` into
+ * `--max-depth=<N>` so ripgrep stops descending past the bound. Simple
+ * directory prefixes prune unrelated subtrees through directory-name globs
+ * without changing the search root, path separators, or symlink handling. The
+ * last matching glob wins. A fixed 8 KiB budget bounds added argv bytes; larger
+ * additions retain the original traversal, since even linear growth can exceed
+ * command-line limits.
  *
  * @param input - the validated arguments.
+ * @param options - optional broad-root flags.
  * @returns the complete ripgrep argument vector (excluding the binary itself).
  */
-export function buildGlobCommand(input: GlobInput): string[] {
+export function buildGlobCommand(input: GlobInput, options?: GlobCommandOptions): string[] {
   const directories = input.pattern.split('/').slice(0, -1)
   const pruning: string[] = []
   // Only enable directory-glob pruning when noIgnore=true; a positive --glob=dir/
@@ -208,16 +419,17 @@ export function buildGlobCommand(input: GlobInput): string[] {
   // Skip a catch-all positive --glob=**/* or --glob=** when ignoring is enabled: in ripgrep,
   // an explicit positive glob overrides directory .gitignore rules and surfaces ignored subtrees.
   const omitCatchAllGlob = input.noIgnore !== true && (input.pattern === '**/*' || input.pattern === '**')
-  const maxDepth = deriveGlobMaxDepth(input.pattern)
+  const maxDepth = combineMaxDepth(input.max_depth, deriveGlobMaxDepth(input.pattern))
+  const applyBroadRootExcludes = options?.broadRoot === true && input.noIgnore !== true
+  const includeHidden = !applyBroadRootExcludes || globTargetsHidden(input.pattern)
   const parts = [
     '--files',
     ...pruning,
     ...omitCatchAllGlob ? [] : [`--glob=${input.pattern}`],
     ...maxDepth !== undefined ? [`--max-depth=${maxDepth}`] : [],
-    '--sort=modified',
     // Honor .gitignore even when the workspace is a bare directory with no .git/ root.
     ...input.noIgnore === true ? ['--no-ignore'] : ['--no-require-git'],
-    '--hidden',
+    ...includeHidden ? ['--hidden'] : [],
     // Two negated globs per VCS name: the bare form prunes the directory
     // during traversal; the /** form still excludes the contents when the
     // search root is AT or INSIDE the directory (where the bare form,
@@ -226,6 +438,12 @@ export function buildGlobCommand(input: GlobInput): string[] {
       `--glob=!**/${name}`,
       `--glob=!**/${name}/**`,
     ]),
+    ...applyBroadRootExcludes
+      ? BROAD_ROOT_EXCLUDES.flatMap(name => [
+        `--glob=!**/${name}`,
+        `--glob=!**/${name}/**`,
+      ])
+      : [],
   ]
   if (input.path !== undefined) parts.push('--', input.path)
   return parts
@@ -360,15 +578,19 @@ function renderGlobPaths(paths: string[], caps: GlobToolCaps, root: string, spil
       : 'No files found'
   }
   const rawNotice = rawTruncated
-    ? `\n\n(Raw ripgrep output reached the ${caps.rawOutputMaxBytes}-byte cap and was stopped early; results are incomplete. Narrow pattern or path to see more.)`
+    ? `\n\n(Raw ripgrep output reached the ${caps.rawOutputMaxBytes}-byte cap and was stopped early; results are incomplete and modification-time sorting was skipped. Narrow pattern or path to see more.)`
     : ''
+  const sortSkippedNotice = !rawTruncated && paths.length > GLOB_MTIME_SORT_MAX_FILES
+    ? `\n\n(Modification-time sorting was skipped because ${paths.length} paths matched (above the ${GLOB_MTIME_SORT_MAX_FILES}-file sort cap); results are in traversal order. Narrow pattern or path for modification-time order.)`
+    : ''
+  const trailingNotice = `${rawNotice}${sortSkippedNotice}`
   // A result that fits is shown whole, untouched: modification-time order is the
   // tool's contract, and over a complete result it is what answers age questions.
-  if (paths.length <= caps.maxResults) return `${paths.join('\n')}${rawNotice}`
+  if (paths.length <= caps.maxResults) return `${paths.join('\n')}${trailingNotice}`
   if (!caps.sampleOverCapGlobResults) {
-    return `${formatGlobPage(paths.slice(0, caps.maxResults), paths.length, spillRef, '.')}${rawNotice}`
+    return `${formatGlobPage(paths.slice(0, caps.maxResults), paths.length, spillRef, '.')}${trailingNotice}`
   }
-  return `${formatGlobOutput(sampleAcrossTopLevel(paths, caps.maxResults, root), paths.length, spillRef)}${rawNotice}`
+  return `${formatGlobOutput(sampleAcrossTopLevel(paths, caps.maxResults, root), paths.length, spillRef)}${trailingNotice}`
 }
 
 /**
@@ -445,8 +667,9 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
         description: 'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"). '
           + 'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.',
       },
-      path: { type: 'string', description: 'Directory to search in. Defaults to the session workspace; a relative path resolves against it.' },
+      path: { type: 'string', description: 'Directory to search in. Defaults to the session workspace; a relative path resolves against it and leading "~" expands to the home directory.' },
       noIgnore: { type: 'boolean', description: 'Set true to include files ignored by .gitignore or .ignore rules (defaults to false).' },
+      max_depth: { type: 'integer', description: `Maximum directory recursion depth to traverse (positive integer >= 1). Combined with any fixed-depth pattern bound via the smaller value; required (<= ${BROAD_ROOT_MAX_DEPTH}) on broad roots such as "/" or "~" unless the pattern itself has a fixed depth <= ${BROAD_ROOT_MAX_DEPTH}.` },
     },
     timeoutMs: caps.timeoutMs,
     host: 'bound',
@@ -486,18 +709,28 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
       if (exec.signal.aborted) {
         throw new SearchError('glob was aborted before completion (tool timeout or caller cancellation)', 'SEARCH_ABORTED')
       }
-      let target: { targetCwd?: string; argvPath?: string } = {}
+      const effectiveMaxDepth = combineMaxDepth(input.max_depth, deriveGlobMaxDepth(input.pattern))
+      const exceedsBroadDepth = effectiveMaxDepth === undefined || effectiveMaxDepth > BROAD_ROOT_MAX_DEPTH
+      let targetCwd: string | undefined
+      let expandedInputPath: string | undefined = input.path
       let run
+      let localEntries: SortableGlobEntry[] | undefined
       if (exec.host === undefined) {
         const workdir = exec.agent === undefined
           ? process.cwd()
           : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
-        target = await resolveGlobSearchTarget(input.path, workdir)
-        const argv = buildGlobCommand({
-          pattern: input.pattern,
-          ...target.argvPath !== undefined ? { path: target.argvPath } : {},
-          ...input.noIgnore !== undefined ? { noIgnore: input.noIgnore } : {},
-        })
+        const target = await resolveGlobSearchTarget(input.path, workdir, { failOnBroadRoot: exceedsBroadDepth })
+        targetCwd = target.targetCwd
+        expandedInputPath = target.expandedPath
+        const argv = buildGlobCommand(
+          {
+            pattern: input.pattern,
+            ...target.argvPath !== undefined ? { path: target.argvPath } : {},
+            ...input.noIgnore !== undefined ? { noIgnore: input.noIgnore } : {},
+            ...input.max_depth !== undefined ? { max_depth: input.max_depth } : {},
+          },
+          { broadRoot: target.broadRoot },
+        )
         run = await runRipgrep(
           ctx,
           exec,
@@ -508,18 +741,62 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
           caps.stderrMaxBytes,
           { workdir, ...target.targetCwd !== undefined ? { cwd: target.targetCwd } : {} },
         )
+        localEntries = []
+        for (const line of run.stdout.split('\n')) {
+          if (line.length === 0) continue
+          const candidate = targetCwd !== undefined && !isAbsolute(line)
+            ? join(targetCwd, line)
+            : line
+          const fsPath = isAbsolute(candidate) ? candidate : resolve(run.workdir, candidate)
+          const displayPath = toWorkdirRelative(candidate, run.workdir)
+          localEntries.push({ displayPath, fsPath })
+        }
       } else {
-        run = await searchExecHost(exec, exec.host, 'glob', buildGlobCommand(input), caps.rawOutputMaxBytes)
+        const remoteTarget = await searchExecHost.resolveTarget(exec, exec.host, 'glob', input.path)
+        if (remoteTarget.broadRoot && exceedsBroadDepth) {
+          throw broadRootError('glob', remoteTarget.resolvedTarget ?? remoteTarget.expandedPath ?? '.')
+        }
+        expandedInputPath = remoteTarget.expandedPath
+        const argv = buildGlobCommand(
+          {
+            ...input,
+            ...remoteTarget.expandedPath !== undefined ? { path: remoteTarget.expandedPath } : {},
+          },
+          { broadRoot: remoteTarget.broadRoot },
+        )
+        run = await searchExecHost.search(exec, exec.host, 'glob', argv, caps.rawOutputMaxBytes, {
+          sortByMtime: true,
+          resolveTargetDir: true,
+        })
+        targetCwd = run.targetCwd
       }
+
       const root = input.path === undefined
         ? '.'
-        : toWorkdirRelative(target.targetCwd ?? input.path, run.workdir)
+        : toWorkdirRelative(targetCwd ?? expandedInputPath ?? input.path, run.workdir)
 
-      const all: string[] = []
+      let all: string[]
+      if (localEntries !== undefined) {
+        const outcome = classifySearchRun('glob', run, localEntries.length)
+        if (outcome.error !== undefined) throw outcome.error
+        if (!run.rawTruncated && localEntries.length > 1 && localEntries.length <= GLOB_MTIME_SORT_MAX_FILES) {
+          all = (await sortGlobPathsByMtime(localEntries)).paths
+        } else {
+          all = localEntries.map(entry => entry.displayPath)
+        }
+        return {
+          root,
+          paths: all,
+          ...outcome.incomplete !== undefined ? { incomplete: outcome.incomplete } : {},
+          ...run.rawTruncated ? { rawTruncated: true } : {},
+        }
+      }
+
+      all = []
       for (const line of run.stdout.split('\n')) {
         if (line.length === 0) continue
-        const candidate = target.targetCwd !== undefined && !isAbsolute(line)
-          ? join(target.targetCwd, line)
+        const candidate = targetCwd !== undefined && !isAbsolute(line)
+          ? join(targetCwd, line)
           : line
         const displayPath = toWorkdirRelative(candidate, run.workdir)
         all.push(displayPath)

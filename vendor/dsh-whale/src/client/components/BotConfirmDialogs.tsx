@@ -509,7 +509,7 @@ export function DeleteBotConfirmDialog({
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs"
                 onClick={() => {
                   onClose();
-                  botsStore.openBotSettings(bot.id, { host: 'panel', page: 'soul' });
+                  botsStore.openBotSettings(bot.id, { host: 'page', page: 'soul' });
                 }}
               >
                 {zh ? '前往保存人设与指令' : 'Go to Instructions'}

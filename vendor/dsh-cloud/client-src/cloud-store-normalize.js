@@ -4,6 +4,12 @@
 
 import { decodeDevicePresence, enrichDeviceWithPresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 import { getActiveCloudLocale, translateCloud } from './locales.js';
+import {
+  canConsumeCloudShareState, normalizeCloudShareState, partitionContextSwitchCaches,
+  pickRawCloudShare, resetAccountSwitchFields, resetSignedOutStateFields, resolveVerifiedAccountHubSpaceId,
+} from './cloud-share-normalize.js';
+
+export { normalizeCloudShareState, pickRawCloudShare, resolveVerifiedAccountHubSpaceId };
 
 const EXECUTION_TARGETS = Object.freeze([
   'local',
@@ -22,7 +28,7 @@ const DEFAULT_ROUTING_POLICY = Object.freeze({
   blockServerFallback: false,
 });
 
-const BLOCKED_DEVICE_STATES = new Set(['tombstone', 'foreign', 'broken', 'orphaned']);
+const BLOCKED_DEVICE_STATES = new Set(['tombstone', 'foreign', 'broken', 'orphaned', 'stopped']);
 const VALID_TUNNEL_STATES = new Set(['connected', 'connecting', 'reconnecting', 'disconnected']);
 
 /**
@@ -151,7 +157,8 @@ export function deviceStateNameOf(state) {
 }
 
 /**
- * Determine whether the device state must block cloud backend routing/connections.
+ * Determine whether the device state must block cloud backend routing/connections
+ * (for publishing / paired-device execution).
  * @param {Record<string, any>} state
  * @returns {boolean}
  */
@@ -162,6 +169,15 @@ export function isDeviceBlocked(state) {
     return true;
   }
   return false;
+}
+
+/**
+ * Determine whether the signed-in client is allowed to consume Account Hub live-share reads.
+ * @param {Record<string, any>} state
+ * @returns {boolean}
+ */
+export function canConsumeCloudShare(state) {
+  return canConsumeCloudShareState(state, deviceStateNameOf);
 }
 
 function normalizeProviderEntry(item) {
@@ -440,8 +456,12 @@ export function createEmptyCloudState() {
     authProviders: [],
     user: null,
     activeSpaceId: '',
+    accountHubSpaceId: '',
+    machineId: '',
     spaces: [],
     deviceState: normalizeDeviceState('unpaired'),
+    cloudShare: normalizeCloudShareState(null),
+    profileSync: null,
     trustMode: normalizeTrustMode('enforce'),
     standingGrants: [],
     tunnelConnected: false,
@@ -681,70 +701,65 @@ function resolveTunnelPatch(prev, src, signedIn) {
   return { tunnelConnected, tunnelState, tunnelError, tunnelReconnectAttempt };
 }
 
-function resolveIdentityPatch(prev, src, signedIn) {
-  const spaces = Array.isArray(src.spaces)
-    ? src.spaces.map(normalizeSpaceEntry)
-    : (signedIn ? (prev.spaces || []).map(normalizeSpaceEntry) : []);
-  const activeSpaceId = signedIn ? String(src.activeSpaceId === undefined ? prev.activeSpaceId : (src.activeSpaceId || '')) : '';
-  const deviceState = src.deviceState !== undefined
-    ? normalizeDeviceState(src.deviceState, prev.deviceState)
-    : (signedIn ? prev.deviceState : normalizeDeviceState('signed-out'));
+function resolveIdentityMachineId(/** @type {any} */ prev, /** @type {any} */ src, /** @type {boolean} */ signedIn) {
+  const share = pickRawCloudShare(src);
+  const fromSrc = firstNonEmptyString([src.machineId, share?.machineId, src.deviceState?.machineId], '');
+  return fromSrc || (signedIn ? String(prev.machineId || '') : '');
+}
+
+function resolveSignedInSpaceIds(/** @type {any} */ prev, /** @type {any} */ src, /** @type {boolean} */ signedIn) {
+  if (!signedIn) return { activeSpaceId: '', accountHubSpaceId: '' };
+  const activeRaw = src.activeSpaceId === undefined ? prev.activeSpaceId : src.activeSpaceId;
+  const hubRaw = src.accountHubSpaceId !== undefined ? src.accountHubSpaceId : (src.user?.accountHubSpaceId ?? prev.accountHubSpaceId);
+  return { activeSpaceId: String(activeRaw || ''), accountHubSpaceId: String(hubRaw || '') };
+}
+
+function resolveIdentityPatch(/** @type {any} */ prev, /** @type {any} */ src, /** @type {boolean} */ signedIn) {
+  const spaces = Array.isArray(src.spaces) ? src.spaces.map(normalizeSpaceEntry) : (signedIn ? (prev.spaces || []).map(normalizeSpaceEntry) : []);
+  const { activeSpaceId, accountHubSpaceId } = resolveSignedInSpaceIds(prev, src, signedIn);
+  const deviceState = src.deviceState !== undefined ? normalizeDeviceState(src.deviceState, prev.deviceState) : (signedIn ? prev.deviceState : normalizeDeviceState('signed-out'));
+  const cloudShare = signedIn ? normalizeCloudShareState(pickRawCloudShare(src), prev.cloudShare) : normalizeCloudShareState(null);
+  const allowedTaskSpaces = new Set([activeSpaceId, accountHubSpaceId].filter(Boolean));
+  const activeTunnelTasks = signedIn && Array.isArray(src.activeTunnelTasks)
+    ? src.activeTunnelTasks.filter((/** @type {any} */ task) => !task?.spaceId || allowedTaskSpaces.has(task.spaceId))
+    : [];
   return {
     user: src.user !== undefined ? src.user : (signedIn ? prev.user : null),
     activeSpaceId,
+    accountHubSpaceId,
+    machineId: resolveIdentityMachineId(prev, src, signedIn),
     spaces,
     deviceState,
+    cloudShare,
     ...resolveTunnelPatch(prev, src, signedIn),
-    activeTunnelTasks: signedIn && Array.isArray(src.activeTunnelTasks)
-      ? src.activeTunnelTasks.filter((/** @type {any} */ task) => !task?.spaceId || task.spaceId === activeSpaceId) : [],
+    activeTunnelTasks,
   };
 }
 
-function resetContextSwitchCaches(next) {
-  next.billingSummary = null;
-  next.billingStatus = 'unknown';
-  next.routingPolicy = buildRoutingPolicy('personal-first');
-  next.sessionTargets = {};
-  next.sessionTargetMeta = {};
-  next.lastBundleMigration = null;
-  next.notice = '';
-  next.localDevices = [];
-  next.serverDevices = [];
-  next.devices = [];
-  next.syncedCredentials = [];
-  next.executionTarget = 'local';
-  next.targetDeviceId = '';
-}
-
-function resetAccountSwitchCaches(next) {
-  next.linkedServers = [];
-  next.linkedServersEnabled = false;
-  next.linkedServersCached = false;
-  next.linkedServersIssuer = '';
-  next.lastLinkedServerSecret = null;
-}
-
-function resetSignedOutFields(next) {
-  resetContextSwitchCaches(next);
-  resetAccountSwitchCaches(next);
-  next.standingGrants = [];
-  next.tunnelConnected = false;
-  next.tunnelState = 'disconnected';
-  next.tunnelError = '';
-  next.tunnelReconnectAttempt = 0;
+export function resetContextSwitchCaches(next, { preserveSpaceId = '' } = {}) {
+  partitionContextSwitchCaches(next, { preserveSpaceId, buildRoutingPolicy });
 }
 
 function resolveSessionExpiryPatch(prev, src, signedIn) {
-  const sessionExpired = typeof src.sessionExpired === 'boolean'
-    ? src.sessionExpired
-    : (signedIn ? false : Boolean(prev.sessionExpired));
+  const sessionExpired = typeof src.sessionExpired === 'boolean' ? src.sessionExpired : (signedIn ? false : Boolean(prev.sessionExpired));
   const sessionExpiredReason = typeof src.sessionExpiredReason === 'string'
     ? src.sessionExpiredReason
-    : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || '')));
+    : (signedIn || src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || ''));
   const subscriptionSyncVersion = typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
     ? src.subscriptionSyncVersion
     : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0);
   return { sessionExpired, sessionExpiredReason, subscriptionSyncVersion };
+}
+
+function applyContextSwitchIfNeeded(prev, next, src) {
+  const prevCtx = authContextOf(prev);
+  const nextCtx = authContextOf(next);
+  if (!prevCtx.signedIn || sameAuthContext(prevCtx, nextCtx)) return;
+  const sameAccount = sameAuthContext(prevCtx, nextCtx, { checkSpace: false });
+  resetContextSwitchCaches(next, { preserveSpaceId: sameAccount ? resolveVerifiedAccountHubSpaceId(next) : '' });
+  if (!Array.isArray(src.standingGrants)) next.standingGrants = [];
+  if (!src.deviceState) next.deviceState = normalizeDeviceState('unpaired');
+  if (!sameAccount) resetAccountSwitchFields(next);
 }
 
 /**
@@ -777,16 +792,9 @@ export function mergeCloudState(prev, raw) {
     ...resolveSessionExpiryPatch(prev, src, signedIn),
   };
   if (!next.signedIn) {
-    resetSignedOutFields(next);
+    resetSignedOutStateFields(next, buildRoutingPolicy);
     return next;
   }
-  const prevCtx = authContextOf(prev);
-  const nextCtx = authContextOf(next);
-  if (prevCtx.signedIn && !sameAuthContext(prevCtx, nextCtx)) {
-    resetContextSwitchCaches(next);
-    if (!Array.isArray(src.standingGrants)) next.standingGrants = [];
-    if (!src.deviceState) next.deviceState = normalizeDeviceState('unpaired');
-    if (!sameAuthContext(prevCtx, nextCtx, { checkSpace: false })) resetAccountSwitchCaches(next);
-  }
+  applyContextSwitchIfNeeded(prev, next, src);
   return next;
 }

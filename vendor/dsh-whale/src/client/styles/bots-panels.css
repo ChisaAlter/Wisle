@@ -1703,12 +1703,25 @@
   corner-shape: round;
   background: var(--dsw-specific-input-major);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
-  border: 1px solid var(--dsw-alias-border-l2);
-  box-shadow: inset 0 0 12px 1px color-mix(in srgb, var(--dsw-static-neutral-00) 25%, transparent);
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
+  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);
+  box-shadow: var(--dsh-composer-shadow, inset 0 0 12px 1px color-mix(in srgb, var(--dsw-static-neutral-00) 25%, transparent), var(--dsw-elevation-stroke));
   padding: 12px 14px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: box-shadow var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+@media (hover: hover) {
+  .dsh-bots-group-composer:hover {
+    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, inset 0 0 12px 1px color-mix(in srgb, var(--dsw-static-neutral-00) 25%, transparent), var(--dsw-elevation-stroke)));
+  }
+}
+
+.dsh-bots-group-composer:focus-within {
+  box-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
 }
 
 .dsh-bots-group-composer-input {

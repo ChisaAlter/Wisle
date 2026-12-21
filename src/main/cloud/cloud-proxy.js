@@ -56,6 +56,11 @@ function sendJsonError(res, statusCode, code, message, extraHeaders) {
   res.end(body);
 }
 
+/** @param {Response | null | undefined} res @returns {boolean} */
+function isRedirectResponse(res) {
+  return Boolean(res && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)));
+}
+
 /**
  * Cancel an unread upstream response body stream without propagating teardown errors.
  * @param {Response | null} upstreamRes
@@ -495,6 +500,12 @@ function createCloudProxyServer(options) {
           const retryOrigin = normalizeServerOrigin(refreshed.serverOrigin);
           upstreamRes = await sendUpstream(refreshed.accessToken, retryOrigin);
         }
+      }
+      if (isRedirectResponse(upstreamRes)) {
+        await cancelResponseBody(upstreamRes);
+        upstreamRes = null;
+        sendJsonError(res, 502, 'PROXY_REDIRECT_BLOCKED', 'Upstream cloud redirect responses are blocked (fail-closed)', corsHeaders);
+        return;
       }
       await streamUpstreamResponse(upstreamRes, res, method, corsHeaders);
     } catch {

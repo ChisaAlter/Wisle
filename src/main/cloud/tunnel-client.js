@@ -1,21 +1,14 @@
 'use strict';
 
+const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, errorCodeOf, errorMessageOf, normalizeServerOrigin } = require('./crypto-envelope');
 const {
-  PROTOCOL_VERSION,
-  DEFAULT_CAPABILITIES,
-  attachSocketListeners,
-  buildDevicePongFrame,
-  buildTunnelWebSocketUrl,
-  classifyTerminalDisconnect,
-  computeReconnectDelayMs,
-  decodeIncomingFrame,
-  defaultWebSocketFactory,
-  enableSocketKeepAlive,
-  isSessionReplacedDisconnect,
-  normalizeTunnelClientOptions,
-  parseCloseEvent,
-  persistTerminalDeviceState,
+  PROTOCOL_VERSION, DEFAULT_CAPABILITIES, DEFAULT_GOING_OFFLINE_FLUSH_MS,
+  attachSocketListeners, buildCloudShareFrame, buildDevicePongFrame, buildGoingOfflineFrame,
+  buildTargetMeta, buildTunnelWebSocketUrl, classifyTerminalDisconnect, computeReconnectDelayMs,
+  decodeIncomingFrame, defaultWebSocketFactory, enableSocketKeepAlive, isCredentialRevokedFrame,
+  isSessionReplacedDisconnect, isStreamFrame, normalizeCloudShareConfig, normalizeTunnelClientOptions,
+  parseCloseEvent, persistTerminalDeviceState, sendJsonFrameWithFlush,
 } = require('./tunnel-protocol');
 const { buildTunnelPool, computeTargetPartitionKey } = require('./tunnel-pool');
 
@@ -49,6 +42,11 @@ const { buildTunnelPool, computeTargetPartitionKey } = require('./tunnel-pool');
  *   onAccountProfileUpdated?: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated?: (frame: Record<string, any>) => void,
  *   onAccountRemoteRevoked?: (frame: Record<string, any>) => void,
+ *   onStreamFrame?: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onCredentialRevoked?: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onTunnelFrame?: (frame: Record<string, any>, meta: Record<string, any>) => void,
+ *   onDisconnected?: (meta: Record<string, any>) => void,
+ *   onTerminalState?: (verdict: Record<string, any>, meta: Record<string, any>) => void,
  *   log?: (line: string) => void,
  * }} options
  */
@@ -58,23 +56,11 @@ function createTunnelClient(options) {
   }
 
   const {
-    wsFactory,
-    baseReconnectMs,
-    maxReconnectMs,
-    sessionReplacedBaseReconnectMs,
-    handshakeTimeoutMs,
-    helloAckTimeoutMs,
-    livenessIdleMs,
-    pongTimeoutMs,
-    maxInFlightRpcs,
-    randomFn,
-    now,
-    onStateChanged,
-    onHelloAck,
-    onAccountProfileUpdated,
-    onAccountSubscriptionUpdated,
-    onAccountRemoteRevoked,
-    log,
+    wsFactory, baseReconnectMs, maxReconnectMs, sessionReplacedBaseReconnectMs,
+    handshakeTimeoutMs, helloAckTimeoutMs, livenessIdleMs, pongTimeoutMs,
+    maxInFlightRpcs, randomFn, now, onStateChanged, onHelloAck,
+    onAccountProfileUpdated, onAccountSubscriptionUpdated, onAccountRemoteRevoked,
+    onStreamFrame, onCredentialRevoked, onTunnelFrame, onDisconnected, onTerminalState, log,
   } = normalizeTunnelClientOptions(options);
 
   /** @type {{ serverOrigin: string, subject: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion: string, partitionKey: string } | null} */
@@ -108,6 +94,19 @@ function createTunnelClient(options) {
   /** @type {{ key: string | null, count: number }} */
   let consecutiveAuthReject = { key: null, count: 0 };
   let accountRemoteEnabled = false;
+  /** @type {{ enabled: boolean, machineId: string | null, shareCapabilities?: string[] } | null} */
+  let cloudShareConfig = null;
+  /** @type {Set<(frame: Record<string, any>, meta: Record<string, any>) => void>} */
+  const frameListeners = new Set();
+  /** @type {Set<(meta: Record<string, any>) => void>} */
+  const disconnectListeners = new Set();
+
+  /** @param {string} reason */
+  function emitDisconnected(reason) {
+    const meta = { ...buildTargetMeta(currentTarget), reason };
+    invokeSafeCallback('disconnected', () => onDisconnected(meta));
+    for (const fn of [...disconnectListeners]) invokeSafeCallback('disconnect-listener', () => fn(meta));
+  }
 
   /** @returns {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */
   function computeTunnelState() {
@@ -188,6 +187,7 @@ function createTunnelClient(options) {
   /** @param {any} ws @param {number} expectedGen @param {string} reason */
   function terminateAndReconnect(ws, expectedGen, reason) {
     if (expectedGen !== generation || socket !== ws || stoppedManually) return;
+    const wasConnected = connected;
     clearHelloAckTimer();
     clearLivenessTimers();
     socket = null;
@@ -196,6 +196,7 @@ function createTunnelClient(options) {
     lastDisconnectedAtMs = now();
     lastError = reason;
     forceDisposeSocket(ws, reason);
+    if (wasConnected) emitDisconnected(reason);
     scheduleReconnect();
     emitState();
   }
@@ -274,8 +275,11 @@ function createTunnelClient(options) {
   }
 
   /** @param {Record<string, any>} payload */
-  function sendFrame(payload) {
-    return sendFrameOnSocket(socket, generation, payload);
+  function sendFrame(payload) { return sendFrameOnSocket(socket, generation, payload); }
+
+  /** @param {Record<string, any>} payload @param {number} [timeoutMs] */
+  function sendFrameWithFlush(payload, timeoutMs = DEFAULT_GOING_OFFLINE_FLUSH_MS) {
+    return sendJsonFrameWithFlush(socket, payload, timeoutMs, log);
   }
 
   /**
@@ -293,6 +297,7 @@ function createTunnelClient(options) {
     terminalState = verdict.terminalState;
     lastError = verdict.reason;
     persistTerminalDeviceState(options.deviceStore, currentTarget, verdict, pendingHelloError);
+    invokeSafeCallback('terminal-state', () => onTerminalState(verdict, buildTargetMeta(currentTarget)));
     emitState();
   }
 
@@ -343,10 +348,13 @@ function createTunnelClient(options) {
     if (accountRemoteEnabled) {
       sendFrameOnSocket(ws, expectedGen, { type: 'device.account_remote', enabled: true });
     }
+    if (cloudShareConfig) {
+      sendFrameOnSocket(ws, expectedGen, buildCloudShareFrame(cloudShareConfig));
+    }
     emitState();
     invokeSafeCallback('hello_ack', () => onHelloAck(frame, {
       isReconnect,
-      partitionKey: currentTarget?.partitionKey || null,
+      ...buildTargetMeta(currentTarget),
     }));
   }
 
@@ -449,6 +457,15 @@ function createTunnelClient(options) {
     }
   }
 
+  /** @param {Record<string, any>} frame */
+  function dispatchCustomIncomingFrame(frame) {
+    const meta = buildTargetMeta(currentTarget);
+    if (isStreamFrame(frame)) invokeSafeCallback('stream', () => onStreamFrame(frame, meta));
+    else if (isCredentialRevokedFrame(frame)) invokeSafeCallback('credential.revoked', () => onCredentialRevoked(frame, meta));
+    invokeSafeCallback('tunnel-frame', () => onTunnelFrame(frame, meta));
+    for (const fn of [...frameListeners]) invokeSafeCallback('frame-listener', () => fn(frame, meta));
+  }
+
   /** @param {any} rawData @param {any} boundWs @param {number} boundGen */
   function handleIncomingData(rawData, boundWs, boundGen) {
     if (boundGen !== generation || boundWs !== socket) return;
@@ -471,6 +488,8 @@ function createTunnelClient(options) {
       sendFrameOnSocket(boundWs, boundGen, buildDevicePongFrame(frame, partitionTasks));
     } else if (frame.type === 'rpc.request') {
       void handleRpcRequestFrame(frame, boundWs, boundGen);
+    } else {
+      dispatchCustomIncomingFrame(frame);
     }
   }
 
@@ -583,6 +602,7 @@ function createTunnelClient(options) {
       },
       onClose: (codeOrEvent, reasonArg) => {
         if (!isActiveSocket()) return;
+        const wasConnected = connected;
         clearHelloAckTimer();
         clearLivenessTimers();
         socket = null;
@@ -590,6 +610,7 @@ function createTunnelClient(options) {
         connecting = false;
         lastDisconnectedAtMs = now();
         const { code, reason } = parseCloseEvent(codeOrEvent, reasonArg);
+        if (wasConnected) emitDisconnected(reason || `close-${code}`);
         handleSocketCloseOutcome(code, reason);
       },
     });
@@ -608,6 +629,7 @@ function createTunnelClient(options) {
     lastError = null;
     if (wasConnected) {
       lastDisconnectedAtMs = now();
+      emitDisconnected('client-disconnect');
     }
     const ws = socket;
     socket = null;
@@ -620,38 +642,38 @@ function createTunnelClient(options) {
     }
   }
 
+  /** @returns {boolean} */
+  function isSocketHealthy() {
+    if (stoppedManually || terminalState || !currentTarget || !socket) return false;
+    const ready = socket.readyState;
+    if (connected) return typeof ready !== 'number' || ready === 1;
+    return connecting && (typeof ready !== 'number' || ready === 0 || ready === 1);
+  }
+
+  /** @param {string} partitionKey @param {string} deviceSecret @param {string} clientVersion */
+  function isIdenticalTargetHealthy(partitionKey, deviceSecret, clientVersion) {
+    return Boolean(
+      isSocketHealthy()
+      && currentTarget?.partitionKey === partitionKey
+      && constantTimeEqual(currentTarget?.deviceSecret || '', deviceSecret || '')
+      && currentTarget?.clientVersion === clientVersion,
+    );
+  }
+
   /**
    * Start connecting outbound tunnel for a paired active device slot.
-   * @param {{
-   *   serverOrigin: string,
-   *   subject?: string,
-   *   userId?: string,
-   *   spaceId: string,
-   *   deviceId: string,
-   *   deviceSecret: string,
-   *   clientVersion?: string,
-   * }} target
+   * Idempotent no-op when called with an identical active target whose socket is already healthy.
+   * @param {{ serverOrigin: string, subject?: string, userId?: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion?: string }} target
    */
   async function connect(target) {
     const cleanOrigin = normalizeServerOrigin(target.serverOrigin);
     const subject = String(target.subject || target.userId || 'device-subject').trim() || 'device-subject';
-    const partitionKey = computeTargetPartitionKey({
-      serverOrigin: cleanOrigin,
-      subject,
-      spaceId: target.spaceId,
-      deviceId: target.deviceId,
-    });
+    const clientVersion = target.clientVersion || '0.0.0';
+    const partitionKey = computeTargetPartitionKey({ serverOrigin: cleanOrigin, subject, spaceId: target.spaceId, deviceId: target.deviceId });
+    if (isIdenticalTargetHealthy(partitionKey, target.deviceSecret, clientVersion)) return;
     const myGen = ++generation;
     teardownSocketSync();
-    currentTarget = {
-      serverOrigin: cleanOrigin,
-      subject,
-      spaceId: target.spaceId,
-      deviceId: target.deviceId,
-      deviceSecret: target.deviceSecret,
-      clientVersion: target.clientVersion || '0.0.0',
-      partitionKey,
-    };
+    currentTarget = { serverOrigin: cleanOrigin, subject, spaceId: target.spaceId, deviceId: target.deviceId, deviceSecret: target.deviceSecret, clientVersion, partitionKey };
     stoppedManually = false;
     if (myGen !== generation) return;
     openSocket();
@@ -711,11 +733,32 @@ function createTunnelClient(options) {
     connect,
     forceReconnect,
     stop,
+    sendFrame,
+    sendFrameWithFlush,
     publishAccountRemote: (/** @type {boolean} */ enabled) => {
       accountRemoteEnabled = Boolean(enabled);
       if (connected) sendFrame({ type: 'device.account_remote', enabled: accountRemoteEnabled });
     },
+    publishCloudShare: (/** @type {{ enabled: boolean, machineId?: string | null, shareCapabilities?: string[] } | null} */ cfg) => {
+      cloudShareConfig = normalizeCloudShareConfig(cfg);
+      return connected && cloudShareConfig ? sendFrame(buildCloudShareFrame(cloudShareConfig)) : false;
+    },
+    sendGoingOffline: (/** @type {string} */ reason = 'sleep', /** @type {{ machineId?: string | null }} */ meta = {}, /** @type {number} */ timeoutMs = DEFAULT_GOING_OFFLINE_FLUSH_MS) => (
+      sendFrameWithFlush(buildGoingOfflineFrame(reason, { ...meta, tsMs: now() }), timeoutMs)
+    ),
+    getBufferedAmount: () => (socket && typeof socket.bufferedAmount === 'number' ? socket.bufferedAmount : 0),
+    subscribeFrames: (/** @type {(frame: Record<string, any>, meta: Record<string, any>) => void} */ fn) => {
+      if (typeof fn !== 'function') return () => {};
+      frameListeners.add(fn);
+      return () => { frameListeners.delete(fn); };
+    },
+    subscribeDisconnect: (/** @type {(meta: Record<string, any>) => void} */ fn) => {
+      if (typeof fn !== 'function') return () => {};
+      disconnectListeners.add(fn);
+      return () => { disconnectListeners.delete(fn); };
+    },
     notifyTrustStateChanged,
+    isHealthy: isSocketHealthy,
     getPartitionKey: () => currentTarget?.partitionKey || null,
     getState: () => ({
       ...buildStateSnapshot(),

@@ -33,6 +33,9 @@ const ALL_SLOT_SPECS = [
   'shell.titlebar.tabs.leading',
   'conversation.session.header.leading',
   'conversation.session.header.actions',
+  'conversation.session.header.utilities',
+  'conversation.input.dock',
+  'tool.call.toolview',
   'conversation.hero.frame',
   'main',
   'sidebar.right.pane.tab',
@@ -409,7 +412,7 @@ nodeTest('package.json and client.js declare Orca Bots service dependencies and 
   }
 });
 
-nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, BotsModalHost, and cleans up on dispose', (t) => {
+nodeTest('apply(ctx) registers every Orca Bots slot, Floating Task Deck slots, BotsModalHost, zero fixed right-sidebar tab, and cleans up on dispose', (t) => {
   const plugin = loadBotsPluginVm(t);
   const host = makeHarnessCtx({ disposers: plugin.disposers });
 
@@ -424,25 +427,22 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
   assert.ok(hasSlot((d) => d.name === 'shell.titlebar.tabs.leading' && d.id === 'dsh-bots-tab-leading'));
   assert.ok(hasSlot((d) => d.name === 'conversation.session.header.leading'));
   assert.ok(hasSlot((d) => d.name === 'conversation.session.header.actions' && d.id === 'dsh-bots-actions'));
+  assert.ok(hasSlot((d) => d.name === 'conversation.session.header.utilities' && d.id === 'dsh-bots-task-deck'));
+  assert.ok(hasSlot((d) => d.name === 'conversation.input.dock' && d.id === 'dsh-bots-live-strip'));
+  assert.ok(hasSlot((d) => d.name === 'tool.call.toolview' && d.key === 'bot_delegate'));
   assert.ok(hasSlot((d) => d.name === 'conversation.hero.frame' && d.id === 'dsh-bots-frame'));
   assert.ok(hasSlot((d) => d.name === 'main' && d.key === 'dsh-bots:group'));
   assert.ok(hasSlot((d) => d.name === 'main' && d.key === 'dsh-bots:settings'));
   assert.ok(hasSlot((d) => d.name === 'main' && d.key === 'whale'));
-  assert.ok(hasSlot((d) => d.name === 'sidebar.right.pane.tab' && d.key === 'dsh-whale:bots-panel'));
   assert.ok(hasSlot((d) => d.name === 'settings.pet.item' && d.id === 'whale'));
   assert.ok(hasSlot((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals'));
 
-  // Legacy slots must NOT be registered.
+  // Legacy slots & fixed right-sidebar Bots tab must NOT be registered.
+  assert.equal(hasSlot((d) => d.name === 'sidebar.right.pane.tab'), false);
   assert.equal(hasSlot((d) => d.name === 'sidebar.panellist'), false);
   assert.equal(hasSlot((d) => d.name === 'sidebar.footer.action'), false);
   assert.equal(hasSlot((d) => d.name === 'shell.overlay' && d.id === 'dsh-whale.workbench'), false);
-
-  // Single native right sidebar tab contract.
-  assert.equal(host.rightTabs.length, 1);
-  assert.equal(host.rightTabs[0].id, 'dsh-whale:bots-panel');
-  assert.equal(host.rightTabs[0].kind, 'dsh-bots');
-  assert.equal(host.rightTabs[0].priority, 'extension');
-  assert.equal(host.rightTabs[0].keepMounted, true);
+  assert.equal(host.rightTabs.length, 0);
 
   // Desktop pet jump bridge and hand-to-bot / draft bridges are installed.
   assert.equal(typeof plugin.window.__dshWhaleOpen, 'function');
@@ -451,7 +451,7 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
   assert.equal(typeof plugin.window.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__, 'function');
   assert.equal(typeof plugin.window.__DSH_BOTS_FOCUS_MAIN_COMPOSER__, 'function');
 
-  // Calling all disposers cleans up slots, right tab, SSE, and window bridges.
+  // Calling all disposers cleans up slots, SSE, and window bridges.
   for (const dispose of plugin.disposers.splice(0).reverse()) {
     dispose?.();
   }
@@ -460,8 +460,8 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
   assert.equal(plugin.window.__DSH_BOTS_HAS_UNSAVED_DRAFT__, undefined);
   assert.equal(plugin.window.__DSH_BOTS_CLEAR_UNSAVED_DRAFT__, undefined);
   assert.equal(plugin.window.__DSH_BOTS_FOCUS_MAIN_COMPOSER__, undefined);
-  assert.equal(host.rightTabDisposed, 1);
-  assert.ok(host.slotDisposed.length >= 10);
+  assert.equal(host.rightTabDisposed, 0);
+  assert.ok(host.slotDisposed.length >= 12);
   assert.ok(plugin.eventSources.every((es) => es.closed));
 });
 
@@ -643,15 +643,16 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
 
   await flush();
 
-  // Inline CSS mounted idempotently into document.head (all 4 stylesheets in order).
+  // Inline CSS mounted idempotently into document.head (all 5 stylesheets in order).
   const styleTags = dom.window.document.head.querySelectorAll('style[data-dsh-whale-style]');
   const styleIds = [...styleTags].map((el) => el.getAttribute('data-dsh-whale-style'));
-  assert.equal(styleTags.length, 4, 'all 4 bots stylesheets must be mounted with data-dsh-whale-style');
+  assert.equal(styleTags.length, 5, 'all 5 bots stylesheets must be mounted with data-dsh-whale-style');
   assert.deepEqual(styleIds, [
     'src/client/styles/bots.css',
     'src/client/styles/bots-panels.css',
     'src/client/styles/bots-enhancements.css',
     'src/client/styles/bots-group-enhancements.css',
+    'src/client/styles/bot-task-deck.css',
   ]);
 
   const slotComp = (predicate) => host.registrations.find((r) => predicate(r.decl))?.component;
@@ -659,6 +660,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   const TabLeadingComp = slotComp((d) => d.name === 'shell.titlebar.tabs.leading');
   const LeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
   const ActionsComp = slotComp((d) => d.name === 'conversation.session.header.actions');
+  const UtilitiesComp = slotComp((d) => d.name === 'conversation.session.header.utilities');
   const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
   const SettingsComp = slotComp((d) => d.name === 'settings.pet.item');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
@@ -682,10 +684,15 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
       h('section', { id: 'bot-header' },
         h(LeadingComp, { sessionId: 'sess-whale-home' }),
         h(ActionsComp, { sessionId: 'sess-whale-home' }),
+        h(UtilitiesComp, { sessionId: 'sess-whale-home' }),
       ),
       h('section', { id: 'normal-header' },
         h(LeadingComp, { sessionId: 'ordinary-session-1' }),
         h(ActionsComp, { sessionId: 'ordinary-session-1' }),
+        h(UtilitiesComp, { sessionId: 'ordinary-session-1' }),
+      ),
+      h('section', { id: 'bot-frame' },
+        h(FrameComp, { sessionId: 'sess-whale-home' }, h('span', { className: 'inner-hero' }, 'BotBody')),
       ),
       h('section', { id: 'normal-frame' },
         h(FrameComp, { sessionId: 'ordinary-session-1' }, h('span', { className: 'inner-hero' }, 'NormalBody')),
@@ -818,15 +825,17 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   await flush();
   assert.ok(host.calls.openSession.includes('sess-whale-side'));
 
-  // Aggregated actions toolbar houses home, pause, settings (removed duplicate chats/files buttons).
+  // Aggregated actions toolbar houses pause & settings (old Workbench button removed; Task Deck toggle sits in utilities).
   const botActions = dom.window.document.querySelector('#bot-header [data-dsh-bots-conv-actions="bot-whale"]');
   const toolbar = botActions.querySelector('.dsh-bots-conv-toolbar');
   assert.ok(toolbar);
-  assert.ok(toolbar.querySelector('[data-dsh-bots-conv-action="home"]'));
-  assert.ok(toolbar.querySelector('.dsh-bots-reveal-slot [data-dsh-bots-conv-action="pause"]'));
-  assert.ok(toolbar.querySelector('.dsh-bots-reveal-slot [data-dsh-bots-conv-action="settings"]'));
+  assert.equal(toolbar.querySelector('[data-dsh-bots-conv-action="home"]'), null);
+  assert.ok(toolbar.querySelector('[data-dsh-bots-conv-action="pause"]'));
+  assert.ok(toolbar.querySelector('[data-dsh-bots-conv-action="settings"]'));
   assert.equal(toolbar.querySelector('[data-dsh-bots-conv-action="chats"]'), null);
   assert.equal(toolbar.querySelector('[data-dsh-bots-conv-action="files"]'), null);
+  assert.ok(dom.window.document.querySelector('#bot-header [data-bot-task-deck-toggle="true"]'));
+  assert.equal(dom.window.document.querySelector('#normal-header [data-bot-task-deck-toggle="true"]'), null);
 
   // Tokenized translucent styling contract: zero solid active gray, zero raw hex/rgb/ms/theme branches.
   const inlineCssText = [...styleTags].map((el) => el.textContent).join('\n');
@@ -848,12 +857,17 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   assert.ok(dom.window.document.querySelector('#paused-frame .dsh-bots-paused-banner'));
   assert.equal(dom.window.document.querySelector('#normal-frame .dsh-bots-paused-banner'), null);
 
-  // Clicking a conversation header action opens the native right sidebar tab (single right panel).
-  const homeActionBtn = dom.window.document.querySelector('#bot-header [data-dsh-bots-conv-actions="bot-whale"] button');
-  assert.ok(homeActionBtn);
-  await act(async () => { homeActionBtn.click(); });
+  // Clicking settings opens full-page BotSettingsView (host="page") and Task Deck toggle opens floating aside (zero rightbar openTabIn).
+  const settingsActionBtn = toolbar.querySelector('[data-dsh-bots-conv-action="settings"]');
+  await act(async () => { settingsActionBtn.click(); });
   await flush();
-  assert.ok(host.calls.openTabIn.some((c) => c.kind === 'dsh-bots' && c.opts?.expand === true));
+  assert.ok(host.calls.selectPanel.includes('dsh-bots:settings'));
+
+  const deckToggleBtn = dom.window.document.querySelector('#bot-header [data-bot-task-deck-toggle="true"]');
+  await act(async () => { deckToggleBtn.click(); });
+  await flush();
+  assert.ok(dom.window.document.querySelector('#bot-frame aside[data-bot-task-deck="true"]'));
+  assert.equal(host.calls.openTabIn.length, 0);
 
   // GlobalBotsSettings toggles send bots.settings.set and bots.voice.toggle RPCs.
   const settingsRoot = dom.window.document.querySelector('#global-settings [data-dsh-bots-global-settings]');
@@ -880,7 +894,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
 nodeTest('dsh-whale CSS sources enforce zero hardcoded colors, ms literals, theme branches, or custom scrollbars', () => {
   const stylesDir = path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'src', 'client', 'styles');
   const forbidden = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\b\d+ms\b|data-ds-dark-theme|\[data-theme|prefers-color-scheme|webkit-scrollbar|--dsw-specific-sidebar-nav-item-active/;
-  for (const fileName of ['bots.css', 'bots-panels.css', 'bots-enhancements.css', 'bots-group-enhancements.css']) {
+  for (const fileName of ['bots.css', 'bots-panels.css', 'bots-enhancements.css', 'bots-group-enhancements.css', 'bot-task-deck.css']) {
     const cssText = fs.readFileSync(path.join(stylesDir, fileName), 'utf8');
     const hit = forbidden.exec(cssText);
     assert.equal(hit, null, `${fileName} must not contain forbidden visual/motion token violation: ${hit?.[0]}`);
@@ -1113,69 +1127,36 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   };
 
   const slotComp = (predicate) => host.registrations.find((r) => predicate(r.decl))?.component;
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined, 'fixed sidebar.right.pane.tab must be removed');
+  const UtilitiesComp = slotComp((d) => d.name === 'conversation.session.header.utilities');
+  const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
   const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
   const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
 
-  // 1. Right panel strictly keeps 4 tabs; Activity tab renders Ketchup digest, risk/recommendation/evidence, declined access, budget strip.
+  // 1. Floating Task Deck opens via header toggle and Overview ([ⓘ]) shows budget usage ($1.25).
   await act(async () => {
-    root.render(h(RightPanelComp, { botId: 'bot-whale' }));
+    root.render(h('div', null,
+      h(UtilitiesComp, { sessionId: 'sess-whale-home' }),
+      h(FrameComp, { sessionId: 'sess-whale-home' }, h('div', null, 'chat')),
+    ));
+  });
+  await flush();
+  const deckToggle = dom.window.document.querySelector('[data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggle, 'BotTaskDeckToggle must render');
+  await act(async () => { deckToggle.click(); });
+  await flush();
+  const overviewBtn = dom.window.document.querySelector('[data-task-deck-action="overview"]');
+  assert.ok(overviewBtn, 'Task Deck header must expose Teammate Overview toggle');
+  await act(async () => { overviewBtn.click(); });
+  await flush();
+  assert.match(dom.window.document.body.textContent, /\$1\.25/);
+
+  // 2. Full-page BotSettingsView drill-downs: Connectors (all 9 channels, route selector, HMAC webhook), who-can-ask, memory, permissions, tools, skills, sharing, inspector, budget.
+  await act(async () => {
+    root.render(h(SettingsPageComp, {}));
   });
   await flush();
 
-  const tabBtns = [...dom.window.document.querySelectorAll('[role="tab"]')];
-  assert.equal(tabBtns.length, 4, 'single right panel must strictly keep 4 tabs');
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-digest="ketchup"]'));
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-decision-card="item-ny-1"]'));
-  assert.match(dom.window.document.body.textContent, /方案 A：小步灰度/);
-  assert.match(dom.window.document.body.textContent, /涉及数据库迁移/);
-  assert.match(dom.window.document.body.textContent, /PR #42/);
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-budget-strip="bot-whale"]'));
-  assert.match(dom.window.document.querySelector('[data-dsh-bots-budget-strip="bot-whale"]').textContent, /\$1\.25/);
-
-  // Decline access request must send 'declined' (not 'denied').
-  const declineBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '拒绝');
-  assert.ok(declineBtn, 'access request decline button must render');
-  await act(async () => { declineBtn.click(); });
-  await flush();
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.access.decide' && c.params?.decision === 'declined'));
-  assert.equal(rpcCalls.some((c) => c.method === 'bots.access.decide' && c.params?.decision === 'denied'), false);
-
-  // Drill into Item Detail View -> TSV decisions disclosure & worker evidence disclosure.
-  const openDetailBtn = dom.window.document.querySelector('[data-dsh-bots-decision-card="item-ny-1"] .dsh-bots-card-title-btn');
-  await act(async () => { openDetailBtn.click(); });
-  await flush();
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-decisions-section="item-ny-1"]'));
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-evidence-section="item-ny-1"]'));
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.decisions.read' && c.params?.itemUid === 'item-ny-1'));
-
-  // 2. Connectors tab renders all 9 channels, route selector calls bots.connectors.setRoute, webhook shows HMAC status.
-  await act(async () => { tabBtns[1].click(); });
-  await flush();
-  const channelRows = dom.window.document.querySelectorAll('[data-dsh-bots-channel]');
-  assert.equal(channelRows.length, 9, 'Connectors tab must render all 9 IM channels');
-  assert.match(dom.window.document.body.textContent, /设置 › 远程 › 消息渠道/);
-  assert.doesNotMatch(dom.window.document.body.textContent, /远程与 IM/);
-  const qqRoute = dom.window.document.querySelector('[data-dsh-bots-channel-route="qq"]');
-  assert.ok(qqRoute);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set;
-    setter.call(qqRoute, 'bot-whale');
-    qqRoute.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  });
-  await flush();
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.connectors.setRoute' && c.params?.channel === 'qq' && c.params?.botId === 'bot-whale'));
-  assert.match(dom.window.document.querySelector('[data-dsh-bots-webhook="wh-1"]').textContent, /HMAC 已签名/);
-
-  // 3. Chats tab renders adopted crew section, opens adopt modal -> bots.crew.adopt & release -> bots.crew.release.
-  await act(async () => { tabBtns[2].click(); });
-  await flush();
-  assert.ok(dom.window.document.querySelector('[data-dsh-bots-crew-section="bot-whale"]'));
-  const adoptTrigger = dom.window.document.querySelector('[data-dsh-bots-adopt-trigger]');
-  await act(async () => { adoptTrigger.click(); });
-  await flush();
-  const adoptModal = dom.window.document.querySelector('[data-dsh-bots-adopt-modal]');
-  assert.ok(adoptModal, 'adopt session modal must open');
   const setReactInputValue = async (inputEl, nextValue) => {
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
@@ -1188,24 +1169,6 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
     });
     await flush();
   };
-
-  const sidInput = adoptModal.querySelector('input[type="text"]');
-  await setReactInputValue(sidInput, 'sess-new-crew');
-  const confirmAdoptBtn = [...adoptModal.querySelectorAll('button')].find((b) => b.textContent?.includes('确认关联'));
-  assert.ok(confirmAdoptBtn && !confirmAdoptBtn.disabled, `confirmAdoptBtn must be enabled (input value=${sidInput.value})`);
-  await act(async () => { confirmAdoptBtn.click(); });
-  await flush();
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.crew.adopt' && c.params?.sessionId === 'sess-new-crew'));
-  const releaseBtn = [...dom.window.document.querySelectorAll('[data-dsh-bots-crew-row] button')].find((b) => b.textContent?.trim() === '解除关联');
-  await act(async () => { releaseBtn.click(); });
-  await flush();
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.crew.release' && c.params?.sessionId === 'sess-ord-1'));
-
-  // 4. BotSettingsView drill-downs: tools problems, skills capture_unavailable, inspector, budget.
-  await act(async () => {
-    root.render(h(SettingsPageComp, {}));
-  });
-  await flush();
 
   const openSubpage = async (labelText) => {
     const backToSettings = [...dom.window.document.querySelectorAll('.dsh-bots-settings-crumb-link')][1];
@@ -1222,6 +1185,22 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
     await act(async () => { navBtn.click(); });
     await flush();
   };
+
+  await openSubpage('connectors');
+  const channelRows = dom.window.document.querySelectorAll('[data-dsh-bots-channel]');
+  assert.equal(channelRows.length, 9, 'Connectors subpage must render all 9 IM channels');
+  assert.match(dom.window.document.body.textContent, /设置 › 远程 › 消息渠道/);
+  assert.doesNotMatch(dom.window.document.body.textContent, /远程与 IM/);
+  const qqRoute = dom.window.document.querySelector('[data-dsh-bots-channel-route="qq"]');
+  assert.ok(qqRoute);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set;
+    setter.call(qqRoute, 'bot-whale');
+    qqRoute.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  await flush();
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.connectors.setRoute' && c.params?.channel === 'qq' && c.params?.botId === 'bot-whale'));
+  assert.match(dom.window.document.querySelector('[data-dsh-bots-webhook="wh-1"]').textContent, /HMAC 已签名/);
 
   await openSubpage('谁可以提问');
   const whoChannelSelect = dom.window.document.querySelector('.dsh-bots-who-channel-select');
@@ -1632,14 +1611,13 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
 
   const slotComp = (predicate) => host.registrations.find((r) => predicate(r.decl))?.component;
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined);
   const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
 
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, {})),
       h('section', { id: 'group-room-host' }, h(GroupRoomComp, {})),
       h(OverlayComp, {}),
     ));
@@ -1768,34 +1746,22 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.chat.delete' && c.params?.botId === 'bot-whale' && c.params?.sessionId === 'sess-whale-side'));
 
-  // 4.5 Up Next real backend contract: filters out started/dismissed/replaced and derives unread from seenAt.
-  const rightPanelHost = dom.window.document.querySelector('#right-panel-host');
-  assert.ok(rightPanelHost);
-  assert.match(rightPanelHost.textContent, /新发现的未读建议/);
-  assert.match(rightPanelHost.textContent, /已读的历史开放建议/);
-  assert.doesNotMatch(rightPanelHost.textContent, /已启动的历史建议不应渲染/);
-  assert.doesNotMatch(rightPanelHost.textContent, /已忽略的历史建议不应渲染/);
-  assert.doesNotMatch(rightPanelHost.textContent, /已替换的历史建议不应渲染/);
-  const upNextCards = [...rightPanelHost.querySelectorAll('.dsh-bots-pcard[data-unread]')];
-  const unreadCard = upNextCards.find((card) => card.textContent?.includes('新发现的未读建议'));
-  const readCard = upNextCards.find((card) => card.textContent?.includes('已读的历史开放建议'));
-  assert.equal(unreadCard?.getAttribute('data-unread'), 'true', 'createdAt > seenAt must be marked unread');
-  assert.equal(readCard?.getAttribute('data-unread'), 'false', 'createdAt <= seenAt must be marked read');
-  const markReadBtn = unreadCard?.querySelector('button[title="标为已读"], button[title="Mark as read"]');
-  assert.ok(markReadBtn, 'unread Up Next card must expose mark-as-read button');
-  await act(async () => { markReadBtn.click(); });
-  await flush();
-  assert.ok(rpcCalls.some((c) => c.method === 'bots.upNext.seen' && c.params?.id === 'sug-open-unread'));
-
-  // 5. Group workbench in RightPanel + GroupRoomView safe Markdown & Stop RPC.
+  // 5. Group floating workbench popover + GroupRoomView safe Markdown & Stop RPC.
   const groupCard = [...dom.window.document.querySelectorAll('.dsh-bots-card')]
     .find((card) => card.querySelector('.dsh-bots-card-name')?.textContent === '核心小组');
   assert.ok(groupCard, 'Group card must render in sidebar');
   await act(async () => { groupCard.click(); });
   await flush();
+  const groupWbBtn = dom.window.document.querySelector('#group-room-host [data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(groupWbBtn, 'GroupRoomView must expose floating workbench trigger');
+  await act(async () => { groupWbBtn.click(); });
+  await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.items' && c.params?.groupId === 'grp-1'));
-  assert.match(dom.window.document.querySelector('#right-panel-host').textContent, /群内发布确认/);
-  assert.ok(dom.window.document.querySelector('#group-room-host strong')?.textContent === '关键结果', 'GroupRoomView should render safe Markdown bold nodes');
+  assert.match(dom.window.document.querySelector('#group-room-host aside[data-dsh-bots-popover="group-workbench"]').textContent, /群内发布确认/);
+  assert.ok(
+    [...dom.window.document.querySelectorAll('#group-room-host strong')].some((el) => el.textContent === '关键结果'),
+    'GroupRoomView should render safe Markdown bold nodes',
+  );
   const stopBtn = [...dom.window.document.querySelectorAll('#group-room-host button')]
     .find((btn) => /停止|Stop/i.test(btn.textContent || ''));
   assert.ok(stopBtn, 'Active group turn must expose Stop button');
@@ -1811,7 +1777,7 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   assert.equal(dom.window.__dshWhaleHandToBot, undefined);
 });
 
-domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation runNow busy states and semantic error toasts', async (t) => {
+domTest('Task Deck standing actions & Settings Look Around: runNow/toggle/create busy states and semantic error toasts', async (t) => {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="mount"></div></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
@@ -1841,83 +1807,58 @@ domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation
     return { promise, resolve };
   };
 
-  let openSuggestions = [
-    { id: 'sug-start-ok', title: '检查构建缓存', why: '构建变慢', status: 'open', createdAt: Date.now() - 5_000 },
-    { id: 'sug-dismiss-ok', title: '整理旧分支', why: '存在合并分支', status: 'open', createdAt: Date.now() - 4_000 },
-    { id: 'sug-turn-err', title: '检查线上告警', why: '有错误率波动', status: 'open', createdAt: Date.now() - 3_000 },
-    { id: 'sug-fail-res', title: '重跑失败用例', why: '夜间单测红了', status: 'open', createdAt: Date.now() - 2_000 },
-    { id: 'sug-switch-bot', title: '切队友前点执行', why: '验证在途切 Bot 不错跳', status: 'open', createdAt: Date.now() - 1_000 },
-  ];
-  const automationsList = [
+  let standingCards = [
     {
       id: 'auto-1',
       botId: 'bot-whale',
-      name: '每日晨报',
-      prompt: '汇总昨日进度',
-      intervalMinutes: 60,
+      kind: 'schedule',
+      title: '每日晨报',
+      promptPreview: '汇总昨日进度',
+      cadenceLabel: '每小时',
       enabled: true,
-      nextRunAt: Date.now() + 60_000,
+      status: 'active',
+      canRunNow: true,
+      canToggle: true,
+      canDelete: true,
+      runningNow: false,
     },
   ];
 
-  let nextStartDeferred = null;
-  let nextDismissDeferred = null;
-  let nextLookNowDeferred = null;
-  let nextAutoRunDeferred = null;
+  let nextStandingRunDeferred = null;
+  let standingRunError = null;
   let lookNowOutcome = { ok: true, started: true, background: true, runId: 'look-1', botId: 'bot-whale' };
-  let autoRunOutcome = { ok: true, started: true, background: true };
 
   const fetchImpl = makeRpcFetch(async (method, params) => {
     if (method === 'bots.list') return fixtures;
     if (method === 'bots.chat.open') return { sessionId: params.botId === 'bot-beta' ? 'sess-beta-home' : 'sess-whale-home' };
     if (method === 'bots.chatTree') return fixtures.chatsByBot[params.botId] ?? { chats: [] };
-    if (method === 'bots.automations.list') return { automations: params.botId === 'bot-whale' ? automationsList : [] };
-    if (method === 'bots.upNext.list') {
-      const list = params.botId === 'bot-whale' ? [...openSuggestions] : [];
-      return { seenAt: Date.now(), openSuggestions: list, suggestions: list };
+    if (method === 'bots.taskDeck.standing.list') {
+      return { items: params.botId === 'bot-whale' ? standingCards.map((c) => ({ ...c })) : [] };
     }
-    if (method === 'bots.upNext.seen' || method === 'bots.upNext.unseen') return { ok: true };
-    if (method === 'bots.suggestions.start') {
-      if (nextStartDeferred) {
-        const d = nextStartDeferred;
-        nextStartDeferred = null;
+    if (method === 'bots.taskDeck.standing.toggle') {
+      standingCards = standingCards.map((c) => (c.id === params.cardId ? { ...c, enabled: Boolean(params.enabled), status: params.enabled ? 'active' : 'paused' } : c));
+      return { ok: true };
+    }
+    if (method === 'bots.taskDeck.standing.runNow') {
+      if (nextStandingRunDeferred) {
+        const d = nextStandingRunDeferred;
+        nextStandingRunDeferred = null;
         await d.promise;
       }
-      if (params.suggestionId === 'sug-turn-err') {
-        openSuggestions = openSuggestions.filter((s) => s.id !== params.suggestionId);
-        return { ok: true, started: true, background: true, sessionId: 'sess-whale-home', turnError: '模型会话启动超时' };
+      if (standingRunError) {
+        throw new Error(standingRunError);
       }
-      if (params.suggestionId === 'sug-fail-res') {
-        openSuggestions = openSuggestions.filter((s) => s.id !== params.suggestionId);
-        return { ok: false, error: '建议已被处理', alreadyResolved: true, status: 'started' };
-      }
-      openSuggestions = openSuggestions.filter((s) => s.id !== params.suggestionId);
-      return { ok: true, started: true, background: true, sessionId: 'sess-whale-home' };
+      return { ok: true, started: true };
     }
-    if (method === 'bots.suggestions.dismiss') {
-      if (nextDismissDeferred) {
-        const d = nextDismissDeferred;
-        nextDismissDeferred = null;
-        await d.promise;
-      }
-      openSuggestions = openSuggestions.filter((s) => s.id !== params.suggestionId);
-      return { ok: true, suggestion: { id: params.suggestionId, status: 'dismissed' } };
+    if (method === 'bots.taskDeck.standing.detail') {
+      return {
+        card: standingCards.find((c) => c.id === params.cardId) ?? standingCards[0],
+        prompt: '汇总昨日进度',
+        history: [],
+      };
     }
     if (method === 'bots.lookAround.lookNow') {
-      if (nextLookNowDeferred) {
-        const d = nextLookNowDeferred;
-        nextLookNowDeferred = null;
-        await d.promise;
-      }
       return lookNowOutcome;
-    }
-    if (method === 'bots.automations.runNow') {
-      if (nextAutoRunDeferred) {
-        const d = nextAutoRunDeferred;
-        nextAutoRunDeferred = null;
-        await d.promise;
-      }
-      return autoRunOutcome;
     }
     return { ok: true, items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] };
   }, rpcCalls);
@@ -2007,203 +1948,74 @@ domTest('Right-panel actions: suggestions start/dismiss, lookNow, and automation
     tone: el.getAttribute('data-tone'),
     text: el.textContent || '',
   }));
-  const findCardByTitle = (title) => [...dom.window.document.querySelectorAll('#right-panel-host .dsh-bots-pcard')]
-    .find((card) => card.textContent?.includes(title));
   const findButtonByText = (container, re) => [...container.querySelectorAll('button')]
     .find((btn) => re.test(btn.textContent || ''));
 
   await flush();
 
   const slotComp = (predicate) => host.registrations.find((r) => predicate(r.decl))?.component;
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const UtilitiesComp = slotComp((d) => d.name === 'conversation.session.header.utilities');
+  const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
 
   await act(async () => {
     root.render(h('div', null,
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, {})),
+      h('header', { id: 'header-host' }, h(UtilitiesComp, { sessionId: 'sess-whale-home' })),
+      h('section', { id: 'frame-host' }, h(FrameComp, { sessionId: 'sess-whale-home' }, h('div', null, 'chat'))),
       h(OverlayComp, {}),
     ));
   });
   await flush();
 
-  const rightPanelHost = dom.window.document.querySelector('#right-panel-host');
-
-  // 1. Suggestion "开始执行": busy state disables card buttons, sends background:true, reloads, opens home, shows toast.
-  const startDeferred = createDeferred();
-  nextStartDeferred = startDeferred;
-  const startCard = findCardByTitle('检查构建缓存');
-  assert.ok(startCard, 'start suggestion card must render');
-  const startBtn = findButtonByText(startCard, /开始执行|Start/);
-  const startCardDismissBtn = findButtonByText(startCard, /忽略|Dismiss/);
-  assert.ok(startBtn && startCardDismissBtn);
-  await act(async () => { startBtn.click(); });
-  assert.equal(startBtn.disabled, true, 'Start button must be disabled while in flight');
-  assert.equal(startCardDismissBtn.disabled, true, 'Dismiss button on same card must be disabled while Start is in flight');
-  assert.match(startBtn.textContent || '', /执行中…|Starting…/);
-  startDeferred.resolve();
+  // Open Floating Right Task Deck -> renders standing card "每日晨报".
+  const deckToggle = dom.window.document.querySelector('#header-host [data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggle);
+  await act(async () => { deckToggle.click(); });
   await flush();
 
-  const startCall = rpcCalls.find((c) => c.method === 'bots.suggestions.start' && c.params?.suggestionId === 'sug-start-ok');
-  assert.ok(startCall, 'must call bots.suggestions.start');
-  assert.equal(startCall.params.botId, 'bot-whale');
-  assert.equal(startCall.params.background, true);
-  assert.equal(findCardByTitle('检查构建缓存'), undefined, 'started suggestion card must disappear after reload');
-  assert.ok(host.calls.openSession.includes('sess-whale-home'), 'must open bot home chat');
-  assert.ok(getToasts().some((toast) => toast.tone === 'success' && /已开始执行：检查构建缓存/.test(toast.text)));
+  const standingCard = dom.window.document.querySelector('[data-standing-id="auto-1"]');
+  assert.ok(standingCard, 'standing card must render inside Task Deck');
+  assert.match(standingCard.textContent || '', /每日晨报/);
 
-  // 2. Suggestion "开始执行" with turnError surfaces error toast (still reloads & opens home).
-  const turnErrCard = findCardByTitle('检查线上告警');
-  assert.ok(turnErrCard);
-  await act(async () => { findButtonByText(turnErrCard, /开始执行|Start/).click(); });
+  // 1. Standing Run Now disables while in flight, invokes bots.taskDeck.standing.runNow, and surfaces error toast on failure.
+  const runDeferred = createDeferred();
+  nextStandingRunDeferred = runDeferred;
+  const runBtn = standingCard.querySelector('button[title="立即运行"], button[title="Run now"]');
+  assert.ok(runBtn, 'standing card must expose Run now button');
+  await act(async () => { runBtn.click(); });
+  assert.equal(runBtn.disabled, true, 'Run now button must disable while in flight');
+  runDeferred.resolve();
   await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /模型会话启动超时/.test(toast.text)));
-  assert.equal(findCardByTitle('检查线上告警'), undefined);
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.taskDeck.standing.runNow' && c.params?.cardId === 'auto-1'));
 
-  // 3. Suggestion "开始执行" with ok:false surfaces error toast and reloads when alreadyResolved.
-  const failResCard = findCardByTitle('重跑失败用例');
-  assert.ok(failResCard);
-  await act(async () => { findButtonByText(failResCard, /开始执行|Start/).click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /建议已被处理/.test(toast.text)));
-  assert.equal(findCardByTitle('重跑失败用例'), undefined);
-
-  // 4. Suggestion "忽略": busy state disables buttons, sends dismiss RPC, removes card, shows toast.
-  const dismissDeferred = createDeferred();
-  nextDismissDeferred = dismissDeferred;
-  const dismissCard = findCardByTitle('整理旧分支');
-  assert.ok(dismissCard);
-  const dismissBtn = findButtonByText(dismissCard, /忽略|Dismiss/);
-  const dismissCardStartBtn = findButtonByText(dismissCard, /开始执行|Start/);
-  await act(async () => { dismissBtn.click(); });
-  assert.equal(dismissBtn.disabled, true, 'Dismiss button must be disabled while in flight');
-  assert.equal(dismissCardStartBtn.disabled, true, 'Start button on same card must be disabled while Dismiss is in flight');
-  assert.match(dismissBtn.textContent || '', /忽略中…|Dismissing…/);
-  dismissDeferred.resolve();
-  await flush();
-
-  const dismissCall = rpcCalls.find((c) => c.method === 'bots.suggestions.dismiss' && c.params?.suggestionId === 'sug-dismiss-ok');
-  assert.ok(dismissCall && dismissCall.params.botId === 'bot-whale');
-  assert.equal(findCardByTitle('整理旧分支'), undefined, 'dismissed card must be removed after reload');
-  assert.ok(getToasts().some((toast) => toast.tone === 'info' && /已忽略建议/.test(toast.text)));
-
-  // 5. "立即巡视": sends background:true and distinguishes success, alreadyRunning, and ok:false / skipped.
-  const lookNowBtn = findButtonByText(rightPanelHost, /立即巡视|Look now/);
-  assert.ok(lookNowBtn);
-  await act(async () => { lookNowBtn.click(); });
-  await flush();
-  const lookCall = rpcCalls.find((c) => c.method === 'bots.lookAround.lookNow');
-  assert.ok(lookCall && lookCall.params.botId === 'bot-whale' && lookCall.params.background === true);
-  assert.ok(getToasts().some((toast) => toast.tone === 'success' && /已启动立即巡视/.test(toast.text)));
-
-  lookNowOutcome = { ok: true, alreadyRunning: true, botId: 'bot-whale' };
-  await act(async () => { lookNowBtn.click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'info' && /巡视正在进行中/.test(toast.text)));
-
-  lookNowOutcome = { ok: false, skipped: true, reason: 'budget_exceeded', botId: 'bot-whale' };
-  await act(async () => { lookNowBtn.click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /巡视跳过：已达到每日预算上限/.test(toast.text)));
-
-  // 6. Automation "运行": row buttons disable while in flight, sends background:true, handles ok:false & alreadyRunning.
-  const autoRunDeferred = createDeferred();
-  nextAutoRunDeferred = autoRunDeferred;
-  const autoCard = findCardByTitle('每日晨报');
-  assert.ok(autoCard, 'automation card must render');
-  const autoRunBtn = findButtonByText(autoCard, /运行|Run/);
-  const autoPauseBtn = autoCard.querySelector('button[title="暂停"], button[title="Pause"]');
-  const autoDeleteBtn = autoCard.querySelector('button[title="删除"], button[title="Delete"]');
-  assert.ok(autoRunBtn && autoPauseBtn && autoDeleteBtn);
-  await act(async () => { autoRunBtn.click(); });
-  assert.equal(autoRunBtn.disabled, true, 'Run button must disable while in flight');
-  assert.equal(autoPauseBtn.disabled, true, 'Pause button must disable while row action is in flight');
-  assert.equal(autoDeleteBtn.disabled, true, 'Delete button must disable while row action is in flight');
-  assert.match(autoRunBtn.textContent || '', /启动中…|Starting…/);
-  autoRunDeferred.resolve();
-  await flush();
-
-  const autoRunCall = rpcCalls.find((c) => c.method === 'bots.automations.runNow' && c.params?.id === 'auto-1');
-  assert.ok(autoRunCall && autoRunCall.params.background === true);
-  assert.ok(getToasts().some((toast) => toast.tone === 'success' && /已启动：每日晨报/.test(toast.text)));
-
-  autoRunOutcome = { ok: true, alreadyRunning: true };
-  await act(async () => { autoRunBtn.click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'info' && /任务正在运行中/.test(toast.text)));
-
-  autoRunOutcome = { ok: false, skipped: true, reason: 'skipped_budget', budgetReason: 'budget_exceeded', automationId: 'auto-1' };
-  await act(async () => { autoRunBtn.click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（已达到每日预算上限）：每日晨报/.test(toast.text)));
-
-  autoRunOutcome = { ok: false, skipped: true, reason: 'skipped_budget', budgetReason: 'off_peak_only', automationId: 'auto-1' };
-  await act(async () => { autoRunBtn.click(); });
-  await flush();
-  assert.ok(getToasts().some((toast) => toast.tone === 'error' && /任务跳过（当前仅允许谷段运行）：每日晨报/.test(toast.text)));
-
-  autoRunOutcome = { ok: false, error: '执行队列已满' };
-  await act(async () => { autoRunBtn.click(); });
+  standingRunError = '执行队列已满';
+  await act(async () => { runBtn.click(); });
   await flush();
   assert.ok(getToasts().some((toast) => toast.tone === 'error' && /执行队列已满/.test(toast.text)));
+  standingRunError = null;
 
-  // 7. In-flight bot switch safety: switching bots while Start & LookNow are pending resets busy state and blocks stale openBotHome/reload.
-  const switchStartDeferred = createDeferred();
-  const switchLookDeferred = createDeferred();
-  nextStartDeferred = switchStartDeferred;
-  nextLookNowDeferred = switchLookDeferred;
-  lookNowOutcome = { ok: true, started: true, background: true, runId: 'look-switch', botId: 'bot-whale' };
-  const switchCard = findCardByTitle('切队友前点执行');
-  assert.ok(switchCard, 'switch-test suggestion card must render');
-  await act(async () => {
-    findButtonByText(switchCard, /开始执行|Start/).click();
-    lookNowBtn.click();
-  });
-  assert.equal(lookNowBtn.disabled, true, 'Bot A lookNow button must be disabled while in flight');
+  // 2. Standing toggle switch calls bots.taskDeck.standing.toggle.
+  const toggleSwitch = standingCard.querySelector('[role="switch"]');
+  assert.ok(toggleSwitch, 'standing card must render enable/pause Switch');
+  await act(async () => { toggleSwitch.click(); });
+  await flush();
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.taskDeck.standing.toggle' && c.params?.cardId === 'auto-1' && c.params?.enabled === false));
 
-  // Switch RightPanelComp to bot-beta before bot-whale's RPCs settle.
+  // 3. Full-page Settings Look Around subpage ("立即巡视"): sends background:true and surfaces skipped/budget_exceeded toast.
   await act(async () => {
     root.render(h('div', null,
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-beta' })),
+      h('section', { id: 'settings-host' }, h(SettingsPageComp, {})),
       h(OverlayComp, {}),
     ));
   });
   await flush();
-
-  const betaLookBtn = findButtonByText(rightPanelHost, /立即巡视|Look now/);
-  assert.ok(betaLookBtn && !betaLookBtn.disabled, 'Bot B lookNow button must be enabled immediately after switching bots');
-  const openSessionsBefore = host.calls.openSession.length;
-  const upNextReloadsBefore = rpcCalls.filter((c) => c.method === 'bots.upNext.list' && c.params?.botId === 'bot-beta').length;
-
-  switchStartDeferred.resolve();
-  switchLookDeferred.resolve();
-  await flush();
-
-  assert.equal(host.calls.openSession.length, openSessionsBefore, 'Stale bot-whale start completion must NOT yank user back via openBotHome');
-  assert.equal(
-    rpcCalls.filter((c) => c.method === 'bots.upNext.list' && c.params?.botId === 'bot-beta').length,
-    upNextReloadsBefore,
-    'Stale bot-whale completion must NOT trigger reload on bot-beta',
-  );
-
-  // Switch back to bot-whale to test Settings Look Around subpage.
-  await act(async () => {
-    root.render(h('div', null,
-      h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
-      h(OverlayComp, {}),
-    ));
-  });
-  await flush();
-
-  // 8. Settings panel Look Around subpage ("立即巡视"): sends background:true and surfaces skipped/alreadyRunning.
-  const settingsBtn = rightPanelHost.querySelector('button[aria-label="设置"], button[aria-label="Settings"]');
-  assert.ok(settingsBtn, 'right panel header must expose Settings button');
-  await act(async () => { settingsBtn.click(); });
-  await flush();
-  const lookNavBtn = findButtonByText(rightPanelHost, /巡视|Look around/);
+  const settingsHost = dom.window.document.querySelector('#settings-host');
+  const lookNavBtn = findButtonByText(settingsHost, /巡视|Look around/);
   assert.ok(lookNavBtn, 'settings home must expose Look around subpage row');
   await act(async () => { lookNavBtn.click(); });
   await flush();
-  const settingsLookBtn = findButtonByText(rightPanelHost, /立即巡视|Look now/);
+  const settingsLookBtn = findButtonByText(settingsHost, /立即巡视|Look now/);
   assert.ok(settingsLookBtn, 'Look around subpage must render Look now button');
   const prevLookCount = rpcCalls.filter((c) => c.method === 'bots.lookAround.lookNow').length;
   lookNowOutcome = { ok: false, skipped: true, reason: 'budget_exceeded', botId: 'bot-whale' };
@@ -2764,6 +2576,9 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
   const betaCard = cardByName('巡检二号');
   const betaPill = betaCard?.querySelector('.dsh-bots-upnext-pill');
   assert.equal(betaPill?.textContent, '3', 'beta card must render upNext pill before click');
+  const taskDeckToggleEvents = [];
+  const onTaskDeckToggle = (ev) => taskDeckToggleEvents.push(ev.detail);
+  dom.window.addEventListener('dsh:toggle-bot-task-deck', onTaskDeckToggle);
   openTabInCalls.length = 0;
   await act(async () => { betaPill.click(); });
   await flush();
@@ -2773,11 +2588,11 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
     'clicking upNext pill must emit bots.upNext.seen for target bot',
   );
   assert.ok(openSessionCalls.includes('sess-beta-home'), 'clicking upNext pill must open target bot home session');
-  assert.deepEqual(
-    openTabInCalls.map((c) => ({ sid: c.sid, kind: c.kind })),
-    [{ sid: 'sess-beta-home', kind: 'dsh-bots' }],
-    'clicking upNext pill from another session must attach right panel to target bot session',
+  assert.ok(
+    taskDeckToggleEvents.some((d) => d?.open === true && d?.botId === 'bot-beta'),
+    'clicking upNext pill must open target bot Floating Task Deck',
   );
+  assert.equal(openTabInCalls.length, 0, 'clicking upNext pill must not open fixed rightbar tab');
 
   const gammaCard = cardByName('观察三号');
   assert.equal(gammaCard?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'failed');
@@ -2878,6 +2693,7 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
   let releasePillChatOpen;
   pillCancelChatOpenGate = new Promise((resolve) => { releasePillChatOpen = resolve; });
   openTabInCalls.length = 0;
+  taskDeckToggleEvents.length = 0;
   const pillCancelCard = cardByName('胶囊切走六号');
   const cancelPillBtn = pillCancelCard?.querySelector('.dsh-bots-upnext-pill');
   assert.equal(cancelPillBtn?.textContent, '2');
@@ -2888,7 +2704,9 @@ domTest('BotSidebarCard clears failed dot and upNext pill on active-card click, 
   });
   await act(async () => { releasePillChatOpen(); });
   await flush();
-  assert.deepEqual(openTabInCalls, [], 'switching session away before openBotHome settles must not open target bot right panel');
+  dom.window.removeEventListener('dsh:toggle-bot-task-deck', onTaskDeckToggle);
+  assert.deepEqual(openTabInCalls, [], 'switching session away before openBotHome settles must not open fixed rightbar');
+  assert.deepEqual(taskDeckToggleEvents, [], 'switching session away before openBotHome settles must not open target bot Task Deck');
   assert.equal(pillCancelCard.getAttribute('data-active'), 'false', 'cancelled pill open leaves card inactive');
 });
 
@@ -3407,7 +3225,7 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
 
   const slotComp = (pred) => registrations.find((r) => pred(r.decl))?.component;
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined);
   const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
   const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
@@ -3432,13 +3250,12 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
-      h(RightPanelComp, { sessionId: 'sess-whale-home' }),
       h(OverlayComp, {}),
     ));
   });
   await flush();
 
-  // 1. Switch from ordinary workspace (collapsed rightbar) -> bot home -> back to ordinary workspace.
+  // 1. Switch from ordinary workspace -> bot home -> back to ordinary workspace: sweepQuiet reports open tabs and ordinary rightbar stays untouched.
   rightbarExpanded = false;
   sessionsState = { byId: { 'sess-whale-home': { id: 'sess-whale-home', retainedBy: { mainView: 1 } } } };
   await act(async () => { for (const l of sessionListeners) l(); });
@@ -3447,19 +3264,13 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
     rpcCalls.some((c) => c.method === 'bots.chats.sweepQuiet' && c.params?.openTabSessionIds?.includes('sess-whale-side-open')),
     'session switch must report SessionTabBar open tab IDs to bots.chats.sweepQuiet',
   );
-  // Bot panel expanded rightbar; switching back to ordinary session must restore collapsed rightbar.
-  rightbarExpanded = true;
+  assert.equal(rightbarExpanded, false, 'entering bot context must never force-expand the fixed rightbar');
   sessionsState = { byId: { 'sess-ordinary-1': { id: 'sess-ordinary-1', retainedBy: { mainView: 1 } } } };
   await act(async () => { for (const l of sessionListeners) l(); });
   await flush();
-  assert.equal(rightbarExpanded, false, 'leaving bot context must restore ordinary rightSidebarOpenBeforeBots=false');
+  assert.equal(rightbarExpanded, false, 'ordinary rightbar preference must remain untouched when leaving bot context');
 
-  // 2. Project chip renders cleanly in BotActivityTab without growing BotPanelHeader.
-  const projectChip = dom.window.document.querySelector('.dsh-bots-project-chip');
-  assert.ok(projectChip, 'BotActivityTab must show borderless project chip when projectId is set');
-  assert.match(projectChip.textContent || '', /核心架构项目/);
-
-  // 3. Permissions resolved + SOUL.md no-change guard + update toast.
+  // 2. Permissions resolved + SOUL.md no-change guard + update toast.
   await act(async () => {
     root.render(h('div', null, h(SettingsPageComp, {}), h(OverlayComp, {})));
   });
@@ -3503,12 +3314,11 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
   await flush();
   assert.match(dom.window.document.querySelector('.dsh-bots-toast')?.textContent || '', /灵魂设定已更新并生效/);
 
-  // 4. P1-5 GroupRoomView: quietWake hidden, durationMs formatted, item chip opens workbench, rename calls bots.groups.rename, scope dropdown removed.
+  // 4. P1-5 GroupRoomView: quietWake hidden, durationMs formatted, item chip opens floating workbench popover, rename calls bots.groups.rename, scope dropdown removed.
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
       h(GroupRoomComp, {}),
-      h(RightPanelComp, {}),
       h(OverlayComp, {}),
     ));
   });
@@ -3517,8 +3327,17 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
   await act(async () => { groupCard.click(); });
   await flush();
 
+  // Open Group Room floating workbench popover to verify BotGroupItemsPanel contract.
+  const groupWbBtn = dom.window.document.querySelector('[data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(groupWbBtn, 'GroupRoomView must render floating workbench toggle');
+  await act(async () => { groupWbBtn.click(); });
+  await flush();
+
   assert.equal(dom.window.document.querySelector('.dsh-bots-seg-group'), null, 'redundant scope switcher must be removed from BotGroupItemsPanel');
   assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.items' && c.params?.scope === 'all'), 'BotGroupItemsPanel must request all group items by default');
+  // Close popover before testing item-chip drill-in.
+  await act(async () => { groupWbBtn.click(); });
+  await flush();
   assert.ok(dom.window.document.querySelector('.dsh-bots-quiet-wake-toggle'), 'quietWake empty turn must be hidden with toggle bar');
   assert.match(dom.window.document.querySelector('.dsh-bots-turn-elapsed')?.textContent || '', /450ms/);
 
@@ -3611,10 +3430,10 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
       const byId = new Map(fixtures.bots.map((b) => [b.id, b]));
       fixtures.bots = ids.map((id) => byId.get(id)).filter(Boolean);
       result = { ok: true, bots: fixtures.bots };
-    } else if (body.method === 'bots.items.owner.list') {
+    } else if (body.method === 'bots.items.owner.list' || body.method === 'bots.groups.items') {
       result = { items: activityItems, latestEventId: 1 };
-    } else if (body.method === 'bots.groups.items') {
-      result = { items: [] };
+    } else if (body.method === 'bots.groups.read') {
+      result = { group: fixtures.groups[0], messages: [], hasMore: false };
     } else if (body.method === 'bots.chats.list') {
       result = { chats: fixtures.chatsByBot[body.params?.botId]?.chats ?? [] };
     }
@@ -3715,7 +3534,7 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
 
   const slotComp = (pred) => registrations.find((r) => pred(r.decl))?.component;
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
   const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
 
   const mainEl = dom.window.document.querySelector('main');
@@ -3740,7 +3559,7 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
-      h(RightPanelComp, { sessionId: 'sess-whale-home' }),
+      h(GroupRoomComp, {}),
       h(OverlayComp, {}),
     ));
   });
@@ -3773,10 +3592,6 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   assert.ok(
     doc.querySelector('.dsh-bots-worker-row > button.dsh-bots-split-row-primary'),
     'BotSubChatList worker row must use a native button for the primary row action',
-  );
-  assert.ok(
-    doc.querySelector('.dsh-bots-item-row > button.dsh-bots-split-row-primary'),
-    'BotActivityTab item row must use a native button for the primary row action',
   );
 
   // 2. AccessibleMenu: OptionsPopover keyboard navigation, ARIA roles/checked, Escape focus restoration.
@@ -3967,12 +3782,26 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   await flush();
   assert.equal(doc.querySelector('[data-dsh-bots-popover="create"]'), null, 'Tab must close CreateMenuPopover');
 
-  // 5. TabList & TabPanel in BotRightPanel: roving tabindex, ArrowRight/Left/End/Home, aria-controls/aria-labelledby.
+  // 5. TabList & TabPanel in GroupRoomView floating workbench popover: roving tabindex, ArrowRight/Left/End/Home, aria-controls/aria-labelledby.
+  const grpA11yCard = [...doc.querySelectorAll('.dsh-bots-card > button.dsh-bots-split-row-primary')]
+    .find((btn) => (btn.textContent || '').includes('核心小组'));
+  assert.ok(grpA11yCard, 'group card must render for TabList check');
+  await act(async () => { grpA11yCard.click(); });
+  await flush();
+  const groupWbBtn = doc.querySelector('[data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(groupWbBtn, 'GroupRoomView floating workbench toggle must render');
+  await act(async () => { groupWbBtn.click(); });
+  await flush();
+
   const tablist = doc.querySelector('[role="tablist"]');
-  assert.ok(tablist, 'BotRightPanel must render a role="tablist"');
+  assert.ok(tablist, 'GroupRoomView floating workbench popover must render a role="tablist"');
+  assert.ok(
+    doc.querySelector('.dsh-bots-item-row > button.dsh-bots-split-row-primary'),
+    'BotGroupItemsPanel item row must use a native button for the primary row action',
+  );
   assert.ok(tablist.getAttribute('aria-label'), 'TabList must have an aria-label');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
-  assert.equal(tabs.length, 4, 'BotRightPanel must render 4 bot tabs');
+  assert.equal(tabs.length, 2, 'Group workbench popover must render 2 tabs (Items & Members)');
   assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
   assert.equal(tabs[0].getAttribute('tabindex'), '0', 'selected tab must have tabIndex=0');
   assert.ok(tabs.slice(1).every((tab) => tab.getAttribute('tabindex') === '-1'), 'unselected tabs must have tabIndex=-1');
@@ -3995,8 +3824,8 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
   });
   await flush();
-  assert.equal(tabs[3].getAttribute('aria-selected'), 'true', 'End must select the last tab');
-  assert.equal(doc.activeElement, tabs[3], 'End must move focus to the last tab');
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true', 'End must select the last tab');
+  assert.equal(doc.activeElement, tabs[1], 'End must move focus to the last tab');
 
   await act(async () => {
     doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
@@ -4009,8 +3838,8 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
   });
   await flush();
-  assert.equal(tabs[3].getAttribute('aria-selected'), 'true', 'ArrowLeft from first tab must wrap to last tab');
-  assert.equal(doc.activeElement, tabs[3], 'ArrowLeft must move focus to wrapped last tab');
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true', 'ArrowLeft from first tab must wrap to last tab');
+  assert.equal(doc.activeElement, tabs[1], 'ArrowLeft must move focus to wrapped last tab');
 });
 
 domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,discard} review actions, and parked badge', async (t) => {
@@ -4024,6 +3853,14 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   const FakeEventSource = createFakeEventSourceClass(eventSources);
   const fixtures = defaultBotFixtures();
   fixtures.bots[0].writableDirs = ['C:/Data/Reports'];
+  fixtures.groups = [
+    {
+      id: 'grp-5c',
+      name: '代码审阅群',
+      members: [{ botId: 'bot-whale' }],
+      unread: false,
+    },
+  ];
 
   let reviewItems = [
     {
@@ -4072,6 +3909,7 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
     },
     {
       uid: 'item-parked-1',
+      botId: 'bot-whale',
       number: 13,
       title: '跨机任务等待节点恢复',
       status: 'parked',
@@ -4114,10 +3952,13 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
       }
       return { ok: true, status: 200, json: async () => ({ ok: true, result: { bot: target } }) };
     }
-    if (method === 'bots.items.owner.list') {
+    if (method === 'bots.items.owner.list' || method === 'bots.groups.items') {
       return { ok: true, status: 200, json: async () => ({ ok: true, result: { items: reviewItems } }) };
     }
-    if (method === 'bots.work.diff') {
+    if (method === 'bots.groups.read') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { group: fixtures.groups[0], messages: [], hasMore: false } }) };
+    }
+    if (method === 'bots.work.diff' || method === 'bots.taskDeck.work.diff') {
       return {
         ok: true,
         status: 200,
@@ -4125,22 +3966,25 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
           ok: true,
           result: {
             ok: true,
-            reviewUid: 'rev-1', itemUid: 'item-review-1', dispatchId: 'disp-review-1',
+            reviewUid: 'rev-1', itemUid: 'item-review-1', dispatchId: params.dispatchId ?? 'disp-review-1',
             diff: 'diff --git a/src/a.js b/src/a.js\n+export const safe = true;',
             files: [{ path: 'src/a.js', status: 'M', additions: 1, deletions: 0 }],
+            sourceRef: '1111111111111111111111111111111111111111',
+            sourceTreeOid: '2222222222222222222222222222222222222222',
             candidateOid: '1111111111111111111111111111111111111111',
             treeOid: '2222222222222222222222222222222222222222',
             targetOid: '3333333333333333333333333333333333333333',
+            clean: true,
             mergePreview: { clean: true, summary: 'Fast-forward clean' },
           },
         }),
       };
     }
-    if (method === 'bots.work.merge') {
+    if (method === 'bots.work.merge' || method === 'bots.taskDeck.work.merge') {
       reviewItems = reviewItems.map((it) => (it.uid === params.itemUid ? { ...it, status: 'done' } : it));
       return { ok: true, status: 200, json: async () => ({ ok: true, result: { ok: true, merged: true } }) };
     }
-    if (method === 'bots.work.discard') {
+    if (method === 'bots.work.discard' || method === 'bots.taskDeck.work.discard') {
       reviewItems = reviewItems.map((it) => (it.uid === params.itemUid ? { ...it, status: 'canceled' } : it));
       return { ok: true, status: 200, json: async () => ({ ok: true, result: { ok: true, discarded: true } }) };
     }
@@ -4222,7 +4066,11 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
 
   const slotComp = (pred) => host.registrations.find((r) => pred(r.decl))?.component;
   const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
-  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
+  const DelegateToolComp = slotComp((d) => d.name === 'tool.call.toolview' && d.key === 'bot_delegate');
+  assert.ok(DelegateToolComp, 'bot_delegate inline toolview must be registered');
+  assert.equal(slotComp((d) => d.name === 'sidebar.right.pane.tab'), undefined);
 
   const root = createRoot(dom.window.document.querySelector('main'));
   t.after(async () => {
@@ -4254,9 +4102,59 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
     await flush();
   };
 
-  // 1. Bot Settings -> Computer subpage -> BotWritableDirsSection.
+  // 1. Bot Settings -> Computer subpage -> BotWritableDirsSection, plus BotDelegateToolView inline Worktree CAS Review Cards & Group parked badge.
   await act(async () => {
-    root.render(h('div', null, h(SettingsPageComp, {}), h(RightPanelComp, { sessionId: 'sess-whale-home' })));
+    root.render(h('div', null,
+      h(SettingsPageComp, {}),
+      h(SidebarComp, { wide: true }),
+      h(GroupRoomComp, {}),
+      h('section', { id: 'delegate-review-1' }, h(DelegateToolComp, {
+        phase: 'result',
+        callId: 'call-wt-1',
+        toolName: 'bot_delegate',
+        sessionId: 'sess-whale-home',
+        botId: 'bot-whale',
+        block: {
+          result: JSON.stringify({
+            ok: true,
+            childId: 'child-wt-1',
+            dispatchId: 'disp-review-1',
+            description: '完成安全合入改动',
+            isolation: 'worktree',
+            worktree: {
+              path: 'C:/Repo/.worktrees/w1',
+              branch: 'bot/fix-cas',
+              repoRoot: 'C:/Repo/App',
+              baseCommit: '3333333333333333333333333333333333333333',
+              status: 'ready',
+            },
+          }),
+        },
+      })),
+      h('section', { id: 'delegate-review-2' }, h(DelegateToolComp, {
+        phase: 'result',
+        callId: 'call-wt-2',
+        toolName: 'bot_delegate',
+        sessionId: 'sess-whale-home',
+        botId: 'bot-whale',
+        block: {
+          result: JSON.stringify({
+            ok: true,
+            childId: 'child-wt-2',
+            dispatchId: 'disp-review-2',
+            description: '待放弃实验分支',
+            isolation: 'worktree',
+            worktree: {
+              path: 'C:/Repo/.worktrees/w2',
+              branch: 'bot/exp-discard',
+              repoRoot: 'C:/Repo/App',
+              baseCommit: '3333333333333333333333333333333333333333',
+              status: 'ready',
+            },
+          }),
+        },
+      })),
+    ));
   });
   await flush();
 
@@ -4308,70 +4206,73 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   await flush();
   assert.equal(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/Docs"]'), null);
 
-  // 2. Work Item review Diff / Merge / Discard actions & [已挂起] parked badge.
+  // 2. Group Room floating workbench parked badge & BotDelegateToolView inline Worktree Diff / Merge / Discard CAS actions.
+  const grp5cCard = [...doc.querySelectorAll('.dsh-bots-card > button.dsh-bots-split-row-primary')]
+    .find((btn) => (btn.textContent || '').includes('代码审阅群'));
+  assert.ok(grp5cCard);
+  await act(async () => { grp5cCard.click(); });
+  await flush();
+  const grp5cWbBtn = doc.querySelector('[data-dsh-bots-group-workbench-toggle="true"]');
+  assert.ok(grp5cWbBtn);
+  await act(async () => { grp5cWbBtn.click(); });
+  await flush();
+
   const parkedBadge = doc.querySelector('[data-dsh-bots-parked-badge]');
   assert.ok(parkedBadge, 'parked item must render [已挂起] badge');
   assert.match(parkedBadge.textContent || '', /\[已挂起\]/);
-  const parkedReason = doc.querySelector('[data-dsh-bots-parked-reason]');
-  assert.ok(parkedReason, 'parked item must render parkedReason hint');
-  assert.match(parkedReason.textContent || '', /目标节点已离线/);
 
-  const reviewCard1 = doc.querySelector('[data-dsh-bots-work-review="item-review-1"]');
-  assert.ok(reviewCard1, 'status=review item must render BotWorkReviewPanel');
-  const diffBtn = reviewCard1.querySelector('[data-dsh-bots-review-action="diff"]');
-  const mergeBtn = reviewCard1.querySelector('[data-dsh-bots-review-action="merge"]');
-  const discardBtn1 = reviewCard1.querySelector('[data-dsh-bots-review-action="discard"]');
-  assert.ok(diffBtn && mergeBtn && discardBtn1, 'review panel must render Diff, Merge, and Discard buttons');
-
-  // Click View Diff -> bots.work.diff -> renders frozen summary & diff content.
-  await act(async () => { diffBtn.click(); });
+  const expandReview1Btn = doc.querySelector('#delegate-review-1 .dsh-td-card-action-accent');
+  assert.ok(expandReview1Btn, 'completed worktree bot_delegate must render Review toggle button');
+  await act(async () => { expandReview1Btn.click(); });
   await flush();
-  const diffCall = rpcCalls.find((c) => c.method === 'bots.work.diff' && c.params?.itemUid === 'item-review-1');
-  assert.ok(diffCall, 'clicking View Diff must invoke bots.work.diff');
-  assert.equal(diffCall.params.dispatchId, 'disp-review-1');
-  assert.equal(diffCall.params.reviewUid, 'rev-1');
-  const report = doc.querySelector('[data-dsh-bots-work-review="item-report"]');
-  assert.match(report.textContent, /Three samples/);
-  assert.ok(report.querySelector('[data-dsh-bots-review-action="accept"]'));
-  assert.ok(report.querySelector('[data-dsh-bots-review-action="return"]'));
-  assert.equal(report.querySelector('[data-dsh-bots-review-action="merge"]'), null);
-  assert.equal(report.querySelector('[data-dsh-bots-review-action="diff"]'), null);
-  const diffBox = doc.querySelector('[data-dsh-bots-work-diff="item-review-1"]');
-  assert.ok(diffBox, 'diff preview box must render after bots.work.diff');
-  assert.match(diffBox.textContent || '', /11111111/);
-  assert.match(diffBox.textContent || '', /22222222/);
-  assert.match(diffBox.textContent || '', /export const safe = true;/);
 
-  // Click Approve & Merge -> bots.work.merge with CAS refs -> reloads list.
+  const reviewCard1 = doc.querySelector('#delegate-review-1 [data-bot-worktree-review]');
+  assert.ok(reviewCard1, 'expanding Review must render inline BotWorktreeReviewCard');
+  const diffBtn = reviewCard1.querySelector('[data-worktree-action="diff"]');
+  const mergeBtn = reviewCard1.querySelector('[data-worktree-action="merge"]');
+  const discardBtn1 = reviewCard1.querySelector('[data-worktree-action="discard"]');
+  assert.ok(diffBtn && mergeBtn && discardBtn1, 'worktree review card must render Diff, Merge, and Discard buttons');
+
+  // Auto-loaded diff via bots.taskDeck.work.diff renders diff content immediately.
+  const diffCall = rpcCalls.find((c) => c.method === 'bots.taskDeck.work.diff' && c.params?.dispatchId === 'disp-review-1');
+  assert.ok(diffCall, 'expanding review card must invoke bots.taskDeck.work.diff');
+  assert.match(reviewCard1.textContent || '', /export const safe = true;/);
+
+  // Click Approve & Merge -> confirmation modal -> bots.taskDeck.work.merge with CAS refs.
   await act(async () => { mergeBtn.click(); });
   await flush();
-  const mergeCall = rpcCalls.find((c) => c.method === 'bots.work.merge' && c.params?.itemUid === 'item-review-1');
-  assert.ok(mergeCall, 'clicking Approve & Merge must invoke bots.work.merge');
+  const mergeConfirmBtn = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="primary"]');
+  assert.ok(mergeConfirmBtn, 'Approve & Merge must open confirmation dialog');
+  await act(async () => { mergeConfirmBtn.click(); });
+  await flush();
+  const mergeCall = rpcCalls.find((c) => c.method === 'bots.taskDeck.work.merge' && c.params?.dispatchId === 'disp-review-1');
+  assert.ok(mergeCall, 'confirming Approve & Merge must invoke bots.taskDeck.work.merge');
   assert.equal(mergeCall.params.sourceRef, '1111111111111111111111111111111111111111');
   assert.equal(mergeCall.params.expectedSourceTreeOid, '2222222222222222222222222222222222222222');
   assert.equal(mergeCall.params.expectedTargetOid, '3333333333333333333333333333333333333333');
-  assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-1"]'), null, 'merged item leaves review state after reload');
 
-  // Click Discard Changes on second review item -> confirm dialog -> bots.work.discard -> reloads list.
-  const reviewCard2 = doc.querySelector('[data-dsh-bots-work-review="item-review-2"]');
+  // Click Discard Changes on second worktree review card -> danger confirmation -> bots.taskDeck.work.discard.
+  const expandReview2Btn = doc.querySelector('#delegate-review-2 .dsh-td-card-action-accent');
+  assert.ok(expandReview2Btn);
+  await act(async () => { expandReview2Btn.click(); });
+  await flush();
+  const reviewCard2 = doc.querySelector('#delegate-review-2 [data-bot-worktree-review]');
   assert.ok(reviewCard2);
-  const discardBtn2 = reviewCard2.querySelector('[data-dsh-bots-review-action="discard"]');
+  const discardBtn2 = reviewCard2.querySelector('[data-worktree-action="discard"]');
   await act(async () => { discardBtn2.click(); });
   await flush();
   assert.equal(
-    rpcCalls.find((c) => c.method === 'bots.work.discard' && c.params?.itemUid === 'item-review-2'),
+    rpcCalls.find((c) => c.method === 'bots.taskDeck.work.discard' && c.params?.dispatchId === 'disp-review-2'),
     undefined,
-    'clicking Discard Changes must require confirmation before invoking bots.work.discard',
+    'clicking Discard Changes must require confirmation before invoking bots.taskDeck.work.discard',
   );
   const discardConfirmBtn = doc.querySelector('[role="alertdialog"] .dsh-bots-modal-footer button[data-variant="danger"]');
   assert.ok(discardConfirmBtn, 'Discard Changes must open danger confirmation dialog');
   await act(async () => { discardConfirmBtn.click(); });
   await flush();
-  const discardCall = rpcCalls.find((c) => c.method === 'bots.work.discard' && c.params?.itemUid === 'item-review-2');
-  assert.ok(discardCall, 'confirming Discard Changes must invoke bots.work.discard');
-  assert.equal(discardCall.params.dispatchId, 'disp-review-2');
+  const discardCall = rpcCalls.find((c) => c.method === 'bots.taskDeck.work.discard' && c.params?.dispatchId === 'disp-review-2');
+  assert.ok(discardCall, 'confirming Discard Changes must invoke bots.taskDeck.work.discard');
   assert.equal(discardCall.params.branchName, 'bot/exp-discard');
-  assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-2"]'), null, 'discarded item leaves review state after reload');
 });
 
 domTest('sidebar display mode toggle (list/icons), visible-list reorder with hidden paused bots, and icon-mode drag/menu/subchats', async (t) => {

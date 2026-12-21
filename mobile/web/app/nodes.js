@@ -288,3 +288,30 @@ export function drillChevron() {
   return h('svg', { class: 'chev', width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
     h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
+
+/**
+ * Render a restrained Cloud / Device provenance pill (`云端` or `云端 · <设备名>`).
+ * Splits duplicate-hostname suffixes (`· xxxx`) into a non-shrinking trailing span
+ * while placing `text-overflow: ellipsis` on the inner block main span so suffixes
+ * stay legible on narrow screens.
+ * @param {import('../host/peer-provenance.js').CloudSourceBadge | null | undefined} badge
+ * @returns {HTMLSpanElement | null}
+ */
+export function sourceBadgeNode(badge) {
+  if (!badge) return null;
+  const elBadge = document.createElement('span');
+  elBadge.className = 'source-badge';
+  elBadge.dataset.sourceKind = badge.kind;
+  elBadge.title = badge.tooltip || badge.label;
+  const main = document.createElement('span');
+  main.className = 'source-badge-main';
+  main.textContent = badge.prefixLabel || badge.label;
+  elBadge.append(main);
+  if (badge.suffixLabel) {
+    const suffix = document.createElement('span');
+    suffix.className = 'source-badge-suffix';
+    suffix.textContent = ` · ${badge.suffixLabel}`;
+    elBadge.append(suffix);
+  }
+  return elBadge;
+}

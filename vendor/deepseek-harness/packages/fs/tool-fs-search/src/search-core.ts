@@ -21,7 +21,9 @@
  * @module @deepseek-ai/dsh-tool-fs-search/search-core
  */
 
-import { isAbsolute, relative, sep } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, posix, relative, sep, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { spawnRipgrep } from '@deepseek-ai/dsh-util-ripgrep'
 export { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
@@ -70,6 +72,43 @@ export const SEARCH_GRACE_MS = 3_000
 export const SEARCH_META_MAX_BYTES = 65_536
 
 /**
+ * Maximum `--max-depth` allowed for a Tier 2 shallow search on a broad root
+ * (e.g. filesystem root, home directory, or an ancestor of the home directory).
+ */
+export const BROAD_ROOT_MAX_DEPTH = 4
+
+/**
+ * Heavy OS, user-media, package-manager, and cache directories excluded during
+ * Tier 2 bounded shallow scans on a broad root (unless `noIgnore` is true).
+ * Each name is emitted as a dual negated glob (bare directory and recursive
+ * contents) so traversal prunes the directory and never descends into it.
+ */
+export const BROAD_ROOT_EXCLUDES: readonly string[] = [
+  'Library',
+  '.Trash',
+  'Applications',
+  'Movies',
+  'Music',
+  'Pictures',
+  'Photos Library.photoslibrary',
+  'node_modules',
+  '.cache',
+  '.npm',
+  '.pnpm-store',
+  '.cargo',
+  '.rustup',
+  '.gradle',
+  '.m2',
+  '.docker',
+  '.venv',
+  'venv',
+  '__pycache__',
+  'AppData',
+  '$RECYCLE.BIN',
+  'System Volume Information',
+]
+
+/**
  * Stable, machine-routable codes for search failures. Package-owned (not
  * `FsErrorCode`) because these tools are spawn-backed discovery, not `ctx.fs`
  * provider operations: `SEARCH_INVALID_PATTERN` — ripgrep rejected the regex or
@@ -78,13 +117,15 @@ export const SEARCH_META_MAX_BYTES = 65_536
  * no results, signal kill, malformed `--json`); `SEARCH_RAW_OUTPUT_OVERFLOW` —
  * raw `rg` output exceeded `rawOutputMaxBytes` or stayed truncated after that
  * requested stdout budget; `SEARCH_ABORTED` — the cooperative tool timeout or
- * caller cancellation cut the search short.
+ * caller cancellation cut the search short; `SEARCH_BROAD_ROOT` — an unbounded
+ * (or deep) search targeted a broad root such as `/` or the user's home directory.
  */
 export type SearchErrorCode =
   | 'SEARCH_INVALID_PATTERN'
   | 'SEARCH_FAILED'
   | 'SEARCH_RAW_OUTPUT_OVERFLOW'
   | 'SEARCH_ABORTED'
+  | 'SEARCH_BROAD_ROOT'
 
 /**
  * Typed search failure. Extends {@link HarnessError} so it carries a stable
@@ -113,6 +154,8 @@ export interface RipgrepRun {
   stderr: string
   /** True when raw output approached/exceeded `rawOutputMaxBytes` and collection stopped early. */
   rawTruncated?: boolean
+  /** Resolved directory that `rg` ran in when a directory target moved into `cwd` (exec-host glob parity). */
+  targetCwd?: string
 }
 
 /** Optional working-directory overrides for a single {@link runRipgrep} invocation. */
@@ -465,6 +508,141 @@ export async function runRipgrep(
     stderr: stderrText,
     ...bounded.truncated ? { rawTruncated: true } : {},
   }
+}
+
+/**
+ * Whether `requested` uses a leading tilde form (`~`, `~/…`, or `~\…`) that may
+ * expand to a home directory. Used before connecting to a remote execution host
+ * whose platform is not yet known; `~user` returns false so no connection probe
+ * runs for literal usernames.
+ *
+ * @param requested - caller-supplied path.
+ * @returns true when `requested` is `~`, starts with `~/`, or starts with `~\`.
+ */
+export function isPotentialHomePrefix(requested: string): boolean {
+  return requested === '~' || requested.startsWith('~/') || requested.startsWith('~\\')
+}
+
+/**
+ * Replace a leading `~` with the user's home directory in a caller-supplied path,
+ * matching `@deepseek-ai/dsh-fs-local` `expandHomePrefix`: `~` and `~/…` expand
+ * on every platform, `~\…` expands only on `win32`, and `~user` or later `~`
+ * segments stay literal.
+ *
+ * @param requested - caller-supplied path.
+ * @param homeDir - home directory to substitute (defaults to `os.homedir()`).
+ * @param platform - execution platform (defaults to `process.platform`).
+ * @returns the path with its home prefix expanded, or `requested` unchanged.
+ */
+export function expandHomePrefix(
+  requested: string,
+  homeDir: string = homedir(),
+  platform: string = process.platform,
+): string {
+  if (homeDir.length === 0) return requested
+  if (requested === '~' || requested.startsWith('~/') || (platform === 'win32' && requested.startsWith('~\\'))) {
+    return `${homeDir}${requested.slice(1)}`
+  }
+  return requested
+}
+
+/** Normalize one path lexically for broad-root matching (lowercased on `win32`). */
+function normalizeLexicalPath(rawPath: string, platform: string): string {
+  const isWin = platform === 'win32'
+  if (isWin && /^[A-Za-z]:[\\/]*$/.test(rawPath)) {
+    return `${rawPath.charAt(0).toLowerCase()}:\\`
+  }
+  const pathApi = isWin ? win32 : posix
+  let normalized = pathApi.normalize(pathApi.resolve(rawPath))
+  if (isWin) {
+    normalized = normalized.toLowerCase()
+    if (/^[a-z]:\\$/.test(normalized) || normalized === '\\') return normalized
+    return normalized.replace(/\\+$/, '')
+  }
+  if (normalized === '/') return '/'
+  return normalized.replace(/\/+$/, '')
+}
+
+/** Return both the lexically normalized path and, on the current platform, its best-effort `realpathSync`. */
+function candidateNormalizedPaths(rawPath: string, platform: string): string[] {
+  const lexical = normalizeLexicalPath(rawPath, platform)
+  if (platform !== process.platform) return [lexical]
+  let real: string
+  try {
+    real = realpathSync(rawPath)
+  } catch (_realpathErr) {
+    // Missing or virtual path has no distinct realpath; lexical normalization suffices.
+    return [lexical]
+  }
+  const realNormalized = normalizeLexicalPath(real, platform)
+  return realNormalized === lexical ? [lexical] : [lexical, realNormalized]
+}
+
+function isBroadCandidate(target: string, homes: readonly string[], isWin: boolean): boolean {
+  if (isWin) {
+    if (/^[a-z]:\\$/.test(target) || target === '\\') return true
+    if (target === 'c:\\users') return true
+  } else {
+    if (target === '/' || target === '/Users' || target === '/home' || target === '/Volumes') return true
+  }
+  const separator = isWin ? '\\' : '/'
+  const prefix = target.endsWith(separator) ? target : `${target}${separator}`
+  for (const home of homes) {
+    if (target === home) return true
+    if (home.startsWith(prefix) && home.length > prefix.length) return true
+  }
+  return false
+}
+
+/**
+ * Whether `resolvedPath` is a broad search root whose unbounded traversal would
+ * walk system files, caches, or an entire user home tree: `/`, Windows drive
+ * roots (`C:\`, etc.), `homeDir`, `/Users`, `/home`, `/Volumes`, `C:\Users`,
+ * and any proper ancestor of `homeDir`. Performs best-effort `realpathSync`
+ * (falling back to lexical `resolve`) on the current platform and compares
+ * case-insensitively on `win32`.
+ *
+ * @param resolvedPath - candidate search root path.
+ * @param homeDir - home directory to compare against (defaults to `os.homedir()`; pass `''` to skip home-based checks).
+ * @param platform - execution platform (defaults to `process.platform`).
+ * @returns true when the target is a broad search root.
+ */
+export function isBroadSearchRoot(
+  resolvedPath: string,
+  homeDir: string = homedir(),
+  platform: string = process.platform,
+): boolean {
+  const isWin = platform === 'win32'
+  const targets = candidateNormalizedPaths(resolvedPath, platform)
+  const homes = homeDir.length > 0 ? candidateNormalizedPaths(homeDir, platform) : []
+  return targets.some(target => isBroadCandidate(target, homes, isWin))
+}
+
+/**
+ * Build the Tier 1 `SEARCH_BROAD_ROOT` fail-fast error with actionable recovery guidance.
+ *
+ * @param toolName - `glob` or `grep`.
+ * @param targetPath - the resolved broad root path that was refused.
+ * @returns a {@link SearchError} carrying code `SEARCH_BROAD_ROOT`.
+ */
+export function broadRootError(toolName: 'glob' | 'grep', targetPath: string): SearchError {
+  const guidance = toolName === 'glob'
+    ? `specify a narrower subdirectory path, pass max_depth (<= ${BROAD_ROOT_MAX_DEPTH}), or use a fixed-depth pattern (e.g. "*/package.json")`
+    : `specify a narrower subdirectory path or pass max_depth (<= ${BROAD_ROOT_MAX_DEPTH})`
+  return new SearchError(
+    `${toolName} refused unbounded search on broad root "${targetPath}": ${guidance}.`,
+    'SEARCH_BROAD_ROOT',
+  )
+}
+
+/**
+ * Infer whether a remote path without known capabilities uses Windows drive syntax.
+ *
+ * @param pathText - path string to inspect.
+ * @returns `'win32'` when `pathText` begins with a drive prefix, else `'posix'`.
+ */
+export function inferPathPlatform(pathText: string): 'win32' | 'posix' {
+  return /^[A-Za-z]:[\\/]/.test(pathText) ? 'win32' : 'posix'
 }
 
 /**

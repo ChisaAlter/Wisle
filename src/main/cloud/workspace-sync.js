@@ -11,6 +11,7 @@ const zlib = require('node:zlib');
 const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
 const { createCloudError, isPlainObject } = require('./crypto-envelope');
 const { assertNoSymlinkSegmentsUnder, assertSafeSha256, sha256EqualHex, sha256Hex } = require('./portable-bundle-jsonl');
+const { isSecretEnvFileName, isSensitivePathSegment } = require('./secret-file-barrier');
 
 const WORKSPACE_SNAPSHOT_SPEC_VERSION = 1;
 const DEFAULT_EXCLUDED_RULES = Object.freeze([
@@ -38,7 +39,6 @@ const DEFAULT_EXCLUDED_RULES = Object.freeze([
   '.env.*',
 ]);
 const DEFAULT_EXCLUDED_SET = new Set(DEFAULT_EXCLUDED_RULES);
-const SECRET_ENV_FILE_EXEMPT_NAMES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist']);
 
 const MAX_FILE_COUNT = 5000;
 const MAX_SINGLE_FILE_BYTES = 8 * 1024 * 1024;
@@ -48,19 +48,11 @@ const MAX_GUNZIP_JSON_BYTES = 64 * 1024 * 1024;
 const WORKSPACE_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/;
 
-/**
- * `.env` and `.env.*` (e.g. `.env.local`, `.env.production`) hold local secrets; `.env.example|sample|template|dist` are safe templates.
- * @param {string} name
- */
-function isSecretEnvFileName(name) {
-  if (typeof name !== 'string') return false;
-  if (name === '.env') return true;
-  return name.startsWith('.env.') && !SECRET_ENV_FILE_EXEMPT_NAMES.has(name);
-}
-
 /** @param {string} segment */
 function isExcludedSegment(segment) {
-  return DEFAULT_EXCLUDED_SET.has(segment) || segment.startsWith('.wisle-') || isSecretEnvFileName(segment);
+  return DEFAULT_EXCLUDED_SET.has(segment)
+    || segment.startsWith('.wisle-')
+    || isSensitivePathSegment(segment);
 }
 
 /**

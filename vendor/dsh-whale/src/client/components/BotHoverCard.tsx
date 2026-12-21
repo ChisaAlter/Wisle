@@ -15,6 +15,7 @@ import {
   type BotRecord,
 } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
+import { resolveBotSourceBadge } from './bot-host-display';
 import { IconArrowRight, IconHome } from './Icons';
 import {
   BOT_CLOSE_POPOVERS_EVENT,
@@ -46,6 +47,9 @@ export function BotHoverCard({
 }: BotHoverCardProps) {
   const { locale, tr } = useBotsLocale();
   const liveNeedsYou = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
+  const allBots = useBotsState((state) => state.bots);
+  const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const sourceBadge = resolveBotSourceBadge(bot, allBots, cloudDevices, locale);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -178,6 +182,7 @@ export function BotHoverCard({
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <BotAvatar
           botId={bot.id}
+          host={bot}
           avatar={bot.avatar}
           avatarColor={bot.avatarColor}
           name={bot.name}
@@ -190,17 +195,28 @@ export function BotHoverCard({
         />
         <div style={{ flex: '1 1 auto', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div
-              style={{
-                fontSize: 14,
-                lineHeight: '22px',
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {bot.name}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '1 1 auto' }}>
+              <div
+                style={{
+                  fontSize: 14,
+                  lineHeight: '22px',
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {bot.name}
+              </div>
+              {sourceBadge && (
+                <span
+                  className="dsh-bots-source-badge"
+                  data-source-kind={sourceBadge.kind}
+                  title={sourceBadge.tooltip}
+                >
+                  <span className="dsh-bots-source-badge-text">{sourceBadge.label}</span>
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -287,9 +303,12 @@ export function BotHoverCard({
                   className="dsh-bots-link-btn"
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, fontSize: 12 }}
                   onClick={() => {
-                    botsStore.setRightPanelTab('home', bot.id);
                     botsStore.setRightPanelItemId(item.id);
-                    void botsStore.openBotHome(bot.id);
+                    void botsStore.openBotHome(bot.id).finally(() => {
+                      if (botsStore.getState().activeBotId === bot.id) {
+                        botsStore.openTaskDeck(bot.id, { open: true });
+                      }
+                    });
                     onClose();
                   }}
                 >

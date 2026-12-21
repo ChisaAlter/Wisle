@@ -188,6 +188,10 @@ export class SessionCommandController {
     if (value.composer !== undefined && value.composer !== 'managed') {
       throw new RemoteError('gateway/bad-request', 'presentation composer must be "managed" when provided', {})
     }
+    const rightbar: string | undefined = value.rightbar
+    if (rightbar !== undefined && rightbar !== 'none') {
+      throw new RemoteError('gateway/bad-request', 'presentation rightbar must be "none" when provided', {})
+    }
     if (value.workingDirectory !== undefined &&
       (typeof value.workingDirectory !== 'string' || !value.workingDirectory.trim()
         || value.workingDirectory.length > 32768 || value.workingDirectory.includes('\0'))) {
@@ -200,6 +204,7 @@ export class SessionCommandController {
     if (previous?.type === 'session/presentation' &&
       previous.data?.owner === presentation?.owner && previous.data?.title === presentation?.title
       && previous.data?.composer === presentation?.composer
+      && previous.data?.rightbar === presentation?.rightbar
       && previous.data?.workingDirectory === presentation?.workingDirectory) {
       return { presentation, seq: previous.seq }
     }

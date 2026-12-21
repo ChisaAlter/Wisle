@@ -2,6 +2,7 @@
 .sessionRow {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: var(--dsh-sidebar-label-gap);
   margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
@@ -247,6 +248,7 @@
 
 .sessionRun {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
 }
 
@@ -259,6 +261,7 @@
 }
 
 .sessionRunInner {
+  min-width: 0;
   min-height: 0;
   overflow: visible;
   clip-path: inset(-8px -6px -10px -6px);
@@ -656,8 +659,9 @@
   min-height: 20px;
 }
 
+/* List entries that return null still keep an empty [data-slot-item] wrapper. */
 .cardSlot:empty,
-.cardSlot:has(> :global([data-slot='sidebar.session.row.leading']):empty) {
+.cardSlot:has(> [data-slot='sidebar.session.row.leading']:only-child):not(:has(> [data-slot='sidebar.session.row.leading'] > :not([data-slot-item]:empty))) {
   display: none;
 }
 
@@ -734,7 +738,8 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cardMetaTrailing:empty {
+.cardMetaTrailing:empty,
+.cardMetaTrailing:not(:has(> :not([data-slot]))):not(:has(> [data-slot] > :not([data-slot-item]:empty))) {
   display: none;
 }
 

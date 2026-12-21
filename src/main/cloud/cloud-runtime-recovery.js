@@ -68,10 +68,11 @@ function resolveRuntimeTimings(options) {
  *   accessToken: string,
  *   authPayload: Record<string, any>,
  *   activeSpaceId: string | null,
+ *   accountHubSpaceId?: string | null,
  *   now: () => number,
  * }} params
  */
-function buildSignedInSessionRecord({ serverOrigin, userId, user, accessToken, authPayload, activeSpaceId, now }) {
+function buildSignedInSessionRecord({ serverOrigin, userId, user, accessToken, authPayload, activeSpaceId, accountHubSpaceId = null, now }) {
   return {
     serverOrigin,
     userId,
@@ -85,6 +86,7 @@ function buildSignedInSessionRecord({ serverOrigin, userId, user, accessToken, a
     refreshToken: typeof authPayload.refreshToken === 'string' ? authPayload.refreshToken : null,
     expiresAtMs: resolveTokenExpiresAtMs(authPayload, now),
     activeSpaceId,
+    accountHubSpaceId: typeof accountHubSpaceId === 'string' && accountHubSpaceId.trim() ? accountHubSpaceId.trim() : null,
   };
 }
 
@@ -129,6 +131,7 @@ function needsDeviceAutoConnect(devState, tunnelSnap) {
  *   refreshManager: { withFreshAuth: <T>(fn: (s: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T> },
  *   getActiveSession: () => import('./session-store').CloudSessionRecord | null,
  *   getActiveSpaceId: () => string | null,
+ *   getAccountHubSpaceId?: () => string | null,
  *   getSpacesCount: () => number,
  *   getSessionEpoch: () => number,
  *   nextProfileSyncSeq: () => number,
@@ -358,8 +361,13 @@ function createCloudRecoveryController(deps) {
     if (devState.state === DEVICE_STATES.ACTIVE) {
       if (!deps.tunnelClient.forceReconnect()) {
         await deps.ensureDeviceConnected();
+      } else {
+        const hubSpaceId = typeof deps.getAccountHubSpaceId === 'function' ? deps.getAccountHubSpaceId() : null;
+        if (hubSpaceId && hubSpaceId !== deps.getActiveSpaceId()) {
+          await deps.ensureDeviceConnected().catch(() => undefined);
+        }
       }
-    } else if (deps.getActiveSpaceId()) {
+    } else if (deps.getActiveSpaceId() || deps.getAccountHubSpaceId?.()) {
       await deps.ensureDeviceConnected();
     }
 
@@ -368,10 +376,13 @@ function createCloudRecoveryController(deps) {
   }
 
   async function tryRecoverDeviceOnResume() {
-    if (!deps.getActiveSpaceId()) return false;
+    const activeSpaceId = deps.getActiveSpaceId();
+    const hubSpaceId = typeof deps.getAccountHubSpaceId === 'function' ? deps.getAccountHubSpaceId() : null;
+    if (!activeSpaceId && !hubSpaceId) return false;
     const currentDev = deps.getCurrentDeviceState();
-    if (isSecurityBlockedDeviceState(currentDev)) return false;
-    if (currentDev.state === DEVICE_STATES.ACTIVE && deps.tunnelClient.forceReconnect()) {
+    if (activeSpaceId && isSecurityBlockedDeviceState(currentDev)) return false;
+    const reconnected = deps.tunnelClient.forceReconnect();
+    if (currentDev.state === DEVICE_STATES.ACTIVE && reconnected && (!hubSpaceId || hubSpaceId === activeSpaceId)) {
       return false;
     }
     try {

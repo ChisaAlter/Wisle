@@ -40,6 +40,7 @@ function useOverlayDismissal(panel: { readonly current: HTMLElement | null }, op
       || document.getElementById(toggleId)?.contains(target) === true
       || (target as Partial<Element>).closest?.('[role="menu"]') != null
     const onPointerDown = (event: PointerEvent): void => {
+      if (isBehindModal(panel.current)) return
       if (!inside(event.target as Node)) close()
     }
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -219,16 +220,31 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
   }
 }
 
+/** Whether a Session's presentation explicitly suppresses the fixed right sidebar and Session panel. */
+function isRightbarDisabledPresentation(presentation: unknown): boolean {
+  return (presentation as { readonly rightbar?: string } | null | undefined)?.rightbar === 'none'
+}
+
 /**
  * Render the panel while it docks or shows as an overlay, and always its
  * dock probe. Custom slot sections keep their title row and body (CSS hides
  * one whose body rendered nothing); activity-backed sections omit themselves
  * while their activity list is empty and render through {@link ActivitySection}
- * with a total count badge beside their section title.
+ * with a total count badge beside their section title. Sessions with
+ * `presentation.rightbar === 'none'` suppress the panel entirely so they can
+ * host their own aside deck cleanly.
  * @param props - Session values, shared visibility, sections, live activities, dock probes, and copy.
- * @returns the dock probe and, unless hidden, the panel.
+ * @returns the dock probe and, unless hidden or suppressed, the panel.
  */
-export function SessionPanel({
+export function SessionPanel(props: SessionPanelProps): ReactNode {
+  const rightbarDisabled = props.useSessions(
+    state => isRightbarDisabledPresentation(state.byId[props.sessionId]?.presentation),
+  )
+  if (rightbarDisabled) return null
+  return <ActiveSessionPanel {...props} />
+}
+
+function ActiveSessionPanel({
   sessionId, useVisibility, useSections, useProbes, useActivityItems, watchActivityItems,
   createProbeRef, closeOverlay, moveSection, renderSlot, useContextMenu, useMediaQuery, t,
 }: SessionPanelProps): ReactNode {

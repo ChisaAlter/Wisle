@@ -671,12 +671,18 @@ export class Session implements SessionFace {
 
   /**
    * Set `SessionSnapshot.removed`; the resident instance is retained.
+   * When a transiently offline peer returns (`removed: true -> false`) while
+   * `openState === 'error'` with `peer/offline`, explicitly trigger `resync()`.
    * @param removed - whether the Host Session list omits this Session.
    */
   handleRemoved(removed: boolean): void {
-    if (this.removed === removed) return
+    const wasRemoved = this.removed
+    if (wasRemoved === removed) return
     this.removed = removed
     this.notifier.markDirty()
+    if (wasRemoved && !removed && this.openState === 'error' && this.openError?.code === 'peer/offline') {
+      void this.resync()
+    }
   }
 
   /**

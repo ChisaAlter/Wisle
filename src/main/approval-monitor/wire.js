@@ -1,15 +1,39 @@
 'use strict';
 
-const WebSocket = require('ws');
 const { rpc } = require('../workspace-rpc');
 const { constantTimeEqual } = require('../../shared/secret');
 const { sanitizeIconUrl } = require('./state');
 const { createDesktopEscalationScheduler, prepareCoordinatorSettle } = require('./delivery-ledger');
+const { createSharedLoopbackMux, getSharedLoopbackMux } = require('./shared-mux');
 
 const MAX_COMMAND_CHARS = 4000;
 const MAX_PLAN_SUMMARY_CHARS = 600;
-const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10000];
 const DEFAULT_RECONCILE_DELAY_MS = 200;
+
+/** @type {Set<(eventId: string, settlement?: Record<string, any>) => void>} */
+const remoteSettlementHandlers = new Set();
+
+/**
+ * Notify all active main-process approval wire clients that a remote peer settled an
+ * approval via `$events/result`, dismissing duplicate local popups and cancelling 15s IM escalation.
+ * @param {string} eventId
+ * @param {{ action?: string, actionId?: string, actorUserId?: string, machineId?: string, source?: string }} [settlement]
+ * @returns {boolean}
+ */
+function notifyRemoteApprovalSettled(eventId, settlement = {}) {
+  const cleanId = nonEmptyString(eventId);
+  if (!cleanId) return false;
+  let notified = false;
+  for (const handler of [...remoteSettlementHandlers]) {
+    try {
+      handler(cleanId, settlement);
+      notified = true;
+    } catch {
+      /* isolate handler errors */
+    }
+  }
+  return notified;
+}
 
 /**
  * @typedef {import('./state').ApprovalAction} ApprovalAction
@@ -130,6 +154,45 @@ function extractSubject(raw, origin) {
   return icon ? { name, icon } : { name };
 }
 
+const MAX_APPROVAL_DETAIL_FIELDS = 12;
+
+/** @param {unknown} raw @returns {{ summary?: string, cwd?: string, fields?: Array<{ label: string, value: string }> } | null} */
+function sanitizeApprovalDetails(raw) {
+  if (!isRecord(raw)) return null;
+  const summary = nonEmptyString(raw.summary);
+  const cwd = nonEmptyString(raw.cwd);
+  /** @type {Array<{ label: string, value: string }>} */
+  const fields = [];
+  if (Array.isArray(raw.fields)) {
+    for (const entry of raw.fields) {
+      if (fields.length >= MAX_APPROVAL_DETAIL_FIELDS) break;
+      if (!isRecord(entry)) continue;
+      const label = nonEmptyString(entry.label);
+      const value = nonEmptyString(entry.value);
+      if (label && value) {
+        fields.push({ label: truncateText(label, 80), value: truncateText(value, MAX_COMMAND_CHARS) });
+      }
+    }
+  }
+  if (!summary && !cwd && fields.length === 0) return null;
+  return {
+    ...(summary ? { summary: truncateText(summary, MAX_COMMAND_CHARS) } : {}),
+    ...(cwd ? { cwd: truncateText(cwd, MAX_COMMAND_CHARS) } : {}),
+    ...(fields.length > 0 ? { fields } : {}),
+  };
+}
+
+/** @param {{ summary?: string, cwd?: string, fields?: Array<{ label: string, value: string }> } | null} details @returns {string | null} */
+function formatApprovalDetailsPreview(details) {
+  if (!details) return null;
+  /** @type {string[]} */
+  const lines = [];
+  if (details.summary) lines.push(details.summary);
+  if (details.cwd) lines.push(`cwd: ${details.cwd}`);
+  for (const field of details.fields ?? []) lines.push(`${field.label}: ${field.value}`);
+  return lines.length > 0 ? truncateText(lines.join('\n'), MAX_COMMAND_CHARS) : null;
+}
+
 /** @param {Record<string, any>} frame @param {{ connectionEpoch: number, now: number }} ctx @returns {NormalizedApproval} */
 function normalizeToolApproval(frame, ctx) {
   const req = isRecord(frame.request) ? frame.request : {};
@@ -137,6 +200,10 @@ function normalizeToolApproval(frame, ctx) {
   const { requester, call } = extractRequester(req.requester);
   const effectiveTool = nonEmptyString(req.toolName) || nonEmptyString(call?.name);
   const callId = req.callId !== undefined && req.callId !== null ? String(req.callId) : null;
+  const details = sanitizeApprovalDetails(req.details);
+  const callPreview = call ? extractCommandPreview(effectiveTool, call.arguments) : null;
+  const commandPreview = callPreview || formatApprovalDetailsPreview(details);
+  const reasonFallback = typeof req.reason === 'string' && req.reason.trim() ? req.reason : (details?.summary ?? '');
   const title = makeLocalizedText(
     effectiveTool || 'Tool approval',
     effectiveTool ? undefined : { zh: '工具执行审批', en: 'Tool approval' },
@@ -148,10 +215,11 @@ function normalizeToolApproval(frame, ctx) {
     sessionId: String(frame.agentId),
     sessionTitle: null,
     title,
-    description: optionalLocalizedText(typeof req.reason === 'string' ? req.reason : '', req.displayReason),
+    description: optionalLocalizedText(reasonFallback, req.displayReason),
     toolName: effectiveTool || null,
     callId,
-    commandPreview: call ? extractCommandPreview(effectiveTool, call.arguments) : null,
+    commandPreview,
+    details,
     planSummary: null,
     subject: null,
     requester,
@@ -339,16 +407,6 @@ function findCommandInSessionEvents(page, callId, toolName) {
   return null;
 }
 
-/** @param {string} origin @returns {string} */
-function muxUrlForOrigin(origin) {
-  const url = new URL(origin);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.pathname = '/api/remote.mux';
-  url.search = '';
-  url.hash = '';
-  return url.toString();
-}
-
 /**
  * @param {object} [options]
  * @param {(info: { clientId: string, connectionEpoch: number }) => void} [options.onReady]
@@ -358,7 +416,8 @@ function muxUrlForOrigin(origin) {
  * @param {(eventId: string, commandPreview: string) => void} [options.onCommandPreview]
  * @param {(titles: Record<string, string>, meta: { replace: boolean }) => void} [options.onSessionTitles]
  * @param {(message: string) => void} [options.log]
- * @param {typeof WebSocket} [options.WebSocketImpl]
+ * @param {any} [options.WebSocketImpl]
+ * @param {ReturnType<typeof createSharedLoopbackMux>} [options.sharedMux]
  * @param {typeof rpc} [options.rpcImpl]
  * @param {typeof fetch} [options.fetchImpl]
  * @param {number} [options.reconcileDelayMs]
@@ -373,12 +432,16 @@ function muxUrlForOrigin(origin) {
  * @param {string} [options.targetUserId]
  */
 function createApprovalWireClient(options = {}) {
-  const WebSocketCtor = options.WebSocketImpl || WebSocket;
   const rpcImpl = options.rpcImpl || rpc;
   const baseFetch = options.fetchImpl || fetch;
   const reconcileDelayMs = options.reconcileDelayMs ?? DEFAULT_RECONCILE_DELAY_MS;
   const nowImpl = options.nowImpl || Date.now;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  const ownsMux = Boolean(!options.sharedMux && options.WebSocketImpl);
+  const sharedMux = options.sharedMux
+    || (options.WebSocketImpl
+      ? createSharedLoopbackMux({ WebSocketImpl: options.WebSocketImpl, log })
+      : getSharedLoopbackMux());
   const coordinator = options.decisionCoordinator || null;
   const defaultTargetUserId = options.targetUserId || 'desktop-owner';
   const defaultEscalationChannel = options.escalationChannel || 'feishu';
@@ -407,18 +470,14 @@ function createApprovalWireClient(options = {}) {
 
   let generation = 0;
   let connectionEpoch = 0;
-  let reconnectAttempt = 0;
   let disposed = false;
   let activeOrigin = '';
   let activeCookie = '';
   let clientId = '';
-  /** @type {WebSocket | null} */
-  let socket = null;
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let reconnectTimer = null;
+  /** @type {(() => void) | null} */
+  let unsubscribeEvents = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let reconcileTimer = null;
-  let streamSeq = 0;
 
   /** @param {string} eventId */
   function abortEnrichment(eventId) {
@@ -429,16 +488,15 @@ function createApprovalWireClient(options = {}) {
   }
 
   function clearTimers() {
-    if (reconnectTimer !== null) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (reconcileTimer !== null) { clearTimeout(reconcileTimer); reconcileTimer = null; }
   }
 
-  function closeSocket() {
-    const current = socket;
-    socket = null;
+  function unsubscribeSharedEvents() {
+    if (unsubscribeEvents) {
+      unsubscribeEvents();
+      unsubscribeEvents = null;
+    }
     clientId = '';
-    if (!current) return;
-    try { current.terminate ? current.terminate() : current.close(); } catch { return; }
   }
 
   /** @param {string} origin @param {string} method @param {Record<string, unknown>} args @param {AbortSignal} [signal] */
@@ -556,83 +614,56 @@ function createApprovalWireClient(options = {}) {
     if (value.type === 'cancel' && typeof value.eventId === 'string') {
       recipes.delete(value.eventId);
       abortEnrichment(value.eventId);
+      escalation?.cancel(value.eventId);
+      escalationPromises.delete(value.eventId);
       coordinator?.cancel(value.eventId);
       options.onApprovalCancel?.(value.eventId);
     }
   }
 
-  /** @param {number} gen */
-  function scheduleReconnect(gen) {
-    if (disposed || gen !== generation || !activeOrigin || reconnectTimer !== null) return;
-    const delay = RECONNECT_DELAYS_MS[Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
-    reconnectAttempt += 1;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      if (!disposed && gen === generation && activeOrigin) openSocket(gen);
-    }, delay);
-    reconnectTimer.unref?.();
-  }
-
-  /** @param {number} gen */
-  function openSocket(gen) {
-    closeSocket();
-    if (disposed || gen !== generation || !activeOrigin) return;
-    /** @type {Record<string, string>} */
-    const headers = { origin: activeOrigin };
-    if (activeCookie) headers.cookie = activeCookie;
-
-    let ws;
-    try {
-      ws = new WebSocketCtor(muxUrlForOrigin(activeOrigin), { headers });
-    } catch (error) {
-      log(`[approval-monitor] mux connect failed: ${error instanceof Error ? error.message : String(error)}`);
-      scheduleReconnect(gen);
-      return;
-    }
-    socket = ws;
-    const eventsStreamId = `approval-events-${++streamSeq}`;
-
-    ws.on('open', () => {
-      if (gen !== generation || socket !== ws) return;
-      reconnectAttempt = 0;
-      try {
-        ws.send(JSON.stringify({ type: 'open', streamId: eventsStreamId, endpoint: '$events', payload: { args: {} } }));
-      } catch (error) {
-        log(`[approval-monitor] mux open frame failed: ${error instanceof Error ? error.message : String(error)}`);
+  /**
+   * Immediately dismiss local approval popup and cancel pending 15s IM escalation
+   * when a remote peer settles an approval via `$events/result`.
+   * @param {string} eventId
+   * @param {{ action?: string, actionId?: string, actorUserId?: string, machineId?: string, source?: string }} [settlement]
+   */
+  function notifyRemoteSettlement(eventId, settlement = {}) {
+    const cleanId = nonEmptyString(eventId);
+    if (!cleanId || disposed) return;
+    recipes.delete(cleanId);
+    abortEnrichment(cleanId);
+    escalation?.cancel(cleanId);
+    escalationPromises.delete(cleanId);
+    if (coordinator) {
+      const current = coordinator.get(cleanId);
+      if (current && current.status === 'open') {
+        const action = nonEmptyString(settlement?.action);
+        if (action) {
+          const actorUserId = nonEmptyString(settlement?.actorUserId) || defaultTargetUserId;
+          const source = nonEmptyString(settlement?.source) || nonEmptyString(settlement?.machineId) || 'cloud-share';
+          const actionId = nonEmptyString(settlement?.actionId) || `remote:${cleanId}:${current.revision}:${action}`;
+          coordinator.act(cleanId, current.revision, action, actionId, {
+            userId: actorUserId,
+            channel: 'cloud-share',
+            source,
+          });
+        } else {
+          coordinator.cancel(cleanId);
+        }
       }
-    });
-
-    ws.on('message', (raw) => {
-      if (gen !== generation || socket !== ws) return;
-      let parsed;
-      try { parsed = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')); } catch { return; }
-      if (!isRecord(parsed) || parsed.type !== 'item' || !isRecord(parsed.value)) return;
-      if (parsed.streamId === eventsStreamId) handleEventsItem(parsed.value, gen);
-    });
-
-    ws.on('error', (error) => {
-      if (gen !== generation || socket !== ws) return;
-      log(`[approval-monitor] mux error: ${error instanceof Error ? error.message : String(error)}`);
-    });
-
-    ws.on('close', () => {
-      if (gen !== generation || socket !== ws) return;
-      socket = null;
-      clientId = '';
-      if (reconcileTimer !== null) { clearTimeout(reconcileTimer); reconcileTimer = null; }
-      scheduleReconnect(gen);
-    });
+    }
+    options.onApprovalCancel?.(cleanId);
   }
+  remoteSettlementHandlers.add(notifyRemoteSettlement);
 
   function resetConnectionState() {
     clearTimers();
     for (const controller of enrichments.values()) controller.abort();
     enrichments.clear();
-    closeSocket();
+    unsubscribeSharedEvents();
     recipes.clear();
     knownSessionTitles.clear();
     inflightTitleFetches.clear();
-    reconnectAttempt = 0;
   }
 
   /** @param {string} origin @param {string} [cookie] */
@@ -641,12 +672,25 @@ function createApprovalWireClient(options = {}) {
     const nextOrigin = nonEmptyString(origin);
     const nextCookie = typeof cookie === 'string' ? cookie : '';
     if (!nextOrigin) { disconnect(); return; }
-    if (nextOrigin === activeOrigin && constantTimeEqual(nextCookie, activeCookie) && socket) return;
+    if (nextOrigin === activeOrigin && constantTimeEqual(nextCookie, activeCookie) && unsubscribeEvents) return;
     generation += 1;
+    const gen = generation;
     resetConnectionState();
     activeOrigin = nextOrigin;
     activeCookie = nextCookie;
-    openSocket(generation);
+    unsubscribeEvents = sharedMux.subscribeSharedStream('$events', {
+      payload: { args: {} },
+      onItem: (value) => {
+        if (gen !== generation || disposed) return;
+        handleEventsItem(value, gen);
+      },
+      onDisconnect: () => {
+        if (gen !== generation || disposed) return;
+        clientId = '';
+        if (reconcileTimer !== null) { clearTimeout(reconcileTimer); reconcileTimer = null; }
+      },
+    });
+    sharedMux.connect(nextOrigin, nextCookie);
   }
 
   function disconnect() {
@@ -654,13 +698,16 @@ function createApprovalWireClient(options = {}) {
     resetConnectionState();
     activeOrigin = '';
     activeCookie = '';
+    if (ownsMux) sharedMux.disconnect();
   }
 
   function dispose() {
     disposed = true;
+    remoteSettlementHandlers.delete(notifyRemoteSettlement);
     escalation?.dispose();
     escalationPromises.clear();
     disconnect();
+    if (ownsMux) sharedMux.dispose();
   }
 
   const SETTLE_TIMEOUT_MS = typeof options.settleTimeoutMs === 'number' ? options.settleTimeoutMs : 15_000;
@@ -725,12 +772,14 @@ function createApprovalWireClient(options = {}) {
     disconnect,
     dispose,
     settle,
+    notifyRemoteSettlement,
     registerBlockingDecision,
     observeDesktopSeen: (/** @type {string} */ decisionId, /** @type {number} */ exactRevision, /** @type {string} */ userId = defaultTargetUserId) => (
       coordinator ? coordinator.observe({ userId, decisionId, exactRevision, state: 'seen' }) : null
     ),
     getEscalationPromise: (/** @type {string} */ decisionId) => escalationPromises.get(decisionId) || null,
     fetchSessionTitle: (/** @type {string} */ sessionId) => fetchSessionTitle(sessionId, generation),
+    getSharedMux: () => sharedMux,
     getClientId: () => clientId,
     hasRecipe: (/** @type {string} */ eventId) => recipes.has(eventId),
   };
@@ -741,4 +790,7 @@ module.exports = {
   normalizeWaterfallFrame,
   buildSettlementOutcome,
   createApprovalWireClient,
+  createSharedLoopbackMux,
+  getSharedLoopbackMux,
+  notifyRemoteApprovalSettled,
 };

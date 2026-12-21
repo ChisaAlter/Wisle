@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { botItemSnoozePresets } from '../../src/shared/bot-items.js';
 import { executePlanGateAction } from './im-plan-gate.js';
+import { readCordisService } from './cordis-service.js';
 
 const IM_OUTBOUND_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge');
 const IM_OUTBOUND_BRIDGE_LISTENERS_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge.listeners');
@@ -22,22 +23,12 @@ const SUPPORTED_IM_CHANNELS = new Set([
 ]);
 const PRIVATE_CHAT_TYPES = new Set(['private', 'direct', 'dm', 'p2p']);
 
-/** @param {any} ctx @param {string} key */
-function readCtxService(ctx, key) {
-  if (!ctx || typeof ctx !== 'object') return null;
-  try {
-    return typeof ctx.get === 'function' ? (ctx.get(key) ?? null) : (ctx[key] ?? null);
-  } catch {
-    return null;
-  }
-}
-
 /** @param {{ explicitBridge?: any, ctx?: any }} [params] */
 export function resolveRawImOutboundBridge({ explicitBridge = null, ctx = null } = {}) {
   return (
     explicitBridge
-    ?? readCtxService(ctx, 'botOutboundBridge')
-    ?? readCtxService(ctx, 'dshImOutboundBridge')
+    ?? readCordisService(ctx, 'botOutboundBridge')
+    ?? readCordisService(ctx, 'dshImOutboundBridge')
     ?? /** @type {Record<symbol, any>} */ (globalThis)[IM_OUTBOUND_BRIDGE_SYMBOL]
     ?? null
   );
@@ -380,7 +371,7 @@ function verifyExplicitOwnerHook(rt, identity, event) {
   if (typeof rt?.authorizedMemberLookup?.lookup === 'function') {
     return runMemberLookupVerifier(rt.authorizedMemberLookup, identity, event);
   }
-  const liveGate = rt?.singleOwnerGate ?? readCtxService(rt?.ctx, 'singleOwnerGate');
+  const liveGate = rt?.singleOwnerGate ?? readCordisService(rt?.ctx, 'singleOwnerGate');
   if (typeof liveGate?.isOwner === 'function') {
     const channelState = loadChannelAccountConfig(cleanNonEmpty(rt?.dshHome), identity.channel, identity.accountId);
     const configCheck = validateChannelConfigState(channelState);

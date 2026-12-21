@@ -75,7 +75,33 @@ internal data class NativeSession(
     val pinned: Boolean = false,
     val unread: Boolean = false,
     val managedComposer: Boolean = false,
-)
+    val shareSource: String = "",
+    val originMachineId: String = "",
+    val originHostName: String = "",
+    val originPlatform: String = "",
+    val isScratch: Boolean = false,
+) {
+    fun resolvedOriginMachineId(): String {
+        if (!isLivePeer()) return ""
+        return originMachineId.trim().ifBlank { parsePeerRawId(id)?.machineId.orEmpty() }
+    }
+
+    fun isLivePeer(): Boolean {
+        if (isCloudSandboxShareSource(shareSource)) return false
+        val norm = shareSource.trim().lowercase()
+        return norm == "live-peer" || norm == "device-shared" || parsePeerRawId(id) != null || originMachineId.isNotBlank()
+    }
+
+    fun cloudSourceBadge(isCloud: Boolean, devices: List<CloudSharedDevice> = emptyList()): String =
+        formatCloudSourceBadgeText(
+            isCloud = isCloud,
+            entityId = id,
+            shareSource = shareSource,
+            originMachineId = originMachineId,
+            originHostName = originHostName,
+            devices = devices,
+        )
+}
 
 internal fun parseSessionTimestampMs(row: JsonObject): Long {
     val keys = arrayOf("lastActivityAt", "updatedAt", "createdAt")
@@ -162,7 +188,32 @@ internal data class NativeWorkspace(
     val title: String,
     val path: String,
     val sidebarVisible: Boolean = true,
-)
+    val shareSource: String = "",
+    val originMachineId: String = "",
+    val originHostName: String = "",
+    val originPlatform: String = "",
+) {
+    fun resolvedOriginMachineId(): String {
+        if (!isLivePeer()) return ""
+        return originMachineId.trim().ifBlank { parsePeerRawId(id)?.machineId.orEmpty() }
+    }
+
+    fun isLivePeer(): Boolean {
+        if (isCloudSandboxShareSource(shareSource)) return false
+        val norm = shareSource.trim().lowercase()
+        return norm == "live-peer" || norm == "device-shared" || parsePeerRawId(id) != null || originMachineId.isNotBlank()
+    }
+
+    fun cloudSourceBadge(isCloud: Boolean, devices: List<CloudSharedDevice> = emptyList()): String =
+        formatCloudSourceBadgeText(
+            isCloud = isCloud,
+            entityId = id,
+            shareSource = shareSource,
+            originMachineId = originMachineId,
+            originHostName = originHostName,
+            devices = devices,
+        )
+}
 
 @Immutable
 internal data class NativeSessionGroup(
@@ -340,6 +391,13 @@ internal data class NativeMentionSession(
     val mention: String = "",
 )
 
+@Immutable
+internal data class NativeOfflinePeerBanner(
+    val machineId: String,
+    val hostName: String,
+    val message: String,
+)
+
 /** Kotlin-owned UI state. Device secrets live only in the encrypted credential store. */
 @Immutable
 internal data class NativeChatState(
@@ -398,6 +456,7 @@ internal data class NativeChatState(
     val nextPromptSuggestion: String = "",
     val nextPromptSeq: Long? = null,
     val managedComposer: Boolean = false,
+    val offlinePeerBanner: NativeOfflinePeerBanner? = null,
 )
 
 @Immutable

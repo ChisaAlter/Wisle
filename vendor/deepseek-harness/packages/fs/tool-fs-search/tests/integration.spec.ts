@@ -17,7 +17,7 @@ import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-test
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -368,6 +368,53 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       }
     })
 
+    it('supports explicit max_depth, equal-mtime lexical tie-breaking, and broken-symlink lstat fallback', async () => {
+      await mkdir(join(dir, 'depth-a', 'depth-b', 'depth-c'), { recursive: true })
+      await writeFile(join(dir, 'depth-a', 'shallow.ts'), 'export const s = 1\n')
+      await writeFile(join(dir, 'depth-a', 'depth-b', 'mid.ts'), 'export const m = 1\n')
+      await writeFile(join(dir, 'depth-a', 'depth-b', 'depth-c', 'deep.ts'), 'export const d = 1\n')
+
+      const bounded = await call('glob', { pattern: '*.ts', path: 'depth-a', max_depth: 2 }, agent())
+      expect(bounded.isError).toBe(false)
+      const boundedPaths = text(bounded).split('\n')
+      expect(boundedPaths).toContain(join('depth-a', 'shallow.ts'))
+      expect(boundedPaths).toContain(join('depth-a', 'depth-b', 'mid.ts'))
+      expect(boundedPaths).not.toContain(join('depth-a', 'depth-b', 'depth-c', 'deep.ts'))
+
+      // Equal mtime: deterministic lexical code-unit tie-breaker
+      await mkdir(join(dir, 'ties'), { recursive: true })
+      const sameTime = new Date(2015, 5, 1)
+      for (const name of ['zeta.ts', 'alpha.ts', 'mid.ts']) {
+        const p = join(dir, 'ties', name)
+        await writeFile(p, '')
+        await utimes(p, sameTime, sameTime)
+      }
+      if (process.platform !== 'win32') {
+        await symlink(join(dir, 'ties', 'nonexistent-target.ts'), join(dir, 'ties', 'broken.ts'))
+      }
+      const tieRes = await call('glob', { pattern: '*.ts', path: 'ties' }, agent())
+      expect(tieRes.isError).toBe(false)
+      const tiePaths = text(tieRes).split('\n')
+      const alphaIdx = tiePaths.indexOf(join('ties', 'alpha.ts'))
+      const midIdx = tiePaths.indexOf(join('ties', 'mid.ts'))
+      const zetaIdx = tiePaths.indexOf(join('ties', 'zeta.ts'))
+      expect(alphaIdx).toBeGreaterThanOrEqual(0)
+      expect(alphaIdx).toBeLessThan(midIdx)
+      expect(midIdx).toBeLessThan(zetaIdx)
+    })
+
+    it.skipIf(process.platform === 'win32')('refuses an unbounded search on a symlink resolving to homedir with SEARCH_BROAD_ROOT', async () => {
+      const homeLink = join(dir, 'home-link')
+      await symlink(homedir(), homeLink)
+      const globRes = await call('glob', { pattern: '*', path: homeLink }, agent())
+      expect(globRes.isError).toBe(true)
+      expect(globRes.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_BROAD_ROOT' } })
+
+      const grepRes = await call('grep', { pattern: 'needle', path: homeLink }, agent())
+      expect(grepRes.isError).toBe(true)
+      expect(grepRes.error).toMatchObject({ info: { name: 'SearchError', code: 'SEARCH_BROAD_ROOT' } })
+    })
+
     describe('bare directory without .git', () => {
       const bareDirs: string[] = []
       afterEach(() => {
@@ -505,6 +552,19 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(contextMode.isError).toBe(false)
       expect(text(contextMode)).toContain('Line 1 (context): export const alpha = 1')
       expect(text(contextMode)).toContain('Line 2: // TODO: refit alpha')
+    })
+
+    it('honors explicit max_depth in real rg grep searches', async () => {
+      await mkdir(join(dir, 'd1', 'd2', 'd3'), { recursive: true })
+      await writeFile(join(dir, 'd1', 'l1.txt'), 'DEPTH_TOKEN\n')
+      await writeFile(join(dir, 'd1', 'd2', 'l2.txt'), 'DEPTH_TOKEN\n')
+      await writeFile(join(dir, 'd1', 'd2', 'd3', 'l3.txt'), 'DEPTH_TOKEN\n')
+
+      const shallow = await call('grep', { pattern: 'DEPTH_TOKEN', path: 'd1', max_depth: 2 }, agent())
+      expect(shallow.isError).toBe(false)
+      expect(text(shallow)).toContain(join('d1', 'l1.txt'))
+      expect(text(shallow)).toContain(join('d1', 'd2', 'l2.txt'))
+      expect(text(shallow)).not.toContain(join('d1', 'd2', 'd3', 'l3.txt'))
     })
 
     it('stops streaming rg cleanly when raw output hits rawOutputMaxBytes and returns prefix matches', async () => {

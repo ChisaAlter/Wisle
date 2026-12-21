@@ -14,6 +14,7 @@ export function ApprovalPanel(props: ApprovalComposerProps) {
     title: reason ?? props.t('escalation', { toolName: approval.toolName }),
     ...(approval.callId === undefined ? {} : { callId: approval.callId }),
     ...(approval.requester === undefined ? {} : { requester: approval.requester }),
+    ...(approval.details === undefined ? {} : { details: approval.details }),
     canAnswer: () => approval.answerable,
     onAllow: () => approval.answer('allowed-once'),
     onReject: () => approval.answer('rejected'),

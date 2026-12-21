@@ -820,7 +820,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                         if (entry.kind === 'group') {
                           return (
                             <BotGroupSidebarIconTile
-                              key={`group:${entry.group.id}`}
+                              key={`group:${entry.group.spaceId ?? ''}:${entry.group.activeHostKind ?? 'local'}:${entry.group.id}`}
                               group={entry.group}
                               botsById={botsById}
                               nameSegments={match?.nameSegments ?? null}
@@ -876,7 +876,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                     if (entry.kind === 'group') {
                       return (
                         <BotGroupSidebarCard
-                          key={`group:${entry.group.id}`}
+                          key={`group:${entry.group.spaceId ?? ''}:${entry.group.activeHostKind ?? 'local'}:${entry.group.id}`}
                           group={entry.group}
                           botsById={botsById}
                           now={now}

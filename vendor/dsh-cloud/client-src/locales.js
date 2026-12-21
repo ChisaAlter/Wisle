@@ -3,6 +3,7 @@
  */
 
 import { transferEn, transferZh } from './transfer-locales.js';
+import { cloudShareEn, cloudShareZh } from './cloud-share-locales.js';
 
 export const NS = 'dsh-cloud';
 
@@ -382,6 +383,7 @@ export const zh = Object.freeze({
   'error.deepseekSignOutFailed': '退出 DeepSeek 账号失败。',
 
   ...transferZh,
+  ...cloudShareZh,
 
   'common.close': '关闭',
   'common.retry': '重试',
@@ -763,6 +765,7 @@ export const en = Object.freeze({
   'error.deepseekSignOutFailed': 'Failed to sign out of DeepSeek.',
 
   ...transferEn,
+  ...cloudShareEn,
 
   'common.close': 'Close',
   'common.retry': 'Retry',

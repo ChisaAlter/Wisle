@@ -22,6 +22,7 @@ import { assertBotLeaseActive, defaultFence, getBotPlacementFence } from './fenc
 import { resolveBotLaunchRoute } from './launch-route.js';
 import { applySessionPermissionPreset, installAgentPermissionSync, resolveHarnessPermissionPreset, syncBotSessionsPermissionMode, syncHomeChatPresentation } from './permission-sync.js';
 import { BOT_PRESET_ID } from './prompt-engine.js';
+import { formatTakeOverPrompt, validateLocalWorkspaceCwd } from './service-projects.js';
 import { createKickoffService } from './session-kickoff.js';
 import { createOwedMailDrainer } from './session-mail.js';
 import {
@@ -284,7 +285,7 @@ export function createSessionRuntime(deps) {
           cwd,
           agentPreset: preset,
           ...(harnessPerm ? { permissionMode: harnessPerm } : {}),
-          presentation: { owner, title },
+          presentation: { owner, title, rightbar: 'none' },
         }, freshSignal());
       } finally {
         startingSessions.delete(sessionId);
@@ -297,7 +298,7 @@ export function createSessionRuntime(deps) {
       return { ok: true, sessionId: actualSessionId, created: true };
     }
     if (typeof controller.setPresentation === 'function') {
-      await controller.setPresentation({ sessionId, presentation: { owner, title } }, freshSignal()).catch(() => null);
+      await controller.setPresentation({ sessionId, presentation: { owner, title, rightbar: 'none' } }, freshSignal()).catch(() => null);
     }
     applySessionPermissionPreset({ ctx, sessionId, mode: permissionMode });
     return { ok: true, sessionId, created: false };
@@ -433,15 +434,19 @@ export function createSessionRuntime(deps) {
     if (!cwd || typeof cwd !== 'string') {
       throw Object.assign(new Error('cwd is required for takeOver'), { code: 'invalid_argument' });
     }
+    const checked = validateLocalWorkspaceCwd(cwd, { dshHome });
+    if (!checked.ok) {
+      throw Object.assign(new Error(checked.error), { code: checked.code || 'workspace_boundary_denied' });
+    }
     const now = Date.now();
     const handed = Array.isArray(bot.handedPairedWorkspaces) ? [...bot.handedPairedWorkspaces] : [];
-    const entry = { environmentId: 'local', worktreeId: path.resolve(cwd), at: now };
+    const entry = { environmentId: 'local', worktreeId: checked.canonicalPath, at: now };
     const filtered = handed.filter((h) => h.worktreeId !== entry.worktreeId).slice(-49);
     filtered.push(entry);
     botsStore.updateBot(bot.id, { handedPairedWorkspaces: filtered }, now);
 
     const target = chat === 'new'
-      ? await startSideChat(bot.id, { title: title || path.basename(cwd), cwd: entry.worktreeId })
+      ? await startSideChat(bot.id, { title: title || path.basename(checked.canonicalPath), cwd: entry.worktreeId })
       : await openHomeChat(bot.id);
     if (!target || target.ok === false || !target.sessionId) {
       const failure = extractSessionOpenFailure(target);
@@ -454,7 +459,7 @@ export function createSessionRuntime(deps) {
         ...(failure.refusal ? { refusal: failure.refusal } : {}),
       };
     }
-    const text = prompt || `已将工作区 \`${entry.worktreeId}\` 移交给你负责。请先了解当前仓库状态并回报。`;
+    const text = formatTakeOverPrompt(entry.worktreeId, prompt);
     const controller = controllerOf();
     if (typeof controller?.prompt === 'function') {
       await controller.prompt({

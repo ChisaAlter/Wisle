@@ -454,6 +454,18 @@ export interface ScheduleDeliveryHistoryMiss {
 /** One saved-delivery page, or a non-mutating lookup miss. */
 export type ScheduleDeliveryHistoryResult = ScheduleDeliveryHistoryPage | ScheduleDeliveryHistoryMiss
 
+/** Lossless JSON value allowed inside opaque Schedule task metadata. */
+export type ScheduleMetadataValue =
+  | null
+  | boolean
+  | number
+  | string
+  | ScheduleMetadataValue[]
+  | { [key: string]: ScheduleMetadataValue }
+
+/** Opaque JSON-safe metadata record persisted with a Schedule task. */
+export type ScheduleMetadata = Record<string, ScheduleMetadataValue>
+
 /** Browser-safe Host task state. */
 export type ScheduleCatalogEntry = ScheduleRecord & {
   /** Destination of the next delivery. */
@@ -478,6 +490,8 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
   readonly deliveryFloorEndsAt?: string
   /** Most recent durably acknowledged inbox delivery, when available. */
   readonly lastDelivery?: ScheduleDeliveryReceipt
+  /** Optional opaque host/plugin metadata persisted with the task (e.g. `{ botId, kind }`). */
+  readonly metadata?: ScheduleMetadata
 }
 
 /** Host task creation request. */
@@ -490,12 +504,16 @@ export interface ScheduleCreateRequest {
   readonly timing: ScheduleTiming
   /** Delivery destination; omission creates one Session at first delivery and reuses it. */
   readonly target?: ScheduleTargetRequest
+  /** Optional opaque JSON-safe metadata stored with the task (e.g. `{ botId, kind }`). */
+  readonly metadata?: ScheduleMetadata
 }
 
 /** Host-wide task list request. */
 export interface ScheduleListRequest {
   /** `true` lists only active tasks; `false` lists only paused and ended tasks; omission lists all tasks. */
   readonly active?: boolean
+  /** Optional exact key-value metadata filter; only tasks whose stored metadata matches every pair are returned. */
+  readonly metadata?: ScheduleMetadata
   /** Page size from 1 through 500; the default is 100. */
   readonly limit?: number
   /** Number of sorted tasks to skip; the default is 0. */
@@ -545,7 +563,34 @@ export interface SchedulePatch {
   readonly target?: ScheduleTargetRequest
   /** `false` pauses the task; `true` resumes a recurrence from its first future occurrence. */
   readonly active?: boolean
+  /** Replacement opaque JSON-safe metadata, or `null` to clear stored metadata. */
+  readonly metadata?: ScheduleMetadata | null
 }
+
+/** Trigger context passed to `schedule/before-deliver` listeners before target resolution and enqueue. */
+export interface ScheduleDeliveryContext {
+  /** Whether this delivery was triggered by the due timer, a manual `run()`, or an external source submission. */
+  readonly kind: 'timed' | 'manual' | 'source'
+  /** Canonical UTC instant of this occurrence (scheduled target for timed runs, or current time for manual/source). */
+  readonly occurrenceAt: string
+  /** Observed source text when `kind === 'source'`. */
+  readonly source?: string
+}
+
+/** Decision returned by a `schedule/before-deliver` gate. */
+export type ScheduleBeforeDeliverDecision =
+  | {
+    readonly action: 'allow'
+    /** Optional per-delivery instruction replacement; does not overwrite the stored task prompt. */
+    readonly promptOverride?: string
+    /** Optional per-delivery target Session override; does not mutate the stored task target. */
+    readonly targetSessionIdOverride?: SessionId
+  }
+  | {
+    readonly action: 'skip'
+    /** Optional diagnostic reason explaining why this occurrence was skipped. */
+    readonly reason?: string
+  }
 
 /** One closed edit operation. */
 export type ScheduleEditRequest =

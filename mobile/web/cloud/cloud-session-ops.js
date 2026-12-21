@@ -65,6 +65,7 @@ export {
  *   bundleMessage: string,
  *   bundleError: string,
  *   linkedServers?: import('./cloud-linked-servers.js').LinkedServersUiState | null,
+ *   sharedDevices?: import('./cloud-shared-devices-panel.js').SharedDevicesUiState | null,
  * }} CloudSessionUiForm
  * @typedef {() => { session: CloudSessionState | null, spaceId?: string }} CloudLiveStateGetter
  */

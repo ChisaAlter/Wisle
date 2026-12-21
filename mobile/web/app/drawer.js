@@ -6,6 +6,7 @@ import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored
 import { createStatusGlyph } from '../ui/status-indicator.js';
 import { groupSessionRows, visibleSessionRows, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
+import { resolveCloudSourceBadge } from '../host/peer-provenance.js';
 import { hostCall } from '../host/backend.js';
 import { requestNotificationPermission } from '../ui/notifications.js';
 import { operationError, showBanner } from './chrome.js?v=20261117-app-split';
@@ -13,7 +14,7 @@ import { drawerAccount, drawerAccountName, drawerAvatar, drawerDirectory, drawer
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { descNode, folderIcon } from './nodes.js?v=20261117-app-split';
+import { descNode, folderIcon, sourceBadgeNode } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
@@ -127,6 +128,41 @@ function pendingLabel(sessionId) {
   return state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === sessionId) ? '等待回答' : '';
 }
 
+/** @param {any} entity @param {string} [fallbackId] */
+function createSourceBadge(entity, fallbackId = '') {
+  if (state.transport !== 'cloud') return null;
+  return sourceBadgeNode(resolveCloudSourceBadge(entity, { isCloud: true, devices: state.cloud?.devices, fallbackId }));
+}
+
+/** @param {any} row */
+function createSessionMoreButton(row) {
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'session-more';
+  if (row.sessionId) more.dataset.focusKey = `session:more:${row.sessionId}`;
+  more.setAttribute('aria-label', '会话操作');
+  more.textContent = '⋯';
+  more.addEventListener('click', (event) => {
+    event.stopPropagation();
+    clearExclusiveDialogs();
+    state.sessionMenu = row.sessionId;
+    renderSheet();
+    renderDialog();
+  });
+  return more;
+}
+
+/** @param {any} row @param {string} pending @param {boolean} unread @param {number} subagentCount */
+function sessionMetaText(row, pending, unread, subagentCount) {
+  return [
+    pending,
+    subagentCount > 0 ? `${subagentCount} 个子智能体` : '',
+    row.running ? '运行中' : '',
+    unread ? '未读' : '',
+    row.searchSnippet || '',
+  ].filter(Boolean).join(' · ');
+}
+
 function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'session-row';
@@ -137,18 +173,11 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   if (row.sessionId) button.dataset.focusKey = `session:open:${row.sessionId}`;
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
+  const sourceBadge = createSourceBadge(row, row.sessionId);
   const pending = pendingLabel(row.sessionId);
   const unread = state.resultFeed.unread.has(row.sessionId);
   const status = pending ? 'wait' : row.running ? 'run' : unread ? 'unread' : '';
-  const meta = document.createElement('span');
-  meta.className = 'session-meta';
-  meta.textContent = [
-    pending,
-    subagentCount > 0 ? `${subagentCount} 个子智能体` : '',
-    row.running ? '运行中' : '',
-    unread ? '未读' : '',
-    row.searchSnippet || '',
-  ].filter(Boolean).join(' · ');
+  const metaText = sessionMetaText(row, pending, unread, subagentCount);
   wrap.dataset.state = status;
   const dot = document.createElement('span');
   dot.className = 'session-state';
@@ -156,30 +185,28 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   if (status === 'run' || status === 'wait') {
     dot.append(createStatusGlyph(status, { className: 'session-state-glyph', size: 12 }));
   }
-  button.append(dot, title);
-  if (meta.textContent) button.append(meta);
-  button.setAttribute('aria-label', [sessionTitle(row), meta.textContent].filter(Boolean).join(' · '));
+  if (sourceBadge) {
+    const titleRow = document.createElement('span');
+    titleRow.className = 'session-title-row';
+    titleRow.append(title, sourceBadge);
+    button.append(dot, titleRow);
+  } else {
+    button.append(dot, title);
+  }
+  if (metaText) {
+    const meta = document.createElement('span');
+    meta.className = 'session-meta';
+    meta.textContent = metaText;
+    button.append(meta);
+  }
+  button.setAttribute('aria-label', [sessionTitle(row), sourceBadge?.textContent || '', metaText].filter(Boolean).join(' · '));
   button.addEventListener('click', () => {
     if (row.archived) return;
     openSession(row.sessionId).catch((error) => showBanner(error.message));
   });
   wrap.append(button);
-  if (isCloudViewer()) return wrap;
-  if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'session-more';
-    if (row.sessionId) more.dataset.focusKey = `session:more:${row.sessionId}`;
-    more.setAttribute('aria-label', '会话操作');
-    more.textContent = '⋯';
-    more.addEventListener('click', (event) => {
-      event.stopPropagation();
-      clearExclusiveDialogs();
-      state.sessionMenu = row.sessionId;
-      renderSheet();
-      renderDialog();
-    });
-    wrap.append(more);
+  if (!isCloudViewer() && (state.transport === 'chisacode' || state.transport === 'cloud')) {
+    wrap.append(createSessionMoreButton(row));
   }
   return wrap;
 }
@@ -212,11 +239,19 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   text.className = 'workspace-text';
   const title = document.createElement('b');
   title.textContent = workspace.title || workspace.path || workspace.workspaceId;
+  const sourceBadge = createSourceBadge(workspace, workspace.workspaceId);
   const path = document.createElement('span');
   path.className = 'workspace-path';
   path.textContent = workspace.path || '无工作目录';
   path.title = workspace.path || '无工作目录';
-  text.append(title, path);
+  if (sourceBadge) {
+    const titleRow = document.createElement('span');
+    titleRow.className = 'workspace-title-row';
+    titleRow.append(title, sourceBadge);
+    text.append(titleRow, path);
+  } else {
+    text.append(title, path);
+  }
   expand.append(lead, text);
   if (count > 0) {
     const badge = document.createElement('span');

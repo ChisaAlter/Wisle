@@ -341,15 +341,27 @@ const CSS = `
   gap: 4px;
 }
 .dshc-rowLocation {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: 112px;
+  overflow: hidden;
+  border-radius: 4px;
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
+}
+.dshc-rowLocation > svg {
+  flex: none;
 }
 [aria-selected='true'] .dshc-rowLocation {
   color: var(--dsw-alias-label-secondary);
 }
 .dshc-rowLocation > span {
   display: var(--dsh-session-badge-label, none);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* Owner-provided visuals such as a teammate avatar already include their location. */

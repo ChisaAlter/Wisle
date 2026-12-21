@@ -131,7 +131,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
   const installHooksOnce = (mod) => {
     if (hooksInstalled || disposed || !mod) return;
     hooksInstalled = true;
-    const dispose = mod.attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime: ensureRuntimeSync });
+    const dispose = mod.attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime: ensureRuntimeSync, dshHome: home });
     if (typeof dispose === 'function') hookDisposers.push(dispose);
   };
 

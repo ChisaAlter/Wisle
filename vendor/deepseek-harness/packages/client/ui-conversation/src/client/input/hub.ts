@@ -266,8 +266,12 @@ export class InputHub implements SessionInputResolver {
       images?.attach(ids)
       shell.finishImageRestore(ids)
     }
-    if (session.getSnapshot().removed) {
+    const initialSnap = session.getSnapshot()
+    const initialTransientOffline = initialSnap.openError?.code === 'peer/offline'
+    if (initialSnap.removed && !initialTransientOffline) {
       images?.clear()
+    } else if (initialSnap.removed && initialTransientOffline) {
+      // Preserve draft images across transient `peer/offline` disconnects until the peer returns.
     } else if (images && marked && files && images.matches(files)) {
       attach(files)
     } else if (images && saved?.length) {
@@ -315,12 +319,16 @@ export class InputHub implements SessionInputResolver {
       images?.sync(shell.draftAttachmentIds(), this.conversation().fileUploads.getSnapshot())
     }
     const sync = (): void => {
-      const removed = binding.session.getSnapshot().removed
+      const snap = binding.session.getSnapshot()
+      const removed = snap.removed
+      const transientPeerOffline = snap.openError?.code === 'peer/offline'
       const ids = shell.draftAttachmentIds()
-      const needed = !removed && (shell.snapshot.restoringImages === true || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
+      const needed = (!removed || transientPeerOffline)
+        && (shell.snapshot.restoringImages === true || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
       // Text edits and streaming Session updates do not rewrite or re-serialize the selection.
-      if (removed) images?.clear()
-      else if (images && previous !== ids) {
+      // Preserve draft images across transient `peer/offline` disconnects; clear only on durable removal.
+      if (removed && !transientPeerOffline) images?.clear()
+      else if (!removed && images && previous !== ids) {
         previous = ids
         if (ids.length) syncImages()
         else images.sync([], {})

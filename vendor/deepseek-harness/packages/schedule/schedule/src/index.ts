@@ -17,13 +17,14 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
-import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
+import { cloneScheduleMetadata, scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
 import {
   ScheduleInputError, MIN_EVERY_INTERVAL_SECONDS,
 } from './domain.ts'
 import type {
+  ScheduleBeforeDeliverDecision, ScheduleDeliveryContext, ScheduleMetadata,
   ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleDeleteInactiveResult, ScheduleDeliveryHistoryRequest,
   ScheduleDeliveryHistoryResult, ScheduleEditRequest, ScheduleEditResult, ScheduleListRequest,
   ScheduleListResult, SchedulePatch, ScheduleRecord, ScheduleRunRequest, ScheduleRunResult, ScheduleSessionCreateSpec,
@@ -76,6 +77,18 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'schedule/resolve-agent'(sessionId: SessionId, next: () => Promise<Agent>): Promise<Agent>
+    /**
+     * Inspect a scheduled delivery before target resolution and inbox enqueue.
+     * Call `next()` to pass through to subsequent gates or the default `{ action: 'allow' }`.
+     * @param task - Detached durable task snapshot (including opaque `metadata`).
+     * @param deliveryContext - Delivery trigger metadata (`kind`, `occurrenceAt`, optional `source`).
+     * @mode waterfall
+     */
+    'schedule/before-deliver'(
+      task: ScheduleTask,
+      deliveryContext: ScheduleDeliveryContext,
+      next: () => Promise<ScheduleBeforeDeliverDecision>,
+    ): Promise<ScheduleBeforeDeliverDecision> | ScheduleBeforeDeliverDecision
   }
   interface Context {
     /** Durable Host-wide reminder management. */
@@ -199,6 +212,28 @@ function revisedAt(task: ScheduleTask, now: number): string {
   return new Date(Math.max(now, (task.updatedAt === undefined ? now : Date.parse(task.updatedAt) + 1))).toISOString()
 }
 
+/** Validate optional metadata at management boundaries and map errors to `ScheduleInputError`. */
+function parseOptionalMetadata(value: unknown, fieldName = 'metadata'): ScheduleMetadata | undefined {
+  if (value === undefined) return undefined
+  try {
+    return cloneScheduleMetadata(value)
+  } catch (error: unknown) {
+    throw new ScheduleInputError('invalid_rule', `${fieldName}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/** Whether a task's opaque metadata contains every key-value pair required by `filter`. */
+function matchesMetadataFilter(
+  metadata: ScheduleMetadata | undefined,
+  filter: ScheduleMetadata,
+): boolean {
+  if (metadata === undefined) return false
+  for (const [key, expected] of Object.entries(filter)) {
+    if (!Object.hasOwn(metadata, key) || !isDeepStrictEqual(metadata[key], expected)) return false
+  }
+  return true
+}
+
 /** Apply one atomic edit through the same timing evaluator as creation. */
 function revisedTask(
   current: ScheduleTask, patch: SchedulePatch, target: ScheduleTarget | undefined,
@@ -212,11 +247,17 @@ function revisedTask(
   let status = current.status
   if (patch.active === false) status = 'paused'
   else if (patch.active === true || changedRule && current.status === 'ended') status = 'active'
-  const { pendingDelivery, ...kept } = current
+  const { pendingDelivery, metadata: currentMetadata, ...kept } = current
+  const nextMetadata = patch.metadata === undefined
+    ? currentMetadata
+    : patch.metadata === null
+      ? undefined
+      : parseOptionalMetadata(patch.metadata)
   return scheduleTaskSchema.parse({
     ...kept, record, target: nextTarget,
     involvedSessionIds: involved(actorSessionId, nextTarget, current.involvedSessionIds), status, updatedAt,
     ...(pendingDelivery === undefined || changedRule || retargeted ? {} : { pendingDelivery }),
+    ...(nextMetadata === undefined ? {} : { metadata: nextMetadata }),
   })
 }
 
@@ -429,6 +470,7 @@ export class ScheduleService extends TypertRemoteService {
     const id = brandString<ScheduleId>(`schedule-${randomUUID()}`)
     const now = Date.now()
     const record = createScheduleRecord(id, request.title, request.prompt, request.timing, now)
+    const metadata = parseOptionalMetadata(request.metadata)
     const target = await this.resolveTarget(request.target ?? { kind: 'new_once' }, signal)
     return this.serialize(async () => {
       const domain = await this.getDomain()
@@ -440,6 +482,7 @@ export class ScheduleService extends TypertRemoteService {
         record, target, involvedSessionIds: involved(actorSessionId, target, []), status: 'active',
         createdAt, updatedAt: createdAt,
         deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
+        ...(metadata === undefined ? {} : { metadata }),
       })
       await domain.table('tasks').put(id, task)
       this.emitChanged()
@@ -456,8 +499,10 @@ export class ScheduleService extends TypertRemoteService {
    */
   async list(request: ScheduleListRequest = {}): Promise<ScheduleListResult> {
     const { limit, offset } = resolveListPage(request)
+    const metadataFilter = parseOptionalMetadata(request.metadata, 'metadata filter')
     const items = (await this.entries())
-      .filter(entry => request.active === undefined || (entry.status === 'active') === request.active)
+      .filter(entry => (request.active === undefined || (entry.status === 'active') === request.active)
+        && (metadataFilter === undefined || matchesMetadataFilter(entry.metadata, metadataFilter)))
     const page = items.slice(offset, offset + limit)
     return { items: page, shown: page.length, total: items.length, limit, offset }
   }
@@ -742,6 +787,7 @@ export class ScheduleService extends TypertRemoteService {
       ...(this.runtime?.isExecutionActive(task.record.id) === true ? { executionActive: true as const } : {}),
       ...(floorEnd === undefined ? {} : { deliveryFloorEndsAt: new Date(floorEnd).toISOString() }),
       ...(task.lastDelivery === undefined ? {} : { lastDelivery: task.lastDelivery }),
+      ...(task.metadata === undefined ? {} : { metadata: cloneScheduleMetadata(task.metadata) }),
     }
   }
 

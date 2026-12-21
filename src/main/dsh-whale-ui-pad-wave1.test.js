@@ -133,6 +133,9 @@ function mountBotsClientInDom(t, { rpcHandler }) {
     'sidebar.sections.before',
     'conversation.session.header.leading',
     'conversation.session.header.actions',
+    'conversation.session.header.utilities',
+    'conversation.input.dock',
+    'tool.call.toolview',
     'conversation.hero.frame',
     'main',
     'sidebar.right.pane.tab',
@@ -287,7 +290,7 @@ domTest('GlobalBotsSettings exposes global switches and desktop-pet bound bot se
   assert.equal(updates.at(-1)?.petBotId, 'bot-2');
 });
 
-domTest('Bots client mounts single native right-sidebar tab and lightweight BotsModalHost without a second right sidebar or overlay drawer', async (t) => {
+domTest('Bots client removes fixed right-sidebar tab, mounts Floating Right Task Deck, and routes settings to full-page view', async (t) => {
   const fixtures = {
     botsEnabled: true,
     hideBotCreatedWorkspaces: true,
@@ -306,40 +309,54 @@ domTest('Bots client mounts single native right-sidebar tab and lightweight Bots
   };
 
   const mounted = mountBotsClientInDom(t, {
-    rpcHandler: (method) => (method === 'bots.list' ? fixtures : { ok: true, items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] }),
+    rpcHandler: (method) => (method === 'bots.list' ? fixtures : { ok: true, cards: [], items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] }),
   });
   await mounted.flush();
 
-  // Single native right-sidebar tab registration (no custom overlay sidebar).
-  assert.equal(mounted.rightTabs.length, 1);
-  assert.equal(mounted.rightTabs[0].id, 'dsh-whale:bots-panel');
-  assert.equal(mounted.rightTabs[0].kind, 'dsh-bots');
+  // Zero fixed right-sidebar tab registration for Bots (replaced by Floating Right Task Deck).
+  assert.equal(mounted.rightTabs.length, 0);
+  assert.equal(mounted.registrations.some((r) => r.decl.name === 'sidebar.right.pane.tab'), false);
 
   const overlaySlot = mounted.registrations.find((r) => r.decl.name === 'shell.overlay');
   assert.ok(overlaySlot);
   assert.equal(overlaySlot.decl.id, 'dsh-bots.modals');
 
   const actionsSlot = mounted.registrations.find((r) => r.decl.name === 'conversation.session.header.actions');
-  assert.ok(actionsSlot);
+  const utilitiesSlot = mounted.registrations.find((r) => r.decl.name === 'conversation.session.header.utilities');
+  const frameSlot = mounted.registrations.find((r) => r.decl.name === 'conversation.hero.frame');
+  assert.ok(actionsSlot && utilitiesSlot && frameSlot);
 
   await act(async () => {
     mounted.root.render(h('div', null,
       h(actionsSlot.component, { sessionId: 'sess-whale' }),
+      h(utilitiesSlot.component, { sessionId: 'sess-whale' }),
+      h(frameSlot.component, { sessionId: 'sess-whale' }, h('div', { id: 'chat-body' }, 'chat')),
       h(overlaySlot.component, {}),
     ));
   });
   await mounted.flush();
 
-  // Overlay renders no <aside> drawer and sets no fullscreen data-dsh-whale-mode attribute.
+  // Closed by default: renders no <aside> drawer and sets no fullscreen data-dsh-whale-mode attribute.
   assert.equal(mounted.dom.window.document.querySelector('aside'), null);
   assert.equal(mounted.dom.window.document.documentElement.hasAttribute('data-dsh-whale-mode'), false);
 
-  // Clicking conversation header Home/Chats/Files buttons opens the single native right tab.
+  // Conversation header actions keep Pause + Settings (old Workbench button removed); Settings opens full-page view.
   const actionButtons = mounted.dom.window.document.querySelectorAll('[data-dsh-bots-conv-actions="bot-whale"] button');
-  assert.ok(actionButtons.length >= 3);
-  await act(async () => { actionButtons[0].click(); });
+  assert.equal(actionButtons.length, 2);
+  assert.equal(mounted.dom.window.document.querySelector('[data-dsh-bots-conv-action="home"]'), null);
+  const settingsBtn = mounted.dom.window.document.querySelector('[data-dsh-bots-conv-action="settings"]');
+  assert.ok(settingsBtn);
+  await act(async () => { settingsBtn.click(); });
   await mounted.flush();
-  assert.ok(mounted.calls.openTabIn.some((call) => call.sid === 'sess-whale' && call.kind === 'dsh-bots' && call.opts?.expand === true));
+  assert.ok(mounted.calls.selectPanel.includes('dsh-bots:settings'));
+
+  // Clicking Task Deck header toggle opens Floating Right Task Deck <aside> without opening fixed rightbar.
+  const deckToggle = mounted.dom.window.document.querySelector('[data-bot-task-deck-toggle="true"]');
+  assert.ok(deckToggle);
+  await act(async () => { deckToggle.click(); });
+  await mounted.flush();
+  assert.ok(mounted.dom.window.document.querySelector('aside[data-bot-task-deck="true"]'));
+  assert.equal(mounted.calls.openTabIn.length, 0);
 });
 
 nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelCard captures Escape, and WhalePanels preserves draft on unavailable', (t) => {
@@ -632,11 +649,12 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
   for (const cleanup of effectCleanups) cleanup();
 });
 
-nodeTest('Bots client portals modals into document.body and stays decoupled from dsh-pad floating dock', () => {
+nodeTest('Bots client portals modals into document.body, removes fixed rightbar tab, and stays decoupled from dsh-pad floating dock', () => {
   const whaleSrc = fs.readFileSync(WHALE_CLIENT, 'utf8');
   const padSrc = fs.readFileSync(PAD_CLIENT, 'utf8');
   assert.match(whaleSrc, /createPortal/);
-  assert.match(whaleSrc, /sidebarRightTabs/);
+  assert.doesNotMatch(whaleSrc, /dsh-whale:bots-panel/, 'fixed right sidebar tab must be removed from dsh-whale client');
+  assert.match(whaleSrc, /data-bot-task-deck-toggle/);
   assert.doesNotMatch(whaleSrc, /dsh-pad|dshpad/i, 'dsh-whale Bots client must stay independent of dsh-pad');
   assert.match(padSrc, /createPortal\(focusOverlay,\s*document\.body\)/);
 });

@@ -300,6 +300,7 @@ export const state = {
   attachOpen: false,
   connPhase: 'online',
   connLabel: '',
+  offlinePeerBanner: /** @type {{ machineId: string; hostName: string; message: string } | null} */ (null),
   modeBusy: false,
   newSession: null,
   gitStatus: parseVcsStatus(null),
@@ -363,6 +364,7 @@ export function resetSessionControls() {
   state.sessionPanel = '';
   state.historicalTurn = null;
   state.sessionEpoch++;
+  state.offlinePeerBanner = null;
   state.sendBusy = false;
   state.sendFailure = null;
   state.modelBusy = false;
@@ -403,6 +405,7 @@ export function resetHostView() {
     permission: { current: '', planOn: false }, slash: { open: false, loading: false, error: '', commands: [] },
     nextPromptSetting: { enabled: true, revision: null, writable: true, loaded: false, loading: false, busy: false },
     extPane: { mcp: null, skills: null, plugins: null }, fileQuery: '', fileEntries: [], botsOpen: false,
+    offlinePeerBanner: null,
   });
   search.value = '';
   draft.value = '';

@@ -234,8 +234,12 @@ test('detectLocalWorkspaceConflicts and applyStagedWorkspaceToLocal handle edits
 });
 
 test('BUG-007: .env secret family is never packed, is rejected on unpack, and local .env is never overwritten or deleted', async () => {
-  for (const secret of ['.env', '.env.local', '.env.production', '.env.development.local']) assert.equal(isSecretEnvFileName(secret), true, secret);
-  for (const safe of ['.env.example', '.env.sample', '.env.template', '.env.dist', 'env.txt', '.envrc']) assert.equal(isSecretEnvFileName(safe), false, safe);
+  for (const secret of ['.env', '.ENV', '.Env.local', '.env.local', '.ENV.PRODUCTION', '.env.production', '.env.development.local']) {
+    assert.equal(isSecretEnvFileName(secret), true, secret);
+  }
+  for (const safe of ['.env.example', '.ENV.EXAMPLE', '.env.sample', '.env.template', '.env.dist', '.env.defaults', '.ENV.DEFAULTS', 'env.txt', '.envrc']) {
+    assert.equal(isSecretEnvFileName(safe), false, safe);
+  }
 
   await withOwnedTempDir('wisle-ws-env-', async (tmpDir) => {
     const projDir = path.join(tmpDir, 'env-app');
@@ -245,18 +249,21 @@ test('BUG-007: .env secret family is never packed, is rejected on unpack, and lo
       '.env.local': 'LOCAL_SECRET=2\n',
       '.env.production': 'PROD_SECRET=3\n',
       'apps/web/.env': 'NESTED_SECRET=4\n',
+      'apps/web/.Env.Secret': 'MIXED_CASE_SECRET=5\n',
+      '.kube/config': 'KUBE_SECRET=6\n',
       '.env.example': 'TOP_SECRET=\n',
+      '.env.defaults': 'DEFAULT_FLAG=1\n',
     });
     const packed = packLocalWorkspace(projDir);
-    assert.deepEqual(packed.entries.map((e) => e.relPath), ['.env.example', 'src/app.js'], 'secret .env files must be skipped, templates kept');
-    assert.deepEqual(Object.keys(packed.baselineFiles), ['.env.example', 'src/app.js']);
+    assert.deepEqual(packed.entries.map((e) => e.relPath), ['.env.defaults', '.env.example', 'src/app.js'], 'secret .env and .kube files must be skipped, safe templates kept');
+    assert.deepEqual(Object.keys(packed.baselineFiles), ['.env.defaults', '.env.example', 'src/app.js']);
     const archiveText = zlib.gunzipSync(Buffer.from(packed.snapshot.archiveBase64, 'base64')).toString('utf8');
-    for (const secretValue of ['TOP_SECRET=1', 'LOCAL_SECRET=2', 'PROD_SECRET=3', 'NESTED_SECRET=4']) {
+    for (const secretValue of ['TOP_SECRET=1', 'LOCAL_SECRET=2', 'PROD_SECRET=3', 'NESTED_SECRET=4', 'MIXED_CASE_SECRET=5', 'KUBE_SECRET=6']) {
       assert.equal(archiveText.includes(Buffer.from(secretValue).toString('base64')), false, `${secretValue} must not be in the archive`);
     }
 
-    // A crafted/malicious cloud snapshot carrying secret env files is rejected on unpack.
-    for (const relPath of ['.env', '.env.local', '.env.production', 'apps/web/.env']) {
+    // A crafted/malicious cloud snapshot carrying secret env or .kube files is rejected on unpack.
+    for (const relPath of ['.env', '.ENV', '.Env.local', '.env.local', '.env.production', 'apps/web/.env', '.kube/config', 'infra/.KUBE/config']) {
       const content = Buffer.from('EVIL=1');
       const sha = crypto.createHash('sha256').update(content).digest('hex');
       const entries = [{ relPath, sha256: sha, bytes: content.length, mode: 0o644, contentBase64: content.toString('base64') }];

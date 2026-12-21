@@ -452,9 +452,15 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
         return allowConfirm ? { ok: true } : { ok: false };
       },
     });
-    assert.equal(defs.length, 30);
+    assert.equal(defs.length, 36);
     const byName = new Map(defs.map((d) => [d.name, d]));
     assert.equal(byName.has('bot_memory_forget'), false);
+    assert.equal(byName.has('schedule_create'), true);
+    assert.equal(byName.has('schedule_list'), true);
+    assert.equal(byName.has('schedule_view'), true);
+    assert.equal(byName.has('schedule_edit'), true);
+    assert.equal(byName.has('bot_list_workspaces'), true);
+    assert.equal(byName.has('bot_delegate'), true);
     assert.equal(byName.has('bot_git_inspect'), true);
     assert.equal(byName.has('bot_gh_inspect'), true);
     assert.equal(byName.has('bot_file_write'), true);
@@ -619,7 +625,13 @@ test('Phase 3 fixes: legacy model selectModel contract, kickoff state progressio
     const created = await runtime.botsService.createBot({ name: 'KickoffBot' });
     const botId = created.bot.id;
     const homeSid = created.sessionId;
-    await runtime.sessionRuntime.takeOverWorkspace(botId, { cwd: root });
+    const takeoverRepo = path.join(root, 'takeover-repo');
+    fs.mkdirSync(takeoverRepo, { recursive: true });
+    await assert.rejects(
+      () => runtime.sessionRuntime.takeOverWorkspace(botId, { cwd: root }),
+      /v1 whale|boundary|dsh_home/i,
+    );
+    await runtime.sessionRuntime.takeOverWorkspace(botId, { cwd: takeoverRepo });
 
     // 3. Kickoff state is exposed as `running` during first turn and transitions to `ready` on turn/end
     await new Promise((r) => setTimeout(r, 20));

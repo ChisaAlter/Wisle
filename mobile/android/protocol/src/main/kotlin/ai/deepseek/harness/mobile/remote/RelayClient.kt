@@ -5,8 +5,11 @@ import ai.deepseek.harness.mobile.pair.LanOffer
 import ai.deepseek.harness.mobile.pair.Offer
 import ai.deepseek.harness.mobile.pair.RelayOffer
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -101,6 +104,13 @@ open class RelayClient(
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val terminalFrameListeners = ConcurrentHashMap.newKeySet<(TerminalStreamFrame) -> Unit>()
     private val sessionEventListeners = ConcurrentHashMap.newKeySet<(JsonObject) -> Unit>()
+    private val _botsEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    override val botsEvents: SharedFlow<JsonObject> = _botsEvents.asSharedFlow()
+    private val botsEventListeners = ConcurrentHashMap.newKeySet<(JsonObject) -> Unit>()
+    override fun addBotsEventListener(listener: (JsonObject) -> Unit): () -> Unit {
+        botsEventListeners.add(listener)
+        return { botsEventListeners.remove(listener) }
+    }
     private val _status = MutableStateFlow("未连接")
     override val status: StateFlow<String> = _status.asStateFlow()
     private val _transportMode = MutableStateFlow<TransportMode?>(null)
@@ -347,10 +357,25 @@ open class RelayClient(
                 if (authenticated) save()
                 finishConnect()
             }
-            "dshd.host.rpc.response", "dshd.git.rpc.response" -> {
-                pending.remove(payload.string("requestId"))?.completeRpc(payload)
+            "dshd.host.rpc.response",
+            "dshd.git.rpc.response",
+            "dshBots.rpc.response",
+            "dshd.bots.rpc.response" -> {
+                val rpcPayload = payload.takeIf { it.isNotEmpty() } ?: frame
+                val reqId = rpcPayload.string("requestId").ifBlank { frame.string("requestId") }
+                pending.remove(reqId)?.completeRpc(rpcPayload)
             }
             "dshd.host.mux.frame" -> onMux(payload)
+            "dshBots.events",
+            "dshBots.events.frame",
+            "dshd.bots.events.frame",
+            "bot.events_changed" -> {
+                val eventPayload = payload.takeIf { it.isNotEmpty() } ?: frame
+                _botsEvents.tryEmit(eventPayload)
+                for (listener in botsEventListeners) {
+                    runCatching { listener(eventPayload) }
+                }
+            }
             "pong",
             "open_project_response",
             "list_terminals_response",

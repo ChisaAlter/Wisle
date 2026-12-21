@@ -10,7 +10,9 @@
  */
 
 const {
+  LIVE_PEER_DELETE_SOURCE_ONLY,
   createIdRouter,
+  createSelfEchoTracker,
   extractTargetFromCall,
   isHostGlobalEndpoint,
   isPlainRecord,
@@ -41,7 +43,7 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
  * @typedef {Object} TargetResolverChoice
  * @property {'local' | 'cloud'} backend
  * @property {string} [spaceId]
- * @property {'local' | 'sandbox' | 'local-target' | 'cloud-sandbox' | 'cloud-local-target'} [mode]
+ * @property {'local' | 'sandbox' | 'local-target' | 'cloud-sandbox' | 'cloud-local-target' | 'live-peer'} [mode]
  * @property {Record<string, unknown>} [executionTarget]
  * @property {string} [targetDeviceId]
  * @property {string} [unavailableReason]
@@ -65,6 +67,11 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
  * @property {(ctx: TargetResolverContext) => TargetResolverChoice | 'local' | 'cloud' | null | undefined | Promise<TargetResolverChoice | 'local' | 'cloud' | null | undefined>} [targetResolver]
  * @property {import('./id-routing.js').IdRouter} [router]
  * @property {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
+ * @property {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
+ * @property {string | null} [selfMachineId]
+ * @property {() => string | null | undefined} [getSelfMachineId]
+ * @property {string | null} [activeSpaceId]
+ * @property {() => string | null | undefined} [getActiveSpaceId]
  * @property {ReturnType<typeof createEventsMultiplexer>} [eventsMux]
  * @property {number} [cloudListTimeoutMs]
  * @property {number} [backoffBaseMs]
@@ -148,9 +155,10 @@ function normalizeTargetChoice(rawChoice, inferred, defaultSpaceId) {
     return rawChoice;
   }
   if (inferred.backend === 'cloud') {
+    const isLivePeer = Boolean(/** @type {any} */ (inferred).shareSource === 'live-peer');
     return {
       backend: 'cloud',
-      mode: 'sandbox',
+      mode: isLivePeer ? 'live-peer' : 'sandbox',
       ...(inferred.spaceId ? { spaceId: inferred.spaceId } : {}),
     };
   }
@@ -180,13 +188,30 @@ function createDualBackendTransport(options) {
   }
   const router = options.router || createIdRouter();
   const visibility = options.visibility || createVisibilityTracker();
+  const selfEcho = options.selfEcho || createSelfEchoTracker(options.getSelfMachineId ?? options.selfMachineId);
   const local = normalizeBackend('local', options.local);
+  /**
+   * Track actively followed cloud virtual session IDs (ref-counted while subscribed, and
+   * retained across non-aborted stream errors such as `peer/offline` until the caller aborts,
+   * deletes the session, or disconnects the space) so open managed Bot views can receive
+   * `api-session/added` recovery without leaking unopened Bot sessions into sidebar lists.
+   * @type {Set<string>}
+   */
+  const activeFollowedSessions = new Set();
+  /** @type {Set<string>} */
+  const peerOfflineFollowedSessions = new Set();
+  /** @type {Map<string, number>} */
+  const activeFollowCounts = new Map();
   const eventsMux = options.eventsMux || createEventsMultiplexer({
     local: options.local,
     cloud: options.cloud,
     clouds: options.clouds,
     router,
     visibility,
+    selfEcho,
+    isSessionActivelyFollowed: (sessionId) => (
+      activeFollowedSessions.has(sessionId) || peerOfflineFollowedSessions.has(sessionId)
+    ),
     backoffBaseMs: options.backoffBaseMs,
     backoffFactor: options.backoffFactor,
     backoffMaxMs: options.backoffMaxMs,
@@ -202,6 +227,7 @@ function createDualBackendTransport(options) {
     router,
     eventsMux,
     visibility,
+    selfEcho,
     cloudListTimeoutMs: options.cloudListTimeoutMs,
     backoffBaseMs: options.backoffBaseMs,
     backoffFactor: options.backoffFactor,
@@ -209,7 +235,43 @@ function createDualBackendTransport(options) {
     jitter: options.jitter,
   });
 
-  const defaultCloudSpaceId = () => cloudBackends.keys().next().value;
+  let activeSpaceId = typeof options.activeSpaceId === 'string' && options.activeSpaceId.trim()
+    ? options.activeSpaceId.trim()
+    : null;
+
+  const defaultCloudSpaceId = () => {
+    const explicit = typeof options.getActiveSpaceId === 'function'
+      ? options.getActiveSpaceId()
+      : activeSpaceId;
+    if (typeof explicit === 'string' && explicit.trim() && cloudBackends.has(explicit.trim())) {
+      return explicit.trim();
+    }
+    return cloudBackends.keys().next().value;
+  };
+
+  /**
+   * Check whether a resolved cloud target represents a `shareSource === 'live-peer'` entity.
+   * @param {import('./id-routing.js').TargetResolution} target
+   */
+  const resolveLivePeerMeta = (target) => {
+    if (target.backend !== 'cloud' || !target.virtualId) return null;
+    const entityKind = target.kind === 'workspace' ? 'workspace' : 'session';
+    const tracked = selfEcho.getLivePeerInfo(entityKind, target.virtualId);
+    if (tracked) return tracked;
+    if (entityKind === 'session' && target.spaceId) {
+      const cached = aggregators.cloudSessionCache.get(target.spaceId)?.get(target.virtualId);
+      if (cached && cached.shareSource === 'live-peer') {
+        return {
+          shareSource: /** @type {const} */ ('live-peer'),
+          ...(typeof cached.originMachineId === 'string' ? { originMachineId: cached.originMachineId } : {}),
+          ...(typeof cached.originDeviceId === 'string' ? { originDeviceId: cached.originDeviceId } : {}),
+          ...(typeof cached.originHostName === 'string' ? { originHostName: cached.originHostName } : {}),
+          spaceId: target.spaceId,
+        };
+      }
+    }
+    return null;
+  };
 
   /**
    * @param {'session/create' | 'workspace/create'} normalized
@@ -267,10 +329,23 @@ function createDualBackendTransport(options) {
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
    */
   async function handleCreateCall(normalized, payload, signal) {
-    const inferred = extractTargetFromCall(normalized, payload, router);
-    if (inferred.kind === 'conflict') {
-      return rpcError('gateway/bad-request', inferred.error || 'Conflicting targets in create call');
+    const rawInferred = extractTargetFromCall(normalized, payload, router);
+    if (rawInferred.kind === 'conflict') {
+      return rpcError('gateway/bad-request', rawInferred.error || 'Conflicting targets in create call');
     }
+    const peerMeta = rawInferred.backend === 'cloud' && rawInferred.virtualId
+      ? (selfEcho.getLivePeerInfo('workspace', rawInferred.virtualId)
+        || selfEcho.getLivePeerInfo('session', rawInferred.virtualId))
+      : null;
+    const inferred = peerMeta
+      ? {
+        ...rawInferred,
+        shareSource: 'live-peer',
+        ...(peerMeta.originMachineId ? { originMachineId: peerMeta.originMachineId } : {}),
+        ...(peerMeta.originDeviceId ? { originDeviceId: peerMeta.originDeviceId } : {}),
+        ...(peerMeta.originHostName ? { originHostName: peerMeta.originHostName } : {}),
+      }
+      : rawInferred;
     const rawChoice = options.targetResolver
       ? await options.targetResolver({
         endpoint: normalized,
@@ -304,6 +379,9 @@ function createDualBackendTransport(options) {
         if (typeof sid !== 'string') continue;
         router.remove('session', sid);
         visibility.remove(sid);
+        activeFollowedSessions.delete(sid);
+        peerOfflineFollowedSessions.delete(sid);
+        activeFollowCounts.delete(sid);
         aggregators.cloudProjectionsCache.delete(sid);
         if (target.spaceId) aggregators.cloudSessionCache.get(target.spaceId)?.delete(sid);
       }
@@ -312,6 +390,52 @@ function createDualBackendTransport(options) {
     if (normalized === 'workspace/delete' && target.virtualId) {
       router.remove('workspace', target.virtualId);
     }
+  }
+
+  /** @param {string} normalized @param {any} target */
+  function guardLivePeerDelete(normalized, target) {
+    if (normalized !== 'session/delete' && normalized !== 'workspace/delete') return null;
+    const livePeer = resolveLivePeerMeta(target);
+    if (!livePeer) return null;
+    return rpcError(
+      LIVE_PEER_DELETE_SOURCE_ONLY,
+      'Shared peer sessions and workspaces can only be deleted on their source device',
+      {
+        spaceId: target.spaceId,
+        ...(target.virtualId ? { targetId: target.virtualId } : {}),
+        shareSource: 'live-peer',
+        ...(livePeer.originMachineId ? { originMachineId: livePeer.originMachineId } : {}),
+      },
+    );
+  }
+
+  /** @param {string} normalized @param {any} target @param {import('./stream-utils.js').RpcResult} res */
+  function syncPagePeerOfflineState(normalized, target, res) {
+    if (normalized !== 'session/page' || !target.virtualId) return;
+    if (!res.ok && res.error?.code === 'peer/offline') {
+      peerOfflineFollowedSessions.add(target.virtualId);
+    } else if (res.ok) {
+      peerOfflineFollowedSessions.delete(target.virtualId);
+    }
+  }
+
+  /** @param {string} trackedId @param {AbortSignal | undefined} signal */
+  function registerFollowedSession(trackedId, signal) {
+    activeFollowedSessions.add(trackedId);
+    peerOfflineFollowedSessions.delete(trackedId);
+    activeFollowCounts.set(trackedId, (activeFollowCounts.get(trackedId) || 0) + 1);
+    if (!signal) return;
+    const releaseOnAbort = () => {
+      const nextCount = (activeFollowCounts.get(trackedId) || 1) - 1;
+      if (nextCount <= 0) {
+        activeFollowCounts.delete(trackedId);
+        activeFollowedSessions.delete(trackedId);
+      } else {
+        activeFollowCounts.set(trackedId, nextCount);
+      }
+    };
+    if (signal.aborted) releaseOnAbort();
+    else signal.addEventListener('abort', releaseOnAbort, { once: true });
   }
 
   /**
@@ -323,30 +447,23 @@ function createDualBackendTransport(options) {
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
    */
   async function call(channel, endpoint, payload, signal) {
-    if (channel !== '/api') {
-      return local.rpc.call(channel, endpoint, payload, signal);
-    }
+    if (channel !== '/api') return local.rpc.call(channel, endpoint, payload, signal);
     const normalized = normalizeEndpoint(endpoint);
-    if (normalized === '$events/result') {
-      return eventsMux.routeEventResult(endpoint, payload, signal);
-    }
+    if (normalized === '$events/result') return eventsMux.routeEventResult(endpoint, payload, signal);
     if (normalized === 'session/list') return aggregators.callSessionList(payload, signal);
     if (normalized === 'session/search') return aggregators.callSessionSearch(payload, signal);
     if (normalized === 'session/projections') return aggregators.callSessionProjections(payload, signal);
-    if (normalized === 'session/create' || normalized === 'workspace/create') {
-      return handleCreateCall(normalized, payload, signal);
-    }
-    if (isHostGlobalEndpoint(normalized)) {
-      return local.rpc.call(channel, endpoint, payload, signal);
-    }
+    if (normalized === 'session/create' || normalized === 'workspace/create') return handleCreateCall(normalized, payload, signal);
+    if (isHostGlobalEndpoint(normalized)) return local.rpc.call(channel, endpoint, payload, signal);
 
     const target = extractTargetFromCall(normalized, payload, router);
     if (target.kind === 'conflict' || target.kind === 'missing-target') {
       return rpcError('gateway/bad-request', target.error || `Invalid target for ${normalized}`);
     }
-    if (target.backend !== 'cloud' || !target.spaceId) {
-      return local.rpc.call(channel, endpoint, payload, signal);
-    }
+    if (target.backend !== 'cloud' || !target.spaceId) return local.rpc.call(channel, endpoint, payload, signal);
+    const deleteBlocked = guardLivePeerDelete(normalized, target);
+    if (deleteBlocked) return deleteBlocked;
+
     const cloudBackend = cloudBackends.get(target.spaceId);
     if (!cloudBackend || !cloudBackend.isAvailable()) {
       return rpcError('gateway/carrier-lost', `Cloud space "${target.spaceId}" is unavailable for ${normalized}`, {
@@ -356,6 +473,7 @@ function createDualBackendTransport(options) {
     const rawPayload = rewritePayloadToRaw(normalized, payload, 'cloud', target.spaceId, router);
     try {
       const res = await cloudBackend.rpc.call(channel, normalized, rawPayload, signal);
+      syncPagePeerOfflineState(normalized, target, res);
       if (!res.ok) return res;
       const rewritten = rewriteValueToVirtual(normalized, res.value, target.spaceId, router, 'connected');
       pruneDeletedRoutes(normalized, target, rewritten);
@@ -411,7 +529,38 @@ function createDualBackendTransport(options) {
     }
     const rawPayload = rewritePayloadToRaw(normalized, payload, 'cloud', spaceId, router);
     const source = cloudBackend.rpc.open(channel, normalized, rawPayload, signal, uplink);
-    return mapAsyncIterable(source, (item) => rewriteValueToVirtual(normalized, item, spaceId, router, 'connected'));
+    const mapItem = (/** @type {unknown} */ item) => rewriteValueToVirtual(normalized, item, spaceId, router, 'connected');
+    if (normalized === 'session/follow' && target.virtualId) {
+      registerFollowedSession(target.virtualId, signal);
+      return mapFollowedAsyncIterable(source, mapItem, target.virtualId);
+    }
+    return mapAsyncIterable(source, mapItem);
+  }
+
+  /**
+   * Wrap a `session/follow` cloud stream so a `peer/offline` failure keeps `trackedId`
+   * eligible for `api-session/added` recovery even after `Session.failEventStream()` aborts its signal.
+   * @template T, U
+   * @param {AsyncIterable<T>} source
+   * @param {(item: T) => U} mapper
+   * @param {string} trackedId
+   * @returns {AsyncGenerator<U>}
+   */
+  async function* mapFollowedAsyncIterable(source, mapper, trackedId) {
+    try {
+      for await (const item of source) {
+        peerOfflineFollowedSessions.delete(trackedId);
+        yield mapper(item);
+      }
+    } catch (error) {
+      const code = error && typeof error === 'object'
+        ? (/** @type {any} */ (error).code ?? /** @type {any} */ (error).rpcError?.code)
+        : undefined;
+      if (code === 'peer/offline') {
+        peerOfflineFollowedSessions.add(trackedId);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -438,6 +587,9 @@ function createDualBackendTransport(options) {
       aggregators,
       cloudBackends,
       dispose: () => {
+        activeFollowedSessions.clear();
+        peerOfflineFollowedSessions.clear();
+        activeFollowCounts.clear();
         eventsMux.setCloud(null);
         eventsMux.dispose();
       },
@@ -447,12 +599,29 @@ function createDualBackendTransport(options) {
       notifyCloudAvailable: (/** @type {string | undefined} */ spaceId) => eventsMux.notifyCloudAvailable(spaceId),
       reconnectCloud: (/** @type {string | undefined} */ spaceId) => eventsMux.reconnectCloud(spaceId),
       router,
+      selfEcho,
       visibility,
+      setActiveSpaceId: (/** @type {string | null | undefined} */ nextSpaceId) => {
+        activeSpaceId = typeof nextSpaceId === 'string' && nextSpaceId.trim() ? nextSpaceId.trim() : null;
+      },
+      getActiveSpaceId: () => defaultCloudSpaceId(),
       setCloud: (
         /** @type {import('./stream-utils.js').BackendDescriptor | null | undefined} */ cloud,
         /** @type {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor> | undefined} */ clouds,
       ) => {
         eventsMux.setCloud(cloud, clouds);
+        for (const sid of [...activeFollowedSessions, ...peerOfflineFollowedSessions]) {
+          const prefix = 'cloud:';
+          if (!sid.startsWith(prefix)) continue;
+          const rest = sid.slice(prefix.length);
+          const sepIdx = rest.indexOf(':');
+          const space = sepIdx >= 0 ? rest.slice(0, sepIdx) : '';
+          if (space && !cloudBackends.has(space)) {
+            activeFollowedSessions.delete(sid);
+            peerOfflineFollowedSessions.delete(sid);
+            activeFollowCounts.delete(sid);
+          }
+        }
         aggregators.syncSubscriptions();
       },
     },

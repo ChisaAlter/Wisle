@@ -20,7 +20,12 @@ import {
 import { FilePreview, SidebarFilePreview, SidebarFileTitle } from './FilePreview.tsx'
 import { FilesPanel, SidebarFilesPanel, type SidebarFilesPanelProps } from './FilesPanel.tsx'
 import { hasFloatingPreview } from './floating-preview.ts'
-import { readFilesShell, type FilesShellInjected } from './shell.ts'
+import {
+  isRemoteFilesSession,
+  readFilesShell,
+  type FilesShellInjected,
+  type RemoteWorkspaceFilesClient,
+} from './shell.ts'
 import { appendToDraft } from './draft.ts'
 import { serializeComposerFileLink } from './composerMention.ts'
 import { SidebarFloatingPreviewAction } from './SidebarFloatingPreviewAction.tsx'
@@ -66,9 +71,50 @@ export function apply(ctx: Context): void {
   const files = new DesktopFileState()
   ctx.effect(() => () => { files.dispose() }, 'ui-files: draft and close lifecycle')
 
+  const readActiveMainSessionId = (): string | undefined => {
+    const uiSession = ctx.get('uiSession') as {
+      adapter?: { current?: { getSnapshot?: () => { key?: unknown; props?: { sessionId?: unknown } } } }
+    } | undefined
+    const current = uiSession?.adapter?.current?.getSnapshot?.()
+    if (typeof current?.key === 'string' && current.key !== '') return current.key
+    if (typeof current?.props?.sessionId === 'string' && current.props.sessionId !== '') return current.props.sessionId
+    const byId = ctx.sessions.list.getSnapshot().byId
+    return Object.values(byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id
+  }
+
+  const resolveRemoteScope = (cwd: string, explicitSessionId?: string): string | undefined => {
+    const byId = ctx.sessions.list.getSnapshot().byId
+    if (explicitSessionId !== undefined && explicitSessionId !== '') {
+      const explicitRow = byId[explicitSessionId as SessionId]
+      return isRemoteFilesSession(explicitSessionId, explicitRow) ? explicitSessionId : undefined
+    }
+    const activeId = readActiveMainSessionId()
+    if (activeId !== undefined) {
+      const activeRow = byId[activeId as SessionId]
+      const activeCwd = sessionWorkingDirectory(activeRow)
+      if (isRemoteFilesSession(activeId, activeRow)) {
+        if (activeCwd === undefined || activeCwd === '' || activeCwd === cwd) return activeId
+      } else if (activeCwd === cwd) {
+        return undefined
+      }
+    }
+    for (const row of Object.values(byId)) {
+      if (isRemoteFilesSession(row.id, row) && sessionWorkingDirectory(row) === cwd) {
+        return row.id
+      }
+    }
+    return undefined
+  }
+
+  const remoteBridge = {
+    remoteWorkspaceFiles: (): RemoteWorkspaceFilesClient | undefined => (
+      (ctx.get('remote') as { workspaceFiles?: RemoteWorkspaceFilesClient } | undefined)?.workspaceFiles
+    ),
+  }
+
   const injected = (): FilesShellInjected & DesktopFileStateInjected
     & Pick<SidebarFilesPanelProps, 'openWorkspaceFile' | 'onWorkspacePathRenamed' | 'onWorkspacePathDeleted'> => ({
-    ...readFilesShell(),
+    ...readFilesShell({ resolveRemoteScope, remoteBridge }),
     mentionFile: (targetSessionId, relativePath) => {
       appendToDraft(ctx, targetSessionId, serializeComposerFileLink(relativePath))
     },

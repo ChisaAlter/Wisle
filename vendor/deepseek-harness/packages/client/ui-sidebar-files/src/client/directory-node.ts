@@ -123,8 +123,13 @@ export class DirectoryNode {
       }
     } catch (error) {
       if (!this.signal.aborted) {
+        const code = errorCodeOf(error)
+        if (code === 'peer/offline') {
+          this.failed(this.path, error)
+          return
+        }
         if (!this.initialized) await this.refresh()
-        if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === 'workspace-file/watch-unsupported')) {
+        if (code !== 'workspace-file/watch-unsupported') {
           this.failed(this.path, error)
         }
       }
@@ -136,7 +141,16 @@ export class DirectoryNode {
     try {
       do {
         this.dirty = false
-        const level = await this.load(this.path, this.signal)
+        let level: DirLevel | undefined
+        try {
+          level = await this.load(this.path, this.signal)
+        } catch (error) {
+          if (!this.signal.aborted && errorCodeOf(error) === 'peer/offline') {
+            this.failed(this.path, error)
+            return
+          }
+          throw error
+        }
         if (this.signal.aborted || level === undefined) return
         this.initialized = true
         const directories = new Set(level.entries.filter(entry => entry.type === 'directory')
@@ -153,4 +167,10 @@ export class DirectoryNode {
       this.reading = undefined
     }
   }
+}
+
+function errorCodeOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? (error as { readonly code?: unknown }).code
+    : undefined
 }

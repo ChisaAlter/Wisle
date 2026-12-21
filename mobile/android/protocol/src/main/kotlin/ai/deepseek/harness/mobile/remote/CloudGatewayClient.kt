@@ -5,8 +5,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -39,6 +42,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -95,6 +99,7 @@ data class CloudSessionRecord(
     val refreshToken: String = "",
     val expiresAtMs: Long? = null,
     val activeSpaceId: String = "",
+    val accountHubSpaceId: String = "",
     val user: CloudUserSummary? = null,
     val spaces: List<CloudSpaceSummary> = emptyList(),
     val savedAt: Long = System.currentTimeMillis(),
@@ -501,6 +506,12 @@ interface CloudGatewayApi {
         idempotencyKey: String?,
     ): CloudRefreshedTokens = refreshTokensWithMetadata(serverUrl, refreshToken)
     suspend fun logout(serverUrl: String, accessToken: String, refreshToken: String = "")
+
+    suspend fun fetchDevices(
+        serverUrl: String,
+        accessToken: String,
+        spaceId: String = "",
+    ): List<CloudSharedDevice> = emptyList()
 
     suspend fun fetchLinkedServers(
         serverUrl: String,
@@ -917,13 +928,23 @@ class OkHttpCloudGatewayApi(
             jsonCodec.decodeFromJsonElement(CloudUserSummary.serializer(), it)
         }
         val baseRecord = loginWithToken(serverUrl, accessToken, defaultSpace?.id.orEmpty(), info)
+        val loginHubSpaceId = normalizeOptionalHubSpaceId(loginData.string("accountHubSpaceId"))
         return baseRecord.copy(
             refreshToken = refreshToken,
             expiresAtMs = expiresInSec?.let { System.currentTimeMillis() + it * 1000L },
             user = baseRecord.user ?: loginUser,
             spaces = baseRecord.spaces.ifEmpty { listOfNotNull(defaultSpace) },
             activeSpaceId = baseRecord.activeSpaceId.ifBlank { defaultSpace?.id.orEmpty() },
+            accountHubSpaceId = baseRecord.accountHubSpaceId.ifBlank { loginHubSpaceId },
         )
+    }
+
+    private fun normalizeOptionalHubSpaceId(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > 256 || trimmed.any { it == '\u0000' || it == '\r' || it == '\n' }) {
+            return ""
+        }
+        return trimmed
     }
 
     override suspend fun loginWithToken(
@@ -946,7 +967,20 @@ class OkHttpCloudGatewayApi(
         val spaces = me.objects("spaces").map {
             jsonCodec.decodeFromJsonElement(CloudSpaceSummary.serializer(), it)
         }.ifEmpty { listOfNotNull(activeSpace) }
-        val resolvedSpaceId = activeSpace?.id?.ifBlank { spaceId } ?: spaceId.ifBlank { spaces.firstOrNull()?.id.orEmpty() }
+        val rawHubSpaceId = if ("accountHubSpaceId" in me) {
+            me.string("accountHubSpaceId")
+        } else {
+            (me["user"] as? JsonObject)?.string("accountHubSpaceId").orEmpty()
+        }
+        val accountHubSpaceId = normalizeOptionalHubSpaceId(rawHubSpaceId)
+        val verifiedHub = accountHubSpaceId.takeIf { hub ->
+            hub.isNotEmpty() && spaces.any { sp ->
+                sp.id == hub && sp.kind.trim().lowercase() == "personal" &&
+                    (user?.id.isNullOrBlank() || sp.ownerUserId.isBlank() || sp.ownerUserId == user?.id)
+            }
+        }.orEmpty()
+        val resolvedSpaceId = activeSpace?.id?.ifBlank { spaceId }
+            ?: spaceId.ifBlank { verifiedHub.ifBlank { spaces.firstOrNull()?.id.orEmpty() } }
         val mode = info?.serverMode?.ifBlank {
             if (origin == OFFICIAL_WISLE_CLOUD_URL) "official" else "self-hosted"
         } ?: if (origin == OFFICIAL_WISLE_CLOUD_URL) "official" else "self-hosted"
@@ -957,10 +991,36 @@ class OkHttpCloudGatewayApi(
             serverId = info?.serverId.orEmpty(),
             accessToken = token,
             activeSpaceId = resolvedSpaceId,
+            accountHubSpaceId = accountHubSpaceId,
             user = user,
             spaces = spaces,
             savedAt = System.currentTimeMillis(),
         )
+    }
+
+    override suspend fun fetchDevices(
+        serverUrl: String,
+        accessToken: String,
+        spaceId: String,
+    ): List<CloudSharedDevice> {
+        val token = accessToken.trim()
+        if (token.isEmpty()) throw CloudApiException("缺少 Wisle 登录凭据", "UNAUTHORIZED", 401, false)
+        val cleanSpace = spaceId.trim()
+        val builder = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
+            .addPathSegments("api/v1/devices")
+        if (cleanSpace.isNotEmpty()) {
+            builder.addQueryParameter("spaceId", cleanSpace)
+        }
+        val built = builder.build()
+        val path = built.encodedPath + (built.encodedQuery?.let { "?$it" }.orEmpty())
+        val data = try {
+            executeJson(serverUrl, path, accessToken = token, spaceId = cleanSpace)
+        } catch (err: CloudApiException) {
+            if (err.status == 404 || err.status == 501) return emptyList()
+            throw err
+        }
+        val rows = data.objects("devices").ifEmpty { data.objects("items") }
+        return parseCloudSharedDevices(rows)
     }
 
     override suspend fun refreshTokens(serverUrl: String, refreshToken: String): Pair<String, String> =
@@ -1214,7 +1274,7 @@ open class CloudGatewayClient(
         ignoreUnknownKeys = true
         coerceInputValues = true
     }
-    private var currentSpaceId = spaceId.trim()
+    @Volatile private var currentSpaceId = spaceId.trim()
     @Volatile private var socket: WebSocket? = null
     private val ready = CompletableDeferred<Unit>()
     private val ended = CompletableDeferred<Throwable>()
@@ -1225,6 +1285,16 @@ open class CloudGatewayClient(
     override val status: StateFlow<String> = _status.asStateFlow()
     private val _transportMode = MutableStateFlow<TransportMode?>(null)
     override val transportMode: StateFlow<TransportMode?> = _transportMode.asStateFlow()
+    private val _accountDevices = MutableStateFlow<List<CloudSharedDevice>>(emptyList())
+    open val accountDevices: StateFlow<List<CloudSharedDevice>> = _accountDevices.asStateFlow()
+    private val _onlineSharedDevices = MutableStateFlow<List<CloudSharedDevice>>(emptyList())
+    open val onlineSharedDevices: StateFlow<List<CloudSharedDevice>> = _onlineSharedDevices.asStateFlow()
+    private val _devicesUpdateSeq = MutableStateFlow(0L)
+    open val devicesUpdateSeq: StateFlow<Long> = _devicesUpdateSeq.asStateFlow()
+    private val _botsEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    override val botsEvents: SharedFlow<JsonObject> = _botsEvents.asSharedFlow()
+    private val botsEventListeners = ConcurrentHashMap.newKeySet<(JsonObject) -> Unit>()
+    @Volatile private var botsEventsSubscribed = false
     @Volatile override var connected: Boolean = false
         protected set
     @Volatile private var disposed = false
@@ -1232,7 +1302,23 @@ open class CloudGatewayClient(
         private set
     @Volatile private var lastDevicesUpdatedAtMs: Long? = null
     private val sendLock = Any()
-    private var pingSeq = 0L
+    private val devicesLock = Any()
+    private val pingSeq = AtomicLong(0L)
+
+    protected fun publishAccountDevices(next: List<CloudSharedDevice>) {
+        synchronized(devicesLock) {
+            _accountDevices.value = next
+            _onlineSharedDevices.value = next.filter { it.isOnlineShared }
+            _devicesUpdateSeq.value = _devicesUpdateSeq.value + 1L
+        }
+    }
+
+    protected fun dispatchBotsEvent(event: JsonObject) {
+        _botsEvents.tryEmit(event)
+        for (listener in botsEventListeners) {
+            runCatching { listener(event) }
+        }
+    }
 
     override suspend fun connect() {
         check(!disposed) { "连接已关闭" }
@@ -1282,12 +1368,18 @@ open class CloudGatewayClient(
                     )
                     if (ack.spaceId.isNotBlank()) currentSpaceId = ack.spaceId
                     lastDevicesUpdatedAtMs = frame["updatedAtMs"].number()
+                    if ("devices" in frame && frame["devices"] is JsonArray) {
+                        publishAccountDevices(parseCloudSharedDevices(frame.objects("devices")))
+                    }
                     lastHelloAck = ack
                     connected = true
                     _transportMode.value = TransportMode.CLOUD
                     _status.value = "已连接"
                     onSpaceAck(ack)
                     ready.complete(Unit)
+                    if (botsEventListeners.isNotEmpty()) {
+                        runCatching { sendBotsEventsSubscribe() }
+                    }
                     pendingSpaceSelects.entries.forEach { (reqId, pair) ->
                         if (pair.first.isBlank() || pair.first == ack.spaceId) {
                             pendingSpaceSelects.remove(reqId)
@@ -1304,21 +1396,70 @@ open class CloudGatewayClient(
                         pendingPings.clear()
                     }
                 }
-                "dshd.host.rpc.response", "dshd.git.rpc.response" -> {
-                    val payload = frame["payload"].objectValue()
-                    val reqId = payload.string("requestId")
+                "dshd.host.rpc.response",
+                "dshd.git.rpc.response",
+                "dshBots.rpc.response",
+                "dshd.bots.rpc.response" -> {
+                    val payload = (frame["payload"] as? JsonObject)?.takeIf { it.isNotEmpty() } ?: frame
+                    val reqId = payload.string("requestId").ifBlank { frame.string("requestId") }
                     val spaceSelect = pendingSpaceSelects.remove(reqId)
                     if (spaceSelect != null) {
                         if (!payload["ok"].flag()) {
                             spaceSelect.second.completeExceptionally(IllegalStateException(errorText(payload["error"])))
                         } else {
-                            spaceSelect.second.complete(lastHelloAck ?: CloudHelloAck(spaceId = spaceSelect.first))
+                            val resultObj = payload["result"].objectValue().takeIf { it.isNotEmpty() }
+                                ?: payload["value"].objectValue()
+                            val prev = lastHelloAck
+                            val resolvedSpaceId = resultObj.string("spaceId")
+                                .ifBlank { payload.string("spaceId") }
+                                .ifBlank { spaceSelect.first }
+                                .trim()
+                            val updatedAck = CloudHelloAck(
+                                userId = resultObj.string("userId").ifBlank { prev?.userId.orEmpty() },
+                                actorUserId = resultObj.string("actorUserId").ifBlank { prev?.actorUserId.orEmpty() },
+                                executionOwnerId = resultObj.string("executionOwnerId").ifBlank { prev?.executionOwnerId.orEmpty() },
+                                spaceId = resolvedSpaceId,
+                                role = resultObj.string("role").ifBlank { prev?.role?.ifBlank { "member" } ?: "member" },
+                                runtimeState = resultObj.string("runtimeState").ifBlank { prev?.runtimeState?.ifBlank { "running" } ?: "running" },
+                                boundDeviceId = if ("boundDeviceId" in resultObj) {
+                                    resultObj.string("boundDeviceId").takeIf { it.isNotBlank() }
+                                } else {
+                                    prev?.boundDeviceId
+                                },
+                                protocolVersion = resultObj.string("protocolVersion").ifBlank { prev?.protocolVersion?.ifBlank { "2.0" } ?: "2.0" },
+                            )
+                            if (resolvedSpaceId.isNotBlank()) currentSpaceId = resolvedSpaceId
+                            lastHelloAck = updatedAck
+                            onSpaceAck(updatedAck)
+                            spaceSelect.second.complete(updatedAck)
                         }
                         return
                     }
                     pending.remove(reqId)?.completeRpc(payload)
                 }
-                "dshd.host.mux.frame" -> onMux(frame["payload"].objectValue())
+                "dshd.host.mux.frame" -> {
+                    val outerSpace = frame.string("spaceId").trim()
+                    val inner = frame["payload"].objectValue()
+                    val forwarded = if (outerSpace.isNotEmpty() && inner.string("spaceId").isBlank()) {
+                        JsonObject(inner + ("spaceId" to JsonPrimitive(outerSpace)))
+                    } else {
+                        inner
+                    }
+                    onMux(forwarded)
+                }
+                "dshBots.events",
+                "dshBots.events.frame",
+                "dshd.bots.events.frame",
+                "bot.events_changed" -> {
+                    val outerSpace = frame.string("spaceId").trim()
+                    val inner = (frame["payload"] as? JsonObject)?.takeIf { it.isNotEmpty() } ?: frame
+                    val forwarded = if (outerSpace.isNotEmpty() && inner.string("spaceId").isBlank()) {
+                        JsonObject(inner + ("spaceId" to JsonPrimitive(outerSpace)))
+                    } else {
+                        inner
+                    }
+                    dispatchBotsEvent(forwarded)
+                }
                 "account.profile_updated" -> {
                     val rawUser = frame["user"] as? JsonObject
                     val updatedAtMs = frame["updatedAtMs"].number()
@@ -1364,6 +1505,16 @@ open class CloudGatewayClient(
                                 lastHelloAck = ack.copy(boundDeviceId = null)
                             }
                         }
+                    }
+                    val nextDevices = mergeCloudSharedDeviceUpdate(_accountDevices.value, frame)
+                    if (
+                        "devices" in frame ||
+                        "device" in frame ||
+                        frame.string("deviceId").isNotBlank() ||
+                        frame.string("machineId").isNotBlank() ||
+                        frame.string("originMachineId").isNotBlank()
+                    ) {
+                        publishAccountDevices(nextDevices)
                     }
                     runCatching { onDevicesUpdated(frame) }
                 }
@@ -1412,12 +1563,52 @@ open class CloudGatewayClient(
             },
         )
 
+    override suspend fun dshBotsRpc(method: String, params: JsonObject): JsonElement =
+        host("dshBots.rpc", obj("method" to method, "params" to params))
+
     override suspend fun git(action: String, cwd: String, payload: JsonObject): JsonElement =
         rpc(
             "dshd.git.rpc.request",
             obj("action" to action, "cwd" to cwd, "payload" to payload),
             120_000L,
         )
+
+    private fun sendBotsEventsSubscribe() {
+        val fields = mutableMapOf<String, JsonElement>(
+            "type" to JsonPrimitive("dshBots.events.subscribe"),
+            "requestId" to JsonPrimitive(UUID.randomUUID().toString()),
+        )
+        if (currentSpaceId.isNotBlank()) {
+            fields["spaceId"] = JsonPrimitive(currentSpaceId)
+        }
+        sendFrame(JsonObject(fields))
+        botsEventsSubscribed = true
+    }
+
+    private fun sendBotsEventsUnsubscribe() {
+        val fields = mutableMapOf<String, JsonElement>(
+            "type" to JsonPrimitive("dshBots.events.unsubscribe"),
+            "requestId" to JsonPrimitive(UUID.randomUUID().toString()),
+        )
+        if (currentSpaceId.isNotBlank()) {
+            fields["spaceId"] = JsonPrimitive(currentSpaceId)
+        }
+        sendFrame(JsonObject(fields))
+        botsEventsSubscribed = false
+    }
+
+    override fun addBotsEventListener(listener: (JsonObject) -> Unit): () -> Unit {
+        botsEventListeners.add(listener)
+        if (connected && !disposed && !botsEventsSubscribed) {
+            runCatching { sendBotsEventsSubscribe() }
+        }
+        return {
+            botsEventListeners.remove(listener)
+            if (botsEventListeners.isEmpty() && botsEventsSubscribed && connected && !disposed) {
+                runCatching { sendBotsEventsUnsubscribe() }
+            }
+        }
+    }
 
     override fun subscribe() {
         val fields = mutableMapOf<String, JsonElement>(
@@ -1447,7 +1638,7 @@ open class CloudGatewayClient(
 
     suspend fun ping(timeoutMs: Long = 5_000L) {
         check(connected) { "云端连接已断开" }
-        val seq = ++pingSeq
+        val seq = pingSeq.incrementAndGet()
         val deferred = CompletableDeferred<Unit>()
         pendingPings[seq] = deferred
         try {
@@ -1498,6 +1689,7 @@ open class CloudGatewayClient(
     private fun fail(error: Throwable) {
         if (ended.isCompleted) return
         connected = false
+        botsEventsSubscribed = false
         _status.value = error.message ?: "连接失败"
         ready.completeExceptionally(error)
         pending.values.forEach { it.completeExceptionally(error) }

@@ -36,8 +36,13 @@ const {
   verifySealedPair,
 } = require('./device-trust-seal');
 const {
+  OWNER_LIVE_SHARE_ATTESTATION_SCHEME,
   classifyInboundAction,
   isTierSpoofed,
+  computeOwnerLiveShareGrantDigest,
+  buildValidatedOwnerLiveShareRunGrant,
+  parseActiveOwnerLiveShareRunGrant,
+  doesOwnerLiveShareGrantAuthorize,
   buildValidatedStandingGrant,
   findMatchingStandingGrant,
   verifyRequestWorkspacePath,
@@ -56,9 +61,12 @@ const MODE_STRICTNESS = Object.freeze({
 /**
  * @typedef {import('./crypto-envelope').SafeStorageLike} SafeStorageLike
  * @typedef {import('./device-trust-seal').TrustMode} TrustMode
- * @typedef {import('./device-trust-seal').LoadedTrustState} LoadedTrustState
+ * @typedef {import('./device-trust-seal').LoadedTrustState} BaseLoadedTrustState
  * @typedef {import('./trust-policy').StandingGrantRecord} StandingGrantRecord
+ * @typedef {import('./trust-policy').OwnerLiveShareRunGrantRecord} OwnerLiveShareRunGrantRecord
+ * @typedef {import('./trust-policy').OwnerLiveShareContext} OwnerLiveShareContext
  * @typedef {import('./trust-policy').PermissionTier} PermissionTier
+ * @typedef {BaseLoadedTrustState & { ownerLiveShareRunGrant: OwnerLiveShareRunGrantRecord | null }} LoadedTrustState
  */
 
 /**
@@ -67,8 +75,25 @@ const MODE_STRICTNESS = Object.freeze({
  * @property {TrustMode} mode
  * @property {string[]} trustedWorkspaces
  * @property {StandingGrantRecord[]} standingGrants
+ * @property {OwnerLiveShareRunGrantRecord | null} [ownerLiveShareRunGrant]
  * @property {number} updatedAtMs
  */
+
+/**
+ * Extract optional `ownerLiveShareRunGrant` from already-seal-verified trust JSON text.
+ * @param {string} trustText
+ * @returns {unknown}
+ */
+function extractSealedOwnerLiveShareGrant(trustText) {
+  try {
+    const parsed = JSON.parse(trustText);
+    return isPlainObject(parsed) && Object.prototype.hasOwnProperty.call(parsed, 'ownerLiveShareRunGrant')
+      ? parsed.ownerLiveShareRunGrant
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * @param {unknown} decision
@@ -168,6 +193,7 @@ function createDeviceTrustManager(options) {
    *   mode: TrustMode,
    *   rawTrustedWorkspaces: unknown[],
    *   rawStandingGrants: unknown[],
+   *   rawOwnerLiveShareRunGrant: unknown,
    * } | null}
    */
   let trustCache = null;
@@ -175,6 +201,38 @@ function createDeviceTrustManager(options) {
   /** @returns {ReturnType<typeof loadWorkspaceAuthority>} */
   function authority() {
     return options.workspaceAuthority || loadWorkspaceAuthority();
+  }
+
+  /**
+   * Non-throwing adapter for filtering persisted `trustedWorkspaces` in `buildLoadedTrustState`
+   * when an Exclusion-Filtered Authority is injected.
+   */
+  function safeAuthorityForLoad() {
+    const auth = authority();
+    return {
+      resolveAuthorizedCwd(/** @type {unknown} */ candidate) {
+        try {
+          return auth.resolveAuthorizedCwd(candidate);
+        } catch {
+          return null;
+        }
+      },
+    };
+  }
+
+  /**
+   * @param {BaseLoadedTrustState} baseState
+   * @param {unknown} rawOwnerGrant
+   * @returns {LoadedTrustState}
+   */
+  function withOwnerLiveShareGrant(baseState, rawOwnerGrant) {
+    const parsed = baseState.sealIntact && !baseState.tamperDetected && !baseState.keychainUnavailable
+      ? parseActiveOwnerLiveShareRunGrant(rawOwnerGrant)
+      : null;
+    return {
+      ...baseState,
+      ownerLiveShareRunGrant: parsed,
+    };
   }
 
   /**
@@ -231,7 +289,7 @@ function createDeviceTrustManager(options) {
     if (!canUseSafeStorage(storage)) {
       trustCache = null;
       const hasAnyArtifact = trustFp.status !== 'missing' || sealFp.status !== 'missing';
-      return failClosedEnforceState('keychain-unavailable', true, hasAnyArtifact);
+      return { ...failClosedEnforceState('keychain-unavailable', true, hasAnyArtifact), ownerLiveShareRunGrant: null };
     }
 
     if (
@@ -241,12 +299,15 @@ function createDeviceTrustManager(options) {
       && trustCache.trustFp === trustFp.key
       && trustCache.sealFp === sealFp.key
     ) {
-      return buildLoadedTrustState(
-        trustCache.mode,
-        trustCache.rawTrustedWorkspaces,
-        trustCache.rawStandingGrants,
-        authority(),
-        now(),
+      return withOwnerLiveShareGrant(
+        buildLoadedTrustState(
+          trustCache.mode,
+          trustCache.rawTrustedWorkspaces,
+          trustCache.rawStandingGrants,
+          safeAuthorityForLoad(),
+          now(),
+        ),
+        trustCache.rawOwnerLiveShareRunGrant,
       );
     }
 
@@ -260,6 +321,7 @@ function createDeviceTrustManager(options) {
         effectiveMode: 'enforce',
         trustedWorkspaces: [],
         standingGrants: [],
+        ownerLiveShareRunGrant: null,
         initialized: false,
         sealIntact: false,
         tamperDetected: false,
@@ -272,16 +334,17 @@ function createDeviceTrustManager(options) {
     }
     if (trustRead.status !== 'ok') {
       const reason = trustRead.status === 'missing' ? 'trust-missing' : `trust-${trustRead.status}`;
-      return failClosedEnforceState(reason, false, true);
+      return { ...failClosedEnforceState(reason, false, true), ownerLiveShareRunGrant: null };
     }
     if (sealRead.status !== 'ok') {
       const reason = sealRead.status === 'missing' ? 'seal-missing' : `seal-${sealRead.status}`;
-      return failClosedEnforceState(reason, false, true);
+      return { ...failClosedEnforceState(reason, false, true), ownerLiveShareRunGrant: null };
     }
     const verified = verifySealedPair(storage, trustRead.text, sealRead.text);
     if (!verified.ok) {
-      return verified.state;
+      return { ...verified.state, ownerLiveShareRunGrant: null };
     }
+    const rawOwnerLiveShareRunGrant = extractSealedOwnerLiveShareGrant(trustRead.text);
     if (trustFp.status === 'file' && sealFp.status === 'file') {
       trustCache = {
         trustFp: trustFp.key,
@@ -289,37 +352,63 @@ function createDeviceTrustManager(options) {
         mode: verified.mode,
         rawTrustedWorkspaces: verified.rawTrustedWorkspaces,
         rawStandingGrants: verified.rawStandingGrants,
+        rawOwnerLiveShareRunGrant,
       };
     }
-    return buildLoadedTrustState(
-      verified.mode,
-      verified.rawTrustedWorkspaces,
-      verified.rawStandingGrants,
-      authority(),
-      now(),
+    return withOwnerLiveShareGrant(
+      buildLoadedTrustState(
+        verified.mode,
+        verified.rawTrustedWorkspaces,
+        verified.rawStandingGrants,
+        safeAuthorityForLoad(),
+        now(),
+      ),
+      rawOwnerLiveShareRunGrant,
     );
   }
 
   /**
-   * Ensure a clean initial sealed `enforce` config is persisted when Keychain is available.
-   * Refuses if Keychain is unavailable or existing files are tampered.
+   * Load and assert the store can be mutated (OS keychain ready, not tampered).
+   * @param {string} actionLabel
    * @returns {LoadedTrustState}
    */
-  function ensureInitialized() {
+  function requireWritableTrustState(actionLabel) {
     const state = load();
     if (state.keychainUnavailable) {
-      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot initialize device-trust without OS keychain');
+      throw createCloudError('KEYCHAIN_UNAVAILABLE', `Cannot ${actionLabel} without OS keychain`);
     }
     if (state.tamperDetected) {
-      throw createCloudError('TRUST_TAMPERED_LOCKED', `Trust store tampered (${state.reason}); reset required`);
+      throw createCloudError('TRUST_TAMPERED_LOCKED', `Device trust is locked to enforce (${state.reason})`);
     }
+    return state;
+  }
+
+  /**
+   * Build a sealed `TrustDocument` preserving unchanged fields from `state`.
+   * @param {LoadedTrustState} state
+   * @param {Partial<TrustDocument>} patch
+   * @returns {TrustDocument}
+   */
+  function buildNextTrustDoc(state, patch) {
+    const ownerGrant = Object.prototype.hasOwnProperty.call(patch, 'ownerLiveShareRunGrant')
+      ? patch.ownerLiveShareRunGrant
+      : state.ownerLiveShareRunGrant;
+    return {
+      version: 1,
+      mode: patch.mode ?? state.mode,
+      trustedWorkspaces: patch.trustedWorkspaces ?? state.trustedWorkspaces,
+      standingGrants: patch.standingGrants ?? state.standingGrants,
+      ...(ownerGrant ? { ownerLiveShareRunGrant: ownerGrant } : {}),
+      updatedAtMs: patch.updatedAtMs ?? now(),
+    };
+  }
+
+  /** @returns {LoadedTrustState} */
+  function ensureInitialized() {
+    const state = requireWritableTrustState('initialize device-trust');
     if (state.initialized) return state;
     return writeSealedTrust({
-      version: 1,
-      mode: 'enforce',
-      trustedWorkspaces: [],
-      standingGrants: [],
-      updatedAtMs: now(),
+      version: 1, mode: 'enforce', trustedWorkspaces: [], standingGrants: [], updatedAtMs: now(),
     });
   }
 
@@ -334,26 +423,19 @@ function createDeviceTrustManager(options) {
       throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot seal device-trust without OS keychain');
     }
     const state = load();
-    const promptReason = typeof opts.reason === 'string' && opts.reason.trim()
-      ? opts.reason.trim()
-      : state.reason;
+    const promptReason = typeof opts.reason === 'string' && opts.reason.trim() ? opts.reason.trim() : state.reason;
     await requireNativeApproval(
       opts.confirmNative || confirmNative,
       { kind: 'trust-reset', reason: promptReason },
       'NATIVE_CONFIRMATION_REQUIRED',
     );
     return writeSealedTrust({
-      version: 1,
-      mode: 'enforce',
-      trustedWorkspaces: [],
-      standingGrants: [],
-      updatedAtMs: now(),
+      version: 1, mode: 'enforce', trustedWorkspaces: [], standingGrants: [], updatedAtMs: now(),
     });
   }
 
   /**
    * Change device trust mode (`enforce` | `observe` | `off`).
-   * Downgrades require explicit native confirmation and intact keychain/seal.
    * @param {TrustMode} nextMode
    * @param {{ reason?: string, confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
    * @returns {Promise<LoadedTrustState>}
@@ -362,59 +444,32 @@ function createDeviceTrustManager(options) {
     if (!TRUST_MODES.has(nextMode)) {
       throw createCloudError('VALIDATION_ERROR', `Invalid trust mode: ${String(nextMode)}`);
     }
-    const state = load();
-    if (state.keychainUnavailable) {
-      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot change device-trust mode without OS keychain');
-    }
-    if (state.tamperDetected) {
-      throw createCloudError('TRUST_TAMPERED_LOCKED', `Device trust is locked to enforce (${state.reason})`);
-    }
+    const state = requireWritableTrustState('change device-trust mode');
     if (MODE_STRICTNESS[nextMode] < MODE_STRICTNESS[state.mode]) {
       await requireNativeApproval(
         opts.confirmNative || confirmNative,
-        {
-          kind: 'trust-mode-downgrade',
-          fromMode: state.mode,
-          toMode: nextMode,
-          reason: opts.reason || '',
-        },
+        { kind: 'trust-mode-downgrade', fromMode: state.mode, toMode: nextMode, reason: opts.reason || '' },
         'NATIVE_CONFIRMATION_REQUIRED',
       );
     }
-    return writeSealedTrust({
-      version: 1,
-      mode: nextMode,
-      trustedWorkspaces: state.trustedWorkspaces,
-      standingGrants: state.standingGrants,
-      updatedAtMs: now(),
-    });
+    return writeSealedTrust(buildNextTrustDoc(state, { mode: nextMode }));
   }
 
   /**
    * Issue a bounded (<= 30 day) `standing-grant` after native user confirmation.
-   * Strictly forbidden for `computer-use`, without keychain, or on tampered store.
    * @param {Record<string, unknown>} grantInput
    * @param {{ confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
    * @returns {Promise<{ grant: StandingGrantRecord, state: LoadedTrustState }>}
    */
   async function issueStandingGrant(grantInput, opts = {}) {
-    const state = load();
-    if (state.keychainUnavailable) {
-      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot issue standing-grant without OS keychain');
-    }
-    if (state.tamperDetected) {
-      throw createCloudError('TRUST_TAMPERED_LOCKED', `Device trust is locked to enforce (${state.reason})`);
-    }
+    const state = requireWritableTrustState('issue standing-grant');
     const ts = now();
     const validated = buildValidatedStandingGrant(grantInput, ts);
     const grantId = validated.grantId || `sg_${crypto.randomUUID().replaceAll('-', '')}`;
     const previewGrant = Object.assign({}, validated, { grantId });
     await requireNativeApproval(
       opts.confirmNative || confirmNative,
-      {
-        kind: 'standing-grant',
-        grant: previewGrant,
-      },
+      { kind: 'standing-grant', grant: previewGrant },
       'NATIVE_CONFIRMATION_REQUIRED',
     );
     const nonce = crypto.randomBytes(16).toString('base64url');
@@ -423,75 +478,67 @@ function createDeviceTrustManager(options) {
     );
     /** @type {StandingGrantRecord} */
     const fullGrant = Object.assign({}, previewGrant, {
-      localAttestation: {
-        scheme: 'wisle-seal-attestation-v1',
-        issuedAtMs: ts,
-        nonce,
-        trustMode: state.mode,
-        digest: attestationDigest,
-      },
+      localAttestation: { scheme: 'wisle-seal-attestation-v1', issuedAtMs: ts, nonce, trustMode: state.mode, digest: attestationDigest },
     });
-    const nextState = writeSealedTrust({
-      version: 1,
-      mode: state.mode,
-      trustedWorkspaces: state.trustedWorkspaces,
-      standingGrants: [...state.standingGrants, fullGrant],
-      updatedAtMs: ts,
-    });
+    const nextState = writeSealedTrust(buildNextTrustDoc(state, { standingGrants: [...state.standingGrants, fullGrant], updatedAtMs: ts }));
     return { grant: fullGrant, state: nextState };
   }
 
   /** @param {string} grantId @param {string} remoteGrantId */
   function linkRemoteGrant(grantId, remoteGrantId) {
     const state = load();
-    if (!state.standingGrants.some(grant => grant.grantId === grantId)) return false;
-    writeSealedTrust({
-      version: 1,
-      mode: state.mode,
-      trustedWorkspaces: state.trustedWorkspaces,
-      standingGrants: state.standingGrants.map(grant => grant.grantId === grantId ? { ...grant, remoteGrantId } : grant),
-      updatedAtMs: now(),
-    });
+    if (!state.standingGrants.some((grant) => grant.grantId === grantId)) return false;
+    writeSealedTrust(buildNextTrustDoc(state, {
+      standingGrants: state.standingGrants.map((grant) => (grant.grantId === grantId ? { ...grant, remoteGrantId } : grant)),
+    }));
     return true;
   }
 
-  /**
-   * Revoke an existing standing grant by ID and re-seal.
-   * @param {string} grantId
-   * @returns {LoadedTrustState}
-   */
+  /** @param {string} grantId @returns {LoadedTrustState} */
   function revokeStandingGrant(grantId) {
-    const state = load();
-    if (state.keychainUnavailable) {
-      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot revoke standing-grant without OS keychain');
-    }
-    if (state.tamperDetected) {
-      throw createCloudError('TRUST_TAMPERED_LOCKED', `Device trust is locked to enforce (${state.reason})`);
-    }
-    const ts = now();
-    const remaining = state.standingGrants.filter((g) => g.grantId !== grantId);
-    return writeSealedTrust({
-      version: 1,
-      mode: state.mode,
-      trustedWorkspaces: state.trustedWorkspaces,
-      standingGrants: remaining,
-      updatedAtMs: ts,
-    });
+    const state = requireWritableTrustState('revoke standing-grant');
+    return writeSealedTrust(buildNextTrustDoc(state, { standingGrants: state.standingGrants.filter((g) => g.grantId !== grantId) }));
   }
 
   /**
-   * Add a workspace directory validated by `workspace-authority` and re-seal.
-   * @param {string} workspacePath
-   * @returns {LoadedTrustState}
+   * Issue a DPAPI-sealed Same-Account Owner Live-Share Run Grant after explicit native confirmation.
+   * Strictly scoped ONLY to `host.session.{create,prompt,cancel}` and `host.dshBots.mutate`.
+   * @param {{ spaceId?: string, userId?: string, machineId?: string, grantId?: string, allowedMethods?: string[] }} [grantInput]
+   * @param {{ confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
+   * @returns {Promise<{ grant: OwnerLiveShareRunGrantRecord, state: LoadedTrustState }>}
    */
+  async function grantOwnerLiveShareRun(grantInput = {}, opts = {}) {
+    const state = requireWritableTrustState('issue owner-live-share-run grant');
+    const ts = now();
+    const validated = buildValidatedOwnerLiveShareRunGrant(grantInput, ts);
+    const grantId = validated.grantId || `olsg_${crypto.randomUUID().replaceAll('-', '')}`;
+    const previewGrant = { ...validated, grantId };
+    await requireNativeApproval(
+      opts.confirmNative || confirmNative,
+      { kind: 'owner-live-share-run-grant', grant: previewGrant },
+      'NATIVE_CONFIRMATION_REQUIRED',
+    );
+    const nonce = crypto.randomBytes(16).toString('base64url');
+    const digest = computeOwnerLiveShareGrantDigest(previewGrant, { nonce, issuedAtMs: ts, trustMode: state.mode });
+    /** @type {OwnerLiveShareRunGrantRecord} */
+    const fullGrant = {
+      ...previewGrant,
+      localAttestation: { scheme: OWNER_LIVE_SHARE_ATTESTATION_SCHEME, issuedAtMs: ts, nonce, trustMode: state.mode, digest },
+    };
+    const nextState = writeSealedTrust(buildNextTrustDoc(state, { ownerLiveShareRunGrant: fullGrant, updatedAtMs: ts }));
+    return { grant: fullGrant, state: nextState };
+  }
+
+  /** @returns {LoadedTrustState} */
+  function revokeOwnerLiveShareRun() {
+    const state = requireWritableTrustState('revoke owner-live-share-run grant');
+    if (!state.initialized && !state.ownerLiveShareRunGrant) return state;
+    return writeSealedTrust(buildNextTrustDoc(state, { ownerLiveShareRunGrant: null }));
+  }
+
+  /** @param {string} workspacePath @returns {LoadedTrustState} */
   function trustWorkspace(workspacePath) {
-    const state = load();
-    if (state.keychainUnavailable) {
-      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot trust workspace without OS keychain');
-    }
-    if (state.tamperDetected) {
-      throw createCloudError('TRUST_TAMPERED_LOCKED', `Device trust is locked to enforce (${state.reason})`);
-    }
+    const state = requireWritableTrustState('trust workspace');
     const authorized = authority().resolveAuthorizedCwd(workspacePath);
     if (!authorized) {
       throw createCloudError('WORKSPACE_UNAUTHORIZED', `Workspace is outside workspace-authority: ${String(workspacePath)}`);
@@ -499,13 +546,53 @@ function createDeviceTrustManager(options) {
     const nextWorkspaces = state.trustedWorkspaces.includes(authorized)
       ? state.trustedWorkspaces
       : [...state.trustedWorkspaces, authorized];
-    return writeSealedTrust({
-      version: 1,
-      mode: state.mode,
-      trustedWorkspaces: nextWorkspaces,
-      standingGrants: state.standingGrants,
-      updatedAtMs: now(),
-    });
+    return writeSealedTrust(buildNextTrustDoc(state, { trustedWorkspaces: nextWorkspaces }));
+  }
+
+  /**
+   * Evaluate active standing grants and DPAPI-sealed Owner Live-Share Run Grant for `run` tier in `enforce` mode.
+   * @param {LoadedTrustState} state
+   * @param {Record<string, any>} request
+   * @param {{ workspacePath?: string, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean }} pathCheck
+   * @param {{ ownerLiveShareContext?: OwnerLiveShareContext | null }} evalOpts
+   */
+  function matchEnforceRunGrant(state, request, pathCheck, evalOpts) {
+    if (state.effectiveMode !== 'enforce' || state.tamperDetected || state.keychainUnavailable) return null;
+    const matched = findMatchingStandingGrant(
+      state.standingGrants,
+      {
+        method: String(request.method),
+        spaceId: request.spaceId,
+        botId: request.botId,
+        deviceId: request.deviceId,
+        logicalRepoKey: request.logicalRepoKey,
+        workspacePath: pathCheck.workspacePath,
+        relativePath: pathCheck.relativePath,
+        additionalRelativePaths: pathCheck.additionalRelativePaths,
+        additionalPathOutsideCwd: pathCheck.additionalPathOutsideCwd,
+        packRelativePaths: pathCheck.packRelativePaths,
+        packPathOutsideCwd: pathCheck.packPathOutsideCwd,
+        command: request.command,
+      },
+      'run',
+      now(),
+    );
+    if (matched) {
+      return { allowed: true, decision: 'allow-standing-grant', tier: /** @type {PermissionTier} */ ('run'), mode: /** @type {TrustMode} */ ('enforce'), grantId: matched.grantId };
+    }
+    const ownerCtx = Object.prototype.hasOwnProperty.call(evalOpts, 'ownerLiveShareContext')
+      ? evalOpts.ownerLiveShareContext
+      : request?.ownerLiveShareContext;
+    if (state.ownerLiveShareRunGrant && doesOwnerLiveShareGrantAuthorize(state.ownerLiveShareRunGrant, request, ownerCtx)) {
+      return {
+        allowed: true,
+        decision: 'allow-owner-live-share-run-grant',
+        tier: /** @type {PermissionTier} */ ('run'),
+        mode: /** @type {TrustMode} */ ('enforce'),
+        grantId: state.ownerLiveShareRunGrant.grantId,
+      };
+    }
+    return null;
   }
 
   /**
@@ -527,8 +614,13 @@ function createDeviceTrustManager(options) {
    *   packOutPath?: string,
    *   logicalRepoKey?: string,
    *   command?: string,
+   *   actorUserId?: string,
+   *   ownerLiveShareContext?: OwnerLiveShareContext | null,
    * }} request
-   * @param {{ confirmAction?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [evalOpts]
+   * @param {{
+   *   confirmAction?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown,
+   *   ownerLiveShareContext?: OwnerLiveShareContext | null,
+   * }} [evalOpts]
    * @returns {Promise<{
    *   allowed: boolean,
    *   decision: string,
@@ -570,7 +662,7 @@ function createDeviceTrustManager(options) {
         decision: 'deny',
         tier,
         mode: state.effectiveMode,
-        code: 'DEVICE_TRUST_DENIED',
+        code: pathCheck.code || 'DEVICE_TRUST_DENIED',
         reason: pathCheck.reason,
       };
     }
@@ -594,35 +686,9 @@ function createDeviceTrustManager(options) {
     if (tier === 'read-only') {
       return { allowed: true, decision: 'allow-read-only', tier, mode: state.effectiveMode };
     }
-    if (tier === 'run' && state.effectiveMode === 'enforce' && !state.tamperDetected && !state.keychainUnavailable) {
-      const matched = findMatchingStandingGrant(
-        state.standingGrants,
-        {
-          method: String(request.method),
-          spaceId: request.spaceId,
-          botId: request.botId,
-          deviceId: request.deviceId,
-          logicalRepoKey: request.logicalRepoKey,
-          workspacePath: pathCheck.workspacePath,
-          relativePath: pathCheck.relativePath,
-          additionalRelativePaths: pathCheck.additionalRelativePaths,
-          additionalPathOutsideCwd: pathCheck.additionalPathOutsideCwd,
-          packRelativePaths: pathCheck.packRelativePaths,
-          packPathOutsideCwd: pathCheck.packPathOutsideCwd,
-          command: request.command,
-        },
-        tier,
-        now(),
-      );
-      if (matched) {
-        return {
-          allowed: true,
-          decision: 'allow-standing-grant',
-          tier,
-          mode: 'enforce',
-          grantId: matched.grantId,
-        };
-      }
+    if (tier === 'run') {
+      const grantVerdict = matchEnforceRunGrant(state, request, pathCheck, evalOpts);
+      if (grantVerdict) return grantVerdict;
     }
     if (typeof evalOpts.confirmAction === 'function') {
       const approved = isNativeApprovalGranted(
@@ -655,6 +721,8 @@ function createDeviceTrustManager(options) {
     issueStandingGrant,
     linkRemoteGrant,
     revokeStandingGrant,
+    grantOwnerLiveShareRun,
+    revokeOwnerLiveShareRun,
     trustWorkspace,
     evaluateInboundAction,
     classifyInboundAction,

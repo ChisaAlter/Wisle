@@ -75,7 +75,7 @@ describe('SessionPanelToggle', () => {
       id: SessionId
       blank?: boolean
       running?: boolean
-      presentation?: { owner?: string; composer?: string }
+      presentation?: { owner?: string; composer?: string; rightbar?: string }
     } | null
   }
 
@@ -291,17 +291,19 @@ describe('SessionPanelToggle', () => {
     expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切至“对话”视图后可用')
   })
 
-  it('renders nothing when no active conversation is shown (blank home, no mainView session, managed session, or other panel)', () => {
+  it('renders nothing when no active conversation is shown (blank home, no mainView session, managed session, rightbar=none, or other panel)', () => {
     const cases: ToggleMockOptions[] = [
       { mainViewSession: null },
       { mainViewSession: { id: SID, blank: true, running: false } },
+      { mainViewSession: { id: SID, blank: false, running: false, presentation: { owner: 'bots', rightbar: 'none' } } },
       { managedSession: true },
       { activePanelId: 'settings' },
     ]
     for (const options of cases) {
-      const { props } = toggleProps(true, DOCKED, vi.fn(), options)
+      const { props, watchIsland } = toggleProps(true, DOCKED, vi.fn(), options)
       const view = render(<SessionPanelToggle {...props} />)
       expect(view.container.innerHTML).toBe('')
+      expect(watchIsland).not.toHaveBeenCalled()
       view.unmount()
     }
   })
@@ -444,6 +446,7 @@ describe('SessionPanel', () => {
     visibility: SessionPanelVisibility,
     closeOverlay = vi.fn(),
     itemsByActivity: ReadonlyMap<string, readonly SessionPanelActivityItem[]> = new Map(),
+    presentation?: { owner?: string; title?: string; rightbar?: string },
   ) {
     const owners: SessionPanelSectionOwnerProps[] = []
     const watchActivityItems = vi.fn(() => () => {})
@@ -474,6 +477,17 @@ describe('SessionPanel', () => {
         matches: query => (reducedMotion && query === '(prefers-reduced-motion: reduce)') || query === '(hover: hover)',
       }),
       sessionId: SID,
+      useSessions: selectorOf({
+        byId: {
+          [SID]: {
+            id: SID,
+            blank: false,
+            running: false,
+            retainedBy: { mainView: 1 },
+            ...(presentation === undefined ? {} : { presentation }),
+          },
+        },
+      }),
       useVisibility: selectorOf(visibility),
       useSections: selectorOf(SECTIONS),
       useProbes: <S,>(select: (probes: SessionPanelProbes) => S): S => select(new Map([...probeIds].map(id => [id, dockable]))),
@@ -649,14 +663,38 @@ describe('SessionPanel', () => {
     function Modal() {
       const dialog = useRef<HTMLDivElement>(null)
       useModalLayer(dialog, true, () => {})
-      return <div ref={dialog} role="dialog" aria-modal="true" />
+      return (
+        <div data-modal-backdrop="">
+          <div ref={dialog} role="dialog" aria-modal="true">
+            <button type="button">modal action</button>
+          </div>
+        </div>
+      )
     }
     const modal = render(<Modal />)
     fireEvent.keyDown(document, { key: 'Escape' })
+    // Clicking inside the modal or on its body-portaled backdrop must NOT dismiss the overlay behind it.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'modal action' }))
+    fireEvent.pointerDown(modal.container.querySelector('[data-modal-backdrop]')!)
+    fireEvent.pointerDown(document.body)
     expect(overlay.closeOverlay).not.toHaveBeenCalled()
     modal.unmount()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(overlay.closeOverlay).toHaveBeenCalledWith(SID)
+  })
+
+  it('suppresses SessionPanel completely when presentation.rightbar is none', () => {
+    const { props, createProbeRef, watchActivityItems } = panelProps(
+      true,
+      DOCKED,
+      vi.fn(),
+      new Map(),
+      { owner: 'bots', title: 'Bot', rightbar: 'none' },
+    )
+    const view = render(<SessionPanel {...props} />)
+    expect(view.container.innerHTML).toBe('')
+    expect(createProbeRef).not.toHaveBeenCalled()
+    expect(watchActivityItems).not.toHaveBeenCalled()
   })
 
   it('leaves Escape to an input method composing text, including the key that ends the composition', () => {

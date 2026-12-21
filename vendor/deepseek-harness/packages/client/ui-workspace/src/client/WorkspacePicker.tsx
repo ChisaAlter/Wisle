@@ -45,6 +45,8 @@ export interface WorkspacePickFlowProps {
   useDirectoryFlow: SnapshotSelectorHook<boolean>
   /** Render this surface's directory-flow hole with the owner conversation (the entry's narrowed renderSlot). */
   renderDirectoryFlow: (owner: DirectoryFlowOwnerProps) => ReactNode
+  /** Optional badge slot renderer for Workspace rows (`conversation.hero.workspace.row.badge` / `workspace.picker.row.badge`). */
+  renderWorkspaceBadge?: ((workspaceId: WorkspaceId) => ReactNode) | undefined
   /** A real Workspace was picked or created. */
   onPick: (workspaceId: WorkspaceId) => void
   /**
@@ -81,6 +83,7 @@ export function WorkspacePickFlow({
   createWorkspace,
   useDirectoryFlow,
   renderDirectoryFlow,
+  renderWorkspaceBadge,
   onPick,
   onPickNoDirectory,
   onClose,
@@ -160,22 +163,31 @@ export function WorkspacePickFlow({
     : undefined, [open, showSearch, listed])
   const matching = searchIndex?.search(query) ?? listed
   const items: MenuEntry[] = pinAdd
-    ? matching.map(({ id, title, path, suffix }) => ({
-      id,
-      // The title gives way first, so the suffix that tells the rows apart
-      // stays visible; the native tooltip carries the full path.
-      label: suffix === undefined
+    ? matching.map(({ id, title, path, suffix }) => {
+      const badge = renderWorkspaceBadge?.(id)
+      const label = suffix === undefined && badge == null
         ? title
         : (
           <span className={css.disambiguated} title={path}>
             <span className={css.title}>{title}</span>
-            {' '}
-            <span className={css.pathSuffix}>{suffix}</span>
+            {suffix !== undefined && (
+              <>
+                {' '}
+                <span className={css.pathSuffix}>{suffix}</span>
+              </>
+            )}
+            {badge}
           </span>
-        ),
-      icon: <IconFolderCloseRegular size={16} />,
-      disabled: flowBusy,
-    }))
+        )
+      return {
+        id,
+        // The title gives way first, so the suffix and provenance badge stay visible;
+        // the native tooltip carries the full path.
+        label,
+        icon: <IconFolderCloseRegular size={16} />,
+        disabled: flowBusy,
+      }
+    })
     : actionEntries
   // Nothing listed and nothing to add with (a composition that mounts this
   // package without any directory-picker): an empty popover would claim a
@@ -322,6 +334,7 @@ function surfaceFlow(
     selectedId, noDirectorySelected, onPick, onPickNoDirectory, onClose,
   }: PickerSurfaceProps,
   renderDirectoryFlow: WorkspacePickFlowProps['renderDirectoryFlow'],
+  renderWorkspaceBadge?: WorkspacePickFlowProps['renderWorkspaceBadge'],
 ): ReactElement {
   return (
     <WorkspacePickFlow
@@ -333,6 +346,7 @@ function surfaceFlow(
       useDirectoryFlow={useDirectoryFlow}
       directoryActions={directoryActions}
       renderDirectoryFlow={renderDirectoryFlow}
+      renderWorkspaceBadge={renderWorkspaceBadge}
       selectedId={selectedId}
       noDirectorySelected={noDirectorySelected}
       onPick={onPick}
@@ -354,6 +368,7 @@ export function WorkspacePicker(props: WorkspacePickerProps) {
   return surfaceFlow(
     { ...props, directoryActions },
     owner => renderSlot('conversation.hero.workspace.directoryFlow', owner),
+    workspaceId => renderSlot('conversation.hero.workspace.row.badge', { workspaceId }),
   )
 }
 
@@ -365,5 +380,9 @@ export function WorkspacePicker(props: WorkspacePickerProps) {
  */
 export function WorkspacePickerFactory(props: WorkspacePickerFactoryProps) {
   const { renderSlot } = props
-  return surfaceFlow(props, owner => renderSlot('workspace.picker.directoryFlow', owner))
+  return surfaceFlow(
+    props,
+    owner => renderSlot('workspace.picker.directoryFlow', owner),
+    workspaceId => renderSlot('workspace.picker.row.badge', { workspaceId }),
+  )
 }

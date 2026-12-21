@@ -70,37 +70,45 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 ```css
 /* Rest */
+--dsh-composer-border: rgba(17, 20, 26, 0.15);
+--dsh-composer-border-hover: rgba(17, 20, 26, 0.20);
 --dsh-composer-shadow:
-  0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
-  0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04),
-  0 2px 10px rgb(var(--dsh-shadow-rgb) / 0.05),
-  0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
+  0 0 0 1px var(--dsh-composer-border, rgba(17, 20, 26, 0.15)),
+  0 1px 2px -0.5px rgb(var(--dsh-shadow-rgb) / 0.045),
+  0 3px 12px -4px rgb(var(--dsh-shadow-rgb) / 0.06),
+  0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
 
 /* Hover */
 --dsh-composer-hover-shadow:
-  0 0 0 0.5px var(--dsw-alias-border-l3),
-  0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.05),
-  0 7px 20px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
-  0 14px 32px -12px rgb(var(--dsh-shadow-rgb) / 0.05);
+  0 0 0 1px rgba(17, 20, 26, 0.19),
+  0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.055),
+  0 7px 18px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
+  0 14px 30px -12px rgb(var(--dsh-shadow-rgb) / 0.045),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.34);
 
 /* Focus (floating elevation) */
 --dsh-composer-focus-shadow:
-  0 0 0 1px var(--dsw-alias-border-l3),
-  0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.06),
-  0 12px 28px -6px rgb(var(--dsh-shadow-rgb) / 0.105),
-  0 22px 46px -12px rgb(var(--dsh-shadow-rgb) / 0.11);
+  0 0 0 1px rgba(17, 20, 26, 0.22),
+  0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.065),
+  0 11px 26px -6px rgb(var(--dsh-shadow-rgb) / 0.095),
+  0 20px 44px -12px rgb(var(--dsh-shadow-rgb) / 0.085),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.40);
 ```
 
 #### Base Dark
 
 ```css
 /* Rest */
+--dsh-composer-border: var(--dsw-alias-border-l2);
+--dsh-composer-border-hover: var(--dsw-alias-border-l3);
 --dsh-composer-shadow:
   0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
   0 1px 3px -1px rgb(0 0 0 / 0.24),
   0 4px 18px -2px rgb(0 0 0 / 0.32),
   0 12px 30px -12px rgb(0 0 0 / 0),
-  inset 0 1px 0 var(--dsh-frame-ring-highlight);
+  inset 0 1px 0 var(--dsh-frame-ring-highlight),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
 
 /* Hover */
 --dsh-composer-hover-shadow:
@@ -108,15 +116,17 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
   0 3px 7px -2px rgb(0 0 0 / 0.30),
   0 10px 24px -6px rgb(0 0 0 / 0.42),
   0 16px 38px -14px rgb(0 0 0 / 0.22),
-  inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  inset 0 1px 0 rgba(255, 255, 255, 0.09),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.28);
 
-/* Focus (floating elevation + top bevel highlight) */
+/* Focus (floating elevation + top bevel highlight + frosted inner rim) */
 --dsh-composer-focus-shadow:
   0 0 0 1px var(--dsw-alias-border-l3),
   0 4px 10px -2px rgb(0 0 0 / 0.34),
   0 14px 32px -8px rgb(0 0 0 / 0.50),
   0 22px 48px -14px rgb(0 0 0 / 0.40),
-  inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  inset 0 1px 0 rgba(255, 255, 255, 0.13),
+  inset 0 0 12px 1px rgba(255, 255, 255, 0.30);
 ```
 
 #### 其他主题族与消费端约定

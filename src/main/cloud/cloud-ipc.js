@@ -215,6 +215,34 @@ function registerCloudIpc(options) {
     channel: 'shell:cloud-linked-server-switch',
     handler: async (_event, payload) => requireRuntime(cloudRuntime).switchLinkedServer(payload),
   });
+  registerChannel({
+    channel: 'shell:cloud-share-get',
+    handler: async () => requireRuntime(cloudRuntime).cloudShareGet(),
+  });
+  registerChannel({
+    channel: 'shell:cloud-share-set',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).cloudShareSet(payload),
+  });
+  registerChannel({
+    channel: 'shell:cloud-share-status',
+    handler: async () => requireRuntime(cloudRuntime).cloudShareStatus(),
+  });
+  registerChannel({
+    channel: 'shell:cloud-share-set-exclusion',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).cloudShareSetExclusion(payload),
+  });
+  registerChannel({
+    channel: 'shell:cloud-profile-sync-get',
+    handler: async () => requireRuntime(cloudRuntime).cloudProfileSyncGet(),
+  });
+  registerChannel({
+    channel: 'shell:cloud-profile-sync-set',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).cloudProfileSyncSet(payload),
+  });
+  registerChannel({
+    channel: 'shell:cloud-profile-sync-now',
+    handler: async (_event, opts) => requireRuntime(cloudRuntime).cloudProfileSyncNow(opts || {}),
+  });
 
   if (cloudRuntime && typeof cloudRuntime.onStateChanged === 'function') {
     return cloudRuntime.onStateChanged((/** @type {any} */ snapshot) => {

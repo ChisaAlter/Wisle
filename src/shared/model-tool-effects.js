@@ -440,6 +440,56 @@ const BOT_TOOLS = Object.freeze({
       move: { level: 'local', reason: '跨机迁移工作区并在校验清单与认证 Epoch CAS 通过后提交。' },
     },
   },
+  bot_list_workspaces: {
+    level: 'read',
+    confirm: false,
+    reason: '按绑定工作区、已移交工作区与 Harness workspaceRegistry 0ms 只读列出当前已知工作区，不扫描磁盘根目录。',
+    actions: {
+      list: { level: 'read', reason: '只读列出当前 Bot 可见的已知工作区元数据。' },
+    },
+  },
+  bot_delegate: {
+    level: 'harness-governed',
+    confirm: false,
+    reason: '按目标模式派发本地原生子智能体或远端/ACP 执行器，子会话受 Harness 沙箱模式与委托审批链治理。',
+    actions: {
+      delegate: { level: 'harness-governed', reason: '委派受 Harness 沙箱与审批治理的本地子智能体或远端执行器。' },
+    },
+  },
+  // Bot-scoped schedule tools replacing raw host-wide @deepseek-ai/dsh-tool-schedule on dsh-bot.
+  schedule_create: {
+    level: 'local',
+    confirm: false,
+    reason: '经 schedulesBridge 为当前队友创建按 metadata.botId 隔离的定时任务，纳入 Task Deck 并受暂停、租约与预算守卫治理。',
+    actions: {
+      create: { level: 'local', reason: '为当前队友创建按 metadata.botId 隔离的定时任务。' },
+    },
+  },
+  schedule_list: {
+    level: 'read',
+    confirm: false,
+    reason: '经 schedulesBridge 只读列出属于当前队友（metadata.botId 隔离）的定时任务，不暴露个人或其他队友的定时任务。',
+    actions: {
+      list: { level: 'read', reason: '只读列出当前队友的定时任务列表。' },
+    },
+  },
+  schedule_view: {
+    level: 'read',
+    confirm: false,
+    reason: '经 schedulesBridge 只读查看属于当前队友的单个定时任务，拦截跨队友与个人任务访问。',
+    actions: {
+      view: { level: 'read', reason: '只读查看属于当前队友的单个定时任务详情。' },
+    },
+  },
+  schedule_edit: {
+    level: 'local',
+    confirm: false,
+    reason: '经 schedulesBridge 修改、暂停、恢复或删除属于当前队友的定时任务，强制 metadata.botId 隔离与乐观锁校验。',
+    actions: {
+      update: { level: 'local', reason: '更新、暂停或恢复属于当前队友的定时任务。' },
+      delete: { level: 'local', reason: '删除属于当前队友的定时任务。' },
+    },
+  },
   // Built-in Harness core silent turn-conclusion control tool (registered in vendor/deepseek-harness/packages/core/tools).
   end_turn: {
     level: 'read',

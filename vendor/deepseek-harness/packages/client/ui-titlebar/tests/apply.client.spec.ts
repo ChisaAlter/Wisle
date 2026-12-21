@@ -132,4 +132,28 @@ describe('ui-titlebar apply', () => {
     redeclare()
     await b.fiber.dispose()
   })
+
+  it('routes surfaces.toggle to dsh:toggle-bot-task-deck instead of toggleExpanded when rightbar is disabled', async () => {
+    const b = await bench()
+    const listeners: Event[] = []
+    const origWindow = globalThis.window
+    const mockWindow = {
+      dispatchEvent: vi.fn((event: Event) => { listeners.push(event); return true }),
+    }
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: mockWindow })
+    try {
+      ;(b.sidebarRight as { isRightbarDisabled?: () => boolean }).isRightbarDisabled = () => true
+      const command = b.shortcuts.register.mock.calls.map(([cmd]) => cmd).find(cmd => cmd.id === 'surfaces.toggle')!
+      expect(command.resolve({ source: 'keyboard', region: 'page', target: null, modal: 'other' })).toEqual({ status: 'blocked', reason: 'modal' })
+      const action = command.resolve({ source: 'keyboard', region: 'page', target: null, modal: null })
+      expect(action.status).toBe('handled')
+      if (action.status === 'handled') action.run()
+      expect(b.sidebarRight.toggleExpanded).not.toHaveBeenCalled()
+      expect(listeners.map(event => event.type)).toEqual(['dsh:toggle-bot-task-deck'])
+    } finally {
+      if (origWindow === undefined) Reflect.deleteProperty(globalThis, 'window')
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow })
+      await b.fiber.dispose()
+    }
+  })
 })

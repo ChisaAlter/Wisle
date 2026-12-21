@@ -1006,7 +1006,10 @@ describe('ui-workspace apply', () => {
       type: 'factory',
       name: 'workspace.picker',
       scope: 'root',
-      children: [{ type: 'slot', name: 'workspace.picker.directoryFlow', kind: 'single', scope: 'root', occupants: [] }],
+      children: [
+        { type: 'slot', name: 'workspace.picker.directoryFlow', kind: 'single', scope: 'root', occupants: [] },
+        { type: 'slot', name: 'workspace.picker.row.badge', kind: 'list', scope: 'root', occupants: [] },
+      ],
     }])
     expect(b.slots.spec('workspace.picker.directoryFlow')).toEqual({ kind: 'single', scope: 'root' })
     // The hole is independent of the hero and sidebar declarations, which stay absent here.
@@ -1262,4 +1265,78 @@ it('archives a Workspace\'s Sessions from its menu and reports the outcome', asy
   // Without the endpoint grant the action is absent.
   b.accessSource.mockImplementation((_kind, _id, action) => createSnapshotStore(action !== 'workspace/archiveAllSessions'))
   expect((await itemOf('alpha')).item).toBeUndefined()
+})
+
+it('BUG-D1: clearMatchingSessions dismisses active cloud mainView, evicts recentViews, and purges cloud tabs without touching local tabs', async () => {
+  const b = await bench()
+  const cloudSid = sid('cloud:spc_hub_a:peer~mch_00000000000000000000000000001111~sess_a')
+  const localSid = sid('local-sess-1')
+  b.setSessions(sessionState([summary(localSid, 1), summary(cloudSid, 2)]))
+  const storage = new Map<string, string>([
+    ['dsh.desktop.sessionTabs.v1', JSON.stringify([localSid, cloudSid])],
+  ])
+  const dispatched: CustomEvent[] = []
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+    },
+    dispatchEvent: (ev: CustomEvent) => { dispatched.push(ev); return true },
+  })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  b.ctx.uiWorkspace.openSession(localSid)
+  b.ctx.uiWorkspace.openSession(cloudSid)
+  const releases = b.retain.mock.results.map(r => r.value.release as ReturnType<typeof vi.fn>)
+
+  const cleared = b.ctx.uiWorkspace.clearMatchingSessions(id => id.startsWith('cloud:'))
+  expect(cleared).toBe(true)
+  expect(JSON.parse(storage.get('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual([localSid])
+  expect(dispatched.some(ev => ev.type === 'dsh:sessions-purged')).toBe(true)
+  // Both cloud mainView reference and any recentViews reference for cloudSid must be released
+  expect(releases.some(fn => fn.mock.calls.length > 0)).toBe(true)
+})
+
+it('BUG-D3: remote live-peer workspace & archived session menus disable delete with source-only guidance and never open delete dialog', async () => {
+  const b = await bench()
+  const peerWsId = 'cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~ws_1' as WorkspaceId
+  const peerSid = sid('cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~sess_1')
+  b.setWorkspaces(workspaceState(
+    [{ ...workspace(peerWsId, [peerSid]), shareSource: 'live-peer' }],
+    [peerSid],
+  ))
+  b.setSessions(sessionState([summary(peerSid, 2)]))
+  declare(b.slots, 'sidebar.workspaces')
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+
+  const wsMenu = b.ctx.contextMenus.resolve({
+    kind: 'workspace',
+    value: { workspaceId: peerWsId, path: 'C:\\Users\\dev\\win-api', displayTitle: 'win-api' },
+  })
+  await wsMenu.ready
+  const wsDeleteItem = wsMenu.source.getSnapshot().find(item => item.id.startsWith('workspace.delete/'))
+  expect(wsDeleteItem).toMatchObject({
+    id: 'workspace.delete/delete-source-only',
+    label: '仅可在源设备删除',
+    disabled: true,
+  })
+  expect(wsDeleteItem?.danger).not.toBe(true)
+  wsMenu.select('workspace.delete/delete-source-only')
+  expect(browser.hooks.workspaceActionRequest.getSnapshot()).toBeNull()
+
+  const sessMenu = b.ctx.contextMenus.resolve({
+    kind: 'session',
+    value: { sessionId: peerSid, displayTitle: 'Peer Session' },
+  })
+  await sessMenu.ready
+  const sessDeleteItem = sessMenu.source.getSnapshot().find(item => item.id.startsWith('session.delete/'))
+  expect(sessDeleteItem).toMatchObject({
+    id: 'session.delete/delete-source-only',
+    label: '仅可在源设备删除',
+    disabled: true,
+  })
+  expect(sessDeleteItem?.danger).not.toBe(true)
 })

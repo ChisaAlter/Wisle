@@ -119,6 +119,17 @@ function rewriteProjectionValuesToVirtual(values, spaceId, router) {
   };
 }
 
+const PEER_PROVENANCE_FIELDS = Object.freeze([
+  'shareSource',
+  'originMachineId',
+  'originDeviceId',
+  'originHostName',
+  'originPlatform',
+  'isScratch',
+  'scratchCwd',
+  'hostPathHint',
+]);
+
 /**
  * @param {Record<string, unknown>} source
  * @param {Record<string, unknown>} target
@@ -143,6 +154,7 @@ function preservePlacementAndPresentation(source, target) {
     'visibilityState',
     'cloudSessionId',
     'materialized',
+    ...PEER_PROVENANCE_FIELDS,
   ]) {
     if (source[field] !== undefined) target[field] = source[field];
   }
@@ -185,7 +197,7 @@ function rewriteCloudSessionSummary(summary, spaceId, router, cloudState = 'conn
  */
 function rewriteCloudWorkspaceView(view, spaceId, router, cloudState = 'connected') {
   /** @type {Record<string, unknown>} */
-  const out = { ...view, backend: 'cloud', spaceId, cloudState };
+  const out = preservePlacementAndPresentation(view, { ...view, backend: 'cloud', spaceId, cloudState });
   if (typeof view.workspaceId === 'string') {
     out.workspaceId = router.toVirtualId('workspace', 'cloud', spaceId, view.workspaceId);
   }
@@ -388,12 +400,12 @@ function rewriteValueToVirtual(endpoint, value, spaceId, router, cloudState = 'c
   const normalized = normalizeEndpoint(endpoint);
   if (normalized === 'session/create' || normalized === 'session/fork') {
     if (typeof value.sessionId !== 'string') return value;
-    return {
+    return preservePlacementAndPresentation(value, {
       ...value,
       sessionId: router.toVirtualId('session', 'cloud', spaceId, value.sessionId),
       backend: 'cloud',
       spaceId,
-    };
+    });
   }
   if (normalized === 'session/delete') {
     return {

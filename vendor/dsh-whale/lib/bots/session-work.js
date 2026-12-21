@@ -142,21 +142,43 @@ export function createSessionWorkOps(deps) {
   }
 
   /** @param {any} w @param {any} linkedChat */
-  function projectWorker(w, linkedChat) {
-    const base = {
-      id: w.id,
-      dispatchId: w.dispatchId,
-      taskId: w.taskId,
-      ...(linkedChat?.sessionId ? { sessionId: linkedChat.sessionId } : {}),
-      ...(linkedChat?.title ? { title: linkedChat.title } : {}),
-    };
-    if (!w.closedAt) {
-      return {
-        ...base, state: w.executionState ?? 'running', createdAt: w.createdAt,
-        ...(w.executionState ? { parkedReason: w.parkedReason, parkedDeadline: w.parkedDeadline, machineKind: w.machineKind } : {}),
-      };
+  function buildWorkerIdentityFields(w, linkedChat) {
+    /** @type {Record<string, any>} */
+    const out = { id: w.id, dispatchId: w.dispatchId, taskId: w.taskId };
+    const entries = [
+      ['sessionId', linkedChat?.sessionId || w.workerSessionId],
+      ['title', linkedChat?.title || w.title],
+      ['statusText', w.summary],
+      ['workspaceId', w.repoRoot || w.cwd],
+      ['worktreePath', w.worktreePath],
+      ['repoRoot', w.repoRoot],
+      ['branch', w.branchName],
+    ];
+    for (const [key, val] of entries) {
+      if (val) out[key] = val;
     }
-    return { ...base, state: w.closeReason === 'start_failed' ? 'failed' : 'done', closedAt: w.closedAt };
+    const startedAt = Number.isFinite(w.startedAt) ? w.startedAt : w.createdAt;
+    if (Number.isFinite(startedAt)) out.startedAt = startedAt;
+    if (Number.isFinite(w.updatedAt)) out.updatedAt = w.updatedAt;
+    return out;
+  }
+
+  /** @param {any} w @param {any} linkedChat */
+  function projectWorker(w, linkedChat) {
+    const base = buildWorkerIdentityFields(w, linkedChat);
+    if (!w.closedAt) {
+      const parked = w.executionState
+        ? { parkedReason: w.parkedReason, parkedDeadline: w.parkedDeadline, machineKind: w.machineKind }
+        : {};
+      return { ...base, state: w.executionState ?? 'running', createdAt: w.createdAt, ...parked };
+    }
+    const settledAt = Number.isFinite(w.settledAt) ? w.settledAt : w.closedAt;
+    return {
+      ...base,
+      state: w.closeReason === 'start_failed' ? 'failed' : 'done',
+      closedAt: w.closedAt,
+      ...(Number.isFinite(settledAt) ? { settledAt } : {}),
+    };
   }
 
   /** @param {any[]} workers @param {ReturnType<typeof linkWorkersAndChats> | null} linkCtx */

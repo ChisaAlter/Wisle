@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -7,6 +8,8 @@ import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai
 import { describe, expect, it, vi } from 'vitest'
 import ApprovalService from '../src/index.ts'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '../src/types.ts'
+
+const CHILD_CWD = resolve('/project')
 
 async function setup() {
   const ctx = new Context()
@@ -19,7 +22,7 @@ async function setup() {
     id: childId,
     header: {
       version: SESSION_FORMAT_VERSION, id: childId, createdAt: 0, isSeeded: false,
-      origin: 'subagent', parentSession: ownerId, cwd: 'C:\\project',
+      origin: 'subagent', parentSession: ownerId, cwd: CHILD_CWD,
     },
   })
   const child = { id: childId, session, inject: vi.fn() } as unknown as Agent
@@ -43,7 +46,7 @@ describe('managed delegated approval', () => {
     const release = ctx.approval.bindDelegatedRequester(child, { owner, label: 'Build proof', validate: () => true })
     expect(await ctx.approval.request(request)).toBe('allowed-once')
     expect(heard[0]).toMatchObject({ agent: owner, requester: {
-      sessionId: child.id, label: 'Build proof', cwd: 'C:\\project',
+      sessionId: child.id, label: 'Build proof', cwd: CHILD_CWD,
       call: { callId: request.callId, name: 'pwsh', arguments: '{"command":"node --test","workdir":"src"}' },
     } })
     expect(owner.session.snapshotEvents()).toEqual([])

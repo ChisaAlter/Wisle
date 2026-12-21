@@ -187,6 +187,17 @@
   white-space: nowrap;
 }
 
+/* When a session's leading slot supplies its own identity title (such as a bot
+   home/chat selector), suppress the duplicate single-crumb root title in classic
+   mode while keeping multi-segment subagent breadcrumbs visible. */
+.titleRow:has(> .headerLeading [data-conversation-leading-title]) .crumbs:not(:has(.crumbSep)) {
+  display: none;
+}
+
+.header:not([data-desktop-single-header='true']) .titleRow:has(> .headerLeading [data-conversation-leading-title]) > .headerLeading {
+  margin-right: 4px;
+}
+
 .crumbSeg {
   display: inline-flex;
   align-items: center;

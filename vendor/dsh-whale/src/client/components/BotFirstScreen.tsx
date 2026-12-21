@@ -213,7 +213,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-              onClick={() => botsStore.setRightPanelTab('home', bot.id)}
+              onClick={() => botsStore.openTaskDeck(bot.id, { open: true, view: 'overview' })}
             >
               {tr('bots.firstScreen.overview', 'Overview')}
             </button>

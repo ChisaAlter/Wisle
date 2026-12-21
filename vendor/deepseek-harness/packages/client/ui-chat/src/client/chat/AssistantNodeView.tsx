@@ -31,6 +31,10 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   })), [getTriggerProps, sessionId, resolveFilePath])
   const data = node.data
   const botSession = useSessions(state => isBotOwnerSession(state.byId[sessionId]?.presentation?.owner))
+  const rightbarDisabled = useSessions(
+    state => (state.byId[sessionId]?.presentation as { readonly rightbar?: string } | undefined)?.rightbar === 'none',
+  )
+  const effectivePinToPanel = rightbarDisabled ? undefined : pinWhaleUiToPanel
   const displayBlocks = useMemo(
     () => (botSession ? stripBotQuietBlocks(data.blocks, data.status === 'running') : data.blocks),
     [botSession, data.blocks, data.status],
@@ -47,10 +51,10 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     readState: readWhaleUiState,
     saveState: saveWhaleUiState,
     publishPanel: actions.publish,
-    pinToPanel: pinWhaleUiToPanel,
+    pinToPanel: effectivePinToPanel,
   }), [
     sessionId, node.id, theme, locale, seq, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState,
-    actions.publish, pinWhaleUiToPanel,
+    actions.publish, effectivePinToPanel,
   ])
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn

@@ -693,6 +693,11 @@ test('dshd-host-rpc-spec and dshd-host-tunnel public export surfaces stay locked
   const rpcSpec = require('./dshd-host-rpc-spec');
   const hostTunnel = require('./dshd-host-tunnel');
   assert.deepEqual(Object.keys(rpcSpec).sort(), [
+    'CLOUD_SHARE_SESSION_READ_METHODS',
+    'CLOUD_SHARE_SESSION_RUN_METHODS',
+    'DSH_BOTS_BLOCKED_METHODS',
+    'DSH_BOTS_MUTATE_METHODS',
+    'DSH_BOTS_READ_METHODS',
     'DSH_BOTS_RPC_METHODS',
     'DSH_BOTS_RPC_WIRE_ALIAS',
     'HOST_RPC_ALIAS',
@@ -702,6 +707,11 @@ test('dshd-host-rpc-spec and dshd-host-tunnel public export surfaces stay locked
     'validateFileUploadPayload',
   ]);
   assert.deepEqual(Object.keys(hostTunnel).sort(), [
+    'CLOUD_SHARE_SESSION_READ_METHODS',
+    'CLOUD_SHARE_SESSION_RUN_METHODS',
+    'DSH_BOTS_BLOCKED_METHODS',
+    'DSH_BOTS_MUTATE_METHODS',
+    'DSH_BOTS_READ_METHODS',
     'DSH_BOTS_RPC_METHODS',
     'HARNESS_DOWN_MESSAGE',
     'HOST_RPC_METHODS',
@@ -713,11 +723,102 @@ test('dshd-host-rpc-spec and dshd-host-tunnel public export surfaces stay locked
     'hostRpcPayload',
     'hostRpcTarget',
     'isAllowedDshBotsMethod',
+    'isAllowedDshBotsMutateMethod',
+    'isAllowedDshBotsReadMethod',
     'isAllowedHostMethod',
     'resolveDshBotsWireMethod',
     'sanitizeHarnessCookie',
     'slimHostRpcValue',
   ]);
+});
+
+test('wireMode harness preserves native records payload without rewriting to spa events and enforces split dshBots read/mutate allowlists', async () => {
+  const {
+    DSH_BOTS_READ_METHODS,
+    DSH_BOTS_MUTATE_METHODS,
+    DSH_BOTS_BLOCKED_METHODS,
+    CLOUD_SHARE_SESSION_READ_METHODS,
+    CLOUD_SHARE_SESSION_RUN_METHODS,
+    isAllowedDshBotsMethod,
+    isAllowedDshBotsReadMethod,
+    isAllowedDshBotsMutateMethod,
+    forwardDshBotsRpc,
+  } = require('./dshd-host-tunnel');
+
+  const rawPage = {
+    records: [
+      { type: 'event', event: { type: 'user/message', seq: 1 } },
+      { type: 'event', event: { type: 'assistant/chunk', seq: 2 } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3 } },
+    ],
+    hasMore: true,
+    nextBeforeSeq: 1,
+    projections: { version: 2, values: { title: 'Native' } },
+  };
+  const fetchPage = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      type: 'server-response',
+      rpcId: body.rpcId,
+      result: { ok: true, value: rawPage },
+    }), { headers: { 'content-type': 'application/json' } });
+  };
+
+  const harnessRes = await forwardHostRpc({
+    origin: 'http://127.0.0.1:3080',
+    method: 'session.history',
+    payload: { sessionId: 's1' },
+    wireMode: 'harness',
+    fetchImpl: fetchPage,
+  });
+  assert.equal(harnessRes.ok, true);
+  assert.equal('events' in harnessRes.value, false, 'harness mode must not rewrite records to events');
+  assert.equal(harnessRes.value.nextBeforeSeq, 1);
+  assert.deepEqual(harnessRes.value.records.map((r) => r.event.type), ['user/message', 'assistant/message']);
+
+  const spaRes = await forwardHostRpc({
+    origin: 'http://127.0.0.1:3080',
+    method: 'session.history',
+    payload: { sessionId: 's1' },
+    fetchImpl: fetchPage,
+  });
+  assert.equal(spaRes.ok, true);
+  assert.equal('records' in spaRes.value, false, 'default spa mode preserves records -> events rewrite');
+  assert.deepEqual(spaRes.value.events.map((r) => r.event.type), ['user/message', 'assistant/message']);
+
+  assert.equal(CLOUD_SHARE_SESSION_READ_METHODS.has('host.session.page'), true);
+  assert.equal(CLOUD_SHARE_SESSION_READ_METHODS.has('host.session.projections'), true);
+  assert.equal(CLOUD_SHARE_SESSION_READ_METHODS.has('host.session.catalog'), true);
+  assert.equal(CLOUD_SHARE_SESSION_RUN_METHODS.has('host.session.create'), true);
+  assert.equal(CLOUD_SHARE_SESSION_RUN_METHODS.has('host.session.prompt'), true);
+  assert.equal(CLOUD_SHARE_SESSION_RUN_METHODS.has('host.session.cancel'), true);
+
+  assert.equal(DSH_BOTS_READ_METHODS.has('bots.upNext.list'), true);
+  assert.equal(DSH_BOTS_READ_METHODS.has('bots.work.diff'), true);
+  assert.equal(DSH_BOTS_READ_METHODS.has('bots.models'), true);
+  assert.equal(DSH_BOTS_MUTATE_METHODS.has('bots.chats.seen'), true);
+  assert.equal(DSH_BOTS_MUTATE_METHODS.has('bots.groups.stop'), true);
+  assert.equal(isAllowedDshBotsReadMethod('bots.groups.send'), false);
+  assert.equal(isAllowedDshBotsMutateMethod('bots.list'), false);
+
+  for (const blocked of ['bots.delete', 'bots.settings.set', 'bots.settings.update', 'bots.connectors.update']) {
+    assert.equal(DSH_BOTS_BLOCKED_METHODS.has(blocked), true);
+    assert.equal(isAllowedDshBotsMethod(blocked), false);
+    assert.equal(isAllowedDshBotsReadMethod(blocked), false);
+    assert.equal(isAllowedDshBotsMutateMethod(blocked), false);
+    await assert.rejects(
+      () => forwardDshBotsRpc({ origin: 'http://127.0.0.1:3080', payload: { method: blocked, params: {} } }),
+      /不允许转发/,
+    );
+  }
+  await assert.rejects(
+    () => forwardDshBotsRpc({
+      origin: 'http://127.0.0.1:3080',
+      payload: { method: 'bots.groups.send', params: {} },
+      accessMode: 'read',
+    }),
+    /不允许转发/,
+  );
 });
 
 test('fileUploads.upload preserves sanitizeUploadFileName semantics for double dots, whitespace, and control chars', () => {
@@ -766,4 +867,71 @@ test('fileUploads.upload preserves sanitizeUploadFileName semantics for double d
     data: validB64,
     name: 42,
   }), /上传文件名格式无效/);
+});
+
+test('hostRpcPayload unwraps flat, request-wrapped, and args-wrapped session.prompt and session.history payloads cleanly', () => {
+  // 1) Flat prompt with string text + permissionPreset maps text -> content and preserves permissionPreset.
+  const flatPrompt = hostRpcPayload('session.prompt', {
+    sessionId: 's_flat',
+    clientRequestId: 'creq_flat_1',
+    text: 'Run the unit tests',
+    permissionPreset: 'workspace-write',
+  });
+  assert.equal(flatPrompt.args.request.sessionId, 's_flat');
+  assert.equal(flatPrompt.args.request.requestId, 'creq_flat_1');
+  assert.deepEqual(flatPrompt.args.request.content, [{ type: 'text', text: 'Run the unit tests' }]);
+  assert.equal(flatPrompt.args.request.permissionPreset, 'workspace-write');
+
+  // 2) Semi-wrapped { request: { ... } } unwraps cleanly for both session.prompt and session.history.
+  const reqWrappedPrompt = hostRpcPayload('session.prompt', {
+    request: {
+      sessionId: 's_req',
+      requestId: 'creq_req_1',
+      content: [{ type: 'text', text: 'From request wrapper' }],
+      permissionPreset: 'plan',
+    },
+  });
+  assert.equal(reqWrappedPrompt.args.request.sessionId, 's_req');
+  assert.equal(reqWrappedPrompt.args.request.requestId, 'creq_req_1');
+  assert.deepEqual(reqWrappedPrompt.args.request.content, [{ type: 'text', text: 'From request wrapper' }]);
+  assert.equal(reqWrappedPrompt.args.request.permissionPreset, 'plan');
+
+  const reqWrappedHistory = hostRpcPayload('session.history', {
+    request: {
+      address: { kind: 'session', sessionId: 's_hist_1' },
+      beforeSeq: 15,
+      maxMessages: 30,
+    },
+  });
+  assert.deepEqual(reqWrappedHistory, {
+    args: {
+      request: {
+        address: { kind: 'session', sessionId: 's_hist_1' },
+        beforeSeq: 15,
+        maxMessages: 30,
+      },
+    },
+  });
+
+  // 3) Wrapped { args: { request: { address: { sessionId }, content, permissionPreset } } } stays intact via isWrappedArgsRecord.
+  const argsWrappedPrompt = {
+    args: {
+      request: {
+        address: { sessionId: 's_wrapped' },
+        content: [{ type: 'text', text: 'Native Harness prompt' }],
+        permissionPreset: 'workspace-write',
+      },
+    },
+  };
+  assert.deepEqual(hostRpcPayload('session.prompt', argsWrappedPrompt), argsWrappedPrompt);
+
+  const argsWrappedHistory = {
+    args: {
+      request: {
+        address: { kind: 'session', sessionId: 's_wrapped' },
+        maxMessages: 40,
+      },
+    },
+  };
+  assert.deepEqual(hostRpcPayload('session.history', argsWrappedHistory), argsWrappedHistory);
 });

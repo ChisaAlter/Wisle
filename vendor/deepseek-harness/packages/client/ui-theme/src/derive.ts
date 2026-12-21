@@ -236,6 +236,9 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
   const borderL2 = withAlpha(borderInkHex, isDark ? 0.095 + contrastFactor * 0.04 : 0.095 + contrastFactor * 0.045)
   const borderL3 = withAlpha(borderInkHex, isDark ? 0.145 + contrastFactor * 0.045 : 0.145 + contrastFactor * 0.045)
   const borderL4 = withAlpha(borderInkHex, isDark ? 0.20 + contrastFactor * 0.05 : 0.20 + contrastFactor * 0.05)
+  const composerBorder = isDark ? borderL2 : borderL3
+  const composerBorderHover = isDark ? borderL3 : withAlpha(borderInkHex, 0.175 + contrastFactor * 0.045)
+  const composerBorderFocus = isDark ? borderL3 : borderL4
 
   const navActive = mixUntilContrast(
     surfaceBg,
@@ -492,15 +495,17 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-bubble-user-bg': accentWash,
     '--dsh-bubble-user-border': bubbleBorder,
     '--dsh-composer-bg': composerBg,
+    '--dsh-composer-border': composerBorder,
+    '--dsh-composer-border-hover': composerBorderFocus,
     '--dsh-composer-shadow': isDark
-      ? `0 0 0 0.5px ${borderL2}, 0 1px 3px -1px rgb(0 0 0 / 0.22), 0 4px 16px -2px rgb(0 0 0 / 0.28), 0 12px 30px -12px rgb(0 0 0 / 0), inset 0 1px 0 ${frameRingHighlight}`
-      : `0 0 0 0.5px ${borderL1}, 0 1px 2px -0.5px rgb(${shadowRgb} / 0.03), 0 3px 10px -4px rgb(${shadowRgb} / 0.04), 0 10px 24px -12px rgb(${shadowRgb} / 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`,
+      ? `0 0 0 0.5px ${composerBorder}, 0 1px 3px -1px rgb(0 0 0 / 0.22), 0 4px 16px -2px rgb(0 0 0 / 0.28), 0 12px 30px -12px rgb(0 0 0 / 0), inset 0 1px 0 ${frameRingHighlight}, inset 0 0 12px 1px rgba(255, 255, 255, 0.25)`
+      : `0 0 0 1px ${composerBorder}, 0 1px 2px -0.5px rgb(${shadowRgb} / 0.045), 0 3px 12px -4px rgb(${shadowRgb} / 0.06), 0 10px 24px -12px rgb(${shadowRgb} / 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`,
     '--dsh-composer-hover-shadow': isDark
-      ? `0 0 0 0.5px ${borderL3}, 0 3px 7px -2px rgb(0 0 0 / 0.28), 0 10px 24px -6px rgb(0 0 0 / 0.38), 0 16px 38px -14px rgb(0 0 0 / 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.09)`
-      : `0 0 0 0.5px ${borderL2}, 0 2px 4px -1px rgb(${shadowRgb} / 0.04), 0 6px 16px -4px rgb(${shadowRgb} / 0.06), 0 14px 30px -12px rgb(${shadowRgb} / 0.035), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`,
+      ? `0 0 0 0.5px ${composerBorderHover}, 0 3px 7px -2px rgb(0 0 0 / 0.28), 0 10px 24px -6px rgb(0 0 0 / 0.38), 0 16px 38px -14px rgb(0 0 0 / 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`
+      : `0 0 0 1px ${composerBorderHover}, 0 2px 5px -1px rgb(${shadowRgb} / 0.055), 0 7px 18px -4px rgb(${shadowRgb} / 0.08), 0 14px 30px -12px rgb(${shadowRgb} / 0.045), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`,
     '--dsh-composer-focus-shadow': isDark
-      ? `0 0 0 1px ${borderL3}, 0 4px 10px -2px rgb(0 0 0 / 0.34), 0 14px 32px -8px rgb(0 0 0 / 0.48), 0 22px 48px -14px rgb(0 0 0 / 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.13)`
-      : `0 0 0 1px ${borderL3}, 0 3px 8px -2px rgb(${shadowRgb} / 0.05), 0 12px 26px -6px rgb(${shadowRgb} / 0.08), 0 22px 46px -12px rgb(${shadowRgb} / 0.075), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`,
+      ? `0 0 0 1px ${composerBorderFocus}, 0 4px 10px -2px rgb(0 0 0 / 0.34), 0 14px 32px -8px rgb(0 0 0 / 0.48), 0 22px 48px -14px rgb(0 0 0 / 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 0 12px 1px rgba(255, 255, 255, 0.30)`
+      : `0 0 0 1px ${composerBorderFocus}, 0 3px 8px -2px rgb(${shadowRgb} / 0.065), 0 12px 26px -6px rgb(${shadowRgb} / 0.095), 0 22px 46px -12px rgb(${shadowRgb} / 0.085), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`,
     '--dsh-codeblock-bg': codeblockBg,
     '--dsh-codeblock-header-bg': codeblockHeaderBg,
 

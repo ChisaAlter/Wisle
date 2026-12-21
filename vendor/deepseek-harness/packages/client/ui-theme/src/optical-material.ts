@@ -1020,12 +1020,13 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsh-workspace-surface-shadow'] = 'none'
       tokens['--dsh-chrome-tab-active-border'] = rgba(themeBorderRgb, 0.08)
       tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.12)
+      tokens['--dsh-composer-border-hover'] = rgba(themeBorderRgb, 0.16)
       tokens['--dsh-composer-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 1px 3px -1px rgba(0, 0, 0, 0.08), 0 4px 14px -4px rgba(0, 0, 0, 0.10), 0 14px 32px -12px rgba(0, 0, 0, 0), inset 0 1px 0 ${rgba(themeBorderRgb, 0.12)}`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 1px 3px -1px rgba(0, 0, 0, 0.08), 0 4px 14px -4px rgba(0, 0, 0, 0.10), 0 14px 32px -12px rgba(0, 0, 0, 0), inset 0 1px 0 ${rgba(themeBorderRgb, 0.12)}, inset 0 0 12px 1px rgba(255, 255, 255, 0.25)`
       tokens['--dsh-composer-hover-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.16)}, 0 3px 8px -2px rgba(0, 0, 0, 0.14), 0 10px 26px -6px rgba(0, 0, 0, 0.20), 0 18px 40px -12px rgba(0, 0, 0, 0.12), inset 0 1px 0 ${rgba(themeBorderRgb, 0.16)}`
+        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.16)}, 0 3px 8px -2px rgba(0, 0, 0, 0.14), 0 10px 26px -6px rgba(0, 0, 0, 0.20), 0 18px 40px -12px rgba(0, 0, 0, 0.12), inset 0 1px 0 ${rgba(themeBorderRgb, 0.16)}, inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`
       tokens['--dsh-composer-focus-shadow'] =
-        `0 0 0 1px ${rgba(themeBorderRgb, 0.20)}, 0 4px 10px -2px rgba(0, 0, 0, 0.18), 0 14px 34px -6px rgba(0, 0, 0, 0.28), 0 24px 52px -12px rgba(0, 0, 0, 0.22), inset 0 1px 0 ${rgba(themeBorderRgb, 0.20)}`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.20)}, 0 4px 10px -2px rgba(0, 0, 0, 0.18), 0 14px 34px -6px rgba(0, 0, 0, 0.28), 0 24px 52px -12px rgba(0, 0, 0, 0.22), inset 0 1px 0 ${rgba(themeBorderRgb, 0.20)}, inset 0 0 12px 1px rgba(255, 255, 255, 0.30)`
       if (base?.['--dsh-bubble-user-bg'] === undefined) {
         tokens['--dsh-bubble-user-bg'] = 'linear-gradient(135deg, rgba(44, 88, 168, 0.78), rgba(29, 58, 118, 0.84))'
         tokens['--dsh-bubble-user-border'] = 'rgba(147, 197, 255, 0.34)'
@@ -1043,13 +1044,14 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsh-workspace-surface-border'] = rgba(themeBorderRgb, 0.045)
       tokens['--dsh-workspace-surface-shadow'] = 'none'
       tokens['--dsh-chrome-tab-active-border'] = rgba(themeBorderRgb, 0.06)
-      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.095)
+      tokens['--dsh-composer-border'] = rgba(themeBorderRgb, 0.15)
+      tokens['--dsh-composer-border-hover'] = rgba(themeBorderRgb, 0.20)
       tokens['--dsh-composer-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.095)}, 0 1px 2px -0.5px rgba(${lightComposerShadowTriplet}, 0.015), 0 3px 10px -4px rgba(${lightComposerShadowTriplet}, 0.02), 0 12px 28px -12px rgba(${lightComposerShadowTriplet}, 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.15)}, 0 1px 2px -0.5px rgba(${lightComposerShadowTriplet}, 0.04), 0 3px 12px -4px rgba(${lightComposerShadowTriplet}, 0.055), 0 12px 28px -12px rgba(${lightComposerShadowTriplet}, 0), inset 0 0 12px 1px rgba(255, 255, 255, 0.28)`
       tokens['--dsh-composer-hover-shadow'] =
-        `0 0 0 0.5px ${rgba(themeBorderRgb, 0.12)}, 0 2px 5px -1px rgba(${lightComposerShadowTriplet}, 0.03), 0 8px 20px -5px rgba(${lightComposerShadowTriplet}, 0.045), 0 16px 34px -12px rgba(${lightComposerShadowTriplet}, 0.03), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.18)}, 0 2px 5px -1px rgba(${lightComposerShadowTriplet}, 0.05), 0 8px 20px -5px rgba(${lightComposerShadowTriplet}, 0.075), 0 16px 34px -12px rgba(${lightComposerShadowTriplet}, 0.045), inset 0 0 12px 1px rgba(255, 255, 255, 0.34)`
       tokens['--dsh-composer-focus-shadow'] =
-        `0 0 0 1px ${rgba(themeBorderRgb, 0.14)}, 0 3px 8px -2px rgba(${lightComposerShadowTriplet}, 0.04), 0 12px 26px -6px rgba(${lightComposerShadowTriplet}, 0.065), 0 22px 46px -12px rgba(${lightComposerShadowTriplet}, 0.06), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`
+        `0 0 0 1px ${rgba(themeBorderRgb, 0.20)}, 0 3px 8px -2px rgba(${lightComposerShadowTriplet}, 0.055), 0 12px 26px -6px rgba(${lightComposerShadowTriplet}, 0.085), 0 22px 46px -12px rgba(${lightComposerShadowTriplet}, 0.08), inset 0 0 12px 1px rgba(255, 255, 255, 0.40)`
       if (base?.['--dsh-bubble-user-bg'] === undefined) {
         tokens['--dsh-bubble-user-bg'] = 'rgba(230, 240, 255, 0.88)'
         tokens['--dsh-bubble-user-border'] = 'rgba(21, 87, 240, 0.22)'

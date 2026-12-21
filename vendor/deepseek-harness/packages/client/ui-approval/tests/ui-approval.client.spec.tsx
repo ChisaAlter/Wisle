@@ -409,6 +409,37 @@ describe('ApprovalPanel', () => {
     await expect(pending.result).resolves.toBe('allowed-once')
   })
 
+  it('forwards structured approval details to conversation.approval.detail with or without a callId', () => {
+    const details = {
+      summary: 'Move workspace directory',
+      cwd: '/Users/me/repo',
+      fields: [{ label: 'Target', value: '/Users/me/archive' }],
+    }
+    const pendingWithCall = new PendingApproval(id('s1'), {
+      toolName: 'bot_workspace_move',
+      callId: 'call-move' as ToolCallId,
+      reason: 'Confirm workspace move',
+      details,
+    })
+    const renderSlot = vi.fn((name: string) => name === 'conversation.approval.detail' ? <code>{details.summary}</code> : null)
+    const view = render(<ApprovalPanel {...panelProps(pendingWithCall, renderSlot)} />)
+    expect(screen.getByText('Move workspace directory')).toBeTruthy()
+    expect(renderSlot).toHaveBeenCalledWith('conversation.approval.detail', {
+      callId: 'call-move',
+      details,
+    })
+    view.unmount()
+
+    renderSlot.mockClear()
+    const pendingWithoutCall = new PendingApproval(id('s1'), {
+      toolName: 'bot_workspace_move',
+      reason: 'Confirm manual move',
+      details,
+    })
+    render(<ApprovalPanel {...panelProps(pendingWithoutCall, renderSlot)} />)
+    expect(renderSlot).toHaveBeenCalledWith('conversation.approval.detail', { details })
+  })
+
   it('keeps the audit reason intact and follows the UI language for presentation copy', () => {
     const pending = new PendingApproval(id('s1'), {
       toolName: 'bash',
@@ -906,4 +937,50 @@ it('requests a countdown hold on pointer movement, keyboard focus or a key press
   fireEvent.mouseMove(card)
   fireEvent.keyDown(detail, { key: 'ArrowDown' })
   expect(onClear).toHaveBeenCalledTimes(3)
+})
+
+describe('BUG-D4: ApprovalCard minimum readable body height', () => {
+  it('clamps short empty composer heights to >= 176px while preserving taller resized composer heights verbatim', () => {
+    let composerHeight = 98
+    const observers: Array<() => void> = []
+    class FakeResizeObserver {
+      constructor(cb: () => void) { observers.push(cb) }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+
+    const props = {
+      requestKey: 'short-composer-approval',
+      title: 'Run shell command on Windows-Workstation?',
+      canAnswer: () => true,
+      onAllow: vi.fn(async () => {}),
+      onReject: vi.fn(async () => {}),
+      renderSlot: vi.fn((name: string) => (name === 'conversation.approval.detail' ? <code>hostname</code> : null)),
+      t: (key: string) => ({ waiting: 'Waiting', reject: 'Reject', allowOnce: 'Allow once', 'detail.aria': 'Details' })[key] ?? key,
+      useDocumentPortal: () => Portal,
+    } as FactoryComponentPropsOf<'conversation.approval.card'>
+
+    const { container } = render(
+      <div data-composer-seat="">
+        <div data-chain-overlay-fallback="conversation.composer">
+          <div data-composer-card="" />
+        </div>
+        <ApprovalCard {...props} />
+      </div>,
+    )
+    const composerCard = container.querySelector<HTMLElement>('[data-composer-card]')!
+    vi.spyOn(composerCard, 'getBoundingClientRect').mockImplementation(() => ({
+      width: 680, height: composerHeight, top: 0, left: 0, right: 680, bottom: composerHeight, x: 0, y: 0, toJSON() {},
+    }))
+
+    act(() => { for (const cb of observers) cb() })
+    const root = container.querySelector<HTMLElement>('[data-approval-key="short-composer-approval"]')!
+    expect(root.style.getPropertyValue('--dsh-approval-card-height')).toBe('176px')
+
+    // When the user resizes the composer taller than the floor (e.g. 220px), preserve the exact rect height.
+    composerHeight = 220
+    act(() => { for (const cb of observers) cb() })
+    expect(root.style.getPropertyValue('--dsh-approval-card-height')).toBe('220px')
+  })
 })

@@ -4,12 +4,59 @@ const crypto = require('node:crypto');
 const { ACCOUNT_REMOTE_OPEN_TIMEOUT } = require('../account-remote-leases');
 const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { normalizeCredentialMetadataItem } = require('./credential-broker-helpers');
 const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origin-guard');
 const { parseSafeBuildCommand, runLocalBuildCommand } = require('./handoff-build-command');
 
 const SUBSCRIPTION_BOOLEAN_KEYS = ['allowCloudSandbox', 'allowHandoff', 'allowBundleSync', 'enforcementEnabled'];
 const SUBSCRIPTION_MINUTE_KEYS = ['includedComputeMinutes', 'usedComputeMinutes', 'remainingComputeMinutes'];
 const SPACE_BOOLEAN_KEYS = ['sandboxMachineSizeExplicit', 'sandboxConfigAllowed'];
+const ACCOUNT_PROFILE_DOMAIN_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/** @param {unknown} value @returns {string | null} */
+function normalizeOptionalHubSpaceId(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= 256 && !/[\0\r\n]/.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Normalize `/api/v1/server-info` preserving all fields and a strict boolean `capabilities.cloudSharing`.
+ * @param {any} data
+ */
+function normalizeServerInfo(data) {
+  if (!isPlainObject(data)) return data;
+  const rawCaps = isPlainObject(data.capabilities) ? data.capabilities : null;
+  return { ...data, capabilities: { ...(rawCaps || {}), cloudSharing: rawCaps?.cloudSharing === true } };
+}
+
+/**
+ * Normalize `/api/v1/auth/me` preserving all existing fields and `accountHubSpaceId: string | null`.
+ * @param {any} data
+ */
+function normalizeAuthMeResponse(data) {
+  if (!isPlainObject(data)) return data;
+  const hasTop = Object.prototype.hasOwnProperty.call(data, 'accountHubSpaceId');
+  const rawHub = hasTop ? data.accountHubSpaceId : (isPlainObject(data.user) ? data.user.accountHubSpaceId : undefined);
+  return { ...data, accountHubSpaceId: normalizeOptionalHubSpaceId(rawHub) };
+}
+
+/** @param {unknown} domain @returns {string} */
+function normalizeAccountProfileDomain(domain) {
+  if (typeof domain !== 'string') throw createCloudError('VALIDATION_ERROR', 'account-profile domain must be a string');
+  const clean = domain.trim();
+  if (!ACCOUNT_PROFILE_DOMAIN_RE.test(clean)) {
+    throw createCloudError('VALIDATION_ERROR', `Invalid account-profile domain: ${clean || 'empty'}`);
+  }
+  return clean;
+}
+
+/** @param {unknown} raw @returns {string[] | undefined} */
+function normalizeShareCapabilities(raw) {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) throw createCloudError('VALIDATION_ERROR', 'shareCapabilities must be an array of strings');
+  return Array.from(new Set(raw.map((item) => normalizeNonEmptyId(item, 'shareCapability', 64))));
+}
 
 /**
  * Require all named keys to exist as strict boolean primitives.
@@ -135,6 +182,21 @@ function validateSpaceSandboxReceipt(data, spaceId) {
 }
 
 /**
+ * Extract ETag from HTTP 412 conflict response headers or JSON body details.
+ * @param {Response} response
+ * @param {any} payload
+ * @param {any} apiErr
+ * @returns {string | null}
+ */
+function extractPreconditionEtag(response, payload, apiErr) {
+  const hdrEtag = typeof response.headers?.get === 'function' ? response.headers.get('etag') : null;
+  if (hdrEtag) return hdrEtag;
+  if (typeof payload?.currentEtag === 'string' && payload.currentEtag) return payload.currentEtag;
+  if (typeof apiErr?.details?.currentEtag === 'string' && apiErr.details.currentEtag) return apiErr.details.currentEtag;
+  return null;
+}
+
+/**
  * Unwrap standard `{ ok, data, error }` Wisle-Cloud JSON envelopes.
  * @param {Response} response
  * @param {string} fallbackCode
@@ -150,8 +212,10 @@ async function unwrapApiResponse(response, fallbackCode) {
       : `Wisle-Cloud API failed with HTTP ${response.status}`;
     const err = createCloudError(code, message);
     /** @type {any} */ (err).status = response.status;
-    if (apiErr && apiErr.details !== undefined) {
-      /** @type {any} */ (err).details = apiErr.details;
+    if (apiErr && apiErr.details !== undefined) /** @type {any} */ (err).details = apiErr.details;
+    if (response.status === 412) {
+      const currentEtag = extractPreconditionEtag(response, payload, apiErr);
+      if (currentEtag) /** @type {any} */ (err).currentEtag = currentEtag;
     }
     throw err;
   }
@@ -159,6 +223,47 @@ async function unwrapApiResponse(response, fallbackCode) {
     return payload.data;
   }
   return payload;
+}
+
+/**
+ * Assemble HTTP headers and JSON body for `requestJson`.
+ * @param {{ headers?: Record<string, string>, accessToken?: string, rawJsonBody?: Uint8Array | string, body?: unknown }} reqOpts
+ */
+function buildJsonRequestInit(reqOpts) {
+  /** @type {Record<string, string>} */
+  const headers = { Accept: 'application/json' };
+  if (reqOpts.headers && typeof reqOpts.headers === 'object') {
+    for (const [k, v] of Object.entries(reqOpts.headers)) {
+      if (typeof v === 'string' && v.trim()) headers[k] = v.trim();
+    }
+  }
+  if (typeof reqOpts.accessToken === 'string' && reqOpts.accessToken.trim()) {
+    headers.Authorization = `Bearer ${reqOpts.accessToken.trim()}`;
+  }
+  /** @type {string | Uint8Array | undefined} */
+  let requestBody;
+  if (reqOpts.rawJsonBody instanceof Uint8Array || typeof reqOpts.rawJsonBody === 'string') {
+    headers['Content-Type'] = 'application/json';
+    requestBody = reqOpts.rawJsonBody;
+  } else if (reqOpts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    requestBody = JSON.stringify(reqOpts.body);
+  }
+  return { headers, requestBody };
+}
+
+/**
+ * Attach response `ETag` header onto plain-object responses when missing in JSON body.
+ * @param {any} data
+ * @param {Response} response
+ */
+function attachResponseEtag(data, response) {
+  if (!isPlainObject(data)) return data;
+  const hdrEtag = typeof response.headers?.get === 'function' ? response.headers.get('etag') : null;
+  if (hdrEtag && !(typeof data.etag === 'string' && data.etag.trim())) {
+    return { ...data, etag: hdrEtag };
+  }
+  return data;
 }
 
 /**
@@ -177,35 +282,13 @@ function createCloudApiClient(options = {}) {
   /**
    * @param {string} serverOrigin
    * @param {string} apiPath
-   * @param {{ method?: string, accessToken?: string, headers?: Record<string, string>, body?: unknown, rawJsonBody?: Uint8Array | string, fallbackCode?: string, timeoutMs?: number }} [reqOpts]
+   * @param {{ method?: string, accessToken?: string, headers?: Record<string, string>, body?: unknown, rawJsonBody?: Uint8Array | string, fallbackCode?: string, timeoutMs?: number, signal?: AbortSignal, includeResponseEtag?: boolean }} [reqOpts]
    */
   async function requestJson(serverOrigin, apiPath, reqOpts = {}) {
     const origin = normalizeServerOrigin(serverOrigin);
     const url = new URL(apiPath, origin).toString();
-    /** @type {Record<string, string>} */
-    const headers = { Accept: 'application/json' };
-    if (reqOpts.headers && typeof reqOpts.headers === 'object') {
-      for (const [k, v] of Object.entries(reqOpts.headers)) {
-        if (typeof v === 'string' && v.trim()) {
-          headers[k] = v.trim();
-        }
-      }
-    }
-    if (typeof reqOpts.accessToken === 'string' && reqOpts.accessToken.trim()) {
-      headers.Authorization = `Bearer ${reqOpts.accessToken.trim()}`;
-    }
-    /** @type {string | Uint8Array | undefined} */
-    let requestBody;
-    if (reqOpts.rawJsonBody instanceof Uint8Array || typeof reqOpts.rawJsonBody === 'string') {
-      headers['Content-Type'] = 'application/json';
-      requestBody = reqOpts.rawJsonBody;
-    } else if (reqOpts.body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      requestBody = JSON.stringify(reqOpts.body);
-    }
-    const timeoutMs = Number.isFinite(reqOpts.timeoutMs) && Number(reqOpts.timeoutMs) > 0
-      ? Number(reqOpts.timeoutMs)
-      : 15_000;
+    const { headers, requestBody } = buildJsonRequestInit(reqOpts);
+    const timeoutMs = Number.isFinite(reqOpts.timeoutMs) && Number(reqOpts.timeoutMs) > 0 ? Number(reqOpts.timeoutMs) : 15_000;
     /** @type {Response} */
     let response;
     try {
@@ -213,34 +296,24 @@ function createCloudApiClient(options = {}) {
         method: reqOpts.method || 'GET',
         headers,
         body: /** @type {any} */ (requestBody),
-      }, {
-        fetchImpl,
-        blockedOrigins: blockedControlOrigins,
-        lookupImpl: lookupHost,
-        timeoutMs,
-        label: 'Cloud API',
-      });
+        ...(reqOpts.signal ? { signal: reqOpts.signal } : {}),
+      }, { fetchImpl, blockedOrigins: blockedControlOrigins, lookupImpl: lookupHost, timeoutMs, label: 'Cloud API' });
     } catch (error) {
-      if (isControlOriginSsrfError(error)) throw error;
+      if (isControlOriginSsrfError(error) || reqOpts.signal?.aborted) throw error;
       const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
       throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
     }
-    return await unwrapApiResponse(response, reqOpts.fallbackCode || 'CLOUD_API_FAILED');
+    const data = await unwrapApiResponse(response, reqOpts.fallbackCode || 'CLOUD_API_FAILED');
+    return reqOpts.includeResponseEtag ? attachResponseEtag(data, response) : data;
   }
 
   /** @param {string} serverOrigin */
   async function getServerInfo(serverOrigin) {
-    return await requestJson(serverOrigin, '/api/v1/server-info', {
-      method: 'GET',
-      fallbackCode: 'SERVER_INFO_FAILED',
-      timeoutMs: 5_000,
-    });
+    const data = await requestJson(serverOrigin, '/api/v1/server-info', { method: 'GET', fallbackCode: 'SERVER_INFO_FAILED', timeoutMs: 5_000 });
+    return normalizeServerInfo(data);
   }
 
-  /**
-   * @param {string} serverOrigin
-   * @param {{ email: string, password: string, displayName?: string, register?: boolean }} payload
-   */
+  /** @param {string} serverOrigin @param {{ email: string, password: string, displayName?: string, register?: boolean }} payload */
   async function signInWithPassword(serverOrigin, payload) {
     const email = normalizeNonEmptyId(payload.email, 'email', 320);
     const password = normalizeNonEmptyId(payload.password, 'password', 512);
@@ -250,95 +323,146 @@ function createCloudApiClient(options = {}) {
       const username = sanitized.length >= 3
         ? sanitized.slice(0, 64)
         : `wisle_${crypto.createHash('sha1').update(email).digest('hex').slice(0, 8)}`;
+      const displayName = typeof payload.displayName === 'string' && payload.displayName.trim() ? payload.displayName.trim() : undefined;
       return await requestJson(serverOrigin, '/api/v1/auth/register', {
-        method: 'POST',
-        body: {
-          username,
-          email,
-          password,
-          displayName: typeof payload.displayName === 'string' && payload.displayName.trim()
-            ? payload.displayName.trim()
-            : undefined,
-        },
-        fallbackCode: 'AUTH_REGISTER_FAILED',
+        method: 'POST', body: { username, email, password, displayName }, fallbackCode: 'AUTH_REGISTER_FAILED',
       });
     }
     return await requestJson(serverOrigin, '/api/v1/auth/login', {
-      method: 'POST',
-      body: {
-        usernameOrEmail: email,
-        password,
-      },
-      fallbackCode: 'AUTH_LOGIN_FAILED',
+      method: 'POST', body: { usernameOrEmail: email, password }, fallbackCode: 'AUTH_LOGIN_FAILED',
     });
   }
 
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   */
+  /** @param {string} serverOrigin @param {string} accessToken */
   async function fetchCurrentUser(serverOrigin, accessToken) {
-    return await requestJson(serverOrigin, '/api/v1/auth/me', {
-      method: 'GET',
-      accessToken,
-      fallbackCode: 'AUTH_ME_FAILED',
-    });
+    const data = await requestJson(serverOrigin, '/api/v1/auth/me', { method: 'GET', accessToken, fallbackCode: 'AUTH_ME_FAILED' });
+    return normalizeAuthMeResponse(data);
   }
 
   /** @param {string} serverOrigin @param {string} refreshToken @param {string} [idempotencyKey] */
   async function refreshSession(serverOrigin, refreshToken, idempotencyKey) {
     const cleanRefresh = normalizeNonEmptyId(refreshToken, 'refreshToken', 16_384);
-    const extraHeaders = typeof idempotencyKey === 'string' && idempotencyKey.trim()
-      ? { 'Idempotency-Key': idempotencyKey.trim() }
-      : undefined;
+    const extraHeaders = typeof idempotencyKey === 'string' && idempotencyKey.trim() ? { 'Idempotency-Key': idempotencyKey.trim() } : undefined;
     return await requestJson(serverOrigin, '/api/v1/auth/oauth/token', {
-      method: 'POST',
-      headers: extraHeaders,
-      body: { grant_type: 'refresh_token', refresh_token: cleanRefresh },
-      fallbackCode: 'AUTH_REFRESH_FAILED',
+      method: 'POST', headers: extraHeaders, body: { grant_type: 'refresh_token', refresh_token: cleanRefresh }, fallbackCode: 'AUTH_REFRESH_FAILED',
+    });
+  }
+
+  /** @param {string} s @param {string} t @param {string | null} [r] */
+  const logout = (s, t, r = null) => requestJson(s, '/api/v1/auth/logout', { method: 'POST', accessToken: t, body: r ? { refreshToken: r } : {}, fallbackCode: 'AUTH_LOGOUT_FAILED' });
+  /** @param {string} s @param {string} t @param {{ deviceId?: string, spaceId?: string, name: string, platform: string, arch: string, clientVersion: string, capabilities?: string[] }} body */
+  const registerDevice = (s, t, body) => requestJson(s, '/api/v1/devices/register', { method: 'POST', accessToken: t, body, fallbackCode: 'DEVICE_REGISTER_FAILED' });
+  /** @param {string} s @param {string} t @param {string} [sp] */
+  const listDevices = (s, t, sp) => requestJson(s, `/api/v1/devices${sp ? `?spaceId=${encodeURIComponent(sp)}` : ''}`, { method: 'GET', accessToken: t, fallbackCode: 'DEVICE_LIST_FAILED' });
+
+  /**
+   * Toggle per-device cloud sharing (`PUT /api/v1/spaces/:spaceId/devices/:deviceId/cloud-share`).
+   * @param {string} serverOrigin
+   * @param {string} accessToken
+   * @param {string} spaceId
+   * @param {string} deviceId
+   * @param {{ enabled: boolean, machineId?: string | null, shareCapabilities?: string[] }} body
+   * @param {{ signal?: AbortSignal }} [opts]
+   */
+  async function setDeviceCloudShare(serverOrigin, accessToken, spaceId, deviceId, body, opts = {}) {
+    const cleanSpaceId = normalizeNonEmptyId(spaceId, 'spaceId', 256);
+    const cleanDeviceId = normalizeNonEmptyId(deviceId, 'deviceId', 256);
+    if (!isPlainObject(body) || typeof body.enabled !== 'boolean') {
+      throw createCloudError('VALIDATION_ERROR', 'setDeviceCloudShare requires { enabled: boolean }');
+    }
+    const needMachineId = body.enabled === true || (body.machineId !== undefined && body.machineId !== null);
+    const machineId = needMachineId ? normalizeNonEmptyId(body.machineId, 'machineId', 128) : undefined;
+    const shareCapabilities = normalizeShareCapabilities(body.shareCapabilities);
+    return await requestJson(
+      serverOrigin,
+      `/api/v1/spaces/${encodeURIComponent(cleanSpaceId)}/devices/${encodeURIComponent(cleanDeviceId)}/cloud-share`,
+      {
+        method: 'PUT',
+        accessToken,
+        body: { enabled: body.enabled, ...(machineId ? { machineId } : {}), ...(shareCapabilities ? { shareCapabilities } : {}) },
+        signal: opts?.signal,
+        fallbackCode: 'DEVICE_CLOUD_SHARE_FAILED',
+      },
+    );
+  }
+
+  /**
+   * List synced credential metadata (`GET /api/v1/credentials`), preserving non-secret `envKeys: string[]`.
+   * @param {string} serverOrigin
+   * @param {string} accessToken
+   * @param {{ spaceId?: string, signal?: AbortSignal }} [opts]
+   */
+  async function listCredentials(serverOrigin, accessToken, opts = {}) {
+    const cleanSpaceId = typeof opts?.spaceId === 'string' && opts.spaceId.trim() ? opts.spaceId.trim() : '';
+    const query = cleanSpaceId ? `?spaceId=${encodeURIComponent(cleanSpaceId)}` : '';
+    const data = await requestJson(serverOrigin, `/api/v1/credentials${query}`, {
+      method: 'GET', accessToken, signal: opts?.signal, fallbackCode: 'CREDENTIAL_LIST_FAILED',
+    });
+    const rawItems = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+    const items = rawItems.map(normalizeCredentialMetadataItem);
+    return { ...(isPlainObject(data) ? data : {}), items };
+  }
+
+  /**
+   * Unseal a static `api_key` credential (`POST /api/v1/credentials/:id/unseal`),
+   * strictly separate from metadata listing (`listCredentials`).
+   * @param {string} serverOrigin
+   * @param {string} accessToken
+   * @param {string} credentialId
+   * @param {{ spaceId?: string | null, deviceId?: string | null, signal?: AbortSignal }} [opts]
+   */
+  async function unsealCredential(serverOrigin, accessToken, credentialId, opts = {}) {
+    const cleanId = normalizeNonEmptyId(credentialId, 'credentialId', 256);
+    /** @type {Record<string, string>} */
+    const body = {};
+    if (typeof opts?.spaceId === 'string' && opts.spaceId.trim()) body.spaceId = normalizeNonEmptyId(opts.spaceId, 'spaceId', 256);
+    if (typeof opts?.deviceId === 'string' && opts.deviceId.trim()) body.deviceId = normalizeNonEmptyId(opts.deviceId, 'deviceId', 256);
+    return await requestJson(serverOrigin, `/api/v1/credentials/${encodeURIComponent(cleanId)}/unseal`, {
+      method: 'POST', accessToken, body, signal: opts?.signal, fallbackCode: 'CREDENTIAL_UNSEAL_FAILED',
     });
   }
 
   /**
+   * Fetch a Plane B companion account-profile domain (`GET /api/v1/spaces/:spaceId/account-profile/:domain`).
    * @param {string} serverOrigin
    * @param {string} accessToken
-   * @param {string | null} [refreshToken]
+   * @param {string} spaceId
+   * @param {string} domain
+   * @param {{ signal?: AbortSignal }} [opts]
    */
-  async function logout(serverOrigin, accessToken, refreshToken = null) {
-    return await requestJson(serverOrigin, '/api/v1/auth/logout', {
-      method: 'POST',
-      accessToken,
-      body: refreshToken ? { refreshToken } : {},
-      fallbackCode: 'AUTH_LOGOUT_FAILED',
-    });
+  async function getAccountProfileDomain(serverOrigin, accessToken, spaceId, domain, opts = {}) {
+    const cleanSpaceId = normalizeNonEmptyId(spaceId, 'spaceId', 256);
+    const cleanDomain = normalizeAccountProfileDomain(domain);
+    return await requestJson(
+      serverOrigin,
+      `/api/v1/spaces/${encodeURIComponent(cleanSpaceId)}/account-profile/${encodeURIComponent(cleanDomain)}`,
+      { method: 'GET', accessToken, signal: opts?.signal, includeResponseEtag: true, fallbackCode: 'ACCOUNT_PROFILE_GET_FAILED' },
+    );
   }
 
   /**
+   * Upsert a Plane B companion account-profile domain (`PUT /api/v1/spaces/:spaceId/account-profile/:domain`)
+   * with optional conditional `If-Match` ETag concurrency control.
    * @param {string} serverOrigin
    * @param {string} accessToken
-   * @param {{ deviceId?: string, spaceId?: string, name: string, platform: string, arch: string, clientVersion: string, capabilities?: string[] }} body
+   * @param {string} spaceId
+   * @param {string} domain
+   * @param {Record<string, any>} payload
+   * @param {{ expectedEtag?: string | null, signal?: AbortSignal }} [opts]
    */
-  async function registerDevice(serverOrigin, accessToken, body) {
-    return await requestJson(serverOrigin, '/api/v1/devices/register', {
-      method: 'POST',
-      accessToken,
-      body,
-      fallbackCode: 'DEVICE_REGISTER_FAILED',
-    });
-  }
-
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} [spaceId]
-   */
-  async function listDevices(serverOrigin, accessToken, spaceId) {
-    const query = spaceId ? `?spaceId=${encodeURIComponent(spaceId)}` : '';
-    return await requestJson(serverOrigin, `/api/v1/devices${query}`, {
-      method: 'GET',
-      accessToken,
-      fallbackCode: 'DEVICE_LIST_FAILED',
-    });
+  async function putAccountProfileDomain(serverOrigin, accessToken, spaceId, domain, payload, opts = {}) {
+    const cleanSpaceId = normalizeNonEmptyId(spaceId, 'spaceId', 256);
+    const cleanDomain = normalizeAccountProfileDomain(domain);
+    if (!isPlainObject(payload)) {
+      throw createCloudError('VALIDATION_ERROR', 'putAccountProfileDomain payload must be a plain object');
+    }
+    const expectedEtag = typeof opts?.expectedEtag === 'string' && opts.expectedEtag.trim() ? opts.expectedEtag.trim() : '';
+    const headers = expectedEtag ? { 'If-Match': expectedEtag } : undefined;
+    return await requestJson(
+      serverOrigin,
+      `/api/v1/spaces/${encodeURIComponent(cleanSpaceId)}/account-profile/${encodeURIComponent(cleanDomain)}`,
+      { method: 'PUT', accessToken, headers, body: payload, signal: opts?.signal, includeResponseEtag: true, fallbackCode: 'ACCOUNT_PROFILE_PUT_FAILED' },
+    );
   }
 
   /** @param {{serverOrigin: string, accessToken: string}} session @param {string} [deviceId] @param {Record<string, string>} [body] */
@@ -360,131 +484,31 @@ function createCloudApiClient(options = {}) {
   /** @param {{serverOrigin: string, accessToken: string}} s @param {string} id */
   const revokeAccountRemoteGrant = (s, id) => requestJson(s.serverOrigin, `/api/v1/devices/account-remote/grants/${encodeURIComponent(normalizeNonEmptyId(id, 'grantId', 256))}`, { method: 'DELETE', accessToken: s.accessToken, fallbackCode: 'ACCOUNT_REMOTE_GRANT_REVOKE_FAILED' });
 
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} deviceId
-   * @param {string} [reason]
-   */
-  async function revokeDevice(serverOrigin, accessToken, deviceId, reason) {
-    return await requestJson(serverOrigin, `/api/v1/devices/${encodeURIComponent(deviceId)}/revoke`, {
-      method: 'POST',
-      accessToken,
-      body: reason ? { reason } : {},
-      fallbackCode: 'DEVICE_REVOKE_FAILED',
-    });
-  }
+  /** @param {string} s @param {string} t @param {string} d @param {string} [reason] */
+  const revokeDevice = (s, t, d, reason) => requestJson(s, `/api/v1/devices/${encodeURIComponent(d)}/revoke`, { method: 'POST', accessToken: t, body: reason ? { reason } : {}, fallbackCode: 'DEVICE_REVOKE_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any>} body */
+  const createStandingGrantRemote = (s, t, sp, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/standing-grants`, { method: 'POST', accessToken: t, body, fallbackCode: 'STANDING_GRANT_SYNC_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} g */
+  const revokeStandingGrantRemote = (s, t, sp, g) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/standing-grants/${encodeURIComponent(g)}`, { method: 'DELETE', accessToken: t, fallbackCode: 'STANDING_GRANT_REVOKE_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any>} body */
+  const uploadHandoff = (s, t, sp, body) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/handoffs`, { method: 'POST', accessToken: t, body, fallbackCode: 'HANDOFF_UPLOAD_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} snap */
+  const fetchHandoff = (s, t, sp, snap) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/handoffs/${encodeURIComponent(snap)}`, { method: 'GET', accessToken: t, fallbackCode: 'HANDOFF_FETCH_FAILED' });
 
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {Record<string, any>} body
-   */
-  async function createStandingGrantRemote(serverOrigin, accessToken, spaceId, body) {
-    return await requestJson(serverOrigin, `/api/v1/spaces/${encodeURIComponent(spaceId)}/standing-grants`, {
-      method: 'POST',
-      accessToken,
-      body,
-      fallbackCode: 'STANDING_GRANT_SYNC_FAILED',
-    });
-  }
-
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {string} grantId
-   */
-  async function revokeStandingGrantRemote(serverOrigin, accessToken, spaceId, grantId) {
-    return await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/standing-grants/${encodeURIComponent(grantId)}`,
-      {
-        method: 'DELETE',
-        accessToken,
-        fallbackCode: 'STANDING_GRANT_REVOKE_FAILED',
-      },
-    );
-  }
-
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {Record<string, any>} body
-   */
-  async function uploadHandoff(serverOrigin, accessToken, spaceId, body) {
-    return await requestJson(serverOrigin, `/api/v1/spaces/${encodeURIComponent(spaceId)}/handoffs`, {
-      method: 'POST',
-      accessToken,
-      body,
-      fallbackCode: 'HANDOFF_UPLOAD_FAILED',
-    });
-  }
-
-  /**
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {string} snapshotId
-   */
-  async function fetchHandoff(serverOrigin, accessToken, spaceId, snapshotId) {
-    return await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/handoffs/${encodeURIComponent(snapshotId)}`,
-      {
-        method: 'GET',
-        accessToken,
-        fallbackCode: 'HANDOFF_FETCH_FAILED',
-      },
-    );
-  }
-
-  /**
-   * List configured external OAuth/OIDC providers (`GET /api/v1/auth/providers`).
-   * @param {string} serverOrigin
-   */
+  /** List configured external OAuth/OIDC providers (`GET /api/v1/auth/providers`). @param {string} serverOrigin */
   async function listAuthProviders(serverOrigin) {
     const origin = normalizeServerOrigin(serverOrigin);
     const url = new URL('/api/v1/auth/providers', origin).toString();
-    const response = await guardedCloudFetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    }, {
-      fetchImpl,
-      blockedOrigins: blockedControlOrigins,
-      lookupImpl: lookupHost,
-      timeoutMs: 15_000,
-      label: 'Cloud Auth Providers',
+    const response = await guardedCloudFetch(url, { method: 'GET', headers: { Accept: 'application/json' } }, {
+      fetchImpl, blockedOrigins: blockedControlOrigins, lookupImpl: lookupHost, timeoutMs: 15_000, label: 'Cloud Auth Providers',
     });
-    if (response.status === 404) return { providers: [] };
-    return await unwrapApiResponse(response, 'AUTH_PROVIDERS_FAILED');
+    return response.status === 404 ? { providers: [] } : await unwrapApiResponse(response, 'AUTH_PROVIDERS_FAILED');
   }
 
-  /**
-   * Fetch Wisle Cloud billing account summary (`GET /api/v1/billing/account`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {{ spaceId?: string }} [opts]
-   */
-  async function getBillingAccount(serverOrigin, accessToken, opts = {}) {
-    const query = typeof opts?.spaceId === 'string' && opts.spaceId.trim()
-      ? `?spaceId=${encodeURIComponent(opts.spaceId.trim())}`
-      : '';
-    return await requestJson(serverOrigin, `/api/v1/billing/account${query}`, {
-      method: 'GET',
-      accessToken,
-      fallbackCode: 'BILLING_ACCOUNT_FAILED',
-    });
-  }
+  /** @param {string} s @param {string} t @param {{ spaceId?: string }} [opts] */
+  const getBillingAccount = (s, t, opts = {}) => requestJson(s, `/api/v1/billing/account${typeof opts?.spaceId === 'string' && opts.spaceId.trim() ? `?spaceId=${encodeURIComponent(opts.spaceId.trim())}` : ''}`, { method: 'GET', accessToken: t, fallbackCode: 'BILLING_ACCOUNT_FAILED' });
 
-  /**
-   * Fetch Wisle Cloud billing ledger items (`GET /api/v1/billing/ledger`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {{ spaceId?: string, limit?: number, offset?: number, kind?: string }} [opts]
-   */
+  /** @param {string} serverOrigin @param {string} accessToken @param {{ spaceId?: string, limit?: number, offset?: number, kind?: string }} [opts] */
   async function listBillingLedger(serverOrigin, accessToken, opts = {}) {
     const params = new URLSearchParams();
     if (typeof opts?.spaceId === 'string' && opts.spaceId.trim()) params.set('spaceId', opts.spaceId.trim());
@@ -492,130 +516,34 @@ function createCloudApiClient(options = {}) {
     if (Number.isInteger(opts?.offset) && Number(opts.offset) >= 0) params.set('offset', String(opts.offset));
     if (typeof opts?.kind === 'string' && opts.kind.trim()) params.set('kind', opts.kind.trim());
     const qs = params.toString();
-    return await requestJson(serverOrigin, `/api/v1/billing/ledger${qs ? `?${qs}` : ''}`, {
-      method: 'GET',
-      accessToken,
-      fallbackCode: 'BILLING_LEDGER_FAILED',
-    });
+    return await requestJson(serverOrigin, `/api/v1/billing/ledger${qs ? `?${qs}` : ''}`, { method: 'GET', accessToken, fallbackCode: 'BILLING_LEDGER_FAILED' });
   }
 
-  /**
-   * Fetch Wisle Cloud subscription summary (`GET /api/v1/billing/subscription`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {{ spaceId?: string }} [opts]
-   */
-  async function getBillingSubscription(serverOrigin, accessToken, opts = {}) {
-    const query = typeof opts?.spaceId === 'string' && opts.spaceId.trim()
-      ? `?spaceId=${encodeURIComponent(opts.spaceId.trim())}`
-      : '';
-    return await requestJson(serverOrigin, `/api/v1/billing/subscription${query}`, {
-      method: 'GET',
-      accessToken,
-      fallbackCode: 'BILLING_SUBSCRIPTION_FAILED',
-    });
-  }
+  /** @param {string} s @param {string} t @param {{ spaceId?: string }} [opts] */
+  const getBillingSubscription = (s, t, opts = {}) => requestJson(s, `/api/v1/billing/subscription${typeof opts?.spaceId === 'string' && opts.spaceId.trim() ? `?spaceId=${encodeURIComponent(opts.spaceId.trim())}` : ''}`, { method: 'GET', accessToken: t, fallbackCode: 'BILLING_SUBSCRIPTION_FAILED' });
 
-  /**
-   * Redeem a Wisle Cloud subscription activation code (`POST /api/v1/billing/redeem`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {{ code: string, spaceId?: string }} body
-   */
-  async function redeemSubscriptionCode(serverOrigin, accessToken, body) {
-    const data = await requestJson(serverOrigin, '/api/v1/billing/redeem', {
-      method: 'POST',
-      accessToken,
-      body,
-      fallbackCode: 'SUBSCRIPTION_REDEEM_FAILED',
-    });
+  /** @param {string} s @param {string} t @param {{ code: string, spaceId?: string }} body */
+  async function redeemSubscriptionCode(s, t, body) {
+    const data = await requestJson(s, '/api/v1/billing/redeem', { method: 'POST', accessToken: t, body, fallbackCode: 'SUBSCRIPTION_REDEEM_FAILED' });
     validateRedeemSubscriptionReceipt(data);
     return data;
   }
 
-  /**
-   * Update active space cloud sandbox machine size (`PATCH /api/v1/spaces/:spaceId/sandbox-config`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {{ machineSize: 's_1c2g' | 'm_2c4g' }} body
-   */
-  async function setSpaceSandboxConfig(serverOrigin, accessToken, spaceId, body) {
-    const data = await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/sandbox-config`,
-      {
-        method: 'PATCH',
-        accessToken,
-        body,
-        fallbackCode: 'SPACE_SANDBOX_CONFIG_FAILED',
-      },
-    );
-    validateSpaceSandboxReceipt(data, spaceId);
+  /** @param {string} s @param {string} t @param {string} sp @param {{ machineSize: 's_1c2g' | 'm_2c4g' }} body */
+  async function setSpaceSandboxConfig(s, t, sp, body) {
+    const data = await requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sandbox-config`, { method: 'PATCH', accessToken: t, body, fallbackCode: 'SPACE_SANDBOX_CONFIG_FAILED' });
+    validateSpaceSandboxReceipt(data, sp);
     return data;
   }
 
-  /**
-   * Upload a Portable Session Bundle v1 to create a Space cloud session (`POST /api/v1/spaces/:spaceId/sessions/import`).
-   * Accepts either a pre-serialized UTF-8 JSON `Uint8Array` (from the bundle worker) or a plain object.
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {Record<string, any> | Uint8Array} bundlePayload
-   */
-  async function importSessionBundle(serverOrigin, accessToken, spaceId, bundlePayload) {
-    const isRawBytes = bundlePayload instanceof Uint8Array;
-    return await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/sessions/import`,
-      {
-        method: 'POST',
-        accessToken,
-        ...(isRawBytes ? { rawJsonBody: bundlePayload } : { body: bundlePayload }),
-        fallbackCode: 'SESSION_BUNDLE_IMPORT_FAILED',
-      },
-    );
-  }
-
-  /**
-   * Export a Space session as Portable Session Bundle v1 (`POST /api/v1/spaces/:spaceId/sessions/:sessionId/export`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {string} sessionId
-   * @param {Record<string, any>} [body]
-   */
-  async function exportSessionBundle(serverOrigin, accessToken, spaceId, sessionId, body = {}) {
-    return await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/export`,
-      {
-        method: 'POST',
-        accessToken,
-        body,
-        fallbackCode: 'SESSION_BUNDLE_EXPORT_FAILED',
-      },
-    );
-  }
-
-  /**
-   * Fetch a persisted Portable Session Bundle v1 by id (`GET /api/v1/spaces/:spaceId/bundles/:bundleId`).
-   * @param {string} serverOrigin
-   * @param {string} accessToken
-   * @param {string} spaceId
-   * @param {string} bundleId
-   */
-  async function fetchSessionBundle(serverOrigin, accessToken, spaceId, bundleId) {
-    return await requestJson(
-      serverOrigin,
-      `/api/v1/spaces/${encodeURIComponent(spaceId)}/bundles/${encodeURIComponent(bundleId)}`,
-      {
-        method: 'GET',
-        accessToken,
-        fallbackCode: 'SESSION_BUNDLE_FETCH_FAILED',
-      },
-    );
-  }
+  /** @param {string} s @param {string} t @param {string} sp @param {Record<string, any> | Uint8Array} payload */
+  const importSessionBundle = (s, t, sp, payload) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/import`, {
+    method: 'POST', accessToken: t, ...(payload instanceof Uint8Array ? { rawJsonBody: payload } : { body: payload }), fallbackCode: 'SESSION_BUNDLE_IMPORT_FAILED',
+  });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} sid @param {Record<string, any>} [body] */
+  const exportSessionBundle = (s, t, sp, sid, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/${encodeURIComponent(sid)}/export`, { method: 'POST', accessToken: t, body, fallbackCode: 'SESSION_BUNDLE_EXPORT_FAILED' });
+  /** @param {string} s @param {string} t @param {string} sp @param {string} bid */
+  const fetchSessionBundle = (s, t, sp, bid) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/bundles/${encodeURIComponent(bid)}`, { method: 'GET', accessToken: t, fallbackCode: 'SESSION_BUNDLE_FETCH_FAILED' });
 
   /** @param {string} s @param {string} t @param {string} sp @param {string} sid @param {Record<string, any>} [body] */
   const exportActiveSessionBundle = (s, t, sp, sid, body = {}) => requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sessions/${encodeURIComponent(sid)}/export-active`, { method: 'POST', accessToken: t, body, fallbackCode: 'SESSION_ACTIVE_EXPORT_FAILED', timeoutMs: 60_000 });
@@ -656,9 +584,15 @@ function createCloudApiClient(options = {}) {
     getServerInfo,
     signInWithPassword,
     fetchCurrentUser,
+    getMe: fetchCurrentUser,
     refreshSession,
     logout,
     registerDevice,
+    setDeviceCloudShare,
+    listCredentials,
+    unsealCredential,
+    getAccountProfileDomain,
+    putAccountProfileDomain,
     accountRemote,
     accountRemoteAccess,
     createAccountRemoteInvitation,

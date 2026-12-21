@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { botsStore, useBotsLocale, useBotsState } from '../store/bots-store';
 import { BotAvatar } from './BotAvatar';
+import { resolveBotSourceBadge } from './bot-host-display';
 import { IconChevronRight, IconPlus } from './Icons';
 import { Button, SettingsGroup, SettingsRow, SettingsSelect, Switch } from './Primitives';
 
@@ -21,6 +22,7 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
   const hideBotCreatedWorkspaces = useBotsState((state) => state.hideBotCreatedWorkspaces);
   const petBotId = useBotsState((state) => state.petBotId);
   const bots = useBotsState((state) => state.bots);
+  const cloudDevices = useBotsState((state) => state.cloudDevices);
   const voiceState = useBotsState((state) => state.voiceState);
   const [voiceBusy, setVoiceBusy] = useState(false);
 
@@ -168,36 +170,51 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
             {zh ? '还没有创建大肥鱼队友，点击右上角「新建队友」开始。' : 'No bots yet. Create one to get started.'}
           </div>
         ) : (
-          bots.map((bot) => (
-            <button
-              key={bot.id}
-              type="button"
-              className="dsh-bots-settings-nav-row"
-              onClick={() => {
-                closeSettings?.();
-                botsStore.openBotSettings(bot.id, { host: 'page' });
-              }}
-            >
-              <div className="dsh-bots-row-left">
-                <BotAvatar
-                  botId={bot.id}
-                  avatar={bot.avatar}
-                  avatarColor={bot.avatarColor}
-                  name={bot.name}
-                  size={28}
-                  radius={8}
-                  paused={bot.paused}
-                />
-                <div className="dsh-bots-global-bot-meta">
-                  <div className="dsh-bots-global-bot-name">{bot.name}</div>
-                  <div className="dsh-bots-muted dsh-bots-ellipsis">
-                    {bot.description || (bot.paused ? tr('bots.row.paused', 'Paused') : (zh ? '已启用' : 'Active'))}
+          bots.map((bot) => {
+            const sourceBadge = resolveBotSourceBadge(bot, bots, cloudDevices, locale);
+            return (
+              <button
+                key={bot.id}
+                type="button"
+                className="dsh-bots-settings-nav-row"
+                onClick={() => {
+                  closeSettings?.();
+                  botsStore.openBotSettings(bot.id, { host: 'page' });
+                }}
+              >
+                <div className="dsh-bots-row-left">
+                  <BotAvatar
+                    botId={bot.id}
+                    host={bot}
+                    avatar={bot.avatar}
+                    avatarColor={bot.avatarColor}
+                    name={bot.name}
+                    size={28}
+                    radius={8}
+                    paused={bot.paused}
+                  />
+                  <div className="dsh-bots-global-bot-meta">
+                    <div className="dsh-bots-global-bot-head">
+                      <div className="dsh-bots-global-bot-name">{bot.name}</div>
+                      {sourceBadge && (
+                        <span
+                          className="dsh-bots-source-badge"
+                          data-source-kind={sourceBadge.kind}
+                          title={sourceBadge.tooltip}
+                        >
+                          <span className="dsh-bots-source-badge-text">{sourceBadge.label}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="dsh-bots-muted dsh-bots-ellipsis">
+                      {bot.description || (bot.paused ? tr('bots.row.paused', 'Paused') : (zh ? '已启用' : 'Active'))}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <IconChevronRight size={14} className="dsh-bots-global-chevron" />
-            </button>
-          ))
+                <IconChevronRight size={14} className="dsh-bots-global-chevron" />
+              </button>
+            );
+          })
         )}
       </SettingsGroup>
     </div>

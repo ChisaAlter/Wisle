@@ -144,6 +144,13 @@ export interface SessionSummary {
   readonly ownerTag?: string
   readonly botId?: string
   readonly visibilityState?: 'staging' | 'active' | 'retired'
+  readonly shareSource?: 'live-peer' | 'cloud-sandbox' | string
+  readonly originMachineId?: string
+  readonly originDeviceId?: string
+  readonly originHostName?: string
+  readonly originPlatform?: string
+  readonly isScratch?: boolean
+  readonly scratchCwd?: string
 }
 
 /** One session-content search result. */
@@ -197,6 +204,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly deletedSessionIds: readonly SessionId[]
     }
     'session/migration-required': { readonly sessionId: SessionId }
+    'peer/offline': {
+      readonly originMachineId?: string
+      readonly originDeviceId?: string
+      readonly originHostName?: string
+    }
     'subagent/not-found': {
       readonly parentSessionId: SessionId
       readonly childSessionId: SessionId

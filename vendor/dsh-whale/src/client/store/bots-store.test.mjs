@@ -1084,6 +1084,648 @@ test('Phase 2 P0-2 / P1-5 / P2-12: active cloud beats retired local, cloud prefi
   assert.equal(opened.length, 0, 'late sideChat must not call host.openSession after switching away');
 });
 
+test('Phase 2 Online Bot Live Federation: dual-Space preservation, peer~ routing, 409 device-shared, self-echo, deviceState decoupling, group dedupe & offline active banner', async () => {
+  const rpcBundle = await getRpcBundleText();
+  const storeBundle = await getStoreBundleText();
+
+  const SELF_MCH = 'mch_11111111111111111111111111111111';
+  const PEER_A_MCH = 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const PEER_B_MCH = 'mch_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+  const fetchCalls = [];
+  const pendingResolvers = [];
+  const eventSources = [];
+  const exclusionCalls = [];
+
+  class FakeEventSource {
+    constructor(url, init) {
+      this.url = url;
+      this.init = init;
+      this.listeners = new Map();
+      this.closed = false;
+      eventSources.push(this);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    emit(type, evt = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn(evt);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+
+  let fetchHandler = (url, init = {}) => {
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+    fetchCalls.push({ url: String(url), init, body });
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result: { ok: true } }),
+    });
+  };
+
+  const windowObj = {
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    EventSource: FakeEventSource,
+    fetch: (...args) => fetchHandler(...args),
+    shell: {
+      cloud: {
+        cloudShareSetExclusion: async (payload) => {
+          exclusionCalls.push(payload);
+          return {
+            ok: true,
+            cloudShare: {
+              enabled: true,
+              machineId: SELF_MCH,
+              excludedBotIds: payload.excluded ? [payload.botId] : [],
+            },
+          };
+        },
+      },
+    },
+  };
+  const docObj = {
+    visibilityState: 'visible',
+    documentElement: { dataset: {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  // --- 1. rpc.ts: Dual-Space config preserves Account Hub placements & inflight across Team Space switch ---
+  const rpcMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${rpcBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: FakeEventSource,
+      fetch: (...args) => fetchHandler(...args),
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+    },
+    { filename: RPC_ENTRY },
+  )(() => ({}), rpcMod, rpcMod.exports);
+
+  const rpc = rpcMod.exports;
+
+  // Strict peer~ parsing: splits strictly on first 2 ~, validates ^mch_[0-9a-f]{32}$
+  assert.deepEqual({ ...rpc.parsePeerEntityId(`peer~${PEER_A_MCH}~bot~with~tildes`) }, {
+    machineId: PEER_A_MCH,
+    localRawId: 'bot~with~tildes',
+  });
+  assert.equal(rpc.parsePeerEntityId('peer~mch_short~bot1'), null);
+  assert.equal(rpc.parsePeerEntityId('peer~not_mch_123~bot1'), null);
+  assert.equal(rpc.parsePeerEntityId(`peer~${PEER_A_MCH}~`), null);
+  assert.deepEqual({ ...rpc.parsePeerEntityId(`cloud:spc_hub:peer~${PEER_A_MCH}~ses~1`) }, {
+    machineId: PEER_A_MCH,
+    localRawId: 'ses~1',
+  });
+
+  rpc.setBotCloudProxyConfig({
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeTeamSpaceId: 'spc_team_1',
+    activeSpaceId: 'spc_team_1',
+    accountKey: 'https://cloud.example|u1',
+  });
+  rpc.setBotHostPlacement(`peer~${PEER_A_MCH}~b1`, {
+    botId: `peer~${PEER_A_MCH}~b1`,
+    hostKind: 'device-shared',
+    spaceId: 'spc_hub',
+    placementEpoch: 1,
+  });
+  rpc.setBotHostPlacement('bot_team_1', {
+    botId: 'bot_team_1',
+    hostKind: 'cloud-sandbox',
+    spaceId: 'spc_team_1',
+    placementEpoch: 2,
+  });
+
+  // Start concurrent inflight RPCs on Hub and Team 1
+  fetchHandler = (url, init = {}) => {
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+    fetchCalls.push({ url: String(url), init, body });
+    return new Promise((resolve, reject) => {
+      if (init.signal) {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')), { once: true });
+      }
+      pendingResolvers.push({ url: String(url), resolve });
+    });
+  };
+  const hubInflight = rpc.callBotRpc('bots.chat.open', { botId: `peer~${PEER_A_MCH}~b1` });
+  const team1Inflight = rpc.callBotRpc('bots.chat.open', { botId: 'bot_team_1' });
+
+  // Switch activeTeamSpaceId from spc_team_1 -> spc_team_2
+  const genBefore = rpc.getBotRoutingGeneration();
+  rpc.setBotCloudProxyConfig({
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeTeamSpaceId: 'spc_team_2',
+    activeSpaceId: 'spc_team_2',
+    accountKey: 'https://cloud.example|u1',
+  });
+  assert.equal(rpc.getBotRoutingGeneration(), genBefore, 'Team Space switch must NOT bump global routingGeneration');
+  assert.ok(rpc.getBotHostPlacement(`peer~${PEER_A_MCH}~b1`), 'Account Hub peer placement must survive Team Space switch');
+  assert.equal(rpc.getBotHostPlacement('bot_team_1'), null, 'Unmounted Team Space placement must be cleared');
+  await assert.rejects(team1Inflight, (err) => err && err.code === 'stale_host_request');
+  pendingResolvers[0].resolve({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: new Headers(),
+    json: async () => ({ ok: true, result: { sessionId: 'ses_hub_ok' } }),
+  });
+  const hubRes = await hubInflight;
+  assert.equal(hubRes.sessionId, 'ses_hub_ok', 'Inflight Account Hub RPC must complete across Team Space switch');
+
+  // Non-botId peer entity routing (groupId, itemUid, automationId, workId) -> Account Hub proxy
+  fetchCalls.length = 0;
+  fetchHandler = (url, init = {}) => {
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+    fetchCalls.push({ url: String(url), init, body });
+    if (body.method === 'bots.peer.stale') {
+      return Promise.resolve({
+        ok: false,
+        status: 409,
+        statusText: 'Conflict',
+        headers: new Headers({ 'x-wisle-placement-epoch': '3' }),
+        json: async () => ({
+          ok: false,
+          error: {
+            code: 'STALE_LEASE_EPOCH',
+            message: 'stale',
+            details: {
+              authoritativeEpoch: 3,
+              activeHostKind: 'device-shared',
+              spaceId: 'spc_hub',
+            },
+          },
+        }),
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      json: async () => ({ ok: true, result: { ok: true } }),
+    });
+  };
+
+  await rpc.callBotRpc('bots.groups.messages', { groupId: `peer~${PEER_A_MCH}~grp~room` });
+  await rpc.callBotRpc('bots.items.detail', { itemUid: `peer~${PEER_A_MCH}~itm_1` });
+  await rpc.callBotRpc('bots.automations.update', { automationId: `peer~${PEER_A_MCH}~auto_1`, enabled: false });
+  await rpc.callBotRpc('bots.work.diff', { workId: `peer~${PEER_A_MCH}~work_1` });
+  await rpc.callBotRpc('bots.groups.create', { name: 'Peer Group', botIds: [`peer~${PEER_A_MCH}~b1`] });
+
+  assert.equal(fetchCalls.length, 5);
+  for (const call of fetchCalls) {
+    assert.equal(
+      call.url,
+      'http://127.0.0.1:41999/cloud-proxy/tok/spc_hub/spaces/spc_hub/dsh-bots/rpc',
+      `non-botId peer RPC ${call.body.method} must route to Account Hub proxy`,
+    );
+    assert.equal(call.init.credentials, 'omit');
+  }
+  assert.equal(fetchCalls[0].body.params.groupId, `peer~${PEER_A_MCH}~grp~room`);
+
+  // 409 STALE_LEASE_EPOCH preserves 'device-shared' hostKind
+  await assert.rejects(
+    rpc.callBotRpc('bots.peer.stale', { botId: `peer~${PEER_A_MCH}~b1` }),
+    (err) => err && err.code === 'STALE_LEASE_EPOCH',
+  );
+  const recoveredPeer = rpc.getBotHostPlacement(`peer~${PEER_A_MCH}~b1`);
+  assert.equal(recoveredPeer?.hostKind, 'device-shared');
+  assert.equal(recoveredPeer?.spaceId, 'spc_hub');
+  assert.equal(recoveredPeer?.placementEpoch, 3);
+
+  // --- 2. bots-store.ts: self-echo, group dedupe, deviceState decoupling, dual-Space SSE, preservedCloudBots & offline banner ---
+  const harness = createReactHarness();
+  const storeMod = { exports: {} };
+  eventSources.length = 0;
+
+  let hubBotsPayload = {
+    bots: [
+      {
+        id: `peer~${SELF_MCH}~local-bot`,
+        name: '自回声鱼',
+        shareSource: 'live-peer',
+        originMachineId: SELF_MCH,
+        originHostName: 'My Mac',
+      },
+      {
+        id: 'bot-promoted-sandbox',
+        name: '云迁沙箱鱼',
+        activeHostKind: 'cloud-sandbox',
+        originMachineId: SELF_MCH,
+        placementEpoch: 2,
+      },
+      {
+        id: `peer~${PEER_A_MCH}~office-bot`,
+        name: '办公室队友',
+        activeHostKind: 'device-shared',
+        shareSource: 'live-peer',
+        originMachineId: PEER_A_MCH,
+        originDeviceId: 'dev_office',
+        originHostName: 'Office Win',
+        originPlatform: 'win32',
+        chatSessionId: `peer~${PEER_A_MCH}~ses_office_1`,
+        homePath: 'C:\\Users\\demo\\.dsh\\bots\\office',
+      },
+    ],
+    groups: [
+      { id: 'grp_shared', name: '云端群', members: [] },
+      { id: `peer~${PEER_A_MCH}~grp_shared`, name: '对端群', shareSource: 'live-peer', originMachineId: PEER_A_MCH, members: [] },
+      { id: `peer~${SELF_MCH}~grp_self`, name: '自回声群', shareSource: 'live-peer', originMachineId: SELF_MCH, members: [] },
+    ],
+  };
+  let team1Fail = false;
+  let hubFail = false;
+
+  fetchHandler = (url, init = {}) => {
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+    const urlStr = String(url);
+    if (body.method === 'bots.list') {
+      if (urlStr.includes('/spaces/spc_hub/')) {
+        if (hubFail) {
+          return Promise.resolve({ ok: false, status: 504, statusText: 'Gateway Timeout', headers: new Headers(), json: async () => ({}) });
+        }
+        return Promise.resolve({ ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ ok: true, result: hubBotsPayload }) });
+      }
+      if (urlStr.includes('/spaces/spc_team_1/')) {
+        if (team1Fail) {
+          return Promise.resolve({ ok: false, status: 504, statusText: 'Gateway Timeout', headers: new Headers(), json: async () => ({}) });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers(),
+          json: async () => ({
+            ok: true,
+            result: {
+              bots: [{ id: 'bot-team-only', name: '团队鱼', activeHostKind: 'cloud-sandbox', placementEpoch: 1 }],
+              groups: [{ id: 'grp_shared', name: '团队同名群', members: [] }],
+            },
+          }),
+        });
+      }
+      if (urlStr.includes('/spaces/spc_team_2/')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers(),
+          json: async () => ({
+            ok: true,
+            result: {
+              bots: [{ id: 'bot-team-2', name: '团队二鱼', activeHostKind: 'cloud-sandbox', placementEpoch: 1 }],
+              groups: [],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({
+          ok: true,
+          result: {
+            bots: [{ id: 'local-bot', name: '本地鱼', homePath: '/Users/me/.dsh/bots/local' }],
+            groups: [{ id: 'grp_shared', name: '本地群', members: [] }],
+          },
+        }),
+      });
+    }
+    return Promise.resolve({ ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ ok: true, result: { ok: true } }) });
+  };
+
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: FakeEventSource,
+      fetch: (...args) => fetchHandler(...args),
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      queueMicrotask,
+      URL,
+      URLSearchParams,
+    },
+    { filename: STORE_ENTRY },
+  )((id) => (id === 'react' ? harness.React : {}), storeMod, storeMod.exports);
+
+  const { botsStore, mergeHostBotLists } = storeMod.exports;
+
+  // Direct mergeHostBotLists checks: exact self-echo suppression & (spaceId, hostScope, id) group dedupe
+  const mergedDirect = mergeHostBotLists(
+    [
+      {
+        hostKind: 'local',
+        spaceId: null,
+        payload: {
+          bots: [{ id: 'local-bot', name: '本地鱼' }],
+          groups: [{ id: 'grp_dup', name: 'Local Group', members: [] }],
+        },
+      },
+      {
+        hostKind: 'cloud-sandbox',
+        spaceId: 'spc_hub',
+        payload: {
+          bots: [
+            { id: `peer~${SELF_MCH}~local-bot`, name: 'Self Echo', shareSource: 'live-peer', originMachineId: SELF_MCH },
+            { id: 'bot-promoted', name: 'Promoted Sandbox', activeHostKind: 'cloud-sandbox', originMachineId: SELF_MCH },
+            { id: `peer~${PEER_B_MCH}~remote`, name: 'Remote Peer', shareSource: 'live-peer', originMachineId: PEER_B_MCH, originHostName: 'Studio' },
+          ],
+          groups: [
+            { id: 'grp_dup', name: 'Hub Group', members: [] },
+            { id: `peer~${PEER_B_MCH}~grp_dup`, name: 'Peer Group', shareSource: 'live-peer', originMachineId: PEER_B_MCH, members: [] },
+          ],
+        },
+      },
+      {
+        hostKind: 'cloud-sandbox',
+        spaceId: 'spc_team_1',
+        payload: {
+          bots: [],
+          groups: [{ id: 'grp_dup', name: 'Team Group', members: [] }],
+        },
+      },
+    ],
+    { selfMachineId: SELF_MCH },
+  );
+  assert.equal(mergedDirect.bots.some((b) => b.id === `peer~${SELF_MCH}~local-bot`), false, 'live-peer self-echo must be suppressed');
+  assert.equal(mergedDirect.bots.some((b) => b.id === 'bot-promoted'), true, 'promoted cloud-sandbox bot with bare originMachineId MUST NOT be suppressed');
+  assert.equal(mergedDirect.bots.some((b) => b.id === `peer~${PEER_B_MCH}~remote`), true, 'remote live-peer bot must be kept');
+  assert.equal(mergedDirect.groups.length, 4, 'groups must deduplicate by (spaceId, hostScope, id), not bare id');
+
+  // deviceState decoupling: broken/unpaired/orphaned allow read-only Account Hub browsing; tombstone/foreign/stopped strictly blocked
+  for (const allowedState of ['broken', 'unpaired', 'orphaned']) {
+    botsStore.applyCloudRuntimeState({
+      signedIn: true,
+      serverOrigin: 'https://cloud.example',
+      user: { id: 'u1' },
+      proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+      accountHubSpaceId: 'spc_hub',
+      activeSpaceId: 'spc_team_1',
+      spaces: [
+        { id: 'spc_hub', kind: 'personal', ownerUserId: 'u1' },
+        { id: 'spc_team_1', kind: 'team' },
+      ],
+      deviceState: { state: allowedState, canConnect: false },
+    });
+    assert.equal(botsStore.getState().accountHubSpaceId, 'spc_hub', `state=${allowedState} must allow read-only Account Hub browsing`);
+    assert.equal(botsStore.getState().activeTeamSpaceId, null, `state=${allowedState} keeps Team Space gated`);
+  }
+  for (const blockedState of ['tombstone', 'foreign', 'stopped']) {
+    botsStore.applyCloudRuntimeState({
+      signedIn: true,
+      serverOrigin: 'https://cloud.example',
+      user: { id: 'u1' },
+      proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+      accountHubSpaceId: 'spc_hub',
+      activeSpaceId: 'spc_team_1',
+      spaces: [
+        { id: 'spc_hub', kind: 'personal', ownerUserId: 'u1' },
+        { id: 'spc_team_1', kind: 'team' },
+      ],
+      deviceState: { state: blockedState, canConnect: false },
+    });
+    assert.equal(botsStore.getState().accountHubSpaceId, null, `state=${blockedState} MUST be strictly blocked`);
+    assert.equal(botsStore.getState().activeCloudSpaceId, null, `state=${blockedState} MUST clear activeCloudSpaceId`);
+  }
+
+  // Start store with active dual-Space config: Hub + Team 1
+  botsStore.start();
+  botsStore.applyCloudRuntimeState({
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeSpaceId: 'spc_team_1',
+    selfMachineId: SELF_MCH,
+    cloudShare: { enabled: true, machineId: SELF_MCH, excludedBotIds: [] },
+    spaces: [
+      { id: 'spc_hub', kind: 'personal', ownerUserId: 'u1' },
+      { id: 'spc_team_1', kind: 'team' },
+      { id: 'spc_team_2', kind: 'team' },
+    ],
+    deviceState: { state: 'active', canConnect: true },
+  });
+  await botsStore.refresh();
+
+  const hubSse = eventSources.find((es) => es.url.includes('/spaces/spc_hub/dsh-bots/events'));
+  const team1Sse = eventSources.find((es) => es.url.includes('/spaces/spc_team_1/dsh-bots/events'));
+  assert.ok(hubSse && !hubSse.closed, 'Account Hub SSE must be open');
+  assert.ok(team1Sse && !team1Sse.closed, 'Team 1 SSE must be open');
+
+  // Verify self-echo suppressed, promoted cloud-sandbox & peer bot present
+  const botIdsAfterLoad = botsStore.getState().bots.map((b) => b.id);
+  assert.equal(botIdsAfterLoad.includes(`peer~${SELF_MCH}~local-bot`), false);
+  assert.equal(botIdsAfterLoad.includes('bot-promoted-sandbox'), true);
+  assert.equal(botIdsAfterLoad.includes(`peer~${PEER_A_MCH}~office-bot`), true);
+  assert.equal(botIdsAfterLoad.includes('bot-team-only'), true);
+
+  // Switch activeTeamSpaceId to spc_team_2: Hub SSE must stay open & Hub bots survive!
+  botsStore.applyCloudRuntimeState({
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeSpaceId: 'spc_team_2',
+    selfMachineId: SELF_MCH,
+    cloudShare: { enabled: true, machineId: SELF_MCH, excludedBotIds: [] },
+    spaces: [
+      { id: 'spc_hub', kind: 'personal', ownerUserId: 'u1' },
+      { id: 'spc_team_1', kind: 'team' },
+      { id: 'spc_team_2', kind: 'team' },
+    ],
+    deviceState: { state: 'active', canConnect: true },
+  });
+  await botsStore.refresh();
+
+  assert.equal(hubSse.closed, false, 'Account Hub SSE MUST stay open when switching activeTeamSpaceId');
+  assert.equal(team1Sse.closed, true, 'Old Team 1 SSE must close');
+  const team2Sse = eventSources.find((es) => es.url.includes('/spaces/spc_team_2/dsh-bots/events'));
+  assert.ok(team2Sse && !team2Sse.closed, 'New Team 2 SSE must open');
+  assert.equal(botsStore.getState().bots.some((b) => b.id === `peer~${PEER_A_MCH}~office-bot`), true);
+  assert.equal(botsStore.getState().bots.some((b) => b.id === 'bot-team-2'), true);
+
+  // Open peer bot, then simulate peer going offline: drop from bots immediately + set offlineActiveBotBanner
+  const openedSessions = [];
+  botsStore.bindHost({ openSession: (sid, opts) => openedSessions.push({ sid, opts }) });
+  await botsStore.openBotHome(`peer~${PEER_A_MCH}~office-bot`);
+  assert.equal(openedSessions[0].opts.hostKind, 'device-shared');
+  assert.equal(openedSessions[0].opts.originMachineId, PEER_A_MCH);
+  assert.equal(openedSessions[0].opts.originHostName, 'Office Win');
+
+  // Simulate Hub transient outage: cloud-sandbox bot is preserved, device-shared bot is NEVER retained!
+  hubFail = true;
+  await botsStore.refresh();
+  assert.equal(botsStore.getState().bots.some((b) => b.id === 'bot-promoted-sandbox'), true, 'cloud-sandbox bot preserved on transient outage');
+  assert.equal(botsStore.getState().bots.some((b) => b.id === `peer~${PEER_A_MCH}~office-bot`), false, 'device-shared bot MUST NEVER be retained on outage/offline');
+  assert.equal(botsStore.getState().offlineActiveBotBanner?.botId, `peer~${PEER_A_MCH}~office-bot`);
+  assert.equal(botsStore.getState().offlineActiveBotBanner?.originHostName, 'Office Win');
+
+  // Reconnect Hub & peer bot returns -> offlineActiveBotBanner auto-restores & clears!
+  hubFail = false;
+  await botsStore.refresh();
+  assert.equal(botsStore.getState().bots.some((b) => b.id === `peer~${PEER_A_MCH}~office-bot`), true);
+  assert.equal(botsStore.getState().offlineActiveBotBanner, null, 'offlineActiveBotBanner must auto-clear on reconnect');
+  assert.equal(botsStore.getState().activeBotId, `peer~${PEER_A_MCH}~office-bot`);
+
+  // Also test devices.updated offline eviction -> banner -> reconnect
+  botsStore.applyCloudRuntimeState({
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeSpaceId: 'spc_team_2',
+    selfMachineId: SELF_MCH,
+    devices: [{ machineId: PEER_A_MCH, name: 'Office Win', online: false, cloudShareEnabled: true }],
+    deviceState: { state: 'active', canConnect: true },
+  });
+  assert.equal(botsStore.getState().bots.some((b) => b.id === `peer~${PEER_A_MCH}~office-bot`), false);
+  assert.equal(botsStore.getState().offlineActiveBotBanner?.originMachineId, PEER_A_MCH);
+
+  // Cloud share exclusion IPC helper
+  const okExcl = await botsStore.setBotCloudShareExclusion('local-bot', true);
+  assert.equal(okExcl, true);
+  assert.deepEqual({ ...exclusionCalls[0] }, { kind: 'bot', botId: 'local-bot', excluded: true });
+  assert.deepEqual([...botsStore.getState().cloudShareExcludedBotIds], ['local-bot']);
+
+  botsStore.stop();
+});
+
+test('bots-store populates cloudDevices via listDevices({ spaceId: accountHubSpaceId }) when Electron getState/onStateChanged omits devices', async () => {
+  const storeBundle = await getStoreBundleText();
+  const harness = createReactHarness();
+  const listDevicesCalls = [];
+  const PEER_A_MCH = 'mch_1111111111111111111111111111aaaa';
+  let stateListener = null;
+
+  const electronRuntimeSnapshot = {
+    signedIn: true,
+    serverOrigin: 'https://cloud.example',
+    user: { id: 'u1' },
+    proxyBaseUrl: 'http://127.0.0.1:41999/cloud-proxy/tok',
+    accountHubSpaceId: 'spc_hub',
+    activeSpaceId: 'spc_team_1',
+    spaces: [
+      { id: 'spc_hub', kind: 'personal', ownerUserId: 'u1' },
+      { id: 'spc_team_1', kind: 'team', ownerUserId: 'u9' },
+    ],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev_self' },
+  };
+
+  class FakeEventSource {
+    constructor(url) { this.url = url; this.closed = false; }
+    addEventListener() {}
+    removeEventListener() {}
+    close() { this.closed = true; }
+  }
+
+  const windowObj = {
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    navigator: { language: 'zh-CN' },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout,
+    clearTimeout,
+    shell: {
+      cloud: {
+        getState: async () => electronRuntimeSnapshot,
+        onStateChanged: (fn) => { stateListener = fn; return () => { stateListener = null; }; },
+        listDevices: async (opts) => {
+          listDevicesCalls.push(opts);
+          return {
+            localDevices: [],
+            serverDevices: [
+              {
+                deviceId: 'dev_peer_a',
+                machineId: PEER_A_MCH,
+                name: 'Studio Mac',
+                platform: 'darwin',
+                online: true,
+                cloudShareEnabled: true,
+              },
+            ],
+          };
+        },
+      },
+    },
+  };
+  const docObj = {
+    visibilityState: 'visible',
+    documentElement: { dataset: {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const storeMod = { exports: {} };
+  vm.runInNewContext(
+    `(function(require, module, exports) { ${storeBundle} })`,
+    {
+      window: windowObj,
+      document: docObj,
+      EventSource: FakeEventSource,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        json: async () => ({ ok: true, result: { bots: [], groups: [], chatsByBot: {}, needsYou: {} } }),
+      }),
+      AbortController,
+      Headers,
+      console,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+    },
+    { filename: STORE_ENTRY },
+  )((id) => (id === 'react' ? harness.react : {}), storeMod, storeMod.exports);
+
+  const { botsStore } = storeMod.exports;
+  botsStore.start();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.equal(listDevicesCalls.length, 1, 'should call cloudBridge.listDevices once when getState omits devices');
+  assert.deepEqual({ ...listDevicesCalls[0] }, { spaceId: 'spc_hub' }, 'must query accountHubSpaceId even when activeSpaceId is Team Space');
+  assert.equal(botsStore.getState().cloudDevices.length, 1, 'cloudDevices must be populated from listDevices().serverDevices');
+  assert.equal(botsStore.getState().cloudDevices[0].machineId, PEER_A_MCH);
+  assert.equal(botsStore.getState().cloudDevices[0].name, 'Studio Mac');
+
+  // Sign-out clears cloudDevices cleanly
+  stateListener?.({ signedIn: false });
+  assert.deepEqual([...botsStore.getState().cloudDevices], [], 'sign-out must clear cloudDevices');
+
+  botsStore.stop();
+});
+
 test('items-only SSE reconciles bot dotState/activityLine when needsYou changes and avatar status helpers stay accurate', async () => {
   const storeBundle = await getStoreBundleText();
   const harness = createReactHarness();

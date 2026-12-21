@@ -38,7 +38,8 @@ import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
   currentGroupKey, currentRowSessionId, deriveArchived, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, orderByRecency, owningGroupKey,
-  owningParentFolder, pinCurrentBlank, PINNED_SECTION_KEY, reconcileManualOrder, sessionMemberIds, sessionSearchIndex, UNGROUPED_KEY,
+  owningParentFolder, pinCurrentBlank, PINNED_SECTION_KEY, reconcileManualOrder, sameWorkspaceBackendScope, sessionMemberIds, sessionSearchIndex, UNGROUPED_KEY,
+  workspaceScopeKey,
 } from '../tree.ts'
 import {
   ArchivedSectionHeader, ArchivedSessionNodeItem, GroupSessionRun, PinnedSectionHeader, ProjectRowItem,
@@ -361,7 +362,11 @@ function sessionDeleteErrorText(reason: unknown, t: WorkspaceBrowserProps['t']):
   if (code === 'session-delete-partial') return t('delete.session.partial')
   if (code === 'session-delete-incomplete') return t('delete.session.incomplete')
   if (code === 'session-delete-in-progress') return t('delete.session.inProgress')
-  return reason instanceof Error ? reason.message : String(reason)
+  const message = reason instanceof Error ? reason.message : String(reason)
+  if (code === 'LIVE_PEER_DELETE_SOURCE_ONLY' || message.includes('LIVE_PEER_DELETE_SOURCE_ONLY')) {
+    return t('delete.livePeerSourceOnly')
+  }
+  return message
 }
 
 /** Resolve an insertion side across the Workspace header, descendants, and Sessions. */
@@ -436,6 +441,8 @@ type SessionTreeProps = Pick<
   workspaces: readonly WorkspaceView[]
   /** Host scratch cwd from the Workspace baseline; gates the no-directory bucket. */
   scratchCwd: string | undefined
+  /** Optional cross-OS scratch cwds reported by remote cloud / live-peer hosts. */
+  remoteScratchCwds?: readonly string[] | undefined
   /** Ordered no-directory members, including any pinned blank. */
   ungroupedSessionIds: readonly SessionId[]
   /** Whether the current Workspace stream has a complete Host baseline. */
@@ -525,7 +532,7 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
 
 /** The scrolling session tree; unmounting drops the sessions subscription and the session watermarks. */
 function SessionTree({
-  list, useSessionStatus, startSession, connectNoDirectory, open, workspaces, scratchCwd, ungroupedSessionIds,
+  list, useSessionStatus, startSession, connectNoDirectory, open, workspaces, scratchCwd, remoteScratchCwds, ungroupedSessionIds,
   rowState, archivedNodes, showArchivedSection, archivedExpanded, onToggleArchived, onSessionUnarchive, onLeaveArchivedOnly,
   workspaceReady, animationResetKey, usePanelInfo, useRemoteAccess, useSessionAccess, useWorkspaceAccess,
   onSessionRenameRequest, onSessionDeleteRequest,
@@ -559,18 +566,34 @@ function SessionTree({
   const workspaceDropCommitted = useRef(false)
   const nativeDragActive = drag !== null || workspaceDrag !== null
   useNativeDragAcceptance(nativeDragActive)
-  const currentGroup = workspaceReady ? currentGroupKey(list, workspaces, scratchCwd) : undefined
+  const currentGroup = workspaceReady ? currentGroupKey(list, workspaces, scratchCwd, remoteScratchCwds) : undefined
   useEffect(() => {
     if (current === undefined || currentGroup === undefined || Object.hasOwn(groupExpansion, currentGroup)) return
     setGroupExpanded(currentGroup, true)
   }, [current, currentGroup, setGroupExpanded, groupExpansion])
+  const workspaceById = useMemo(
+    () => new Map(workspaces.map(workspace => [workspace.workspaceId, workspace])),
+    [workspaces],
+  )
   const parents = useMemo(() => {
     if (!nestWorkspaces) return new Map<string, WorkspaceId | undefined>()
-    const keysByPath = new Map(workspaces.map(workspace => [workspace.path, workspace.workspaceId]))
-    const paths = [...keysByPath.keys()]
+    // Scope candidate parent paths by `(backend, spaceId, originMachineId)` so identical
+    // directory paths on different machines or cloud spaces never collide or nest across hosts.
+    const keysByScope = new Map<string, Map<string, WorkspaceId>>()
+    for (const workspace of workspaces) {
+      const scope = workspaceScopeKey(workspace)
+      let byPath = keysByScope.get(scope)
+      if (byPath === undefined) {
+        byPath = new Map<string, WorkspaceId>()
+        keysByScope.set(scope, byPath)
+      }
+      byPath.set(workspace.path, workspace.workspaceId)
+    }
     return new Map<string, WorkspaceId | undefined>(workspaces.map((workspace) => {
-      const path = owningParentFolder(workspace.path, paths)
-      return [workspace.workspaceId, path === undefined ? undefined : keysByPath.get(path)]
+      const byPath = keysByScope.get(workspaceScopeKey(workspace))
+      if (byPath === undefined) return [workspace.workspaceId, undefined]
+      const path = owningParentFolder(workspace.path, [...byPath.keys()])
+      return [workspace.workspaceId, path === undefined ? undefined : byPath.get(path)]
     }))
   }, [nestWorkspaces, workspaces])
   const currentAncestors = useMemo(() => {
@@ -591,14 +614,14 @@ function SessionTree({
     () => deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
-    }, scratchCwd, { hoistPinned: true }),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, scratchCwd],
+    }, scratchCwd, { hoistPinned: true, remoteScratchCwds }),
+    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, scratchCwd, remoteScratchCwds],
   )
   // Pinned Sessions lead the whole sidebar, whatever Workspace owns them or whether its group is folded.
   const ungroupedLabel = t('group.ungrouped')
   const pinnedNodes = useMemo(
-    () => derivePinned(list, workspaces, rowState, statuses, scratchCwd, ungroupedLabel),
-    [list, workspaces, rowState, statuses, scratchCwd, ungroupedLabel],
+    () => derivePinned(list, workspaces, rowState, statuses, scratchCwd, ungroupedLabel, remoteScratchCwds),
+    [list, workspaces, rowState, statuses, scratchCwd, ungroupedLabel, remoteScratchCwds],
   )
   const pinnedExpanded = groupExpansion[PINNED_SECTION_KEY] ?? true
   const revealPinned = revealSessionId !== undefined && pinnedNodes.some(node => node.id === revealSessionId)
@@ -657,9 +680,13 @@ function SessionTree({
     if (workspaceDropCommitted.current) return
     workspaceDropCommitted.current = true
     setWorkspaceDrag(null)
+    const dragWorkspace = workspaceById.get(activeDrag.workspaceId)
+    const overWorkspace = workspaceById.get(over.id)
+    if (!sameWorkspaceBackendScope(dragWorkspace, overWorkspace)) return
     const owner = parents.get(activeDrag.workspaceId)
     const siblings = workspaces.filter(workspace => !(workspace as NavigationWorkspace).navigationOnly
-      && parents.get(workspace.workspaceId) === owner)
+      && parents.get(workspace.workspaceId) === owner
+      && sameWorkspaceBackendScope(workspace, dragWorkspace))
     const rowIndex = siblings.findIndex(workspace => workspace.workspaceId === over.id)
     if (rowIndex === -1) return
     const anchor = over.half === 'before' ? over.id : siblings[rowIndex + 1]?.workspaceId
@@ -696,7 +723,9 @@ function SessionTree({
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.navigationOnly ? undefined : group.workspaceId
     const children = childrenByParent.get(group.key) ?? []
-    const compatibleDrag = workspaceDrag !== null && parents.get(workspaceDrag.workspaceId) === parents.get(group.key)
+    const compatibleDrag = workspaceDrag !== null
+      && parents.get(workspaceDrag.workspaceId) === parents.get(group.key)
+      && sameWorkspaceBackendScope(workspaceById.get(workspaceDrag.workspaceId), workspaceId === undefined ? undefined : workspaceById.get(workspaceId))
     const watermark = sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE
     const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
     const visible = watermarkRows(group.sessions, watermark)
@@ -790,6 +819,7 @@ function SessionTree({
         ) : <GroupProjectRow
           newShortcut={shortcuts.find(row => row.id === 'session.new')}
           group={group}
+          renderSlot={renderSlot}
           renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
           useWorkspaceAccess={useWorkspaceAccess}
           containsCurrentDescendant={currentAncestors.has(group.key)}
@@ -1181,6 +1211,7 @@ function SearchResults({
   onDelete,
   workspaces,
   scratchCwd,
+  remoteScratchCwds,
   archivedSessionIds,
   archivedFilter,
   query,
@@ -1196,6 +1227,7 @@ function SearchResults({
   selection?: SessionRowSelection | undefined
   workspaces: readonly WorkspaceView[]
   scratchCwd: string | undefined
+  remoteScratchCwds?: readonly string[] | undefined
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
   archivedFilter: ArchivedFilter
@@ -1215,15 +1247,15 @@ function SearchResults({
   // The Session list republishes while replies run; each republish updates the
   // previous index so unchanged titles, labels, and ids keep their preparation.
   const [built, setBuilt] = useState(() => ({
-    list, workspaces, archivedSessionIds, archivedFilter, scratchCwd,
-    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, scratchCwd),
+    list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, remoteScratchCwds,
+    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, undefined, remoteScratchCwds),
   }))
   let index = built.index
   if (built.list !== list || built.workspaces !== workspaces
     || built.archivedSessionIds !== archivedSessionIds || built.archivedFilter !== archivedFilter
-    || built.scratchCwd !== scratchCwd) {
-    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, built.index)
-    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, index })
+    || built.scratchCwd !== scratchCwd || built.remoteScratchCwds !== remoteScratchCwds) {
+    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, built.index, remoteScratchCwds)
+    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, scratchCwd, remoteScratchCwds, index })
   }
   const results = useMemo(
     () => deriveSearchResults(
@@ -1237,8 +1269,9 @@ function SearchResults({
       resultLimit,
       scratchCwd,
       index,
+      remoteScratchCwds,
     ),
-    [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, scratchCwd, index],
+    [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, scratchCwd, index, remoteScratchCwds],
   )
   const pending = currentRemote.status === 'loading'
   const currentId = panelActive ? undefined : currentRowSessionId(list)
@@ -1370,6 +1403,7 @@ export function WorkspaceBrowser({
     ...sessionNavigation.filter(entry => entry.archived).map(entry => entry.sessionId)],
   [registeredArchivedSessionIds, sessionNavigation])
   const scratchCwd = useWorkspaces(state => state.scratchCwd)
+  const remoteScratchCwds = useWorkspaces(state => state.remoteScratchCwds)
   const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
@@ -1432,14 +1466,14 @@ export function WorkspaceBrowser({
   const archivedNodes = useMemo(
     () => {
       if (archivedFilter === 'default' && !showArchivedList) return []
-      const nodes = deriveArchived(list, workspaces, archivedSessionIds, scratchCwd, t('archived.missingTitle'))
+      const nodes = deriveArchived(list, workspaces, archivedSessionIds, scratchCwd, t('archived.missingTitle'), remoteScratchCwds)
       // Missing summaries have no main-list slot, but their existing restore/delete path stays available.
       return archivedFilter === 'default' ? nodes : nodes.filter(node => list.byId[node.id] === undefined)
     },
-    [archivedFilter, showArchivedList, list, workspaces, archivedSessionIds, scratchCwd, t],
+    [archivedFilter, showArchivedList, list, workspaces, archivedSessionIds, scratchCwd, remoteScratchCwds, t],
   )
   const showArchivedSection = (archivedFilter === 'default' && showArchivedList) || archivedNodes.length > 0
-  const flatMemberIds = useMemo(() => sessionMemberIds(list, workspaces, scratchCwd), [list, workspaces, scratchCwd])
+  const flatMemberIds = useMemo(() => sessionMemberIds(list, workspaces, scratchCwd, remoteScratchCwds), [list, workspaces, scratchCwd, remoteScratchCwds])
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
     const memberIds = workspace.sessionIds
     const baseOrder = orderBy === 'updated'
@@ -1950,6 +1984,7 @@ export function WorkspaceBrowser({
               onDelete={onSessionDeleteRequest}
               workspaces={workspaces}
               scratchCwd={scratchCwd}
+              remoteScratchCwds={remoteScratchCwds}
               archivedSessionIds={archivedSessionIds}
               archivedFilter={archivedFilter}
               query={normalizedQuery}
@@ -2011,6 +2046,7 @@ export function WorkspaceBrowser({
                 useContextMenuOpener={useContextMenuOpener}
                 workspaces={sidebarWorkspaces}
                 scratchCwd={scratchCwd}
+                remoteScratchCwds={remoteScratchCwds}
                 ungroupedSessionIds={orderedUngroupedSessionIds}
                 workspaceReady={workspaceReady}
                 nestWorkspaces={groupBy === 'workspace-tree'}

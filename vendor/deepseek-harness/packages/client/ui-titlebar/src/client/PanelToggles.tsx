@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconPanelLeftOutlineMedium, Tooltip,
+  foregroundModalSurfaces, IconPanelLeftOutlineMedium, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -27,6 +27,11 @@ export type PanelTogglesProps =
   & PropsLocale<typeof NS>
   & InjectFace<PanelTogglesInjected>
 
+/** Whether a Session's presentation explicitly suppresses the fixed right sidebar. */
+function isRightbarDisabledPresentation(presentation: unknown): boolean {
+  return (presentation as { readonly rightbar?: string } | null | undefined)?.rightbar === 'none'
+}
+
 /**
  * Render the titlebar terminal-drawer and surfaces-column ghost toggles.
  * @param props - layout widths, workspace list, toggle callbacks, and copy.
@@ -36,6 +41,8 @@ export function PanelToggles({
   rightbarShown,
   terminalDrawer,
   hideLayoutToggles,
+  usePanelInfo,
+  useSessions,
   useWorkspaces,
   useTerminalToggle,
   useSurfacesToggle,
@@ -43,11 +50,17 @@ export function PanelToggles({
   toggleTerminalDrawer,
   t,
 }: PanelTogglesProps): ReactNode {
+  const onConversation = usePanelInfo(info => info.activePanelId === null)
+  const sessionRightbarDisabled = useSessions((s) => {
+    const mainView = Object.values(s.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
+    return isRightbarDisabledPresentation(mainView?.presentation)
+  })
+  const rightbarDisabled = onConversation && sessionRightbarDisabled
   const terminalAvailable = useWorkspaces(s => s.items.length > 0)
   const terminalOpen = terminalDrawer > 0
   const surfacesOpen = rightbarShown
   const showTerminal = useTerminalToggle(value => value)
-  const showSurfaces = useSurfacesToggle(value => value)
+  const showSurfaces = useSurfacesToggle(value => value) && !rightbarDisabled
 
   useEffect(() => {
     // Desktop runtime owns both chords through the shortcut registry
@@ -57,8 +70,13 @@ export function PanelToggles({
     const onKey = (event: KeyboardEvent) => {
       if (isSurfacesShortcut(event)) {
         if (isEditableKeyboardTarget(event.target)) return
+        if (foregroundModalSurfaces(document).length > 0) return
         event.preventDefault()
-        toggleSurfaces()
+        if (rightbarDisabled) {
+          window.dispatchEvent(new CustomEvent('dsh:toggle-bot-task-deck'))
+        } else {
+          toggleSurfaces()
+        }
         return
       }
       if (isTerminalShortcut(event)) {
@@ -72,7 +90,7 @@ export function PanelToggles({
     }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey) }
-  }, [hideLayoutToggles, terminalAvailable, toggleSurfaces, toggleTerminalDrawer])
+  }, [hideLayoutToggles, rightbarDisabled, terminalAvailable, toggleSurfaces, toggleTerminalDrawer])
 
   if (hideLayoutToggles || (!showTerminal && !showSurfaces)) return null
 

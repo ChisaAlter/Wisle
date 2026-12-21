@@ -35,7 +35,7 @@ const nextPromptController = createNextPromptController({
 
 /** @param {any} row */
 function isNextPromptEligible(row) {
-  if (!state.sessionId || composerOffline() || state.timelineLoading || state.sendBusy) return false;
+  if (!state.sessionId || composerOffline() || state.offlinePeerBanner || state.timelineLoading || state.sendBusy) return false;
   if (state.outbox.length > 0 || row?.running === true || row?.blank === true || state.events.length === 0) return false;
   if (isSubagentRow(row) || state.subagentRow || currentReadOnlyReason()) return false;
   if (isManagedComposer(row, state.sessionValues) || state.attachments.length > 0 || state.slash.open) return false;
@@ -122,17 +122,15 @@ function renderNextPromptBar() {
   nextPromptBar.classList.remove('hidden');
 }
 
-export function renderComposer({ nativeSnapshot = true } = {}) {
-  renderComposerNotice();
-  renderNextPromptBar();
-  composerBehavior.refresh();
-  const canSend = Boolean(draft.value.trim()) || state.attachments.length > 0;
-  sendBtn.disabled = !canSend || composerOffline() || state.sendBusy;
-  buttonBusy(sendBtn, state.sendBusy, { iconOnly: true, label: '正在发送消息…' });
-  const choiceDisabled = !state.sessionId || composerOffline() || Boolean(currentReadOnlyReason());
+function composerChoiceHint(/** @type {boolean} */ peerOffline) {
+  if (!state.sessionId) return '先打开或新建一个会话';
+  if (peerOffline) return state.offlinePeerBanner?.message || '源设备已离线';
+  return composerOffline() ? '等待连接恢复' : currentReadOnlyReason();
+}
+
+function syncComposerChips(/** @type {boolean} */ choiceDisabled, /** @type {string} */ choiceHint) {
   accessChip.disabled = choiceDisabled;
   modelChip.disabled = choiceDisabled;
-  const choiceHint = !state.sessionId ? '先打开或新建一个会话' : composerOffline() ? '等待连接恢复' : currentReadOnlyReason();
   const accessLabel = currentModeState().currentLabel || '权限';
   // #access-chip's first child is a whitespace text node; the visually-hidden
   // .chip-label span is the label slot (the shield icon stays visible alone).
@@ -146,6 +144,19 @@ export function renderComposer({ nativeSnapshot = true } = {}) {
   modelChip.title = choiceDisabled ? choiceHint : modelLabel;
   modelChip.setAttribute('aria-label', choiceDisabled ? `模型：${choiceHint}` : `模型：${modelLabel}`);
   planChip.classList.toggle('hidden', !state.permission.planOn || Boolean(currentReadOnlyReason()));
+}
+
+export function renderComposer({ nativeSnapshot = true } = {}) {
+  renderComposerNotice();
+  renderNextPromptBar();
+  composerBehavior.refresh();
+  const peerOffline = Boolean(state.offlinePeerBanner);
+  const sendBlocked = composerOffline() || peerOffline;
+  const canSend = Boolean(draft.value.trim()) || state.attachments.length > 0;
+  sendBtn.disabled = !canSend || sendBlocked || state.sendBusy;
+  buttonBusy(sendBtn, state.sendBusy, { iconOnly: true, label: '正在发送消息…' });
+  const choiceDisabled = !state.sessionId || sendBlocked || Boolean(currentReadOnlyReason());
+  syncComposerChips(choiceDisabled, composerChoiceHint(peerOffline));
   attachRail.classList.toggle('hidden', state.attachments.length === 0);
   attachRail.replaceChildren(...state.attachments.map((image, index) => {
     const wrap = document.createElement('div');
@@ -409,7 +420,7 @@ function matchesDraft(sent) {
 function renderComposerNotice() {
   if (state.sendFailure && !matchesDraft(state.sendFailure)) state.sendFailure = null;
   const problem = state.sendFailure?.message || state.modelPane?.error || '';
-  const message = !composerOffline() && !state.sendBusy ? problem : '';
+  const message = !composerOffline() && !state.offlinePeerBanner && !state.sendBusy ? problem : '';
   if (composerNote.textContent !== message) composerNote.textContent = message;
   composerNotice.classList.toggle('hidden', !message);
   composerNotice.toggleAttribute('data-failed', Boolean(state.sendFailure));
@@ -436,6 +447,11 @@ async function submitDraft() {
     await sendPrompt();
   } catch (error) {
     if (!owner.owns()) return;
+    if (state.offlinePeerBanner) {
+      state.sendFailure = null;
+      renderComposerNotice();
+      return;
+    }
     const detail = error instanceof Error ? error.message.trim().replace(/[。；]+$/, '') : '';
     const reason = detail || (state.transport === 'cloud' ? '云端没有响应' : '电脑没有响应');
     const message = /未发送|发送失败/.test(reason) ? reason : `发送失败：${reason}`;

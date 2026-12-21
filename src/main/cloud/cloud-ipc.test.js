@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const { registerCloudIpc } = require('./cloud-ipc');
 
-test('registerCloudIpc mounts all 37 shell:cloud-* invoke channels and forwards state-changed events', async () => {
+test('registerCloudIpc mounts all 44 shell:cloud-* invoke channels and forwards state-changed events', async () => {
   /** @type {Map<string, Function>} */
   const handlers = new Map();
   const emitter = new EventEmitter();
@@ -52,6 +52,13 @@ test('registerCloudIpc mounts all 37 shell:cloud-* invoke channels and forwards 
     rotateLinkedServerSecret: async (/** @type {any} */ arg) => { calls.push({ name: 'rotateLinkedServerSecret', arg }); return { ok: 26 }; },
     deleteLinkedServer: async (/** @type {any} */ arg) => { calls.push({ name: 'deleteLinkedServer', arg }); return { ok: 27 }; },
     switchLinkedServer: async (/** @type {any} */ arg) => { calls.push({ name: 'switchLinkedServer', arg }); return { ok: 28 }; },
+    cloudShareGet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudShareGet', arg: arg ?? null }); return { ok: 34, enabled: false }; },
+    cloudShareSet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudShareSet', arg }); return { ok: 35, enabled: true }; },
+    cloudShareStatus: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudShareStatus', arg: arg ?? null }); return { ok: 36, status: 'online' }; },
+    cloudShareSetExclusion: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudShareSetExclusion', arg }); return { ok: 37 }; },
+    cloudProfileSyncGet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncGet', arg: arg ?? null }); return { ok: 38, enabled: false }; },
+    cloudProfileSyncSet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncSet', arg }); return { ok: 39, enabled: true }; },
+    cloudProfileSyncNow: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncNow', arg }); return { ok: 40 }; },
     onStateChanged: (/** @type {(s: any) => void} */ fn) => {
       emitter.on('state', fn);
       return () => emitter.off('state', fn);
@@ -105,6 +112,13 @@ test('registerCloudIpc mounts all 37 shell:cloud-* invoke channels and forwards 
     'shell:cloud-linked-server-rotate-secret',
     'shell:cloud-linked-server-delete',
     'shell:cloud-linked-server-switch',
+    'shell:cloud-share-get',
+    'shell:cloud-share-set',
+    'shell:cloud-share-status',
+    'shell:cloud-share-set-exclusion',
+    'shell:cloud-profile-sync-get',
+    'shell:cloud-profile-sync-set',
+    'shell:cloud-profile-sync-now',
   ];
   assert.deepEqual(Array.from(handlers.keys()), expectedChannels);
 
@@ -133,8 +147,31 @@ test('registerCloudIpc mounts all 37 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-linked-server-rotate-secret')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-delete')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-switch')?.({}, { mode: 'official' });
-  assert.equal(calls.length, 24);
+  await handlers.get('shell:cloud-share-get')?.({}, undefined);
+  await handlers.get('shell:cloud-share-set')?.({}, { enabled: true, preventSuspendWhenSharing: true });
+  await handlers.get('shell:cloud-share-status')?.({}, undefined);
+  await handlers.get('shell:cloud-share-set-exclusion')?.({}, { kind: 'workspace', workspaceId: 'ws_1', excluded: true });
+  await handlers.get('shell:cloud-profile-sync-get')?.({}, undefined);
+  await handlers.get('shell:cloud-profile-sync-set')?.({}, { enabled: true });
+  await handlers.get('shell:cloud-profile-sync-now')?.({}, { domains: ['settings'] });
+  assert.equal(calls.length, 31);
+  assert.deepEqual(calls.find((c) => c.name === 'cloudProfileSyncSet'), {
+    name: 'cloudProfileSyncSet',
+    arg: { enabled: true },
+  });
+  assert.deepEqual(calls.find((c) => c.name === 'cloudProfileSyncNow'), {
+    name: 'cloudProfileSyncNow',
+    arg: { domains: ['settings'] },
+  });
   assert.deepEqual(calls.find((c) => c.name === 'reconnect'), { name: 'reconnect', arg: {} });
+  assert.deepEqual(calls.find((c) => c.name === 'cloudShareSet'), {
+    name: 'cloudShareSet',
+    arg: { enabled: true, preventSuspendWhenSharing: true },
+  });
+  assert.deepEqual(calls.find((c) => c.name === 'cloudShareSetExclusion'), {
+    name: 'cloudShareSetExclusion',
+    arg: { kind: 'workspace', workspaceId: 'ws_1', excluded: true },
+  });
 
   emitter.emit('state', { signedIn: false });
   assert.deepEqual(sentEvents, [{ channel: 'shell:cloud-state-changed', payload: { signedIn: false } }]);

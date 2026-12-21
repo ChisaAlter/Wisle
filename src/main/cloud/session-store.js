@@ -52,6 +52,7 @@ const FORBIDDEN_DEVICE_KEYS = ['deviceSecret', 'deviceId', 'devices', 'ciphertex
  * @property {number | null} profileUpdatedAtMs
  * @property {string} activeSpaceId
  * @property {string} defaultSpaceId
+ * @property {string | null} accountHubSpaceId
  * @property {string} accessToken
  * @property {string} refreshToken
  * @property {number | null} expiresAtMs
@@ -73,6 +74,18 @@ function optionalTrimmedString(value) {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
   return /[\0\r\n]/.test(trimmed) ? '' : trimmed;
+}
+
+/**
+ * @param {unknown} value
+ * @param {number} [maxLength]
+ * @returns {string | null}
+ */
+function optionalNullableId(value, maxLength = 256) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength || /[\0\r\n]/.test(trimmed)) return null;
+  return trimmed;
 }
 
 /**
@@ -123,6 +136,7 @@ function sanitizeSessionRecord(input, updatedAtMs) {
     profileUpdatedAtMs: optionalTimestampMs(input.profileUpdatedAtMs),
     activeSpaceId: optionalTrimmedString(input.activeSpaceId),
     defaultSpaceId: optionalTrimmedString(input.defaultSpaceId),
+    accountHubSpaceId: optionalNullableId(input.accountHubSpaceId),
     accessToken,
     refreshToken,
     expiresAtMs: optionalTimestampMs(input.expiresAtMs),

@@ -30,6 +30,7 @@ test('injected chrome script omits the marketplace window-control', () => {
 
 test('injected chrome owns only the window-control plate', () => {
   assert.match(injectSource, /const CAPTION_HEIGHT = 40/);
+  assert.match(injectSource, /const CONTROL_WIDTH = 28/);
   assert.match(injectSource, /const CONTROL_HEIGHT = 28/);
   assert.doesNotMatch(injectSource, /CLASSIC_CAPTION_HEIGHT/);
   assert.doesNotMatch(injectSource, /CLASSIC_CONTROL_HEIGHT/);
@@ -103,16 +104,17 @@ test('injected chrome script can be evaluated twice in one realm', () => {
   assert.equal(hosts.length, 1);
 });
 
-test('injected measure publishes window-control insets with an 8px plate margin', () => {
+test('injected measure publishes window-control insets with square 28x28 buttons and an 8px plate margin', () => {
   const cssVars = {};
   const context = vm.createContext(createInjectSandbox({ cssVars }));
   vm.runInContext(domSource, context);
   vm.runInContext(injectSource, context);
-  assert.equal(cssVars['--dshd-wco-controls'], '126px');
+  assert.equal(cssVars['--dshd-wco-controls'], '108px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.equal(cssVars['--dshd-wco-pad'], undefined);
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(style);
+  assert.match(style.textContent, /#dshd-shell-controls button\s*\{\s*width:\s*28px;\s*height:\s*28px;\s*flex:\s*none;/);
   assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /--dsh-frame-overlay-top:\s*calc\(var\(--dsh-frame-top-clearance\) \+ 20px\);/);
   assert.match(style.textContent, /html\[data-fullscreen\]\s*\{\s*--dsh-frame-overlay-top:\s*20px;/);
@@ -120,7 +122,7 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   assert.ok(host);
   assert.equal(host.style.top, '0px');
   assert.equal(host.style.right, '0px');
-  assert.equal(host.style.width, '126px');
+  assert.equal(host.style.width, '108px');
   assert.equal(host.style.height, '40px');
   assert.equal(host.style.padding, '6px 8px');
   assert.equal(context.document.getElementById('dshd-shell-drag-strip'), null);

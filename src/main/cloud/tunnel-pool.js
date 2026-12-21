@@ -8,6 +8,7 @@
  * and enforces a bounded partition cap to prevent unbounded socket growth.
  */
 
+const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, normalizeServerOrigin } = require('./crypto-envelope');
 
 const DEFAULT_MAX_PARTITIONS = 32;
@@ -55,7 +56,7 @@ function buildTunnelPool(factoryDeps, options) {
     ? Number(options.maxPartitions)
     : DEFAULT_MAX_PARTITIONS;
   const nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
-  /** @type {Map<string, { partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, client: any, opSeq: number, lastActivityAtMs: number }>} */
+  /** @type {Map<string, { partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, deviceSecret: string, clientVersion: string, client: any, opSeq: number, lastActivityAtMs: number }>} */
   const partitions = new Map();
   /** @type {Map<string, Promise<any>>} */
   const partitionQueues = new Map();
@@ -63,6 +64,12 @@ function buildTunnelPool(factoryDeps, options) {
   let nextOpSeq = 0;
   /** @type {string | null} */
   let accountRemoteDeviceId = null;
+  /** @type {{ spaceId: string, config: { enabled: boolean, machineId?: string | null, shareCapabilities?: string[] } } | null} */
+  let cloudShareBinding = null;
+  /** @type {Set<(frame: Record<string, any>, meta: Record<string, any>) => void>} */
+  const frameListeners = new Set();
+  /** @type {Set<(meta: Record<string, any>) => void>} */
+  const disconnectListeners = new Set();
   const onPoolStateChanged = typeof options.onStateChanged === 'function' ? options.onStateChanged : () => {};
 
   /** @template T @param {string} partitionKey @param {() => Promise<T>} fn @returns {Promise<T>} */
@@ -139,10 +146,19 @@ function buildTunnelPool(factoryDeps, options) {
     }
   }
 
+  /** @param {{ deviceSecret: string, clientVersion: string, client: any }} entry @param {string} deviceSecret @param {string} clientVersion */
+  function isExistingPartitionHealthy(entry, deviceSecret, clientVersion) {
+    if (!constantTimeEqual(entry.deviceSecret || '', deviceSecret || '') || entry.clientVersion !== clientVersion) return false;
+    if (typeof entry.client.isHealthy === 'function') return Boolean(entry.client.isHealthy());
+    const st = entry.client.getState();
+    return Boolean(!st.stoppedManually && !st.terminalState && st.connected);
+  }
+
   /** @param {Record<string, any>} target */
   async function connectPartition(target) {
     const cleanOrigin = normalizeServerOrigin(target.serverOrigin);
     const subject = String(target.subject || target.userId || 'device-subject').trim() || 'device-subject';
+    const clientVersion = target.clientVersion || '0.0.0';
     const partitionKey = computeTargetPartitionKey({
       serverOrigin: cleanOrigin,
       subject,
@@ -161,6 +177,10 @@ function buildTunnelPool(factoryDeps, options) {
       }
 
       let entry = partitions.get(partitionKey);
+      if (entry && isExistingPartitionHealthy(entry, target.deviceSecret, clientVersion)) {
+        entry.lastActivityAtMs = nowFn();
+        return { partitionKey, state: entry.client.getState() };
+      }
       let isNew = false;
       const entrySeq = ++nextOpSeq;
       if (!entry) {
@@ -176,16 +196,30 @@ function buildTunnelPool(factoryDeps, options) {
             `Tunnel pool reached maximum partition limit (${maxPartitions})`,
           );
         }
-        /** @type {{ partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, client: any, opSeq: number, lastActivityAtMs: number }} */
+        /** @type {{ partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, deviceSecret: string, clientVersion: string, client: any, opSeq: number, lastActivityAtMs: number }} */
         const created = {
           partitionKey,
           meta: { serverOrigin: cleanOrigin, subject, spaceId: target.spaceId, deviceId: target.deviceId },
+          deviceSecret: target.deviceSecret,
+          clientVersion,
           client: null,
           opSeq: entrySeq,
           lastActivityAtMs: nowFn(),
         };
         created.client = createTunnelClient({
           ...options,
+          onTunnelFrame: (/** @type {Record<string, any>} */ frame, /** @type {Record<string, any>} */ meta) => {
+            if (typeof options.onTunnelFrame === 'function') options.onTunnelFrame(frame, meta);
+            for (const fn of [...frameListeners]) {
+              try { fn(frame, meta); } catch { /* isolate frame listener */ }
+            }
+          },
+          onDisconnected: (/** @type {Record<string, any>} */ meta) => {
+            if (typeof options.onDisconnected === 'function') options.onDisconnected(meta);
+            for (const fn of [...disconnectListeners]) {
+              try { fn(meta); } catch { /* isolate disconnect listener */ }
+            }
+          },
           onStateChanged: () => {
             created.lastActivityAtMs = nowFn();
             emitPoolState();
@@ -194,10 +228,15 @@ function buildTunnelPool(factoryDeps, options) {
         if (accountRemoteDeviceId && created.meta.deviceId === accountRemoteDeviceId) {
           created.client.publishAccountRemote(true);
         }
+        if (cloudShareBinding && created.meta.spaceId === cloudShareBinding.spaceId) {
+          created.client.publishCloudShare(cloudShareBinding.config);
+        }
         entry = created;
         isNew = true;
         partitions.set(partitionKey, entry);
       } else {
+        entry.deviceSecret = target.deviceSecret;
+        entry.clientVersion = clientVersion;
         entry.opSeq = entrySeq;
         entry.lastActivityAtMs = nowFn();
       }
@@ -209,7 +248,7 @@ function buildTunnelPool(factoryDeps, options) {
           spaceId: target.spaceId,
           deviceId: target.deviceId,
           deviceSecret: target.deviceSecret,
-          clientVersion: target.clientVersion,
+          clientVersion,
         });
       } catch (err) {
         if (isNew) {
@@ -339,6 +378,61 @@ function buildTunnelPool(factoryDeps, options) {
     }
   }
 
+  /** @param {{ serverOrigin?: string, subject?: string, spaceId?: string, deviceId?: string } | undefined} filter @param {Record<string, any>} payload */
+  function sendFrame(filter, payload) {
+    const targets = filter ? findMatchingEntries(filter) : Array.from(partitions.values());
+    let sent = false;
+    for (const entry of targets) {
+      if (typeof entry.client.sendFrame === 'function' && entry.client.sendFrame(payload)) sent = true;
+    }
+    return sent;
+  }
+
+  /** @param {{ serverOrigin?: string, subject?: string, spaceId?: string, deviceId?: string } | undefined} filter @param {Record<string, any>} payload @param {number} [timeoutMs] */
+  async function sendFrameWithFlush(filter, payload, timeoutMs) {
+    const targets = filter ? findMatchingEntries(filter) : Array.from(partitions.values());
+    if (targets.length === 0) return false;
+    const results = await Promise.all(targets.map((entry) => (
+      typeof entry.client.sendFrameWithFlush === 'function'
+        ? entry.client.sendFrameWithFlush(payload, timeoutMs)
+        : Promise.resolve(false)
+    )));
+    return results.some(Boolean);
+  }
+
+  /** @param {string | null} spaceId @param {{ enabled: boolean, machineId?: string | null, shareCapabilities?: string[] } | null} config */
+  function publishCloudShare(spaceId, config) {
+    cloudShareBinding = spaceId && config ? { spaceId, config } : null;
+    let sent = false;
+    for (const { client, meta } of partitions.values()) {
+      if (typeof client.publishCloudShare !== 'function') continue;
+      if (cloudShareBinding && meta.spaceId === cloudShareBinding.spaceId) {
+        if (client.publishCloudShare(cloudShareBinding.config)) sent = true;
+      } else {
+        client.publishCloudShare(null);
+      }
+    }
+    return sent;
+  }
+
+  /** @param {{ serverOrigin?: string, subject?: string, spaceId?: string, deviceId?: string } | undefined} filter @param {string} [reason] @param {{ machineId?: string | null }} [meta] @param {number} [timeoutMs] */
+  async function sendGoingOffline(filter, reason = 'sleep', meta = {}, timeoutMs) {
+    const targets = filter ? findMatchingEntries(filter) : Array.from(partitions.values());
+    if (targets.length === 0) return false;
+    const results = await Promise.all(targets.map((entry) => (
+      typeof entry.client.sendGoingOffline === 'function'
+        ? entry.client.sendGoingOffline(reason, meta, timeoutMs)
+        : Promise.resolve(false)
+    )));
+    return results.some(Boolean);
+  }
+
+  /** @param {{ serverOrigin?: string, subject?: string, spaceId?: string, deviceId?: string } | undefined} filter */
+  function getBufferedAmount(filter) {
+    const targets = filter ? findMatchingEntries(filter) : Array.from(partitions.values());
+    return targets.reduce((max, entry) => Math.max(max, typeof entry.client.getBufferedAmount === 'function' ? entry.client.getBufferedAmount() : 0), 0);
+  }
+
   return {
     connectPartition,
     publishAccountRemote: (/** @type {string | null} */ deviceId) => {
@@ -346,6 +440,21 @@ function buildTunnelPool(factoryDeps, options) {
       for (const { client, meta } of partitions.values()) {
         client.publishAccountRemote(Boolean(accountRemoteDeviceId) && meta.deviceId === accountRemoteDeviceId);
       }
+    },
+    publishCloudShare,
+    sendFrame,
+    sendFrameWithFlush,
+    sendGoingOffline,
+    getBufferedAmount,
+    subscribeFrames: (/** @type {(frame: Record<string, any>, meta: Record<string, any>) => void} */ fn) => {
+      if (typeof fn !== 'function') return () => {};
+      frameListeners.add(fn);
+      return () => { frameListeners.delete(fn); };
+    },
+    subscribeDisconnect: (/** @type {(meta: Record<string, any>) => void} */ fn) => {
+      if (typeof fn !== 'function') return () => {};
+      disconnectListeners.add(fn);
+      return () => { disconnectListeners.delete(fn); };
     },
     disconnectPartition,
     disconnectMatching,

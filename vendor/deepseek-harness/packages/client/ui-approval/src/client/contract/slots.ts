@@ -61,12 +61,27 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+/** Structured display field carried by a non-shell approval request. */
+export interface ApprovalRequestDetailField {
+  readonly label: string
+  readonly value: string
+}
+
+/** Optional structured display context supplied by non-shell approval requesters. */
+export interface ApprovalRequestDetails {
+  readonly summary?: string | undefined
+  readonly cwd?: string | undefined
+  readonly fields?: readonly ApprovalRequestDetailField[] | undefined
+}
+
 /** Stable identity handed to an optional approval-detail renderer. */
 export interface ApprovalDetailOwnerProps {
-  /** Tool call correlated with the request. */
-  callId: ToolCallId
+  /** Tool call correlated with the request, when one exists. */
+  callId?: ToolCallId | undefined
   /** Host-read original member call; never resolve it from the presenting parent's chat. */
   requester?: ApprovalRequester
+  /** Optional structured display context carried by non-shell approval requests. */
+  details?: ApprovalRequestDetails | undefined
 }
 
 /** Client-visible fields of an approval request projected through Remote Events. */
@@ -82,6 +97,8 @@ export interface ApprovalPresentationRequest {
   readonly reason?: string
   /** Localized presentation copy; the audit reason remains unchanged. */
   readonly displayReason?: { readonly en: string; readonly [locale: string]: string }
+  /** Optional structured display context for non-shell approval requests. */
+  readonly details?: ApprovalRequestDetails | undefined
   /** Cancellation projected from the Host waterfall. */
   readonly signal?: AbortSignal
 }
@@ -109,6 +126,8 @@ export class PendingApproval {
   readonly reason: string | undefined
   /** Localized presentation copy, when supplied by the asker. */
   readonly displayReason: ApprovalPresentationRequest['displayReason']
+  /** Optional structured display context for non-shell approval requests. */
+  readonly details: ApprovalRequestDetails | undefined
   /** Durable request identity, when this approval belongs to a persisted tool call. */
   readonly requestId: ApprovalRequestId | undefined
   /** Result returned by the Remote Event listener to the Host waterfall. */
@@ -137,6 +156,7 @@ export class PendingApproval {
     this.callId = request.callId
     this.reason = request.reason
     this.displayReason = request.displayReason
+    this.details = request.details
     const completion = Promise.withResolvers<ApprovalDecision>()
     this.result = completion.promise
     this.#resolve = completion.resolve
@@ -240,6 +260,8 @@ export interface ApprovalCardInput {
   callId?: ToolCallId
   /** Host-read original member call; the detail renderer must not resolve it from the presenting parent. */
   requester?: ApprovalRequester
+  /** Optional structured display context for non-shell approval requests. */
+  details?: ApprovalRequestDetails | undefined
   /** Caller-specific scope label; ordinary approvals use Allow once and rememberable approvals use Allow. */
   allowLabel?: string
   /** Whether the caller still accepts an answer. */

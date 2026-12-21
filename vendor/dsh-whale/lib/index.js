@@ -51,6 +51,7 @@ import {
   appendPetOutbox,
 } from './preset.js';
 import { delegateBotsEndpoint, ensureWhaleOrBotSession, mountBotsLazy } from './bots/host-mount.js';
+import { installHarnessApprovalConfirmationProvider } from './confirmation-provider.js';
 import { installWhaleLazySubsystems, runLazySideQuestion } from './host-lazy.js';
 import { hasPreExistingLegacyWhaleData } from './bots/legacy-check.js';
 export {
@@ -864,6 +865,8 @@ export function apply(ctx) {
   ctx.effect?.(() => () => sseHub.close(), 'dsh-whale:sse-hub');
 
   const home = dshHomeDir();
+  const disposeConfirmProvider = installHarnessApprovalConfirmationProvider({ ctx, dshHome: home });
+  ctx.effect?.(() => disposeConfirmProvider, 'dsh-whale:confirmation-provider');
   const hadLegacyWhale = home ? hasPreExistingLegacyWhaleData(home) : false;
   if (home) {
     ensureWhaleHome(home);
