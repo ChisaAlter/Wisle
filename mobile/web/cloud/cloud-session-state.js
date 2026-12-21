@@ -79,4 +79,47 @@ export function resetCloudSessionUiCache(form) {
     bundleBusy: false, bundleExported: null, bundleImportText: '', bundleMessage: '', bundleError: '',
   });
   if (form.linkedServers) resetLinkedServersUiState(form.linkedServers);
+  if (form.sharedDevices && typeof form.sharedDevices === 'object') {
+    form.sharedDevices.seq = (Number(form.sharedDevices.seq) || 0) + 1;
+    Object.assign(form.sharedDevices, { key: '', loading: false, loaded: false, devices: [], error: '' });
+  }
+}
+
+/**
+ * Canonical per-account key for same-account shared device caches.
+ * @param {import('./cloud-store.js').CloudSessionState | null | undefined} session
+ * @returns {string}
+ */
+export function sharedDevicesCacheKey(session) {
+  if (!session) return '';
+  const uid = String(session.user?.id || '').trim() || String(session.accessToken || '');
+  return `${session.serverOrigin}::${uid}`;
+}
+
+/** @param {{ identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number }, paired?: Record<string, any> }} rt */
+function readRuntimeIdentityParts(rt) {
+  const identity = rt.identity;
+  const paired = rt.paired;
+  return {
+    origin: identity?.serverOrigin || paired?.serverOrigin || '',
+    userId: String(identity?.userId || paired?.user?.id || '').trim(),
+    epoch: Number(identity?.sessionEpoch) || 0,
+  };
+}
+
+/**
+ * Check whether an active cloud gateway runtime still belongs to the given signed-in session.
+ * Prevents stale devices from a previously signed-out account from rendering under a new account.
+ * @param {{ identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number }, paired?: Record<string, any> } | null | undefined} rt
+ * @param {import('./cloud-store.js').CloudSessionState | null | undefined} session
+ * @returns {boolean}
+ */
+export function runtimeMatchesCloudSession(rt, session) {
+  if (!rt?.paired || !session) return false;
+  const parts = readRuntimeIdentityParts(rt);
+  if (!parts.origin || parts.origin !== session.serverOrigin) return false;
+  const sessionUid = String(session.user?.id || '').trim();
+  if ((parts.userId || sessionUid) && parts.userId !== sessionUid) return false;
+  const sessionEpoch = Number(session.sessionEpoch) || 0;
+  return !((parts.epoch || sessionEpoch) && parts.epoch !== sessionEpoch);
 }

@@ -47,7 +47,7 @@ async function boot() {
     .mockResolvedValue({ status: 'saved', path: '/downloads/file.svg' })
   const copyImage = vi.fn<(source: FileActionSource) => Promise<void>>().mockResolvedValue()
   const fileActions = { save, copyImage, canSaveAs: true }
-  const sessions = createSnapshotStore({ byId: { [sessionId]: { cwd: '/workspace' } }, projectionsBySession: {} })
+  const sessions = createSnapshotStore<{ byId: Record<string, { cwd: string; backend?: string }>; projectionsBySession: Record<string, never> }>({ byId: { [sessionId]: { cwd: '/workspace' } }, projectionsBySession: {} })
   const sidebar = { openResourceIn: vi.fn(), openTabIn: vi.fn() }
   const browserTab = vi.fn(() => ({}))
   const directoryFetch = vi.fn(async () => new Response(JSON.stringify({ apps: ['vscode', 'finder'] })))
@@ -453,4 +453,24 @@ it('opens the captured Workspace through the directory app catalog and reports l
   await vi.waitFor(() => { expect(h.report).toHaveBeenLastCalledWith({ kind: 'failed', failure: 'revealError' }) })
   h.directories.apps.set([])
   expect((await h.resolve(target)).source.getSnapshot()[0]?.disabled).toBe(true)
+})
+
+it('disables native Finder/Explorer reveal on cloud workspaces and sessions while keeping copyPath enabled', async () => {
+  const h = await boot()
+  const cloudWs: ContextMenuTarget = {
+    kind: 'workspace',
+    value: { workspaceId: 'cloud:sp-hub:peer~mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~ws-1' as never, path: '/remote/repo', displayTitle: 'Remote' },
+  }
+  const wsItems = (await h.resolve(cloudWs)).source.getSnapshot()
+  expect(wsItems[0]?.id).toBe('open-in-app.workspace/reveal')
+  expect(wsItems[0]?.disabled).toBe(true)
+
+  const cloudSid = brandString<SessionId>('cloud:sp-hub:peer~mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa~s-1')
+  h.sessions.set({ byId: { [cloudSid]: { cwd: '/remote/repo', backend: 'cloud' } }, projectionsBySession: {} })
+  const dirMenu = await h.resolve({ kind: 'directory', value: { sessionId: cloudSid, path: 'src' } })
+  const dirItems = dirMenu.source.getSnapshot()
+  expect(dirItems.find(item => item.id === 'open-in-app.directory/reveal')?.disabled).toBe(true)
+  expect(dirItems.find(item => item.id === 'open-in-app.directory/copyPath')?.disabled).not.toBe(true)
+  dirMenu.select('open-in-app.directory/copyPath')
+  await vi.waitFor(() => { expect(h.writeText).toHaveBeenLastCalledWith('/remote/repo/src') })
 })

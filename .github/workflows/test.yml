@@ -382,7 +382,9 @@ jobs:
         run: node scripts/ci-scope.mjs --run-targeted-harness
       - name: GUI behavior tests
         if: needs.scope.outputs.harness_full == 'true'
-        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run test:gui
+        env:
+          DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
+        run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/client packages/host --maxWorkers 2
       - name: Verify client UI catalog
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog
       - name: Forge and Cordis client runner tests

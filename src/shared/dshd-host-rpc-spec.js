@@ -37,20 +37,58 @@ const HOST_RPC_METHODS = new Set([
   'dshBots.rpc',
 ]);
 
-/** Safe read/review/reply subset allowed over Mobile E2EE -> loopback `/dsh-bots/rpc`. */
-const DSH_BOTS_RPC_METHODS = new Set([
-  'bots.list', 'bots.roster', 'bots.activity',
-  'bots.items.list', 'bots.items.detail', 'bots.items.show',
-  'bots.items.owner.list', 'bots.items.owner.show', 'bots.items.owner.opened',
-  'bots.items.ownerComment', 'bots.items.ownerStatus', 'bots.items.ownerSnooze',
-  'bots.items.ownerReassign',
+/** Read-only Whale Bots RPC methods allowed for `host.dshBots.read` (no native prompt). */
+const DSH_BOTS_READ_METHODS = new Set([
+  'bots.list', 'bots.get', 'bots.roster',
+  'bots.chats', 'bots.chats.own', 'bots.chats.search', 'bots.chatTree', 'bots.activity',
+  'bots.avatar.read', 'bots.soul.read', 'bots.files.list', 'bots.files.read',
+  'bots.memory.list', 'bots.memory.read', 'bots.memory.search', 'bots.memory.teamRead', 'bots.memory.team.read',
+  'bots.items.list', 'bots.items.detail', 'bots.items.show', 'bots.items.owner.list', 'bots.items.owner.show',
+  'bots.work.list', 'bots.work.diff', 'bots.upNext.list', 'bots.request.outcome', 'bots.models',
+  'bots.automations.list',
+  'bots.groups.list', 'bots.groups.read', 'bots.groups.messages', 'bots.groups.items',
+  'bots.budget.get', 'bots.budget.usage', 'bots.decisions.read',
+  'bots.prompt.inspect', 'bots.prompt.diff',
+  'bots.tools.list', 'bots.tools.details', 'bots.tools.problems',
+  'bots.connectors', 'bots.connectors.list', 'bots.access.list', 'bots.permissions.resolved',
+]);
+
+/** Mutating Whale Bots RPC methods allowed for `host.dshBots.mutate` (gated by Owner Live-Share Run Grant). */
+const DSH_BOTS_MUTATE_METHODS = new Set([
+  'bots.chat.open', 'bots.chat.reset', 'bots.chats.seen', 'bots.chats.unseen',
+  'bots.upNext.seen', 'bots.upNext.unseen', 'bots.session.start',
+  'bots.files.write', 'bots.soul.write',
+  'bots.memory.add', 'bots.memory.edit', 'bots.memory.teamWrite', 'bots.memory.team.write',
+  'bots.items.owner.opened',
+  'bots.items.ownerComment', 'bots.items.ownerStatus', 'bots.items.ownerSnooze', 'bots.items.ownerReassign',
   'bots.items.owner.comment', 'bots.items.owner.status', 'bots.items.owner.snooze',
   'bots.items.owner.reassign', 'bots.items.owner.review',
-  'bots.access.list', 'bots.access.decide',
-  'bots.groups.list', 'bots.groups.create', 'bots.groups.messages', 'bots.groups.read',
-  'bots.groups.send', 'bots.groups.approvePlan', 'bots.groups.newThread', 'bots.groups.rename',
-  'bots.budget.get', 'bots.budget.usage',
-  'bots.decisions.read',
+  'bots.groups.send', 'bots.groups.stop', 'bots.groups.approvePlan', 'bots.groups.newThread',
+  'bots.groups.create', 'bots.groups.rename',
+  'bots.automations.create', 'bots.automations.update', 'bots.automations.delete',
+  'bots.automations.runNow', 'bots.automations.cancelWait',
+  'bots.access.decide', 'bots.update', 'bots.work.stop',
+]);
+
+/** High-risk Bot admin methods permanently blocked from remote callers. */
+const DSH_BOTS_BLOCKED_METHODS = Object.freeze(new Set([
+  'bots.delete', 'bots.settings.set', 'bots.settings.update', 'bots.connectors.update',
+]));
+
+/** Combined safe read/mutate subset allowed over loopback `/dsh-bots/rpc` (excludes blocked admin methods). */
+const DSH_BOTS_RPC_METHODS = new Set([
+  ...DSH_BOTS_READ_METHODS,
+  ...DSH_BOTS_MUTATE_METHODS,
+]);
+
+/** Cloud Share `read-only` session tunnel RPC methods. */
+const CLOUD_SHARE_SESSION_READ_METHODS = new Set([
+  'host.session.page', 'host.session.projections', 'host.session.catalog',
+]);
+
+/** Cloud Share `run` session tunnel RPC methods. */
+const CLOUD_SHARE_SESSION_RUN_METHODS = new Set([
+  'host.session.create', 'host.session.prompt', 'host.session.cancel',
 ]);
 
 /** @type {Record<string, string>} */
@@ -226,8 +264,13 @@ function buildRemoteEventOutcome(value) {
 
 module.exports = {
   HOST_RPC_METHODS,
+  DSH_BOTS_READ_METHODS,
+  DSH_BOTS_MUTATE_METHODS,
+  DSH_BOTS_BLOCKED_METHODS,
   DSH_BOTS_RPC_METHODS,
   DSH_BOTS_RPC_WIRE_ALIAS,
+  CLOUD_SHARE_SESSION_READ_METHODS,
+  CLOUD_SHARE_SESSION_RUN_METHODS,
   HOST_RPC_ALIAS,
   HOST_RPC_ARG_WIRE,
   validateFileUploadPayload,

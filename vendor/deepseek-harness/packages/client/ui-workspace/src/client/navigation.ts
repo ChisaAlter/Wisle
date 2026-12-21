@@ -141,6 +141,13 @@ export interface UiWorkspace {
    */
   openSession(target: SessionTarget, beforeOpen?: (sessionId: SessionId) => void): void
   /**
+   * Immediately dismiss any retained main view, recent views, persisted selection, and open tabs
+   * matching `predicate` (e.g. `cloud:*` sessions on sign-out or account switch).
+   * @param predicate - returns true for Session ids to dismiss.
+   * @returns true if the active main-view selection was cleared.
+   */
+  clearMatchingSessions(predicate: (sessionId: SessionId) => boolean): boolean
+  /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
    * @param beforeOpen - optional synchronous preparation for the selected Session,
@@ -942,6 +949,48 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       || !this.workspaces.list.getSnapshot().archivedSessionIds.includes(current)) return false
     this.clearMain()
     return true
+  }
+
+  clearMatchingSessions(predicate: (sessionId: SessionId) => boolean): boolean {
+    this.recentViews.evict(predicate)
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('dsh.desktop.sessionTabs.v1')
+        if (raw) {
+          const parsed: unknown = JSON.parse(raw)
+          if (Array.isArray(parsed)) {
+            const filtered = parsed.filter(
+              (value): value is SessionId => typeof value === 'string' && value.length > 0 && !predicate(value as SessionId),
+            )
+            if (filtered.length !== parsed.length) {
+              window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(filtered))
+            }
+          }
+        }
+      } catch {
+        // Ignore storage quota or sandbox errors.
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('dsh:sessions-purged', { detail: { predicate } }))
+      } catch {
+        // Ignore environments without CustomEvent.
+      }
+    }
+    const currentId = this.mainReference?.sessionId
+    const savedId = this.selection.getSnapshot().sessionId
+    const currentMatches = currentId !== undefined && predicate(currentId)
+    const savedMatches = savedId !== undefined && predicate(savedId)
+    if (!currentMatches && !savedMatches) return false
+    // Abort any in-flight navigation targeting a dismissed session without closing Settings if open.
+    this.ctx.layout.beginNavigation()
+    const previous = this.mainReference
+    if (currentMatches) this.mainReference = undefined
+    this.selection.set({})
+    if (currentMatches) {
+      this.recentViews.show(undefined)
+      previous?.release()
+    }
+    return currentMatches
   }
 
   private clearMain(): void {

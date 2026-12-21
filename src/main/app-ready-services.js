@@ -257,6 +257,8 @@ function installDesktopCloudRuntime(state, dsh, { remote, taskProtection, presen
     clientVersion: currentVersion(),
     presentNativeMessageBox,
     getAllowedProxyOrigin: () => getHarnessOrigin() || null,
+    getHarnessOrigin: () => getHarnessOrigin() || null,
+    getHarnessCookie: () => dsh.sessionCookie || '',
     isLauncherPackage,
     deepLinkCoordinator: deepLinks,
     whaleCodec: createDesktopWhaleCodec(dsh),
@@ -268,14 +270,21 @@ function installDesktopCloudRuntime(state, dsh, { remote, taskProtection, presen
       dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
     });
   };
+  const onSystemSuspend = () => {
+    void state.cloudRuntime?.handleSystemSuspend?.().catch((/** @type {any} */ error) => {
+      dsh.log(`云账号休眠下线通知失败：${error?.message || String(error)}`, 'app');
+    });
+  };
   if (powerMonitor && typeof powerMonitor.on === 'function') {
     powerMonitor.on('resume', onSystemResume);
     powerMonitor.on('unlock-screen', onSystemResume);
+    powerMonitor.on('suspend', onSystemSuspend);
   }
   taskProtection.onCommitCleanup(() => {
     if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
       powerMonitor.removeListener('resume', onSystemResume);
       powerMonitor.removeListener('unlock-screen', onSystemResume);
+      powerMonitor.removeListener('suspend', onSystemSuspend);
     }
     stopRemote?.();
     return state.cloudRuntime?.stop();

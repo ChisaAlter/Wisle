@@ -24,6 +24,8 @@ import {
 } from './CloudDevicePanels.js';
 import { BillingSummaryPanel } from './CloudBillingPanel.js';
 import { deviceStateNameOf } from './cloud-store.js';
+import { formatDevicePlatformLabel, formatDisambiguatedDeviceName } from './hybrid-environment.js';
+import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const h = React.createElement;
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
@@ -165,136 +167,253 @@ function resolveWisleCardMeta(state, t) {
 
 function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisabled, onPrimarySignIn, t }) {
   if (state.signedIn) {
-    return h(
-      'div',
-      { className: 'dshc-row' },
+    return h('div', { className: 'dshc-row' },
       accountCenterUrl
-        ? h(
-          Button,
-          {
-            type: 'button',
-            variant: 'ghost',
-            size: 'sm',
-            'data-wisle-action': 'account-center',
-            onClick: () => cloudStore.openExternalUrl?.(accountCenterUrl),
-          },
-          t('account.wisleAccountCenter'),
-        )
+        ? h(Button, { type: 'button', variant: 'ghost', size: 'sm', 'data-wisle-action': 'account-center', onClick: () => cloudStore.openExternalUrl?.(accountCenterUrl) }, t('account.wisleAccountCenter'))
         : null,
-      h(
-        Button,
-        {
-          type: 'button',
-          variant: 'outline',
-          size: 'sm',
-          'data-wisle-action': 'signout',
-          loading: state.busy,
-          feedback: state.busy ? t('account.signingOut') : undefined,
-          disabled: state.busy,
-          onClick: () => void cloudStore.signOut(),
-        },
-        t('account.signOut'),
-      ),
-    );
+      h(Button, { type: 'button', variant: 'outline', size: 'sm', 'data-wisle-action': 'signout', loading: state.busy, feedback: state.busy ? t('account.signingOut') : undefined, disabled: state.busy, onClick: () => void cloudStore.signOut() }, t('account.signOut')));
   }
   if (state.signInPending) {
-    return h(
-      'div',
-      { className: 'dshc-row', 'data-cloud-oauth-pending': 'true' },
+    return h('div', { className: 'dshc-row', 'data-cloud-oauth-pending': 'true' },
       state.authorizeUrl
-        ? h(
-          Button,
-          {
-            type: 'button',
-            variant: 'outline',
-            size: 'sm',
-            'data-wisle-action': 'open-auth',
-            onClick: () => cloudStore.openExternalUrl?.(state.authorizeUrl),
-          },
-          t('account.wisleOpenAuth'),
-        )
+        ? h(Button, { type: 'button', variant: 'outline', size: 'sm', 'data-wisle-action': 'open-auth', onClick: () => cloudStore.openExternalUrl?.(state.authorizeUrl) }, t('account.wisleOpenAuth'))
         : null,
-      h(
-        Button,
-        {
-          type: 'button',
-          variant: 'ghost',
-          size: 'sm',
-          'data-wisle-action': 'cancel',
-          'data-cloud-action': 'cancel-oauth',
-          disabled: Boolean(state.busy),
-          onClick: () => void cloudStore.cancelSignIn?.(),
-        },
-        t('account.oauthCancel'),
-      ),
-    );
+      h(Button, { type: 'button', variant: 'ghost', size: 'sm', 'data-wisle-action': 'cancel', 'data-cloud-action': 'cancel-oauth', disabled: Boolean(state.busy), onClick: () => void cloudStore.cancelSignIn?.() }, t('account.oauthCancel')));
   }
-  return h(
-    Button,
-    {
-      type: 'button',
-      variant: 'primary',
-      size: 'md',
-      className: 'dshc-btnPrimary',
-      'data-wisle-action': oauthDisabled ? 'open-server-modal' : 'signin',
-      loading: Boolean(state.busy),
-      feedback: state.busy ? t('account.signingIn') : undefined,
-      disabled: !cloudStore.isAvailable() || Boolean(state.busy),
-      onClick: onPrimarySignIn,
-    },
-    oauthDisabled ? t('account.wislePasswordSignIn') : t('account.wisleSignIn'),
-  );
+  return h(Button, { type: 'button', variant: 'primary', size: 'md', className: 'dshc-btnPrimary', 'data-wisle-action': oauthDisabled ? 'open-server-modal' : 'signin', loading: Boolean(state.busy), feedback: state.busy ? t('account.signingIn') : undefined, disabled: !cloudStore.isAvailable() || Boolean(state.busy), onClick: onPrimarySignIn },
+    oauthDisabled ? t('account.wislePasswordSignIn') : t('account.wisleSignIn'));
 }
 
 /** @param {{ state: Record<string, any>, meta: Record<string, any>, cloudStore: any, t: Function }} props */
 function WisleReconnectAction({ state, meta, cloudStore, t }) {
-  if (!state.signedIn || meta.hasDeviceAlert || state.tunnelConnected || typeof cloudStore?.reconnect !== 'function') {
-    return null;
-  }
+  if (!state.signedIn || meta.hasDeviceAlert || state.tunnelConnected || typeof cloudStore?.reconnect !== 'function') return null;
   const reconnecting = Boolean(state.busy || meta.tunnelReconnecting);
-  return h(
-    Button,
-    {
-      type: 'button',
-      variant: 'outline',
-      size: 'sm',
-      'data-wisle-action': 'reconnect',
-      loading: reconnecting,
-      feedback: reconnecting ? t('account.tunnelReconnecting') : undefined,
-      disabled: Boolean(state.busy),
-      onClick: () => void cloudStore.reconnect(),
-    },
-    meta.tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'),
-  );
+  return h(Button, { type: 'button', variant: 'outline', size: 'sm', 'data-wisle-action': 'reconnect', loading: reconnecting, feedback: reconnecting ? t('account.tunnelReconnecting') : undefined, disabled: Boolean(state.busy), onClick: () => void cloudStore.reconnect() },
+    meta.tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'));
 }
 
 /** @param {{ visible: boolean, onOpenServerModal: () => void, t: Function }} props */
 function CloudSandboxPausedBanner({ visible, onOpenServerModal, t }) {
   if (!visible) return null;
+  return h('div', { className: 'dshc-infoBanner', 'data-cloud-banner': 'sandbox-paused', role: 'status' },
+    h('div', { className: 'dshc-rowBetween' },
+      h('div', { className: 'dshc-col' },
+        h('strong', null, t('account.cloudSandboxPausedTitle')),
+        h('span', { className: 'dshc-caption' }, t('account.cloudSandboxPausedDesc'))),
+      h(Button, { type: 'button', variant: 'outline', size: 'sm', 'data-wisle-action': 'switch-self-hosted', onClick: onOpenServerModal }, t('account.cloudSandboxPausedAction'))));
+}
+
+/** @param {any} state @param {boolean} supported @param {any} share @param {Function} t */
+function resolveCloudShareStatusMeta(state, supported, share, t) {
+  const enabled = Boolean(share.enabled);
+  const corrupt = Boolean(share.corrupt);
+  const statusActive = share.status === 'online' || share.status === 'active' || Boolean(state.tunnelConnected);
+  const sharingOnline = supported && enabled && !corrupt && statusActive;
+  if (corrupt) return { statusLabel: t('cloudShare.statusOff'), statusTone: 'warning', statusAttr: 'off' };
+  if (sharingOnline) return { statusLabel: t('cloudShare.statusOnline'), statusTone: 'outline', statusAttr: 'online' };
+  if (supported && enabled) return { statusLabel: t('cloudShare.statusEnabledOffline'), statusTone: 'outline', statusAttr: 'enabled' };
+  return { statusLabel: t('cloudShare.statusOff'), statusTone: 'outline', statusAttr: 'off' };
+}
+
+/**
+ * Top-level Cloud Sharing toggle and scope summary inside signed-in `WisleAccountCard`.
+ * @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props
+ */
+function CloudShareControlPanel({ state, cloudStore, t }) {
+  const supported = state.serverInfo?.capabilities?.cloudSharing !== false;
+  const share = state.cloudShare || {};
+  const enabled = Boolean(share.enabled);
+  const preventSleep = Boolean(share.preventSleep);
+  const { statusLabel, statusTone, statusAttr } = resolveCloudShareStatusMeta(state, supported, share, t);
+
   return h(
     'div',
-    { className: 'dshc-infoBanner', 'data-cloud-banner': 'sandbox-paused', role: 'status' },
+    { className: 'dshc-shareBox', 'data-cloud-section': 'cloud-share' },
     h(
       'div',
       { className: 'dshc-rowBetween' },
       h(
         'div',
-        { className: 'dshc-col' },
-        h('strong', null, t('account.cloudSandboxPausedTitle')),
-        h('span', { className: 'dshc-caption' }, t('account.cloudSandboxPausedDesc')),
+        { className: 'dshc-row' },
+        h('span', { className: 'dshc-fieldLabel' }, t('cloudShare.title')),
+        h(Tag, { tone: statusTone, 'data-cloud-share-status': statusAttr }, statusLabel),
       ),
       h(
-        Button,
+        'button',
         {
           type: 'button',
-          variant: 'outline',
-          size: 'sm',
-          'data-wisle-action': 'switch-self-hosted',
-          onClick: onOpenServerModal,
+          role: 'switch',
+          'aria-checked': enabled,
+          'aria-label': t('cloudShare.title'),
+          className: 'dshc-shareSwitch',
+          'data-cloud-action': 'toggle-cloud-share',
+          disabled: Boolean(state.busy || !supported),
+          onClick: () => {
+            void cloudStore.cloudShareSet?.({ enabled: !enabled, preventSleep, preventSuspendWhenSharing: preventSleep });
+          },
         },
-        t('account.cloudSandboxPausedAction'),
+        h('span', { className: 'dshc-shareSwitchThumb', 'aria-hidden': 'true' }),
       ),
     ),
+    h('div', { className: 'dshc-caption' }, t('cloudShare.desc')),
+    h('div', { className: 'dshc-caption' }, t('cloudShare.scopeHint')),
+    !supported
+      ? h('div', { className: 'dshc-caption', 'data-cloud-share-unsupported': 'true' }, t('cloudShare.serverUnsupported'))
+      : null,
+    share.corrupt
+      ? h('div', { className: 'dshc-error', 'data-cloud-share-corrupt': 'true' }, t('cloudShare.exclusionsCorrupt'))
+      : null,
+    supported && enabled
+      ? h(
+        'label',
+        { className: 'dshc-checkLabel', 'data-cloud-action': 'toggle-prevent-sleep' },
+        h('input', {
+          type: 'checkbox',
+          checked: preventSleep,
+          disabled: Boolean(state.busy),
+          onChange: (/** @type {any} */ e) => {
+            const checked = Boolean(e?.target?.checked);
+            void cloudStore.cloudShareSet?.({ enabled: true, preventSleep: checked, preventSuspendWhenSharing: checked });
+          },
+        }),
+        h('span', null, t('cloudShare.preventSleep')),
+      )
+      : null,
+  );
+}
+
+/**
+ * Opt-in Plane B Account Profile & Extensions Sync toggle & Sync Now action
+ * inside signed-in `WisleAccountCard` (below Cloud Sharing, orthogonal to live sharing).
+ * @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props
+ */
+function AccountProfileSyncPanel({ state, cloudStore, t }) {
+  const ps = state.profileSync || {};
+  const enabled = Boolean(ps.enabled);
+  const syncing = Boolean(ps.syncing);
+  const hubReady = ps.accountHubReady !== undefined ? Boolean(ps.accountHubReady) : Boolean(state.accountHubSpaceId || state.user?.accountHubSpaceId);
+  const statusLabel = syncing ? t('profileSync.statusSyncing') : (enabled ? t('profileSync.statusOn') : t('profileSync.statusOff'));
+  const statusAttr = syncing ? 'syncing' : (enabled ? 'on' : 'off');
+  const lastSyncLabel = ps.lastSyncAtMs
+    ? t('profileSync.lastSynced', { time: new Date(ps.lastSyncAtMs).toLocaleTimeString() })
+    : t('profileSync.neverSynced');
+
+  return h('div', { className: 'dshc-shareBox', 'data-cloud-section': 'profile-sync' },
+    h('div', { className: 'dshc-rowBetween' },
+      h('div', { className: 'dshc-row' },
+        h('span', { className: 'dshc-fieldLabel' }, t('profileSync.title')),
+        h(Tag, { tone: 'outline', 'data-profile-sync-status': statusAttr }, statusLabel)),
+      h('button', {
+        type: 'button', role: 'switch', 'aria-checked': enabled, 'aria-label': t('profileSync.title'),
+        className: 'dshc-shareSwitch', 'data-cloud-action': 'toggle-profile-sync',
+        disabled: Boolean(state.busy || syncing || (!enabled && !hubReady)),
+        onClick: () => { void cloudStore.cloudProfileSyncSet?.({ enabled: !enabled }); },
+      }, h('span', { className: 'dshc-shareSwitchThumb', 'aria-hidden': 'true' }))),
+    h('div', { className: 'dshc-caption' }, t('profileSync.desc')),
+    !hubReady && !enabled ? h('div', { className: 'dshc-caption', 'data-profile-sync-hub-unavailable': 'true' }, t('profileSync.hubUnavailable')) : null,
+    ps.lastError ? h('div', { className: 'dshc-error', 'data-profile-sync-error': 'true' }, ps.lastError) : null,
+    enabled
+      ? h('div', { className: 'dshc-rowBetween' },
+        h('span', { className: 'dshc-caption' }, lastSyncLabel),
+        h(Button, {
+          type: 'button', variant: 'outline', size: 'sm', 'data-cloud-action': 'sync-profile-now',
+          loading: syncing, disabled: Boolean(state.busy || syncing),
+          onClick: () => { void cloudStore.cloudProfileSyncNow?.(); },
+        }, t('profileSync.syncNow')))
+      : null);
+}
+
+/** @param {any} dev @param {string} deviceId @param {string} machineId @param {string} currentDeviceId @param {string} currentMachineId */
+function isCurrentAccountDevice(dev, deviceId, machineId, currentDeviceId, currentMachineId) {
+  if (dev?.isCurrent || dev?.current) return true;
+  if (currentDeviceId && deviceId === currentDeviceId) return true;
+  return Boolean(currentMachineId && machineId && machineId === currentMachineId);
+}
+
+/** @param {any} dev @param {boolean} online @param {boolean} isCurrent @param {boolean} localSharing */
+function isDeviceActivelySharing(dev, online, isCurrent, localSharing) {
+  if (!online) return false;
+  if (dev?.cloudSharing === true || dev?.cloudShareEnabled === true || dev?.sharing === true) return true;
+  return Boolean(isCurrent && localSharing);
+}
+
+/** @param {any} dev @param {number} idx @param {any[]} devices @param {any} state @param {string} currentDeviceId @param {string} currentMachineId @param {boolean} localSharing @param {Function} t */
+function resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, currentMachineId, localSharing, t) {
+  const rec = dev && typeof dev === 'object' ? dev : {};
+  const deviceId = String(rec.deviceId || rec.id || idx);
+  const machineId = String(rec.machineId || '').trim();
+  const rawName = String(rec.alias || rec.name || rec.hostname || deviceId);
+  const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices);
+  const isCurrent = isCurrentAccountDevice(rec, deviceId, machineId, currentDeviceId, currentMachineId);
+  const online = isCurrent ? Boolean(state.tunnelConnected || isDeviceOnline(rec)) : isDeviceOnline(rec);
+  const isSharing = isDeviceActivelySharing(rec, online, isCurrent, localSharing);
+  const platformLabel = formatDevicePlatformLabel(rec.platform || rec.os);
+  const metaText = [platformLabel, online ? t('cloudShare.deviceOnline') : t('cloudShare.deviceOffline')].filter(Boolean).join(' · ');
+  return { deviceId, displayName, isCurrent, online, isSharing, metaText };
+}
+
+/** @param {{ dev: any, idx: number, devices: any[], state: any, currentDeviceId: string, currentMachineId: string, localSharing: boolean, t: Function }} props */
+function AccountDeviceSummaryRow({ dev, idx, devices, state, currentDeviceId, currentMachineId, localSharing, t }) {
+  const row = resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, currentMachineId, localSharing, t);
+  return h(
+    'div',
+    {
+      className: 'dshc-listItem dshc-accountDeviceRow',
+      'data-account-device-id': row.deviceId,
+      'data-account-device-online': row.online ? 'true' : 'false',
+    },
+    h(
+      'div',
+      { className: 'dshc-row dshc-grow' },
+      h('span', { className: row.online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { className: 'dshc-col dshc-grow' },
+        h('span', { className: 'dshc-accountDeviceName' }, row.displayName),
+        h('span', { className: 'dshc-caption' }, row.metaText),
+      ),
+    ),
+    h(
+      'div',
+      { className: 'dshc-row' },
+      row.isCurrent ? h(Tag, { tone: 'outline' }, t('cloudShare.deviceCurrent')) : null,
+      row.isSharing ? h(Tag, { tone: 'outline', 'data-device-sharing': 'true' }, t('cloudShare.statusSharingBadge')) : null,
+    ),
+  );
+}
+
+/**
+ * Promoted same-account devices status summary directly below Cloud Sharing toggle.
+ * Keeps revocation & trust grants inside collapsed `高级与安全设置`.
+ * @param {{ state: Record<string, any>, t: Function }} props
+ */
+function AccountDevicesSummaryPanel({ state, t }) {
+  const devices = Array.isArray(state.devices) ? state.devices : [];
+  const currentDeviceId = String(state.deviceState?.deviceId || '').trim();
+  const currentMachineId = String(state.machineId || state.cloudShare?.machineId || '').trim();
+  const localSharing = Boolean(state.cloudShare?.enabled && !state.cloudShare?.corrupt && state.tunnelConnected);
+
+  return h(
+    'div',
+    { className: 'dshc-col', 'data-cloud-section': 'account-devices' },
+    h('div', { className: 'dshc-fieldLabel' }, t('cloudShare.devicesTitle')),
+    devices.length === 0
+      ? h('div', { className: 'dshc-caption' }, t('cloudShare.devicesEmpty'))
+      : h(
+        'div',
+        { className: 'dshc-list' },
+        devices.map((dev, idx) => h(AccountDeviceSummaryRow, {
+          key: String(dev?.deviceId || dev?.id || idx),
+          dev,
+          idx,
+          devices,
+          state,
+          currentDeviceId,
+          currentMachineId,
+          localSharing,
+          t,
+        })),
+      ),
   );
 }
 
@@ -381,6 +500,10 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             : null,
           h(DeviceStatusBanner, { state, cloudStore, t }),
           h(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
+          h('div', { className: 'dshc-divider' }),
+          h(CloudShareControlPanel, { state, cloudStore, t }),
+          h(AccountProfileSyncPanel, { state, cloudStore, t }),
+          h(AccountDevicesSummaryPanel, { state, t }),
           h('div', { className: 'dshc-divider' }),
             h(
               SafeDisclosureRow,

@@ -34,6 +34,14 @@ function mount() {
   render(<HarnessRestartRow {...props} />)
 }
 
+async function mountReady() {
+  mount()
+  await waitFor(() => {
+    expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('disabled', false)
+    expect(screen.getByRole('button', { name: 'Max restart attempts' })).toHaveProperty('disabled', false)
+  })
+}
+
 function loadedShell(saveConfig: () => Promise<object>) {
   ;(window as Window & { shell?: unknown }).shell = {
     getConfig: async () => ({
@@ -50,8 +58,8 @@ describe('HarnessRestartRow', () => {
     let resolveSave: (value: object) => void = () => {}
     const saveConfig = vi.fn(() => new Promise<object>((resolve) => { resolveSave = resolve }))
     loadedShell(saveConfig)
-    mount()
-    const toggle = await screen.findByRole('switch', { name: 'Enable auto-restart' })
+    await mountReady()
+    const toggle = screen.getByRole('switch', { name: 'Enable auto-restart' })
     expect(toggle).toHaveProperty('checked', true)
 
     fireEvent.click(toggle)
@@ -74,8 +82,7 @@ describe('HarnessRestartRow', () => {
     let resolveSave: (value: object) => void = () => {}
     const saveConfig = vi.fn(() => new Promise<object>((resolve) => { resolveSave = resolve }))
     loadedShell(saveConfig)
-    mount()
-    await screen.findByRole('button', { name: 'Max restart attempts' })
+    await mountReady()
 
     fireEvent.click(screen.getByRole('button', { name: 'Max restart attempts' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '5' }))
@@ -95,8 +102,8 @@ describe('HarnessRestartRow', () => {
     let rejectSave: (reason: Error) => void = () => {}
     const saveConfig = vi.fn(() => new Promise<object>((_resolve, reject) => { rejectSave = reject }))
     loadedShell(saveConfig)
-    mount()
-    const toggle = await screen.findByRole('switch', { name: 'Enable auto-restart' })
+    await mountReady()
+    const toggle = screen.getByRole('switch', { name: 'Enable auto-restart' })
     fireEvent.click(toggle)
     expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('checked', false)
     await act(async () => { rejectSave(new Error('disk full')) })
@@ -108,8 +115,7 @@ describe('HarnessRestartRow', () => {
     const resolvers: Array<(value: object) => void> = []
     const saveConfig = vi.fn(() => new Promise<object>((resolve) => { resolvers.push(resolve) }))
     loadedShell(saveConfig)
-    mount()
-    await screen.findByRole('switch', { name: 'Enable auto-restart' })
+    await mountReady()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable auto-restart' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Enable auto-restart' }))
     expect(saveConfig).toHaveBeenCalledTimes(2)
@@ -124,8 +130,7 @@ describe('HarnessRestartRow', () => {
     const rejectors: Array<(reason: Error) => void> = []
     const saveConfig = vi.fn(() => new Promise<object>((_resolve, reject) => { rejectors.push(reject) }))
     loadedShell(saveConfig)
-    mount()
-    await screen.findByRole('switch', { name: 'Enable auto-restart' })
+    await mountReady()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable auto-restart' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Enable auto-restart' }))
     await act(async () => { rejectors[0]!(new Error('stale')) })
@@ -143,8 +148,8 @@ describe('HarnessRestartRow', () => {
         harnessRestartBaseDelayMs: 1000,
       }),
     }
-    mount()
-    const toggle = await screen.findByRole('switch', { name: 'Enable auto-restart' })
+    await mountReady()
+    const toggle = screen.getByRole('switch', { name: 'Enable auto-restart' })
     fireEvent.click(toggle)
     expect(screen.getByRole('switch', { name: 'Enable auto-restart' })).toHaveProperty('checked', true)
   })

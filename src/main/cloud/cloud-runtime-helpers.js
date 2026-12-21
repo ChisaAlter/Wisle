@@ -114,6 +114,43 @@ function saveServerPreference(userDataDir, mode, serverOrigin) {
 }
 
 /**
+ * Normalize optional non-empty space/user identifier without control characters.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+function normalizeOptionalSpaceId(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= 256 && !/[\0\r\n]/.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Verify and resolve the signed-in user's single-owner personal Account Hub space ID.
+ * Fails closed (`null`) whenever `session.accountHubSpaceId` is missing, not found in
+ * `spaces`, is not `kind === 'personal'`, has a non-owner role, or fails ownership
+ * verification against `session.userId`. NEVER falls back to `spaces[0]`.
+ * @param {Record<string, any> | null | undefined} session
+ * @param {Array<Record<string, any>> | null | undefined} spaces
+ * @returns {string | null}
+ */
+function resolveVerifiedAccountHubSpaceId(session, spaces) {
+  if (!isPlainObject(session) || !Array.isArray(spaces) || spaces.length === 0) return null;
+  const hubId = normalizeOptionalSpaceId(session.accountHubSpaceId);
+  const sessionUserId = normalizeOptionalSpaceId(session.userId);
+  if (!hubId || !sessionUserId) return null;
+  const matched = spaces.find((sp) => (
+    isPlainObject(sp)
+    && (normalizeOptionalSpaceId(sp.id) === hubId || normalizeOptionalSpaceId(sp.spaceId) === hubId)
+  ));
+  if (!matched || matched.kind !== 'personal') return null;
+  if (hasOwn(matched, 'role') && matched.role !== undefined && matched.role !== 'owner') return null;
+  if (hasOwn(matched, 'ownerUserId') && matched.ownerUserId !== undefined) {
+    return normalizeOptionalSpaceId(matched.ownerUserId) === sessionUserId ? hubId : null;
+  }
+  return matched.role === 'owner' ? hubId : null;
+}
+
+/**
  * Normalize a SpaceSummary entry while preserving fields and defaulting `sandboxMachineSize`.
  * @param {any} space
  */
@@ -190,6 +227,8 @@ function formatCloudRuntimeState({
   sessionExpiredReason = '',
   subscriptionSyncVersion = 0,
 }) {
+  const normalizedSpaces = spaces.map((s) => normalizeSpaceSummary(s));
+  const accountHubSpaceId = resolveVerifiedAccountHubSpaceId(activeSession, normalizedSpaces);
   return {
     signedIn: Boolean(activeSession && activeSession.accessToken),
     signInPending,
@@ -210,7 +249,8 @@ function formatCloudRuntimeState({
       }
       : null,
     activeSpaceId,
-    spaces: spaces.map((s) => normalizeSpaceSummary(s)),
+    accountHubSpaceId,
+    spaces: normalizedSpaces,
     deviceState,
     trustMode: {
       mode: trust.mode,
@@ -239,6 +279,21 @@ function hasCompleteSignInUser(user) {
 }
 
 /**
+ * Merge `/api/v1/auth/me` response fields into sign-in profile state.
+ * @param {{ user: Record<string, any> | null, resolvedSpaces: Array<Record<string, any>>, defaultSpace: Record<string, any> | null, accountHubSpaceId: string | null }} state
+ * @param {any} me
+ */
+function mergeAuthMeIntoSignInProfile(state, me) {
+  if (isPlainObject(me?.user)) state.user = me.user;
+  if (Array.isArray(me?.spaces) && me.spaces.length > 0) state.resolvedSpaces = me.spaces;
+  if (!state.defaultSpace && isPlainObject(me?.activeSpace) && state.resolvedSpaces.length === 0) {
+    state.resolvedSpaces = [me.activeSpace];
+  }
+  const meHub = normalizeOptionalSpaceId(me?.accountHubSpaceId);
+  if (meHub) state.accountHubSpaceId = meHub;
+}
+
+/**
  * Hydrate missing user profile fields (`avatarUrl`, `username`) or space list from `/api/v1/auth/me`.
  * @param {{ fetchCurrentUser: (origin: string, token: string) => Promise<any> }} apiClient
  * @param {string} cleanOrigin
@@ -246,22 +301,21 @@ function hasCompleteSignInUser(user) {
  * @param {Record<string, any>} authPayload
  */
 async function resolveSignInProfile(apiClient, cleanOrigin, accessToken, authPayload) {
-  let user = isPlainObject(authPayload.user) ? authPayload.user : null;
-  let resolvedSpaces = Array.isArray(authPayload.spaces) ? authPayload.spaces : [];
   const defaultSpace = isPlainObject(authPayload.defaultSpace) ? authPayload.defaultSpace : null;
-  if (defaultSpace && resolvedSpaces.length === 0) resolvedSpaces = [defaultSpace];
-  if (hasCompleteSignInUser(user) && resolvedSpaces.length > 0) {
-    return { user, resolvedSpaces, defaultSpace };
-  }
+  const initialSpaces = Array.isArray(authPayload.spaces) ? authPayload.spaces : [];
+  const state = {
+    user: isPlainObject(authPayload.user) ? authPayload.user : null,
+    resolvedSpaces: defaultSpace && initialSpaces.length === 0 ? [defaultSpace] : initialSpaces,
+    defaultSpace,
+    accountHubSpaceId: normalizeOptionalSpaceId(authPayload.accountHubSpaceId),
+  };
+  if (hasCompleteSignInUser(state.user) && state.resolvedSpaces.length > 0 && state.accountHubSpaceId) return state;
   try {
-    const me = await apiClient.fetchCurrentUser(cleanOrigin, accessToken);
-    if (isPlainObject(me?.user)) user = me.user;
-    if (Array.isArray(me?.spaces) && me.spaces.length > 0) resolvedSpaces = me.spaces;
-    if (!defaultSpace && isPlainObject(me?.activeSpace) && resolvedSpaces.length === 0) resolvedSpaces = [me.activeSpace];
+    mergeAuthMeIntoSignInProfile(state, await apiClient.fetchCurrentUser(cleanOrigin, accessToken));
   } catch (error) {
-    if (!user) throw error;
+    if (!state.user) throw error;
   }
-  return { user, resolvedSpaces, defaultSpace };
+  return state;
 }
 
 /**
@@ -429,40 +483,24 @@ function createAuthAttemptController({ oauthPkce, emitStateChanged }) {
   let seq = 0;
   /** @type {{ gen: number, kind: 'browser' | 'password', pendingBrowser: boolean, authorizeUrl: string | null } | null} */
   let active = null;
-
   /** @param {number} gen */
-  function isCurrent(gen) {
-    return active?.gen === gen;
-  }
-
+  const isCurrent = (gen) => active?.gen === gen;
   /** @param {number} gen */
-  function assertCurrent(gen) {
-    if (!isCurrent(gen)) {
-      throw createCloudError('OAUTH_CANCELLED', 'OAuth sign-in cancelled');
-    }
-  }
-
-  function getPendingState() {
+  const assertCurrent = (gen) => { if (!isCurrent(gen)) throw createCloudError('OAUTH_CANCELLED', 'OAuth sign-in cancelled'); };
+  const getPendingState = () => {
     const pendingBrowser = Boolean(active?.pendingBrowser);
-    return {
-      signInPending: pendingBrowser,
-      pendingAuthorizeUrl: pendingBrowser ? active?.authorizeUrl || null : null,
-    };
-  }
-
+    return { signInPending: pendingBrowser, pendingAuthorizeUrl: pendingBrowser ? active?.authorizeUrl || null : null };
+  };
   /** @param {'browser' | 'password'} kind */
   async function begin(kind) {
     const gen = ++seq;
     const hadPending = Boolean(active && (active.pendingBrowser || active.authorizeUrl));
     active = { gen, kind, pendingBrowser: false, authorizeUrl: null };
-    if (hadPending) {
-      emitStateChanged();
-    }
+    if (hadPending) emitStateChanged();
     await oauthPkce.dispose();
     assertCurrent(gen);
     return gen;
   }
-
   /** @param {number} gen */
   function enterBrowserWait(gen) {
     assertCurrent(gen);
@@ -471,33 +509,21 @@ function createAuthAttemptController({ oauthPkce, emitStateChanged }) {
     active.authorizeUrl = null;
     emitStateChanged();
   }
-
   /** @param {number} gen @param {import('./oauth-pkce').OAuthPkceFlowHandle} flow */
   function onFlowReady(gen, flow) {
-    if (!isCurrent(gen) || !active) {
-      void flow.cancel('OAuth sign-in cancelled').catch(() => undefined);
-      return;
-    }
+    if (!isCurrent(gen) || !active) { void flow.cancel('OAuth sign-in cancelled').catch(() => undefined); return; }
     active.authorizeUrl = typeof flow.authorizationUrl === 'string' ? flow.authorizationUrl : null;
     emitStateChanged();
   }
-
   /** @param {number} gen */
-  function commitIfCurrent(gen) {
-    assertCurrent(gen);
-    active = null;
-  }
-
+  const commitIfCurrent = (gen) => { assertCurrent(gen); active = null; };
   /** @param {number} gen */
   function clearIfCurrent(gen) {
     if (!isCurrent(gen)) return;
     const hadPending = Boolean(active && (active.pendingBrowser || active.authorizeUrl));
     active = null;
-    if (hadPending) {
-      emitStateChanged();
-    }
+    if (hadPending) emitStateChanged();
   }
-
   async function invalidate() {
     seq += 1;
     const hadPending = Boolean(active && (active.pendingBrowser || active.authorizeUrl));
@@ -505,18 +531,7 @@ function createAuthAttemptController({ oauthPkce, emitStateChanged }) {
     await oauthPkce.dispose();
     return hadPending;
   }
-
-  return {
-    getPendingState,
-    isCurrent,
-    assertCurrent,
-    begin,
-    enterBrowserWait,
-    onFlowReady,
-    commitIfCurrent,
-    clearIfCurrent,
-    invalidate,
-  };
+  return { getPendingState, isCurrent, assertCurrent, begin, enterBrowserWait, onFlowReady, commitIfCurrent, clearIfCurrent, invalidate };
 }
 
 /**
@@ -581,9 +596,11 @@ function computeNextSpacesSync(prevSpaces, prevActiveSpaceId, me) {
     activeSpaceId = current;
   }
   const spaceIdChanged = activeSpaceId !== prevActiveSpaceId;
+  const accountHubSpaceId = normalizeOptionalSpaceId(me?.accountHubSpaceId);
   return {
     spaces,
     activeSpaceId,
+    accountHubSpaceId,
     changed: spacesChanged || spaceIdChanged,
   };
 }
@@ -761,6 +778,7 @@ module.exports = {
   loadServerPreference,
   saveServerPreference,
   formatCloudRuntimeState,
+  resolveVerifiedAccountHubSpaceId,
   normalizeSpaceSummary,
   mergeUpdatedSpace,
   resolveSignInProfile,

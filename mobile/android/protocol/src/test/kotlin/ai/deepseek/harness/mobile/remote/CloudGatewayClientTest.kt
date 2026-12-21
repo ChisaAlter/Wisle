@@ -693,6 +693,225 @@ class CloudGatewayClientTest {
         }
     }
 
+    @Test
+    fun authMeParsesAccountHubSpaceIdAndLegacySerializedRecordDefaultsCleanly() = runBlocking {
+        val server = MockCloudServer(expectedJwt = "jwt_valid_123")
+        server.accountHubSpaceId = "spc_personal"
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        try {
+            val api = OkHttpCloudGatewayApi(http)
+            val topLevel = api.loginWithToken(server.baseUrl, "jwt_valid_123")
+            assertEquals("spc_personal", topLevel.accountHubSpaceId)
+            assertEquals("spc_personal", topLevel.verifiedAccountHubSpaceId())
+            assertEquals("spc_personal", topLevel.resolvePreferredCloudSpaceId())
+            assertEquals("spc_team", topLevel.resolvePreferredCloudSpaceId("spc_team"))
+
+            // Fallback to user.accountHubSpaceId when top-level field is absent
+            server.accountHubSpaceId = ""
+            server.userAccountHubSpaceId = "spc_personal"
+            val fromUser = api.loginWithToken(server.baseUrl, "jwt_valid_123")
+            assertEquals("spc_personal", fromUser.accountHubSpaceId)
+            assertEquals("spc_personal", fromUser.verifiedAccountHubSpaceId())
+
+            // Fail-closed verification when accountHubSpaceId points to a team space
+            val teamHub = fromUser.copy(accountHubSpaceId = "spc_team", activeSpaceId = "spc_team")
+            assertEquals("", teamHub.verifiedAccountHubSpaceId())
+            assertEquals("spc_team", teamHub.resolvePreferredCloudSpaceId())
+            assertEquals("spc_personal", teamHub.resolveAccountHubTargetSpaceId())
+
+            // Backward-compatible deserialization of older CloudSessionRecord lacking accountHubSpaceId
+            val legacyJson = """{"serverOrigin":"https://wisle.net","accessToken":"tok_legacy","activeSpaceId":"spc_old"}"""
+            val decoded = lenientJson.decodeFromString(CloudSessionRecord.serializer(), legacyJson)
+            assertEquals("", decoded.accountHubSpaceId)
+            assertEquals("spc_old", decoded.activeSpaceId)
+        } finally {
+            server.close()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun fetchDevicesParsesCanonicalOnlineStatesAndFallsBackGracefullyOn404() = runBlocking {
+        val server = MockCloudServer(expectedJwt = "jwt_valid_123")
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        val mchA = "mch_0123456789abcdef0123456789ab00a1"
+        val mchB = "mch_0123456789abcdef0123456789ab00b2"
+        val mchC = "mch_0123456789abcdef0123456789ab00c3"
+        val mchD = "mch_0123456789abcdef0123456789ab00d4"
+        server.devicesDb.addAll(
+            listOf(
+                obj(
+                    "deviceId" to "dev_1",
+                    "machineId" to mchA,
+                    "name" to "Office Mac",
+                    "platform" to "darwin",
+                    "cloudShareEnabled" to true,
+                    "status" to "online_idle",
+                ),
+                obj(
+                    "deviceId" to "dev_2",
+                    "machineId" to mchB,
+                    "name" to "Build PC",
+                    "platform" to "win32",
+                    "cloudShareEnabled" to true,
+                    "status" to "busy",
+                    "online" to true,
+                ),
+                obj(
+                    "deviceId" to "dev_3",
+                    "machineId" to mchC,
+                    "name" to "Sleeping Laptop",
+                    "platform" to "darwin",
+                    "cloudShareEnabled" to true,
+                    "status" to "paired_offline",
+                    "online" to true,
+                ),
+                obj(
+                    "deviceId" to "dev_4",
+                    "machineId" to mchD,
+                    "name" to "Revoked Box",
+                    "platform" to "linux",
+                    "cloudShareEnabled" to true,
+                    "status" to "revoked",
+                    "online" to true,
+                ),
+            ),
+        )
+        try {
+            val api = OkHttpCloudGatewayApi(http)
+            val devices = api.fetchDevices(server.baseUrl, "jwt_valid_123", spaceId = "spc_personal")
+            assertEquals(4, devices.size)
+            val onlineShared = devices.filter { it.isOnlineShared }
+            assertEquals(listOf(mchA, mchB), onlineShared.map { it.machineId })
+            assertFalse(devices.first { it.machineId == mchC }.online)
+            assertFalse(devices.first { it.machineId == mchD }.online)
+            assertFalse(devices.first { it.machineId == mchD }.cloudShareEnabled)
+
+            server.devicesReturn404 = true
+            assertEquals(emptyList<CloudSharedDevice>(), api.fetchDevices(server.baseUrl, "jwt_valid_123"))
+        } finally {
+            server.close()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun devicesUpdatedStateFlowsAndDshBotsRpcAndEventsSubscribeDispatchAndUnknownFrameSafety() = runBlocking {
+        val server = MockCloudServer(expectedJwt = "jwt_valid_123")
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        val receivedEvents = CopyOnWriteArrayList<JsonObject>()
+        val client = CloudGatewayClient(
+            serverUrl = server.baseUrl,
+            accessToken = "jwt_valid_123",
+            spaceId = "spc_personal",
+            onMux = {},
+            http = http,
+            ownsHttpClient = false,
+        )
+        try {
+            client.connect()
+            val mchOnline = "mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            val mchOffline = "mch_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            val dummyWs = okhttp3.WebSocket::class.java.cast(
+                java.lang.reflect.Proxy.newProxyInstance(
+                    okhttp3.WebSocket::class.java.classLoader,
+                    arrayOf(okhttp3.WebSocket::class.java),
+                ) { _, method, _ ->
+                    when (method.returnType) {
+                        java.lang.Boolean.TYPE -> false
+                        java.lang.Integer.TYPE -> 0
+                        java.lang.Long.TYPE -> 0L
+                        else -> null
+                    }
+                },
+            )
+
+            // Full devices.updated snapshot
+            client.onMessage(
+                dummyWs,
+                obj(
+                    "type" to "devices.updated",
+                    "updatedAtMs" to 500L,
+                    "devices" to listOf(
+                        obj(
+                            "deviceId" to "dev_a",
+                            "machineId" to mchOnline,
+                            "name" to "Workstation",
+                            "platform" to "win32",
+                            "cloudShareEnabled" to true,
+                            "status" to "online_idle",
+                        ),
+                        obj(
+                            "deviceId" to "dev_b",
+                            "machineId" to mchOffline,
+                            "name" to "Home Mac",
+                            "platform" to "darwin",
+                            "cloudShareEnabled" to false,
+                            "status" to "online_idle",
+                        ),
+                    ),
+                ).toString(),
+            )
+            assertEquals(2, client.accountDevices.value.size)
+            assertEquals(listOf(mchOnline), client.onlineSharedDevices.value.map { it.machineId })
+
+            // Single-device update marks peer offline
+            client.onMessage(
+                dummyWs,
+                obj(
+                    "type" to "devices.updated",
+                    "updatedAtMs" to 600L,
+                    "machineId" to mchOnline,
+                    "status" to "paired_offline",
+                ).toString(),
+            )
+            assertTrue(client.onlineSharedDevices.value.isEmpty())
+
+            // Unknown future frame type must be ignored safely without closing connection
+            client.onMessage(dummyWs, """{"type":"future.unknown.frame","payload":{"x":1}}""")
+            assertTrue(client.connected)
+
+            // dshBotsRpc over standard dshd.host.rpc.response
+            val botsRes = client.dshBotsRpc("bots.list").objectValue()
+            assertEquals("bot_cloud_1", botsRes.objects("bots").first().string("id"))
+
+            // dshBotsRpc over dshBots.rpc.response frame variant
+            server.botsResponseFrameType = "dshBots.rpc.response"
+            val groupsRes = client.dshBotsRpc("bots.groups.list").objectValue()
+            assertEquals("grp_1", groupsRes.objects("groups").first().string("id"))
+
+            // dshBots.events subscribe, dispatch, and unsubscribe
+            val firstEvent = CompletableDeferred<JsonObject>()
+            val unsubscribe = client.addBotsEventListener { ev ->
+                receivedEvents.add(ev)
+                if (!firstEvent.isCompleted) firstEvent.complete(ev)
+            }
+            val got = withTimeout(5_000L) { firstEvent.await() }
+            assertEquals("bot.events_changed", got.string("type").ifBlank { got.string("kind") })
+            assertTrue(server.botsEventsSubscribeCount >= 1)
+
+            // Additional bots event frame variants
+            client.onMessage(dummyWs, """{"type":"dshBots.events.frame","payload":{"kind":"items.updated"}}""")
+            client.onMessage(dummyWs, """{"type":"dshd.bots.events.frame","payload":{"kind":"groups.updated"}}""")
+            client.onMessage(dummyWs, """{"type":"bot.events_changed","botIds":["bot_cloud_1"]}""")
+            assertEquals(4, receivedEvents.size)
+
+            unsubscribe()
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (server.botsEventsUnsubscribeCount < 1 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+            }
+            assertTrue(server.botsEventsUnsubscribeCount >= 1)
+        } finally {
+            client.close()
+            server.close()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
     private class MockCloudServer(private val expectedJwt: String) {
         private val serverSocket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val activeSockets = CopyOnWriteArrayList<Socket>()
@@ -703,9 +922,16 @@ class CloudGatewayClientTest {
         @Volatile var includeSubscription: Boolean = false
         @Volatile var subscriptionPlan: String = "free"
         @Volatile var linkedServersReturn404: Boolean = false
+        @Volatile var devicesReturn404: Boolean = false
+        @Volatile var accountHubSpaceId: String = ""
+        @Volatile var userAccountHubSpaceId: String = ""
+        @Volatile var botsResponseFrameType: String = "dshd.host.rpc.response"
+        @Volatile var botsEventsSubscribeCount: Int = 0
+        @Volatile var botsEventsUnsubscribeCount: Int = 0
         @Volatile var refreshTokenCalls: Int = 0
         @Volatile var lastRefreshIdempotencyKey: String = ""
         val linkedServersDb = CopyOnWriteArrayList<JsonObject>()
+        val devicesDb = CopyOnWriteArrayList<JsonObject>()
         val seenHttpRequests = CopyOnWriteArrayList<String>()
 
         val baseUrl: String = "http://127.0.0.1:${serverSocket.localPort}"
@@ -822,40 +1048,63 @@ class CloudGatewayClientTest {
                         if (headers["authorization"] != "Bearer $expectedJwt") {
                             401 to obj("ok" to false, "error" to obj("code" to "UNAUTHORIZED", "message" to "Bad token")).toString()
                         } else {
-                            200 to obj(
-                                "ok" to true,
-                                "data" to obj(
-                                    "user" to obj("id" to "usr_alice", "username" to "alice", "displayName" to "Alice"),
-                                    "activeSpace" to obj(
-                                        "id" to "spc_personal",
-                                        "name" to "Alice Personal",
-                                        "kind" to "personal",
-                                        "role" to "owner",
-                                        "ownerUserId" to "usr_alice",
-                                        "sandboxMachineSize" to "m_2c4g",
-                                        "sandboxConfigAllowed" to true,
-                                    ),
-                                    "spaces" to listOf(
-                                        obj(
-                                            "id" to "spc_personal",
-                                            "name" to "Alice Personal",
-                                            "kind" to "personal",
-                                            "role" to "owner",
-                                            "ownerUserId" to "usr_alice",
-                                            "sandboxMachineSize" to "m_2c4g",
-                                            "sandboxConfigAllowed" to true,
-                                        ),
-                                        obj(
-                                            "id" to "spc_team",
-                                            "name" to "Core Team",
-                                            "kind" to "team",
-                                            "role" to "member",
-                                            "ownerUserId" to "usr_bob",
-                                            "sandboxConfigAllowed" to false,
-                                        ),
-                                    ),
+                            val userFields = mutableMapOf<String, JsonElement>(
+                                "id" to JsonPrimitive("usr_alice"),
+                                "username" to JsonPrimitive("alice"),
+                                "displayName" to JsonPrimitive("Alice"),
+                            )
+                            if (userAccountHubSpaceId.isNotBlank()) {
+                                userFields["accountHubSpaceId"] = JsonPrimitive(userAccountHubSpaceId)
+                            }
+                            val meData = mutableMapOf<String, JsonElement>(
+                                "user" to JsonObject(userFields),
+                                "activeSpace" to obj(
+                                    "id" to "spc_personal",
+                                    "name" to "Alice Personal",
+                                    "kind" to "personal",
+                                    "role" to "owner",
+                                    "ownerUserId" to "usr_alice",
+                                    "sandboxMachineSize" to "m_2c4g",
+                                    "sandboxConfigAllowed" to true,
                                 ),
-                            ).toString()
+                                "spaces" to Json.parseToJsonElement(
+                                    obj(
+                                        "list" to listOf(
+                                            obj(
+                                                "id" to "spc_personal",
+                                                "name" to "Alice Personal",
+                                                "kind" to "personal",
+                                                "role" to "owner",
+                                                "ownerUserId" to "usr_alice",
+                                                "sandboxMachineSize" to "m_2c4g",
+                                                "sandboxConfigAllowed" to true,
+                                            ),
+                                            obj(
+                                                "id" to "spc_team",
+                                                "name" to "Core Team",
+                                                "kind" to "team",
+                                                "role" to "member",
+                                                "ownerUserId" to "usr_bob",
+                                                "sandboxConfigAllowed" to false,
+                                            ),
+                                        ),
+                                    ).toString(),
+                                ).objectValue()["list"]!!,
+                            )
+                            if (accountHubSpaceId.isNotBlank()) {
+                                meData["accountHubSpaceId"] = JsonPrimitive(accountHubSpaceId)
+                            }
+                            200 to obj("ok" to true, "data" to JsonObject(meData)).toString()
+                        }
+                    }
+
+                    method == "GET" && path == "/api/v1/devices" -> {
+                        if (devicesReturn404) {
+                            404 to obj("ok" to false, "error" to obj("code" to "NOT_FOUND", "message" to "Not found")).toString()
+                        } else if (headers["authorization"] != "Bearer $expectedJwt") {
+                            401 to obj("ok" to false, "error" to obj("code" to "UNAUTHORIZED", "message" to "Bad token")).toString()
+                        } else {
+                            200 to obj("ok" to true, "data" to obj("devices" to devicesDb.toList())).toString()
                         }
                     }
 
@@ -1524,10 +1773,35 @@ class CloudGatewayClientTest {
                             ).toString(),
                         )
                     }
+                    "dshBots.events.subscribe" -> {
+                        botsEventsSubscribeCount += 1
+                        sendWsText(
+                            output,
+                            obj(
+                                "type" to "dshBots.events",
+                                "payload" to obj("type" to "bot.events_changed", "spaceId" to spaceId),
+                            ).toString(),
+                        )
+                    }
+                    "dshBots.events.unsubscribe" -> {
+                        botsEventsUnsubscribeCount += 1
+                    }
                     "dshd.host.rpc.request" -> {
                         lastRpcSpaceId = frame.string("spaceId").ifBlank { spaceId }
                         val reqId = frame.string("requestId")
                         val resp = when (frame.string("method")) {
+                            "dshBots.rpc" -> {
+                                val botMethod = frame["payload"].objectValue().string("method")
+                                val botValue = when (botMethod) {
+                                    "bots.list" -> obj("bots" to listOf(obj("id" to "bot_cloud_1", "name" to "Cloud Whale")))
+                                    "bots.groups.list" -> obj("groups" to listOf(obj("id" to "grp_1", "name" to "Core Group")))
+                                    else -> obj("ok" to true)
+                                }
+                                obj(
+                                    "type" to botsResponseFrameType,
+                                    "payload" to obj("requestId" to reqId, "ok" to true, "value" to botValue),
+                                )
+                            }
                             "session.list" -> obj(
                                 "type" to "dshd.host.rpc.response",
                                 "payload" to obj(
@@ -1648,6 +1922,8 @@ class CloudGatewayClientTest {
     }
 
     companion object {
+        private val lenientJson = Json { ignoreUnknownKeys = true }
+
         private fun readHttpHeader(input: InputStream): String? {
             val out = ByteArrayOutputStream()
             var state = 0

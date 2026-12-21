@@ -5,69 +5,50 @@
  * sensitive path barriers, and 30-day `standing-grant` validation/matching.
  */
 
-const os = require('node:os');
 const path = require('node:path');
+const { constantTimeEqual } = require('../../shared/secret');
 const { isPathInside } = require('../workspace-authority');
-const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
+const { createCloudError, errorCodeOf, isPlainObject, normalizeNonEmptyId, sha256Base64Url } = require('./crypto-envelope');
 const { verifyRequestPackPaths } = require('./handoff-git');
+const { hasSensitivePathSegment, isSensitiveSecretPath } = require('./secret-file-barrier');
 
 const MAX_STANDING_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OWNER_LIVE_SHARE_ATTESTATION_SCHEME = 'wisle-owner-live-share-run-v1';
+
+const OWNER_LIVE_SHARE_RUN_METHODS = Object.freeze(new Set([
+  'host.session.create',
+  'host.session.prompt',
+  'host.session.cancel',
+  'host.events.result',
+  'host.dshBots.mutate',
+]));
 
 const READ_ONLY_METHODS = new Set([
-  'drive_status',
-  'folder_browse',
-  'fs.stat',
-  'fs.list',
-  'fs.read',
-  'git.status',
-  'git.diff',
-  'git.log',
-  'git.branch_list',
-  'worktree_list',
-  'handoff_probe',
-  'dev_loop_status',
-  'ports.list',
+  'drive_status', 'folder_browse', 'fs.stat', 'fs.list', 'fs.read', 'fs.readImage',
+  'git.status', 'git.diff', 'git.log', 'git.branch_list',
+  'worktree_list', 'handoff_probe', 'dev_loop_status', 'ports.list',
+  'host.session.page', 'host.session.projections', 'host.session.catalog',
+  'host.workspaceFiles.list', 'host.workspaceFiles.stat', 'host.workspaceFiles.read',
+  'host.workspaceFiles.readImage', 'host.workspaceFiles.changes', 'host.dshBots.read',
 ]);
 
 const RUN_METHODS = new Set([
-  'fs.write',
-  'fs.delete',
-  'subprocess.exec',
-  'subprocess.kill',
-  'pty.spawn',
-  'pty.write',
-  'pty.resize',
-  'pty.kill',
-  'worktree_ensure',
-  'worktree_archive',
-  'worktree_restore',
-  'worktree_delete',
-  'handoff_capture',
-  'handoff_restore',
-  'handoff_release',
-  'dev_loop_start',
-  'dev_loop_stop',
-  'ports.forward',
-  'ports.close',
-  'git.commit',
-  'git.checkout',
-  'git.stage_patch',
-  'git.unstage_patch',
+  'fs.write', 'fs.delete', 'subprocess.exec', 'subprocess.kill',
+  'pty.spawn', 'pty.write', 'pty.resize', 'pty.kill',
+  'worktree_ensure', 'worktree_archive', 'worktree_restore', 'worktree_delete',
+  'handoff_capture', 'handoff_restore', 'handoff_release',
+  'dev_loop_start', 'dev_loop_stop', 'ports.forward', 'ports.close',
+  'git.commit', 'git.checkout', 'git.stage_patch', 'git.unstage_patch',
+  'host.session.create', 'host.session.prompt', 'host.session.cancel',
+  'host.events.result', 'host.dshBots.mutate',
 ]);
 
 const COMPUTER_USE_METHODS = new Set([
-  'account.remote',
-  'screen.capture',
-  'screen.record',
-  'input.mouse',
-  'input.keyboard',
-  'window.focus',
+  'account.remote', 'screen.capture', 'screen.record',
+  'input.mouse', 'input.keyboard', 'window.focus',
 ]);
 
-const SUBPROCESS_COMMAND_METHODS = new Set([
-  'subprocess.exec',
-  'dev_loop_start',
-]);
+const SUBPROCESS_COMMAND_METHODS = new Set(['subprocess.exec', 'dev_loop_start']);
 
 const TIER_RANK = Object.freeze({
   'read-only': 1,
@@ -452,21 +433,130 @@ function findMatchingStandingGrant(grants, request, canonicalTier, currentMs) {
 }
 
 /**
- * Detect high-risk credential directories (`.ssh`, `.aws`, `.gnupg`, `.kube`)
- * for browse-level read-only paths outside workspace containment.
- * @param {string} candidatePath
- * @returns {boolean}
+ * @typedef {{
+ *   version: number, kind: 'owner-live-share-run', grantId: string,
+ *   spaceId: string | null, userId: string | null, machineId: string | null,
+ *   allowedMethods: string[], issuedAtMs: number, revokedAtMs: number | null,
+ *   localAttestation: { scheme: string, issuedAtMs: number, nonce: string, trustMode: string, digest: string },
+ * }} OwnerLiveShareRunGrantRecord
+ * @typedef {{
+ *   cloudShareEnabled: boolean, isAccountHubSpace: boolean, isSameOwnerActor: boolean,
+ *   spaceId?: string, accountHubSpaceId?: string, actorUserId?: string, ownerUserId?: string, machineId?: string,
+ * }} OwnerLiveShareContext
  */
+
+/** @param {unknown} method @returns {boolean} */
+function isOwnerLiveShareRunMethod(method) {
+  return typeof method === 'string' && OWNER_LIVE_SHARE_RUN_METHODS.has(method.trim());
+}
+
+/** @param {unknown} rawMethods @returns {string[]} */
+function validateOwnerLiveShareRunMethods(rawMethods) {
+  if (rawMethods === undefined) return [...OWNER_LIVE_SHARE_RUN_METHODS];
+  if (!Array.isArray(rawMethods) || rawMethods.length === 0) {
+    throw createCloudError('VALIDATION_ERROR', 'owner-live-share-run grant allowedMethods must be a non-empty array');
+  }
+  /** @type {string[]} */
+  const out = [];
+  for (const item of rawMethods) {
+    if (!isOwnerLiveShareRunMethod(item)) {
+      throw createCloudError('FORBIDDEN_OWNER_LIVE_SHARE_METHOD', `Method "${String(item)}" is forbidden in Owner Live-Share Run Grant`);
+    }
+    const clean = /** @type {string} */ (item).trim();
+    if (!out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+
+/** @param {Omit<OwnerLiveShareRunGrantRecord, 'localAttestation'>} grant @param {{ nonce: string, issuedAtMs: number, trustMode: string }} meta */
+function computeOwnerLiveShareGrantDigest(grant, meta) {
+  return sha256Base64Url(JSON.stringify({
+    version: grant.version, kind: grant.kind, grantId: grant.grantId,
+    spaceId: grant.spaceId, userId: grant.userId, machineId: grant.machineId,
+    allowedMethods: grant.allowedMethods, issuedAtMs: grant.issuedAtMs,
+    nonce: meta.nonce, attestationIssuedAtMs: meta.issuedAtMs, trustMode: meta.trustMode,
+  }));
+}
+
+/** @param {unknown} input @param {number} currentMs @returns {Omit<OwnerLiveShareRunGrantRecord, 'localAttestation'>} */
+function buildValidatedOwnerLiveShareRunGrant(input, currentMs) {
+  const safeInput = input === undefined || input === null ? {} : input;
+  if (!isPlainObject(safeInput)) {
+    throw createCloudError('VALIDATION_ERROR', 'owner-live-share-run grant input must be an object');
+  }
+  const issuedAtMs = typeof safeInput.issuedAtMs === 'number' && Number.isFinite(safeInput.issuedAtMs) && safeInput.issuedAtMs > 0
+    ? Math.trunc(safeInput.issuedAtMs)
+    : currentMs;
+  return {
+    version: 1,
+    kind: 'owner-live-share-run',
+    grantId: optionalFieldString(safeInput.grantId),
+    spaceId: optionalFieldString(safeInput.spaceId) || null,
+    userId: optionalFieldString(safeInput.userId) || null,
+    machineId: optionalFieldString(safeInput.machineId) || null,
+    allowedMethods: validateOwnerLiveShareRunMethods(safeInput.allowedMethods),
+    issuedAtMs,
+    revokedAtMs: null,
+  };
+}
+
+/** @param {unknown} raw @returns {OwnerLiveShareRunGrantRecord | null} */
+function parseActiveOwnerLiveShareRunGrant(raw) {
+  if (!isPlainObject(raw) || raw.version !== 1 || raw.kind !== 'owner-live-share-run') return null;
+  if (raw.revokedAtMs !== null && raw.revokedAtMs !== undefined) return null;
+  try {
+    const validated = buildValidatedOwnerLiveShareRunGrant(raw, 0);
+    if (!validated.grantId || validated.issuedAtMs <= 0 || !isPlainObject(raw.localAttestation)) return null;
+    const att = raw.localAttestation;
+    const scheme = optionalFieldString(att.scheme);
+    const nonce = optionalFieldString(att.nonce);
+    const trustMode = optionalFieldString(att.trustMode);
+    const digest = optionalFieldString(att.digest);
+    const issuedAtMs = typeof att.issuedAtMs === 'number' && Number.isFinite(att.issuedAtMs) ? Math.trunc(att.issuedAtMs) : 0;
+    if (scheme !== OWNER_LIVE_SHARE_ATTESTATION_SCHEME || !nonce || !trustMode || !digest || issuedAtMs <= 0) return null;
+    if (!constantTimeEqual(digest, computeOwnerLiveShareGrantDigest(validated, { nonce, issuedAtMs, trustMode }))) return null;
+    return { ...validated, localAttestation: { scheme, issuedAtMs, nonce, trustMode, digest } };
+  } catch {
+    return null;
+  }
+}
+
+/** @param {unknown} ctx @returns {ctx is OwnerLiveShareContext} */
+function isValidOwnerLiveShareContext(ctx) {
+  if (!isPlainObject(ctx)) return false;
+  if (ctx.cloudShareEnabled !== true || ctx.isAccountHubSpace !== true || ctx.isSameOwnerActor !== true) return false;
+  const spaceId = optionalFieldString(ctx.spaceId);
+  const hubSpaceId = optionalFieldString(ctx.accountHubSpaceId);
+  if (spaceId && hubSpaceId && spaceId !== hubSpaceId) return false;
+  const actorUserId = optionalFieldString(ctx.actorUserId);
+  const ownerUserId = optionalFieldString(ctx.ownerUserId);
+  return !(actorUserId && ownerUserId && actorUserId !== ownerUserId);
+}
+
+/** @param {OwnerLiveShareRunGrantRecord | null | undefined} grant @param {Record<string, unknown>} request @param {unknown} ownerLiveShareContext */
+function doesOwnerLiveShareGrantAuthorize(grant, request, ownerLiveShareContext) {
+  if (!grant || grant.revokedAtMs !== null || !isValidOwnerLiveShareContext(ownerLiveShareContext)) return false;
+  if (!isOwnerLiveShareRunMethod(request?.method)) return false;
+  if (!Array.isArray(grant.allowedMethods) || !grant.allowedMethods.includes(String(request.method).trim())) return false;
+  if (grant.spaceId) {
+    const effectiveSpace = optionalFieldString(request.spaceId) || optionalFieldString(ownerLiveShareContext.accountHubSpaceId) || optionalFieldString(ownerLiveShareContext.spaceId);
+    if (effectiveSpace !== grant.spaceId) return false;
+  }
+  if (grant.userId) {
+    const effectiveUser = optionalFieldString(ownerLiveShareContext.ownerUserId) || optionalFieldString(ownerLiveShareContext.actorUserId) || optionalFieldString(request.actorUserId);
+    if (effectiveUser !== grant.userId) return false;
+  }
+  const effectiveMachine = optionalFieldString(ownerLiveShareContext.machineId);
+  return !(grant.machineId && effectiveMachine && effectiveMachine !== grant.machineId);
+}
+
+/** @param {string} candidatePath @returns {boolean} */
 function isSensitiveUserCredentialPath(candidatePath) {
-  const home = os.homedir();
-  const resolved = path.resolve(candidatePath);
-  const sensitiveDirs = ['.ssh', '.aws', '.gnupg', '.kube'].map((name) => path.join(home, name));
-  if (sensitiveDirs.some((dir) => isPathInside(dir, resolved))) return true;
-  const segments = resolved.split(/[\\/]+/).map((s) => s.toLowerCase());
-  return segments.includes('.ssh') || segments.includes('.aws') || segments.includes('.gnupg');
+  return isSensitiveSecretPath(candidatePath);
 }
 
 const WORKSPACE_SCOPED_PREFIXES = ['fs.', 'git.', 'worktree_', 'handoff_'];
+const SCOPED_RELATIVE_ONLY_PREFIXES = ['host.workspaceFiles.', 'host.dshBots.'];
 
 const EMPTY_PATH_CHECK_OK = Object.freeze({
   ok: /** @type {const} */ (true),
@@ -483,6 +573,11 @@ function requiresWorkspaceScope(method) {
     || WORKSPACE_SCOPED_PREFIXES.some((prefix) => method.startsWith(prefix));
 }
 
+/** @param {string} method @returns {boolean} */
+function allowsRelativePathWithoutCwd(method) {
+  return SCOPED_RELATIVE_ONLY_PREFIXES.some((prefix) => method.startsWith(prefix));
+}
+
 /** @param {unknown} value @returns {string} */
 function trimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -491,89 +586,116 @@ function trimmedString(value) {
 /** @param {string} value @returns {string} */
 function normalizeComparableRelativePath(value) {
   let normalized = path.posix.normalize(value.trim().replaceAll('\\', '/'));
-  while (normalized.length > 1 && normalized.endsWith('/')) {
-    normalized = normalized.slice(0, -1);
-  }
+  while (normalized.length > 1 && normalized.endsWith('/')) normalized = normalized.slice(0, -1);
   if (normalized.startsWith('./')) normalized = normalized.slice(2);
   return normalized || '.';
 }
 
-/**
- * @param {unknown} raw
- * @param {string} failReason
- * @returns {{ ok: true, items: unknown[] } | { ok: false, reason: string }}
- */
+/** @param {unknown} raw @param {string} failReason @returns {{ ok: true, items: unknown[] } | { ok: false, reason: string }} */
 function parseOptionalPathArray(raw, failReason) {
   if (raw === undefined) return { ok: true, items: [] };
-  if (!Array.isArray(raw)) return { ok: false, reason: failReason };
-  return { ok: true, items: raw };
+  return Array.isArray(raw) ? { ok: true, items: raw } : { ok: false, reason: failReason };
+}
+
+/** @param {() => string | null} fn @returns {{ ok: true, value: string | null } | { ok: false, code: string, reason: string }} */
+function callAuthorityChecked(fn) {
+  try {
+    return { ok: true, value: fn() };
+  } catch (err) {
+    if (errorCodeOf(err) === 'EXCLUDED_LOCAL_ONLY') {
+      return { ok: false, code: 'EXCLUDED_LOCAL_ONLY', reason: 'excluded-local-only' };
+    }
+    throw err;
+  }
+}
+
+/** @param {string} reqCwd @param {string} reqPath @param {string} reqRel @param {boolean} hasExtras */
+function checkFolderBrowseShortcut(reqCwd, reqPath, reqRel, hasExtras) {
+  if (!reqCwd && !reqPath && !reqRel && !hasExtras) return { handled: /** @type {const} */ (true), result: EMPTY_PATH_CHECK_OK };
+  if (
+    (reqCwd && isSensitiveUserCredentialPath(reqCwd))
+    || (reqPath && isSensitiveUserCredentialPath(reqPath))
+    || (reqRel && hasSensitivePathSegment(reqRel))
+  ) {
+    return { handled: /** @type {const} */ (true), result: { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' } };
+  }
+  if (!reqCwd && reqPath && !reqRel && !hasExtras) return { handled: /** @type {const} */ (true), result: EMPTY_PATH_CHECK_OK };
+  return { handled: /** @type {const} */ (false) };
+}
+
+/** @param {string} candidateRel */
+function checkScopedRelativeShortcut(candidateRel) {
+  if (hasSensitivePathSegment(candidateRel) || isSensitiveUserCredentialPath(candidateRel)) {
+    return { handled: /** @type {const} */ (true), result: { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' } };
+  }
+  const normalizedRel = normalizeRelativePrefix(candidateRel);
+  if (!normalizedRel) {
+    return { handled: /** @type {const} */ (true), result: { ok: /** @type {const} */ (false), reason: 'path-escape-blocked' } };
+  }
+  return { handled: /** @type {const} */ (true), result: { ...EMPTY_PATH_CHECK_OK, relativePath: normalizedRel } };
 }
 
 /**
- * @param {string} method
- * @param {string} reqCwd
- * @param {string} reqPath
- * @param {string} reqRel
- * @param {boolean} hasExtras
- * @returns {{ handled: false } | { handled: true, result: { ok: true, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string } }}
+ * @param {string} method @param {string} reqCwd @param {string} reqPath @param {string} reqRel @param {boolean} hasExtras
+ * @returns {{ handled: false } | { handled: true, result: { ok: true, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, code?: string, reason: string } }}
  */
 function checkWorkspaceOptionalShortcuts(method, reqCwd, reqPath, reqRel, hasExtras) {
   if (method === 'drive_status') return { handled: true, result: EMPTY_PATH_CHECK_OK };
+  if (method === 'folder_browse') return checkFolderBrowseShortcut(reqCwd, reqPath, reqRel, hasExtras);
   const hasAnyPath = Boolean(reqCwd || reqPath || reqRel || hasExtras);
-  if (method === 'folder_browse') {
-    if (!hasAnyPath) return { handled: true, result: EMPTY_PATH_CHECK_OK };
-    if ((reqCwd && isSensitiveUserCredentialPath(reqCwd)) || (reqPath && isSensitiveUserCredentialPath(reqPath))) {
-      return { handled: true, result: { ok: false, reason: 'sensitive-path-blocked' } };
-    }
-    if (!reqCwd && reqPath && !reqRel && !hasExtras) return { handled: true, result: EMPTY_PATH_CHECK_OK };
-  }
   if ((method === 'fs.list' || !requiresWorkspaceScope(method)) && !hasAnyPath) {
     return { handled: true, result: EMPTY_PATH_CHECK_OK };
+  }
+  if (!reqCwd && !hasExtras && allowsRelativePathWithoutCwd(method)) {
+    return checkScopedRelativeShortcut(reqRel || reqPath);
   }
   return { handled: false };
 }
 
-/**
- * @param {any} authority
- * @param {string} authorizedCwd
- * @param {unknown[]} additionalWorkspaces
- * @param {unknown[]} additionalTargets
- * @returns {{ ok: true, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean } | { ok: false, reason: string }}
- */
+/** @param {any} authority @param {string} authorizedCwd @param {unknown[]} additionalWorkspaces @param {unknown[]} additionalTargets */
 function verifyAdditionalPaths(authority, authorizedCwd, additionalWorkspaces, additionalTargets) {
   /** @type {string[]} */
   const additionalRelativePaths = [];
   let additionalPathOutsideCwd = false;
   for (const extraWs of additionalWorkspaces) {
-    const trimmedExtraWs = trimmedString(extraWs);
-    const authorizedExtra = trimmedExtraWs ? authority.resolveAuthorizedCwd(trimmedExtraWs) : null;
-    if (!authorizedExtra) return { ok: false, reason: 'workspace-unauthorized' };
-    if (isPathInside(authorizedCwd, authorizedExtra)) {
-      additionalRelativePaths.push(path.relative(authorizedCwd, authorizedExtra).replaceAll('\\', '/') || '.');
+    const trimmed = trimmedString(extraWs);
+    if (trimmed && isSensitiveUserCredentialPath(trimmed)) return { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' };
+    const extraRes = trimmed ? callAuthorityChecked(() => authority.resolveAuthorizedCwd(trimmed)) : { ok: /** @type {const} */ (true), value: null };
+    if (!extraRes.ok) return extraRes;
+    if (!extraRes.value) return { ok: /** @type {const} */ (false), reason: 'workspace-unauthorized' };
+    if (isPathInside(authorizedCwd, extraRes.value)) {
+      additionalRelativePaths.push(path.relative(authorizedCwd, extraRes.value).replaceAll('\\', '/') || '.');
     } else {
       additionalPathOutsideCwd = true;
     }
   }
   for (const extraTarget of additionalTargets) {
-    const trimmedExtraTarget = trimmedString(extraTarget);
-    const resolvedExtra = trimmedExtraTarget ? authority.resolveInside(authorizedCwd, trimmedExtraTarget) : null;
-    if (!resolvedExtra) return { ok: false, reason: 'path-escape-blocked' };
-    additionalRelativePaths.push(path.relative(authorizedCwd, resolvedExtra).replaceAll('\\', '/') || '.');
+    const trimmed = trimmedString(extraTarget);
+    if (trimmed && hasSensitivePathSegment(trimmed)) return { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' };
+    const resolvedRes = trimmed ? callAuthorityChecked(() => authority.resolveInside(authorizedCwd, trimmed)) : { ok: /** @type {const} */ (true), value: null };
+    if (!resolvedRes.ok) return resolvedRes;
+    if (!resolvedRes.value) return { ok: /** @type {const} */ (false), reason: 'path-escape-blocked' };
+    if (isSensitiveUserCredentialPath(resolvedRes.value)) return { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' };
+    additionalRelativePaths.push(path.relative(authorizedCwd, resolvedRes.value).replaceAll('\\', '/') || '.');
   }
-  return { ok: true, additionalRelativePaths, additionalPathOutsideCwd };
+  return { ok: /** @type {const} */ (true), additionalRelativePaths, additionalPathOutsideCwd };
 }
 
-/**
- * @param {any} authority
- * @param {string} authorizedCwd
- * @param {string} candidateRel
- * @returns {{ ok: true, relativePath: string } | { ok: false, reason: string }}
- */
+/** @param {any} authority @param {string} authorizedCwd @param {string} candidateRel */
 function verifyPrimaryRelativeTarget(authority, authorizedCwd, candidateRel) {
-  if (!candidateRel) return { ok: true, relativePath: '.' };
-  const resolvedInside = authority.resolveInside(authorizedCwd, candidateRel);
-  if (!resolvedInside) return { ok: false, reason: 'path-escape-blocked' };
-  return { ok: true, relativePath: path.relative(authorizedCwd, resolvedInside).replaceAll('\\', '/') || '.' };
+  if (!candidateRel) return { ok: /** @type {const} */ (true), relativePath: '.' };
+  if (hasSensitivePathSegment(candidateRel)) return { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' };
+  const resolvedRes = callAuthorityChecked(() => authority.resolveInside(authorizedCwd, candidateRel));
+  if (!resolvedRes.ok) return resolvedRes;
+  if (!resolvedRes.value) return { ok: /** @type {const} */ (false), reason: 'path-escape-blocked' };
+  if (isSensitiveUserCredentialPath(resolvedRes.value)) return { ok: /** @type {const} */ (false), reason: 'sensitive-path-blocked' };
+  return { ok: /** @type {const} */ (true), relativePath: path.relative(authorizedCwd, resolvedRes.value).replaceAll('\\', '/') || '.' };
+}
+
+/** @param {string} candidate @param {PermissionTier} tier */
+function checkMissingCwdFailure(candidate, tier) {
+  const isSensitive = Boolean(candidate && (tier === 'read-only' || hasSensitivePathSegment(candidate)) && isSensitiveUserCredentialPath(candidate));
+  return { ok: /** @type {const} */ (false), reason: isSensitive ? 'sensitive-path-blocked' : 'workspace-cwd-required' };
 }
 
 /**
@@ -581,7 +703,7 @@ function verifyPrimaryRelativeTarget(authority, authorizedCwd, candidateRel) {
  * @param {any} authority
  * @param {Record<string, unknown>} request
  * @param {PermissionTier} tier
- * @returns {{ ok: true, workspacePath?: string, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
+ * @returns {{ ok: true, workspacePath?: string, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, code?: string, reason: string }}
  */
 function verifyRequestWorkspacePath(authority, request, tier) {
   const method = String(request.method || '');
@@ -596,31 +718,31 @@ function verifyRequestWorkspacePath(authority, request, tier) {
   const extraTargetCheck = parseOptionalPathArray(request.additionalTargets, 'path-escape-blocked');
   if (!extraTargetCheck.ok) return extraTargetCheck;
 
-  const hasExtras = extraWsCheck.items.length > 0 || extraTargetCheck.items.length > 0;
-  const shortcut = checkWorkspaceOptionalShortcuts(method, reqCwd, reqPath, reqRel, hasExtras);
+  const shortcut = checkWorkspaceOptionalShortcuts(method, reqCwd, reqPath, reqRel, extraWsCheck.items.length > 0 || extraTargetCheck.items.length > 0);
   if (shortcut.handled) return shortcut.result;
+  if (!reqCwd) return checkMissingCwdFailure(reqPath || reqRel, tier);
+  if (isSensitiveUserCredentialPath(reqCwd)) return { ok: false, reason: 'sensitive-path-blocked' };
 
-  if (!reqCwd) {
-    return reqPath && tier === 'read-only' && isSensitiveUserCredentialPath(reqPath)
-      ? { ok: false, reason: 'sensitive-path-blocked' }
-      : { ok: false, reason: 'workspace-cwd-required' };
-  }
-  const authorizedCwd = authority.resolveAuthorizedCwd(reqCwd);
-  if (!authorizedCwd) return { ok: false, reason: 'workspace-unauthorized' };
+  const cwdRes = callAuthorityChecked(() => authority.resolveAuthorizedCwd(reqCwd));
+  if (!cwdRes.ok) return cwdRes;
+  if (!cwdRes.value) return { ok: false, reason: 'workspace-unauthorized' };
 
-  const relCheck = verifyPrimaryRelativeTarget(authority, authorizedCwd, reqRel || reqPath);
+  const relCheck = verifyPrimaryRelativeTarget(authority, cwdRes.value, reqRel || reqPath);
   if (!relCheck.ok) return relCheck;
-  const extrasCheck = verifyAdditionalPaths(authority, authorizedCwd, extraWsCheck.items, extraTargetCheck.items);
+  const extrasCheck = verifyAdditionalPaths(authority, cwdRes.value, extraWsCheck.items, extraTargetCheck.items);
   if (!extrasCheck.ok) return extrasCheck;
 
   const packCandidates = [trimmedString(request.packPath), trimmedString(request.packOutPath)].filter(Boolean);
+  if (packCandidates.some((candidate) => isSensitiveUserCredentialPath(candidate))) {
+    return { ok: false, reason: 'sensitive-path-blocked' };
+  }
   const packCheck = packCandidates.length > 0
-    ? verifyRequestPackPaths(authority.authorizedRoots(), authorizedCwd, packCandidates)
+    ? verifyRequestPackPaths(authority.authorizedRoots(), cwdRes.value, packCandidates)
     : { ok: /** @type {const} */ (true), packRelativePaths: /** @type {string[]} */ ([]), packPathOutsideCwd: false };
   if (!packCheck.ok) return packCheck;
   return {
     ok: true,
-    workspacePath: authorizedCwd,
+    workspacePath: cwdRes.value,
     relativePath: relCheck.relativePath,
     additionalRelativePaths: extrasCheck.additionalRelativePaths,
     additionalPathOutsideCwd: extrasCheck.additionalPathOutsideCwd,
@@ -631,9 +753,14 @@ function verifyRequestWorkspacePath(authority, request, tier) {
 
 module.exports = {
   MAX_STANDING_GRANT_TTL_MS,
+  OWNER_LIVE_SHARE_ATTESTATION_SCHEME,
   READ_ONLY_METHODS,
   classifyInboundAction,
   isTierSpoofed,
+  computeOwnerLiveShareGrantDigest,
+  buildValidatedOwnerLiveShareRunGrant,
+  parseActiveOwnerLiveShareRunGrant,
+  doesOwnerLiveShareGrantAuthorize,
   verifyRequestWorkspacePath,
   buildValidatedStandingGrant,
   parseActiveStandingGrant,

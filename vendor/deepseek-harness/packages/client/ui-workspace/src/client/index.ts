@@ -73,6 +73,7 @@ export type {
   DirectoryFlowOwnerProps, DirectoryFlowSlotName, DirectoryPickingHooks, DirectoryPickingInjected,
   MenuOpenState, RowToast, SessionDragType, SessionRenameTarget, SessionRowOwnerProps, UseMenuOpenState, WorkspaceBrowserInjected,
   SessionRowScheduleOwnerProps,
+  WorkspaceRowBadgeOwnerProps,
   WorkspaceBrowserProps,
   WorkspacePickerInjected, WorkspacePickerInput, WorkspacePickerProps,
 } from './contract/slots.ts'
@@ -386,9 +387,14 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
   const sessionDeleteRequest = createSnapshotStore<SessionDeleteRequest | null>(null)
   const directoryActionFailure = createSnapshotStore<string | null>(null)
+  const isLivePeerEntity = (id: string | undefined, meta?: { readonly shareSource?: string }): boolean => (
+    meta?.shareSource === 'live-peer'
+    || (typeof id === 'string' && id.startsWith('cloud:') && id.includes(':peer~'))
+  )
   const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete'): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
     if (workspace === undefined || !ctx.remoteAccess.source('workspace', workspaceId, `workspace/${action}`).getSnapshot()) return
+    if (action === 'delete' && isLivePeerEntity(workspaceId, workspace)) return
     workspaceActionRequest.set({ action, workspaceId, displayTitle, storedTitle: workspace.title })
   }
   ctx.slots.inject('contextMenu.icon', function* () {
@@ -408,9 +414,23 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   }), 'workspace: rename menu action')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace.delete', target: 'workspace', order: 300,
-    resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()
-      ? [{ id: 'delete', label: ctx.locale.bind(NS)('delete.workspace'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
-        run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'delete') } }] : [],
+    observe: () => [workspaces.list, ctx.locale],
+    resolve: ({ workspaceId, displayTitle }) => {
+      if (!ctx.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()) return []
+      const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
+      if (isLivePeerEntity(workspaceId, workspace)) {
+        return [{
+          id: 'delete-source-only',
+          label: ctx.locale.bind(NS)('delete.livePeerSourceOnlyHint'),
+          icon: { key: 'workspace.delete' },
+          disabled: true,
+          separatorBefore: true,
+          run: () => {},
+        }]
+      }
+      return [{ id: 'delete', label: ctx.locale.bind(NS)('delete.workspace'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
+        run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'delete') } }]
+    },
   }), 'workspace: delete menu action')
   // Composed directory actions (feature adopters) lead the Workspace menu; a failed adopt shows
   // a notice the browser's toast holds and then dismisses.
@@ -521,6 +541,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
         'sidebar.session.row.leading': { kind: 'list', scope: 'root', inline: true },
         'sidebar.session.row.trailing': { kind: 'list', scope: 'root', inline: true },
         'sidebar.session.row.badge': { kind: 'list', scope: 'root' },
+        'sidebar.workspace.row.badge': { kind: 'list', scope: 'root', inline: true },
         'sidebar.session.row.hover': { kind: 'list', scope: 'root' },
       },
       store: viewStore,
@@ -546,7 +567,19 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     resolve: ({ sessionId, displayTitle }) => {
       const archived = workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)
       const owned = uiWorkspace.sessionNavigation.getSnapshot().some(entry => entry.sessionId === sessionId && entry.owner !== undefined)
-      return !archived || owned ? [] : [{
+      if (!archived || owned) return []
+      const sessionMeta = sessions.list.getSnapshot().byId[sessionId]
+      if (isLivePeerEntity(sessionId, sessionMeta)) {
+        return [{
+          id: 'delete-source-only',
+          label: ctx.locale.bind(NS)('delete.livePeerSourceOnlyHint'),
+          icon: { key: 'workspace.delete' },
+          disabled: true,
+          separatorBefore: true,
+          run: () => {},
+        }]
+      }
+      return [{
         id: 'delete', label: ctx.locale.bind(NS)('menu.deleteSession'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
         run: () => { sessionDeleteRequest.set({ sessionId, title: displayTitle }) },
       }]
@@ -589,7 +622,10 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
     {
       name: 'conversation.hero.workspace',
-      children: { 'conversation.hero.workspace.directoryFlow': { kind: 'single', scope: 'root' } },
+      children: {
+        'conversation.hero.workspace.directoryFlow': { kind: 'single', scope: 'root' },
+        'conversation.hero.workspace.row.badge': { kind: 'list', scope: 'root', inline: true },
+      },
       inject: pickerInjected(pickerFlowSource),
       locale: NS,
     },
@@ -610,7 +646,10 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.slots.registerFactory({
     name: 'workspace.picker',
     scope: 'root',
-    children: { 'workspace.picker.directoryFlow': { kind: 'single', scope: 'root' } },
+    children: {
+      'workspace.picker.directoryFlow': { kind: 'single', scope: 'root' },
+      'workspace.picker.row.badge': { kind: 'list', scope: 'root', inline: true },
+    },
     inject: pickerInjected(factoryFlowSource),
     locale: NS,
   }, WorkspacePickerFactory)

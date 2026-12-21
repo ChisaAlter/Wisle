@@ -1,5 +1,6 @@
-// The paired host owns work item, budget and group state. Keep event and submission identities across the wire.
-import { hostCall } from './backend.js';
+// The paired host or cloud federation gateway owns work item, budget and group state. Keep event and submission identities across the wire.
+import { hostCall, unwrapHost } from './backend.js';
+import { extractEntityProvenance, isPeerOfflineError } from './peer-provenance.js';
 
 export const MOBILE_BOTS_RPC_ALLOWLIST = Object.freeze([
   'bots.list', 'bots.items.owner.list', 'bots.items.owner.review', 'bots.items.list', 'bots.items.detail', 'bots.items.ownerComment',
@@ -16,10 +17,13 @@ export function normalizeMobileAccessDecision(decision) {
   return (raw === 'granted' || raw === 'approve' || raw === 'approved') ? 'granted' : 'declined';
 }
 
-/** Invoke a whitelisted `bots.*` method over E2EE `dshBots.rpc`. */
+/** Invoke a whitelisted `bots.*` method over E2EE or Wisle Cloud `dshBots.rpc`. */
 export async function callBotsRpc(/** @type {any} */ client, /** @type {string} */ method, /** @type {Record<string, unknown>} */ params = {}) {
   const name = String(method || '').trim();
   if (!ALLOW_SET.has(name)) throw new Error('不允许转发此移动端大肥鱼操作');
+  if (typeof client?.dshBotsRpc === 'function') {
+    return unwrapHost(await client.dshBotsRpc(name, params));
+  }
   return hostCall(client, 'dshBots.rpc', { method: name, params });
 }
 
@@ -35,13 +39,18 @@ function pickStr(/** @type {any} */ record, /** @type {string[]} */ keys, fallba
 /** Normalize bots list payload returned by `bots.list`. @param {any} raw */
 export function normalizeBotsList(raw) {
   const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.bots) ? raw.bots : []);
-  return list.map((/** @type {any} */ bot) => ({
-    id: pickStr(bot, ['id', 'botId']),
-    name: pickStr(bot, ['name', 'displayName', 'id'], '未命名队友'),
-    status: pickStr(bot, ['status']) || pickStr(bot?.kickoff, ['status'], 'ready'),
-    needsYou: Number.isFinite(Number(bot?.needsYouCount ?? bot?.needsYou)) ? Number(bot?.needsYouCount ?? bot?.needsYou) : 0,
-    role: pickStr(bot, ['role', 'tagline']),
-  })).filter((/** @type {any} */ bot) => Boolean(bot.id));
+  return list.map((/** @type {any} */ bot) => {
+    const id = pickStr(bot, ['id', 'botId']);
+    return {
+      id,
+      name: pickStr(bot, ['name', 'displayName', 'id'], '未命名队友'),
+      status: pickStr(bot, ['status']) || pickStr(bot?.kickoff, ['status'], 'ready'),
+      needsYou: Number.isFinite(Number(bot?.needsYouCount ?? bot?.needsYou)) ? Number(bot?.needsYouCount ?? bot?.needsYou) : 0,
+      role: pickStr(bot, ['role', 'tagline']),
+      hostKind: pickStr(bot, ['hostKind']),
+      ...extractEntityProvenance(bot, id),
+    };
+  }).filter((/** @type {any} */ bot) => Boolean(bot.id));
 }
 
 function mapQuestionOptions(/** @type {any} */ rawOpts, recommendedIdx = -1) {
@@ -84,19 +93,24 @@ function itemQuestion(/** @type {any} */ item) {
 /** Normalize the hydrated owner rows, including question and review evidence. @param {any} raw */
 export function normalizeBotItems(raw) {
   const rows = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
-  return rows.map((/** @type {any} */ item) => ({
-    uid: pickStr(item, ['uid', 'id']),
-    botId: pickStr(item, ['ownerBotId', 'botId']),
-    assigneeKind: pickStr(item, ['assigneeKind', 'assignee_kind'], 'bot'),
-    title: pickStr(item, ['title', 'summary'], '未命名事项'),
-    status: pickStr(item, ['status'], 'open'),
-    ...itemQuestion(item),
-    activeReview: item?.activeReview ?? null,
-    isSnoozed: item?.isSnoozed ?? Number(item?.snoozedUntil) > Date.now(),
-    waitNote: pickStr(item, ['waitNote', 'wait_note']),
-    waitUntil: Number(item?.waitUntil ?? item?.wait_until ?? 0) || null,
-    updatedAt: Number(item?.updatedAt ?? item?.createdAt ?? 0),
-  })).filter((/** @type {any} */ item) => Boolean(item.uid));
+  return rows.map((/** @type {any} */ item) => {
+    const uid = pickStr(item, ['uid', 'id']);
+    return {
+      uid,
+      botId: pickStr(item, ['ownerBotId', 'botId']),
+      assigneeKind: pickStr(item, ['assigneeKind', 'assignee_kind'], 'bot'),
+      title: pickStr(item, ['title', 'summary'], '未命名事项'),
+      status: pickStr(item, ['status'], 'open'),
+      ...itemQuestion(item),
+      activeReview: item?.activeReview ?? null,
+      isSnoozed: item?.isSnoozed ?? Number(item?.snoozedUntil) > Date.now(),
+      waitNote: pickStr(item, ['waitNote', 'wait_note']),
+      waitUntil: Number(item?.waitUntil ?? item?.wait_until ?? 0) || null,
+      updatedAt: Number(item?.updatedAt ?? item?.createdAt ?? 0),
+      hostKind: pickStr(item, ['hostKind']),
+      ...extractEntityProvenance(item, uid),
+    };
+  }).filter((/** @type {any} */ item) => Boolean(item.uid));
 }
 
 /** Extract normalized access requests from `bots.access.list`. @param {any} raw */
@@ -136,14 +150,17 @@ export function normalizeBotGroups(raw) {
         : (Array.isArray(group?.members) ? group.members.map((/** @type {any} */ m) => pickStr(m, ['botId', 'id'])) : []));
     const botIds = rawIds.map(String).filter(Boolean);
     const members = botIds.length || Number(group?.memberCount ?? 0);
+    const id = pickStr(group, ['id', 'groupId']);
     return {
-      id: pickStr(group, ['id', 'groupId']),
+      id,
       name: pickStr(group, ['name', 'title'], '未命名群聊'),
       botIds,
       memberCount: Number.isFinite(members) ? members : 0,
       threads: normalizeGroupThreads(group?.threads),
       awaitingApproval: pendingPlans ? pendingPlans.length > 0 : Boolean(group?.awaitingApproval || group?.pendingPlan),
       pendingPlans: pendingPlans ?? [],
+      hostKind: pickStr(group, ['hostKind']),
+      ...extractEntityProvenance(group, id),
     };
   }).filter((/** @type {any} */ group) => Boolean(group.id));
 }
@@ -193,7 +210,7 @@ async function readUsage(client, botId) {
     if (!budget || (budget.botId && budget.botId !== botId)) throw new Error('队友用量记录不匹配');
     return { budget, budgetError: '' };
   } catch (error) {
-    return { budget: null, budgetError: error instanceof Error ? error.message : '读取失败' };
+    return { budget: null, budgetError: isPeerOfflineError(error) ? '源设备已离线' : (error instanceof Error ? error.message : '读取失败') };
   }
 }
 

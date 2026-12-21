@@ -5,11 +5,16 @@
 
 import * as React from 'react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import { SafeToast } from './SafeToast.js';
 import { ChevronDownIcon, CloudOutlineIcon, LaptopIcon, ServerIcon } from './HybridIcons.js';
 import { authContextOf, sameAuthContext } from './cloud-store-normalize.js';
 import { reportedTarget } from './execution-location.js';
-import { pickDirectoryPath, readDesktopHostname, readSessionDirectory, resolveConversationEnvironment, useSessionSshHost } from './hybrid-environment.js';
+import {
+  readDesktopHostname,
+  readSessionDirectory,
+  resolveConversationEnvironment,
+  resolveLivePeerDisplayInfo,
+  useSessionSshHost,
+} from './hybrid-environment.js';
 import { remoteHostRegistry } from './remote-host-registry.js';
 import {
   performDirectSwitchToCloud,
@@ -20,13 +25,19 @@ import {
   resolveExportTargetMeta,
 } from './cloud-session-switch.js';
 import {
-  SessionTransferModal,
   buildImportPayload,
   invokeBundleBridge,
 } from './HybridModals.js';
+import {
+  createCloudSessionOverlayHost,
+  createCloudWorkspaceMenuContribution,
+  createWorkspaceRowBadge,
+} from './cloud-share-workspace-ui.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 
-const { decodeCloudId, encodeCloudId } = muxPkg;
+export { createCloudSessionOverlayHost, createCloudWorkspaceMenuContribution, createWorkspaceRowBadge };
+
+const { decodeCloudId, encodeCloudId, isPeerVirtualId } = muxPkg;
 const h = React.createElement;
 
 /**
@@ -34,11 +45,14 @@ const h = React.createElement;
  * @param {string} sessionId
  * @param {Record<string, any>} state
  * @param {any} [sessionMeta]
- * @returns {'cloud-local' | 'cloud-sandbox' | 'cloud-device' | 'cloud-unconfirmed' | null}
+ * @returns {'cloud-live-peer' | 'cloud-local' | 'cloud-sandbox' | 'cloud-device' | 'cloud-unconfirmed' | null}
  */
 export function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId(sessionId);
   if (!decoded) return null;
+  if (sessionMeta?.shareSource === 'live-peer' || isPeerVirtualId(sessionId)) {
+    return 'cloud-live-peer';
+  }
   const reported = reportedTarget(sessionMeta);
   const mode = reported.mode === 'cloud-unconfirmed' ? state.sessionTargets?.[sessionId] : reported.mode;
   if (mode === 'cloud-sandbox') return 'cloud-sandbox';
@@ -76,6 +90,19 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
     if (!kind) return null;
     if (kind === 'cloud-unconfirmed') return location(kind, t('badge.unconfirmed'), t('machine.needsReview'));
     const decoded = decodeCloudId(sessionId);
+    if (kind === 'cloud-live-peer') {
+      const peer = resolveLivePeerDisplayInfo({
+        entityId: sessionId,
+        meta: sessionMeta,
+        state,
+        fallback: t('cloudShare.unknownPeerDevice'),
+      });
+      const label = t('badge.cloudPeer', { device: peer.displayName });
+      const tooltip = peer.platform
+        ? t('badge.cloudPeerTooltip', { device: peer.displayName, os: peer.platform })
+        : t('badge.cloudPeerTooltipSimple', { device: peer.displayName });
+      return location(kind, label, '', tooltip);
+    }
     if (kind === 'cloud-sandbox') {
       const space = state.spaces?.find((/** @type {any} */ item) => (item.spaceId || item.id) === decoded?.spaceId);
       return location(kind, t('badge.cloudSandbox'), space?.name, t('badge.cloudSandboxTitle'));
@@ -503,88 +530,16 @@ function resolveCopyResultId(exporting, data) {
     dismissToast() {
       setSnapshot({ toast: null });
     },
+    resetForAccountChange() {
+      setSnapshot({ busy: false, transfer: null, receipt: null, toast: null });
+    },
+    notify(/** @type {string} */ kind, /** @type {string} */ text) {
+      if (!text) return;
+      setSnapshot({ toast: { id: ++seq, kind: kind === 'error' ? 'error' : (kind === 'warning' ? 'warning' : 'ok'), text, source: 'bundle' } });
+    },
     submitHandoff,
     runExportBundle,
     runImportBundle,
-  };
-}
-
-/** @param {Record<string, any>} props */
-function buildTransferModalProps({ transfer, receipt, activeSpaceId, isBusy, sessionController, onBrowseFolder, translate }) {
-  return {
-    open: Boolean(transfer), receipt,
-    direction: transfer ? transfer.direction : 'toCloud',
-    mode: transfer ? transfer.mode : 'live',
-    setMode: (nextMode) => sessionController.patchTransfer({ mode: nextMode }),
-    activeSpaceId,
-    isCloudSession: Boolean(transfer && transfer.decoded),
-    repoPath: transfer ? transfer.repoPath : '',
-    setRepoPath: (v) => sessionController.patchTransfer({ repoPath: v }),
-    onBrowseFolder,
-    snapshotId: transfer ? transfer.snapshotId : '',
-    setSnapshotId: (v) => sessionController.patchTransfer({ snapshotId: v }),
-    buildCmd: transfer ? transfer.buildCmd : '',
-    setBuildCmd: (v) => sessionController.patchTransfer({ buildCmd: v }),
-    cloudSessionInput: transfer ? transfer.cloudSessionInput : '',
-    setCloudSessionInput: (v) => sessionController.patchTransfer({ cloudSessionInput: v }),
-    bundleIdInput: transfer ? transfer.bundleIdInput : '',
-    setBundleIdInput: (v) => sessionController.patchTransfer({ bundleIdInput: v }),
-    advancedOpen: Boolean(transfer && transfer.advancedOpen),
-    setAdvancedOpen: (next) => sessionController.patchTransfer({ advancedOpen: Boolean(next) }),
-    busy: isBusy,
-    onClose: () => sessionController.closeTransfer(),
-    onConfirm: () => sessionController.submitTransfer(),
-    t: translate,
-  };
-}
-
-/**
- * Create `shell.overlay` host rendering unified `SessionTransferModal` and non-layout-shifting `SafeToast`.
- * @param {{ cloudStore?: any, useCloudState: () => Record<string, any>, sessionController: ReturnType<typeof createCloudSessionController>, getUiWorkspace?: () => any }} deps
- */
-export function createCloudSessionOverlayHost({ useCloudState, sessionController, getUiWorkspace }) {
-  /** @param {{ t: Function }} props */
-  return function CloudSessionOverlayHost({ t }) {
-    const cloudState = useCloudState();
-    const ui = React.useSyncExternalStore(sessionController.subscribe, sessionController.getSnapshot, sessionController.getSnapshot);
-    const translate = typeof t === 'function' ? t : (k) => k;
-    const isBusy = Boolean(cloudState.busy || ui.busy);
-    const transfer = ui.transfer;
-    const activeSpaceId = (transfer && transfer.spaceId) || cloudState.activeSpaceId || '';
-
-    const handleBrowseFolder = async () => {
-      try {
-        const chosen = await pickDirectoryPath(typeof getUiWorkspace === 'function' ? getUiWorkspace() : null);
-        if (chosen) {
-          sessionController.patchTransfer({ repoPath: chosen });
-        }
-      } catch {
-        /* Ignore cancelled or failed folder pick inside modal. */
-      }
-    };
-
-    return h(
-      React.Fragment,
-      null,
-      ui.toast
-        ? h(SafeToast, {
-          key: `cloud-session-toast:${ui.toast.id}`,
-          text: ui.toast.text,
-          tone: ui.toast.kind === 'error' ? 'error' : (ui.toast.kind === 'warning' ? 'warning' : 'success'),
-          holdMs: ui.toast.kind === 'error' ? 5500 : 4000,
-          onDone: () => sessionController.dismissToast(),
-        })
-        : null,
-      h(SessionTransferModal, buildTransferModalProps({
-        transfer,
-        receipt: ui.receipt,
-        activeSpaceId,
-        isBusy,
-        sessionController,
-        onBrowseFolder: () => { void handleBrowseFolder(); },
-        translate,
-      })),
-    );
   };
 }
 
@@ -719,14 +674,27 @@ export function createSessionHandoffActions({ cloudStore, useCloudState, session
 
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
-    const [label, action] = {
-      'cloud-local': ['badge.cloudLocalTitle', 'handoff.menuAriaLocal'],
-      'cloud-device': ['badge.cloudDeviceTitle', 'badge.cloudDeviceTitle'],
-      'cloud-sandbox': ['badge.cloudSandboxTitle', 'handoff.menuAriaSandbox'],
-      'cloud-unconfirmed': ['badge.unconfirmed', 'badge.unconfirmed'],
-    }[kind || 'cloud-unconfirmed'];
-    const triggerLabel = t(label);
-    const ariaLabel = t(action);
+    let triggerLabel = '';
+    let ariaLabel = '';
+    if (kind === 'cloud-live-peer') {
+      const peer = resolveLivePeerDisplayInfo({
+        entityId: sessionId,
+        meta: sessionMeta,
+        state,
+        fallback: t('cloudShare.unknownPeerDevice'),
+      });
+      triggerLabel = t('badge.cloudPeer', { device: peer.displayName });
+      ariaLabel = triggerLabel;
+    } else {
+      const [label, action] = {
+        'cloud-local': ['badge.cloudLocalTitle', 'handoff.menuAriaLocal'],
+        'cloud-device': ['badge.cloudDeviceTitle', 'badge.cloudDeviceTitle'],
+        'cloud-sandbox': ['badge.cloudSandboxTitle', 'handoff.menuAriaSandbox'],
+        'cloud-unconfirmed': ['badge.unconfirmed', 'badge.unconfirmed'],
+      }[kind || 'cloud-unconfirmed'];
+      triggerLabel = t(label);
+      ariaLabel = t(action);
+    }
 
     const menuItems = [
       { id: 'switch-to-local', label: t('sessionEnv.switchToLocal'), disabled: isBusy },

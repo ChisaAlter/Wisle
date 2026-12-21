@@ -11,6 +11,7 @@
  */
 
 const {
+  createSelfEchoTracker,
   decodeCloudId,
   extractTargetFromCall,
   isPlainRecord,
@@ -45,6 +46,9 @@ const {
  * @param {import('./id-routing.js').IdRouter} deps.router
  * @param {ReturnType<import('./events-mux.js').createEventsMultiplexer>} deps.eventsMux
  * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [deps.visibility]
+ * @param {ReturnType<typeof createSelfEchoTracker>} [deps.selfEcho]
+ * @param {string | null} [deps.selfMachineId]
+ * @param {() => string | null | undefined} [deps.getSelfMachineId]
  * @param {number} [deps.cloudListTimeoutMs]
  * @param {number} [deps.backoffBaseMs]
  * @param {number} [deps.backoffFactor]
@@ -54,6 +58,7 @@ const {
 function createAggregators(deps) {
   const { local, cloudBackends, router, eventsMux } = deps;
   const visibility = deps.visibility || createVisibilityTracker();
+  const selfEcho = deps.selfEcho || createSelfEchoTracker(deps.getSelfMachineId ?? deps.selfMachineId);
   const cloudListTimeoutMs = deps.cloudListTimeoutMs ?? 5_000;
   const cloudListFastTimeoutMs = deps.cloudListTimeoutMs !== undefined
     ? deps.cloudListTimeoutMs
@@ -113,7 +118,12 @@ function createAggregators(deps) {
     if (cloudBackends.get(spaceId) !== backend) return;
     const rewritten = res.value.items
       .filter(isPlainRecord)
-      .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
+      .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'))
+      .filter((summary) => {
+        const sid = typeof summary.sessionId === 'string' ? summary.sessionId : undefined;
+        selfEcho.observe('session', sid, summary);
+        return !selfEcho.shouldSuppress('session', sid, summary);
+      });
     const prevMap = cloudSessionCache.get(spaceId) ?? new Map();
     const nextIds = new Set(rewritten.map((s) => /** @type {string} */ (s.sessionId)));
     for (const summary of rewritten) {
@@ -127,6 +137,7 @@ function createAggregators(deps) {
       router.remove('session', oldId);
       cloudProjectionsCache.delete(oldId);
       visibility.remove(oldId);
+      selfEcho.remove('session', oldId);
       eventsMux.pushSyntheticFrame({ type: 'emit', event: 'api-session/removed', args: [oldId] });
     }
     updateCloudSessionCache(spaceId, rewritten);
@@ -188,6 +199,7 @@ function createAggregators(deps) {
     if (state === 'unconfigured') {
       cloudSessionCache.delete(spaceId);
       visibility.clearCloudSpace(spaceId);
+      selfEcho.clearCloudSpace(spaceId);
       for (const [sid, projection] of cloudProjectionsCache) {
         if (projection.spaceId === spaceId) cloudProjectionsCache.delete(sid);
       }
@@ -268,6 +280,7 @@ function createAggregators(deps) {
     local,
     router,
     visibility,
+    selfEcho,
     followCloudSpaces,
   });
 
@@ -303,9 +316,14 @@ function createAggregators(deps) {
         const asOfSeq = typeof rawBlock.asOfSeq === 'number' ? rawBlock.asOfSeq : -1;
         const rawValues = isPlainRecord(rawBlock.values) ? rawBlock.values : {};
         const values = rewriteProjectionValuesToVirtual(rawValues, spaceId, router);
-        visibility.observeSession(virtualSid, { ...rawBlock, values });
+        const combined = { ...rawBlock, values };
+        selfEcho.observe('session', virtualSid, combined);
+        if (selfEcho.shouldSuppress('session', virtualSid, combined)) {
+          continue;
+        }
+        visibility.observeSession(virtualSid, combined);
         recordCloudProjections(virtualSid, spaceId, values, asOfSeq);
-        if (visibility.shouldHide(virtualSid, { ...rawBlock, values }, { includeManagedOwners })) {
+        if (visibility.shouldHide(virtualSid, combined, { includeManagedOwners })) {
           continue;
         }
         if (!baselineEmitted) {
@@ -349,10 +367,15 @@ function createAggregators(deps) {
       for (const c of changes) {
         if (isPlainRecord(c) && typeof c.key === 'string') deltaValues[c.key] = c.val;
       }
+      const combined = { ...frame, values: deltaValues };
+      selfEcho.observe('session', virtualSid, combined);
+      if (selfEcho.shouldSuppress('session', virtualSid, combined)) {
+        return;
+      }
       visibility.observeControlChanges(virtualSid, changes);
-      visibility.observeSession(virtualSid, { ...frame, values: deltaValues });
+      visibility.observeSession(virtualSid, combined);
       recordCloudProjections(virtualSid, spaceId, deltaValues, seq);
-      if (visibility.shouldHide(virtualSid, { ...frame, values: deltaValues }, { includeManagedOwners })) {
+      if (visibility.shouldHide(virtualSid, combined, { includeManagedOwners })) {
         return;
       }
       if (baselineEmitted) {
@@ -470,7 +493,12 @@ function createAggregators(deps) {
         if (cloudBackends.get(spaceId) !== backend) return [];
         const rewritten = res.value.items
           .filter(isPlainRecord)
-          .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
+          .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'))
+          .filter((summary) => {
+            const sid = typeof summary.sessionId === 'string' ? summary.sessionId : undefined;
+            selfEcho.observe('session', sid, summary);
+            return !selfEcho.shouldSuppress('session', sid, summary);
+          });
         updateCloudSessionCache(spaceId, rewritten);
         return rewritten;
       } catch {
@@ -499,7 +527,11 @@ function createAggregators(deps) {
     }
 
     const cloudGroups = await Promise.all(cloudEntries);
-    const merged = [...localItems, ...cloudGroups.flat()]
+    const filteredCloudItems = cloudGroups.flat().filter((item) => {
+      const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
+      return !selfEcho.shouldSuppress('session', sid, item);
+    });
+    const merged = [...localItems, ...filteredCloudItems]
       .filter((item) => !visibility.shouldHide(
         typeof item.sessionId === 'string' ? item.sessionId : undefined,
         item,
@@ -566,7 +598,13 @@ function createAggregators(deps) {
     }
 
     const cloudResults = await Promise.all(cloudSearches);
-    const mergedItems = [...localItems, ...cloudResults.flatMap((r) => r.items)].filter((item) => {
+    const filteredCloudSearchItems = cloudResults.flatMap((r) => r.items).filter((item) => {
+      if (!isPlainRecord(item)) return true;
+      const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
+      selfEcho.observe('session', sid, item);
+      return !selfEcho.shouldSuppress('session', sid, item);
+    });
+    const mergedItems = [...localItems, ...filteredCloudSearchItems].filter((item) => {
       if (!isPlainRecord(item)) return true;
       const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
       return !visibility.shouldHide(sid, item, { includeManagedOwners });
@@ -691,6 +729,8 @@ function createAggregators(deps) {
           .filter((item) => {
             if (!isPlainRecord(item)) return true;
             const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
+            selfEcho.observe('session', sid, item);
+            if (selfEcho.shouldSuppress('session', sid, item)) return false;
             return !visibility.shouldHide(sid, item, { includeManagedOwners });
           });
         if (!baselineEmitted) {
@@ -701,18 +741,14 @@ function createAggregators(deps) {
         return;
       }
       if (rawFrame.type === 'changed' && isPlainRecord(rawFrame.state) && typeof rawFrame.state.sessionId === 'string') {
-        const state = {
-          ...rawFrame.state,
-          sessionId: router.toVirtualId('session', 'cloud', spaceId, rawFrame.state.sessionId),
-          backend: 'cloud',
-          spaceId,
-        };
-        if (visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
+        const state = { ...rawFrame.state, sessionId: router.toVirtualId('session', 'cloud', spaceId, rawFrame.state.sessionId), backend: 'cloud', spaceId };
+        selfEcho.observe('session', state.sessionId, state);
+        if (selfEcho.shouldSuppress('session', state.sessionId, state) || visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
         if (baselineEmitted) queue.push({ type: 'changed', state });
       }
     };
 
-    followCloudSpaces('sessionStatus/follow', payload, streamSignal, handleCloudStatus, spaceId => {
+    followCloudSpaces('sessionStatus/follow', payload, streamSignal, handleCloudStatus, (spaceId) => {
       for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
         if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
       }
@@ -723,18 +759,12 @@ function createAggregators(deps) {
         for await (const frame of localOpen('/api', 'sessionStatus/follow', payload, streamSignal)) {
           if (!isPlainRecord(frame)) continue;
           if (frame.type === 'baseline' && Array.isArray(frame.items)) {
-            const localItems = frame.items.filter((item) => {
-              if (!isPlainRecord(item)) return true;
-              const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
-              return !visibility.shouldHide(sid, item, { includeManagedOwners });
-            });
+            const localItems = frame.items.filter((item) => !isPlainRecord(item) || !visibility.shouldHide(typeof item.sessionId === 'string' ? item.sessionId : undefined, item, { includeManagedOwners }));
             baselineEmitted = true;
             queue.push({ type: 'baseline', items: [...localItems, ...preBaselineCloudItems] });
           } else if (frame.type === 'changed' && isPlainRecord(frame.state)) {
             const sid = typeof frame.state.sessionId === 'string' ? frame.state.sessionId : undefined;
-            if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) {
-              queue.push(frame);
-            }
+            if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) queue.push(frame);
           } else {
             queue.push(frame);
           }
@@ -749,27 +779,14 @@ function createAggregators(deps) {
       }
     })();
 
-    return queue.iterate(streamSignal, () => {
-      cleanup.abort();
-      cleanup.dispose();
-    });
+    return queue.iterate(streamSignal, () => { cleanup.abort(); cleanup.dispose(); });
   }
 
   return {
-    syncSubscriptions,
-    callSessionList,
-    callSessionProjections,
-    callSessionSearch,
-    cloudProjectionsCache,
-    cloudSessionCache,
-    openSessionControl,
-    openSessionStatusFollow,
-    openWorkspaceFollow,
-    syncCloudSessionsOnReconnect,
-    visibility,
+    syncSubscriptions, callSessionList, callSessionProjections, callSessionSearch,
+    cloudProjectionsCache, cloudSessionCache, openSessionControl, openSessionStatusFollow,
+    openWorkspaceFollow, selfEcho, syncCloudSessionsOnReconnect, visibility,
   };
 }
 
-module.exports = {
-  createAggregators,
-};
+module.exports = { createAggregators };

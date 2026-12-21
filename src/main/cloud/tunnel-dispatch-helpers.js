@@ -6,9 +6,12 @@ const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./cryp
 
 const PACK_PATH_METHODS = new Set(['handoff_release', 'handoff_restore', 'worktree_restore', 'handoff_capture']);
 const ADMISSION_READ_ONLY_METHODS = new Set([
-  'drive_status', 'folder_browse', 'fs.list', 'fs.stat', 'fs.read',
+  'drive_status', 'folder_browse', 'fs.list', 'fs.stat', 'fs.read', 'fs.readImage',
   'git.status', 'git.diff', 'git.log', 'git.branch_list',
   'worktree_list', 'handoff_probe', 'dev_loop_status', 'ports.list', 'lease.heartbeat',
+  'host.session.page', 'host.session.projections', 'host.session.catalog',
+  'host.workspaceFiles.list', 'host.workspaceFiles.stat', 'host.workspaceFiles.read',
+  'host.workspaceFiles.readImage', 'host.workspaceFiles.changes', 'host.dshBots.read',
 ]);
 const COMMAND_EXEC_METHODS = new Set([
   'subprocess.exec', 'dev_loop_start', 'verify', 'exec', 'worker.verify', 'ssh.worker.verify',
@@ -316,7 +319,7 @@ const WORKTREE_DELETE_REPO_KEYS = Object.freeze(['repoPath']);
 const WORKTREE_DELETE_TARGET_KEYS = Object.freeze(['worktreePath', 'workspacePath', 'targetWorktreePath', 'cwd']);
 const WORKTREE_ENSURE_REPO_KEYS = Object.freeze(['repoPath', 'workspacePath', 'cwd', 'targetWorktreePath', 'worktreePath']);
 const WORKTREE_ENSURE_ROOT_KEYS = Object.freeze(['worktreeRoot']);
-const FS_METHODS = new Set(['fs.stat', 'fs.read', 'fs.write', 'fs.delete']);
+const FS_METHODS = new Set(['fs.stat', 'fs.read', 'fs.readImage', 'fs.write', 'fs.delete']);
 const FOLDER_LIST_METHODS = new Set(['folder_browse', 'fs.list']);
 const WORKTREE_DELETE_METHODS = new Set(['worktree_delete', 'worktree_archive']);
 
@@ -532,9 +535,9 @@ function buildTrustEvaluationRequest(request, params, deviceId, resolvedParams) 
     packPath: resolved.packPath,
     packOutPath: resolved.packOutPath,
     command,
+    ...(trimmedOptional(request.actorUserId) ? { actorUserId: trimmedOptional(request.actorUserId) } : {}),
     ...(method === 'account.remote'
       ? {
-        actorUserId: trimmedOptional(request.actorUserId),
         accessKind: params.accessKind === 'grant' ? 'grant' : 'own',
         grantId: trimmedOptional(params.grantId),
         actorDisplayName: trimmedOptional(params.actorDisplayName),

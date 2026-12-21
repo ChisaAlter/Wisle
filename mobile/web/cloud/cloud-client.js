@@ -33,15 +33,19 @@ import {
   dispatchGatewayRpc,
   dispatchSpaceSelect,
   dispatchTrackedFrame,
+  emitGatewayBotsEvent,
   emitGatewayMuxFrame,
   parseGatewayJson,
   rejectPendingMap,
   resolveGatewayClientOptions,
   resolveGatewayPong,
   resolveGatewayRpcResponse,
+  sendBotsEventsSubscribeFrame,
+  sendBotsEventsUnsubscribeFrame,
   sendGatewayJson,
   sendMuxSubscribeFrame,
 } from './cloud-frames.js';
+import { extractOnlineSharedDevices, mergeDevicesUpdatedList } from '../host/peer-provenance.js';
 
 export {
   CloudGatewayError,
@@ -90,6 +94,7 @@ export class CloudGatewayClient {
     this.onProfileUpdated = cfg.onProfileUpdated;
     this.onSubscriptionUpdated = cfg.onSubscriptionUpdated;
     this.onDevicesUpdated = cfg.onDevicesUpdated;
+    this.onBotsEvent = cfg.onBotsEvent;
     this.onCloudEvent = cfg.onCloudEvent;
     this.connectTimeoutMs = cfg.connectTimeoutMs;
     this.rpcTimeoutMs = cfg.rpcTimeoutMs;
@@ -129,6 +134,10 @@ export class CloudGatewayClient {
     this.transportListeners = new Set();
     /** @type {Set<(frame: CloudMuxFrame) => void>} */
     this.muxListeners = new Set();
+    /** @type {Set<(event: Record<string, any>) => void>} */
+    this.botsEventListeners = new Set();
+    /** @type {any[]} */
+    this.devices = [];
     /** @type {Map<string, { resolve: (val: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
     this.pendingRequests = new Map();
     /** @type {Map<string, { spaceId: string, resolve: (ack: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
@@ -137,63 +146,28 @@ export class CloudGatewayClient {
     this.pendingPings = new Map();
   }
 
-  get isConnected() {
-    return this.connectionState.status === 'connected' && this.socket?.readyState === 1;
-  }
-
-  get isConnecting() {
-    return this.connectionState.status === 'connecting';
-  }
-
-  getAuthError() {
-    return this.authError;
-  }
-
+  get isConnected() { return this.connectionState.status === 'connected' && this.socket?.readyState === 1; }
+  get isConnecting() { return this.connectionState.status === 'connecting'; }
+  getAuthError() { return this.authError; }
   /** @returns {CloudConnectionState} */
-  getConnectionState() {
-    return { ...this.connectionState };
-  }
-
-  /**
-   * @param {(state: CloudConnectionState) => void} listener
-   * @returns {() => void}
-   */
+  getConnectionState() { return { ...this.connectionState }; }
+  /** @param {(state: CloudConnectionState) => void} listener */
   subscribeConnectionStatus(listener) {
     if (typeof listener !== 'function') return () => {};
     this.statusListeners.add(listener);
-    try {
-      listener(this.getConnectionState());
-    } catch { /* ignore listener errors */ }
-    return () => {
-      this.statusListeners.delete(listener);
-    };
+    try { listener(this.getConnectionState()); } catch { /* ignore listener errors */ }
+    return () => { this.statusListeners.delete(listener); };
   }
-
-  getTransportMode() {
-    return 'cloud';
-  }
-
-  /**
-   * @param {(mode: string) => void} listener
-   * @returns {() => void}
-   */
+  getTransportMode() { return 'cloud'; }
+  /** @param {(mode: string) => void} listener */
   subscribeTransportMode(listener) {
     if (typeof listener !== 'function') return () => {};
     this.transportListeners.add(listener);
-    try {
-      listener('cloud');
-    } catch { /* ignore */ }
-    return () => {
-      this.transportListeners.delete(listener);
-    };
+    try { listener('cloud'); } catch { /* ignore */ }
+    return () => { this.transportListeners.delete(listener); };
   }
-
   getLastServerInfoMessage() {
-    return {
-      hostname: this.spaceName || this.serverDisplayName || 'Wisle 云端空间',
-      serverMode: 'cloud',
-      spaceId: this.spaceId,
-    };
+    return { hostname: this.spaceName || this.serverDisplayName || 'Wisle 云端空间', serverMode: 'cloud', spaceId: this.spaceId };
   }
 
   /** @param {boolean} enabled */
@@ -503,6 +477,7 @@ export class CloudGatewayClient {
     this.refreshAttemptedForAttempt = false;
     this.lastInboundAt = Date.now();
     this.helloAck = ack;
+    if (Array.isArray(ack?.devices)) this.devices = ack.devices.slice();
     if (typeof ack?.spaceId === 'string' && ack.spaceId) {
       this.spaceId = ack.spaceId;
     }
@@ -511,14 +486,19 @@ export class CloudGatewayClient {
     if (this.isConnected && this.muxListeners.size > 0) {
       sendMuxSubscribeFrame(this.socket, this.spaceId);
     }
+    if (this.isConnected && this.botsEventListeners.size > 0) {
+      sendBotsEventsSubscribeFrame(this.socket, this.spaceId);
+    }
     this.onSpaceChanged?.(ack);
     ctx.resolve(ack);
   }
 
-  /**
-   * @param {((frame: Record<string, any>) => void) | null} handler
-   * @param {Record<string, any>} frame
-   */
+  /** @returns {import('../host/peer-provenance.js').CloudSharedDevice[]} */
+  getOnlineSharedDevices() {
+    return extractOnlineSharedDevices(this.devices);
+  }
+
+  /** @param {((frame: Record<string, any>) => void) | null} handler @param {Record<string, any>} frame */
   #emitCloudFrame(handler, frame) {
     try { handler?.(frame); } catch { /* isolate consumer errors */ }
     try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
@@ -526,27 +506,43 @@ export class CloudGatewayClient {
 
   /** @param {Record<string, any>} frame */
   #handleDevicesUpdatedFrame(frame) {
-    this.helloAck = applyDevicesUpdatedAck(this.helloAck, frame);
+    const nextAck = applyDevicesUpdatedAck(this.helloAck, frame);
+    if (nextAck === this.helloAck && this.helloAck && typeof frame?.updatedAtMs === 'number') {
+      const prevTs = this.helloAck.devicesUpdatedAtMs;
+      if (typeof prevTs === 'number' && frame.updatedAtMs < prevTs) return;
+    }
+    this.helloAck = nextAck;
+    this.devices = mergeDevicesUpdatedList(this.devices, frame).devices;
     this.#emitCloudFrame(this.onDevicesUpdated, frame);
   }
 
-  /**
-   * @param {WebSocket} ws
-   * @param {MessageEvent} event
-   * @param {OpenAttemptContext} ctx
-   */
+  /** @param {Record<string, any>} frame */
+  #handleBotsEventFrame(frame) {
+    emitGatewayBotsEvent(this.botsEventListeners, frame);
+    this.#emitCloudFrame(this.onBotsEvent, frame);
+  }
+
+  /** @param {WebSocket} ws @param {MessageEvent} event @param {OpenAttemptContext} ctx */
   #handleSocketMessage(ws, event, ctx) {
     if (this.closed || this.socket !== ws) return;
     this.lastInboundAt = Date.now();
     const frame = parseGatewayJson(event.data);
     if (!frame) return;
+    const onRpc = () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck);
+    const onBotsEvent = () => this.#handleBotsEventFrame(frame);
     /** @type {Record<string, () => void>} */
     const handlers = {
       'mobile.hello_ack': () => this.#handleHelloAckFrame(frame, ctx),
       'mobile.pong': () => resolveGatewayPong(this.pendingPings, frame),
-      'dshd.host.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
-      'dshd.git.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
+      'dshd.host.rpc.response': onRpc,
+      'dshd.git.rpc.response': onRpc,
+      'dshBots.rpc.response': onRpc,
+      'dshd.bots.rpc.response': onRpc,
       'dshd.host.mux.frame': () => emitGatewayMuxFrame(this.muxListeners, frame),
+      'dshBots.events': onBotsEvent,
+      'dshBots.events.frame': onBotsEvent,
+      'dshd.bots.events.frame': onBotsEvent,
+      'bot.events_changed': onBotsEvent,
       'account.profile_updated': () => this.#emitCloudFrame(this.onProfileUpdated, frame),
       'account.subscription_updated': () => this.#emitCloudFrame(this.onSubscriptionUpdated, frame),
       'devices.updated': () => this.#handleDevicesUpdatedFrame(frame),
@@ -664,52 +660,47 @@ export class CloudGatewayClient {
     }
   }
 
-  /**
-   * @param {string} method
-   * @param {unknown} [payload]
-   * @param {string} [requestId]
-   * @returns {Promise<any>}
-   */
+  /** @param {string} method @param {unknown} [payload] @param {string} [requestId] */
   async hostRpc(method, payload = {}, requestId = undefined) {
     return dispatchGatewayRpc({
-      isConnected: this.isConnected,
-      socket: this.socket,
-      pendingRequests: this.pendingRequests,
-      kind: 'host',
-      actionOrMethod: method,
-      payload,
-      requestId,
-      spaceId: this.spaceId,
-      timeoutMs: this.rpcTimeoutMs,
+      isConnected: this.isConnected, socket: this.socket, pendingRequests: this.pendingRequests,
+      kind: 'host', actionOrMethod: method, payload, requestId, spaceId: this.spaceId, timeoutMs: this.rpcTimeoutMs,
     });
   }
 
-  /**
-   * @param {string} action
-   * @param {string} [cwd]
-   * @param {unknown} [payload]
-   * @param {string} [requestId]
-   * @returns {Promise<any>}
-   */
+  /** @param {string} method @param {Record<string, unknown>} [params] @param {string} [requestId] */
+  async dshBotsRpc(method, params = {}, requestId = undefined) {
+    return dispatchGatewayRpc({
+      isConnected: this.isConnected, socket: this.socket, pendingRequests: this.pendingRequests,
+      kind: 'bots', actionOrMethod: method, payload: params, requestId, spaceId: this.spaceId, timeoutMs: this.rpcTimeoutMs,
+    });
+  }
+
+  /** @param {string} action @param {string} [cwd] @param {unknown} [payload] @param {string} [requestId] */
   async gitRpc(action, cwd = '.', payload = {}, requestId = undefined) {
     return dispatchGatewayRpc({
-      isConnected: this.isConnected,
-      socket: this.socket,
-      pendingRequests: this.pendingRequests,
-      kind: 'git',
-      actionOrMethod: action,
-      cwd,
-      payload,
-      requestId,
-      spaceId: this.spaceId,
-      timeoutMs: this.gitTimeoutMs,
+      isConnected: this.isConnected, socket: this.socket, pendingRequests: this.pendingRequests,
+      kind: 'git', actionOrMethod: action, cwd, payload, requestId, spaceId: this.spaceId, timeoutMs: this.gitTimeoutMs,
     });
   }
 
-  /**
-   * @param {(frame: CloudMuxFrame) => void} onFrame
-   * @returns {() => void}
-   */
+  /** @param {(event: Record<string, any>) => void} onEvent @returns {() => void} */
+  subscribeBotsEvents(onEvent) {
+    if (typeof onEvent !== 'function') return () => {};
+    const wasEmpty = this.botsEventListeners.size === 0;
+    this.botsEventListeners.add(onEvent);
+    if (wasEmpty && this.isConnected) {
+      try { sendBotsEventsSubscribeFrame(this.socket, this.spaceId); } catch { /* ignore */ }
+    }
+    return () => {
+      if (!this.botsEventListeners.delete(onEvent)) return;
+      if (this.botsEventListeners.size === 0 && this.isConnected) {
+        try { sendBotsEventsUnsubscribeFrame(this.socket); } catch { /* ignore */ }
+      }
+    };
+  }
+
+  /** @param {(frame: CloudMuxFrame) => void} onFrame @returns {() => void} */
   subscribeHostMux(onFrame) {
     if (typeof onFrame !== 'function') return () => {};
     const wasEmpty = this.muxListeners.size === 0;
@@ -720,39 +711,20 @@ export class CloudGatewayClient {
     return () => {
       if (!this.muxListeners.delete(onFrame)) return;
       if (this.muxListeners.size === 0 && this.isConnected) {
-        try {
-          sendGatewayJson(this.socket, {
-            type: 'dshd.host.mux.unsubscribe',
-            requestId: createCloudId('mux'),
-          });
-        } catch { /* ignore */ }
+        try { sendGatewayJson(this.socket, { type: 'dshd.host.mux.unsubscribe', requestId: createCloudId('mux') }); } catch { /* ignore */ }
       }
     };
   }
 
-  /**
-   * @param {(frame: CloudMuxFrame) => void} onFrame
-   * @returns {() => void}
-   */
-  onMux(onFrame) {
-    return this.subscribeHostMux(onFrame);
-  }
+  /** @param {(frame: CloudMuxFrame) => void} onFrame */
+  onMux(onFrame) { return this.subscribeHostMux(onFrame); }
 
-  /**
-   * @param {string} spaceId
-   * @param {string} [spaceName]
-   * @returns {Promise<any>}
-   */
+  /** @param {string} spaceId @param {string} [spaceName] */
   async selectSpace(spaceId, spaceName = '') {
     const target = String(spaceId || '').trim();
-    if (!target) {
-      throw new CloudGatewayError('缺少目标空间 ID', { code: 'VALIDATION_ERROR' });
-    }
+    if (!target) throw new CloudGatewayError('缺少目标空间 ID', { code: 'VALIDATION_ERROR' });
     if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开，请重连后切换空间', {
-        code: 'CONNECTION_CLOSED',
-        retryable: true,
-      });
+      throw new CloudGatewayError('云端连接已断开，请重连后切换空间', { code: 'CONNECTION_CLOSED', retryable: true });
     }
     const ack = await dispatchSpaceSelect(this.socket, this.pendingSpaceSelects, this.rpcTimeoutMs, target);
     if (ack?.spaceId !== target || this.spaceId !== target) {
@@ -762,18 +734,12 @@ export class CloudGatewayClient {
     return ack;
   }
 
-  /**
-   * @param {{ timeoutMs?: number }} [params]
-   * @returns {Promise<void>}
-   */
+  /** @param {{ timeoutMs?: number }} [params] */
   async checkLiveness(params = {}) {
-    if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开', { code: 'CONNECTION_CLOSED', retryable: true });
-    }
-    const timeoutMs = params?.timeoutMs ?? 3_000;
+    if (!this.isConnected) throw new CloudGatewayError('云端连接已断开', { code: 'CONNECTION_CLOSED', retryable: true });
     const seq = ++this.pingSeq;
     return dispatchTrackedFrame(
-      this.socket, this.pendingPings, seq, timeoutMs,
+      this.socket, this.pendingPings, seq, params?.timeoutMs ?? 3_000,
       '云端连接心跳超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
     );
   }

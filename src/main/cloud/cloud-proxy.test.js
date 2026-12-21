@@ -555,7 +555,7 @@ test('cloud-proxy streams chunked downloads incrementally, preserves fixed Conte
   });
 
   const upstream = http.createServer(async (req, res) => {
-    if (req.url === '/chunked') {
+    if (req.url === '/spaces/sp_stream/api/chunked') {
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Transfer-Encoding': 'chunked',
@@ -565,7 +565,7 @@ test('cloud-proxy streams chunked downloads incrementally, preserves fixed Conte
       res.end('chunk-two');
       return;
     }
-    if (req.url === '/fixed') {
+    if (req.url === '/spaces/sp_stream/api/fixed') {
       const payload = Buffer.from('fixed-length-body', 'utf8');
       res.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
@@ -578,7 +578,7 @@ test('cloud-proxy streams chunked downloads incrementally, preserves fixed Conte
       res.end(payload);
       return;
     }
-    if (req.url === '/no-content') {
+    if (req.url === '/spaces/sp_stream/api/no-content') {
       res.writeHead(204);
       res.end();
       return;
@@ -598,7 +598,7 @@ test('cloud-proxy streams chunked downloads incrementally, preserves fixed Conte
 
     // 1. Chunked response must deliver chunk 1 before upstream sends chunk 2.
     const chunkedResult = await new Promise((resolve, reject) => {
-      const req = http.get(`${proxyBaseUrl}/sp_stream/chunked`, (res) => {
+      const req = http.get(`${proxyBaseUrl}/sp_stream/spaces/sp_stream/api/chunked`, (res) => {
         let sawFirstBeforeRelease = false;
         let body = '';
         res.setEncoding('utf8');
@@ -625,18 +625,18 @@ test('cloud-proxy streams chunked downloads incrementally, preserves fixed Conte
     assert.equal(chunkedResult.body, 'chunk-one:chunk-two');
 
     // 2. Uncompressed fixed-length response preserves Content-Length.
-    const fixedRes = await fetch(`${proxyBaseUrl}/sp_stream/fixed`);
+    const fixedRes = await fetch(`${proxyBaseUrl}/sp_stream/spaces/sp_stream/api/fixed`);
     assert.equal(fixedRes.status, 200);
     assert.equal(fixedRes.headers.get('content-length'), String(Buffer.byteLength('fixed-length-body')));
     assert.equal(await fixedRes.text(), 'fixed-length-body');
 
     // 3. HEAD and 204 responses finish cleanly without hanging.
-    const headRes = await fetch(`${proxyBaseUrl}/sp_stream/fixed`, { method: 'HEAD' });
+    const headRes = await fetch(`${proxyBaseUrl}/sp_stream/spaces/sp_stream/api/fixed`, { method: 'HEAD' });
     assert.equal(headRes.status, 200);
     assert.equal(headRes.headers.get('content-length'), String(Buffer.byteLength('fixed-length-body')));
     assert.equal(await headRes.text(), '');
 
-    const noContentRes = await fetch(`${proxyBaseUrl}/sp_stream/no-content`);
+    const noContentRes = await fetch(`${proxyBaseUrl}/sp_stream/spaces/sp_stream/api/no-content`);
     assert.equal(noContentRes.status, 204);
     assert.equal(await noContentRes.text(), '');
   } finally {
@@ -677,7 +677,7 @@ test('cloud-proxy flushes SSE headers and events immediately before upstream str
   try {
     const proxyBaseUrl = await proxy.start();
     const sseResult = await new Promise((resolve, reject) => {
-      const req = http.get(`${proxyBaseUrl}/sp_sse/events`, (res) => {
+      const req = http.get(`${proxyBaseUrl}/sp_sse/spaces/sp_sse/api/events`, (res) => {
         let deliveredBeforeClose = false;
         let text = '';
         res.setEncoding('utf8');
@@ -767,7 +767,7 @@ test('cloud-proxy cancels discarded 401 response body before retry or 409, and s
     mode = 'retry_ok';
     firstBodyCancelled = false;
     fetchCalls = 0;
-    const okRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    const okRes = await fetch(`${proxyBaseUrl}/sp_401/spaces/sp_401/api/data`);
     assert.equal(okRes.status, 200);
     assert.deepEqual(await okRes.json(), { ok: true, retried: true });
     assert.equal(firstBodyCancelled, true);
@@ -777,7 +777,7 @@ test('cloud-proxy cancels discarded 401 response body before retry or 409, and s
     mode = 'retry_conflict';
     firstBodyCancelled = false;
     fetchCalls = 0;
-    const conflictRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    const conflictRes = await fetch(`${proxyBaseUrl}/sp_401/spaces/sp_401/api/data`);
     assert.equal(conflictRes.status, 409);
     assert.equal(firstBodyCancelled, true);
     assert.equal(fetchCalls, 1);
@@ -786,7 +786,7 @@ test('cloud-proxy cancels discarded 401 response body before retry or 409, and s
     mode = 'refresh_null';
     firstBodyCancelled = false;
     fetchCalls = 0;
-    const passthroughRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    const passthroughRes = await fetch(`${proxyBaseUrl}/sp_401/spaces/sp_401/api/data`);
     assert.equal(passthroughRes.status, 401);
     assert.deepEqual(await passthroughRes.json(), { ok: false, error: 'expired' });
     assert.equal(firstBodyCancelled, false);
@@ -848,7 +848,7 @@ test('cloud-proxy propagates client disconnect via AbortSignal and destroys resp
     // 1. Client disconnect aborts upstream AbortController signal.
     mode = 'hang';
     await new Promise((resolve, reject) => {
-      const req = http.get(`${proxyBaseUrl}/sp_abort/stream`, (res) => {
+      const req = http.get(`${proxyBaseUrl}/sp_abort/spaces/sp_abort/api/stream`, (res) => {
         res.once('data', () => {
           req.destroy();
           resolve(undefined);
@@ -866,7 +866,7 @@ test('cloud-proxy propagates client disconnect via AbortSignal and destroys resp
     const midStreamOutcome = await new Promise((resolve) => {
       let received = '';
       let sawErrorOrPrematureClose = false;
-      const req = http.get(`${proxyBaseUrl}/sp_abort/fail`, (res) => {
+      const req = http.get(`${proxyBaseUrl}/sp_abort/spaces/sp_abort/api/fail`, (res) => {
         res.setEncoding('utf8');
         res.on('data', (chunk) => { received += chunk; });
         res.on('error', () => {
@@ -1207,6 +1207,168 @@ test('cloud-proxy allowlists /spaces/:spaceId/dsh-bots/rpc and /events with unbu
     await new Promise((resolve) => {
       if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
       upstream.close(resolve);
+    });
+  }
+});
+
+test('cloud-proxy enforces strict path allowlist (outerSpaceId === innerSpaceId) and exposes Cloud-Share CORS headers', async () => {
+  const { buildCorsHeaders } = require('./cloud-proxy-security');
+  const cors = buildCorsHeaders('http://127.0.0.1:4173');
+  assert.match(cors['Access-Control-Allow-Headers'], /X-Wisle-Target-Device-Id/);
+  assert.match(cors['Access-Control-Allow-Headers'], /X-Wisle-Origin-Machine-Id/);
+  assert.match(cors['Access-Control-Expose-Headers'], /X-Wisle-Target-Device-Id/);
+  assert.match(cors['Access-Control-Expose-Headers'], /X-Wisle-Origin-Machine-Id/);
+
+  let upstreamHits = 0;
+  const upstream = http.createServer((req, res) => {
+    upstreamHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, url: req.url }));
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: `http://127.0.0.1:${upAddr.port}`, accessToken: 'jwt-allowlist' }),
+    getAllowedOrigin: () => 'http://127.0.0.1:4173',
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const hdrs = { Origin: 'http://127.0.0.1:4173' };
+
+    // Blocked cross-space & non-allowlisted paths MUST return 404 before touching upstream.
+    const forbiddenPaths = [
+      '/sp_a/spaces/sp_b/api/session/list',
+      '/sp_a/spaces/sp_b/api/remote.mux',
+      '/sp_a/api/v1/spaces/sp_b/sessions',
+      '/sp_a/api/v1/spaces/sp_b/devices',
+      '/sp_a/spaces/sp_a/admin/secret',
+      '/sp_a/spaces/sp_a/api',
+      '/sp_a/api/v1/spaces/sp_a',
+      '/sp_a/api/v1/credentials/cred_1/unseal',
+      '/sp_a/api/v1/devices/dev_1/revoke',
+      '/sp_a/api/v1/auth/logout',
+      '/sp_a/dsh-bots/rpc',
+      '/sp_a/%73paces/sp_b/api/session/list',
+      '/sp_a/admin/debug',
+    ];
+    for (const p of forbiddenPaths) {
+      const res = await fetch(`${proxyBaseUrl}${p}`, { headers: hdrs });
+      assert.equal(res.status, 404, `forbidden proxy path ${p} must be rejected with 404`);
+    }
+    assert.equal(upstreamHits, 0, 'forbidden routes must never hit upstream');
+
+    // Allowed same-space routes succeed and forward Cloud-Share targeting headers.
+    const allowedPaths = [
+      '/sp_a/spaces/sp_a/api/session/list',
+      '/sp_a/api/v1/spaces/sp_a/devices',
+      '/sp_a/api/v1/server-info',
+      '/sp_a/api/v1/auth/me',
+    ];
+    for (const p of allowedPaths) {
+      const res = await fetch(`${proxyBaseUrl}${p}`, {
+        headers: {
+          ...hdrs,
+          'X-Wisle-Target-Device-Id': 'dev_abc',
+          'X-Wisle-Origin-Machine-Id': 'mch_0123456789abcdef0123456789abcdef',
+        },
+      });
+      assert.equal(res.status, 200, `allowed proxy path ${p} must succeed`);
+    }
+    assert.equal(upstreamHits, allowedPaths.length);
+  } finally {
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
+});
+
+test('BUG-PROXY-302-SSRF-PASSTHROUGH regression: cloud-proxy blocks upstream 3xx redirects with 502 PROXY_REDIRECT_BLOCKED and strips Location', async () => {
+  const { buildClientResponseHeaders } = require('./cloud-proxy-security');
+  const strippedHeaders = buildClientResponseHeaders(
+    new Headers({ Location: 'http://127.0.0.1:59999/desktop/secret', 'Content-Type': 'application/json' }),
+    {},
+  );
+  assert.equal(strippedHeaders.location, undefined);
+  assert.equal(strippedHeaders.Location, undefined);
+
+  let controlPortHits = 0;
+  const controlServer = http.createServer((_req, res) => {
+    controlPortHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ secret: 'SHOULD_NEVER_BE_REACHED' }));
+  });
+  await new Promise((resolve) => controlServer.listen(0, '127.0.0.1', resolve));
+  const controlAddr = /** @type {import('node:net').AddressInfo} */ (controlServer.address());
+  const controlOrigin = `http://127.0.0.1:${controlAddr.port}`;
+
+  let retryCount = 0;
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/spaces/sp_a/api/trigger-302') {
+      res.writeHead(302, { Location: `${controlOrigin}/desktop/secret-control-route` });
+      res.end('redirecting');
+      return;
+    }
+    if (req.url === '/spaces/sp_a/api/trigger-307') {
+      res.writeHead(307, { Location: `${controlOrigin}/desktop/secret-307` });
+      res.end();
+      return;
+    }
+    if (req.url === '/spaces/sp_a/api/retry-then-302') {
+      retryCount += 1;
+      if (retryCount === 1) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false }));
+        return;
+      }
+      res.writeHead(302, { Location: `${controlOrigin}/desktop/secret-after-retry` });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const upstreamOrigin = `http://127.0.0.1:${upAddr.port}`;
+
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: upstreamOrigin, accessToken: 'jwt-redirect-test', sessionEpoch: 1, userId: 'u_1' }),
+    refreshAfterUnauthorized: async () => ({ serverOrigin: upstreamOrigin, accessToken: 'jwt-redirect-refreshed', sessionEpoch: 1, userId: 'u_1' }),
+    getAllowedOrigin: () => 'http://127.0.0.1:4173',
+    blockedControlOrigins: [controlOrigin],
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const hdrs = { Origin: 'http://127.0.0.1:4173' };
+
+    for (const p of ['/sp_a/spaces/sp_a/api/trigger-302', '/sp_a/spaces/sp_a/api/trigger-307', '/sp_a/spaces/sp_a/api/retry-then-302']) {
+      // Manual redirect inspection
+      const manualRes = await fetch(`${proxyBaseUrl}${p}`, { headers: hdrs, redirect: 'manual' });
+      assert.equal(manualRes.status, 502, `${p} must fail closed with 502`);
+      assert.equal(manualRes.headers.get('location'), null, `${p} must never leak Location header`);
+      const manualJson = await manualRes.json();
+      assert.equal(manualJson.error?.code, 'PROXY_REDIRECT_BLOCKED');
+
+      // Default browser/renderer fetch (`redirect: 'follow'`) must never reach the control port
+      const followRes = await fetch(`${proxyBaseUrl}${p}`, { headers: hdrs });
+      assert.equal(followRes.status, 502, `${p} with redirect:follow must stay 502`);
+      assert.equal(followRes.headers.get('location'), null);
+    }
+
+    assert.equal(controlPortHits, 0, 'blocked loopback control port must receive 0 hits');
+  } finally {
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+    await new Promise((resolve) => {
+      if (typeof controlServer.closeAllConnections === 'function') controlServer.closeAllConnections();
+      controlServer.close(resolve);
     });
   }
 });

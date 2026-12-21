@@ -10,6 +10,19 @@ type Props = Pick<WorkspaceBrowserProps, 'renameWorkspace' | 'deleteWorkspace' |
   workspaces: readonly WorkspaceView[]
 }
 
+/** Map known Host/multiplexer deletion refusals into localized confirmation copy. */
+function workspaceDeleteErrorText(reason: unknown, t: WorkspaceBrowserProps['t']): string {
+  const code = typeof reason === 'object' && reason !== null
+    ? ('rpcError' in reason && typeof reason.rpcError === 'object' && reason.rpcError !== null
+      && 'code' in reason.rpcError ? reason.rpcError.code : 'code' in reason ? reason.code : undefined)
+    : undefined
+  const message = reason instanceof Error ? reason.message : String(reason)
+  if (code === 'LIVE_PEER_DELETE_SOURCE_ONLY' || message.includes('LIVE_PEER_DELETE_SOURCE_ONLY')) {
+    return t('delete.livePeerSourceOnly')
+  }
+  return message
+}
+
 /** @param props - captured request, current Workspace list, and existing mutations. @returns the active dialog. */
 export function WorkspaceDialogs({ request, workspaces, renameWorkspace, deleteWorkspace, settleWorkspaceAction, t }: Props) {
   const composingRef = useRef(false)
@@ -75,9 +88,9 @@ export function WorkspaceDialogs({ request, workspaces, renameWorkspace, deleteW
       setDeleteCommittedId(deleteTarget.workspaceId)
     }).catch((reason: unknown) => {
       setDeleting(false)
-      setDeleteError(reason instanceof Error ? reason.message : String(reason))
+      setDeleteError(workspaceDeleteErrorText(reason, t))
     })
-  }, [deleteTarget, deleteWorkspace, deleting])
+  }, [deleteTarget, deleteWorkspace, deleting, t])
 
   return <>
     <Modal

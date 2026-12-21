@@ -79,6 +79,26 @@ export class RecentSessionViews {
   }
 
   /**
+   * Immediately drop and release all matching Sessions from the current marker, LRU queue, and held refs
+   * so cleared-account or dismissed Sessions cannot stay resident in memory.
+   * @param predicate - returns true for Session ids that must be evicted.
+   */
+  evict(predicate: (sessionId: SessionId) => boolean): void {
+    if (this.current !== undefined && predicate(this.current)) {
+      this.current = undefined
+    }
+    for (const id of [...this.lru]) {
+      if (predicate(id)) this.lru.delete(id)
+    }
+    for (const [id, reference] of [...this.held]) {
+      if (!predicate(id)) continue
+      this.held.delete(id)
+      reference.release()
+    }
+    this.sync()
+  }
+
+  /**
    * Sync whenever the Session list, Workspace list, Session UI status, or recent-view limit changes.
    * @returns disposer that stops syncing and releases every held Session.
    */

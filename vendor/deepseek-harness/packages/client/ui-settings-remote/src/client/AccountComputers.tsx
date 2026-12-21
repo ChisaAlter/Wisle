@@ -140,6 +140,18 @@ function PeerAccessDrawer({ t, access, busy, pending, onAction }: PeerAccessDraw
   )
 }
 
+function openAccountCloudShareSettings(): void {
+  const win = typeof window !== 'undefined'
+    ? (window as Window & { shell?: { openSettings?: (sectionId?: string) => unknown } })
+    : undefined
+  if (typeof win?.shell?.openSettings === 'function') {
+    void win.shell.openSettings('account')
+    return
+  }
+  const doc = typeof document !== 'undefined' ? document : undefined
+  doc?.querySelector<HTMLElement>('[data-dsh-settings-section="account"]')?.click()
+}
+
 /** Account connections use independent windows and do not enroll a QR device. */
 export function AccountComputers({ t, accountRemote, signInRemote }: Pick<RemoteSectionProps, 't' | 'accountRemote' | 'signInRemote'>): ReactNode {
   const [snapshot, setSnapshot] = useState<AccountSnapshot>()
@@ -226,6 +238,10 @@ export function AccountComputers({ t, accountRemote, signInRemote }: Pick<Remote
             </div>
             <Button size="sm" variant="outline" disabled={busy || (loadFailed && !snapshot.sharing)} loading={pending === sharingAction}
               onClick={() => { void run({ action: sharingAction }) }}>{snapshot.sharing ? t('stopShare') : t('startShare')}</Button>
+          </div>
+          <div className={css.row} data-remote-cloud-share-hint="true">
+            <span className={css.meta}>{t('cloudShareCrossHint')}</span>
+            <Button size="sm" variant="ghost" onClick={openAccountCloudShareSettings}>{t('openCloudShareSettings')}</Button>
           </div>
           <div className={css.row}>
             <div className={css.info}>

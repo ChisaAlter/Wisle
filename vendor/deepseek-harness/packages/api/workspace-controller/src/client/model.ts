@@ -39,6 +39,8 @@ export interface WorkspaceSnapshot {
   readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
   /** Host scratch cwd, available after the first baseline. */
   readonly scratchCwd?: string
+  /** Optional cross-OS scratch cwds reported by remote cloud / live-peer hosts. */
+  readonly remoteScratchCwds?: readonly string[]
   readonly state: 'idle' | 'loading' | 'error'
   readonly phase: WorkspaceListPhase
   readonly error: RemoteFailure | null
@@ -68,6 +70,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
   private scratchCwd: string | undefined
+  private remoteScratchCwds: readonly string[] | undefined
   private state: WorkspaceSnapshot['state'] = 'loading'
   private phase: WorkspaceListPhase = 'pending'
   private error: RemoteFailure | null = null
@@ -295,6 +298,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
     this.scratchCwd = baseline.scratchCwd
+    this.remoteScratchCwds = Array.isArray(baseline.remoteScratchCwds)
+      ? [...baseline.remoteScratchCwds]
+      : undefined
     this.state = 'idle'
     this.phase = 'ready'
     this.error = null
@@ -378,6 +384,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
       archivedSessionIds: this.archivedSessionIds,
       pinnedSessionIds: this.pinnedSessionIds,
       ...(this.scratchCwd === undefined ? {} : { scratchCwd: this.scratchCwd }),
+      ...(this.remoteScratchCwds === undefined ? {} : { remoteScratchCwds: this.remoteScratchCwds }),
       state: this.state,
       phase: this.phase,
       error: this.error,
@@ -426,7 +433,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   private remove(workspaceId: WorkspaceId, immediate = false): void {
-    this.removedIds.add(workspaceId)
+    if (!isTransientPeerWorkspaceId(workspaceId)) {
+      this.removedIds.add(workspaceId)
+    }
     this.committedOrder = this.committedOrder.filter(id => id !== workspaceId)
     const items = this.items.filter(item => item.workspaceId !== workspaceId)
     if (items.length === this.items.length) {
@@ -479,6 +488,11 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.snapshotDirty = false
     this.snapshotCache = this.buildSnapshot()
   }
+}
+
+function isTransientPeerWorkspaceId(id: WorkspaceId): boolean {
+  const str = String(id)
+  return str.startsWith('cloud:') && str.includes(':peer~')
 }
 
 function insertIdBefore(

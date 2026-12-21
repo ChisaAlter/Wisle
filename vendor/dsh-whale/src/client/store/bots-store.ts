@@ -51,6 +51,15 @@ import {
   type PetVoiceState,
   type StaleLeaseEpochInfo,
 } from './rpc';
+import {
+  evaluateCloudDeviceAccess,
+  getMountedCloudSpaces,
+  isLivePeerSelfEcho,
+  isPeerEntityId,
+  parsePeerEntityId,
+  resolveVerifiedAccountHubSpaceIdFromState,
+} from './peer-routing';
+import type { CloudDeviceSummary } from '../components/bot-host-display';
 import type { HandToBotWorkspace } from '../components/HandToBotDialog';
 
 export type { HandToBotWorkspace };
@@ -92,15 +101,23 @@ export interface BotToast {
   onAction?: () => void;
 }
 
+export interface BotSessionOpenOptions {
+  botId?: string;
+  botName?: string;
+  owner?: string;
+  hostKind?: BotHostKind;
+  spaceId?: string | null;
+  cwd?: string | null;
+  shareSource?: string | null;
+  originMachineId?: string | null;
+  originDeviceId?: string | null;
+  originHostName?: string | null;
+  originPlatform?: string | null;
+}
+
 export interface BotsHostBridge {
-  openSession?: (sessionId: string, options?: {
-    botId?: string;
-    botName?: string;
-    owner?: string;
-    hostKind?: BotHostKind;
-    spaceId?: string | null;
-    cwd?: string | null;
-  }) => void;
+  openSession?: (sessionId: string, options?: BotSessionOpenOptions) => void;
+  resyncSession?: (sessionId: string, options?: BotSessionOpenOptions) => void;
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
   openGlobalSettings?: () => void;
   openModelSettings?: () => void;
@@ -127,6 +144,14 @@ export interface BotReconcileSummary {
   pendingConflictCount?: number;
   pendingReconcileOutboundCount?: number;
   lastConfirmedCheckpointAtMs?: number | null;
+}
+
+export interface OfflineActiveBotBanner {
+  botId: string;
+  name: string;
+  originMachineId: string;
+  originHostName: string;
+  sessionId?: string | null;
 }
 
 export type BotSessionIndex = ReadonlyMap<string, BotRecord>;
@@ -194,6 +219,13 @@ export interface BotsState extends BotGlobalSettings {
   startingSessionIds: string[];
   switchingBotIds: Record<string, BotSwitchProgress>;
   activeCloudSpaceId: string | null;
+  accountHubSpaceId: string | null;
+  activeTeamSpaceId: string | null;
+  selfMachineId: string | null;
+  cloudShareEnabled: boolean;
+  cloudShareExcludedBotIds: string[];
+  cloudDevices: CloudDeviceSummary[];
+  offlineActiveBotBanner: OfflineActiveBotBanner | null;
   voiceState: PetVoiceState | null;
   changeSeq: number;
   lastChangeScope: BotChangeScope | null;
@@ -303,6 +335,11 @@ function buildOpenSessionOptions(bot: BotRecord | undefined, botId: string, owne
     ...(bot?.activeHostKind ? { hostKind: bot.activeHostKind } : {}),
     ...(bot?.spaceId ? { spaceId: bot.spaceId } : {}),
     ...(bot?.homePath ? { cwd: bot.homePath } : {}),
+    ...(bot?.shareSource ? { shareSource: bot.shareSource } : {}),
+    ...(bot?.originMachineId ? { originMachineId: bot.originMachineId } : {}),
+    ...(bot?.originDeviceId ? { originDeviceId: bot.originDeviceId } : {}),
+    ...(bot?.originHostName ? { originHostName: bot.originHostName } : {}),
+    ...(bot?.originPlatform ? { originPlatform: bot.originPlatform } : {}),
   };
 }
 
@@ -365,12 +402,53 @@ export interface HostBotSnapshot {
   payload: BotListPayload;
 }
 
+export interface MergeHostBotListsOptions {
+  selfMachineId?: string | null;
+}
+
+function resolveGroupHostMeta(group: BotGroupRecord, snap: HostBotSnapshot): {
+  hostKind: BotHostKind;
+  spaceId: string | null;
+  originMachineId: string | null;
+  hostScope: string;
+} {
+  const parsedPeer = parsePeerEntityId(group.id);
+  const isPeer = group.activeHostKind === 'device-shared'
+    || group.shareSource === 'live-peer'
+    || Boolean(parsedPeer);
+  const hostKind: BotHostKind = isPeer
+    ? 'device-shared'
+    : (group.activeHostKind ?? snap.hostKind);
+  const spaceId = hostKind === 'local' ? null : (group.spaceId ?? snap.spaceId ?? null);
+  const originMachineId = typeof group.originMachineId === 'string' && group.originMachineId.trim()
+    ? group.originMachineId.trim()
+    : (isPeer ? (parsedPeer?.machineId ?? null) : null);
+  const hostScope = hostKind === 'local'
+    ? 'local'
+    : (hostKind === 'device-shared' ? `device-shared:${originMachineId ?? 'peer'}` : hostKind);
+  return { hostKind, spaceId, originMachineId, hostScope };
+}
+
+function isBotLivePeer(bot: Pick<BotRecord, 'id' | 'activeHostKind' | 'shareSource'> | null | undefined): boolean {
+  if (!bot) return false;
+  return bot.activeHostKind === 'device-shared'
+    || bot.shareSource === 'live-peer'
+    || isPeerEntityId(bot.id);
+}
+
 /**
  * Deduplicate and merge bot snapshots from local + cloud hosts so each `botId` always
  * resolves to exactly ONE card governed by the highest authoritative `placementEpoch`.
+ * Suppresses live-peer self-echo strictly when `shareSource === 'live-peer' && originMachineId === selfMachineId`.
  */
-export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotListPayload {
+export function mergeHostBotLists(
+  snapshots: readonly HostBotSnapshot[],
+  options: MergeHostBotListsOptions = {},
+): BotListPayload {
   const base = snapshots[0]?.payload ?? {};
+  const selfMachineId = typeof options.selfMachineId === 'string' && options.selfMachineId.trim()
+    ? options.selfMachineId.trim()
+    : null;
   const winnerById = new Map<string, {
     bot: BotRecord;
     hostKind: BotHostKind;
@@ -382,7 +460,7 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
     chats?: BotChatTree;
     needsYou?: number;
   }>();
-  const groupById = new Map<string, BotGroupRecord>();
+  const groupByKey = new Map<string, BotGroupRecord>();
   const needsYouCounts: Record<string, number> = {};
   let latestNeedsAt = 0;
   let minStaleInMs: number | null = null;
@@ -397,16 +475,50 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
     }
 
     for (const group of snap.payload.groups ?? []) {
-      if (group?.id && !groupById.has(group.id)) {
-        groupById.set(group.id, group);
+      if (!group?.id) continue;
+      if (snap.hostKind !== 'local' && isLivePeerSelfEcho(group, selfMachineId)) {
+        continue;
+      }
+      const meta = resolveGroupHostMeta(group, snap);
+      const dedupeKey = `${meta.spaceId ?? ''}\u0000${meta.hostScope}\u0000${group.id}`;
+      if (!groupByKey.has(dedupeKey)) {
+        groupByKey.set(dedupeKey, {
+          ...group,
+          activeHostKind: meta.hostKind,
+          spaceId: meta.spaceId,
+          ...(meta.originMachineId ? { originMachineId: meta.originMachineId } : {}),
+        });
       }
     }
 
     for (const rawBot of snap.payload.bots ?? []) {
       if (!rawBot?.id) continue;
+      // Strict self-echo suppression: ONLY `shareSource === 'live-peer' && originMachineId === selfMachineId`.
+      // Never suppresses promoted `cloud-sandbox` bots carrying a bare `originMachineId`.
+      if (snap.hostKind !== 'local' && isLivePeerSelfEcho(rawBot, selfMachineId)) {
+        continue;
+      }
       const recordedPlacement = getBotHostPlacement(rawBot.id);
-      const effectiveHostKind: BotHostKind = rawBot.activeHostKind ?? snap.hostKind;
+      const parsedPeer = parsePeerEntityId(rawBot.id);
+      const isPeerBot = rawBot.activeHostKind === 'device-shared'
+        || rawBot.shareSource === 'live-peer'
+        || Boolean(parsedPeer);
+      const effectiveHostKind: BotHostKind = isPeerBot
+        ? 'device-shared'
+        : (rawBot.activeHostKind ?? snap.hostKind);
       const effectiveSpaceId = effectiveHostKind === 'local' ? null : (rawBot.spaceId ?? spaceId);
+      const originMachineId = typeof rawBot.originMachineId === 'string' && rawBot.originMachineId.trim()
+        ? rawBot.originMachineId.trim()
+        : (isPeerBot ? (parsedPeer?.machineId ?? undefined) : undefined);
+      const originDeviceId = typeof rawBot.originDeviceId === 'string' && rawBot.originDeviceId.trim()
+        ? rawBot.originDeviceId.trim()
+        : undefined;
+      const originHostName = typeof rawBot.originHostName === 'string' && rawBot.originHostName.trim()
+        ? rawBot.originHostName.trim()
+        : undefined;
+      const originPlatform = typeof rawBot.originPlatform === 'string' && rawBot.originPlatform.trim()
+        ? rawBot.originPlatform.trim()
+        : undefined;
       const rawEpoch = rawBot.placementEpoch ?? rawBot.placement?.leaseEpoch ?? rawBot.placement?.placementEpoch;
       const epoch = typeof rawEpoch === 'number' && Number.isFinite(rawEpoch)
         ? rawEpoch
@@ -432,6 +544,12 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
         activeHostKind: effectiveHostKind,
         spaceId: effectiveSpaceId,
         placementEpoch: epoch,
+        ...(isPeerBot && !rawBot.shareSource ? { shareSource: 'live-peer' } : {}),
+        ...(originMachineId ? { originMachineId } : {}),
+        ...(originDeviceId ? { originDeviceId } : {}),
+        ...(originHostName ? { originHostName } : {}),
+        ...(originPlatform ? { originPlatform } : {}),
+        ...(!rawBot.hostName && originHostName ? { hostName: originHostName } : {}),
         ...(revision > 0 ? { snapshotRevision: revision } : {}),
         ...(normalizedHostState !== undefined ? { hostState: normalizedHostState } : {}),
         ...(pendingDraftCount !== undefined ? { pendingDraftCount } : {}),
@@ -501,7 +619,7 @@ export function mergeHostBotLists(snapshots: readonly HostBotSnapshot[]): BotLis
   return {
     ...base,
     bots: mergedBots,
-    groups: [...groupById.values()],
+    groups: [...groupByKey.values()],
     chatsByBot: mergedChats,
     needsYou: {
       counts: needsYouCounts,
@@ -556,9 +674,82 @@ const BOT_SWITCH_ERROR_EN: Record<string, string> = {
 interface DesktopCloudBridgeLike {
   getState?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
   onStateChanged?: (listener: (next: Record<string, unknown>) => void) => (() => void) | void;
+  listDevices?: (opts?: { spaceId?: string }) => Promise<Record<string, unknown> | unknown[]> | Record<string, unknown> | unknown[];
   startCloudSwitch?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   getCloudSwitch?: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   listPendingCloudSwitches?: (opts?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  cloudShareGet?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  cloudShareStatus?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  cloudShareSetExclusion?: (payload: {
+    kind: 'bot' | 'workspace' | 'session';
+    botId?: string;
+    workspaceId?: string;
+    sessionId?: string;
+    excluded: boolean;
+  }) => Promise<Record<string, unknown>> | Record<string, unknown>;
+}
+
+function firstNonEmptyString(...values: unknown[]): string | null {
+  for (const v of values) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+function normalizeStringList(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function extractCloudDevicesList(rawState: unknown): CloudDeviceSummary[] | null {
+  if (!rawState || typeof rawState !== 'object') return null;
+  const candidates = Array.isArray(rawState)
+    ? [rawState]
+    : [
+      (rawState as Record<string, unknown>).devices,
+      (rawState as Record<string, unknown>).serverDevices,
+      (rawState as Record<string, unknown>).items,
+    ];
+  let foundArray = false;
+  const out: CloudDeviceSummary[] = [];
+  const seen = new Set<string>();
+  for (const list of candidates) {
+    if (!Array.isArray(list)) continue;
+    foundArray = true;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const dev = item as CloudDeviceSummary;
+      const key = firstNonEmptyString(dev.machineId, dev.deviceId, dev.id);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      out.push(dev);
+    }
+  }
+  return foundArray ? out : null;
+}
+
+function isSpaceExplicitlyTeam(
+  rawState: Record<string, unknown> | null | undefined,
+  spaceId: string | null,
+): boolean {
+  if (!spaceId || !Array.isArray(rawState?.spaces)) return false;
+  const matched = rawState.spaces.find((sp) => (
+    sp && typeof sp === 'object'
+    && String((sp as Record<string, unknown>).id ?? (sp as Record<string, unknown>).spaceId ?? '').trim() === spaceId
+  )) as Record<string, unknown> | undefined;
+  if (!matched) return false;
+  const kind = String(matched.kind ?? matched.type ?? '').trim().toLowerCase();
+  return kind === 'team';
 }
 
 function getDesktopCloudBridge(): DesktopCloudBridgeLike | null {
@@ -593,6 +784,13 @@ function buildInitialState(): BotsState {
     modal: null, toasts: [], startingSessionIds: [],
     switchingBotIds: {},
     activeCloudSpaceId: null,
+    accountHubSpaceId: null,
+    activeTeamSpaceId: null,
+    selfMachineId: null,
+    cloudShareEnabled: false,
+    cloudShareExcludedBotIds: [],
+    cloudDevices: [],
+    offlineActiveBotBanner: null,
     voiceState: null, changeSeq: 0, lastChangeScope: null,
   };
 }
@@ -602,7 +800,7 @@ class BotsStore {
   private listeners = new Set<() => void>();
   private changeListeners = new Set<(scope: BotChangeScope) => void>();
   private host: BotsHostBridge = {};
-  private unsubSse: (() => void) | null = null;
+  private sseStreamsByKey = new Map<string, { streamKey: string; dispose: () => void }>();
   private unsubCloudState: (() => void) | null = null;
   private unsubEpochDrift: (() => void) | null = null;
   private unsubStaleLeaseEpoch: (() => void) | null = null;
@@ -612,12 +810,18 @@ class BotsStore {
   private started = false;
   private editVersion = 0;
   private refreshGen = 0;
+  private cloudDevicesGen = 0;
+  private cloudDevicesContextKey: string | null = null;
+  private cloudDevicesInFlight: Promise<void> | null = null;
+  private cloudDevicesInFlightKey: string | null = null;
+  private lastCloudAccountKey: string | null = null;
   private selectionSeq = 0;
   private toastSeq = 0;
   private readonly toastTimers = new Map<string, number>();
   private readonly deletingBotIds = new Set<string>();
   private readonly deletedBotTimestamps = new Map<string, number>();
   private readonly staleToastAtByBot = new Map<string, number>();
+  private readonly offlinePeerMachineIds = new Set<string>();
 
   getState = (): BotsState => this.state;
 
@@ -650,48 +854,472 @@ class BotsStore {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private buildSseHostTargets(): BotEventsHostTarget[] {
-    const targets: BotEventsHostTarget[] = [{ hostKind: 'local', spaceId: null }];
+  private buildSseHostTargets(): Array<{ id: string; streamKey: string; target: BotEventsHostTarget }> {
+    const entries: Array<{ id: string; streamKey: string; target: BotEventsHostTarget }> = [
+      { id: 'local', streamKey: 'local', target: { hostKind: 'local', spaceId: null } },
+    ];
     const cfg = getBotCloudProxyConfig();
-    if (cfg.proxyBaseUrl && cfg.activeSpaceId) {
-      targets.push({ hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId });
+    for (const spaceId of getMountedCloudSpaces(cfg)) {
+      entries.push({
+        id: `cloud:${spaceId}`,
+        streamKey: `cloud:${spaceId}|${cfg.proxyBaseUrl ?? ''}|${cfg.accountKey ?? ''}`,
+        target: { hostKind: 'cloud-sandbox', spaceId },
+      });
     }
-    return targets;
+    return entries;
   }
 
-  private reconnectSseStreams(): void {
-    this.unsubSse?.();
-    this.unsubSse = null;
-    if (!this.started) return;
-    this.unsubSse = subscribeBotEvents({
-      onChanged: (scope) => this.handleSseChange(scope),
-      onReconnect: () => { void this.refresh(); },
-      onEpochDrift: () => { void this.refresh(); },
-      onError: (err) => { console.warn('[dsh-bots] SSE connection error; will retry', err); },
-    }, { hosts: this.buildSseHostTargets() });
+  private syncSseStreams(): void {
+    if (!this.started) {
+      this.closeAllSseStreams();
+      return;
+    }
+    const desired = this.buildSseHostTargets();
+    const desiredMap = new Map(desired.map((entry) => [entry.id, entry]));
+
+    for (const [id, active] of [...this.sseStreamsByKey.entries()]) {
+      const next = desiredMap.get(id);
+      if (!next || next.streamKey !== active.streamKey) {
+        active.dispose();
+        this.sseStreamsByKey.delete(id);
+      }
+    }
+
+    for (const entry of desired) {
+      if (this.sseStreamsByKey.has(entry.id)) continue;
+      const dispose = subscribeBotEvents({
+        onChanged: (scope) => this.handleSseChange(scope),
+        onReconnect: () => { void this.refresh(); },
+        onEpochDrift: () => { void this.refresh(); },
+        onError: (err) => { console.warn('[dsh-bots] SSE connection error; will retry', err); },
+      }, { hosts: [entry.target] });
+      this.sseStreamsByKey.set(entry.id, { streamKey: entry.streamKey, dispose });
+    }
+  }
+
+  private closeAllSseStreams(): void {
+    for (const active of this.sseStreamsByKey.values()) {
+      active.dispose();
+    }
+    this.sseStreamsByKey.clear();
+  }
+
+  private applyCloudSharePayload(raw: Record<string, unknown> | null | undefined): void {
+    if (!raw || typeof raw !== 'object') return;
+    const shareObj = (raw.cloudShare && typeof raw.cloudShare === 'object'
+      ? raw.cloudShare
+      : (raw.cloudShareState && typeof raw.cloudShareState === 'object'
+        ? raw.cloudShareState
+        : raw)) as Record<string, unknown>;
+    const exclusionsObj = (shareObj.exclusions && typeof shareObj.exclusions === 'object'
+      ? shareObj.exclusions
+      : shareObj) as Record<string, unknown>;
+    const nextEnabled = typeof shareObj.enabled === 'boolean'
+      ? (shareObj.enabled && shareObj.corrupt !== true)
+      : this.state.cloudShareEnabled;
+    const nextMachineId = firstNonEmptyString(shareObj.machineId, this.state.selfMachineId);
+    const parsedExcluded = normalizeStringList(exclusionsObj.excludedBotIds);
+    const nextExcluded = parsedExcluded ?? this.state.cloudShareExcludedBotIds;
+    this.setState((prev) => {
+      const sameExcluded = prev.cloudShareExcludedBotIds.length === nextExcluded.length
+        && prev.cloudShareExcludedBotIds.every((id, idx) => id === nextExcluded[idx]);
+      if (
+        prev.cloudShareEnabled === nextEnabled
+        && prev.selfMachineId === nextMachineId
+        && sameExcluded
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        cloudShareEnabled: nextEnabled,
+        selfMachineId: nextMachineId,
+        cloudShareExcludedBotIds: nextExcluded,
+      };
+    });
+  }
+
+  private evictOfflinePeerMachines(machineIds: readonly string[]): void {
+    const offlineSet = new Set(machineIds.map((id) => String(id || '').trim()).filter(Boolean));
+    if (offlineSet.size === 0) return;
+
+    const toEvict = this.state.bots.filter((bot) => {
+      if (!isBotLivePeer(bot)) return false;
+      const mId = bot.originMachineId ?? parsePeerEntityId(bot.id)?.machineId ?? '';
+      return Boolean(mId && offlineSet.has(mId));
+    });
+    if (toEvict.length === 0) return;
+
+    const evictedIds = new Set(toEvict.map((b) => b.id));
+    for (const botId of evictedIds) {
+      setBotHostPlacement(botId, null);
+    }
+
+    this.setState((prev) => {
+      const activeBot = prev.activeBotId
+        ? prev.bots.find((b) => b.id === prev.activeBotId) ?? null
+        : (prev.activeSessionId ? prev.sessionToBotIndex.get(prev.activeSessionId) ?? null : null);
+      let nextBanner = prev.offlineActiveBotBanner;
+      if (activeBot && evictedIds.has(activeBot.id)) {
+        nextBanner = {
+          botId: activeBot.id,
+          name: activeBot.name || activeBot.id,
+          originMachineId: activeBot.originMachineId ?? parsePeerEntityId(activeBot.id)?.machineId ?? '',
+          originHostName: activeBot.originHostName ?? activeBot.hostName ?? '',
+          sessionId: prev.activeSessionId ?? activeBot.chatSessionId ?? activeBot.homeSessionId ?? null,
+        };
+      }
+      const nextChatsByBot = { ...prev.chatsByBot };
+      const nextNeedsYou = { ...prev.needsYou };
+      for (const id of evictedIds) {
+        delete nextChatsByBot[id];
+        delete nextNeedsYou[id];
+      }
+      return {
+        ...prev,
+        bots: prev.bots.filter((b) => !evictedIds.has(b.id)),
+        groups: prev.groups.filter((g) => {
+          const gMachine = g.originMachineId ?? parsePeerEntityId(g.id)?.machineId ?? '';
+          return !(gMachine && offlineSet.has(gMachine));
+        }),
+        chatsByBot: nextChatsByBot,
+        needsYou: nextNeedsYou,
+        offlineActiveBotBanner: nextBanner,
+      };
+    });
+  }
+
+  dismissOfflineActiveBotBanner(): void {
+    this.setState((prev) => {
+      if (!prev.offlineActiveBotBanner) return prev;
+      const bannerBotId = prev.offlineActiveBotBanner.botId;
+      return {
+        ...prev,
+        offlineActiveBotBanner: null,
+        activeBotId: prev.activeBotId === bannerBotId ? null : prev.activeBotId,
+      };
+    });
+  }
+
+  async setBotCloudShareExclusion(botId: string, excluded: boolean): Promise<boolean> {
+    const cleanBotId = String(botId || '').trim();
+    if (!cleanBotId) return false;
+    const zh = normalizeLocale(detectBrowserLocale()) === 'zh-CN';
+    const cloudBridge = getDesktopCloudBridge();
+    if (!cloudBridge || typeof cloudBridge.cloudShareSetExclusion !== 'function') {
+      this.pushToast({
+        message: zh ? '当前环境不支持调整云端共享排除项' : 'Cloud share exclusion is unavailable in this environment',
+        tone: 'error',
+      });
+      return false;
+    }
+    const bot = this.state.bots.find((b) => b.id === cleanBotId);
+    const botName = bot?.name || cleanBotId;
+    try {
+      const res = await cloudBridge.cloudShareSetExclusion({
+        kind: 'bot',
+        botId: cleanBotId,
+        excluded,
+      });
+      if (res && typeof res === 'object') {
+        const shareObj = (res.cloudShare && typeof res.cloudShare === 'object'
+          ? res.cloudShare
+          : (res.cloudShareState && typeof res.cloudShareState === 'object'
+            ? res.cloudShareState
+            : res)) as Record<string, unknown>;
+        const exclusionsObj = (shareObj.exclusions && typeof shareObj.exclusions === 'object'
+          ? shareObj.exclusions
+          : shareObj) as Record<string, unknown>;
+        const returnedIds = normalizeStringList(exclusionsObj.excludedBotIds);
+        if (returnedIds !== null) {
+          this.setState({ cloudShareExcludedBotIds: returnedIds });
+        } else {
+          this.setState((prev) => {
+            const set = new Set(prev.cloudShareExcludedBotIds);
+            if (excluded) set.add(cleanBotId);
+            else set.delete(cleanBotId);
+            return { ...prev, cloudShareExcludedBotIds: [...set] };
+          });
+        }
+      } else {
+        this.setState((prev) => {
+          const set = new Set(prev.cloudShareExcludedBotIds);
+          if (excluded) set.add(cleanBotId);
+          else set.delete(cleanBotId);
+          return { ...prev, cloudShareExcludedBotIds: [...set] };
+        });
+      }
+      this.pushToast({
+        message: excluded
+          ? (zh ? `已将「${botName}」设为仅本地` : `Kept "${botName}" local only`)
+          : (zh ? `已恢复「${botName}」的云端共享` : `Restored cloud sharing for "${botName}"`),
+        tone: 'success',
+      }, 3500);
+      return true;
+    } catch (err) {
+      this.pushToast({
+        message: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      }, 5000);
+      return false;
+    }
+  }
+
+  private processCloudDevicesPresence(devices: readonly CloudDeviceSummary[]): boolean {
+    let shouldRefreshForRecoveredPeer = false;
+    const offlineMachineIds: string[] = [];
+    const bannerMachineId = this.state.offlineActiveBotBanner?.originMachineId || '';
+    const activeSessionMachineId = parsePeerEntityId(this.state.activeSessionId)?.machineId
+      ?? parsePeerEntityId(this.state.activeBotId)?.machineId
+      ?? '';
+    for (const dev of devices) {
+      const mId = firstNonEmptyString(dev.machineId);
+      if (!mId) continue;
+      const isOffline = dev.online === false
+        || (typeof dev.status === 'string' && dev.status.trim().toLowerCase() === 'offline')
+        || dev.cloudShareEnabled === false;
+      if (isOffline) {
+        offlineMachineIds.push(mId);
+        this.offlinePeerMachineIds.add(mId);
+      } else if (dev.online === true) {
+        const wasOffline = this.offlinePeerMachineIds.delete(mId);
+        if (wasOffline || (bannerMachineId && mId === bannerMachineId) || (activeSessionMachineId && mId === activeSessionMachineId)) {
+          shouldRefreshForRecoveredPeer = true;
+        }
+      }
+    }
+    if (offlineMachineIds.length > 0) {
+      this.evictOfflinePeerMachines(offlineMachineIds);
+    }
+    return shouldRefreshForRecoveredPeer;
+  }
+
+  private refreshCloudDevices(spaceId: string, expectedKey: string): void {
+    const cloudBridge = getDesktopCloudBridge();
+    if (!cloudBridge || typeof cloudBridge.listDevices !== 'function') return;
+    if (this.cloudDevicesInFlight && this.cloudDevicesInFlightKey === expectedKey) return;
+    const gen = ++this.cloudDevicesGen;
+    this.cloudDevicesInFlightKey = expectedKey;
+    const run = Promise.resolve(cloudBridge.listDevices({ spaceId }))
+      .then((res) => {
+        if (gen !== this.cloudDevicesGen) return;
+        const cfg = getBotCloudProxyConfig();
+        const currentSpaceId = cfg.accountHubSpaceId ?? cfg.activeSpaceId;
+        const currentKey = cfg.proxyBaseUrl && currentSpaceId ? `${cfg.accountKey ?? ''}|${currentSpaceId}` : null;
+        if (currentKey !== expectedKey) return;
+        const devices = extractCloudDevicesList(res);
+        this.cloudDevicesContextKey = expectedKey;
+        if (devices === null) return;
+        this.setState((prev) => ({ ...prev, cloudDevices: devices }));
+        if (devices.length > 0) {
+          const shouldRefreshForRecoveredPeer = this.processCloudDevicesPresence(devices);
+          if (shouldRefreshForRecoveredPeer && this.started) {
+            void this.refresh();
+          }
+        }
+      })
+      .catch(() => {
+        /* Keep existing bots/devices state if listDevices probe fails. */
+      })
+      .finally(() => {
+        if (this.cloudDevicesInFlight === run) {
+          this.cloudDevicesInFlight = null;
+          this.cloudDevicesInFlightKey = null;
+        }
+      });
+    this.cloudDevicesInFlight = run;
   }
 
   applyCloudRuntimeState(rawState: Record<string, unknown> | null | undefined): void {
     const signedIn = Boolean(rawState?.signedIn);
     const deviceState = rawState?.deviceState as Record<string, unknown> | string | undefined;
-    const blocked = typeof deviceState === 'object' && deviceState !== null && deviceState.canConnect === false;
-    const proxyBaseUrl = signedIn && !blocked && typeof rawState?.proxyBaseUrl === 'string' && rawState.proxyBaseUrl.trim()
+    const access = evaluateCloudDeviceAccess(signedIn, deviceState);
+    const rawProxyBaseUrl = typeof rawState?.proxyBaseUrl === 'string' && rawState.proxyBaseUrl.trim()
       ? rawState.proxyBaseUrl.trim()
       : null;
-    const activeSpaceId = signedIn && !blocked && typeof rawState?.activeSpaceId === 'string' && rawState.activeSpaceId.trim()
+    const proxyBaseUrl = access.canBrowseCloud && rawProxyBaseUrl ? rawProxyBaseUrl : null;
+    const verifiedHubSpaceId = proxyBaseUrl ? resolveVerifiedAccountHubSpaceIdFromState(rawState) : null;
+    const rawActiveSpaceId = typeof rawState?.activeSpaceId === 'string' && rawState.activeSpaceId.trim()
       ? rawState.activeSpaceId.trim()
       : null;
+
+    let activeSpaceId: string | null = null;
+    let activeTeamSpaceId: string | null = null;
+    if (proxyBaseUrl) {
+      if (access.canUseActiveTeamSpace) {
+        activeSpaceId = rawActiveSpaceId ?? verifiedHubSpaceId;
+        activeTeamSpaceId = rawActiveSpaceId && rawActiveSpaceId !== verifiedHubSpaceId
+          ? rawActiveSpaceId
+          : null;
+      } else if (verifiedHubSpaceId) {
+        // Read-only cloud Bot browsing on broken / unpaired / orphaned device states:
+        // mount verified Account Hub only, keep Team Space gated.
+        activeSpaceId = verifiedHubSpaceId;
+        activeTeamSpaceId = null;
+      } else if (rawActiveSpaceId && !isSpaceExplicitlyTeam(rawState, rawActiveSpaceId)) {
+        // Legacy server / snapshot without accountHubSpaceId: allow non-team read-only browsing.
+        activeSpaceId = rawActiveSpaceId;
+        activeTeamSpaceId = null;
+      }
+    }
+
     const userObj = rawState?.user as Record<string, unknown> | null | undefined;
     const accountKey = signedIn
       ? `${String(rawState?.serverOrigin ?? '')}|${String(userObj?.id ?? userObj?.userId ?? userObj?.email ?? '')}`
       : null;
-    const changed = setBotCloudProxyConfig({ proxyBaseUrl, activeSpaceId, accountKey });
-    if (this.state.activeCloudSpaceId !== activeSpaceId) {
-      this.setState({ activeCloudSpaceId: activeSpaceId });
+
+    const shareRaw = rawState?.cloudShare && typeof rawState.cloudShare === 'object'
+      ? (rawState.cloudShare as Record<string, unknown>)
+      : (rawState?.cloudShareState && typeof rawState.cloudShareState === 'object'
+        ? (rawState.cloudShareState as Record<string, unknown>)
+        : null);
+    const shareExclusions = shareRaw?.exclusions && typeof shareRaw.exclusions === 'object'
+      ? (shareRaw.exclusions as Record<string, unknown>)
+      : shareRaw;
+    const selfMachineId = signedIn
+      ? firstNonEmptyString(
+        rawState?.selfMachineId,
+        rawState?.machineId,
+        shareRaw?.machineId,
+        typeof deviceState === 'object' && deviceState !== null ? deviceState.machineId : undefined,
+        this.state.selfMachineId,
+      )
+      : null;
+    const cloudShareEnabled = signedIn
+      ? (shareRaw && typeof shareRaw.enabled === 'boolean'
+        ? (shareRaw.enabled && shareRaw.corrupt !== true)
+        : (typeof rawState?.cloudShareEnabled === 'boolean'
+          ? rawState.cloudShareEnabled
+          : this.state.cloudShareEnabled))
+      : false;
+    const parsedExcludedBotIds = signedIn
+      ? (normalizeStringList(shareExclusions?.excludedBotIds)
+        ?? normalizeStringList(rawState?.cloudShareExcludedBotIds)
+        ?? this.state.cloudShareExcludedBotIds)
+      : [];
+    const accountChanged = accountKey !== this.lastCloudAccountKey;
+    this.lastCloudAccountKey = accountKey;
+    const parsedDevices = signedIn && proxyBaseUrl ? extractCloudDevicesList(rawState) : [];
+    const nextCloudDevices = parsedDevices !== null
+      ? parsedDevices
+      : (signedIn && proxyBaseUrl && !accountChanged ? this.state.cloudDevices : []);
+
+    const changed = setBotCloudProxyConfig({
+      proxyBaseUrl,
+      activeSpaceId,
+      accountHubSpaceId: verifiedHubSpaceId,
+      activeTeamSpaceId,
+      accountKey,
+    });
+
+    const selfMachineChanged = selfMachineId !== this.state.selfMachineId;
+    const shouldDropCloudBots = !signedIn || !proxyBaseUrl || accountChanged;
+    if (shouldDropCloudBots) {
+      this.offlinePeerMachineIds.clear();
     }
-    if (changed && this.started) {
-      // Immediately tear down old EventSource streams and pull fresh authoritative snapshot.
-      this.reconnectSseStreams();
+    const droppedBotIds = shouldDropCloudBots
+      ? new Set(
+        this.state.bots
+          .filter((b) => isBotLivePeer(b) || (b.activeHostKind && b.activeHostKind !== 'local') || Boolean(b.spaceId))
+          .map((b) => b.id),
+      )
+      : new Set<string>();
+    for (const botId of droppedBotIds) {
+      setBotHostPlacement(botId, null);
+    }
+    this.setState((prev) => {
+      const sameExcluded = prev.cloudShareExcludedBotIds.length === parsedExcludedBotIds.length
+        && prev.cloudShareExcludedBotIds.every((id, idx) => id === parsedExcludedBotIds[idx]);
+      const nextBots = droppedBotIds.size > 0
+        ? prev.bots.filter((b) => !droppedBotIds.has(b.id))
+        : prev.bots;
+      const nextGroups = shouldDropCloudBots
+        ? prev.groups.filter((g) => !g.spaceId && (!g.activeHostKind || g.activeHostKind === 'local') && !g.originMachineId && !parsePeerEntityId(g.id))
+        : prev.groups;
+      const nextBanner = shouldDropCloudBots ? null : prev.offlineActiveBotBanner;
+      const dropActiveSession = shouldDropCloudBots && Boolean(prev.activeSessionId?.startsWith('cloud:'));
+      const dropActiveBot = shouldDropCloudBots && Boolean(
+        (prev.activeBotId && (droppedBotIds.has(prev.activeBotId) || parsePeerEntityId(prev.activeBotId)))
+        || dropActiveSession,
+      );
+      const dropActiveGroup = shouldDropCloudBots && Boolean(
+        prev.activeGroupId && !nextGroups.some((g) => g.id === prev.activeGroupId),
+      );
+      const nextActiveBotId = dropActiveBot ? null : prev.activeBotId;
+      const nextActiveSessionId = (dropActiveSession || dropActiveBot) ? null : prev.activeSessionId;
+      const nextActiveGroupId = dropActiveGroup ? null : prev.activeGroupId;
+      let nextChatsByBot = prev.chatsByBot;
+      let nextNeedsYou = prev.needsYou;
+      if (droppedBotIds.size > 0) {
+        nextChatsByBot = { ...prev.chatsByBot };
+        nextNeedsYou = { ...prev.needsYou };
+        for (const id of droppedBotIds) {
+          delete nextChatsByBot[id];
+          delete nextNeedsYou[id];
+        }
+      }
+      if (
+        prev.activeCloudSpaceId === activeSpaceId
+        && prev.accountHubSpaceId === verifiedHubSpaceId
+        && prev.activeTeamSpaceId === activeTeamSpaceId
+        && prev.selfMachineId === selfMachineId
+        && prev.cloudShareEnabled === cloudShareEnabled
+        && sameExcluded
+        && prev.cloudDevices === nextCloudDevices
+        && nextBots === prev.bots
+        && nextGroups.length === prev.groups.length
+        && nextBanner === prev.offlineActiveBotBanner
+        && nextActiveBotId === prev.activeBotId
+        && nextActiveSessionId === prev.activeSessionId
+        && nextActiveGroupId === prev.activeGroupId
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        activeCloudSpaceId: activeSpaceId,
+        accountHubSpaceId: verifiedHubSpaceId,
+        activeTeamSpaceId,
+        selfMachineId,
+        cloudShareEnabled,
+        cloudShareExcludedBotIds: parsedExcludedBotIds,
+        cloudDevices: nextCloudDevices,
+        bots: nextBots,
+        groups: nextGroups,
+        chatsByBot: nextChatsByBot,
+        needsYou: nextNeedsYou,
+        offlineActiveBotBanner: nextBanner,
+        activeBotId: nextActiveBotId,
+        activeSessionId: nextActiveSessionId,
+        activeGroupId: nextActiveGroupId,
+      };
+    });
+
+    const devicesSpaceId = verifiedHubSpaceId ?? activeSpaceId;
+    const nextDevicesKey = signedIn && proxyBaseUrl && devicesSpaceId
+      ? `${accountKey ?? ''}|${devicesSpaceId}`
+      : null;
+    if (!nextDevicesKey) {
+      this.cloudDevicesGen += 1;
+      this.cloudDevicesContextKey = null;
+      this.cloudDevicesInFlight = null;
+      this.cloudDevicesInFlightKey = null;
+    } else if (parsedDevices !== null) {
+      this.cloudDevicesGen += 1;
+      this.cloudDevicesContextKey = nextDevicesKey;
+    } else if (nextDevicesKey !== this.cloudDevicesContextKey || changed) {
+      this.refreshCloudDevices(devicesSpaceId, nextDevicesKey);
+    }
+
+    // Immediately evict any peer bots whose source device went offline or disabled sharing.
+    const shouldRefreshForRecoveredPeer = proxyBaseUrl && parsedDevices && parsedDevices.length > 0
+      ? this.processCloudDevicesPresence(parsedDevices)
+      : false;
+
+    if ((changed || selfMachineChanged || shouldRefreshForRecoveredPeer) && this.started) {
+      if (changed) {
+        this.syncSseStreams();
+      }
       void this.refresh();
     }
   }
@@ -710,6 +1338,14 @@ class BotsStore {
           .then((snap) => this.applyCloudRuntimeState(snap))
           .catch(() => { /* Keep local bots running when cloud state probe fails. */ });
       }
+      const probeShare = typeof cloudBridge.cloudShareGet === 'function'
+        ? cloudBridge.cloudShareGet
+        : (typeof cloudBridge.cloudShareStatus === 'function' ? cloudBridge.cloudShareStatus : null);
+      if (probeShare) {
+        void Promise.resolve(probeShare())
+          .then((res) => this.applyCloudSharePayload(res))
+          .catch(() => { /* Cloud sharing status probe is optional. */ });
+      }
     }
     this.unsubEpochDrift = onBotEpochDrift(() => {
       if (this.started) void this.refresh();
@@ -721,14 +1357,18 @@ class BotsStore {
       this.handleOutboundPendingReconcile(info);
     });
     void this.refresh();
-    this.reconnectSseStreams();
+    this.syncSseStreams();
   }
 
   stop(): void {
     this.started = false;
+    this.cloudDevicesGen += 1;
+    this.cloudDevicesContextKey = null;
+    this.cloudDevicesInFlight = null;
+    this.cloudDevicesInFlightKey = null;
+    this.lastCloudAccountKey = null;
     this.scheduleInboxRefresh(null);
-    this.unsubSse?.();
-    this.unsubSse = null;
+    this.closeAllSseStreams();
     this.unsubCloudState?.();
     this.unsubCloudState = null;
     this.unsubEpochDrift?.();
@@ -914,6 +1554,11 @@ class BotsStore {
   }
 
   private handleSseChange(scope: BotChangeScope): void {
+    const offlineMachine = scope.offlineMachineId
+      ?? (scope.kinds?.includes('peer/offline') ? scope.originMachineId : null);
+    if (offlineMachine) {
+      this.evictOfflinePeerMachines([offlineMachine]);
+    }
     if (scope.needsYou) this.scheduleInboxRefresh(scope.needsYou.staleInMs ?? null);
     const kinds = scope.kinds ?? [];
     const itemsOnly = kinds.length === 1 && kinds[0] === 'items' && Boolean(scope.needsYou);
@@ -943,34 +1588,45 @@ class BotsStore {
     this.setState({ loading: true, error: null });
     try {
       const cfg = getBotCloudProxyConfig();
+      const mountedCloudSpaces = getMountedCloudSpaces(cfg);
       const localPromise = callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'local' });
-      const cloudPromise = cfg.proxyBaseUrl && cfg.activeSpaceId
-        ? callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId })
-          .catch(() => null)
-        : Promise.resolve(null);
-      const [localPayload, cloudPayload] = await Promise.all([localPromise, cloudPromise]);
+      const cloudPromises = mountedCloudSpaces.map((spaceId) => (
+        callBotRpc<BotListPayload>(RPC_METHODS.LIST, {}, { hostKind: 'cloud-sandbox', spaceId })
+          .then((payload) => ({ spaceId, payload }))
+          .catch(() => ({ spaceId, payload: null as BotListPayload | null }))
+      ));
+      const [localPayload, ...cloudResults] = await Promise.all([localPromise, ...cloudPromises]);
       if (gen !== this.refreshGen) return;
       if (startVersion !== this.editVersion) { this.scheduleRefresh(); return; }
       const snapshots: HostBotSnapshot[] = [{ hostKind: 'local', spaceId: null, payload: localPayload }];
-      if (cloudPayload && cfg.activeSpaceId) {
-        snapshots.push({ hostKind: 'cloud-sandbox', spaceId: cfg.activeSpaceId, payload: cloudPayload });
-      } else if (cfg.proxyBaseUrl && cfg.activeSpaceId && !cloudPayload) {
-        const preservedCloudBots = this.state.bots.filter(
-          (b) => b.activeHostKind && b.activeHostKind !== 'local' && b.spaceId === cfg.activeSpaceId,
-        );
-        if (preservedCloudBots.length > 0) {
-          const preservedChats: Record<string, BotChatTree> = {};
-          for (const b of preservedCloudBots) {
-            if (this.state.chatsByBot[b.id]) preservedChats[b.id] = this.state.chatsByBot[b.id];
+      for (const { spaceId, payload } of cloudResults) {
+        if (payload) {
+          snapshots.push({ hostKind: 'cloud-sandbox', spaceId, payload });
+        } else {
+          // Transient outage for this cloud space: preserve cloud-sandbox bots only,
+          // NEVER retain offline `device-shared` peer bots as ghosts.
+          const preservedCloudBots = this.state.bots.filter(
+            (b) => b.activeHostKind
+              && b.activeHostKind !== 'local'
+              && !isBotLivePeer(b)
+              && b.spaceId === spaceId,
+          );
+          if (preservedCloudBots.length > 0) {
+            const preservedChats: Record<string, BotChatTree> = {};
+            for (const b of preservedCloudBots) {
+              if (this.state.chatsByBot[b.id]) preservedChats[b.id] = this.state.chatsByBot[b.id];
+            }
+            snapshots.push({
+              hostKind: 'cloud-sandbox',
+              spaceId,
+              payload: { bots: preservedCloudBots, chatsByBot: preservedChats },
+            });
           }
-          snapshots.push({
-            hostKind: 'cloud-sandbox',
-            spaceId: cfg.activeSpaceId,
-            payload: { bots: preservedCloudBots, chatsByBot: preservedChats },
-          });
         }
       }
-      const merged = snapshots.length > 1 ? mergeHostBotLists(snapshots) : localPayload;
+      const merged = snapshots.length > 1
+        ? mergeHostBotLists(snapshots, { selfMachineId: this.state.selfMachineId })
+        : localPayload;
       this.applyListPayload(merged);
     } catch (err) {
       if (gen !== this.refreshGen) return;
@@ -1015,12 +1671,21 @@ class BotsStore {
       }
     }
     const sortedBots = sortBotsBySidebarOrder([...deduped.values()]) as BotRecord[];
+    // Prune stale placements for `device-shared` peer bots that went offline.
+    for (const prevBot of this.state.bots) {
+      if (isBotLivePeer(prevBot) && !deduped.has(prevBot.id)) {
+        setBotHostPlacement(prevBot.id, null);
+      }
+    }
     const placements: BotHostPlacement[] = sortedBots.map((bot) => {
       const epoch = resolveEpoch(bot);
+      const hostKind: BotHostKind = bot.activeHostKind ?? (isBotLivePeer(bot) ? 'device-shared' : 'local');
       return {
         botId: bot.id,
-        hostKind: bot.activeHostKind ?? 'local',
-        spaceId: bot.activeHostKind && bot.activeHostKind !== 'local' ? (bot.spaceId ?? this.state.activeCloudSpaceId) : null,
+        hostKind,
+        spaceId: hostKind !== 'local'
+          ? (bot.spaceId ?? (hostKind === 'device-shared' ? this.state.accountHubSpaceId : null) ?? this.state.activeCloudSpaceId)
+          : null,
         hostId: bot.activeHostId ?? bot.hostId ?? null,
         ...(epoch !== undefined ? { placementEpoch: epoch } : {}),
         snapshotRevision: typeof bot.snapshotRevision === 'number'
@@ -1038,22 +1703,91 @@ class BotsStore {
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
     syncProjectsFirstAttribute(sidebarProjectsFirst);
     const chatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
-    this.setState((prev) => ({
-      ...prev,
-      loaded: true, loading: false, error: null,
-      bots: sortedBots,
-      groups: Array.isArray(payload.groups) ? payload.groups : prev.groups,
-      chatsByBot: chatsMap,
-      models: payload.models ? modelChoices(payload.models) : prev.models,
-      needsYou: needs.counts, needsYouAt: needs.at, needsYouStaleInMs: needs.staleInMs,
-      botsEnabled: payload.botsEnabled ?? prev.botsEnabled,
-      skipNewHomeChatConfirm: payload.skipNewHomeChatConfirm ?? prev.skipNewHomeChatConfirm,
-      hideBotCreatedWorkspaces: payload.hideBotCreatedWorkspaces ?? prev.hideBotCreatedWorkspaces,
-      botSidebarView: payload.botSidebarView ? (normalizeBotSidebarView(payload.botSidebarView) as BotSidebarView) : prev.botSidebarView,
-      sidebarBotsHeight: payload.sidebarBotsHeight !== undefined ? normalizeSidebarBotsHeight(payload.sidebarBotsHeight) : prev.sidebarBotsHeight,
-      sidebarProjectsFirst,
-      petBotId: payload.petBotId !== undefined ? payload.petBotId : prev.petBotId,
-    }));
+    /** @type {Array<{ sessionId: string; bot: BotRecord }>} */
+    const sessionsToResync: Array<{ sessionId: string; bot: BotRecord }> = [];
+    const seenResyncIds = new Set<string>();
+    const queueResync = (sessionId: string | null | undefined, bot: BotRecord | undefined) => {
+      const cleanId = typeof sessionId === 'string' ? sessionId.trim() : '';
+      if (!cleanId || !bot || seenResyncIds.has(cleanId)) return;
+      seenResyncIds.add(cleanId);
+      sessionsToResync.push({ sessionId: cleanId, bot });
+    };
+    this.setState((prev) => {
+      let nextBanner = prev.offlineActiveBotBanner;
+      let nextActiveBotId = prev.activeBotId;
+      let nextActiveSessionId = prev.activeSessionId;
+
+      if (nextBanner) {
+        const restoredBot = deduped.get(nextBanner.botId);
+        if (restoredBot) {
+          const recoveredSessionId = nextBanner.sessionId
+            ?? prev.activeSessionId
+            ?? resolveBotUiSessionId(restoredBot, resolveKnownBotSession(restoredBot));
+          queueResync(recoveredSessionId, restoredBot);
+          nextBanner = null;
+          if (!prev.activeGroupId && (!prev.activeBotId || prev.activeBotId === restoredBot.id)) {
+            nextActiveBotId = restoredBot.id;
+            nextActiveSessionId = recoveredSessionId;
+          }
+        }
+      } else if (prev.activeBotId && !deduped.has(prev.activeBotId) && !this.deletingBotIds.has(prev.activeBotId)) {
+        const prevActiveBot = prevById.get(prev.activeBotId);
+        if (prevActiveBot && isBotLivePeer(prevActiveBot) && Boolean(getBotCloudProxyConfig().proxyBaseUrl)) {
+          nextBanner = {
+            botId: prevActiveBot.id,
+            name: prevActiveBot.name || prevActiveBot.id,
+            originMachineId: prevActiveBot.originMachineId ?? parsePeerEntityId(prevActiveBot.id)?.machineId ?? '',
+            originHostName: prevActiveBot.originHostName ?? prevActiveBot.hostName ?? '',
+            sessionId: prev.activeSessionId ?? prevActiveBot.chatSessionId ?? prevActiveBot.homeSessionId ?? null,
+          };
+        }
+      }
+
+      // Also resync any currently open remote/peer bot session if the peer reconnected
+      // without waiting for an offlineActiveBotBanner round-trip.
+      const activeBotRecord = (nextActiveBotId ? deduped.get(nextActiveBotId) : undefined)
+        ?? (nextActiveSessionId ? buildBotSessionIndex(sortedBots, chatsMap).get(nextActiveSessionId) : undefined);
+      if (activeBotRecord && isBotLivePeer(activeBotRecord)) {
+        const activeSid = nextActiveSessionId
+          ?? resolveBotUiSessionId(activeBotRecord, resolveKnownBotSession(activeBotRecord));
+        queueResync(activeSid, activeBotRecord);
+      }
+
+      return {
+        ...prev,
+        loaded: true, loading: false, error: null,
+        bots: sortedBots,
+        groups: Array.isArray(payload.groups) ? payload.groups : prev.groups,
+        chatsByBot: chatsMap,
+        models: payload.models ? modelChoices(payload.models) : prev.models,
+        needsYou: needs.counts, needsYouAt: needs.at, needsYouStaleInMs: needs.staleInMs,
+        botsEnabled: payload.botsEnabled ?? prev.botsEnabled,
+        skipNewHomeChatConfirm: payload.skipNewHomeChatConfirm ?? prev.skipNewHomeChatConfirm,
+        hideBotCreatedWorkspaces: payload.hideBotCreatedWorkspaces ?? prev.hideBotCreatedWorkspaces,
+        botSidebarView: payload.botSidebarView ? (normalizeBotSidebarView(payload.botSidebarView) as BotSidebarView) : prev.botSidebarView,
+        sidebarBotsHeight: payload.sidebarBotsHeight !== undefined ? normalizeSidebarBotsHeight(payload.sidebarBotsHeight) : prev.sidebarBotsHeight,
+        sidebarProjectsFirst,
+        petBotId: payload.petBotId !== undefined ? payload.petBotId : prev.petBotId,
+        offlineActiveBotBanner: nextBanner,
+        activeBotId: nextActiveBotId,
+        activeSessionId: nextActiveSessionId,
+      };
+    });
+    for (const { sessionId, bot } of sessionsToResync) {
+      this.host.resyncSession?.(sessionId, {
+        botId: bot.id,
+        botName: bot.name,
+        owner: 'dsh-bots:home',
+        hostKind: bot.activeHostKind,
+        spaceId: bot.spaceId ?? null,
+        cwd: bot.workspacePath ?? null,
+        shareSource: bot.shareSource ?? null,
+        originMachineId: bot.originMachineId ?? null,
+        originDeviceId: bot.originDeviceId ?? null,
+        originHostName: bot.originHostName ?? null,
+        originPlatform: bot.originPlatform ?? null,
+      });
+    }
   }
 
   private formatSwitchErrorMessage(errorCode: string, fallbackMessage: string): string {
@@ -1490,7 +2224,13 @@ class BotsStore {
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const known = resolveBotUiSessionId(bot, resolveKnownBotSession(bot));
     const openOpts = buildOpenSessionOptions(bot, botId, 'dsh-bots:home');
-    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: known });
+    this.setState((prev) => ({
+      ...prev,
+      activeBotId: botId,
+      activeGroupId: null,
+      activeSessionId: known,
+      offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
+    }));
     if (known) { this.host.openSession?.(known, openOpts); void this.markChatSeen(botId, known, true); }
     if ((bot?.upNextCount ?? 0) > 0) void this.markUpNextSeen(botId);
     try {
@@ -1515,14 +2255,20 @@ class BotsStore {
     const bot = this.state.bots.find((entry) => entry.id === botId);
     const uiSid = resolveBotUiSessionId(bot, sessionId) ?? sessionId;
     const isHome = uiSid === resolveBotUiSessionId(bot, bot?.homeSessionId ?? bot?.chatSessionId);
-    this.setState({ activeBotId: botId, activeGroupId: null, activeSessionId: uiSid });
+    this.setState((prev) => ({
+      ...prev,
+      activeBotId: botId,
+      activeGroupId: null,
+      activeSessionId: uiSid,
+      offlineActiveBotBanner: prev.offlineActiveBotBanner?.botId === botId ? prev.offlineActiveBotBanner : null,
+    }));
     this.host.openSession?.(uiSid, buildOpenSessionOptions(bot, botId, isHome ? 'dsh-bots:home' : 'dsh-bots:chat'));
     void this.markChatSeen(botId, uiSid, true);
   }
 
   openGroup(groupId: string, threadId?: string): void {
     this.selectionSeq += 1;
-    this.setState({ activeGroupId: groupId, activeBotId: null, activeSessionId: null });
+    this.setState({ activeGroupId: groupId, activeBotId: null, activeSessionId: null, offlineActiveBotBanner: null });
     this.host.selectPanel?.('dsh-bots:group', { groupId, ...(threadId ? { threadId } : {}) });
   }
 
@@ -1576,9 +2322,50 @@ class BotsStore {
     }
   }
 
+  private resolveGroupRpcOptions(
+    groupId?: string | null,
+    botIds?: readonly string[],
+  ): { hostKind?: BotHostKind; spaceId?: string | null } {
+    const cleanGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+    const existing = cleanGroupId
+      ? this.state.groups.find((g) => g.id === cleanGroupId) ?? null
+      : null;
+    if (cleanGroupId && parsePeerEntityId(cleanGroupId)) {
+      return {
+        hostKind: 'device-shared',
+        spaceId: existing?.spaceId ?? this.state.accountHubSpaceId ?? this.state.activeCloudSpaceId ?? null,
+      };
+    }
+    if (existing?.activeHostKind && existing.activeHostKind !== 'local') {
+      return {
+        hostKind: existing.activeHostKind,
+        spaceId: existing.spaceId ?? this.state.accountHubSpaceId ?? this.state.activeCloudSpaceId ?? null,
+      };
+    }
+    if (Array.isArray(botIds)) {
+      for (const id of botIds) {
+        if (parsePeerEntityId(id)) {
+          return {
+            hostKind: 'device-shared',
+            spaceId: this.state.accountHubSpaceId ?? this.state.activeCloudSpaceId ?? null,
+          };
+        }
+        const placement = getBotHostPlacement(id);
+        if (placement && placement.hostKind !== 'local') {
+          return { hostKind: placement.hostKind, spaceId: placement.spaceId ?? null };
+        }
+      }
+    }
+    return {};
+  }
+
   async createGroup(params: { name: string; botIds: string[]; replyMode?: BotGroupReplyMode }): Promise<BotGroupRecord> {
-    const res = await callBotRpc<{ group?: BotGroupRecord } | BotGroupRecord>(RPC_METHODS.GROUPS_CREATE, params);
-    const group = (res && 'group' in res && res.group ? res.group : res) as BotGroupRecord;
+    const rpcOpts = this.resolveGroupRpcOptions(null, params.botIds);
+    const res = await callBotRpc<{ group?: BotGroupRecord } | BotGroupRecord>(RPC_METHODS.GROUPS_CREATE, params, rpcOpts);
+    const rawGroup = (res && 'group' in res && res.group ? res.group : res) as BotGroupRecord;
+    const group: BotGroupRecord = rpcOpts.hostKind
+      ? { ...rawGroup, activeHostKind: rawGroup.activeHostKind ?? rpcOpts.hostKind, spaceId: rawGroup.spaceId ?? rpcOpts.spaceId ?? null }
+      : rawGroup;
     this.setState((prev) => ({ ...prev, groups: [group, ...prev.groups.filter((i) => i.id !== group.id)] }));
     this.openGroup(group.id);
     return group;
@@ -1588,7 +2375,8 @@ class BotsStore {
     groupId: string,
     params: { name?: string; botIds?: string[]; replyMode?: BotGroupReplyMode; unread?: boolean },
   ): Promise<BotGroupRecord | null> {
-    const res = await callBotRpc<{ group?: BotGroupRecord } | BotGroupRecord>(RPC_METHODS.GROUPS_UPDATE, { groupId, ...params });
+    const rpcOpts = this.resolveGroupRpcOptions(groupId, params.botIds);
+    const res = await callBotRpc<{ group?: BotGroupRecord } | BotGroupRecord>(RPC_METHODS.GROUPS_UPDATE, { groupId, ...params }, rpcOpts);
     const updated = (res && 'group' in res && res.group ? res.group : res) as BotGroupRecord | undefined;
     if (updated?.id) {
       this.setState((prev) => ({ ...prev, groups: prev.groups.map((i) => (i.id === groupId ? { ...i, ...updated } : i)) }));
@@ -1601,7 +2389,8 @@ class BotsStore {
     groupId: string,
     params: { name?: string; threadId?: string; threadTitle?: string },
   ): Promise<BotGroupRecord | null> {
-    const res = await renameBotGroup({ groupId, ...params });
+    const rpcOpts = this.resolveGroupRpcOptions(groupId);
+    const res = await renameBotGroup({ groupId, ...params }, rpcOpts);
     const updated = res?.group;
     if (updated?.id) {
       this.setState((prev) => ({
@@ -1626,13 +2415,14 @@ class BotsStore {
   async deleteGroup(groupId: string): Promise<void> {
     const prevGroup = this.state.groups.find((g) => g.id === groupId) ?? null;
     const prevActiveGroupId = this.state.activeGroupId;
+    const rpcOpts = this.resolveGroupRpcOptions(groupId);
     this.setState((prev) => ({
       ...prev,
       groups: prev.groups.filter((i) => i.id !== groupId),
       activeGroupId: prev.activeGroupId === groupId ? null : prev.activeGroupId,
     }));
     try {
-      await callBotRpc(RPC_METHODS.GROUPS_DELETE, { groupId });
+      await callBotRpc(RPC_METHODS.GROUPS_DELETE, { groupId }, rpcOpts);
     } catch (err) {
       this.setState((prev) => ({
         ...prev,
@@ -1675,10 +2465,22 @@ class BotsStore {
       const nextBotId = sel.botId !== undefined ? sel.botId : prev.activeBotId;
       const nextGroupId = sel.groupId !== undefined ? sel.groupId : prev.activeGroupId;
       const nextSessionId = sel.sessionId !== undefined ? sel.sessionId : prev.activeSessionId;
+      let nextBanner = prev.offlineActiveBotBanner;
+      if (nextBanner) {
+        const navigatedAway = Boolean(
+          nextGroupId
+          || (nextBotId && nextBotId !== nextBanner.botId)
+          || (nextSessionId && nextBanner.sessionId && nextSessionId !== nextBanner.sessionId),
+        );
+        if (navigatedAway) {
+          nextBanner = null;
+        }
+      }
       if (
         nextBotId === prev.activeBotId
         && nextGroupId === prev.activeGroupId
         && nextSessionId === prev.activeSessionId
+        && nextBanner === prev.offlineActiveBotBanner
       ) {
         return prev;
       }
@@ -1687,6 +2489,7 @@ class BotsStore {
         activeBotId: nextBotId,
         activeGroupId: nextGroupId,
         activeSessionId: nextSessionId,
+        offlineActiveBotBanner: nextBanner,
       };
     });
   }

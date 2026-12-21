@@ -339,7 +339,7 @@ function splitLogicalShellCommands(run) {
 test('windows-harness supports targeted leaf PR runs and full suites while windows gates packaging', () => {
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   const targetedCmd = 'node scripts/ci-scope.mjs --run-targeted-harness'
-  const guiCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run test:gui'
+  const guiCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/client packages/host --maxWorkers 2'
   const coreCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/core/agent-loop packages/core/session packages/core/tools packages/llm packages/api/session-controller packages/api/workspace-controller packages/fs/tool-fs packages/workspace packages/session/session-projection-cache packages/subagent/subagent packages/boot/app-boot/tests/desktop-market.spec.ts packages/boot/app-boot/tests/desktop-pad.spec.ts --maxWorkers 2'
   const malformedCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"'
   const hardeningCmd = 'node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/compaction/compaction-basic packages/compaction/compaction-image-offload packages/compaction/compaction-tool-result-pruner packages/spill/spill-policy packages/fs/fs-observation-policy packages/fs/tool-fs-search packages/fs/tool-str-replace-editor packages/plan/plan-mode packages/todo/tool-todo packages/mcp/mcp-client packages/lsp/lsp packages/lsp/lsp-stdio packages/lsp/tool-lsp packages/subagent/tool-subagent packages/subagent/tool-subagent-control packages/subagent/subagent-dsh-sdk packages/team/tool-agent-team packages/context/time-context packages/skill/skill-filesystem packages/subprocess/subprocess-local/tests/native-windows.spec.ts packages/subprocess/subprocess-local/tests/windows-inspector.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-skill.spec.ts packages/sandbox/sandbox-windows-acl/tests/ffi.spec.ts packages/sandbox/sandbox-windows-acl/tests/grant-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/index-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/path-boundary.spec.ts packages/sandbox/sandbox-windows-acl/tests/provider-chain.spec.ts packages/sandbox/sandbox-windows-acl/tests/workspace-sid.spec.ts --maxWorkers 2'
@@ -370,7 +370,7 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
   assert.equal(hardeningStep.env?.DSH_COVERAGE_TEST_TIMEOUT_MS, '15000')
 
   assert.ok(
-    splitLogicalShellCommands('echo pre\nnode node_modules/pnpm/bin/pnpm.mjs `\r\n  --dir vendor/deepseek-harness run test:gui').some(line => line.includes(guiCmd)),
+    splitLogicalShellCommands('echo pre\nnode node_modules/pnpm/bin/pnpm.mjs `\r\n  --dir vendor/deepseek-harness exec vitest run packages/client packages/host --maxWorkers 2').some(line => line.includes(guiCmd)),
     'multiline backtick continuation must still detect duplicate moved suite',
   )
   const winSteps = ci.jobs.windows.steps

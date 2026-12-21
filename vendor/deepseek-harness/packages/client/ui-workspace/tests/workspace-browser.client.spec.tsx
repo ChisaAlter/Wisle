@@ -3446,3 +3446,24 @@ it('consolidates the wide section header to + and ··· in external unified-sea
   expect(clearSearch).toHaveBeenCalledOnce()
   expect(open).toHaveBeenCalledWith(sid('alpha-hit'))
 })
+
+it('BUG-D3: WorkspaceDialogs localizes LIVE_PEER_DELETE_SOURCE_ONLY instead of displaying raw English error text', async () => {
+  const peerWsId = wid('cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~ws_1')
+  const actionStore = createSnapshotStore({
+    action: 'delete' as const,
+    workspaceId: peerWsId,
+    displayTitle: 'win-service-api',
+    storedTitle: 'win-service-api',
+  })
+  const deleteWorkspace = vi.fn(async () => {
+    throw new Error('workspace delete failed: LIVE_PEER_DELETE_SOURCE_ONLY: Shared peer sessions and workspaces can only be deleted on their source device')
+  })
+  mount({
+    useWorkspaces: hook(workspaceState([workspace(peerWsId, [])])),
+    useWorkspaceActionRequest: bindSnapshotSelector(actionStore),
+    deleteWorkspace,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
+  expect(await screen.findByText('共享设备的对话或目录仅可在源设备删除。')).toBeTruthy()
+  expect(screen.queryByText(/LIVE_PEER_DELETE_SOURCE_ONLY/)).toBeNull()
+})

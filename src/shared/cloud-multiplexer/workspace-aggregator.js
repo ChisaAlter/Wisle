@@ -7,7 +7,7 @@
  * `backend: 'cloud'` and `cloudState` during reconnects.
  */
 
-const { isPlainRecord } = require('./id-routing.js');
+const { createSelfEchoTracker, isPlainRecord } = require('./id-routing.js');
 const { rewriteValueToVirtual } = require('./wire-rewriter.js');
 const {
   createVisibilityTracker,
@@ -81,6 +81,8 @@ function applyWorkspaceIncrementToState(state, frame) {
       state.archivedSessionIds = Array.isArray(frame.value.archivedSessionIds) ? [...frame.value.archivedSessionIds] : [];
       state.pinnedSessionIds = Array.isArray(frame.value.pinnedSessionIds) ? [...frame.value.pinnedSessionIds] : [];
       if (typeof frame.value.scratchCwd === 'string') state.scratchCwd = frame.value.scratchCwd;
+      if (Array.isArray(frame.value.remoteScratchCwds)) state.remoteScratchCwds = [...frame.value.remoteScratchCwds];
+      else delete state.remoteScratchCwds;
       return;
     }
     case 'upsert':
@@ -148,17 +150,24 @@ function markWorkspaceStateCloudStatus(state, spaceId, cloudState) {
 }
 
 /**
- * Filter hidden (`staging` or managed bot) workspaces and session references out of a workspace view.
+ * Filter hidden (`staging`, managed bot, or live-peer self-echo) workspaces and session references.
  * @param {Record<string, unknown>} workspace
  * @param {ReturnType<typeof createVisibilityTracker>} visibility
  * @param {boolean} includeManagedOwners
+ * @param {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
  * @returns {Record<string, unknown> | null}
  */
-function filterWorkspaceView(workspace, visibility, includeManagedOwners) {
+function filterWorkspaceView(workspace, visibility, includeManagedOwners, selfEcho) {
   if (shouldHideSessionRecord(workspace, { includeManagedOwners })) return null;
+  const wid = typeof workspace.workspaceId === 'string' ? workspace.workspaceId : undefined;
+  if (selfEcho) {
+    selfEcho.observe('workspace', wid, workspace);
+    if (selfEcho.shouldSuppress('workspace', wid, workspace)) return null;
+  }
   if (!Array.isArray(workspace.sessionIds)) return workspace;
   const filteredIds = workspace.sessionIds.filter(
-    (sid) => typeof sid !== 'string' || !visibility.shouldHide(sid, undefined, { includeManagedOwners }),
+    (sid) => typeof sid !== 'string'
+      || (!visibility.shouldHide(sid, undefined, { includeManagedOwners }) && !selfEcho?.shouldSuppress('session', sid)),
   );
   if (filteredIds.length === workspace.sessionIds.length) return workspace;
   return { ...workspace, sessionIds: filteredIds };
@@ -169,14 +178,19 @@ function filterWorkspaceView(workspace, visibility, includeManagedOwners) {
  * @param {unknown} list
  * @param {ReturnType<typeof createVisibilityTracker>} visibility
  * @param {boolean} includeManagedOwners
+ * @param {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
  * @returns {string[]}
  */
-function filterSessionIdList(list, visibility, includeManagedOwners) {
+function filterSessionIdList(list, visibility, includeManagedOwners, selfEcho) {
   if (!Array.isArray(list)) return [];
   /** @type {string[]} */
   const out = [];
   for (const sid of list) {
-    if (typeof sid === 'string' && !visibility.shouldHide(sid, undefined, { includeManagedOwners })) {
+    if (
+      typeof sid === 'string'
+      && !visibility.shouldHide(sid, undefined, { includeManagedOwners })
+      && !selfEcho?.shouldSuppress('session', sid)
+    ) {
       out.push(sid);
     }
   }
@@ -184,14 +198,58 @@ function filterSessionIdList(list, visibility, includeManagedOwners) {
 }
 
 /**
- * Build merged workspace baseline across local and all cloud spaces, applying visibility projection.
+ * Collect cross-OS remote scratch working directories from cloud baselines without echoing self live-peer entries.
+ * @param {Record<string, unknown>} localState
+ * @param {Map<string, Record<string, unknown>>} cloudStates
+ * @param {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
+ * @returns {string[]}
+ */
+function collectRemoteScratchCwds(localState, cloudStates, selfEcho) {
+  /** @type {string[]} */
+  const collected = [];
+  const push = (/** @type {unknown} */ value) => {
+    if (typeof value === 'string' && value.trim().length > 0) {
+      collected.push(value);
+    }
+  };
+  if (Array.isArray(localState.remoteScratchCwds)) {
+    for (const entry of localState.remoteScratchCwds) push(entry);
+  }
+  for (const cs of cloudStates.values()) {
+    if (!selfEcho?.shouldSuppress('workspace', undefined, cs)) {
+      push(cs.scratchCwd);
+    }
+    if (Array.isArray(cs.remoteScratchCwds)) {
+      for (const entry of cs.remoteScratchCwds) {
+        if (typeof entry === 'string') {
+          push(entry);
+        } else if (isPlainRecord(entry) && !selfEcho?.shouldSuppress('workspace', undefined, entry)) {
+          push(entry.scratchCwd ?? entry.cwd);
+        }
+      }
+    }
+    if (Array.isArray(cs.items)) {
+      for (const item of cs.items) {
+        if (!isPlainRecord(item)) continue;
+        const wid = typeof item.workspaceId === 'string' ? item.workspaceId : undefined;
+        if (selfEcho?.shouldSuppress('workspace', wid, item)) continue;
+        push(item.scratchCwd);
+      }
+    }
+  }
+  return mergeUniqueStrings([collected]);
+}
+
+/**
+ * Build merged workspace baseline across local and all cloud spaces, applying visibility and self-echo projection.
  * @param {Record<string, unknown>} localState
  * @param {Map<string, Record<string, unknown>>} cloudStates
  * @param {ReturnType<typeof createVisibilityTracker>} visibility
  * @param {boolean} includeManagedOwners
+ * @param {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
  * @returns {Record<string, unknown>}
  */
-function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners) {
+function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho) {
   const cloudItems = [];
   const archivedLists = [filterSessionIdList(localState.archivedSessionIds, visibility, includeManagedOwners)];
   const pinnedLists = [filterSessionIdList(localState.pinnedSessionIds, visibility, includeManagedOwners)];
@@ -202,12 +260,12 @@ function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, inclu
           cloudItems.push(item);
           continue;
         }
-        const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
+        const filtered = filterWorkspaceView(item, visibility, includeManagedOwners, selfEcho);
         if (filtered) cloudItems.push(filtered);
       }
     }
-    archivedLists.push(filterSessionIdList(cs.archivedSessionIds, visibility, includeManagedOwners));
-    pinnedLists.push(filterSessionIdList(cs.pinnedSessionIds, visibility, includeManagedOwners));
+    archivedLists.push(filterSessionIdList(cs.archivedSessionIds, visibility, includeManagedOwners, selfEcho));
+    pinnedLists.push(filterSessionIdList(cs.pinnedSessionIds, visibility, includeManagedOwners, selfEcho));
   }
   const rawLocalItems = Array.isArray(localState.items) ? localState.items : [];
   const localItems = [];
@@ -219,11 +277,13 @@ function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, inclu
     const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
     if (filtered) localItems.push(filtered);
   }
+  const remoteScratchCwds = collectRemoteScratchCwds(localState, cloudStates, selfEcho);
   return {
     items: [...localItems, ...cloudItems],
     archivedSessionIds: mergeUniqueStrings(archivedLists),
     pinnedSessionIds: mergeUniqueStrings(pinnedLists),
     scratchCwd: typeof localState.scratchCwd === 'string' ? localState.scratchCwd : '',
+    ...(remoteScratchCwds.length > 0 ? { remoteScratchCwds } : {}),
   };
 }
 
@@ -233,12 +293,16 @@ function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, inclu
  * @param {import('./stream-utils.js').NormalizedBackend} deps.local
  * @param {import('./id-routing.js').IdRouter} deps.router
  * @param {ReturnType<typeof createVisibilityTracker>} [deps.visibility]
+ * @param {ReturnType<typeof createSelfEchoTracker>} [deps.selfEcho]
+ * @param {string | (() => string | null | undefined) | null} [deps.selfMachineId]
+ * @param {() => string | null | undefined} [deps.getSelfMachineId]
  * @param {(endpoint: string, payload: unknown, signal: AbortSignal, accept: (spaceId: string, frame: Record<string, unknown>) => void,
  *   remove: (spaceId: string) => void, onRetry: (spaceId: string, available: boolean) => void) => void} deps.followCloudSpaces
  */
 function createWorkspaceFollowOpener(deps) {
   const { local, router, followCloudSpaces } = deps;
   const visibility = deps.visibility || createVisibilityTracker();
+  const selfEcho = deps.selfEcho || createSelfEchoTracker(deps.getSelfMachineId ?? deps.selfMachineId);
 
   /**
    * @param {unknown} payload
@@ -261,7 +325,7 @@ function createWorkspaceFollowOpener(deps) {
     const cloudStates = new Map();
     let baselineEmitted = false;
 
-    const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners);
+    const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho);
 
     const emitMergedOrder = () => {
       const baseline = mergedBaseline();
@@ -334,13 +398,16 @@ function createWorkspaceFollowOpener(deps) {
         return;
       }
       if (rewritten.type === 'upsert' && isPlainRecord(rewritten.workspace)) {
-        const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners);
+        const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners, selfEcho);
         if (!filtered) return;
         queue.push({ ...rewritten, workspace: filtered });
         return;
       }
       if (rewritten.type === 'remove' && typeof rewritten.workspaceId === 'string') {
+        const suppressed = selfEcho.shouldSuppress('workspace', rewritten.workspaceId);
         router.remove('workspace', rewritten.workspaceId);
+        selfEcho.remove('workspace', rewritten.workspaceId);
+        if (suppressed) return;
       }
       queue.push(rewritten);
     };

@@ -4,38 +4,32 @@
 const HARNESS_DOWN_MESSAGE = '桌面端未启动';
 
 const {
-  HOST_RPC_METHODS,
-  DSH_BOTS_RPC_METHODS,
-  DSH_BOTS_RPC_WIRE_ALIAS,
-  HOST_RPC_ALIAS,
-  HOST_RPC_ARG_WIRE,
-  validateFileUploadPayload,
-  buildRemoteEventOutcome,
+  HOST_RPC_METHODS, DSH_BOTS_READ_METHODS, DSH_BOTS_MUTATE_METHODS, DSH_BOTS_BLOCKED_METHODS,
+  DSH_BOTS_RPC_METHODS, DSH_BOTS_RPC_WIRE_ALIAS, CLOUD_SHARE_SESSION_READ_METHODS,
+  CLOUD_SHARE_SESSION_RUN_METHODS, HOST_RPC_ALIAS, HOST_RPC_ARG_WIRE,
+  validateFileUploadPayload, buildRemoteEventOutcome,
 } = require('./dshd-host-rpc-spec.js');
 
-/**
- * @param {unknown} method
- * @returns {boolean}
- */
+/** @param {unknown} method @returns {boolean} */
+function isAllowedDshBotsReadMethod(method) {
+  return typeof method === 'string' && !DSH_BOTS_BLOCKED_METHODS.has(method) && DSH_BOTS_READ_METHODS.has(method);
+}
+
+/** @param {unknown} method @returns {boolean} */
+function isAllowedDshBotsMutateMethod(method) {
+  return typeof method === 'string' && !DSH_BOTS_BLOCKED_METHODS.has(method) && DSH_BOTS_MUTATE_METHODS.has(method);
+}
+
+/** @param {unknown} method @returns {boolean} */
 function isAllowedDshBotsMethod(method) {
-  return typeof method === 'string' && DSH_BOTS_RPC_METHODS.has(method);
+  return typeof method === 'string' && !DSH_BOTS_BLOCKED_METHODS.has(method) && DSH_BOTS_RPC_METHODS.has(method);
 }
 
-/**
- * @param {string} method
- * @returns {string}
- */
-function resolveDshBotsWireMethod(method) {
-  return DSH_BOTS_RPC_WIRE_ALIAS[method] || method;
-}
+/** @param {string} method @returns {string} */
+function resolveDshBotsWireMethod(method) { return DSH_BOTS_RPC_WIRE_ALIAS[method] || method; }
 
-/**
- * @param {unknown} method
- * @returns {boolean}
- */
-function isAllowedHostMethod(method) {
-  return typeof method === 'string' && HOST_RPC_METHODS.has(method);
-}
+/** @param {unknown} method @returns {boolean} */
+function isAllowedHostMethod(method) { return typeof method === 'string' && HOST_RPC_METHODS.has(method); }
 
 /** Chunks are redundant once assistant/message exists; 30k of them blow the 30s E2EE RPC. */
 const HISTORY_DROP_TYPES = new Set(['assistant/chunk']);
@@ -82,11 +76,14 @@ function slimHostRpcValue(method, value) {
     };
   }
   if (method !== 'session.history' && method !== 'subagent.history') return value;
-  if (!record || !Array.isArray(record.events)) return value;
-  return {
-    ...record,
-    events: record.events.filter((entry) => !HISTORY_DROP_TYPES.has(historyEventType(entry))),
-  };
+  if (!record) return value;
+  if (Array.isArray(record.events)) {
+    return { ...record, events: record.events.filter((entry) => !HISTORY_DROP_TYPES.has(historyEventType(entry))) };
+  }
+  if (Array.isArray(record.records)) {
+    return { ...record, records: record.records.filter((entry) => !HISTORY_DROP_TYPES.has(historyEventType(entry))) };
+  }
+  return value;
 }
 
 /**
@@ -138,49 +135,57 @@ function hostRpcTarget(method) {
 const REMOTE_STREAM_MUX_PATH = '/api/remote.mux';
 const WORKSPACE_FOLLOW_TIMEOUT_MS = 8_000;
 
-/**
- * @param {unknown} payload
- * @returns {Record<string, unknown>}
- */
-function spaHistoryRequest(payload) {
-  const record = payload && typeof payload === 'object'
-    ? /** @type {Record<string, unknown>} */ (payload) : {};
-  /** @type {Record<string, unknown>} */
-  let address = { kind: 'session', sessionId: record.sessionId };
-  if (record.address != null) {
-    const supplied = /** @type {Record<string, unknown>} */ (record.address);
-    if (supplied.kind === 'session' && typeof supplied.sessionId === 'string' && supplied.sessionId) {
-      address = { kind: 'session', sessionId: supplied.sessionId };
-    } else if (supplied.kind === 'subagent' && typeof supplied.parentSessionId === 'string' && supplied.parentSessionId
-        && typeof supplied.childSessionId === 'string' && supplied.childSessionId
-        && typeof supplied.mode === 'string' && ['one-shot', 'continuable', 'unknown'].includes(supplied.mode)) {
-      address = { kind: 'subagent', parentSessionId: supplied.parentSessionId, childSessionId: supplied.childSessionId, mode: supplied.mode };
-    } else {
-      throw new Error('无效的会话历史地址');
-    }
+/** @param {unknown} payload @returns {Record<string, unknown>} */
+function unwrapRequestRecord(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+  const root = /** @type {Record<string, unknown>} */ (payload);
+  const args = root.args && typeof root.args === 'object' && !Array.isArray(root.args)
+    ? /** @type {Record<string, unknown>} */ (root.args) : root;
+  if (args.request && typeof args.request === 'object' && !Array.isArray(args.request)) {
+    return /** @type {Record<string, unknown>} */ (args.request);
   }
+  return args;
+}
+
+/** @param {Record<string, unknown>} record @returns {Record<string, unknown>} */
+function normalizeHistoryAddress(record) {
+  if (record.address == null) return { kind: 'session', sessionId: record.sessionId };
+  const supplied = /** @type {Record<string, unknown>} */ (record.address);
+  if ((supplied.kind === 'session' || supplied.kind === undefined) && typeof supplied.sessionId === 'string' && supplied.sessionId) {
+    return { kind: 'session', sessionId: supplied.sessionId };
+  }
+  if (supplied.kind === 'subagent' && typeof supplied.parentSessionId === 'string' && supplied.parentSessionId
+      && typeof supplied.childSessionId === 'string' && supplied.childSessionId
+      && typeof supplied.mode === 'string' && ['one-shot', 'continuable', 'unknown'].includes(supplied.mode)) {
+    return { kind: 'subagent', parentSessionId: supplied.parentSessionId, childSessionId: supplied.childSessionId, mode: supplied.mode };
+  }
+  throw new Error('无效的会话历史地址');
+}
+
+/** @param {unknown} payload @returns {Record<string, unknown>} */
+function spaHistoryRequest(payload) {
+  const record = unwrapRequestRecord(payload);
   /** @type {Record<string, unknown>} */
-  const request = { address };
+  const request = { address: normalizeHistoryAddress(record) };
   if (Number.isInteger(record.throughSeq)) request.throughSeq = record.throughSeq;
   if (Number.isInteger(record.beforeSeq)) request.beforeSeq = record.beforeSeq;
   if (Number.isInteger(record.maxMessages)) request.maxMessages = record.maxMessages;
   return request;
 }
 
-/**
- * @param {unknown} payload
- * @returns {Record<string, unknown>}
- */
-function spaPromptRequest(payload) {
-  const record = payload && typeof payload === 'object'
-    ? /** @type {Record<string, unknown>} */ (payload) : {};
-  /** @type {Record<string, unknown>} */
-  const request = {
-    requestId: record.requestId || mintRpcId(),
-    sessionId: record.sessionId,
-    mode: record.mode || 'queue',
-    content: Array.isArray(record.content) ? record.content : [],
-  };
+/** @param {Record<string, unknown>} record @returns {unknown[]} */
+function normalizePromptContent(record) {
+  if (Array.isArray(record.content) && record.content.length > 0) return record.content;
+  if (typeof record.text === 'string' && record.text.length > 0) return [{ type: 'text', text: record.text }];
+  return Array.isArray(record.content) ? record.content : [];
+}
+
+/** @param {Record<string, unknown>} record @param {Record<string, unknown>} request */
+function applyOptionalPromptFields(record, request) {
+  for (const key of ['permissionPreset', 'permissionMode', 'preset']) {
+    const raw = record[key];
+    if (typeof raw === 'string' && raw.trim()) request[key] = raw.trim();
+  }
   if (typeof record.clientTimeZone === 'string' && record.clientTimeZone.trim()) {
     request.clientTimeZone = record.clientTimeZone.trim();
   }
@@ -190,6 +195,22 @@ function spaPromptRequest(payload) {
     }
     request.editMessageSeq = record.editMessageSeq;
   }
+}
+
+/** @param {unknown} payload @returns {Record<string, unknown>} */
+function spaPromptRequest(payload) {
+  const record = unwrapRequestRecord(payload);
+  const addr = record.address && typeof record.address === 'object' && !Array.isArray(record.address)
+    ? /** @type {Record<string, unknown>} */ (record.address) : null;
+  /** @type {Record<string, unknown>} */
+  const request = {
+    requestId: record.requestId || record.clientRequestId || mintRpcId(),
+    sessionId: record.sessionId ?? addr?.childSessionId ?? addr?.sessionId,
+    mode: record.mode || 'queue',
+    content: normalizePromptContent(record),
+  };
+  if (addr) request.address = addr;
+  applyOptionalPromptFields(record, request);
   return request;
 }
 
@@ -281,9 +302,11 @@ function hostRpcPayload(method, payload) {
 /**
  * @param {unknown} method
  * @param {unknown} value
+ * @param {'harness' | 'spa'} [wireMode]
  * @returns {unknown}
  */
-function adaptHostValue(method, value) {
+function adaptHostValue(method, value, wireMode = 'spa') {
+  if (wireMode === 'harness') return value;
   const record = value && typeof value === 'object' ? /** @type {Record<string, unknown>} */ (value) : null;
   if (method === 'session.history' && record && Array.isArray(record.records)) {
     return {
@@ -564,22 +587,19 @@ async function postHarnessJson({ origin, path, body, cookie, fetchImpl, signal }
 
 /**
  * Forward a whitelisted `dshBots.rpc` call to loopback `POST /dsh-bots/rpc`.
- * Rejects any non-whitelisted bot RPC method before touching the network.
- * @param {object} options
- * @param {string} options.origin
- * @param {unknown} [options.payload]
- * @param {string | null | undefined} [options.cookie]
- * @param {unknown} [options.fetchImpl]
- * @param {AbortSignal} [options.signal]
+ * @param {{ origin: string, payload?: unknown, cookie?: string | null, fetchImpl?: unknown, signal?: AbortSignal, accessMode?: 'read' | 'mutate' | 'all' }} options
  * @returns {Promise<{ ok: boolean, rpcId: string, value?: unknown, error?: unknown }>}
  */
-async function forwardDshBotsRpc({ origin, payload, cookie, fetchImpl, signal }) {
+async function forwardDshBotsRpc({ origin, payload, cookie, fetchImpl, signal, accessMode = 'all' }) {
   const raw = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? /** @type {Record<string, unknown>} */ (payload) : {};
   const args = raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)
     ? /** @type {Record<string, unknown>} */ (raw.args) : raw;
   const botMethod = typeof args.method === 'string' ? args.method.trim() : '';
-  if (!isAllowedDshBotsMethod(botMethod)) {
+  const allowed = accessMode === 'read'
+    ? isAllowedDshBotsReadMethod(botMethod)
+    : (accessMode === 'mutate' ? isAllowedDshBotsMutateMethod(botMethod) : isAllowedDshBotsMethod(botMethod));
+  if (!allowed) {
     throw new Error(`dshBots 方法不允许转发：${botMethod || '(empty)'}`);
   }
   const params = args.params && typeof args.params === 'object' && !Array.isArray(args.params)
@@ -587,12 +607,8 @@ async function forwardDshBotsRpc({ origin, payload, cookie, fetchImpl, signal })
   const rpcId = mintRpcId();
   const full = /** @type {{ ok?: unknown, result?: unknown, error?: unknown } | undefined} */ (
     await postHarnessJson({
-      origin,
-      path: '/dsh-bots/rpc',
-      cookie,
-      body: { method: resolveDshBotsWireMethod(botMethod), params },
-      fetchImpl,
-      signal,
+      origin, path: '/dsh-bots/rpc', cookie,
+      body: { method: resolveDshBotsWireMethod(botMethod), params }, fetchImpl, signal,
     })
   );
   if (full?.ok !== true) {
@@ -632,81 +648,51 @@ function tryForwardSpecialHostRpc({ origin, method, payload, cookie, fetchImpl, 
   return null;
 }
 
-/**
- * @param {object} options
- * @param {string} options.origin
- * @param {unknown} options.method
- * @param {unknown} [options.payload]
- * @param {string | null | undefined} [options.cookie]
- * @param {unknown} [options.fetchImpl]
- * @param {AbortSignal} [options.signal]
- * @param {unknown} [options.WebSocketImpl]
- * @returns {Promise<unknown>}
- */
-async function forwardHostRpc({ origin, method, payload, cookie, fetchImpl, signal, WebSocketImpl }) {
-  if (!isAllowedHostMethod(method)) {
-    throw new Error(`host 方法不允许转发：${method}`);
-  }
-  const special = tryForwardSpecialHostRpc({ origin, method, payload, cookie, fetchImpl, signal });
-  if (special) return special;
-  const rpcId = mintRpcId();
-  const target = hostRpcTarget(method);
-  /** @type {{ type?: unknown, rpcId?: unknown, result?: unknown } | undefined} */
-  let full;
-  try {
-    full = /** @type {{ type?: unknown, rpcId?: unknown, result?: unknown }} */ (await postHarnessJson({
-      origin,
-      path: target.path,
-      cookie,
-      body: {
-        type: 'client-request',
-        rpcId,
-        method: target.wireMethod,
-        payload: hostRpcPayload(method, payload ?? {}),
-      },
-      fetchImpl,
-      signal,
-    }));
-  } catch (error) {
-    const status = error && typeof error === 'object'
-      ? /** @type {{ status?: unknown }} */ (error).status : undefined;
-    if (method === 'workspace.list' && status === 404) {
-      const frame = await takeFirstRemoteMuxItem({
-        origin,
-        cookie,
-        endpoint: 'workspace/follow',
-        payload: { args: {} },
-        WebSocketImpl,
-        signal,
-      });
-      const value = workspaceListFromFollowFrame(frame);
-      if (!value) {
-        throw new Error('workspace follow missing baseline');
-      }
-      return { ok: true, rpcId, value };
-    }
-    throw error;
-  }
-  if (full?.type !== 'server-response') {
-    throw new Error(`unexpected response type for ${method}`);
-  }
-  if (full.rpcId && full.rpcId !== rpcId) {
-    throw new Error(`rpcId mismatch for ${method}`);
-  }
+/** @param {{ origin: string, cookie?: string | null, WebSocketImpl?: unknown, signal?: AbortSignal, rpcId: string }} opts */
+async function fallbackWorkspaceListViaFollow({ origin, cookie, WebSocketImpl, signal, rpcId }) {
+  const frame = await takeFirstRemoteMuxItem({ origin, cookie, endpoint: 'workspace/follow', payload: { args: {} }, WebSocketImpl, signal });
+  const value = workspaceListFromFollowFrame(frame);
+  if (!value) throw new Error('workspace follow missing baseline');
+  return { ok: true, rpcId, value };
+}
+
+/** @param {any} full @param {unknown} method @param {string} rpcId @param {'harness' | 'spa'} effectiveWireMode */
+function unwrapHostRpcResponse(full, method, rpcId, effectiveWireMode) {
+  if (full?.type !== 'server-response') throw new Error(`unexpected response type for ${method}`);
+  if (full.rpcId && full.rpcId !== rpcId) throw new Error(`rpcId mismatch for ${method}`);
   const result = full.result && typeof full.result === 'object'
     ? /** @type {{ ok?: unknown, error?: unknown, value?: unknown }} */ (full.result) : null;
   if (result?.ok !== true) {
-    return {
-      ok: false,
-      rpcId,
-      error: result?.error || { code: 'internal', message: 'request failed' },
-    };
+    return { ok: false, rpcId, error: result?.error || { code: 'internal', message: 'request failed' } };
   }
-  return {
-    ok: true,
-    rpcId,
-    value: slimHostRpcValue(method, adaptHostValue(method, result.value)),
-  };
+  return { ok: true, rpcId, value: slimHostRpcValue(method, adaptHostValue(method, result.value, effectiveWireMode)) };
+}
+
+/**
+ * @param {{ origin: string, method: unknown, payload?: unknown, cookie?: string | null, fetchImpl?: unknown, signal?: AbortSignal, WebSocketImpl?: unknown, wireMode?: 'harness' | 'spa' }} options
+ * @returns {Promise<unknown>}
+ */
+async function forwardHostRpc({ origin, method, payload, cookie, fetchImpl, signal, WebSocketImpl, wireMode = 'spa' }) {
+  if (!isAllowedHostMethod(method)) throw new Error(`host 方法不允许转发：${method}`);
+  const special = tryForwardSpecialHostRpc({ origin, method, payload, cookie, fetchImpl, signal });
+  if (special) return special;
+  const effectiveWireMode = wireMode === 'harness' ? 'harness' : 'spa';
+  const rpcId = mintRpcId();
+  const target = hostRpcTarget(method);
+  let full;
+  try {
+    full = await postHarnessJson({
+      origin, path: target.path, cookie, fetchImpl, signal,
+      body: { type: 'client-request', rpcId, method: target.wireMethod, payload: hostRpcPayload(method, payload ?? {}) },
+    });
+  } catch (error) {
+    const status = error && typeof error === 'object' ? /** @type {{ status?: unknown }} */ (error).status : undefined;
+    if (method === 'workspace.list' && status === 404) {
+      return fallbackWorkspaceListViaFollow({ origin, cookie, WebSocketImpl, signal, rpcId });
+    }
+    throw error;
+  }
+  return unwrapHostRpcResponse(full, method, rpcId, effectiveWireMode);
 }
 
 /**
@@ -781,8 +767,10 @@ async function forwardRemoteEventResult({ origin, cookie, clientId, eventId, out
 }
 
 module.exports = {
-  HARNESS_DOWN_MESSAGE, HOST_RPC_METHODS, DSH_BOTS_RPC_METHODS,
-  isAllowedHostMethod, isAllowedDshBotsMethod, resolveDshBotsWireMethod,
-  assertLoopbackHarnessOrigin, hostRpcTarget, hostRpcPayload, sanitizeHarnessCookie,
+  HARNESS_DOWN_MESSAGE, HOST_RPC_METHODS,
+  DSH_BOTS_READ_METHODS, DSH_BOTS_MUTATE_METHODS, DSH_BOTS_BLOCKED_METHODS, DSH_BOTS_RPC_METHODS,
+  CLOUD_SHARE_SESSION_READ_METHODS, CLOUD_SHARE_SESSION_RUN_METHODS,
+  isAllowedHostMethod, isAllowedDshBotsMethod, isAllowedDshBotsReadMethod, isAllowedDshBotsMutateMethod,
+  resolveDshBotsWireMethod, assertLoopbackHarnessOrigin, hostRpcTarget, hostRpcPayload, sanitizeHarnessCookie,
   forwardHostRpc, forwardDshBotsRpc, forwardHostRespond, forwardRemoteEventResult, slimHostRpcValue,
 };

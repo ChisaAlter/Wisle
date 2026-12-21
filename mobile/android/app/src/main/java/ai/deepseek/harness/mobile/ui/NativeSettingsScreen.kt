@@ -48,7 +48,7 @@ internal data class SettingsSection(
 
 internal val settingsSections = listOf(
     SettingsSection("devices", "电脑与连接", "配对 · 切换 · 重连 · 移除设备", NativeGlyph.Monitor, "连接与账号"),
-    SettingsSection("wisle-account", "Wisle 账号与云空间", "空间 · 账单 · 订阅 · 算力", NativeGlyph.Cloud, "连接与账号"),
+    SettingsSection("wisle-account", "Wisle 账号与云空间", "空间 · 在线共享设备 · 账单 · 算力", NativeGlyph.Cloud, "连接与账号"),
     SettingsSection("account", "DeepSeek 账号", "模型 · 余额 · 搜索 · 充值", NativeGlyph.Spark, "连接与账号"),
     SettingsSection("appearance", "外观与排版", "主题 · 字号 · 动效 · 紧凑排版", NativeGlyph.Palette, "偏好与交互"),
     SettingsSection("conversation", "对话与输入", "思考过程 · 回车发送 · 默认权限", NativeGlyph.Chat, "偏好与交互"),
@@ -158,10 +158,12 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                     if (idx > 0) NativeGroupDivider(startIndent = 52.dp)
                                     val needsComputer = isCloud && item.id == "automation"
                                     val detail = when {
-                                        needsComputer -> "连接已配对的电脑，管理定时任务与自主循环"
+                                        needsComputer -> "本地定时任务与自主循环需配对直连电脑；云端共享对话、目录与大肥鱼免扫码可用"
+                                        isCloud && item.id == "devices" -> "配对电脑用于直连终端与本地自动化（同账号云端共享免扫码）"
                                         item.id == "wisle-account" && vm.cloudSession != null -> {
                                             val badge = vm.cloudBillingSummary?.account?.subscription?.let(::cloudPlanBadge)
-                                            listOfNotNull(badge, item.detail).joinToString(" · ")
+                                            val sharedCount = vm.onlineSharedDevices.size.takeIf { it > 0 }?.let { "${it} 台在线共享设备" }
+                                            listOfNotNull(badge, sharedCount, item.detail).joinToString(" · ")
                                         }
                                         else -> item.detail
                                     }
@@ -457,17 +459,31 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    val peerManaged = isCloud && row.isLivePeer()
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (peerManaged) {
+                                            Text(
+                                                "请前往来源设备删除",
+                                                modifier = Modifier.weight(1f),
+                                                color = colors.labelTertiary,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 16.sp,
+                                            )
+                                        }
                                         TextButton(
                                             enabled = available,
                                             modifier = Modifier.heightIn(min = 48.dp),
                                             onClick = { vm.sessionAction("workspace.unarchiveSession", row) },
                                         ) { Text("恢复") }
                                         TextButton(
-                                            enabled = available,
+                                            enabled = available && !peerManaged,
                                             modifier = Modifier.heightIn(min = 48.dp),
                                             onClick = { deleting = row },
-                                        ) { Text("永久删除", color = colors.error) }
+                                        ) { Text("永久删除", color = if (available && !peerManaged) colors.error else colors.labelCaption) }
                                     }
                                 }
                             }
@@ -569,7 +585,9 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                 deleting = null
             }
         }
+        val peerManagedDelete = isCloud && row.isLivePeer()
         val deleteError = when {
+            peerManagedDelete -> "来自其他在线设备的共享会话，请前往来源设备删除（LIVE_PEER_DELETE_SOURCE_ONLY）"
             vm.chat.offline -> vm.chat.error.ifBlank { vm.chat.connLabel }.ifBlank { "连接已断开，请恢复后操作" }
             vm.panelError.isNotBlank() -> vm.panelError
             deleteSubmitted && !vm.panelBusy && vm.chat.banner != baselineBanner -> vm.chat.banner
@@ -585,13 +603,18 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                     TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { deleting = null }) { Text("取消") }
                     TextButton(
                         modifier = Modifier.heightIn(min = 48.dp),
-                        enabled = available,
+                        enabled = available && !peerManagedDelete,
                         onClick = {
                             baselineBanner = vm.chat.banner
                             deleteSubmitted = true
                             vm.sessionAction("session.delete", row)
                         },
-                    ) { Text(if (deleteSubmitted && vm.panelBusy) "正在删除…" else "确认删除", color = colors.error) }
+                    ) {
+                        Text(
+                            if (deleteSubmitted && vm.panelBusy) "正在删除…" else "确认删除",
+                            color = if (available && !peerManagedDelete) colors.error else colors.labelCaption,
+                        )
+                    }
                 }
             },
         ) { SettingsNote("删除归档会话「${row.title}」，此操作不可恢复。") }

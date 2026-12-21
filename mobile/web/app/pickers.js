@@ -3,6 +3,7 @@ import { h } from '../ui/dom.js';
 // @ts-expect-error -- browser cache-busting query string
 import { renderSessionPanel } from './session-panel.js?v=20261216-session';
 import { isRoutable, effortsFor } from '../host/models.js';
+import { isLivePeerEntity } from '../host/peer-provenance.js';
 import { gitStatusLine } from '../ui/settings-hub.js?v=20261028-mobile';
 import { openPullRequest, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { fileCamera, fileGallery, sheetRoot, state } from './context.js?v=20261117-app-split';
@@ -299,6 +300,7 @@ function renderWorkspaceMenuSheet() {
     state.workspaceMenu = '';
     return false;
   }
+  const isLivePeer = isLivePeerEntity(workspace, workspace.workspaceId);
   const { layer, sheet } = sheetLayer(workspace.title || workspace.path, () => {
     state.workspaceMenu = '';
     renderSheet();
@@ -310,7 +312,8 @@ function renderWorkspaceMenuSheet() {
     }),
     sheetItem({
       label: '从列表移除',
-      hint: '保留本地目录',
+      hint: isLivePeer ? '请前往来源设备删除' : '保留本地目录',
+      enabled: !isLivePeer,
       onClick: () => {
         state.workspaceMenu = '';
         startSessionConfirm('workspace-delete', {

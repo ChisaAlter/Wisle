@@ -299,6 +299,141 @@ test('settle aborts and rejects with ETIMEDOUT when $events/result hangs past se
   client.dispose();
 });
 
+test('shared loopback mux shares ONE /api/remote.mux WS across approval-monitor and cloud-share subscribers without 409 conflict', () => {
+  const { createSharedLoopbackMux } = require('./wire');
+  FakeWebSocket.instances = [];
+  const sharedMux = createSharedLoopbackMux({ WebSocketImpl: FakeWebSocket });
+
+  const approvalItems = [];
+  const bridgeEvents = [];
+  const followItems = [];
+
+  const approvalClient = createApprovalWireClient({
+    sharedMux,
+    onApprovalUpsert: (item) => approvalItems.push(item),
+    onApprovalCancel: () => {},
+  });
+  approvalClient.connect('http://127.0.0.1:3080', 'dsh_session=shared');
+  assert.equal(FakeWebSocket.instances.length, 1, 'must open only one loopback mux WS');
+  const ws = FakeWebSocket.instances[0];
+  ws.emit('open');
+
+  // Second subscriber (cloud-share-bridge) mounts on the exact same sharedMux.
+  sharedMux.connect('http://127.0.0.1:3080', 'dsh_session=shared');
+  const unsubEvents = sharedMux.subscribeSharedStream('$events', {
+    onItem: (v) => bridgeEvents.push(v),
+  });
+  const unsubWs = sharedMux.subscribeSharedStream('workspace/follow', {
+    onItem: () => {},
+  });
+  const followStream = sharedMux.openStream({
+    endpoint: 'session/follow',
+    payload: { args: { address: { kind: 'session', sessionId: 's-1' } } },
+    onItem: (v) => followItems.push(v),
+  });
+  assert.equal(FakeWebSocket.instances.length, 1, 'additional subscribers must NOT open a second WS');
+
+  const eventsOpen = ws.sent.find((f) => f.type === 'open' && f.endpoint === '$events');
+  const followOpen = ws.sent.find((f) => f.type === 'open' && f.endpoint === 'session/follow');
+  assert.equal(ws.sent.filter((f) => f.type === 'open' && f.endpoint === '$events').length, 1, 'single shared $events stream');
+  assert.ok(eventsOpen && followOpen);
+
+  ws.emit('message', JSON.stringify({
+    type: 'item',
+    streamId: eventsOpen.streamId,
+    value: { type: 'ready', clientId: 'shared-client-1' },
+  }));
+  ws.emit('message', JSON.stringify({
+    type: 'item',
+    streamId: eventsOpen.streamId,
+    value: { type: 'waterfall', event: 'approval/request', eventId: 'evt-shared', agentId: 's-1', request: { toolName: 'bash' } },
+  }));
+  ws.emit('message', JSON.stringify({
+    type: 'item',
+    streamId: followOpen.streamId,
+    value: { type: 'event', event: { type: 'assistant/message', seq: 1 } },
+  }));
+
+  assert.equal(approvalClient.getClientId(), 'shared-client-1');
+  assert.equal(sharedMux.getClientId(), 'shared-client-1');
+  assert.equal(approvalItems.length, 1);
+  assert.equal(bridgeEvents.length, 2);
+  assert.equal(followItems.length, 1);
+
+  followStream.cancel();
+  assert.equal(ws.sent.some((f) => f.type === 'cancel' && f.streamId === followOpen.streamId), true);
+  unsubEvents();
+  unsubWs();
+  approvalClient.dispose();
+  sharedMux.dispose();
+});
+
+test('notifyRemoteApprovalSettled immediately dismisses local popup and cancels 15s IM escalation', async () => {
+  const { createDecisionCoordinator } = require('./decision-coordinator');
+  const { createDeliveryLedger } = require('./delivery-ledger');
+  const { notifyRemoteApprovalSettled } = require('./wire');
+
+  FakeWebSocket.instances = [];
+  const coordinator = createDecisionCoordinator({ dbPath: ':memory:' });
+  const deliveryLedger = createDeliveryLedger({ coordinator });
+  const cancels = [];
+  let imEscalated = 0;
+
+  const client = createApprovalWireClient({
+    WebSocketImpl: FakeWebSocket,
+    decisionCoordinator: coordinator,
+    deliveryLedger,
+    isDesktopFocused: () => true,
+    escalationDelayMs: 5_000,
+    onImEscalate: async () => {
+      imEscalated += 1;
+      return { delivered: true, messageId: 'im-1' };
+    },
+    onApprovalUpsert: () => {},
+    onApprovalCancel: (eventId) => cancels.push(eventId),
+  });
+
+  client.connect('http://127.0.0.1:3080', '');
+  const ws = FakeWebSocket.instances[0];
+  ws.emit('open');
+  const eventsStreamId = ws.sent[0].streamId;
+  ws.emit('message', JSON.stringify({
+    type: 'item',
+    streamId: eventsStreamId,
+    value: { type: 'ready', clientId: 'client-remote-dedupe' },
+  }));
+  ws.emit('message', JSON.stringify({
+    type: 'item',
+    streamId: eventsStreamId,
+    value: { type: 'waterfall', event: 'approval/request', eventId: 'evt-remote-1', agentId: 's-1', request: { toolName: 'bash' } },
+  }));
+
+  const escPromise = client.getEscalationPromise('evt-remote-1');
+  assert.ok(escPromise, 'IM escalation should be scheduled');
+  assert.equal(client.hasRecipe('evt-remote-1'), true);
+
+  const notified = notifyRemoteApprovalSettled('evt-remote-1', {
+    action: 'allow-once',
+    actorUserId: 'user-owner-1',
+    machineId: 'mch_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  });
+  assert.equal(notified, true);
+
+  const escOutcome = await escPromise;
+  assert.equal(escOutcome.escalated, false);
+  assert.equal(escOutcome.suppressedReason, 'cancelled');
+  assert.equal(imEscalated, 0);
+  assert.equal(client.hasRecipe('evt-remote-1'), false);
+  assert.deepEqual(cancels, ['evt-remote-1']);
+  const decision = coordinator.get('evt-remote-1');
+  assert.equal(decision?.status, 'resolved');
+  assert.equal(decision?.resolvedAction, 'allow-once');
+  assert.equal(decision?.resolvedBy?.channel, 'cloud-share');
+
+  client.dispose();
+  coordinator.close();
+});
+
 test('normalizeWaterfallFrame forwards structured non-shell tool-approval details and formats rich preview', () => {
   const origin = 'http://127.0.0.1:3080';
   const normalized = normalizeWaterfallFrame({

@@ -1,4 +1,5 @@
 import { CloudGatewayError, createCloudId } from './cloud-api.js';
+import { mergeDevicesUpdatedList } from '../host/peer-provenance.js';
 
 const SUBPROTOCOL_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
@@ -109,6 +110,26 @@ export function sendMuxSubscribeFrame(ws, spaceId) {
 }
 
 /**
+ * @param {WebSocket | null} ws
+ * @param {string} spaceId
+ */
+export function sendBotsEventsSubscribeFrame(ws, spaceId) {
+  sendGatewayJson(ws, {
+    type: 'dshBots.events.subscribe',
+    requestId: createCloudId('bot'),
+    ...(spaceId ? { spaceId } : {}),
+  });
+}
+
+/** @param {WebSocket | null} ws */
+export function sendBotsEventsUnsubscribeFrame(ws) {
+  sendGatewayJson(ws, {
+    type: 'dshBots.events.unsubscribe',
+    requestId: createCloudId('bot'),
+  });
+}
+
+/**
  * @param {Map<number, { resolve: () => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>} pendingPings
  * @param {Record<string, any>} frame
  */
@@ -135,8 +156,10 @@ export function resolveGatewayPong(pendingPings, frame) {
  * @param {Record<string, any> | null} fallbackAck
  */
 export function resolveGatewayRpcResponse(pendingSpaceSelects, pendingRequests, frame, fallbackAck) {
-  const payload = frame.payload;
-  const requestId = typeof payload?.requestId === 'string' ? payload.requestId : '';
+  const payload = frame?.payload && typeof frame.payload === 'object' ? frame.payload : frame;
+  const requestId = typeof payload?.requestId === 'string'
+    ? payload.requestId
+    : (typeof frame?.requestId === 'string' ? frame.requestId : '');
   if (!requestId) return;
 
   const pendingSelect = pendingSpaceSelects.get(requestId);
@@ -178,6 +201,19 @@ export function emitGatewayMuxFrame(listeners, frame) {
   }
 }
 
+/**
+ * @param {Set<(event: Record<string, any>) => void>} listeners
+ * @param {Record<string, any>} frame
+ */
+export function emitGatewayBotsEvent(listeners, frame) {
+  const payload = frame?.payload && typeof frame.payload === 'object' ? frame.payload : frame;
+  for (const listener of [...listeners]) {
+    try {
+      listener(payload);
+    } catch { /* isolate consumer errors */ }
+  }
+}
+
 /** @param {Record<string, any>} options */
 function resolveGatewayTimingOptions(options) {
   return {
@@ -201,6 +237,7 @@ function resolveGatewayCallbackOptions(options) {
     onProfileUpdated: options.onProfileUpdated || null,
     onSubscriptionUpdated: options.onSubscriptionUpdated || null,
     onDevicesUpdated: options.onDevicesUpdated || null,
+    onBotsEvent: options.onBotsEvent || null,
     onCloudEvent: options.onCloudEvent || null,
   };
 }
@@ -284,9 +321,11 @@ export function applyDevicesUpdatedAck(helloAck, frame) {
   const currentBound = typeof helloAck.boundDeviceId === 'string' ? helloAck.boundDeviceId : '';
   const resolved = resolveDevicesUpdatedState(currentBound, helloAck.devicesUpdatedAtMs, frame);
   if (resolved.stale) return helloAck;
+  const mergedDevices = mergeDevicesUpdatedList(helloAck.devices, frame).devices;
   return {
     ...helloAck,
     boundDeviceId: resolved.boundDeviceId,
+    ...(mergedDevices.length > 0 || Array.isArray(frame?.devices) ? { devices: mergedDevices } : {}),
     ...(resolved.updatedAtMs !== null ? { devicesUpdatedAtMs: resolved.updatedAtMs } : {}),
   };
 }
@@ -298,12 +337,12 @@ const LONG_HOST_METHODS = new Set([
 ]);
 
 /**
- * Dispatch an RPC request (`hostRpc` or `gitRpc`) over the cloud gateway socket.
+ * Dispatch an RPC request (`host`, `git`, or `bots`) over the cloud gateway socket.
  * @param {{
  *   isConnected: boolean,
  *   socket: WebSocket | null,
  *   pendingRequests: Map<string, { resolve: (val: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>,
- *   kind: 'host' | 'git',
+ *   kind: 'host' | 'git' | 'bots',
  *   actionOrMethod: string,
  *   cwd?: string,
  *   payload?: unknown,
@@ -328,23 +367,24 @@ export function dispatchGatewayRpc({
   if (!isConnected) {
     throw new CloudGatewayError('云端连接已断开，请重连后重试', { code: 'CONNECTION_CLOSED', retryable: true });
   }
-  const isHost = kind === 'host';
-  const resolvedId = requestId || createCloudId(isHost ? 'rpc' : 'git');
-  const effectiveTimeout = isHost && LONG_HOST_METHODS.has(actionOrMethod) ? 720_000 : timeoutMs;
-  const frame = isHost
+  const isGit = kind === 'git';
+  const isBots = kind === 'bots';
+  const resolvedId = requestId || createCloudId(isGit ? 'git' : isBots ? 'bot' : 'rpc');
+  const effectiveTimeout = kind === 'host' && LONG_HOST_METHODS.has(actionOrMethod) ? 720_000 : timeoutMs;
+  const frame = isGit
     ? {
-      type: 'dshd.host.rpc.request',
-      requestId: resolvedId,
-      method: actionOrMethod,
-      payload,
-      ...(spaceId ? { spaceId } : {}),
-    }
-    : {
       type: 'dshd.git.rpc.request',
       requestId: resolvedId,
       action: actionOrMethod,
       cwd: cwd || '.',
       payload,
+      ...(spaceId ? { spaceId } : {}),
+    }
+    : {
+      type: 'dshd.host.rpc.request',
+      requestId: resolvedId,
+      method: isBots ? 'dshBots.rpc' : actionOrMethod,
+      payload: isBots ? { method: actionOrMethod, params: payload && typeof payload === 'object' ? payload : {} } : payload,
       ...(spaceId ? { spaceId } : {}),
     };
   return dispatchTrackedFrame(
@@ -352,8 +392,8 @@ export function dispatchGatewayRpc({
     pendingRequests,
     resolvedId,
     effectiveTimeout,
-    isHost ? '云端请求超时' : '云端 Git 请求超时',
-    isHost ? 'RPC_TIMEOUT' : 'GIT_TIMEOUT',
+    isGit ? '云端 Git 请求超时' : '云端请求超时',
+    isGit ? 'GIT_TIMEOUT' : 'RPC_TIMEOUT',
     frame,
   );
 }

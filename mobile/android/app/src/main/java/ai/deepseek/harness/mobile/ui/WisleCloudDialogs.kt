@@ -64,6 +64,9 @@ internal fun WisleCloudSpaceRow(
         if (!vm.cloudLinkedServersBusy) {
             vm.refreshCloudLinkedServers()
         }
+        if (!vm.cloudDevicesBusy) {
+            vm.refreshCloudDevices()
+        }
     }
 
     val billingAlert = if (vm.cloudBillingError.isNotBlank()) {
@@ -513,6 +516,9 @@ internal fun WisleCloudManageDialog(
         if (!vm.cloudLinkedServersBusy) {
             vm.refreshCloudLinkedServers()
         }
+        if (!vm.cloudDevicesBusy) {
+            vm.refreshCloudDevices()
+        }
     }
 
     val manageError = vm.cloudAuthError.ifBlank {
@@ -534,6 +540,13 @@ internal fun WisleCloudManageDialog(
         )
         CloudBillingInlineSummary(vm = vm, spaceId = session.activeSpaceId)
         CloudSubscriptionActionsBlock(vm = vm, session = session)
+        WisleOnlineSharedDevicesCard(
+            vm = vm,
+            onEnterHub = {
+                onDismiss()
+                vm.connectCloudAccountHub()
+            },
+        )
         WisleLinkedServersCard(vm = vm, session = session, onOpenLogin = onOpenLogin)
         if (session.spaces.isEmpty()) {
             Text(
@@ -612,7 +625,7 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
     var confirmSignOut by remember { mutableStateOf(false) }
 
     Text(
-        text = "用于登录云端空间，与 DeepSeek 模型账号独立。",
+        text = "登录鲸屿账号即可免扫码访问云端空间与同账号在线共享电脑的对话、目录和大肥鱼；与 DeepSeek 模型账号独立。",
         color = colors.labelSecondary,
         fontSize = 12.sp,
         lineHeight = 18.sp,
@@ -751,7 +764,18 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
             if (!vm.cloudBillingBusy) {
                 vm.refreshCloudBilling(session.activeSpaceId)
             }
+            if (!vm.cloudDevicesBusy) {
+                vm.refreshCloudDevices()
+            }
         }
+
+        WisleOnlineSharedDevicesCard(
+            vm = vm,
+            showEmptyHint = true,
+            onEnterHub = {
+                vm.connectCloudAccountHub()
+            },
+        )
 
         Column(
             modifier = Modifier
@@ -844,7 +868,7 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
         val cloudConnected = vm.isCloudConnected && !vm.chat.offline
         WisleCloudLoginDialog(
             vm = vm,
-            autoConnectOnSuccess = !cloudConnected && vm.route == Route.Connect,
+            autoConnectOnSuccess = vm.activeTargetKind == ActiveTargetKind.CLOUD || (!cloudConnected && vm.route == Route.Connect),
             onDismiss = { showLoginDialog = false },
         )
     }
@@ -1227,4 +1251,181 @@ private fun localizedSpaceRole(role: String): String = when (role.lowercase()) {
     "member", "editor" -> "成员"
     "viewer", "guest" -> "访客"
     else -> role
+}
+
+@Composable
+internal fun WisleOnlineSharedDevicesCard(
+    vm: DshViewModel,
+    showEmptyHint: Boolean = false,
+    onEnterHub: () -> Unit,
+) {
+    val devices = vm.onlineSharedDevices
+    if (devices.isEmpty() && !showEmptyHint) return
+    val colors = dsh()
+    val allDevices = vm.accountDevices
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.bgLayer2)
+            .border(1.dp, colors.borderL2, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (devices.isNotEmpty()) "同账号在线共享设备（${devices.size}）" else "同账号在线共享设备",
+                color = colors.labelSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            if (vm.cloudDevicesBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    color = colors.labelTertiary,
+                    strokeWidth = 1.6.dp,
+                )
+            }
+        }
+        if (devices.isEmpty()) {
+            Text(
+                text = "暂无在线共享的同账号电脑。在桌面端「设置 → 账号」开启云端共享后，无需扫码即可直接访问对话、目录与大肥鱼。",
+                color = colors.labelTertiary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        } else {
+            for (device in devices) {
+                val displayName = formatDisambiguatedDeviceName(
+                    rawName = device.rawDisplayName,
+                    id = device.stableKey,
+                    devices = allDevices.ifEmpty { devices },
+                )
+                val osLabel = formatCloudDevicePlatformLabel(device.platform)
+                val detail = listOf(osLabel, "在线共享中 · 免扫码进入").filter { it.isNotBlank() }.joinToString(" · ")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.bgLayer1)
+                        .border(0.5.dp, colors.borderHair, RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onEnterHub)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.success),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = displayName.ifBlank { "在线电脑" },
+                            color = colors.labelPrimary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = detail,
+                            color = colors.labelTertiary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    NativeIcon(NativeGlyph.ChevronRight, tint = colors.labelCaption, size = 14.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WisleOnlineSharedDevicesConnectBlock(
+    vm: DshViewModel,
+    dividerColor: Color,
+) {
+    val devices = vm.onlineSharedDevices
+    if (devices.isEmpty()) return
+    val palette = dsh()
+    val c = palette.connection
+    val allDevices = vm.accountDevices.ifEmpty { devices }
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
+        Text(
+            text = "同账号在线共享设备",
+            color = c.muted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+        )
+        for (device in devices) {
+            val displayName = formatDisambiguatedDeviceName(
+                rawName = device.rawDisplayName,
+                id = device.stableKey,
+                devices = allDevices,
+            )
+            val osLabel = formatCloudDevicePlatformLabel(device.platform)
+            val subtitle = listOf(osLabel, "在线共享 · 免扫码进入").filter { it.isNotBlank() }.joinToString(" · ")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .dshClickable {
+                        if (vm.connecting && vm.autoConnecting) vm.leaveComputer()
+                        vm.connectCloudAccountHub()
+                    }
+                    .padding(horizontal = 4.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(palette.success),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = displayName.ifBlank { "在线电脑" },
+                        color = c.ink,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        color = c.muted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                CloudSourceBadge(
+                    text = "云端",
+                    maxWidth = 56.dp,
+                )
+            }
+        }
+    }
 }

@@ -1,3 +1,4 @@
+import { syncBotsOfflinePeerState } from '../host/offline-peer.js';
 import { visibleScreen } from '../ui/chrome.js';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { focusScreenRoot } from '../ui/surfaces.js?v=20261025-anchored-menus';
@@ -31,6 +32,16 @@ function openBotsPane() {
   state.botsOpen = true;
   renderScreen();
   void refreshBotsOverview({ phone, state, onBack: botsBack, onConnections: botsConnections });
+}
+
+export function handleBotsDevicesChanged(/** @type {any} */ change) {
+  const res = syncBotsOfflinePeerState(state, change || {});
+  if (!state.botsOpen) return;
+  const surface = { phone, state, onBack: botsBack, onConnections: botsConnections };
+  if (res.changed) renderBotsOverlay({ ...surface, visible: true });
+  if (change?.cameOnlineMachineIds?.length || res.recovered) {
+    void refreshBotsOverview(surface);
+  }
 }
 
 export function renderScreen() {

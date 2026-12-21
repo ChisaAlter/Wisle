@@ -2,7 +2,7 @@ import { connectWithDevice, reconnectSticky, savedComputerRows, loadSecrets, cle
 import { logoutCloudSession } from '../cloud/cloud-client.js';
 import { clearCloudSession, loadCloudSession, setActiveCloudSpace } from '../cloud/cloud-store.js';
 import { cloudSpaceKey, createCloudDraftStore } from '../cloud/cloud-session-sync.js';
-import { openCloudPairedConnection, renderCloudDock as renderCloudDockView } from './cloud-connect.js?v=20261201-wisle-cloud';
+import { openCloudPairedConnection, renderCloudDock as renderCloudDockView, resetCloudAccountCache } from './cloud-connect.js?v=20261201-wisle-cloud';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { h } from '../ui/dom.js';
 import { callShell, UnauthorizedError } from '../shell/remote-shell.js';
@@ -16,7 +16,7 @@ import { composerOffline, operationError, renderConnBanner, setToast, showBanner
 import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, resetHostView, resetSessionControls, savedComputersEl, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentRow, historyRequest, promoteHeldLive, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
-import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, loadSessionModels, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
+import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, handleCloudDevicesChanged, loadSessionModels, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
 import { resetWhaleUiCards } from './whale-ui.js?v=20261117-app-split';
 
 const [renderComposer, renderSlashPop, renderDialog, renderLightbox, renderSessions] = [
@@ -117,10 +117,7 @@ export function renderCloudDock() {
   });
 }
 
-/**
- * @param {Record<string, any>} ack
- * @param {unknown} client
- */
+/** @param {Record<string, any>} ack @param {unknown} client */
 function handleCloudSpaceSync(ack, client) {
   if (state.cloud?.client !== client) return;
   const resolvedSpace = ack?.spaceId || state.cloud.spaceId;
@@ -143,9 +140,8 @@ function handleCloudSpaceSync(ack, client) {
 export async function connectCloud(spaceIdOverride = '') {
   return runInitialConnect(async (/** @type {AbortSignal} */ signal) => {
     const paired = await openCloudPairedConnection({
-      spaceId: spaceIdOverride,
-      signal,
-      onSpaceSync: handleCloudSpaceSync,
+      spaceId: spaceIdOverride, signal, onSpaceSync: handleCloudSpaceSync,
+      onDevicesChanged: (/** @type {any} */ change, /** @type {any} */ client) => { if (state.cloud?.client === client) handleCloudDevicesChanged(change); },
     });
     if (paired) {
       paired.refreshComputerName = () => state.cloud?.spaceName || paired.spaceName;
@@ -189,6 +185,7 @@ export function logoutCloudAccount() {
     });
   }
   clearCloudSession(localStorage, { keepServer: true });
+  resetCloudAccountCache();
   forceLogout('', { forget: true });
 }
 
@@ -335,6 +332,7 @@ export function forceLogout(message, { forget = true } = {}) {
     if (hasChisaCode) clearSecret(serverId);
     if (state.transport === 'cloud') {
       clearCloudSession(localStorage, { keepServer: true });
+      resetCloudAccountCache();
       for (const drafts of state.cloud.drafts.values()) drafts.clearAll();
     } else draftStore?.clearAll();
   }
@@ -587,11 +585,7 @@ function applyChisaCodeConnectedState(paired, transport = 'chisacode') {
   state.hostName = paired.computerName;
 }
 
-/**
- * @param {any} paired
- * @param {boolean} reconnected
- * @param {string} transport
- */
+/** @param {any} paired @param {boolean} reconnected @param {string} transport */
 function renderConnectedDeviceLine(paired, reconnected, transport) {
   const prefix = reconnected ? '已重连' : (transport === 'cloud' ? '已连接云端' : '已配对');
   deviceLine.replaceChildren(
@@ -600,10 +594,7 @@ function renderConnectedDeviceLine(paired, reconnected, transport) {
   );
 }
 
-/**
- * @param {AbortSignal | undefined} signal
- * @param {() => boolean} isCurrent
- */
+/** @param {AbortSignal | undefined} signal @param {() => boolean} isCurrent */
 async function loadConnectedHostCatalog(signal, isCurrent) {
   try {
     await refreshHostCatalog();
@@ -667,6 +658,16 @@ export async function connect(offerUrl) {
 /** @param {string} previousSessionId */
 function switchSessionDirectory(previousSessionId) {
   if (previousSessionId !== state.sessionId) syncSessionDirectory(currentRow()?.cwd || '');
+}
+
+/** @param {string} sessionId @param {any} options @param {any} error */
+function handleOpenSessionHistoryError(sessionId, options, error) {
+  state.timelineLoading = false;
+  if (markActivePeerOfflineFromError(error)) { renderLog({ anchor: 'bottom' }); return false; }
+  state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+  operationError(`加载会话失败：${state.timelineError}`, () => openSession(sessionId, options));
+  renderLog({ anchor: 'bottom' });
+  return true;
 }
 
 export async function openSession(sessionId, options = {}) {
@@ -736,11 +737,8 @@ export async function openSession(sessionId, options = {}) {
     history = await call('session.history', historyRequest(sessionId));
   } catch (error) {
     if (!stillCurrent()) return;
-    state.timelineLoading = false;
-    state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
-    operationError(`加载会话失败：${state.timelineError}`, () => openSession(sessionId, options));
-    renderLog({ anchor: 'bottom' });
-    throw error;
+    if (handleOpenSessionHistoryError(sessionId, options, error)) throw error;
+    return;
   }
   if (!stillCurrent()) return;
   state.timelineLoading = false;

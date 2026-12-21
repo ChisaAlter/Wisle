@@ -1,11 +1,17 @@
 package ai.deepseek.harness.mobile.remote
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+
+private val EMPTY_BOTS_EVENTS_FLOW: SharedFlow<JsonObject> =
+    MutableSharedFlow<JsonObject>().asSharedFlow()
 
 class MobileRpcException(val code: String, message: String) : IllegalStateException(message)
 
@@ -45,7 +51,12 @@ interface MobileSessionTransport {
 
     suspend fun connect()
     suspend fun host(method: String, payload: JsonObject = obj()): JsonElement
+    suspend fun dshBotsRpc(method: String, params: JsonObject = obj()): JsonElement =
+        host("dshBots.rpc", obj("method" to method, "params" to params))
     suspend fun git(action: String, cwd: String, payload: JsonObject = obj()): JsonElement
+    val botsEvents: SharedFlow<JsonObject>
+        get() = EMPTY_BOTS_EVENTS_FLOW
+    fun addBotsEventListener(listener: (JsonObject) -> Unit): () -> Unit = {}
     suspend fun sessionRpc(type: String, payload: JsonObject = obj(), timeoutMs: Long = 15_000L): JsonElement {
         error("当前连接不支持终端或自动化会话 RPC：$type")
     }

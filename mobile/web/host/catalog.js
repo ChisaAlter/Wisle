@@ -1,4 +1,5 @@
 import { isBlankSession } from '../conversation/title.js';
+import { extractEntityProvenance } from './peer-provenance.js';
 
 function sessionItems(sessions) {
   if (Array.isArray(sessions?.items)) return sessions.items;
@@ -30,6 +31,28 @@ function scratchCwdOf(workspaces) {
   return typeof workspaces?.scratchCwd === 'string' ? workspaces.scratchCwd : '';
 }
 
+function scratchCwdsOf(/** @type {any} */ workspaces) {
+  const set = new Set();
+  const primary = scratchCwdOf(workspaces).trim();
+  if (primary) set.add(primary);
+  const remote = workspaces?.remoteScratchCwds;
+  if (Array.isArray(remote)) {
+    for (const entry of remote) {
+      if (typeof entry === 'string' && entry.trim()) set.add(entry.trim());
+    }
+  }
+  return set;
+}
+
+function matchesScratchCwd(/** @type {any} */ session, /** @type {Set<string>} */ scratchCwds) {
+  if (session?.isScratch === true) return true;
+  const cwd = typeof session?.cwd === 'string' ? session.cwd.trim() : '';
+  if (!cwd) return false;
+  if (scratchCwds.has(cwd)) return true;
+  const sessionScratch = typeof session?.scratchCwd === 'string' ? session.scratchCwd.trim() : '';
+  return Boolean(sessionScratch && cwd === sessionScratch);
+}
+
 /** @param {unknown} value */
 function hasNonEmptyObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
@@ -58,20 +81,38 @@ function hasPluginPresentation(session) {
 /**
  * Same listing rule as the desktop sidebar (`ui-workspace/tree.ts`): a
  * Session shows when a registered Workspace accounts it, or when it is a
- * no-directory task living in the Host scratch cwd. Plugin-owned presentation
+ * no-directory task living in the Host / peer scratch cwd (`isScratch: true`
+ * or `remoteScratchCwds`), or in Cloud mode (`allowCloudUngrouped: true`) so
+ * cross-OS ungrouped/cloud chats never vanish. Plugin-owned presentation
  * sessions and legacy `origin:'dshbot'` rows never appear in the Workspace
  * session tree. Members of a deleted Workspace registration stay hidden until
  * that directory is added again.
  */
-function isListed(session, workspace, scratchCwd) {
+function isListed(session, workspace, /** @type {Set<string>} */ scratchCwds, allowCloudUngrouped = false) {
   if (session?.origin === 'dshbot' || hasPluginPresentation(session)) return false;
   if (workspace) return true;
-  return Boolean(scratchCwd) && session?.cwd === scratchCwd;
+  if (matchesScratchCwd(session, scratchCwds)) return true;
+  return allowCloudUngrouped === true;
+}
+
+/** @type {readonly (keyof import('./peer-provenance.js').EntityProvenance)[]} */
+const PROVENANCE_KEYS = ['shareSource', 'originMachineId', 'originDeviceId', 'originHostName', 'originPlatform'];
+
+function resolveRowProvenance(/** @type {any} */ session, /** @type {any} */ workspace) {
+  const sProv = extractEntityProvenance(session, session?.sessionId || '');
+  const wProv = workspace ? extractEntityProvenance(workspace, workspace?.workspaceId || '') : null;
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const key of PROVENANCE_KEYS) {
+    out[key] = sProv[key] || (wProv ? wProv[key] : '') || '';
+  }
+  return out;
 }
 
 function toRow(session, workspace, archived) {
   const sessionId = session.sessionId;
   const path = typeof workspace?.path === 'string' ? workspace.path : '';
+  const provenance = resolveRowProvenance(session, workspace);
   return {
     sessionId,
     cwd: typeof session.cwd === 'string' && session.cwd ? session.cwd : path,
@@ -79,9 +120,11 @@ function toRow(session, workspace, archived) {
     parentSessionId: typeof session.parentSessionId === 'string' ? session.parentSessionId : '',
     origin: typeof session.origin === 'string' ? session.origin : '',
     presentationOwner: presentationOwner(session),
-    workspaceId: workspace?.workspaceId || '',
+    workspaceId: workspace?.workspaceId || (typeof session.workspaceId === 'string' ? session.workspaceId : ''),
     workspaceTitle: workspace?.title || '',
     workspacePath: path,
+    isScratch: session.isScratch === true,
+    ...provenance,
     projections: session.projections && typeof session.projections === 'object'
       ? session.projections
       : { values: {} },
@@ -111,24 +154,24 @@ function missingArchivedRow(sessionId) {
   };
 }
 
-function liveSessionRows({ sessions, workspaces }) {
+function liveSessionRows({ sessions, workspaces, allowCloudUngrouped = false }) {
   const archived = archivedSet(workspaces);
   const { bySession } = workspaceIndex(workspaces);
-  const scratchCwd = scratchCwdOf(workspaces);
+  const scratchCwds = scratchCwdsOf(workspaces);
   return sessionItems(sessions).flatMap((session) => {
     const sessionId = session?.sessionId;
     if (!sessionId) return [];
     if (isBlankSession(session)) return [];
     if (archived.has(sessionId)) return [];
     const workspace = bySession.get(sessionId);
-    if (!isListed(session, workspace, scratchCwd)) return [];
+    if (!isListed(session, workspace, scratchCwds, allowCloudUngrouped)) return [];
     return [toRow(session, workspace, false)];
   });
 }
 
-function archivedSessionRows({ sessions, workspaces }) {
+function archivedSessionRows({ sessions, workspaces, allowCloudUngrouped = false }) {
   const { bySession } = workspaceIndex(workspaces);
-  const scratchCwd = scratchCwdOf(workspaces);
+  const scratchCwds = scratchCwdsOf(workspaces);
   const byId = new Map();
   for (const session of sessionItems(sessions)) {
     if (session?.sessionId) byId.set(session.sessionId, session);
@@ -140,7 +183,7 @@ function archivedSessionRows({ sessions, workspaces }) {
     // A summary-less id stays as a placeholder so Delete remains reachable.
     if (!session) return [missingArchivedRow(sessionId)];
     const workspace = bySession.get(sessionId);
-    if (!isListed(session, workspace, scratchCwd)) return [];
+    if (!isListed(session, workspace, scratchCwds, allowCloudUngrouped)) return [];
     return [toRow(session, workspace, true)];
   });
 }
@@ -216,6 +259,7 @@ function workspaceChoices(workspaces, hostDescribe = {}) {
     id: workspace.workspaceId,
     name: workspace.title || workspace.path || workspace.workspaceId,
     cwd: workspace.path || '',
+    ...extractEntityProvenance(workspace, workspace.workspaceId || ''),
   }));
   // The scratch cwd rides the Workspace baseline (workspace.list); an explicit
   // host describe value stays accepted for older tunnels.

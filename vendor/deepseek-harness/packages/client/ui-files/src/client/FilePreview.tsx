@@ -27,7 +27,7 @@ import { clampFileLine, resolveCenteredFileLineScrollTop } from './fileLineRevea
 import { isMarkdownPreviewFile } from './filePreviewMode.ts'
 import { FileSaveCoordinator, type FileSaveResult } from './fileSaveCoordinator.ts'
 import { NS } from './locales.ts'
-import type { FilesShellInjected, ReadFileResult } from './shell.ts'
+import { isRemoteFilesSession, type FilesShellInjected, type ReadFileResult } from './shell.ts'
 import { isWorkspaceImagePreviewPath } from './workspacePreview.ts'
 import { desktopFileTitle, parseDesktopFileAddress, toDesktopRelativePath, type DesktopFileBuffer } from './desktop-files.ts'
 import { SidebarFilesPanel, type SidebarFilesPanelProps } from './FilesPanel.tsx'
@@ -273,6 +273,8 @@ export function FilePreview({
   t,
 }: FilePreviewProps): ReactNode {
   const selectedCwd = currentCwd(sessionId, useSessions)
+  const sessionSummary = useSessions(s => (sessionId === undefined ? undefined : s.byId[sessionId as SessionId]))
+  const remoteReadOnly = isRemoteFilesSession(sessionId, sessionSummary)
   const cwd = workspaceCwd ?? selectedCwd
   const isImage = isWorkspaceImagePreviewPath(relativePath)
   const isMarkdown = isMarkdownPreviewFile(relativePath)
@@ -447,12 +449,13 @@ export function FilePreview({
     return () => { cancelled = true }
   }, [cwd, relativePath, readFile, readFileMedia, t, isImage, active, readGeneration, notifyError, replaceMediaUrl, showConflict])
 
-  const editable = ready && error === null && !isImage && !binary && !truncated
+  const viewableText = ready && error === null && !isImage && !binary && !truncated
+  const editable = !remoteReadOnly && viewableText
   // Dirty tracks buffer divergence even when cwd/error/truncated/binary block a
   // clean preview, so tab-close confirm still runs and Save/Source stay reachable.
-  const dirty = !isImage && draft !== text
-  const canSave = cwd !== undefined && dirty && conflict === undefined
-  const showEditor = ready && !isImage && (dirty || editable)
+  const dirty = !isImage && !remoteReadOnly && draft !== text
+  const canSave = !remoteReadOnly && cwd !== undefined && dirty && conflict === undefined
+  const showEditor = ready && !isImage && (dirty || viewableText)
   const revealActive = typeof revealLine === 'number' && typeof revealRequestId === 'number'
   const revealHandled = handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId
   const showRenderedMarkdown = isMarkdown && renderMarkdown && !(revealActive && !revealHandled)
@@ -688,6 +691,7 @@ export function FilePreview({
   }, [showEditor, showRenderedMarkdown])
 
   const applyDraft = (next: string): void => {
+    if (remoteReadOnly) return
     setSaved(false)
     draftRef.current = next
     setDraft(next)
@@ -755,7 +759,7 @@ export function FilePreview({
             </span>
           ))}
         </p>
-        {isMarkdown && (editable || dirty) ? (
+        {isMarkdown && (viewableText || dirty) ? (
           <Button
             variant="ghost"
             size="sm"
@@ -770,7 +774,7 @@ export function FilePreview({
             {showRenderedMarkdown ? t('preview.source') : t('preview.render')}
           </Button>
         ) : null}
-        {editable || dirty ? (
+        {viewableText || dirty ? (
           <Button
             variant="ghost"
             size="sm"
@@ -875,6 +879,7 @@ export function FilePreview({
                 value={draft}
                 relativePath={relativePath}
                 wordWrap={wordWrap}
+                readOnly={remoteReadOnly}
                 t={t}
                 textareaRef={textareaRef}
                 surfaceRef={editorSurfaceRef}

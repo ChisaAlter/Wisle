@@ -35,6 +35,7 @@ import {
   runSpaceSandboxConfigUpdate,
   runSubscriptionRedeem,
 } from '../cloud/cloud-session-ops.js';
+import { runtimeMatchesCloudSession, sharedDevicesCacheKey } from '../cloud/cloud-session-state.js';
 import { applyLinkedSwitchForm } from '../cloud/cloud-linked-servers.js';
 import { mountLinkedServersSection } from '../cloud/cloud-linked-servers-panel.js';
 import {
@@ -51,6 +52,11 @@ import {
   renderSignedInCloudCardBody,
 } from '../cloud/cloud-panels.js';
 import { extractSubscription, renderSandboxSpecBlock } from '../cloud/cloud-subscription-panel.js';
+import {
+  createSharedDevicesUiState, loadCloudSharedDevicesState,
+  renderOnlineSharedDevicesBlock, renderSettingsSharedDevicesSection,
+} from '../cloud/cloud-shared-devices-panel.js';
+import { extractOnlineSharedDevices, resolveAccountHubSpaceId } from '../host/peer-provenance.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { setToast } from './chrome.js?v=20261117-app-split';
 import { cloudDockEl } from './context.js?v=20261117-app-split';
@@ -108,9 +114,10 @@ const form = {
   bundleError: '',
   switchLoginOpen: false,
   linkedServers: createLinkedServersUiState(),
+  sharedDevices: createSharedDevicesUiState(),
 };
 
-/** @type {{ client?: any, paired?: Record<string, any>, onRefresh?: () => void } | null} */
+/** @type {{ client?: any, paired?: Record<string, any>, identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number }, onRefresh?: () => void } | null} */
 let activeCloudRuntime = null;
 /** @type {CloudDockHandlers | null} */
 let lastDockHandlers = null;
@@ -126,13 +133,18 @@ function ensureWebSessionSync() {
   });
 }
 
-/**
- * @param {unknown} error
- * @param {string} fallback
- * @returns {string}
- */
+/** @param {unknown} error @param {string} fallback */
 function errorMessage(error, fallback) { return formatCloudUiError(error, fallback); }
 function resetCloudUiSessionCache() { resetCloudSessionUiCache(form); }
+function clearActiveCloudRuntime({ close = false } = {}) {
+  const prev = activeCloudRuntime;
+  activeCloudRuntime = null;
+  if (close && prev?.client?.close) {
+    try {
+      void Promise.resolve(prev.client.close()).catch(() => { /* Closing a retired cloud socket is best-effort during logout/account switch. */ });
+    } catch { /* ignore */ }
+  }
+}
 
 /** @param {string} [overrideSpaceId] */
 function getLiveCloudState(overrideSpaceId) {
@@ -220,11 +232,7 @@ async function loadAuthProviders(force = false) {
   if (form.providers === request) updateProviderBlock();
 }
 
-/**
- * Render the «Wisle 云端空间» card inside `#cloud-dock`.
- * Coexists alongside saved computers and QR pairing on the connect screen.
- * @param {CloudDockHandlers} [handlers]
- */
+/** Render the «Wisle 云端空间» card inside `#cloud-dock`. @param {CloudDockHandlers} [handlers] */
 export function renderCloudDock(handlers = {}) {
   if (!cloudDockEl) return;
   lastDockHandlers = handlers;
@@ -261,11 +269,7 @@ export function renderCloudDock(handlers = {}) {
   cloudDockEl.append(card);
 }
 
-/**
- * @param {CloudSessionState} session
- * @param {string} selectedSpaceId
- * @param {CloudDockHandlers} handlers
- */
+/** @param {CloudSessionState} session @param {string} selectedSpaceId @param {CloudDockHandlers} handlers */
 async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers) {
   form.refreshing = true;
   form.error = '';
@@ -288,7 +292,13 @@ async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers)
       ...(me.user ? { user: me.user } : {}),
       spaces: mergedSpaces,
       activeSpaceId: me.activeSpace?.id || selectedSpaceId,
+      accountHubSpaceId: me.accountHubSpaceId || session.accountHubSpaceId || '',
     }, localStorage);
+    void loadCloudSharedDevicesState({
+      uiState: form.sharedDevices, session: saved || latestSession, force: true,
+      getLiveSession: () => loadCloudSession(localStorage),
+      onDone: () => renderCloudDock({ busy: false, onConnect: handlers.onConnect }),
+    });
     await loadBillingSummaryState({
       form,
       session: saved || latestSession,
@@ -306,23 +316,17 @@ async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers)
   }
 }
 
-/**
- * @param {HTMLElement} card
- * @param {CloudSessionState} session
- * @param {CloudDockHandlers} handlers
- */
+/** @param {HTMLElement} card @param {CloudSessionState} session @param {CloudDockHandlers} handlers */
 function renderSignedInCard(card, session, { busy = false, onConnect }) {
   const spaces = session.spaces.length
     ? session.spaces
     : (session.activeSpaceId ? [{ id: session.activeSpaceId, name: session.activeSpaceId, role: '', kind: 'personal', ownerUserId: '', blockServerFallback: false, sandboxMachineSize: 's_1c2g' }] : []);
-  const selectedSpaceId = session.activeSpaceId || spaces[0]?.id || '';
-
+  const selectedSpaceId = session.activeSpaceId || resolveAccountHubSpaceId(session) || spaces[0]?.id || '';
   void loadBillingSummaryState({
-    form,
-    session,
-    spaceId: selectedSpaceId,
-    getLiveState: () => getLiveCloudState(),
-    onDone: () => renderCloudDock({ onConnect }),
+    form, session, spaceId: selectedSpaceId, getLiveState: () => getLiveCloudState(), onDone: () => renderCloudDock({ onConnect }),
+  });
+  void loadCloudSharedDevicesState({
+    uiState: form.sharedDevices, session, getLiveSession: () => loadCloudSession(localStorage), onDone: () => renderCloudDock({ onConnect }),
   });
 
   renderSignedInCloudCardBody({
@@ -353,7 +357,7 @@ function renderSignedInCard(card, session, { busy = false, onConnect }) {
         /* Best-effort remote logout; local credentials are cleared below regardless. */
       });
       clearCloudSession(localStorage, { keepServer: true });
-      resetCloudUiSessionCache();
+      resetCloudAccountCache();
       form.switchLoginOpen = false;
       form.error = '';
       form.expanded = false;
@@ -361,6 +365,14 @@ function renderSignedInCard(card, session, { busy = false, onConnect }) {
       renderCloudDock({ busy: false, onConnect });
     },
   });
+  const runtimeDevices = runtimeMatchesCloudSession(activeCloudRuntime, session) && Array.isArray(activeCloudRuntime?.paired?.devices)
+    ? activeCloudRuntime.paired.devices : null;
+  const cachedDevices = form.sharedDevices.key === sharedDevicesCacheKey(session) ? form.sharedDevices.devices : [];
+  const liveDevices = runtimeDevices && runtimeDevices.length ? runtimeDevices : cachedDevices;
+  card.append(renderOnlineSharedDevicesBlock({
+    devices: liveDevices, loading: form.sharedDevices.loading, error: form.sharedDevices.error, busy,
+    onConnectHub: () => { form.error = ''; void onConnect?.(resolveAccountHubSpaceId(session) || selectedSpaceId); },
+  }));
 }
 
 /** @param {CloudDockHandlers} handlers */
@@ -452,20 +464,12 @@ function extractServerCapabilities(info) {
   return info?.capabilities && typeof info.capabilities === 'object' ? info.capabilities : null;
 }
 
-/**
- * @param {string} origin
- * @param {Record<string, any> | null} info
- */
-async function authenticateWithServer(origin, info) {
-  const authMethods = Array.isArray(info?.authMethods) ? info.authMethods : [];
-  if (form.authKind === 'password' && authMethods.length > 0 && !authMethods.includes('password')) {
-    form.authKind = 'token';
-    throw new Error('该服务器未开启账号密码登录（官方云请改用访问令牌登录）');
-  }
-  const initial = await resolveInitialCredentials(origin);
-  const me = await loginWithToken(origin, initial.accessToken, { spaceId: initial.activeSpaceId });
+/** @param {string} origin @param {Record<string, any> | null} info @param {any} initial @param {any} me */
+function buildAuthenticatedSessionPatch(origin, info, initial, me) {
   const resolvedSpaces = me.spaces.length ? me.spaces : initial.spaces;
-  const resolvedActiveSpace = me.activeSpace?.id || initial.activeSpaceId || resolvedSpaces[0]?.id || '';
+  const accountHubSpaceId = me.accountHubSpaceId || '';
+  const resolvedActiveSpace = me.activeSpace?.id || initial.activeSpaceId
+    || resolveAccountHubSpaceId({ accountHubSpaceId, spaces: resolvedSpaces }) || resolvedSpaces[0]?.id || '';
   return {
     serverOrigin: origin,
     serverMode: info?.serverMode === 'official' ? 'official' : 'self-hosted',
@@ -477,8 +481,21 @@ async function authenticateWithServer(origin, info) {
     user: me.user || initial.user,
     spaces: resolvedSpaces,
     activeSpaceId: resolvedActiveSpace,
+    accountHubSpaceId,
     serverCapabilities: extractServerCapabilities(info),
   };
+}
+
+/** @param {string} origin @param {Record<string, any> | null} info */
+async function authenticateWithServer(origin, info) {
+  const authMethods = Array.isArray(info?.authMethods) ? info.authMethods : [];
+  if (form.authKind === 'password' && authMethods.length > 0 && !authMethods.includes('password')) {
+    form.authKind = 'token';
+    throw new Error('该服务器未开启账号密码登录（官方云请改用访问令牌登录）');
+  }
+  const initial = await resolveInitialCredentials(origin);
+  const me = await loginWithToken(origin, initial.accessToken, { spaceId: initial.activeSpaceId });
+  return buildAuthenticatedSessionPatch(origin, info, initial, me);
 }
 
 /** @param {CloudDockHandlers['onConnect']} onConnect */
@@ -492,7 +509,7 @@ async function handleCloudLoginSubmit(onConnect) {
     const info = await fetchServerInfo(origin);
     const sessionPatch = await authenticateWithServer(origin, info);
     saveCloudSession(sessionPatch, localStorage, { newSession: true });
-    resetCloudUiSessionCache();
+    resetCloudAccountCache();
     form.password = '';
     form.token = '';
     form.expanded = false;
@@ -507,10 +524,7 @@ async function handleCloudLoginSubmit(onConnect) {
   }
 }
 
-/**
- * @param {HTMLElement} card
- * @param {CloudDockHandlers} handlers
- */
+/** @param {HTMLElement} card @param {CloudDockHandlers} handlers */
 function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false }) {
   const lead = document.createElement('div');
   lead.className = 'cloud-meta';
@@ -607,8 +621,9 @@ function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false
 
 const settingsUi = { sectionNode, groupNode, hairRow, valueNode, descNode, ghostButton, primaryButton };
 
-/** Clear cached cloud billing/linked-server state before signing out. */
+/** Clear cached cloud billing/linked-server state and active runtime before signing out or switching accounts. */
 export function resetCloudAccountCache() {
+  clearActiveCloudRuntime({ close: true });
   resetCloudUiSessionCache();
 }
 
@@ -635,42 +650,31 @@ function prepareCloudPane(state, onRefresh, { lazyBilling = false } = {}) {
   return { cloud, session, labels, currentSpaceId, getLiveState };
 }
 
-/**
- * Return concise cloud summary strings for Settings Hub and Connection Details drill-down rows.
- * @param {Record<string, any>} state
- * @param {() => void} [onRefresh]
- * @returns {{ spaceLabel: string, balanceText: string }}
- */
+/** @param {Record<string, any>} state @param {() => void} [onRefresh] */
 export function getCloudConnectionSummary(state, onRefresh) {
   const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
-  if (!ctx) return { spaceLabel: '', balanceText: '' };
+  if (!ctx) return { spaceLabel: '', balanceText: '', onlineSharedCount: 0, devices: [] };
   const balanceText = form.billing ? formatBillingCents(form.billing.balanceCents, form.billing.currency) : '';
-  return { spaceLabel: ctx.labels.spaceLabel, balanceText };
+  const devices = Array.isArray(ctx.cloud.devices) && ctx.cloud.devices.length ? ctx.cloud.devices : form.sharedDevices.devices;
+  return { spaceLabel: ctx.labels.spaceLabel, balanceText, onlineSharedCount: extractOnlineSharedDevices(devices).length, devices };
 }
 
-/**
- * Render Settings -> 云端空间 (active space summary, space switcher, and compute size).
- * @param {{ options: HTMLElement, state: Record<string, any>, onSwitchSpace?: (spaceId: string) => Promise<void> | void, onRefresh?: () => void }} params
- */
+/** @param {{ options: HTMLElement, state: Record<string, any>, onSwitchSpace?: (spaceId: string) => Promise<void> | void, onRefresh?: () => void }} params */
 export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh }) {
   const ctx = prepareCloudPane(state, onRefresh);
   if (!ctx) return;
   const { cloud, session, labels, currentSpaceId, getLiveState } = ctx;
-  options.append(sectionNode(
-    '当前云端空间',
-    null,
-    groupNode(
-      hairRow('空间名称', '', valueNode(labels.spaceLabel)),
-      hairRow('服务器', '', valueNode(labels.serverLabel)),
-      hairRow('权限 / 状态', '', valueNode(labels.statusLabel)),
-    ),
-  ));
+  options.append(sectionNode('当前云端空间', null, groupNode(
+    hairRow('空间名称', '', valueNode(labels.spaceLabel)),
+    hairRow('服务器', '', valueNode(labels.serverLabel)),
+    hairRow('权限 / 状态', '', valueNode(labels.statusLabel)),
+  )));
+  const devices = Array.isArray(cloud.devices) && cloud.devices.length ? cloud.devices : form.sharedDevices.devices;
+  renderSettingsSharedDevicesSection({ options, ui: settingsUi, devices });
   const switcherGroup = renderCloudSpaceSwitcherGroup({
     spaces: labels.spaces, activeSpaceId: cloud.spaceId, switchingTo: cloud.switchingTo, onSwitchSpace,
   });
-  if (switcherGroup) {
-    options.append(sectionNode('切换云端空间', null, switcherGroup));
-  }
+  if (switcherGroup) options.append(sectionNode('切换云端空间', null, switcherGroup));
   if (!session) return;
   if (session.serverCapabilities?.cloudSandbox === false) {
     options.append(sectionNode(
@@ -757,25 +761,37 @@ export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefres
   });
 }
 
-/**
- * Establish a `CloudGatewayClient` session from stored Wisle-Cloud credentials.
- * @param {{
- *   spaceId?: string,
- *   signal?: AbortSignal,
- *   onSpaceSync?: (ack: Record<string, any>, client: any) => void,
- * }} [options]
- */
-export async function openCloudPairedConnection({ spaceId = '', signal, onSpaceSync } = {}) {
+/** @param {{ spaceId?: string, signal?: AbortSignal, onSpaceSync?: (ack: Record<string, any>, client: any) => void, onDevicesChanged?: (change: any, client: any) => void }} [options] */
+export async function openCloudPairedConnection({ spaceId = '', signal, onSpaceSync, onDevicesChanged } = {}) {
   ensureWebSessionSync();
   const res = await connectCloudGatewaySession({
-    form,
-    spaceId,
-    signal,
-    storage: localStorage,
-    onSpaceSync,
+    form, spaceId, signal, storage: localStorage, onSpaceSync,
+    onDevicesChanged: (change, client) => {
+      if (activeCloudRuntime?.client === client && Array.isArray(change?.devices)) {
+        const live = loadCloudSession(localStorage);
+        if (live && runtimeMatchesCloudSession(activeCloudRuntime, live)) {
+          form.sharedDevices.key = sharedDevicesCacheKey(live);
+          form.sharedDevices.devices = change.devices.slice();
+          form.sharedDevices.loaded = true;
+        }
+      }
+      onDevicesChanged?.(change, client);
+    },
     onRefresh: () => { if (lastDockHandlers && cloudDockEl) renderCloudDock(lastDockHandlers); },
   });
   if (!res) return null;
+  const liveSession = loadCloudSession(localStorage);
+  if (!liveSession || !runtimeMatchesCloudSession(res.runtime, liveSession)) {
+    try {
+      void Promise.resolve(res.runtime?.client?.close?.()).catch(() => { /* Discard stale cloud socket after account switched mid-handshake. */ });
+    } catch { /* ignore */ }
+    return null;
+  }
   activeCloudRuntime = res.runtime;
+  if (Array.isArray(res.paired.devices) && res.paired.devices.length) {
+    form.sharedDevices.key = sharedDevicesCacheKey(liveSession);
+    form.sharedDevices.devices = res.paired.devices.slice();
+    form.sharedDevices.loaded = true;
+  }
   return res.paired;
 }

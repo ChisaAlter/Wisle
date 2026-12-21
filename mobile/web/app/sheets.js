@@ -3,12 +3,13 @@ import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { sessionTitle } from '../conversation/title.js';
 import { insertSessionMove } from '../host/catalog.js';
+import { isLivePeerEntity, resolveCloudSourceBadge } from '../host/peer-provenance.js';
 import { isSubagentRow, parentSessionIdOf, subagentSheetItems } from '../chisacode/directory.js?v=20261115-subagents';
 import { showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { accessChip, approvalInboxBtn, drawerDirectory, el, gitPill, modelChip, sessionList, sheetRoot, state, subagentsBtn } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, primaryButton, sourceBadgeNode } from './nodes.js?v=20261117-app-split';
 import { currentRow, sessionRowById, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
@@ -31,7 +32,7 @@ const unarchiveFromHistory = (/** @type {any} */ sessionId = undefined) => invok
 
 // —— sheet / dialog / toast / lightbox —— //
 
-export function sheetItem({ label, hint = '', enabled = true, onClick }) {
+export function sheetItem({ label, hint = '', badge = null, enabled = true, onClick }) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'sheet-item';
@@ -39,8 +40,16 @@ export function sheetItem({ label, hint = '', enabled = true, onClick }) {
   const main = document.createElement('span');
   main.className = 'sheet-item-main';
   const title = document.createElement('span');
+  title.className = 'sheet-item-label';
   title.textContent = label;
-  main.append(title);
+  if (badge) {
+    const titleRow = document.createElement('span');
+    titleRow.className = 'sheet-item-title-row';
+    titleRow.append(title, badge);
+    main.append(titleRow);
+  } else {
+    main.append(title);
+  }
   if (hint) {
     const hintNode = document.createElement('span');
     hintNode.className = 'sheet-hint';
@@ -131,9 +140,17 @@ export function renderNewSessionSheet() {
       }));
     }
     for (const workspace of session.workspaces) {
+      const badge = state.transport === 'cloud' && workspace.id && !workspace.browse
+        ? sourceBadgeNode(resolveCloudSourceBadge(workspace, {
+          isCloud: true,
+          devices: state.cloud?.devices,
+          fallbackId: workspace.id,
+        }))
+        : null;
       sheet.append(sheetItem({
         label: workspace.name,
         hint: workspace.cwd || '',
+        badge,
         enabled: !session.loading,
         onClick: () => chooseNewSessionWorkspace(workspace),
       }));
@@ -302,16 +319,25 @@ export function renderHistorySheet() {
       continue;
     }
     const busy = view.busyId === row.sessionId;
+    const isLivePeer = isLivePeerEntity(row, row.sessionId);
+    const badge = state.transport === 'cloud'
+      ? sourceBadgeNode(resolveCloudSourceBadge(row, {
+        isCloud: true,
+        devices: state.cloud?.devices,
+        fallbackId: row.sessionId,
+      }))
+      : null;
     sheet.append(buttonBusy(sheetItem({
       label: sessionTitle(row),
       hint: '取消归档',
+      badge,
       enabled: !view.busyId && !view.loading,
       onClick: () => unarchiveFromHistory(row),
     }), busy, { label: '取消归档中…' }));
     sheet.append(sheetItem({
       label: `删除「${sessionTitle(row)}」`,
-      hint: '永久删除',
-      enabled: !view.busyId && !view.loading,
+      hint: isLivePeer ? '请前往来源设备删除' : '永久删除',
+      enabled: !isLivePeer && !view.busyId && !view.loading,
       onClick: () => startSessionConfirm('delete', row),
     }));
   }

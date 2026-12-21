@@ -34,6 +34,7 @@ export const AppEvents = Object.freeze({
   HEADER_SYNC_APPROVAL_INBOX: 'header:sync-approval-inbox',
   SCAN_CLOSE: 'scan:close',
   BOTS_STEP_BACK: 'bots:step-back',
+  BOTS_CLOUD_DEVICES_CHANGED: 'bots:cloud-devices-changed',
   NEW_SESSION_UPDATE: 'new-session:update',
   NEW_SESSION_START_CHOOSER: 'new-session:start-chooser',
   NEW_SESSION_CLEAR_VIEW: 'new-session:clear-view',

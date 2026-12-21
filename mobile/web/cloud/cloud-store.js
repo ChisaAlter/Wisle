@@ -130,6 +130,7 @@ function emptyCloudState() {
     refreshToken: '',
     expiresAtMs: null,
     activeSpaceId: '',
+    accountHubSpaceId: '',
     user: null,
     spaces: [],
     serverCapabilities: null,
@@ -181,7 +182,8 @@ function parseCloudSessionJson(raw) {
   if (!parsed || typeof parsed !== 'object') return emptyCloudState();
   const { serverOrigin, serverMode } = resolveStoredServer(parsed.serverOrigin, parsed.serverMode);
   const spaces = normalizeSpaces(parsed.spaces);
-  const activeSpaceId = pickTrimmed(parsed.activeSpaceId) || (spaces[0]?.id || '');
+  const accountHubSpaceId = pickTrimmed(parsed.accountHubSpaceId);
+  const activeSpaceId = pickTrimmed(parsed.activeSpaceId) || accountHubSpaceId || (spaces[0]?.id || '');
   return {
     serverOrigin,
     serverMode,
@@ -191,6 +193,7 @@ function parseCloudSessionJson(raw) {
     refreshToken: pickTrimmed(parsed.refreshToken),
     expiresAtMs: resolveExpiresAt(parsed.expiresAtMs, null),
     activeSpaceId,
+    ...(accountHubSpaceId ? { accountHubSpaceId } : {}),
     user: normalizeUserSummary(parsed.user),
     spaces,
     serverCapabilities: parsed.serverCapabilities && typeof parsed.serverCapabilities === 'object' && !Array.isArray(parsed.serverCapabilities)
@@ -250,6 +253,7 @@ function clearReconciledWebSession(storage, state) {
     refreshToken: '',
     expiresAtMs: null,
     activeSpaceId: '',
+    accountHubSpaceId: '',
     user: null,
     spaces: [],
     serverCapabilities: null,
@@ -297,7 +301,7 @@ function syncExistingSameOriginWebSession(storage, state, webRec) {
     ...state,
     accessToken: webRec.accessToken,
     refreshToken: nextRefresh,
-    ...(accountSwitched ? { expiresAtMs: null, activeSpaceId: '', spaces: [] } : {}),
+    ...(accountSwitched ? { expiresAtMs: null, activeSpaceId: '', accountHubSpaceId: '', spaces: [] } : {}),
     user: nextUser,
     savedAt: Date.now(),
     sessionEpoch: resolveSyncedEpoch(state, webRec, accountSwitched),
@@ -404,6 +408,13 @@ function resolveNextSessionEpoch({ safePatch, current, sameServer, nextUser, nex
   return { sessionEpoch, isNewAuthSession };
 }
 
+/** @param {Record<string, unknown>} safePatch @param {CloudSessionState} current @param {boolean} sameServer */
+function resolveNextCapabilities(safePatch, current, sameServer) {
+  if (safePatch.serverCapabilities === undefined) return sameServer ? (current.serverCapabilities ?? null) : null;
+  const raw = safePatch.serverCapabilities;
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? /** @type {Record<string, boolean>} */ (raw) : null;
+}
+
 /**
  * @param {Record<string, unknown>} safePatch
  * @param {CloudSessionState} current
@@ -415,6 +426,9 @@ function buildNextCloudSession(safePatch, current, options = {}) {
   const spaces = safePatch.spaces !== undefined ? normalizeSpaces(safePatch.spaces) : current.spaces;
   const nextActive = typeof safePatch.activeSpaceId === 'string' ? safePatch.activeSpaceId.trim() : current.activeSpaceId;
   const sameServer = serverOrigin === current.serverOrigin;
+  const nextHubSpaceId = typeof safePatch.accountHubSpaceId === 'string'
+    ? safePatch.accountHubSpaceId.trim()
+    : (sameServer ? pickTrimmed(current.accountHubSpaceId) : '');
   const nextUser = safePatch.user !== undefined
     ? (sameServer ? mergeCloudUserSummary(current.user, safePatch.user) : normalizeUserSummary(safePatch.user))
     : current.user;
@@ -423,11 +437,6 @@ function buildNextCloudSession(safePatch, current, options = {}) {
   const { sessionEpoch, isNewAuthSession } = resolveNextSessionEpoch({
     safePatch, current, sameServer, nextUser, nextAccess, nextRefresh, options,
   });
-  const nextCapabilities = safePatch.serverCapabilities !== undefined
-    ? (safePatch.serverCapabilities && typeof safePatch.serverCapabilities === 'object' && !Array.isArray(safePatch.serverCapabilities)
-      ? /** @type {Record<string, boolean>} */ (safePatch.serverCapabilities)
-      : null)
-    : (sameServer ? (current.serverCapabilities ?? null) : null);
   /** @type {CloudSessionState} */
   const next = {
     serverOrigin,
@@ -437,10 +446,11 @@ function buildNextCloudSession(safePatch, current, options = {}) {
     accessToken: nextAccess,
     refreshToken: nextRefresh,
     expiresAtMs: resolveExpiresAt(safePatch.expiresAtMs, current.expiresAtMs),
-    activeSpaceId: nextActive || spaces[0]?.id || '',
+    activeSpaceId: nextActive || nextHubSpaceId || spaces[0]?.id || '',
+    ...(nextHubSpaceId ? { accountHubSpaceId: nextHubSpaceId } : {}),
     user: nextUser,
     spaces,
-    serverCapabilities: nextCapabilities,
+    serverCapabilities: resolveNextCapabilities(safePatch, current, sameServer),
     savedAt: typeof safePatch.savedAt === 'number' && Number.isFinite(safePatch.savedAt) ? safePatch.savedAt : Date.now(),
     sessionEpoch,
   };

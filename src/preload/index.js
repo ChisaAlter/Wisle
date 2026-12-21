@@ -344,6 +344,9 @@ function harnessApi(renderer, remoteFeature) {
       listLinkedServers: invoke(renderer, 'shell:cloud-linked-servers-list'), createLinkedServer: invoke(renderer, 'shell:cloud-linked-server-create'),
       updateLinkedServer: invoke(renderer, 'shell:cloud-linked-server-update'), rotateLinkedServerSecret: invoke(renderer, 'shell:cloud-linked-server-rotate-secret'),
       deleteLinkedServer: invoke(renderer, 'shell:cloud-linked-server-delete'), switchLinkedServer: invoke(renderer, 'shell:cloud-linked-server-switch'),
+      cloudShareGet: invoke(renderer, 'shell:cloud-share-get'), cloudShareSet: invoke(renderer, 'shell:cloud-share-set'),
+      cloudShareStatus: invoke(renderer, 'shell:cloud-share-status'), cloudShareSetExclusion: invoke(renderer, 'shell:cloud-share-set-exclusion'),
+      cloudProfileSyncGet: invoke(renderer, 'shell:cloud-profile-sync-get'), cloudProfileSyncSet: invoke(renderer, 'shell:cloud-profile-sync-set'), cloudProfileSyncNow: invoke(renderer, 'shell:cloud-profile-sync-now'),
       onStateChanged: subscribe(renderer, 'shell:cloud-state-changed'),
     },
     bgDesktop: {

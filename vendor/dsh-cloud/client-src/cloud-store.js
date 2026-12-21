@@ -14,12 +14,14 @@ import {
   getRoutableRemoteDevices,
   isDeviceBlocked,
   normalizeBillingSummary,
+  normalizeCloudShareState,
   normalizeDeviceState,
   normalizeExecutionTarget,
   normalizeLinkedServerEntry,
   normalizeSpaceEntry,
   normalizeSubscriptionSummary,
   normalizeTrustMode,
+  pickRawCloudShare,
   resolveCloudBridge,
   routingPresetOf,
   sameAuthContext,
@@ -202,7 +204,7 @@ export function createCloudStore(options = {}) {
 
   const {
     syncExternalSnapshot,
-    refreshDetails,
+    refreshDetails: baseRefreshDetails,
     runBridgeCall,
     listLinkedServers,
     applyLinkedSecretReceipt,
@@ -210,6 +212,113 @@ export function createCloudStore(options = {}) {
     syncProfile,
     resetSyncState,
   } = syncCtrl;
+
+  /**
+   * Apply a normalized `cloudShareGet` / `cloudShareSet` / `cloudShareStatus` / `cloudShareSetExclusion` result.
+   * @param {any} raw
+   */
+  const applyCloudSharePayload = (raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const data = pickRawCloudShare(raw) || raw;
+    setState((prev) => {
+      const nextShare = normalizeCloudShareState(data, prev.cloudShare);
+      const nextMachineId = nextShare.machineId || prev.machineId || '';
+      return {
+        ...prev,
+        cloudShare: nextShare,
+        ...(nextMachineId && nextMachineId !== prev.machineId ? { machineId: nextMachineId } : {}),
+      };
+    });
+  };
+
+  /**
+   * Invoke an optional preload bridge method with graceful `{ ok: false, unavailable: true }` fallback.
+   * @param {string} method
+   * @param {any[]} args
+   * @param {'cloudShare' | 'profileSync'} field
+   * @param {(res: any) => void} onSuccess
+   */
+  const callOptionalStoreBridge = async (method, args, field, onSuccess) => {
+    if (disposed || !bridge || typeof bridge[method] !== 'function') {
+      return { ok: false, unavailable: true, [field]: state[field] ?? null };
+    }
+    try {
+      const res = await bridge[method](...args);
+      if (disposed) return { ok: false, error: 'store disposed' };
+      if (res && typeof res === 'object' && res.ok !== false) {
+        onSuccess(res);
+        return { ok: true, result: res, [field]: state[field] };
+      }
+      return { ok: false, error: res?.error || translateCloud(getActiveCloudLocale(), 'error.operationFailed'), raw: res };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+
+  /** Optional preload IPC `window.shell.cloud.cloudShareGet()` with safe fallback when absent. */
+  const cloudShareGet = () => callOptionalStoreBridge('cloudShareGet', [], 'cloudShare', applyCloudSharePayload);
+
+  /** Optional preload IPC `window.shell.cloud.cloudShareStatus()` with safe fallback when absent. */
+  const cloudShareStatus = () => callOptionalStoreBridge('cloudShareStatus', [], 'cloudShare', applyCloudSharePayload);
+
+  /** Optional preload IPC `window.shell.cloud.cloudShareSet(payload)` with safe fallback when absent. */
+  const cloudShareSet = async (/** @type {Record<string, any>} */ payload) => {
+    if (disposed || !bridge || typeof bridge.cloudShareSet !== 'function') {
+      return { ok: false, unavailable: true, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
+    }
+    return runBridgeCall('cloudShareSet', [payload], applyCloudSharePayload, undefined, { requireSameSession: true, requireSameSpace: false });
+  };
+
+  /** Optional preload IPC `window.shell.cloud.cloudShareSetExclusion(payload)` with safe fallback when absent. */
+  const cloudShareSetExclusion = async (/** @type {Record<string, any>} */ payload) => {
+    if (disposed || !bridge || typeof bridge.cloudShareSetExclusion !== 'function') {
+      return { ok: false, unavailable: true, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
+    }
+    return callOptionalStoreBridge('cloudShareSetExclusion', [payload], 'cloudShare', applyCloudSharePayload);
+  };
+
+  const applyProfileSyncPayload = (/** @type {any} */ raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const data = raw.profileSync && typeof raw.profileSync === 'object' ? raw.profileSync : raw;
+    setState((prev) => ({
+      ...prev,
+      profileSync: {
+        ...(prev.profileSync || {}),
+        enabled: typeof data.enabled === 'boolean' ? data.enabled : Boolean(prev.profileSync?.enabled),
+        syncing: typeof data.syncing === 'boolean' ? data.syncing : Boolean(prev.profileSync?.syncing),
+        accountHubReady: typeof data.accountHubReady === 'boolean' ? data.accountHubReady : Boolean(prev.profileSync?.accountHubReady),
+        lastSyncAtMs: Number.isFinite(data.lastSyncAtMs) ? Number(data.lastSyncAtMs) : (prev.profileSync?.lastSyncAtMs || 0),
+        lastSyncStatus: typeof data.lastSyncStatus === 'string' ? data.lastSyncStatus : (prev.profileSync?.lastSyncStatus || 'idle'),
+        lastError: typeof data.lastError === 'string' ? data.lastError : '',
+      },
+    }));
+  };
+
+  const cloudProfileSyncGet = () => callOptionalStoreBridge('cloudProfileSyncGet', [], 'profileSync', applyProfileSyncPayload);
+
+  const cloudProfileSyncSet = async (/** @type {Record<string, any>} */ payload) => {
+    if (disposed || !bridge || typeof bridge.cloudProfileSyncSet !== 'function') {
+      return { ok: false, unavailable: true, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
+    }
+    return runBridgeCall('cloudProfileSyncSet', [payload], applyProfileSyncPayload, undefined, { requireSameSession: true, requireSameSpace: false });
+  };
+
+  const cloudProfileSyncNow = async (/** @type {Record<string, any> | undefined} */ opts) => {
+    if (disposed || !bridge || typeof bridge.cloudProfileSyncNow !== 'function') {
+      return { ok: false, unavailable: true, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
+    }
+    return runBridgeCall('cloudProfileSyncNow', opts ? [opts] : [], applyProfileSyncPayload, undefined, { requireSameSession: true, requireSameSpace: false });
+  };
+
+  const refreshDetails = async () => {
+    const next = await baseRefreshDetails();
+    if (!disposed && next?.signedIn) {
+      if (typeof bridge?.cloudShareGet === 'function') await cloudShareGet();
+      else if (typeof bridge?.cloudShareStatus === 'function') await cloudShareStatus();
+      if (typeof bridge?.cloudProfileSyncGet === 'function') await cloudProfileSyncGet();
+    }
+    return getSnapshot();
+  };
 
   const { runOAuthSignIn, cancelSignIn, listAuthProviders } = oauthCtrl;
 
@@ -222,6 +331,8 @@ export function createCloudStore(options = {}) {
         const prevCtx = authContextOf(state);
         const prevSubVer = Number.isFinite(state.subscriptionSyncVersion) ? state.subscriptionSyncVersion : 0;
         const synced = syncExternalSnapshot(nextRaw);
+        if (nextRaw && typeof nextRaw === 'object' && nextRaw.profileSync) applyProfileSyncPayload(nextRaw.profileSync);
+        else if (!/** @type {Record<string, any>} */ (synced).signedIn && state.profileSync) setState((prev) => ({ ...prev, profileSync: null }));
         const nextCtx = authContextOf(synced);
         if (!sameAuthContext(prevCtx, nextCtx)) {
           void refreshDetails();
@@ -432,6 +543,13 @@ export function createCloudStore(options = {}) {
       if (state.activeSpaceId !== spaceId) syncExternalSnapshot(res.state);
     }, undefined, { requireSameSession: true }),
     reconnect,
+    cloudShareGet,
+    cloudShareSet,
+    cloudShareStatus,
+    cloudShareSetExclusion,
+    cloudProfileSyncGet,
+    cloudProfileSyncSet,
+    cloudProfileSyncNow,
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,

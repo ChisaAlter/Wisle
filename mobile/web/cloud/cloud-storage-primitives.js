@@ -55,6 +55,7 @@ export const WEB_SESSION_KEYS = new Set([
  *   refreshToken: string,
  *   expiresAtMs: number | null,
  *   activeSpaceId: string,
+ *   accountHubSpaceId?: string,
  *   user: CloudUserSummary | null,
  *   spaces: CloudSpaceSummary[],
  *   serverCapabilities?: Record<string, boolean> | null,

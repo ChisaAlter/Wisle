@@ -544,3 +544,299 @@ test('CloudBackedCredentialProvider.apiJson blocks control-origin SSRF and 3xx r
   );
   assert.equal(fetched, 1);
 });
+
+/** @param {{ available?: boolean, throwOnEncrypt?: boolean }} [opts] */
+function createFakeSafeStorage({ available = true, throwOnEncrypt = false } = {}) {
+  return {
+    isEncryptionAvailable: () => available,
+    encryptString: (/** @type {string} */ text) => {
+      if (throwOnEncrypt) throw new Error('keychain locked');
+      return Buffer.from(`dpapi:${text}`, 'utf8');
+    },
+    decryptString: (/** @type {Buffer} */ buffer) => {
+      const raw = buffer.toString('utf8');
+      if (!raw.startsWith('dpapi:')) throw new Error('corrupt seal');
+      return raw.slice('dpapi:'.length);
+    },
+  };
+}
+
+test('CloudBackedCredentialProvider Mode A unsealApiKey fixes cross-device & post-restart api_key reads, matches envKeys, coalesces singleflight, and persists DPAPI offline seal', async () => {
+  const fs = require('node:fs');
+  let fakeNow = 1_800_000_000_000;
+  let unsealCountById = /** @type {Record<string, number>} */ ({});
+  /** @type {Array<{ id: string, body: any }>} */
+  const unsealRequests = [];
+  let serverOnline = true;
+  let revokedIds = new Set();
+
+  const serverCredentials = [
+    {
+      id: 'cred_api_deepseek',
+      scope: 'personal',
+      spaceId: null,
+      provider: 'deepseek',
+      authKind: 'api_key',
+      status: 'active',
+      maskedPreview: 'sk-***1234',
+      envKeys: ['DEEPSEEK_API_KEY'],
+    },
+    {
+      id: 'cred_mcp_custom',
+      scope: 'personal',
+      spaceId: null,
+      provider: 'mcp-github',
+      authKind: 'api_key',
+      status: 'active',
+      maskedPreview: 'ghp-***9999',
+      envKeys: ['GITHUB_MCP_PAT', 'MCP_GH_ORG'],
+    },
+  ];
+  /** @type {Record<string, any>} */
+  const serverSecrets = {
+    cred_api_deepseek: { apiKey: 'sk-deepseek-cross-device-secret', refreshToken: 'must-never-leak' },
+    cred_mcp_custom: { env: { GITHUB_MCP_PAT: 'ghp_live_mcp_secret', MCP_GH_ORG: 'wisle-org' } },
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const rawBody = req.method === 'POST'
+      ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+      : '';
+    const parsedBody = rawBody ? JSON.parse(rawBody) : null;
+    if (!serverOnline) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Offline' } }));
+      return;
+    }
+    const send = (/** @type {number} */ status, /** @type {any} */ data) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(status < 400 ? { ok: true, data } : { ok: false, error: data }));
+    };
+    if (req.method === 'GET' && req.url?.startsWith('/api/v1/credentials')) {
+      return send(200, { items: serverCredentials.filter((c) => !revokedIds.has(c.id)) });
+    }
+    const unsealMatch = req.method === 'POST' && req.url?.match(/^\/api\/v1\/credentials\/([^/]+)\/unseal$/);
+    if (unsealMatch) {
+      const id = decodeURIComponent(unsealMatch[1]);
+      unsealCountById[id] = (unsealCountById[id] || 0) + 1;
+      unsealRequests.push({ id, body: parsedBody });
+      await new Promise((r) => setTimeout(r, 15));
+      if (revokedIds.has(id) || !serverSecrets[id]) {
+        return send(404, { code: 'CREDENTIAL_REVOKED', message: 'Revoked' });
+      }
+      const meta = serverCredentials.find((c) => c.id === id);
+      return send(200, { credentialId: id, provider: meta?.provider, scope: meta?.scope, secret: serverSecrets[id] });
+    }
+    send(404, { code: 'NOT_FOUND', message: 'Not found' });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+  const origin = `http://127.0.0.1:${addr.port}`;
+
+  await withOwnedTempDir('wisle-cred-unseal-', async (tmpDir) => {
+    const safeStorage = createFakeSafeStorage({ available: true });
+    const sealFile = path.join(tmpDir, 'cloud-synced-secrets.seal');
+    let session = { serverOrigin: origin, userId: 'usr_alice', accessToken: 'jwt-1', activeSpaceId: 'sp_hub' };
+
+    const deviceB = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage,
+      getDeviceId: () => 'dev_macbook',
+      getSession: () => session,
+      now: () => fakeNow,
+      secretTtlMs: 60_000,
+      offlineCacheTtlMs: 300_000,
+    });
+
+    // 1. describe-ref matches custom MCP envKeys with ZERO /unseal calls.
+    const descMcp = await deviceB.handleDesktopControlRequest({ action: 'describe-ref', ref: 'GITHUB_MCP_PAT' });
+    assert.deepEqual(descMcp, { ok: true, hit: true, configured: true, source: 'cloud-sync', writable: false, masked: 'ghp-***9999' });
+    assert.equal(unsealRequests.length, 0, 'describe-ref must never trigger /unseal');
+
+    // 2. Concurrent cold reads on Device B coalesce via singleflight to 1 POST /unseal per credential.
+    const [mcp1, mcp2, mcpOrg, ds1, dsRec] = await Promise.all([
+      deviceB.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'GITHUB_MCP_PAT' }),
+      deviceB.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'GITHUB_MCP_PAT' }),
+      deviceB.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'MCP_GH_ORG' }),
+      deviceB.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'DEEPSEEK_API_KEY' }),
+      deviceB.handleDesktopControlRequest({ action: 'read-record', key: 'llm-pi-ai/deepseek' }),
+    ]);
+    assert.deepEqual(mcp1, { ok: true, hit: true, value: 'ghp_live_mcp_secret', source: 'cloud-sync' });
+    assert.deepEqual(mcp2, { ok: true, hit: true, value: 'ghp_live_mcp_secret', source: 'cloud-sync' });
+    assert.deepEqual(mcpOrg, { ok: true, hit: true, value: 'wisle-org', source: 'cloud-sync' });
+    assert.deepEqual(ds1, { ok: true, hit: true, value: 'sk-deepseek-cross-device-secret', source: 'cloud-sync' });
+    assert.deepEqual(dsRec, { ok: true, hit: true, source: 'cloud-sync', record: { kind: 'api-key', key: 'sk-deepseek-cross-device-secret' } });
+    assert.equal(unsealCountById.cred_mcp_custom, 1, 'concurrent cold MCP reads must coalesce to 1 /unseal');
+    assert.equal(unsealCountById.cred_api_deepseek, 1, 'concurrent cold provider reads must coalesce to 1 /unseal');
+    assert.equal(unsealRequests[0].body.deviceId, 'dev_macbook');
+
+    // read-record also resolves custom MCP envKeys directly.
+    const mcpRec = await deviceB.handleDesktopControlRequest({ action: 'read-record', key: 'env/GITHUB_MCP_PAT' });
+    assert.deepEqual(mcpRec, {
+      ok: true,
+      hit: true,
+      source: 'cloud-sync',
+      record: { kind: 'api-key', env: { GITHUB_MCP_PAT: 'ghp_live_mcp_secret', MCP_GH_ORG: 'wisle-org' } },
+    });
+
+    // 3. Sealed offline cache exists on disk as dpapi-safeStorage-v1 envelope with ZERO plaintext secrets.
+    assert.equal(fs.existsSync(sealFile), true);
+    const rawSeal = fs.readFileSync(sealFile, 'utf8');
+    assert.doesNotMatch(rawSeal, /sk-deepseek-cross-device-secret/);
+    assert.doesNotMatch(rawSeal, /ghp_live_mcp_secret/);
+    assert.equal(JSON.parse(rawSeal).scheme, 'dpapi-safeStorage-v1');
+
+    // 4. Simulated app restart (brand new provider instance) hits sealed cache with ZERO /unseal calls,
+    //    even while server is temporarily offline!
+    serverOnline = false;
+    const restarted = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage,
+      getSession: () => session,
+      now: () => fakeNow,
+      secretTtlMs: 60_000,
+      offlineCacheTtlMs: 300_000,
+    });
+    const afterRestartRef = await restarted.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'GITHUB_MCP_PAT' });
+    const afterRestartRec = await restarted.handleDesktopControlRequest({ action: 'read-record', key: 'llm-pi-ai/deepseek' });
+    assert.deepEqual(afterRestartRef, { ok: true, hit: true, value: 'ghp_live_mcp_secret', source: 'cloud-sync' });
+    assert.deepEqual(afterRestartRec, { ok: true, hit: true, source: 'cloud-sync', record: { kind: 'api-key', key: 'sk-deepseek-cross-device-secret' } });
+    assert.equal(unsealCountById.cred_mcp_custom, 1, 'post-restart sealed hit must not call /unseal');
+    assert.equal(unsealCountById.cred_api_deepseek, 1, 'post-restart sealed hit must not call /unseal');
+
+    // 5. After RAM TTL expires while still briefly offline (< offlineCacheTtlMs), offline backup serves seamlessly.
+    fakeNow += 61_000;
+    const offlineFallback = await restarted.unsealApiKey('cred_api_deepseek');
+    assert.equal(offlineFallback.apiKey, 'sk-deepseek-cross-device-secret');
+
+    // 6. When server comes back online and credential is revoked, re-unseal evicts cache fail-closed.
+    serverOnline = true;
+    revokedIds.add('cred_api_deepseek');
+    await assert.rejects(
+      () => restarted.unsealApiKey('cred_api_deepseek'),
+      (/** @type {any} */ err) => err?.code === 'CREDENTIAL_REVOKED' && err?.status === 404,
+    );
+    assert.equal(restarted.syncedSecretCache.has('cred_api_deepseek'), false);
+  }).finally(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
+test('CloudBackedCredentialProvider degrades strictly to RAM-only when safeStorage is unavailable and wipes offline cache on revocation, unsync, account switch, and wipeOfflineCache', async () => {
+  const fs = require('node:fs');
+  const fakeNow = 1_800_000_000_000;
+  let unsealDelayMs = 0;
+  let unsealCalls = 0;
+
+  const server = http.createServer(async (req, res) => {
+    const send = (/** @type {number} */ status, /** @type {any} */ data) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: status < 400, data }));
+    };
+    if (req.method === 'GET' && req.url?.startsWith('/api/v1/credentials')) {
+      return send(200, {
+        items: [{ id: 'cred_k1', scope: 'personal', spaceId: null, provider: 'deepseek', authKind: 'api_key', status: 'active', envKeys: ['DEEPSEEK_API_KEY'] }],
+      });
+    }
+    if (req.method === 'POST' && req.url === '/api/v1/credentials/cred_k1/unseal') {
+      unsealCalls += 1;
+      if (unsealDelayMs > 0) await new Promise((r) => setTimeout(r, unsealDelayMs));
+      return send(200, { credentialId: 'cred_k1', provider: 'deepseek', secret: { apiKey: 'sk-ram-only-secret' } });
+    }
+    if (req.method === 'DELETE' && req.url?.startsWith('/api/v1/credentials/cred_k1')) {
+      return send(200, { deleted: true, revokedUpstream: false });
+    }
+    send(404, {});
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+  const origin = `http://127.0.0.1:${addr.port}`;
+
+  await withOwnedTempDir('wisle-cred-ramonly-', async (tmpDir) => {
+    const sealFile = path.join(tmpDir, 'cloud-synced-secrets.seal');
+
+    // 1. safeStorage unavailable -> RAM-only cache, ZERO file written to disk.
+    const noKeychainBroker = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage: createFakeSafeStorage({ available: false }),
+      getSession: () => ({ serverOrigin: origin, userId: 'usr_alice', accessToken: 'jwt-1', activeSpaceId: 'sp_1' }),
+      now: () => fakeNow,
+    });
+    const r1 = await noKeychainBroker.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'DEEPSEEK_API_KEY' });
+    assert.deepEqual(r1, { ok: true, hit: true, value: 'sk-ram-only-secret', source: 'cloud-sync' });
+    assert.equal(fs.existsSync(sealFile), false, 'unavailable safeStorage must NEVER write plaintext seal to disk');
+
+    // encryptString throwing also degrades strictly to RAM-only without failing reads.
+    const throwKeychainBroker = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage: createFakeSafeStorage({ available: true, throwOnEncrypt: true }),
+      getSession: () => ({ serverOrigin: origin, userId: 'usr_alice', accessToken: 'jwt-1', activeSpaceId: 'sp_1' }),
+      now: () => fakeNow,
+    });
+    const r2 = await throwKeychainBroker.handleDesktopControlRequest({ action: 'resolve-ref', ref: 'DEEPSEEK_API_KEY' });
+    assert.deepEqual(r2, { ok: true, hit: true, value: 'sk-ram-only-secret', source: 'cloud-sync' });
+    assert.equal(fs.existsSync(sealFile), false, 'encryptString failure must NEVER fall back to plaintext');
+
+    // 2. Seal with valid safeStorage, then verify account switch across restart wipes seal fail-closed.
+    const okStorage = createFakeSafeStorage({ available: true });
+    let activeSession = { serverOrigin: origin, userId: 'usr_alice', accessToken: 'jwt-alice-1', activeSpaceId: 'sp_1' };
+    const brokerA = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage: okStorage,
+      getSession: () => activeSession,
+      now: () => fakeNow,
+    });
+    await brokerA.unsealApiKey('cred_k1');
+    assert.equal(fs.existsSync(sealFile), true);
+
+    // Silent accessToken rotation for same [serverOrigin, userId] preserves RAM & offline cache.
+    const callsBeforeRotate = unsealCalls;
+    activeSession = { serverOrigin: origin, userId: 'usr_alice', accessToken: 'jwt-alice-2', activeSpaceId: 'sp_1' };
+    assert.equal((await brokerA.unsealApiKey('cred_k1')).apiKey, 'sk-ram-only-secret');
+    assert.equal(unsealCalls, callsBeforeRotate);
+    assert.equal(fs.existsSync(sealFile), true);
+
+    // Account switch across restart wipes Alice's seal file fail-closed!
+    const bobBroker = new CloudBackedCredentialProvider({
+      userDataDir: tmpDir,
+      safeStorage: okStorage,
+      getSession: () => ({ serverOrigin: origin, userId: 'usr_bob', accessToken: 'jwt-bob', activeSpaceId: 'sp_2' }),
+      now: () => fakeNow,
+    });
+    bobBroker.hydrateOfflineCacheIfNeeded(bobBroker.requireSession());
+    assert.equal(bobBroker.syncedSecretCache.size, 0);
+    assert.equal(fs.existsSync(sealFile), false, 'mismatched userId must wipe prior user seal file');
+
+    // 3. Re-seal, then test handleCredentialRevoked, unsync, wipeOfflineCache, and inflight race prevention.
+    await brokerA.unsealApiKey('cred_k1', { forceRefresh: true });
+    assert.equal(fs.existsSync(sealFile), true);
+    brokerA.handleCredentialRevoked({ credentialId: 'cred_k1' });
+    assert.equal(fs.existsSync(sealFile), false, 'handleCredentialRevoked must wipe offline seal');
+    assert.equal(brokerA.syncedSecretCache.size, 0);
+
+    // Unsync deletes cloud copy with revokeUpstream=false and wipes offline seal.
+    await brokerA.unsealApiKey('cred_k1');
+    assert.equal(fs.existsSync(sealFile), true);
+    await brokerA.setCredentialSync({ provider: 'deepseek', scope: 'personal', enabled: false, credentialId: 'cred_k1' });
+    assert.equal(fs.existsSync(sealFile), false, 'unsync must wipe offline seal');
+
+    // Racing wipeOfflineCache during in-flight unseal prevents stale secret from repopulating RAM or disk.
+    unsealDelayMs = 30;
+    const inflight = brokerA.unsealApiKey('cred_k1');
+    brokerA.wipeOfflineCache('tombstone');
+    await inflight;
+    assert.equal(brokerA.syncedSecretCache.size, 0, 'wiped generation must prevent stale inflight RAM write');
+    assert.equal(fs.existsSync(sealFile), false, 'wiped generation must prevent stale inflight disk seal');
+
+    // clearCache wipes offline seal as well.
+    unsealDelayMs = 0;
+    await brokerA.unsealApiKey('cred_k1');
+    assert.equal(fs.existsSync(sealFile), true);
+    brokerA.clearCache('sign-out');
+    assert.equal(fs.existsSync(sealFile), false);
+  }).finally(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+});

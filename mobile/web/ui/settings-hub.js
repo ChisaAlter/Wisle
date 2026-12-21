@@ -164,16 +164,18 @@ async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = f
 // 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
 // 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
 /**
- * @param {{ channel?: string, accessMode?: string, gitLine?: string, scheme?: string, usage?: string, transport?: string, spaceName?: string, billingHint?: string }} [opts]
+ * @param {{ channel?: string, accessMode?: string, gitLine?: string, scheme?: string, usage?: string, transport?: string, spaceName?: string, billingHint?: string, onlineSharedCount?: number }} [opts]
  */
-function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint } = {}) {
+function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint, onlineSharedCount = 0 } = {}) {
   /** @type {Array<{ pane: string, desc: string, danger?: boolean, action?: string }>} */
   const connectionRows = [
     { pane: '连接详情', desc: channel || '' },
   ];
   if (transport === 'cloud') {
+    const sharedText = onlineSharedCount > 0 ? `${onlineSharedCount} 台在线共享` : '';
+    const spaceDesc = [spaceName || '空间与算力', sharedText].filter(Boolean).join(' · ');
     connectionRows.push(
-      { pane: '云端空间', desc: spaceName || '空间与算力' },
+      { pane: '云端空间', desc: spaceDesc },
       { pane: '账号与账单', desc: billingHint || '余额 · 配额 · 兑换码' },
     );
   }
@@ -212,7 +214,7 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
     {
       label: transport === 'cloud' ? '云端空间' : '电脑端',
       rows: [
-        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑' : '定时任务 · 自主循环' },
+        { pane: '自动化', desc: transport === 'cloud' ? '需连接电脑直连' : '定时任务 · 自主循环' },
         { pane: 'MCP', desc: 'MCP 服务器' },
         { pane: '技能', desc: '技能开关' },
         { pane: '插件', desc: '插件管理' },

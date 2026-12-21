@@ -16,18 +16,17 @@ const { createSpaceDriveSyncClient } = require('./space-drive-sync');
 const { createCloudWorkerMeteringController } = require('./cloud-worker-metering');
 const { resolveConfiguredOfficialOrigin, resolveSessionServerMode } = require('./official-origin');
 const {
-  loadServerPreference, saveServerPreference, formatCloudRuntimeState,
+  loadServerPreference, saveServerPreference, formatCloudRuntimeState, resolveVerifiedAccountHubSpaceId,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
   captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, createCloudTrustOps,
   createAuthAttemptController, resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist,
   formatDesktopCloudStatus,
 } = require('./cloud-runtime-helpers');
 const {
-  buildSignedInSessionRecord,
-  createCloudRecoveryController,
-  loadInitialSessionFailClosed,
-  resolveRuntimeTimings,
+  buildSignedInSessionRecord, createCloudRecoveryController, loadInitialSessionFailClosed, resolveRuntimeTimings,
 } = require('./cloud-runtime-recovery');
+const { wrapWorkspaceAuthorityWithExclusions } = require('./cloud-share-exclusions');
+const { createCloudShareRuntimeOps, createLiveAuthorityProxy, initRuntimeCloudShareBridge, initRuntimePlaneBServices } = require('./cloud-share-runtime');
 const { tryGetDesktopDshHome } = require('../../shared/dsh-home');
 const { CloudBackedCredentialProvider } = require('./credential-broker');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
@@ -57,11 +56,17 @@ const { createTunnelDispatcher } = require('./tunnel-dispatch');
  *   openExternal?: (url: string) => Promise<boolean>,
  *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch' | 'control'> & { handleRevoked?: (frame: Record<string, any>) => void },
  *   webSocketFactory?: (url: string, opts: { headers: Record<string, string>, handshakeTimeout?: number }) => any,
+ *   harnessWebSocketImpl?: any,
  *   tunnelOptions?: Record<string, any>,
  *   startupRetryBaseMs?: number,
  *   startupRetryMaxMs?: number,
  *   resumeThrottleMs?: number,
  *   getAllowedProxyOrigin?: () => string | null,
+ *   getHarnessOrigin?: () => string | null,
+ *   getHarnessCookie?: () => string | null,
+ *   sharedMux?: ReturnType<import('../approval-monitor/shared-mux').createSharedLoopbackMux>,
+ *   powerSaveBlocker?: { start: (type: string) => number, stop: (id: number) => void } | null,
+ *   resolveRefValue?: (ref: string, opts?: any) => Promise<string | undefined> | string | undefined,
  *   getControlBridgeOrigin?: () => string | null,
  *   blockedControlOrigins?: string[] | (() => string[]),
  *   lookupHost?: (host: string, opts?: any) => Promise<any>,
@@ -110,25 +115,51 @@ function createCloudRuntime(options) {
 
   /** @param {Record<string, any>} prompt */
   const confirmNative = (prompt) => runNativeTrustDialog(options.presentNativeMessageBox, prompt);
-
-  const deviceTrust = createDeviceTrustManager({
-    userDataDir,
-    safeStorage: options.safeStorage,
-    confirmNative,
-    workspaceAuthority: authority(),
-    now,
-  });
-
-  /** @type {{ mode: 'official' | 'self-hosted', serverOrigin: string }} */
-  let serverConfig = { mode: officialOrigin ? 'official' : 'self-hosted', serverOrigin: officialOrigin };
-  /** @type {Record<string, any> | null} */
-  let serverInfo = null;
   /** @type {import('./session-store').CloudSessionRecord | null} */
   let activeSession = null;
   /** @type {Array<Record<string, any>>} */
   let spaces = [];
   /** @type {string | null} */
   let activeSpaceId = null;
+  const getAccountHubSpaceId = () => resolveVerifiedAccountHubSpaceId(activeSession, spaces);
+  const resolveHarnessOrigin = () => (typeof options.getHarnessOrigin === 'function'
+    ? options.getHarnessOrigin()
+    : (typeof options.getAllowedProxyOrigin === 'function' ? options.getAllowedProxyOrigin() : null));
+  const resolveHarnessCookie = () => (typeof options.getHarnessCookie === 'function' ? options.getHarnessCookie() : '');
+
+  /** @type {any} */
+  let tunnelPool;
+  /** @type {any} */
+  let cloudShareOps;
+  /** @type {any} */
+  let planeB;
+  const { bridge: cloudShareBridge, getDispatchContext: getCloudShareDispatchContext } = initRuntimeCloudShareBridge({
+    userDataDir,
+    getActiveSession: () => activeSession,
+    getAccountHubSpaceId,
+    getCurrentDeviceState: () => getCurrentDeviceState(),
+    resolveHarnessOrigin,
+    resolveHarnessCookie,
+    getCloudShareOps: () => cloudShareOps,
+    getTunnelPool: () => tunnelPool,
+    sharedMux: options.sharedMux,
+    powerSaveBlocker: options.powerSaveBlocker,
+    fetchImpl,
+    harnessWebSocketImpl: options.harnessWebSocketImpl,
+    emitStateChanged: () => emitStateChanged(),
+    now,
+    log,
+  });
+
+  const deviceTrust = createDeviceTrustManager({
+    userDataDir, safeStorage: options.safeStorage, confirmNative, now,
+    workspaceAuthority: createLiveAuthorityProxy(() => wrapWorkspaceAuthorityWithExclusions(authority(), cloudShareBridge.exclusionsStore)),
+  });
+
+  /** @type {{ mode: 'official' | 'self-hosted', serverOrigin: string }} */
+  let serverConfig = { mode: officialOrigin ? 'official' : 'self-hosted', serverOrigin: officialOrigin };
+  /** @type {Record<string, any> | null} */
+  let serverInfo = null;
   let sessionEpoch = 0;
   let profileSyncSeq = 0;
   let sessionExpired = false;
@@ -174,111 +205,76 @@ function createCloudRuntime(options) {
   };
 
   const dispatcher = createTunnelDispatcher({
-    accountRemote: options.accountRemote,
-    deviceTrust,
-    workspaceAuthority: () => authority(),
-    handoffApi: handoffSnapshot,
-    getDeviceId: () => getCurrentDeviceState().deviceId,
-    confirmAction: confirmNative,
-    auditLog: (entry) => log(`[cloud-audit] ${JSON.stringify(entry)}`),
-    onTasksChanged: () => emitStateChanged(),
-    blockedControlOrigins: resolveBlockedControlOrigins,
-    lookupHost: options.lookupHost,
-    now,
+    accountRemote: options.accountRemote, deviceTrust, workspaceAuthority: () => authority(),
+    exclusionsStore: cloudShareBridge.exclusionsStore, getCloudShareContext: getCloudShareDispatchContext,
+    handoffApi: handoffSnapshot, getDeviceId: () => getCurrentDeviceState().deviceId, confirmAction: confirmNative,
+    auditLog: (entry) => log(`[cloud-audit] ${JSON.stringify(entry)}`), onTasksChanged: () => emitStateChanged(),
+    blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, now,
   });
 
   const syncCoordinator = createCloudSyncCoordinator({
-    apiClient,
-    sessionStore,
-    deviceStore,
+    apiClient, sessionStore, deviceStore,
     getActiveSession: () => activeSession,
-    setActiveSession: (next) => {
-      activeSession = next;
-      if (!next) {
-        spaces = [];
-        activeSpaceId = null;
-      }
-    },
+    setActiveSession: (next) => { activeSession = next; if (!next) { spaces = []; activeSpaceId = null; } },
     getActiveSpaceId: () => activeSpaceId,
     setActiveSpaceId: (nextSpaceId) => { activeSpaceId = nextSpaceId; },
     getSessionEpoch: () => sessionEpoch,
-    bumpSessionEpoch: () => { sessionEpoch += 1; return sessionEpoch; },
+    bumpSessionEpoch: () => { sessionEpoch += 1; credentialBroker.wipeOfflineCache('auth-epoch-bump'); planeB?.wipeVault(); return sessionEpoch; },
     nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
     syncActiveUserProfile: (me, expected, seq) => syncActiveUserProfile(me, expected, seq),
-    captureExpectedSession,
-    getState: () => getState(),
-    emitStateChanged: () => emitStateChanged(),
-    markSessionExpired: (reason) => {
-      sessionExpired = true;
-      sessionExpiredReason = reason;
-    },
+    captureExpectedSession, getState: () => getState(), emitStateChanged: () => emitStateChanged(),
+    markSessionExpired: (reason) => { sessionExpired = true; sessionExpiredReason = reason; },
     bumpSubscriptionSyncVersion: () => { subscriptionSyncVersion += 1; },
     clearRuntimeCaches: () => {
       recoveryController.resetRecoveryState();
-      credentialBroker.clearCache();
+      credentialBroker.clearCache('auth-epoch-bump');
+      credentialBroker.wipeOfflineCache('auth-epoch-bump');
+      planeB?.wipeVault();
       linkedServersOps.clearCache();
+      cloudShareBridge.reconcileAccountSession();
+      planeB?.reconcileAccountSession();
     },
     stopNetworkOnExpiry: async () => {
       recoveryController.clearStartupRetryTimer();
-      await Promise.all([
-        cloudProxy.stop({ drainTimeoutMs: 300 }).catch(() => undefined),
-        tunnelPool.stop({ keepDispatcher: false }).catch(() => undefined),
-      ]);
+      await Promise.all([cloudProxy.stop({ drainTimeoutMs: 300 }).catch(() => undefined), tunnelPool.stop({ keepDispatcher: false }).catch(() => undefined)]);
     },
     runInAuthEpochFence: (fn) => authEpochFence.run(fn),
     ensureDeviceConnectedIfNeeded: (expectedEpoch) => recoveryController.ensureDeviceConnectedIfNeeded(expectedEpoch),
-    withFreshAuth: () => refreshManager.withFreshAuth,
-    now,
-    log,
+    withFreshAuth: () => refreshManager.withFreshAuth, now, log,
   });
 
   const refreshManager = createRefreshTokenManager({
-    getActiveSession: () => activeSession,
-    getSessionEpoch: () => sessionEpoch,
+    getActiveSession: () => activeSession, getSessionEpoch: () => sessionEpoch,
     refreshSession: (serverOrigin, refreshToken, idempotencyKey) => apiClient.refreshSession(serverOrigin, refreshToken, idempotencyKey),
-    applyRefreshedTokens: syncCoordinator.applyRefreshedTokens,
-    onSessionExpired: syncCoordinator.handleSessionExpired,
-    now,
-    log,
+    applyRefreshedTokens: syncCoordinator.applyRefreshedTokens, onSessionExpired: syncCoordinator.handleSessionExpired, now, log,
   });
 
-  const tunnelPool = createTunnelPool({
+  tunnelPool = createTunnelPool({
     ...(isPlainObject(options.tunnelOptions) ? options.tunnelOptions : {}),
-    dispatcher,
-    deviceStore,
-    deviceTrust,
-    webSocketFactory: options.webSocketFactory,
-    now,
+    dispatcher, deviceStore, deviceTrust, webSocketFactory: options.webSocketFactory, now, log,
     onStateChanged: () => emitStateChanged(),
-    onHelloAck: syncCoordinator.handleTunnelHelloAck,
+    onHelloAck: (frame, meta) => { syncCoordinator.handleTunnelHelloAck(frame, meta); cloudShareOps.handleTunnelHelloAckForShare(meta); },
     onAccountProfileUpdated: syncCoordinator.handleAccountProfileUpdated,
     onAccountSubscriptionUpdated: syncCoordinator.handleAccountSubscriptionUpdated,
     onAccountRemoteRevoked: (frame) => options.accountRemote?.handleRevoked?.(frame),
-    log,
+    onStreamFrame: (frame, meta) => cloudShareOps.handleTunnelStreamFrame(frame, meta),
+    onCredentialRevoked: (frame) => credentialBroker.handleCredentialRevoked(frame),
+    onDisconnected: (meta) => cloudShareOps.handleTunnelDisconnectedForShare(meta),
+    onTerminalState: (verdict) => cloudShareOps.handleTunnelTerminalState(verdict),
   });
 
-  const credentialBroker = new CloudBackedCredentialProvider({
-    userDataDir,
-    fetchImpl,
-    blockedControlOrigins: resolveBlockedControlOrigins,
-    lookupHost: options.lookupHost,
-    now,
-    getSession: () => (activeSession
-      ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId }
-      : null),
-    withFreshAuth: refreshManager.withFreshAuth,
-  });
+  const credentialBroker = new CloudBackedCredentialProvider(/** @type {any} */ ({
+    userDataDir, safeStorage: options.safeStorage, getDeviceId: () => getCurrentDeviceState().deviceId,
+    resolveRefValue: options.resolveRefValue, fetchImpl, blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost, now, withFreshAuth: refreshManager.withFreshAuth,
+    getSession: () => (activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId, userId: activeSession.userId } : null),
+  }));
 
   const cloudProxy = createCloudProxyServer({
-    fetchImpl,
-    getAllowedOrigin: options.getAllowedProxyOrigin,
-    blockedControlOrigins: resolveBlockedControlOrigins,
-    lookupHost: options.lookupHost,
-    getSession: () => (activeSession
-      ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, userId: activeSession.userId, sessionEpoch }
-      : null),
-    ensureFreshSession: refreshManager.ensureFreshSession,
+    fetchImpl, getAllowedOrigin: options.getAllowedProxyOrigin, blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost, ensureFreshSession: refreshManager.ensureFreshSession,
     refreshAfterUnauthorized: refreshManager.refreshAfterUnauthorized,
+    getSession: () => (activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, userId: activeSession.userId, sessionEpoch } : null),
   });
 
   function getCurrentDeviceState() {
@@ -308,25 +304,19 @@ function createCloudRuntime(options) {
   function getState() {
     const { signInPending, pendingAuthorizeUrl } = authAttempts.getPendingState();
     const tunnelSnap = getActiveTunnelState();
+    const shareStatus = cloudShareBridge.getStatus();
     return {
       ...formatCloudRuntimeState({
-        activeSession,
-        signInPending,
-        pendingAuthorizeUrl,
-        officialOrigin,
-        serverConfig,
-        serverInfo,
-        spaces,
-        activeSpaceId,
-        deviceState: getCurrentDeviceState(),
-        trust: deviceTrust.load(),
+        activeSession, signInPending, pendingAuthorizeUrl, officialOrigin, serverConfig, serverInfo,
+        spaces, activeSpaceId, deviceState: getCurrentDeviceState(), trust: deviceTrust.load(),
         tunnelConnected: Boolean(tunnelSnap.connected),
-        activeTunnelTasks: activeSession ? activeShellWork().filter(task => task.spaceId === activeSpaceId) : [],
-        proxyBaseUrl: cloudProxy.getBaseUrl(),
-        sessionExpired,
-        sessionExpiredReason,
-        subscriptionSyncVersion,
+        activeTunnelTasks: activeSession ? activeShellWork().filter(task => task.spaceId === activeSpaceId || task.spaceId === getAccountHubSpaceId()) : [],
+        proxyBaseUrl: cloudProxy.getBaseUrl(), sessionExpired, sessionExpiredReason, subscriptionSyncVersion,
       }),
+      machineId: cloudShareBridge.machineId,
+      cloudShare: shareStatus,
+      cloudShareState: shareStatus,
+      profileSync: planeB ? planeB.accountProfileSync.getStatus() : undefined,
       tunnelState: tunnelSnap.tunnelState,
       tunnelError: tunnelSnap.tunnelError,
       tunnelReconnectAttempt: tunnelSnap.tunnelReconnectAttempt,
@@ -345,72 +335,75 @@ function createCloudRuntime(options) {
   }
 
   const deviceOps = createCloudDeviceOps({
-    apiClient,
-    deviceStore,
-    tunnelPool,
-    clientVersion,
-    getActiveSession: () => activeSession,
-    getActiveSpaceId: () => activeSpaceId,
+    apiClient, deviceStore, tunnelPool, clientVersion, getCurrentDeviceState, getState, emitStateChanged,
+    getActiveSession: () => activeSession, getActiveSpaceId: () => activeSpaceId,
     setActiveSpaceId: (nextSpaceId) => { activeSpaceId = nextSpaceId; },
-    getServerOrigin: () => serverConfig.serverOrigin,
-    getServerInfo: () => serverInfo,
-    getSessionEpoch: () => sessionEpoch,
-    nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
+    getServerOrigin: () => serverConfig.serverOrigin, getServerInfo: () => serverInfo,
+    getSessionEpoch: () => sessionEpoch, nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
     syncActiveUserProfile: (me, expected, seq) => syncActiveUserProfile(me, expected, seq),
-    getCurrentDeviceState,
-    getState,
-    emitStateChanged,
     withFreshAuth: refreshManager.withFreshAuth,
   });
-  const { ensureDeviceConnected, confirmForeignDevice, repairDevice, listDevices, revokeDevice } = deviceOps;
+  const { ensureDeviceConnected, confirmForeignDevice, repairDevice, listDevices, revokeDevice: baseRevokeDevice } = deviceOps;
 
-  const recoveryController = createCloudRecoveryController({
-    startupRetryBaseMs,
-    startupRetryMaxMs,
-    resumeThrottleMs,
-    apiClient,
-    setServerInfo: (info, ep) => { if (sessionEpoch === ep) serverInfo = info; },
-    cloudProxy,
-    tunnelClient: { getState: () => getActiveTunnelState(), forceReconnect: () => tunnelPool.forceReconnect(getActiveTunnelFilter()) },
-    syncCoordinator,
-    refreshManager,
+  cloudShareOps = createCloudShareRuntimeOps({
+    apiClient, deviceStore, deviceTrust, tunnelPool, credentialBroker, cloudShareBridge, refreshManager,
+    ensureDeviceConnected,
+    onTerminalWipe: () => planeB?.wipeVault(),
     getActiveSession: () => activeSession,
     getActiveSpaceId: () => activeSpaceId,
+    getAccountHubSpaceId,
+    getServerOrigin: () => serverConfig.serverOrigin,
+    getServerInfo: () => serverInfo,
+    getClientVersion: () => clientVersion,
+    getState, emitStateChanged, log,
+  });
+
+  /** @param {{ deviceId: string, reason?: 'revoked' | 'second-factor' }} payload */
+  async function revokeDevice(payload) {
+    const res = await baseRevokeDevice(payload);
+    cloudShareOps.checkDeviceStateForCredentialWipe(getCurrentDeviceState());
+    return res;
+  }
+
+  const recoveryController = createCloudRecoveryController({
+    startupRetryBaseMs, startupRetryMaxMs, resumeThrottleMs, apiClient,
+    setServerInfo: (info, ep) => { if (sessionEpoch === ep) serverInfo = info; },
+    cloudProxy,
+    tunnelClient: { getState: () => getActiveTunnelState(), forceReconnect: cloudShareOps.forceReconnectDualPartitions },
+    syncCoordinator, refreshManager,
+    getActiveSession: () => activeSession,
+    getActiveSpaceId: () => activeSpaceId,
+    getAccountHubSpaceId,
     getSpacesCount: () => spaces.length,
     getSessionEpoch: () => sessionEpoch,
     nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
     syncActiveUserProfile: (me, expected, seq) => syncActiveUserProfile(me, expected, seq),
     getCurrentDeviceState,
-    ensureDeviceConnected,
-    getState,
-    emitStateChanged,
-    now,
-    log,
+    ensureDeviceConnected: cloudShareOps.ensureDualPartitionsConnected,
+    getState, emitStateChanged, now, log,
   });
 
-  /**
-   * @param {Record<string, any> | null | undefined} me
-   * @param {{ serverOrigin: string, userId?: string | null, sessionEpoch?: number } | null} [expectedSession]
-   * @param {number | null} [expectedProfileSeq]
-   */
+  /** @param {Record<string, any> | null | undefined} me @param {{ serverOrigin: string, userId?: string | null, sessionEpoch?: number } | null} [expectedSession] @param {number | null} [expectedProfileSeq] */
   function syncActiveUserProfile(me, expectedSession = null, expectedProfileSeq = null) {
     if (expectedProfileSeq !== null && expectedProfileSeq !== profileSyncSeq) return false;
     if (!matchesExpectedSession(activeSession, expectedSession, sessionEpoch) || !activeSession) return false;
     const synced = computeNextSpacesSync(spaces, activeSpaceId, me);
     spaces = synced.spaces;
     activeSpaceId = synced.activeSpaceId;
+    const nextHubId = synced.accountHubSpaceId ?? activeSession.accountHubSpaceId ?? null;
     const profile = computeNextUserProfile(activeSession, me?.user, activeSpaceId);
-    if (profile.changed || activeSession.activeSpaceId !== (activeSpaceId || '')) {
-      activeSession = sessionStore.save({ ...profile.nextSession, activeSpaceId: activeSpaceId || '' });
+    const hubChanged = (activeSession.accountHubSpaceId || null) !== nextHubId;
+    if (profile.changed || activeSession.activeSpaceId !== (activeSpaceId || '') || hubChanged) {
+      activeSession = sessionStore.save({ ...profile.nextSession, activeSpaceId: activeSpaceId || '', accountHubSpaceId: nextHubId });
     }
-    return profile.changed || synced.changed;
+    return profile.changed || synced.changed || hubChanged;
   }
 
   /** @param {string} serverOrigin @param {Record<string, any>} authPayload @param {string | null} [preferredSpaceId] @param {number | null} [expectedGen] */
   async function completeSignIn(serverOrigin, authPayload, preferredSpaceId = null, expectedGen = null) {
     const cleanOrigin = normalizeServerOrigin(serverOrigin);
     const accessToken = normalizeNonEmptyId(authPayload.accessToken, 'accessToken', 16_384);
-    const { user, resolvedSpaces, defaultSpace } = await resolveSignInProfile(apiClient, cleanOrigin, accessToken, authPayload);
+    const { user, resolvedSpaces, defaultSpace, accountHubSpaceId } = await resolveSignInProfile(apiClient, cleanOrigin, accessToken, authPayload);
     if (expectedGen !== null) authAttempts.assertCurrent(expectedGen);
     const userId = normalizeNonEmptyId(user?.id, 'user.id', 256);
     const chosenSpaceId = pickInitialSpaceId(preferredSpaceId, defaultSpace, resolvedSpaces);
@@ -425,19 +418,23 @@ function createCloudRuntime(options) {
       sessionEpoch += 1;
       sessionExpired = false;
       sessionExpiredReason = '';
-      credentialBroker.clearCache();
+      credentialBroker.clearCache('account-switch');
+      credentialBroker.wipeOfflineCache('account-switch');
+      planeB?.wipeVault();
       if (cleanOrigin !== serverConfig.serverOrigin) {
         serverConfig = saveServerPreference(userDataDir, resolveSessionServerMode(cleanOrigin, officialOrigin), cleanOrigin);
         serverInfo = null;
       }
       activeSession = sessionStore.save(buildSignedInSessionRecord({
-        serverOrigin: cleanOrigin, userId, user, accessToken, authPayload, activeSpaceId: chosenSpaceId, now,
+        serverOrigin: cleanOrigin, userId, user, accessToken, authPayload, activeSpaceId: chosenSpaceId, accountHubSpaceId, now,
       }));
       spaces = resolvedSpaces.map(normalizeSpaceSummary);
       activeSpaceId = chosenSpaceId;
       profileSyncSeq += 1;
       return sessionEpoch;
     });
+    cloudShareBridge.reconcileAccountSession();
+    planeB?.reconcileAccountSession();
     linkedServersOps.reconcileAccountCache({ serverOrigin: cleanOrigin, userId });
 
     await cloudProxy.start();
@@ -477,6 +474,7 @@ function createCloudRuntime(options) {
   async function stop() {
     syncCoordinator.clearDebounceTimers();
     recoveryController.resetRecoveryState();
+    cloudShareBridge.dispose();
     await authAttempts.invalidate();
     await tunnelPool.stop({ keepDispatcher: false });
     await cloudProxy.stop();
@@ -505,9 +503,13 @@ function createCloudRuntime(options) {
       serverConfig = saveServerPreference(userDataDir, mode, targetOrigin);
       serverInfo = probedInfo;
       recoveryController.resetRecoveryState();
+      credentialBroker.wipeOfflineCache('origin-switch');
+      planeB?.wipeVault();
       sessionEpoch += 1;
       profileSyncSeq += 1;
     });
+    cloudShareBridge.reconcileAccountSession();
+    planeB?.reconcileAccountSession();
     emitStateChanged();
     return getState();
   }
@@ -605,7 +607,10 @@ function createCloudRuntime(options) {
     await authAttempts.invalidate();
     const previousSession = await authEpochFence.run(() => {
       const prev = activeSession;
-      credentialBroker.clearCache();
+      credentialBroker.clearCache('sign-out');
+      credentialBroker.wipeOfflineCache('sign-out');
+      planeB?.wipeVault();
+      cloudShareOps.safeRevokeOwnerLiveShareGrant();
       linkedServersOps.clearCache();
       sessionStore.clear();
       deviceStore.markAllSignedOut();
@@ -618,6 +623,8 @@ function createCloudRuntime(options) {
       profileSyncSeq += 1;
       return prev;
     });
+    cloudShareBridge.reconcileAccountSession();
+    planeB?.reconcileAccountSession();
     emitStateChanged();
     await Promise.all([
       cloudProxy.stop({ drainTimeoutMs: 300 }),
@@ -635,16 +642,8 @@ function createCloudRuntime(options) {
   }
 
   const { setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding } = createCloudTrustOps({
-    deviceTrust,
-    tunnelPool,
-    apiClient,
-    refreshManager,
-    getActiveSession: () => activeSession,
-    getActiveSpaceId: () => activeSpaceId,
-    authority,
-    emitStateChanged,
-    getState,
-    log,
+    deviceTrust, tunnelPool, apiClient, refreshManager, authority, emitStateChanged, getState, log,
+    getActiveSession: () => activeSession, getActiveSpaceId: () => activeSpaceId,
   });
 
   /** @param {{ kind: 'cloud-handoff', id: string, method: string, spaceId: string }} task */
@@ -701,23 +700,23 @@ function createCloudRuntime(options) {
   });
 
   const workspaceMoveCoordinator = createWorkspaceMoveCoordinator({
-    stagingRoot: userDataDir,
-    authEpochFence,
-    fetchImpl,
-    blockedControlOrigins: resolveBlockedControlOrigins,
-    lookupHost: options.lookupHost,
-    getActiveSpaceId: () => activeSpaceId,
+    stagingRoot: userDataDir, authEpochFence, fetchImpl, blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost, getActiveSpaceId: () => activeSpaceId, workspaceAuthority: authority(), now,
     getAuthState: () => ({
       authEpoch: sessionEpoch, signedIn: Boolean(activeSession), accountId: activeSession?.userId || null,
       serverOrigin: activeSession?.serverOrigin || null, accessToken: activeSession?.accessToken || null,
     }),
-    workspaceAuthority: authority(),
     dshHome: typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : (tryGetDesktopDshHome() || undefined),
-    now,
   });
   const readDriveSession = () => (activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId } : null);
   const spaceDriveSync = createSpaceDriveSyncClient({
     fetchImpl, withFreshAuth: refreshManager.withFreshAuth, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, getSession: readDriveSession,
+  });
+  planeB = initRuntimePlaneBServices({
+    userDataDir, safeStorage: options.safeStorage, apiClient, withFreshAuth: refreshManager.withFreshAuth, spaceDriveSync,
+    getDshHome: () => (typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : tryGetDesktopDshHome()),
+    getActiveSession: () => activeSession, getAccountHubSpaceId,
+    onRoutingSynced: () => credentialBroker.loadPersistedRouting(), emitStateChanged, now, log,
   });
   const spaceWorkers = createSpaceWorkers({
     apiClient, withFreshAuth: refreshManager.withFreshAuth,
@@ -737,18 +736,11 @@ function createCloudRuntime(options) {
   const getDesktopCloudStatus = () => formatDesktopCloudStatus(getState());
 
   const linkedServersOps = createLinkedServersOps({
-    userDataDir,
-    officialOrigin,
-    fetchImpl,
-    blockedControlOrigins: resolveBlockedControlOrigins,
-    lookupHost: options.lookupHost,
-    getActiveSession: () => activeSession,
-    getSessionEpoch: () => sessionEpoch,
-    withFreshAuth: refreshManager.withFreshAuth,
-    setServer,
+    userDataDir, officialOrigin, fetchImpl, blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost, getActiveSession: () => activeSession, getSessionEpoch: () => sessionEpoch,
+    withFreshAuth: refreshManager.withFreshAuth, setServer, now,
     signInOAuth: opts => signInOAuth({ ...opts, serverOrigin: officialOrigin }),
     signInExternalOAuth: phase2Ops.signInExternalOAuth,
-    now,
   });
 
   function buildHandoffContext() {
@@ -773,7 +765,12 @@ function createCloudRuntime(options) {
     acceptAccountRemoteInvitation: (/** @type {{ code: string }} */ b) => withAuth(a => apiClient.acceptAccountRemoteInvitation(a, b)),
     revokeAccountRemoteGrant: (/** @type {string} */ id) => withAuth(a => apiClient.revokeAccountRemoteGrant(a, id)),
     start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
-    handleSystemResume: recoveryController.handleSystemResume, listAuthProviders: phase2Ops.listAuthProviders,
+    handleSystemResume: recoveryController.handleSystemResume, handleSystemSuspend: cloudShareOps.handleSystemSuspend,
+    cloudShareGet: cloudShareOps.cloudShareGet, cloudShareSet: cloudShareOps.cloudShareSet,
+    cloudShareStatus: cloudShareOps.cloudShareStatus, cloudShareSetExclusion: cloudShareOps.cloudShareSetExclusion,
+    cloudProfileSyncGet: planeB.cloudProfileSyncGet, cloudProfileSyncSet: planeB.cloudProfileSyncSet, cloudProfileSyncNow: planeB.cloudProfileSyncNow,
+    accountProfileSync: planeB.accountProfileSync, e2eeVault: planeB.e2eeVault,
+    cloudShareBridge, listAuthProviders: phase2Ops.listAuthProviders,
     signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,
     handleCloudBilling: phase2Ops.handleCloudBilling, redeemSubscriptionCode: phase2Ops.redeemSubscriptionCode,
     setSpaceSandboxConfig: phase2Ops.setSpaceSandboxConfig, exportSessionToCloud: phase2Ops.exportSessionToCloud,

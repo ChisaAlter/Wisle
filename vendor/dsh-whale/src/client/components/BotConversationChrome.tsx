@@ -12,6 +12,7 @@ import {
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
+import { resolvePeerDeviceDisplayName } from './bot-host-display';
 import { AccessibleMenu } from './Primitives';
 import {
   IconAlertTriangle,
@@ -349,9 +350,13 @@ export function BotConversationFrame({
   renderFirstScreen,
   renderTaskDeck,
 }: BotConversationFrameProps) {
-  const { tr } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
+  const zh = locale === 'zh-CN';
   const activeBotId = useBotsState((state) => state.activeBotId);
   const activeSessionId = useBotsState((state) => state.activeSessionId);
+  const bots = useBotsState((state) => state.bots);
+  const cloudDevices = useBotsState((state) => state.cloudDevices);
+  const offlineActiveBotBanner = useBotsState((state) => state.offlineActiveBotBanner);
   const effectiveSessionId = sessionId !== undefined ? sessionId : activeSessionId;
   const bot = useBotsState((state) => {
     if (sessionId !== undefined) {
@@ -499,7 +504,53 @@ export function BotConversationFrame({
   );
 
   if (!bot) {
-    return <>{children}</>;
+    const showOfflinePeerBanner = Boolean(
+      offlineActiveBotBanner
+      && (
+        (effectiveSessionId && offlineActiveBotBanner.sessionId === effectiveSessionId)
+        || (!effectiveSessionId && activeBotId === offlineActiveBotBanner.botId)
+      ),
+    );
+    if (!showOfflinePeerBanner || !offlineActiveBotBanner) {
+      return <>{children}</>;
+    }
+    const offlineDeviceName = resolvePeerDeviceDisplayName(
+      {
+        id: offlineActiveBotBanner.botId,
+        activeHostKind: 'device-shared',
+        shareSource: 'live-peer',
+        originMachineId: offlineActiveBotBanner.originMachineId,
+        originHostName: offlineActiveBotBanner.originHostName,
+      },
+      bots,
+      cloudDevices,
+    ) || offlineActiveBotBanner.originHostName || (zh ? '对端设备' : 'Peer device');
+    const bannerMessage = tr(
+      'bots.offline.banner',
+      zh
+        ? `设备 ${offlineDeviceName} 已离线，上线后自动恢复`
+        : `Device ${offlineDeviceName} is offline. It will restore automatically when back online.`,
+      { device: offlineDeviceName },
+    );
+    return (
+      <div
+        className="dsh-bots-conv-frame"
+        data-dsh-bots-conv-frame={offlineActiveBotBanner.botId}
+        data-dsh-bot-rightbar="none"
+      >
+        <div
+          className="dsh-bots-offline-banner dsh-bots-offline-banner-inline"
+          role="status"
+          data-dsh-bots-offline-banner="true"
+        >
+          <div className="dsh-bots-offline-banner-body">
+            <IconAlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <span className="dsh-bots-offline-banner-text">{bannerMessage}</span>
+          </div>
+        </div>
+        {children}
+      </div>
+    );
   }
 
   const showPausedBanner = Boolean(bot.paused);

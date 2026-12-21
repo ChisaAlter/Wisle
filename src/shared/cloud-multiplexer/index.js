@@ -10,6 +10,7 @@
 
 const {
   HOST_GLOBAL_NAMESPACES,
+  LIVE_PEER_DELETE_SOURCE_ONLY,
   createIdRouter,
   decodeCloudEventId,
   decodeCloudId,
@@ -17,6 +18,10 @@ const {
   encodeCloudId,
   extractTargetFromCall,
   isHostGlobalEndpoint,
+  isLivePeerSelfEcho,
+  isPeerVirtualId,
+  parsePeerRawId,
+  parsePeerVirtualId,
 } = require('./id-routing.js');
 const {
   rewritePayloadToRaw,
@@ -78,6 +83,9 @@ function createWisleCloudMultiplexer(options) {
     fileUpload,
     router,
     $mux: transport.$mux,
+    setActiveSpaceId(/** @type {string | null | undefined} */ nextSpaceId) {
+      transport.$mux.setActiveSpaceId(nextSpaceId);
+    },
     setCloud(
       /** @type {import('./stream-utils.js').BackendDescriptor | null | undefined} */ cloud,
       /** @type {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor> | undefined} */ clouds,
@@ -128,6 +136,7 @@ function extractCloudUploads(clouds) {
 module.exports = {
   AsyncQueue,
   HOST_GLOBAL_NAMESPACES,
+  LIVE_PEER_DELETE_SOURCE_ONLY,
   createDualBackendTransport,
   createDualFileUpload,
   createEventsMultiplexer,
@@ -139,8 +148,12 @@ module.exports = {
   encodeCloudId,
   extractTargetFromCall,
   isHostGlobalEndpoint,
+  isLivePeerSelfEcho,
+  isPeerVirtualId,
   isManagedBotOwnerTag,
   isStagingVisibility,
+  parsePeerRawId,
+  parsePeerVirtualId,
   rewritePayloadToRaw,
   rewriteValueToVirtual,
 };

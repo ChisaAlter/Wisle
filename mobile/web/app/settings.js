@@ -206,7 +206,7 @@ function renderSettingsHub() {
     scheme: store.scheme,
     usage: usageSummary(),
     transport: state.transport,
-    spaceName: cloudSummary?.spaceLabel || '',
+    spaceName: cloudSummary?.spaceLabel || '', onlineSharedCount: cloudSummary?.onlineSharedCount || 0,
     billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText}` : '',
   });
   for (const group of groups) {
