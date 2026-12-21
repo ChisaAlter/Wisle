@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { compareStrings, normalizeRepoPath } from './change-set.mjs'
 
@@ -305,10 +305,106 @@ function accumulateSuiteAssertions(rel, assertions, acc) {
   }
 }
 
+const WINDOWS_DRIVE_RE = /^[A-Za-z]:\//
+const NATIVE_REALPATH = typeof realpathSync.native === 'function' ? realpathSync.native : realpathSync
+
+/**
+ * Normalize a filesystem path to POSIX slashes without trailing slashes, preserving
+ * leading `/` or Windows drive prefix (`D:/`) for accurate prefix matching.
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function normalizeFsPath(rawPath) {
+  return String(rawPath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+/**
+ * Resolve a filesystem path via `realpathFn` safely, returning `null` if unavailable.
+ * @param {string} targetPath
+ * @param {(p: string) => string} realpathFn
+ * @returns {string | null}
+ */
+function tryRealpath(targetPath, realpathFn) {
+  if (!targetPath) return null
+  try {
+    return normalizeFsPath(realpathFn(targetPath))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Collect candidate normalized prefixes for `harnessDir` across `resolve` and `realpathSync.native`
+ * so Windows drive-letter casing, 8.3 short paths (`RUNNER~1`), and macOS `/var` -> `/private/var`
+ * symlinks always strip cleanly.
+ * @param {string} harnessDir
+ * @param {{ platform: string, realpathFn: (p: string) => string }} options
+ * @returns {string[]}
+ */
+function collectHarnessPrefixes(harnessDir, { platform, realpathFn }) {
+  /** @type {Set<string>} */
+  const prefixes = new Set()
+  const rawNorm = normalizeFsPath(harnessDir)
+  if (rawNorm) prefixes.add(rawNorm)
+
+  const isWinDrive = WINDOWS_DRIVE_RE.test(rawNorm)
+  if (!isWinDrive) {
+    const resolved = normalizeFsPath(resolve(harnessDir))
+    if (resolved) prefixes.add(resolved)
+    const realFromRaw = tryRealpath(harnessDir, realpathFn)
+    if (realFromRaw) prefixes.add(realFromRaw)
+    const realFromResolved = tryRealpath(resolved, realpathFn)
+    if (realFromResolved) prefixes.add(realFromResolved)
+  } else if (platform === 'win32' || process.platform === 'win32') {
+    const realFromWin = tryRealpath(harnessDir, realpathFn)
+    if (realFromWin) prefixes.add(realFromWin)
+  }
+
+  return [...prefixes].sort((a, b) => b.length - a.length || compareStrings(a, b))
+}
+
+/**
+ * Strip the matching harness directory prefix from a Vitest suite file name to produce
+ * a canonical repo-relative POSIX test ID (e.g. `packages/...`).
+ * @param {string} rawSuiteName
+ * @param {readonly string[]} prefixes
+ * @param {{ platform: string, realpathFn: (p: string) => string }} options
+ * @returns {string}
+ */
+function toHarnessRelativeTestId(rawSuiteName, prefixes, { platform, realpathFn }) {
+  const rawNorm = normalizeFsPath(rawSuiteName)
+  if (!rawNorm) return ''
+
+  /** @type {string[]} */
+  const candidates = [rawNorm]
+  const canRealpathSuite = !WINDOWS_DRIVE_RE.test(rawNorm) || process.platform === 'win32'
+  if (canRealpathSuite) {
+    const realSuite = tryRealpath(rawSuiteName, realpathFn)
+    if (realSuite && realSuite !== rawNorm) candidates.push(realSuite)
+  }
+
+  for (const candidate of candidates) {
+    const candidateIsWin = WINDOWS_DRIVE_RE.test(candidate)
+    const candidateLower = candidate.toLowerCase()
+    for (const prefix of prefixes) {
+      const caseInsensitive = platform === 'win32' || candidateIsWin || WINDOWS_DRIVE_RE.test(prefix)
+      const matched = caseInsensitive
+        ? candidateLower.startsWith(`${prefix.toLowerCase()}/`)
+        : candidate.startsWith(`${prefix}/`)
+      if (matched) {
+        return normalizeRepoPath(candidate.slice(prefix.length + 1))
+      }
+    }
+  }
+
+  return normalizeRepoPath(rawNorm)
+}
+
 /**
  * Parse Vitest JSON report file (if generated) to extract executed/skipped test stats and per-file counts.
  * @param {string} jsonPath
  * @param {string} harnessDir
+ * @param {{ platform?: string, realpathFn?: (p: string) => string }} [options]
  * @returns {{
  *   executedTestIds: string[],
  *   skippedTests: { id: string, file: string, reason: string }[],
@@ -318,12 +414,15 @@ function accumulateSuiteAssertions(rel, assertions, acc) {
  *   skippedCount: number,
  * }}
  */
-function parseVitestJsonReport(jsonPath, harnessDir) {
+export function parseVitestJsonReport(jsonPath, harnessDir, {
+  platform = process.platform,
+  realpathFn = NATIVE_REALPATH,
+} = {}) {
   if (!existsSync(jsonPath)) {
     return { executedTestIds: [], skippedTests: [], fileStats: {}, passedCount: 0, failedCount: 0, skippedCount: 0 }
   }
   const parsed = JSON.parse(readFileSync(jsonPath, 'utf8'))
-  const normalizedHarness = normalizeRepoPath(resolve(harnessDir))
+  const prefixes = collectHarnessPrefixes(harnessDir, { platform, realpathFn })
   /** @type {Set<string>} */
   const executed = new Set()
   const acc = {
@@ -335,10 +434,7 @@ function parseVitestJsonReport(jsonPath, harnessDir) {
   }
 
   for (const suite of parsed.testResults ?? []) {
-    const rawName = normalizeRepoPath(suite.name || '')
-    const rel = rawName.startsWith(`${normalizedHarness}/`)
-      ? rawName.slice(normalizedHarness.length + 1)
-      : rawName
+    const rel = toHarnessRelativeTestId(suite.name || '', prefixes, { platform, realpathFn })
     if (rel) executed.add(rel)
     accumulateSuiteAssertions(rel, suite.assertionResults ?? [], acc)
   }

@@ -1,13 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as ciScopeModule from './ci-scope.mjs'
 import {
   WINDOWS_TOOLS_CONTRACT_TESTS,
-  applyEventScope,
-  applyReleaseScope,
   assertDiscoveredMatchesPlanned,
   assertShardInvariants,
   auditCoverage,
@@ -17,12 +16,8 @@ import {
   createPlan,
   discoverTestInventory,
   formatGithubOutputs,
-  loadHarnessReverseDeps,
-  parseTargetedHarnessArgs,
   resolveImpact,
   runHarnessShard,
-  selectChecks,
-  selectHarnessTargets,
   selectJobs,
   shardRuntimeGroup,
   shardTestsByRuntimeClass,
@@ -32,7 +27,7 @@ import {
 import { addDependencyEdge, addGraphNode, createEmptyGraph, loadBaseGraphFromGit, unionGraphs } from './ci-planner/repo-graph.mjs'
 import { parseGitNameStatusZ, resolveEventIntent } from './ci-planner/change-set.mjs'
 import { BUILT_REQUIRED_SPECS, WHALE_UI_REQUIRED_SPECS, WINDOWS_W0_SPECS, classifyTestFile } from './ci-planner/test-inventory.mjs'
-import { chunkFilesForArgv } from './ci-planner/sharding.mjs'
+import { chunkFilesForArgv, parseVitestJsonReport } from './ci-planner/sharding.mjs'
 
 /**
  * Helper to build a synthetic UnifiedGraph for pure unit tests.
@@ -733,14 +728,37 @@ test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_requ
   assert.equal(docs.windows_harness_tier, 'none')
   assert.equal(docs.linux_source_shards, '[]')
 
-  // 2. Single pure leaf package -> targeted linux-source + bundle assembly contract + W0 smoke
+  // 2. Single pure leaf package -> targeted linux-source + bundle assembly contract + W0 smoke (P1-3: NO tools/windows-desktop)
   const leaf = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'] })
   const leafOut = formatGithubOutputs(leaf, 'all')
   assert.deepEqual(leaf.affectedPackages, ['packages/client/ui-diff'])
   assert.equal(leafOut.run_harness_source, 'true')
   assert.equal(leafOut.run_assembly_verify, 'true')
+  assert.equal(leafOut.run_web, 'true')
   assert.equal(leafOut.windows_harness_tier, 'W0')
+  assert.equal(leafOut.run_windows_harness, 'true')
+  assert.equal(leafOut.run_tools, 'false', 'pure Harness leaf UI PR must not trigger tools')
+  assert.equal(leafOut.run_workflow_lint, 'false', 'pure Harness leaf UI PR must not trigger workflow-lint')
+  assert.equal(leafOut.run_windows_tools, 'false', 'pure Harness leaf UI PR must not trigger windows-tools-contracts')
+  assert.equal(leafOut.run_windows_desktop, 'false', 'pure Harness leaf UI PR must not trigger 90m windows-desktop')
   assert.equal(leafOut.run_android, 'false')
+
+  // 2b. P1-3: Non-harness vendor plugins, provenance manifests, harness pin/lock, and src/** STILL trigger tools + windows-desktop
+  for (const [label, path] of [
+    ['vendor plugin (dsh-whale)', 'vendor/dsh-whale/src/client/index.tsx'],
+    ['external vendor tree (dsh-acp)', 'dsh-acp/client/client.js'],
+    ['harness upstream pin', 'vendor/harness-upstream.json'],
+    ['vendor provenance manifest', 'vendor/provenance.json'],
+    ['harness root package.json', 'vendor/deepseek-harness/package.json'],
+    ['harness pnpm-lock.yaml', 'vendor/deepseek-harness/pnpm-lock.yaml'],
+    ['wisle src/**', 'src/main/update.js'],
+  ]) {
+    const p = createPlan({ intent: 'pull_request' }, { paths: [path] })
+    const o = formatGithubOutputs(p, 'all')
+    assert.equal(o.run_tools, 'true', `${label} must trigger tools (provenance/lint/typecheck)`)
+    assert.equal(o.run_windows_tools, 'true', `${label} must trigger windows-tools-contracts`)
+    assert.equal(o.run_windows_desktop, 'true', `${label} must trigger windows-desktop`)
+  }
 
   // 3. ui-workspace -> bounded transitive closure (<100 pkgs), bundle assembly, minimal Windows impact (<= 25 files), no spurious Android
   const ws = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/client/ui-workspace/src/index.ts'] })
@@ -866,12 +884,239 @@ test('CLI integration: --plan, --verify-gate (pass & fail-closed), --audit-cover
     rmSync(tmpDir, { recursive: true, force: true })
   }
 
-  // Backward-compatible facade exports remain functional
-  assert.ok(loadHarnessReverseDeps() instanceof Map)
-  assert.equal(selectChecks(['src/main/update.js']).product, true)
-  assert.equal(selectHarnessTargets(['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts']), 'packages/client/ui-diff')
-  assert.deepEqual(parseTargetedHarnessArgs('packages/client/ui-diff'), ['packages/client/ui-diff/'])
+  // RF-6 (P1-6): versionChanged stays exported; dead legacy CiScope helpers are physically deleted
   assert.equal(versionChanged('{"version":"0.3.18"}', '{"version":"0.3.19"}'), true)
-  assert.equal(applyEventScope(selectChecks(['src/main/update.js']), { mainPush: true }).packaging, false)
-  assert.equal(applyReleaseScope(selectChecks(['src/main/update.js']), true).packaging, true)
+  for (const removed of ['computeLegacyScope', 'selectChecks', 'selectHarnessTargets', 'applyReleaseScope', 'applyEventScope', 'parseTargetedHarnessArgs', 'loadHarnessReverseDeps']) {
+    assert.equal(Object.hasOwn(ciScopeModule, removed), false, `dead legacy export ${removed} must be deleted from scripts/ci-scope.mjs`)
+  }
+})
+
+test('P0-2: parseVitestJsonReport normalizes Windows drive casing, 8.3 short paths, and symlink/realpath mismatches to canonical relative IDs', () => {
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'wisle-vitest-path-'))
+  try {
+    // 1. Windows drive-letter case mismatch: D:\a\Wisle\vendor\deepseek-harness\... vs d:/a/Wisle/vendor/deepseek-harness
+    const winJsonPath = join(tmpRoot, 'win-vitest.json')
+    const strictSpec = 'packages/client/ui-trajectory/tests/client-bundle.client.spec.ts'
+    const smokeSpec = 'packages/subprocess/subprocess-local/tests/native-windows.spec.ts'
+    writeFileSync(winJsonPath, JSON.stringify({
+      testResults: [
+        {
+          name: `D:\\a\\Wisle\\vendor\\deepseek-harness\\${strictSpec.replace(/\//g, '\\')}`,
+          assertionResults: [
+            { status: 'skipped', fullName: 'loads built bundle', title: 'loads built bundle', failureMessages: [] },
+          ],
+        },
+        {
+          name: `D:\\a\\Wisle\\vendor\\deepseek-harness\\${smokeSpec.replace(/\//g, '\\')}`,
+          assertionResults: [
+            { status: 'passed', fullName: 'spawns native helper', title: 'spawns native helper', failureMessages: [] },
+          ],
+        },
+      ],
+    }))
+
+    const winParsed = parseVitestJsonReport(winJsonPath, 'd:/a/Wisle/vendor/deepseek-harness', { platform: 'win32' })
+    assert.deepEqual(winParsed.executedTestIds, [strictSpec, smokeSpec])
+    assert.deepEqual(winParsed.fileStats[strictSpec], { passed: 0, failed: 0, skipped: 1 })
+    assert.deepEqual(winParsed.fileStats[smokeSpec], { passed: 1, failed: 0, skipped: 0 })
+    assert.equal(winParsed.skippedTests.length, 1)
+    assert.equal(winParsed.skippedTests[0].file, strictSpec)
+    assert.equal(winParsed.skippedTests[0].id, `${strictSpec}::loads built bundle`)
+
+    // Verify canonical IDs wire straight into Gate I-10 strictNoSkipSet & unexecuted_planned_test checks
+    const syntheticWinPlan = {
+      planDigest: 'test-win-p0-2',
+      jobs: [{
+        id: 'windows-harness',
+        platform: /** @type {const} */ ('windows'),
+        required: true,
+        skipAllowed: false,
+        reason: 'test',
+        needs: [],
+        shardIds: ['windows-native-1'],
+      }],
+      shards: {
+        'windows-native': [{
+          id: 'windows-native-1',
+          requiresBuild: true,
+          testIds: [strictSpec, smokeSpec],
+        }],
+      },
+    }
+    const skipCaught = verifyResults(syntheticWinPlan, { 'windows-harness': { result: 'success' } }, {
+      platform: 'windows',
+      shardReports: [{
+        shardId: 'windows-native-1',
+        runtimeClass: 'windows-native',
+        plannedTestIds: [strictSpec, smokeSpec],
+        discoveredTestIds: [strictSpec, smokeSpec],
+        executedTestIds: winParsed.executedTestIds,
+        skippedTests: winParsed.skippedTests,
+        fileStats: winParsed.fileStats,
+        passedCount: winParsed.passedCount,
+        failedCount: winParsed.failedCount,
+        skippedCount: winParsed.skippedCount,
+        exitCode: 0,
+        durationMs: 42,
+      }],
+    })
+    assert.equal(skipCaught.ok, false)
+    assert.equal(skipCaught.failures.some((f) => f.includes('unexecuted_planned_test')), false, 'canonical relative IDs must match plannedTestIds')
+    assert.ok(skipCaught.failures.some((f) => f.includes(`strict_no_skip_violation:windows-native-1:${strictSpec}`)))
+    assert.ok(skipCaught.failures.some((f) => f.includes(`built_file_fully_skipped:windows-native-1:${strictSpec}`)))
+
+    // 2. Windows 8.3 short path mismatch via realpathFn (RUNNER~1 -> runneradmin)
+    const shortJsonPath = join(tmpRoot, 'win-short-vitest.json')
+    writeFileSync(shortJsonPath, JSON.stringify({
+      testResults: [{
+        name: 'c:\\Users\\runneradmin\\work\\Wisle\\vendor\\deepseek-harness\\packages\\shell\\pwsh-local\\tests\\program.spec.ts',
+        assertionResults: [{ status: 'passed', fullName: 'runs pwsh', title: 'runs pwsh' }],
+      }],
+    }))
+    const shortParsed = parseVitestJsonReport(shortJsonPath, 'C:\\Users\\RUNNER~1\\work\\Wisle\\vendor\\deepseek-harness', {
+      platform: 'win32',
+      realpathFn: (p) => p.replace('RUNNER~1', 'runneradmin'),
+    })
+    assert.deepEqual(shortParsed.executedTestIds, ['packages/shell/pwsh-local/tests/program.spec.ts'])
+
+    // 3. Real POSIX symlink / realpath mismatch (mirrors macOS /var vs /private/var)
+    if (process.platform !== 'win32') {
+      const realWorkspace = join(tmpRoot, 'real-repo')
+      const realHarness = join(realWorkspace, 'vendor', 'deepseek-harness')
+      const specRel = 'packages/client/ui-diff/tests/diff.spec.ts'
+      mkdirSync(join(realHarness, 'packages', 'client', 'ui-diff', 'tests'), { recursive: true })
+      writeFileSync(join(realHarness, specRel), 'export {}\n')
+      const symlinkWorkspace = join(tmpRoot, 'link-repo')
+      symlinkSync(realWorkspace, symlinkWorkspace)
+      const symlinkHarness = join(symlinkWorkspace, 'vendor', 'deepseek-harness')
+
+      // Case A: harnessDir is symlink path, Vitest JSON emits realpathSync.native path
+      const symJsonA = join(tmpRoot, 'sym-a.vitest.json')
+      writeFileSync(symJsonA, JSON.stringify({
+        testResults: [{
+          name: join(realpathSync(realHarness), specRel),
+          assertionResults: [{ status: 'passed', fullName: 'renders diff', title: 'renders diff' }],
+        }],
+      }))
+      const parsedA = parseVitestJsonReport(symJsonA, symlinkHarness)
+      assert.deepEqual(parsedA.executedTestIds, [specRel])
+      assert.deepEqual(parsedA.fileStats[specRel], { passed: 1, failed: 0, skipped: 0 })
+
+      // Case B: harnessDir is real path, Vitest JSON emits symlink path
+      const symJsonB = join(tmpRoot, 'sym-b.vitest.json')
+      writeFileSync(symJsonB, JSON.stringify({
+        testResults: [{
+          name: join(symlinkHarness, specRel),
+          assertionResults: [{ status: 'passed', fullName: 'renders diff', title: 'renders diff' }],
+        }],
+      }))
+      const parsedB = parseVitestJsonReport(symJsonB, realpathSync(realHarness))
+      assert.deepEqual(parsedB.executedTestIds, [specRel])
+    }
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true })
+  }
+})
+
+test('P1-1: Nightly Gate (--verify-gate --platform nightly) enforces all 10 Nightly jobs, Linux+Windows shard reconciliation, and dispatch-only optional skips', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'wisle-nightly-gate-'))
+  try {
+    const planFile = join(tmpDir, 'ci-plan.json')
+    const reportsDir = join(tmpDir, 'shard-reports')
+    const nightlyPlan = createPlan({ intent: 'nightly' }, { maxShards: 2 })
+    writeFileSync(planFile, `${JSON.stringify(nightlyPlan, null, 2)}\n`, 'utf8')
+
+    const nightlyJobs = selectJobs(nightlyPlan, 'nightly')
+    assert.deepEqual(
+      nightlyJobs.map((j) => j.id),
+      [
+        'plan',
+        'linux-build',
+        'linux-harness-source',
+        'linux-harness-built',
+        'harness-assembly',
+        'windows-build',
+        'windows-harness',
+        'linux-desktop',
+        'macos-desktop',
+        'windows-packaging-smoke',
+      ],
+    )
+
+    const allNightlyShards = [
+      ...nightlyPlan.shards['linux-source'],
+      ...nightlyPlan.shards['linux-built'],
+      ...nightlyPlan.shards['windows-source'],
+      ...nightlyPlan.shards['windows-native'],
+    ]
+    assert.ok(allNightlyShards.length >= 4, 'nightly plan must contain Linux source/built + Windows shards')
+
+    // Write nested shard reports matching `gh run download --pattern "nightly-shard-report-*"`
+    for (const shard of allNightlyShards) {
+      const shardDir = join(reportsDir, `nightly-shard-report-${shard.id}`)
+      mkdirSync(shardDir, { recursive: true })
+      writeFileSync(join(shardDir, `${shard.id}.json`), JSON.stringify({
+        shardId: shard.id,
+        runtimeClass: shard.runtimeClass,
+        plannedTestIds: shard.testIds,
+        discoveredTestIds: shard.testIds,
+        executedTestIds: shard.testIds,
+        skippedTests: [],
+        fileStats: Object.fromEntries(shard.testIds.map((id) => [id, { passed: 1, failed: 0, skipped: 0 }])),
+        passedCount: shard.testIds.length,
+        failedCount: 0,
+        skippedCount: 0,
+        exitCode: 0,
+        durationMs: 100,
+      }))
+    }
+
+    const allOkResults = Object.fromEntries(nightlyJobs.map((j) => [j.id, { result: 'success' }]))
+    const runNightlyGate = (results, extraEnv = {}) => spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--verify-gate',
+      '--platform', 'nightly',
+      '--plan', planFile,
+      '--reports-dir', reportsDir,
+    ], {
+      env: { ...process.env, RESULTS: JSON.stringify(results), EVENT_NAME: 'schedule', ...extraEnv },
+      encoding: 'utf8',
+    })
+
+    // 1. All 10 jobs green + all Linux & Windows shard reports reconciled -> PASS
+    const passRes = runNightlyGate(allOkResults)
+    assert.equal(passRes.status, 0, passRes.stderr)
+
+    // 2. Missing harness-assembly or failed windows-harness -> FAIL
+    const missingAssembly = { ...allOkResults }
+    delete missingAssembly['harness-assembly']
+    assert.equal(runNightlyGate(missingAssembly).status, 1)
+    assert.equal(runNightlyGate({ ...allOkResults, 'windows-harness': { result: 'failure' } }).status, 1)
+
+    // 3. Schedule event rejects skipped macos-desktop -> FAIL
+    assert.equal(runNightlyGate({ ...allOkResults, 'macos-desktop': { result: 'skipped' } }).status, 1)
+
+    // 4. workflow_dispatch with INCLUDE_MACOS=false allows skipped macos-desktop -> PASS
+    const dispatchOk = runNightlyGate(
+      { ...allOkResults, 'macos-desktop': { result: 'skipped' } },
+      { EVENT_NAME: 'workflow_dispatch', INCLUDE_LINUX: 'true', INCLUDE_MACOS: 'false', INCLUDE_PACKAGING: 'true' },
+    )
+    assert.equal(dispatchOk.status, 0, dispatchOk.stderr)
+
+    // 5. workflow_dispatch NEVER allows skipping non-optional jobs like windows-harness -> FAIL
+    const dispatchBadSkip = runNightlyGate(
+      { ...allOkResults, 'windows-harness': { result: 'skipped' } },
+      { EVENT_NAME: 'workflow_dispatch', INCLUDE_LINUX: 'false', INCLUDE_MACOS: 'false', INCLUDE_PACKAGING: 'false' },
+    )
+    assert.equal(dispatchBadSkip.status, 1)
+
+    // 6. Missing a single shard report fails closed (I-09)
+    const droppedShard = allNightlyShards[allNightlyShards.length - 1]
+    rmSync(join(reportsDir, `nightly-shard-report-${droppedShard.id}`), { recursive: true, force: true })
+    const missingShardRes = runNightlyGate(allOkResults)
+    assert.equal(missingShardRes.status, 1)
+    assert.match(missingShardRes.stderr, new RegExp(`missing_shard_report:${droppedShard.id}`))
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
 })

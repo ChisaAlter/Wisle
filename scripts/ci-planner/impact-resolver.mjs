@@ -58,6 +58,7 @@ const MOTION_PATH_RE = /^(?:src\/main\/(?:native-window-motion|window-|index\.js
 const WINDOWS_NATIVE_WISLE_RE = /^(?:src\/shared\/(?:file-lock|process-tree|dsh-install-anchor)\.js|src\/native\/|src\/main\/(?:wisle-desktop-host|dsh-cli-runner|parent-lifeline))/
 const TYPECHECK_SOURCE_RE = /^(?:tsconfig\.check(?:\.(?:dom|launcher|pet))?\.json|(?:src\/(?:shared|preload|main|main-launcher|host|launcher|renderer|whale-ui)\/|mobile\/web\/|types\/).+)$/
 const DYNAMIC_PLUGIN_REGISTRY_RE = /^(?:src\/shared\/harness-desktop-forks.*\.js|vendor\/deepseek-harness\/packages\/(?:bundle\/[^/]+\/(?:cordis\.patch\.yml|presets\/.+\.yml)|boot\/plugin-manager\/|client\/modules\/|extensions\/cordis-client-runner\/))/
+const VENDOR_TOP_LEVEL_FILE_RE = /^vendor\/[^/]+$/
 
 /** @param {WindowsTier} a @param {WindowsTier} b @returns {WindowsTier} */
 function maxTier(a, b) {
@@ -73,7 +74,7 @@ function isAgentPolicyPath(path) {
 }
 
 /** @param {string} path */
-export function isIgnoredDocPath(path) {
+function isIgnoredDocPath(path) {
   if (isAgentPolicyPath(path)) return false
   return /^(?:docs\/|\.agents\/)/.test(path)
     || (path.startsWith('.cursor/') && !path.startsWith('.cursor/rules/'))
@@ -225,7 +226,7 @@ function classifyProductAndSurfacePath(path, ctx) {
   if (/^(?:electron-builder.*\.yml|build\/|assets\/icon)/.test(path)) {
     ctx.domains.packaging = true
   }
-  if (/^(?:eslint\.config\.mjs|eslint-suppressions\.json)$/.test(path) || path.startsWith('vendor/')) {
+  if (/^(?:eslint\.config\.mjs|eslint-suppressions\.json)$/.test(path) || isVendorPluginPath(path) || VENDOR_TOP_LEVEL_FILE_RE.test(path)) {
     ctx.domains.product = true
     ctx.domains.tools = true
   }

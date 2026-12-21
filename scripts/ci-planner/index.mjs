@@ -127,6 +127,37 @@ function buildWindowsJobPlans(impact, windowsHarnessShards) {
 }
 
 /**
+ * Build Nightly (`ci-nightly.yml`) JobPlans reconciling all Linux & Windows shards plus desktop/packaging checks.
+ * @param {ImpactResolution} impact
+ * @param {{
+ *   linuxSourceShards: ShardPlan[],
+ *   linuxBuiltShards: ShardPlan[],
+ *   windowsHarnessShards: ShardPlan[],
+ *   assemblyTests: TestDescriptor[],
+ * }} shardState
+ * @returns {JobPlan[]}
+ */
+function buildNightlyJobPlans(impact, { linuxSourceShards, linuxBuiltShards, windowsHarnessShards, assemblyTests }) {
+  const runLinuxSource = linuxSourceShards.length > 0
+  const runLinuxBuilt = linuxBuiltShards.length > 0
+  const runAssembly = impact.assemblyContracts.length > 0 || assemblyTests.length > 0 || impact.domains.harness
+  const runWindowsHarness = windowsHarnessShards.length > 0
+
+  return [
+    { id: 'plan', platform: 'nightly', required: true, skipAllowed: false, reason: 'always required (includes --audit-coverage)', needs: [] },
+    { id: 'linux-build', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly full Linux harness/whale-ui build', needs: ['plan'] },
+    { id: 'linux-harness-source', platform: 'nightly', required: runLinuxSource, skipAllowed: !runLinuxSource, reason: runLinuxSource ? `${linuxSourceShards.length} nightly Linux source shard(s)` : 'no linux-source tests planned', needs: ['plan'], shardIds: linuxSourceShards.map((s) => s.id) },
+    { id: 'linux-harness-built', platform: 'nightly', required: runLinuxBuilt, skipAllowed: !runLinuxBuilt, reason: runLinuxBuilt ? `${linuxBuiltShards.length} nightly Linux built shard(s)` : 'no linux-built tests planned', needs: ['plan', 'linux-build'], shardIds: linuxBuiltShards.map((s) => s.id) },
+    { id: 'harness-assembly', platform: 'nightly', required: runAssembly, skipAllowed: !runAssembly, reason: runAssembly ? `assembly contracts: ${impact.assemblyContracts.join(', ') || 'harness'}` : 'no assembly contracts affected', needs: ['plan', 'linux-build'] },
+    { id: 'windows-build', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly full Windows harness/whale-ui build', needs: ['plan'] },
+    { id: 'windows-harness', platform: 'nightly', required: runWindowsHarness, skipAllowed: !runWindowsHarness, reason: runWindowsHarness ? `${impact.windowsHarnessTier}: ${windowsHarnessShards.length} nightly Windows shard(s)` : 'no Windows harness tests planned', needs: ['plan', 'windows-build'], shardIds: windowsHarnessShards.map((s) => s.id) },
+    { id: 'linux-desktop', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly Linux desktop compatibility verification', needs: ['plan', 'linux-build'] },
+    { id: 'macos-desktop', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly macOS desktop compatibility verification', needs: ['plan'] },
+    { id: 'windows-packaging-smoke', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly Windows installer and launcher packaging smoke', needs: ['plan', 'windows-build'] },
+  ]
+}
+
+/**
  * Build the explicit JobPlan list for both `ci-core.yml` (linux) and `ci-windows.yml` (windows).
  * @param {ImpactResolution} impact
  * @param {{
@@ -228,12 +259,14 @@ export function createPlan(event = {}, snapshot = {}) {
   const windowsNativeShards = shardRuntimeGroup(windowsNativeTests, { ...shardOpts, runtimeClass: 'windows-native' })
   const windowsHarnessShards = [...windowsSourceShards, ...windowsNativeShards]
 
-  const jobs = buildJobPlans(impact, {
+  const shardState = {
     linuxSourceShards,
     linuxBuiltShards,
     windowsHarnessShards,
     assemblyTests,
-  })
+  }
+  const jobs = buildJobPlans(impact, shardState)
+  const nightlyJobs = buildNightlyJobPlans(impact, shardState)
 
   const canonicalBody = {
     planVersion: PLAN_VERSION,
@@ -260,6 +293,7 @@ export function createPlan(event = {}, snapshot = {}) {
       'windows-native': windowsNativeShards,
     },
     jobs,
+    nightlyJobs,
   }
 
   return {

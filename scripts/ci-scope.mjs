@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createChangeSet } from './ci-planner/change-set.mjs'
-import { buildUnifiedGraph, computeReverseClosure, createEmptyGraph, addDependencyEdge, addGraphNode } from './ci-planner/repo-graph.mjs'
-import { isIgnoredDocPath, resolveImpact } from './ci-planner/impact-resolver.mjs'
+import { buildUnifiedGraph, computeReverseClosure } from './ci-planner/repo-graph.mjs'
+import { resolveImpact } from './ci-planner/impact-resolver.mjs'
 import { discoverTestInventory, WINDOWS_TOOLS_CONTRACT_TESTS } from './ci-planner/test-inventory.mjs'
 import {
   assertDiscoveredMatchesPlanned,
@@ -16,166 +16,7 @@ import {
 } from './ci-planner/sharding.mjs'
 import { auditCoverage, createPlan, formatGithubOutputs, selectJobs, verifyResults } from './ci-planner/index.mjs'
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean, android: boolean }} CiScope */
-/** @typedef {Map<string, ReadonlySet<string> | readonly string[]> | Record<string, ReadonlySet<string> | readonly string[]>} HarnessConsumerMap */
-/** @typedef {{ manual?: boolean, rootDir?: string, harnessConsumers?: HarnessConsumerMap | null }} SelectChecksOptions */
-
 const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const MAX_TARGETED_HARNESS_PACKAGES = 6
-const HARNESS_TARGET_RE = /^packages\/(?:client|host)\/[a-z0-9-]+$/
-
-/** @type {{ loaded: boolean, value: Map<string, Set<string>> | null }} */
-const defaultHarnessDepsCache = { loaded: false, value: null }
-
-/**
- * Load non-bundle reverse dependencies of `vendor/deepseek-harness` workspace packages.
- * Returns `null` (fail closed) if the workspace or any manifest cannot be read or parsed.
- * @param {string} [rootDir]
- * @returns {Map<string, Set<string>> | null}
- */
-export function loadHarnessReverseDeps(rootDir) {
-  const useDefault = rootDir === undefined
-  if (useDefault && defaultHarnessDepsCache.loaded) return defaultHarnessDepsCache.value
-  const resolvedRoot = useDefault ? DEFAULT_ROOT_DIR : resolve(rootDir)
-  const graph = buildUnifiedGraph({ rootDir: resolvedRoot, scanSource: false })
-  /** @type {Map<string, Set<string>> | null} */
-  let result = null
-  if (!graph.broken) {
-    result = new Map()
-    for (const [dep, consumers] of graph.reverseDeps) {
-      if (dep.startsWith('contract:') || dep.startsWith('wisle:') || dep.startsWith('packages/bundle/')) continue
-      /** @type {Set<string>} */
-      const filtered = new Set()
-      for (const consumer of consumers) {
-        if (consumer.startsWith('packages/bundle/') || consumer.startsWith('contract:') || consumer.startsWith('wisle:')) continue
-        filtered.add(consumer)
-      }
-      if (filtered.size > 0) result.set(dep, filtered)
-    }
-  }
-  if (useDefault) {
-    defaultHarnessDepsCache.loaded = true
-    defaultHarnessDepsCache.value = result
-  }
-  return result
-}
-
-/**
- * Build a minimal UnifiedGraph from an injected `HarnessConsumerMap` (for legacy callers/tests).
- * @param {HarnessConsumerMap | null} harnessConsumers
- * @returns {import('./ci-planner/repo-graph.mjs').UnifiedGraph}
- */
-function graphFromInjectedConsumers(harnessConsumers) {
-  const graph = createEmptyGraph()
-  if (harnessConsumers === null) {
-    graph.broken = true
-    graph.errors.push('injected_null_consumers')
-    return graph
-  }
-  const entries = harnessConsumers instanceof Map
-    ? [...harnessConsumers.entries()]
-    : Object.entries(harnessConsumers)
-  for (const [dep, consumers] of entries) {
-    addGraphNode(graph, { id: dep, kind: dep.startsWith('packages/bundle/') ? 'bundle' : 'package' })
-    for (const consumer of consumers) {
-      addGraphNode(graph, { id: consumer, kind: consumer.startsWith('packages/bundle/') ? 'bundle' : 'package' })
-      addDependencyEdge(graph, consumer, dep, 'injected')
-    }
-  }
-  return graph
-}
-
-/**
- * Legacy compatibility helper translating unified impact analysis to `CiScope` booleans.
- * Prefer `createPlan(event, snapshot)` for all new workflows and tooling.
- * @param {string[]} paths
- * @param {SelectChecksOptions} [options]
- * @returns {{ scope: CiScope, targetedPackages: string[] }}
- */
-function computeLegacyScope(paths, { manual = false, rootDir, harnessConsumers } = {}) {
-  if (manual) {
-    return {
-      scope: {
-        product: true,
-        packaging: true,
-        harness: true,
-        harness_full: true,
-        vendor_plugins: true,
-        whale_web: true,
-        remote: true,
-        tools: true,
-        motion: true,
-        android: true,
-      },
-      targetedPackages: [],
-    }
-  }
-
-  const graph = harnessConsumers !== undefined
-    ? graphFromInjectedConsumers(harnessConsumers)
-    : buildUnifiedGraph({ rootDir: rootDir ? resolve(rootDir) : DEFAULT_ROOT_DIR, scanSource: false })
-
-  const changeSet = createChangeSet({ intent: 'pull_request' }, { paths })
-  const impact = resolveImpact(changeSet, graph)
-  const affectedClientOrHost = impact.affectedPackages.filter((pkg) => HARNESS_TARGET_RE.test(pkg))
-  const hasOnlyTargetedLeaves = impact.domains.harness
-    && !impact.fallbackFull
-    && affectedClientOrHost.length > 0
-    && affectedClientOrHost.length === impact.affectedPackages.length
-    && affectedClientOrHost.length <= MAX_TARGETED_HARNESS_PACKAGES
-    && impact.directPackages.every((pkg) => HARNESS_TARGET_RE.test(pkg))
-    && paths.every((p) => isIgnoredDocPath(p) || p.startsWith('vendor/deepseek-harness/packages/client/') || p.startsWith('vendor/deepseek-harness/packages/host/') || !p.startsWith('vendor/deepseek-harness/'))
-
-  const harnessFull = impact.domains.harness && !hasOnlyTargetedLeaves
-  return {
-    scope: {
-      product: impact.domains.product,
-      packaging: impact.domains.packaging,
-      harness: impact.domains.harness,
-      harness_full: harnessFull,
-      vendor_plugins: impact.domains.vendorPlugins,
-      whale_web: impact.domains.whaleWeb || impact.domains.harness,
-      remote: impact.domains.remote,
-      tools: impact.domains.tools,
-      motion: impact.domains.motion,
-      android: impact.domains.android,
-    },
-    targetedPackages: hasOnlyTargetedLeaves ? affectedClientOrHost : [],
-  }
-}
-
-/**
- * @param {string[]} paths
- * @param {SelectChecksOptions} [options]
- * @returns {CiScope}
- */
-export function selectChecks(paths, options = {}) {
-  return computeLegacyScope(paths, options).scope
-}
-
-/**
- * @param {string[]} paths
- * @param {SelectChecksOptions} [options]
- * @returns {string}
- */
-export function selectHarnessTargets(paths, options = {}) {
-  const { scope, targetedPackages } = computeLegacyScope(paths, options)
-  if (!scope.harness || scope.harness_full) return ''
-  return targetedPackages.join(' ')
-}
-
-/**
- * @param {string} raw
- * @returns {string[]}
- */
-export function parseTargetedHarnessArgs(raw) {
-  const targets = String(raw || '').trim().split(/\s+/).filter(Boolean)
-  if (!targets.length) throw new Error('Expected at least one targeted harness package')
-  return targets.map((target) => {
-    if (!HARNESS_TARGET_RE.test(target)) throw new Error(`Invalid harness target: ${target}`)
-    return `${target}/`
-  })
-}
 
 /**
  * @param {string} baseManifest
@@ -187,30 +28,13 @@ export function versionChanged(baseManifest, headManifest) {
 }
 
 /**
- * Explicit event-scope projection (legacy compatibility; P0-2: ordinary `mainPush` no longer forces packaging/harness_full in new `createPlan`).
- * @param {CiScope} scope
- * @param {{ release?: boolean, mainPush?: boolean }} [options]
+ * Parse a CLI platform option into a valid `TargetPlatform`.
+ * @param {string | undefined} raw
+ * @returns {import('./ci-planner/gate-verifier.mjs').TargetPlatform}
  */
-export function applyEventScope(scope, { release = false } = {}) {
-  const result = { ...scope, release: Boolean(release) }
-  if (result.release) {
-    result.packaging = true
-    result.harness = true
-    result.harness_full = true
-    result.vendor_plugins = true
-    result.whale_web = true
-    result.remote = true
-    result.motion = true
-  }
-  return result
-}
-
-/**
- * @param {CiScope} scope
- * @param {boolean} release
- */
-export function applyReleaseScope(scope, release) {
-  return applyEventScope(scope, { release })
+function parseTargetPlatform(raw) {
+  if (raw === 'linux' || raw === 'windows' || raw === 'nightly') return raw
+  return 'all'
 }
 
 /**
@@ -234,8 +58,7 @@ function readOption(argv, flagName, envName) {
  * @param {string[]} argv
  */
 function runPlanCli(argv) {
-  const platformRaw = readOption(argv, '--platform', 'CI_PLATFORM') || 'all'
-  const platform = platformRaw === 'linux' || platformRaw === 'windows' ? platformRaw : 'all'
+  const platform = parseTargetPlatform(readOption(argv, '--platform', 'CI_PLATFORM'))
   const intent = readOption(argv, '--event', 'CI_EVENT_INTENT')
   const baseSha = readOption(argv, '--base', 'BASE_SHA')
   const headSha = readOption(argv, '--head', 'HEAD_SHA') || 'HEAD'
@@ -339,19 +162,48 @@ function runAssemblyContractsCli(argv) {
 }
 
 /**
- * Load optional shard execution reports from a directory.
+ * Load shard execution reports from a directory (supports both flat and nested `gh run download` layouts).
+ * Returns `undefined` only when no reports directory was specified; returns `[]` if specified but missing
+ * so Gate verification fails closed when shards were required.
  * @param {string | undefined} reportsDir
  * @returns {import('./ci-planner/sharding.mjs').ShardExecutionReport[] | undefined}
  */
 function loadShardReportsDir(reportsDir) {
-  if (!reportsDir || !existsSync(reportsDir)) return undefined
+  if (!reportsDir) return undefined
+  if (!existsSync(reportsDir)) return []
   /** @type {import('./ci-planner/sharding.mjs').ShardExecutionReport[]} */
   const reports = []
-  for (const name of readdirSync(reportsDir)) {
-    if (!name.endsWith('.json') || name.endsWith('.vitest.json')) continue
-    reports.push(JSON.parse(readFileSync(join(reportsDir, name), 'utf8')))
+  /** @param {string} dir */
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (entry.isFile() && entry.name.endsWith('.json') && !entry.name.endsWith('.vitest.json')) {
+        reports.push(JSON.parse(readFileSync(full, 'utf8')))
+      }
+    }
   }
+  walk(reportsDir)
   return reports
+}
+
+/**
+ * Resolve explicitly disabled optional Nightly jobs under `workflow_dispatch`.
+ * @param {string[]} argv
+ * @param {import('./ci-planner/gate-verifier.mjs').TargetPlatform} platform
+ * @returns {string[]}
+ */
+function resolveNightlyOptionalJobs(argv, platform) {
+  if (platform !== 'nightly') return []
+  const eventName = readOption(argv, '--event-name', 'EVENT_NAME') || process.env.GITHUB_EVENT_NAME || ''
+  if (eventName !== 'workflow_dispatch') return []
+  /** @type {string[]} */
+  const optional = []
+  if (process.env.INCLUDE_LINUX === 'false') optional.push('linux-desktop')
+  if (process.env.INCLUDE_MACOS === 'false') optional.push('macos-desktop')
+  if (process.env.INCLUDE_PACKAGING === 'false') optional.push('windows-packaging-smoke')
+  return optional
 }
 
 /**
@@ -359,8 +211,7 @@ function loadShardReportsDir(reportsDir) {
  * @param {string[]} argv
  */
 function runVerifyGateCli(argv) {
-  const platformRaw = readOption(argv, '--platform', 'CI_PLATFORM') || 'all'
-  const platform = platformRaw === 'linux' || platformRaw === 'windows' ? platformRaw : 'all'
+  const platform = parseTargetPlatform(readOption(argv, '--platform', 'CI_PLATFORM'))
   const planPath = readOption(argv, '--plan', 'CI_PLAN_PATH')
   const resultsRaw = readOption(argv, '--results-json', 'RESULTS')
   const reportsDir = readOption(argv, '--reports-dir', 'CI_REPORTS_DIR')
@@ -379,7 +230,8 @@ function runVerifyGateCli(argv) {
 
   const plan = JSON.parse(readFileSync(planPath, 'utf8'))
   const shardReports = loadShardReportsDir(reportsDir)
-  const verdict = verifyResults(plan, results, { platform, shardReports })
+  const optionalJobs = resolveNightlyOptionalJobs(argv, platform)
+  const verdict = verifyResults(plan, results, { platform, shardReports, optionalJobs })
 
   for (const item of verdict.checkedJobs) {
     console.log(`${item.id}: ${item.actual} (required=${item.required}, ok=${item.ok}) - ${item.message}`)
@@ -428,14 +280,7 @@ export {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const argv = process.argv.slice(2)
-  if (argv.includes('--run-targeted-harness')) {
-    const targets = parseTargetedHarnessArgs(process.env.HARNESS_TARGETS || '')
-    execFileSync(
-      process.execPath,
-      ['node_modules/pnpm/bin/pnpm.mjs', '--dir', 'vendor/deepseek-harness', 'exec', 'vitest', 'run', '--passWithNoTests', ...targets, '--maxWorkers', '2'],
-      { stdio: 'inherit' },
-    )
-  } else if (argv.includes('--run-harness-shard')) {
+  if (argv.includes('--run-harness-shard')) {
     runShardCli(argv)
   } else if (argv.includes('--run-assembly-contracts')) {
     runAssemblyContractsCli(argv)

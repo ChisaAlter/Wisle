@@ -1,12 +1,12 @@
 import { compareStrings } from './change-set.mjs'
 import { BUILT_REQUIRED_SPECS, WHALE_UI_REQUIRED_SPECS, WINDOWS_W0_SPECS } from './test-inventory.mjs'
 
-/** @typedef {'linux' | 'windows' | 'all'} TargetPlatform */
+/** @typedef {'linux' | 'windows' | 'nightly' | 'all'} TargetPlatform */
 /** @typedef {'success' | 'failure' | 'cancelled' | 'skipped' | string} JobResultStatus */
 /**
  * @typedef {{
  *   id: string,
- *   platform: 'linux' | 'windows',
+ *   platform: 'linux' | 'windows' | 'nightly',
  *   required: boolean,
  *   skipAllowed: boolean,
  *   reason: string,
@@ -24,10 +24,45 @@ import { BUILT_REQUIRED_SPECS, WHALE_UI_REQUIRED_SPECS, WINDOWS_W0_SPECS } from 
  * }} GateVerificationResult
  */
 
+const NIGHTLY_DISPATCH_OPTIONAL_JOBS = new Set([
+  'linux-desktop',
+  'macos-desktop',
+  'windows-packaging-smoke',
+])
+
+/**
+ * Derive canonical Nightly (`ci-nightly.yml`) JobPlans from shard/job metadata when
+ * `plan.nightlyJobs` is not already pre-populated on a synthetic plan object.
+ * @param {{ jobs: JobPlan[], shards?: Record<string, { id: string }[]> }} plan
+ * @returns {JobPlan[]}
+ */
+function deriveNightlyJobs(plan) {
+  const linuxSourceIds = (plan.shards?.['linux-source'] ?? []).map((s) => s.id)
+  const linuxBuiltIds = (plan.shards?.['linux-built'] ?? []).map((s) => s.id)
+  const windowsIds = [
+    ...(plan.shards?.['windows-source'] ?? []),
+    ...(plan.shards?.['windows-native'] ?? []),
+  ].map((s) => s.id)
+  const assemblyRequired = plan.jobs.some((j) => j.id === 'harness-assembly' && j.required)
+
+  return [
+    { id: 'plan', platform: 'nightly', required: true, skipAllowed: false, reason: 'always required (includes --audit-coverage)', needs: [] },
+    { id: 'linux-build', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly full Linux harness/whale-ui build', needs: ['plan'] },
+    { id: 'linux-harness-source', platform: 'nightly', required: linuxSourceIds.length > 0, skipAllowed: linuxSourceIds.length === 0, reason: linuxSourceIds.length > 0 ? `${linuxSourceIds.length} nightly Linux source shard(s)` : 'no linux-source tests planned', needs: ['plan'], shardIds: linuxSourceIds },
+    { id: 'linux-harness-built', platform: 'nightly', required: linuxBuiltIds.length > 0, skipAllowed: linuxBuiltIds.length === 0, reason: linuxBuiltIds.length > 0 ? `${linuxBuiltIds.length} nightly Linux built shard(s)` : 'no linux-built tests planned', needs: ['plan', 'linux-build'], shardIds: linuxBuiltIds },
+    { id: 'harness-assembly', platform: 'nightly', required: assemblyRequired, skipAllowed: !assemblyRequired, reason: assemblyRequired ? 'nightly harness assembly verification' : 'no assembly contracts affected', needs: ['plan', 'linux-build'] },
+    { id: 'windows-build', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly full Windows harness/whale-ui build', needs: ['plan'] },
+    { id: 'windows-harness', platform: 'nightly', required: windowsIds.length > 0, skipAllowed: windowsIds.length === 0, reason: windowsIds.length > 0 ? `${windowsIds.length} nightly Windows shard(s)` : 'no Windows harness tests planned', needs: ['plan', 'windows-build'], shardIds: windowsIds },
+    { id: 'linux-desktop', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly Linux desktop compatibility verification', needs: ['plan', 'linux-build'] },
+    { id: 'macos-desktop', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly macOS desktop compatibility verification', needs: ['plan'] },
+    { id: 'windows-packaging-smoke', platform: 'nightly', required: true, skipAllowed: false, reason: 'nightly Windows installer and launcher packaging smoke', needs: ['plan', 'windows-build'] },
+  ]
+}
+
 /**
  * Select the ordered JobPlan list for a specific platform workflow (`linux` = ci-core.yml,
- * `windows` = ci-windows.yml, or `all`).
- * @param {{ jobs: JobPlan[] }} plan
+ * `windows` = ci-windows.yml, `nightly` = ci-nightly.yml, or `all`).
+ * @param {{ jobs: JobPlan[], nightlyJobs?: JobPlan[], shards?: Record<string, { id: string }[]> }} plan
  * @param {TargetPlatform} [platform]
  * @returns {JobPlan[]}
  */
@@ -36,6 +71,11 @@ export function selectJobs(plan, platform = 'all') {
     throw new Error('Invalid ValidationPlan: missing jobs array')
   }
   if (platform === 'all') return [...plan.jobs]
+  if (platform === 'nightly') {
+    return Array.isArray(plan.nightlyJobs) && plan.nightlyJobs.length > 0
+      ? [...plan.nightlyJobs]
+      : deriveNightlyJobs(plan)
+  }
   if (platform !== 'linux' && platform !== 'windows') {
     throw new Error(`Invalid platform selector: ${String(platform)}`)
   }
@@ -231,11 +271,12 @@ function evaluateSingleJob(job, actual) {
  * - Missing, failed, cancelled, or unexpectedly skipped required jobs MUST fail.
  * - Only explicitly plan-allowed skipped jobs (`skipAllowed: true`) may be `skipped`.
  * - Any extra/unknown job that failed or was cancelled also fails the gate.
- * @param {{ planDigest?: string, jobs: JobPlan[], shards?: Record<string, { id: string, testIds: string[], requiresBuild?: boolean }[]> } | null | undefined} plan
+ * @param {{ planDigest?: string, jobs: JobPlan[], nightlyJobs?: JobPlan[], shards?: Record<string, { id: string, testIds: string[], requiresBuild?: boolean }[]> } | null | undefined} plan
  * @param {Record<string, { result?: string } | string> | { id: string, result: string }[] | null | undefined} executionReports
  * @param {{
  *   platform?: TargetPlatform,
  *   shardReports?: readonly import('./sharding.mjs').ShardExecutionReport[],
+ *   optionalJobs?: Iterable<string>,
  *   allowedSkipPatterns?: readonly string[],
  *   strictNoSkipFiles?: readonly string[],
  *   strictAllSkips?: boolean,
@@ -245,6 +286,7 @@ function evaluateSingleJob(job, actual) {
 export function verifyResults(plan, executionReports, {
   platform = 'all',
   shardReports,
+  optionalJobs = [],
   allowedSkipPatterns = [],
   strictNoSkipFiles = [],
   strictAllSkips = false,
@@ -253,7 +295,15 @@ export function verifyResults(plan, executionReports, {
     return { ok: false, platform, planDigest: '', checkedJobs: [], failures: ['missing_or_invalid_plan'] }
   }
 
-  const expectedJobs = selectJobs(plan, platform)
+  const optionalSet = platform === 'nightly'
+    ? new Set([...optionalJobs].filter((id) => NIGHTLY_DISPATCH_OPTIONAL_JOBS.has(id)))
+    : new Set()
+
+  const expectedJobs = selectJobs(plan, platform).map((job) => (
+    optionalSet.has(job.id)
+      ? { ...job, required: false, skipAllowed: true }
+      : job
+  ))
   const reports = normalizeExecutionReports(executionReports)
   /** @type {GateVerificationResult['checkedJobs']} */
   const checkedJobs = []
