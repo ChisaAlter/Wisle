@@ -308,7 +308,8 @@ test('I-07: Cordis service/inject, dynamic plugin registries, and ui-theme token
   const realGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
   assert.equal(realGraph.broken, false)
 
-  // ui-theme -> UI closure + token-mirrors -> src/shared, mobile/web, src/whale-ui -> android + web + motion + tools
+  // ui-theme -> bounded UI closure (<100 pkgs, <600 Linux files, Windows W0 <20 files)
+  // + token-mirrors -> src/shared, mobile/web, src/whale-ui -> android + web + motion + tools
   const themePlan = createPlan(
     { intent: 'pull_request' },
     {
@@ -317,8 +318,13 @@ test('I-07: Cordis service/inject, dynamic plugin registries, and ui-theme token
     },
   )
   const themeOut = formatGithubOutputs(themePlan, 'all')
+  const themeLinuxCount = [...themePlan.shards['linux-source'], ...themePlan.shards['linux-built']].reduce((a, s) => a + s.count, 0)
+  const themeWinCount = [...themePlan.shards['windows-source'], ...themePlan.shards['windows-native']].reduce((a, s) => a + s.count, 0)
   assert.ok(themePlan.assemblyContracts.includes('contract:token-mirrors'))
-  assert.ok(themePlan.affectedPackages.length > 5)
+  assert.ok(themePlan.affectedPackages.length > 5 && themePlan.affectedPackages.length < 100, `ui-theme fan-out must stay bounded, got ${themePlan.affectedPackages.length}`)
+  assert.ok(themeLinuxCount > 10 && themeLinuxCount < 600, `ui-theme Linux test count must stay bounded, got ${themeLinuxCount}`)
+  assert.equal(themePlan.windowsHarnessTier, 'W0', 'pure CSS/theme edit must stay Windows W0 smoke')
+  assert.ok(themeWinCount > 0 && themeWinCount < 20, `ui-theme Windows test count must stay <20, got ${themeWinCount}`)
   assert.equal(themeOut.run_tools, 'true')
   assert.equal(themeOut.run_web, 'true')
   assert.equal(themeOut.run_android, 'true')
@@ -391,10 +397,25 @@ test('I-08: real repo test inventory classifies every spec with owner, platforms
   assert.equal(nativeWin.windowsTier, 'W0')
   assert.deepEqual(nativeWin.platforms, ['windows'])
 
-  // Windows PR/main/nightly NEVER runs the 1,067 pure jsdom packages/client/* specs
+  // Windows PR/main/nightly NEVER runs pure jsdom packages/client/* specs, and fallback_full/nightly
+  // schedules ONLY Wisle-shipped suites (~1,400-1,800 Linux, ZERO scripts/*.spec.ts or website/tests/*;
+  // Windows W2 schedules only W0 ∪ W1 < 450 files).
   const nightlyPlan = createPlan({ intent: 'nightly' })
+  const allNightlyLinux = [...nightlyPlan.shards['linux-source'], ...nightlyPlan.shards['linux-built']].flatMap((s) => s.testIds)
   const allWindowsPlanned = [...nightlyPlan.shards['windows-source'], ...nightlyPlan.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.ok(allNightlyLinux.length >= 1400 && allNightlyLinux.length <= 1850, `Expected wisle-shipped Linux count in 1400..1850, got ${allNightlyLinux.length}`)
+  assert.equal(allNightlyLinux.some((id) => id.startsWith('scripts/') || id.startsWith('website/')), false, 'upstream-only repo-policy/website specs must not run in Wisle full gates')
+  assert.ok(allWindowsPlanned.length >= 150 && allWindowsPlanned.length < 450, `Expected Windows W2 W0∪W1 count in 150..450, got ${allWindowsPlanned.length}`)
   assert.equal(allWindowsPlanned.some((id) => id.startsWith('packages/client/')), false)
+
+  const fallbackPlan = createPlan({ intent: 'pull_request', baseSha: '' })
+  const fallbackLinux = [...fallbackPlan.shards['linux-source'], ...fallbackPlan.shards['linux-built']].flatMap((s) => s.testIds)
+  const fallbackWin = [...fallbackPlan.shards['windows-source'], ...fallbackPlan.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.equal(fallbackPlan.fallbackFull, true)
+  assert.equal(fallbackLinux.some((id) => id.startsWith('scripts/') || id.startsWith('website/')), false)
+  assert.ok(fallbackWin.length < 450, `fallback Windows W2 must stay <450 files, got ${fallbackWin.length}`)
+  assert.equal(fallbackWin.some((id) => id.startsWith('packages/client/')), false)
+
   assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.preBuild.includes('scripts/lib/windows-integrity.test.mjs'))
   assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.postBuild.includes('scripts/windows-sandbox-revoke.test.mjs'))
 })
@@ -721,11 +742,21 @@ test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_requ
   assert.equal(leafOut.windows_harness_tier, 'W0')
   assert.equal(leafOut.run_android, 'false')
 
-  // 3. ui-workspace -> transitive closure + bundle assembly, without spurious Android build
+  // 3. ui-workspace -> bounded transitive closure (<100 pkgs), bundle assembly, minimal Windows impact (<= 25 files), no spurious Android
   const ws = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/client/ui-workspace/src/index.ts'] })
-  assert.ok(ws.affectedPackages.length > 1)
+  const wsWinTests = [...ws.shards['windows-source'], ...ws.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.ok(ws.affectedPackages.length >= 10 && ws.affectedPackages.length < 100, `ui-workspace affected count must stay bounded, got ${ws.affectedPackages.length}`)
+  assert.ok(ws.affectedPackages.includes('packages/host/directory-picker-auto'))
+  assert.ok(wsWinTests.length > 0 && wsWinTests.length < 25, `ui-workspace Windows test count must stay minimal, got ${wsWinTests.length}`)
   assert.ok(ws.assemblyContracts.includes('packages/bundle/web-app'))
   assert.equal(formatGithubOutputs(ws, 'linux').run_android, 'false')
+
+  // 3b. packages/fs/tool-fs -> stays targeted (~13 pkgs, bounded Windows W1)
+  const toolFs = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/fs/tool-fs/src/index.ts'] })
+  const toolFsWinTests = [...toolFs.shards['windows-source'], ...toolFs.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.ok(toolFs.affectedPackages.length >= 1 && toolFs.affectedPackages.length < 30, `tool-fs affected count must stay targeted, got ${toolFs.affectedPackages.length}`)
+  assert.equal(toolFs.windowsHarnessTier, 'W1')
+  assert.ok(toolFsWinTests.length > 0 && toolFsWinTests.length < 60, `tool-fs Windows W1 count must stay bounded, got ${toolFsWinTests.length}`)
 
   // 4. Windows file lock logic -> source + Windows W1 native tests
   const lockPlan = createPlan({ intent: 'pull_request' }, { paths: ['src/shared/file-lock.js'] })

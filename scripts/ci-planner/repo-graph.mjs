@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, posix, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { compareStrings, normalizeRepoPath } from './change-set.mjs'
+import { loadTsconfigAliasMap, resolveImportToNode, scanEntrySource } from './repo-graph-scan.mjs'
 
 /** @typedef {'package' | 'bundle' | 'app' | 'vendor' | 'contract' | 'wisle'} GraphNodeKind */
 /**
@@ -39,13 +40,16 @@ import { compareStrings, normalizeRepoPath } from './change-set.mjs'
 
 const RUNTIME_DEP_FIELDS = /** @type {const} */ (['dependencies', 'peerDependencies', 'optionalDependencies'])
 const ENTRY_CANDIDATES = /** @type {const} */ (['src/index.ts', 'src/client/index.ts', 'src/host/index.ts'])
-const IMPORT_SPECIFIER_RE = /(?:from|import|require)\s*\(?['"]([^'"]+)['"]\)?/g
-const CORDIS_PROVIDE_RE = /(?:ctx\.provide\s*\(\s*['"]([a-zA-Z0-9_.-]+)['"]|static\s+(?:readonly\s+)?name\s*=\s*['"]([a-zA-Z0-9_.-]+)['"])/g
-const CORDIS_INJECT_ARRAY_RE = /(?:export\s+const|static(?:\s+readonly)?)\s+inject\s*=\s*\[([\s\S]*?)\]/g
-const CORDIS_INJECT_OBJ_RE = /(?:export\s+const|static(?:\s+readonly)?)\s+inject\s*=\s*\{([\s\S]*?)\}/g
-const STRING_LITERAL_RE = /['"]([a-zA-Z0-9_.-]+)['"]/g
-const OBJ_KEY_RE = /['"]?([a-zA-Z0-9_.-]+)['"]?\s*:/g
 const PATCH_PLUGIN_NAME_RE = /(@deepseek-ai\/[a-z0-9-]+|dsh-[a-z0-9-]+)/g
+const NON_EXPANDING_HUB_IDS = new Set([
+  'packages/api/remotes',
+  'packages/extensions/cordis-client-runner',
+])
+const ONE_HOP_ONLY_EDGE_KINDS = new Set([
+  'package-dev-dep',
+  'type-import',
+  'cordis-manifest',
+])
 
 /** @param {string} name */
 function isIgnoredDir(name) {
@@ -105,46 +109,6 @@ export function addDependencyEdge(graph, consumer, dependency, kind) {
   kinds.add(kind)
   depEdgeMap.set(consumer, kinds)
   graph.edgeKinds.set(dependency, depEdgeMap)
-}
-
-/**
- * Strip single-line and block comments from JSONC text while preserving strings.
- * @param {string} text
- * @returns {string}
- */
-function stripJsoncComments(text) {
-  let out = ''
-  let inStr = false
-  let esc = false
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i]
-    const next = text[i + 1]
-    if (inStr) {
-      out += ch
-      if (esc) esc = false
-      else if (ch === '\\') esc = true
-      else if (ch === '"') inStr = false
-      continue
-    }
-    if (ch === '"') {
-      inStr = true
-      out += ch
-      continue
-    }
-    if (ch === '/' && next === '/') {
-      while (i < text.length && text[i] !== '\n') i += 1
-      out += '\n'
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      i += 2
-      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1
-      i += 1
-      continue
-    }
-    out += ch
-  }
-  return out.replace(/,\s*([}\]])/g, '$1')
 }
 
 /**
@@ -225,95 +189,6 @@ function collectHarnessManifests(harnessDir) {
 
   manifests.sort((a, b) => compareStrings(a.rel, b.rel))
   return { manifests, errors }
-}
-
-/**
- * Extract Cordis service provides & injects and static import specifiers from entry source text.
- * @param {string} source
- * @returns {{ provides: string[], injects: string[], imports: string[] }}
- */
-function scanEntrySource(source) {
-  /** @type {Set<string>} */
-  const provides = new Set()
-  /** @type {Set<string>} */
-  const injects = new Set()
-  /** @type {Set<string>} */
-  const imports = new Set()
-
-  for (const m of source.matchAll(CORDIS_PROVIDE_RE)) {
-    const svc = m[1] || m[2]
-    if (svc) provides.add(svc)
-  }
-  for (const m of source.matchAll(CORDIS_INJECT_ARRAY_RE)) {
-    for (const lit of m[1].matchAll(STRING_LITERAL_RE)) {
-      if (lit[1]) injects.add(lit[1].split('.')[0])
-    }
-  }
-  for (const m of source.matchAll(CORDIS_INJECT_OBJ_RE)) {
-    for (const key of m[1].matchAll(OBJ_KEY_RE)) {
-      if (key[1]) injects.add(key[1].split('.')[0])
-    }
-  }
-  for (const m of source.matchAll(IMPORT_SPECIFIER_RE)) {
-    if (m[1]) imports.add(m[1])
-  }
-
-  return {
-    provides: [...provides].sort(compareStrings),
-    injects: [...injects].sort(compareStrings),
-    imports: [...imports].sort(compareStrings),
-  }
-}
-
-/**
- * Load tsconfig.base.json paths mapping alias -> target workspace node ID.
- * @param {string} harnessDir
- * @returns {Map<string, string>}
- */
-function loadTsconfigAliasMap(harnessDir) {
-  /** @type {Map<string, string>} */
-  const aliasToNode = new Map()
-  const tsconfigPath = join(harnessDir, 'tsconfig.base.json')
-  if (!existsSync(tsconfigPath)) return aliasToNode
-  try {
-    const raw = readFileSync(tsconfigPath, 'utf8')
-    const parsed = JSON.parse(stripJsoncComments(raw))
-    const pathsObj = parsed?.compilerOptions?.paths
-    if (!pathsObj || typeof pathsObj !== 'object') return aliasToNode
-    for (const [alias, targets] of Object.entries(pathsObj)) {
-      if (!Array.isArray(targets) || !targets.length) continue
-      const target = normalizeRepoPath(String(targets[0] || ''))
-      const pkgMatch = /^(packages\/[^/]+\/[^/]+|apps\/[^/]+|vendor\/im\/[^/]+|vendor\/[^/]+)(?:\/|$)/.exec(target)
-      if (!pkgMatch) continue
-      const cleanAlias = alias.replace(/\/\*$/, '')
-      aliasToNode.set(cleanAlias, pkgMatch[1])
-    }
-  } catch {
-    // Non-fatal here; tsconfig changes themselves trigger fail-closed fallback in impact-resolver.
-  }
-  return aliasToNode
-}
-
-/**
- * Resolve an import specifier from a workspace package to a target workspace node ID if local.
- * @param {string} fromRel
- * @param {string} entryRel
- * @param {string} specifier
- * @param {UnifiedGraph} graph
- * @param {Map<string, string>} aliasMap
- * @returns {string | null}
- */
-function resolveImportToNode(fromRel, entryRel, specifier, graph, aliasMap) {
-  if (specifier.startsWith('.')) {
-    const resolved = posix.normalize(posix.join(dirname(`${fromRel}/${entryRel}`), specifier))
-    const match = /^(packages\/[^/]+\/[^/]+|apps\/[^/]+|vendor\/im\/[^/]+|vendor\/[^/]+)(?:\/|$)/.exec(resolved)
-    return match && graph.nodes.has(match[1]) ? match[1] : null
-  }
-  const direct = graph.nameToNode.get(specifier) || aliasMap.get(specifier)
-  if (direct) return direct
-  const parts = specifier.split('/')
-  const pkgName = specifier.startsWith('@') && parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0]
-  return graph.nameToNode.get(pkgName) || aliasMap.get(pkgName) || null
 }
 
 /**
@@ -436,9 +311,13 @@ function wireSourceAndCordisEdges(graph, harnessDir, manifests) {
         }
         consumers.add(rel)
       }
-      for (const spec of scanned.imports) {
+      for (const spec of scanned.runtimeImports) {
         const target = resolveImportToNode(rel, entryRel, spec, graph, aliasMap)
         if (target) addDependencyEdge(graph, rel, target, 'static-import')
+      }
+      for (const spec of scanned.typeImports) {
+        const target = resolveImportToNode(rel, entryRel, spec, graph, aliasMap)
+        if (target) addDependencyEdge(graph, rel, target, 'type-import')
       }
     }
   }
@@ -711,10 +590,21 @@ export function unionGraphs(baseGraph, targetGraph) {
   return merged
 }
 
+/** @param {string} nodeId @returns {boolean} */
+function isNonExpandingHub(nodeId) {
+  return NON_EXPANDING_HUB_IDS.has(nodeId) || nodeId.startsWith('packages/test-support/')
+}
+
+/** @param {string} kind @returns {boolean} */
+function isTransitiveEdgeKind(kind) {
+  return !ONE_HOP_ONLY_EDGE_KINDS.has(kind) && !kind.startsWith('cordis-service:')
+}
+
 /**
  * Compute `affected = changed ∪ reverseClosure(changed)` on the unified graph.
  * Bundles (`packages/bundle/*`) are recorded as explicit assembly verification contracts
  * rather than dropped or exploded across unrelated sibling packages (I-06).
+ * Dev/type/Cordis-injection edges mark direct consumers affected (1-hop) without cascading across unrelated hubs.
  * Handles chains, cycles, and diamond dependencies deterministically (I-02).
  * @param {UnifiedGraph} graph
  * @param {Iterable<string>} seedNodes
@@ -760,14 +650,13 @@ export function computeReverseClosure(graph, seedNodes) {
   while (queue.length > 0) {
     const current = /** @type {string} */ (queue.shift())
     const currentKind = graph.nodes.get(current)?.kind
-    // Bundle nodes become assembly verification contracts; do not fan back out into unrelated packages
     if (currentKind === 'bundle') continue
+    if (isNonExpandingHub(current) && !directSeeds.has(current)) continue
 
     const consumers = graph.reverseDeps.get(current)
     if (!consumers) continue
     for (const consumer of [...consumers].sort(compareStrings)) {
       const kinds = [...(graph.edgeKinds.get(current)?.get(consumer) ?? ['dep'])].sort(compareStrings)
-      // Token-mirror generation depends on ui-theme's own CSS source, not unrelated transitive deps of ui-theme
       const isDirectOnlyTokenMirror = kinds.every((k) => k === 'token-mirror')
         && !directSeeds.has(current)
         && currentKind !== 'contract'
@@ -775,11 +664,7 @@ export function computeReverseClosure(graph, seedNodes) {
       if (isDirectOnlyTokenMirror) continue
       traversalEdges.push({ from: current, to: consumer, kinds })
       classifyIntoResult(consumer)
-      // Dev-only edges (`package-dev-dep`) mark the consumer's tests affected (1-hop),
-      // without falsely propagating into downstream consumers of that package's runtime API.
-      const hasTransitiveEdge = kinds.some((k) => k !== 'package-dev-dep')
-      if (!hasTransitiveEdge) continue
-      if (expanded.has(consumer)) continue
+      if (!kinds.some(isTransitiveEdgeKind) || expanded.has(consumer)) continue
       expanded.add(consumer)
       queue.push(consumer)
     }

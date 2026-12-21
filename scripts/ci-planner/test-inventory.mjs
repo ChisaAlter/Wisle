@@ -5,12 +5,14 @@ import { compareStrings, normalizeRepoPath } from './change-set.mjs'
 /** @typedef {'linux' | 'windows'} CiPlatform */
 /** @typedef {'W0' | 'W1' | 'W2' | 'none'} WindowsTier */
 /** @typedef {'linux-source' | 'linux-built' | 'windows-source' | 'windows-native'} RuntimeClass */
+/** @typedef {'wisle-shipped' | 'upstream-only'} TestScope */
 /**
  * @typedef {{
  *   id: string,
  *   project: 'thread-safe' | 'process-bound',
  *   path: string,
  *   owner: string,
+ *   scope: TestScope,
  *   platforms: CiPlatform[],
  *   requiresBuild: boolean,
  *   requiresWhaleUi: boolean,
@@ -147,6 +149,72 @@ const WINDOWS_W1_EXACT_SPECS = new Set([
   'packages/boot/app-boot/tests/desktop-pad.spec.ts',
 ])
 
+// Wisle-shipped Harness coverage boundary: 100% of legacy `test.yml#windows-harness` suites
+// plus all W0/W1 Windows-native areas & bundle assembly contracts. Upstream-only DSH repo-policy
+// specs (`scripts/*.spec.ts`, `website/tests/*`, unshipped experimental/vendor suites) remain
+// discovered for `--audit-coverage` (I-08) without polluting Wisle fallback/nightly gates.
+const WISLE_SHIPPED_OWNER_PREFIXES = [
+  'packages/client/',
+  'packages/host/',
+  'packages/llm/',
+  'packages/fs/',
+  'packages/workspace/',
+  'packages/session/',
+  'packages/shell/pwsh-',
+  'packages/shell/tool-pwsh',
+  'packages/shell/shell-env',
+  'packages/bundle/',
+]
+
+const WISLE_SHIPPED_EXACT_OWNERS = new Set([
+  'packages/extensions/cordis-client-runner',
+  'packages/experimental/agent-team-profile',
+  'packages/core/agent-loop',
+  'packages/core/session',
+  'packages/core/tools',
+  'packages/api/session-controller',
+  'packages/api/workspace-controller',
+  'packages/subagent/subagent',
+  'packages/subagent/tool-subagent',
+  'packages/subagent/tool-subagent-control',
+  'packages/subagent/subagent-dsh-sdk',
+  'packages/compaction/compaction-basic',
+  'packages/compaction/compaction-image-offload',
+  'packages/compaction/compaction-tool-result-pruner',
+  'packages/spill/spill-policy',
+  'packages/plan/plan-mode',
+  'packages/todo/tool-todo',
+  'packages/mcp/mcp-client',
+  'packages/lsp/lsp',
+  'packages/lsp/lsp-stdio',
+  'packages/lsp/tool-lsp',
+  'packages/team/tool-agent-team',
+  'packages/context/time-context',
+  'packages/skill/skill-filesystem',
+  'packages/subprocess/subprocess-local',
+  'packages/sandbox/sandbox-windows-acl',
+])
+
+const WISLE_SHIPPED_EXACT_SPECS = new Set([
+  'packages/experimental/client-ui-forge/tests/mount.client.spec.ts',
+  'packages/boot/app-boot/tests/desktop-market.spec.ts',
+  'packages/boot/app-boot/tests/desktop-pad.spec.ts',
+])
+
+/**
+ * Classify whether a Harness test belongs to Wisle's shipped coverage or upstream-only policy/unshipped suites.
+ * @param {string} id
+ * @param {string} owner
+ * @returns {TestScope}
+ */
+function resolveTestScope(id, owner) {
+  if (WISLE_SHIPPED_EXACT_SPECS.has(id) || WISLE_SHIPPED_EXACT_OWNERS.has(owner)) return 'wisle-shipped'
+  if (WISLE_SHIPPED_OWNER_PREFIXES.some((prefix) => owner === prefix || owner.startsWith(prefix))) {
+    return 'wisle-shipped'
+  }
+  return 'upstream-only'
+}
+
 /** @param {string} id */
 function isWindowsUnsupportedTest(id) {
   if (WINDOWS_UNSUPPORTED_EXACT_TESTS.has(id)) return true
@@ -257,6 +325,7 @@ function estimateTestDurationMs(id, project, durationWeights, fileBytes) {
 export function classifyTestFile(rawId, { durationWeights = {}, fileBytes = 0 } = {}) {
   const id = normalizeRepoPath(rawId)
   const owner = resolveTestOwner(id)
+  const scope = resolveTestScope(id, owner)
   const project = PROCESS_BOUND_TESTS.has(id) ? 'process-bound' : 'thread-safe'
   const requiresWhaleUi = WHALE_UI_REQUIRED_SPECS.has(id)
   const requiresBuild = BUILT_REQUIRED_SPECS.has(id) || requiresWhaleUi || owner.startsWith('packages/bundle/')
@@ -270,6 +339,7 @@ export function classifyTestFile(rawId, { durationWeights = {}, fileBytes = 0 } 
     project,
     path: `vendor/deepseek-harness/${id}`,
     owner,
+    scope,
     platforms,
     requiresBuild,
     requiresWhaleUi,

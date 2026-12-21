@@ -21,6 +21,24 @@ const PLAN_VERSION = 2
 const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
 /**
+ * Determine whether a Windows-supported test should be included under the planned W0/W1/W2 tier.
+ * @param {TestDescriptor} test
+ * @param {import('./test-inventory.mjs').WindowsTier} tier
+ * @param {boolean} inAffected
+ * @returns {boolean}
+ */
+function shouldRunOnWindows(test, tier, inAffected) {
+  if (!test.platforms.includes('windows')) return false
+  if (tier === 'W2') {
+    const inW2Native = test.scope === 'wisle-shipped' && (test.windowsTier === 'W0' || test.windowsTier === 'W1')
+    return inW2Native || (test.windowsTier === 'W1' && inAffected)
+  }
+  if (tier === 'W1') return test.windowsTier === 'W0' || (test.windowsTier === 'W1' && inAffected)
+  if (tier === 'W0') return test.windowsTier === 'W0'
+  return false
+}
+
+/**
  * Select Linux and Windows test subsets from the discovered inventory based on ImpactResolution.
  * Guarantees strict monotonicity: wider impact / higher tier is always a superset of narrower impact (I-03).
  * Never schedules pure jsdom `packages/client/*` on Windows PR/main (only W0/W1 native areas on PR/main).
@@ -42,40 +60,16 @@ function selectPlannedTests(inventory, impact, changeSet) {
   const assemblyTests = []
 
   for (const test of inventory) {
-    // Bundle assembly tests are handled via assemblyContracts (I-06)
     if (test.owner.startsWith('packages/bundle/')) {
-      if (isFullLinux || assemblySet.has(test.owner)) {
-        assemblyTests.push(test)
-      }
+      if (isFullLinux || assemblySet.has(test.owner)) assemblyTests.push(test)
       continue
     }
 
     const inAffected = affectedPkgSet.has(test.owner)
-
-    // Linux test selection
-    if (test.platforms.includes('linux')) {
-      if (isFullLinux || (impact.domains.harness && inAffected)) {
-        linuxTests.push(test)
-      }
-    }
-
-    // Windows W0 / W1 / W2 native boundary selection
-    if (test.platforms.includes('windows')) {
-      if (impact.windowsHarnessTier === 'W2') {
-        // W2: Full Windows-compatible matrix (excluding pure jsdom packages/client/* unless explicitly built/targeted)
-        if (!test.owner.startsWith('packages/client/')) {
-          windowsTests.push(test)
-        }
-      } else if (impact.windowsHarnessTier === 'W1') {
-        if (test.windowsTier === 'W0' || (test.windowsTier === 'W1' && inAffected)) {
-          windowsTests.push(test)
-        }
-      } else if (impact.windowsHarnessTier === 'W0') {
-        if (test.windowsTier === 'W0') {
-          windowsTests.push(test)
-        }
-      }
-    }
+    const runOnLinux = test.platforms.includes('linux')
+      && ((isFullLinux && test.scope === 'wisle-shipped') || (impact.domains.harness && inAffected))
+    if (runOnLinux) linuxTests.push(test)
+    if (shouldRunOnWindows(test, impact.windowsHarnessTier, inAffected)) windowsTests.push(test)
   }
 
   return { linuxTests, windowsTests, assemblyTests }
