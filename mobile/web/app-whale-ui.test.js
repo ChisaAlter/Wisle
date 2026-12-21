@@ -162,10 +162,12 @@ function createFakeEnv() {
 
     querySelectorAll(selector) {
       const out = [];
+      const isClass = selector.startsWith('.');
+      const target = isClass ? selector.slice(1) : selector.toUpperCase();
       const walk = (node) => {
         for (const child of node.children || []) {
           if (child.nodeType === 1) {
-            if (child.tagName === selector.toUpperCase()) out.push(child);
+            if (isClass ? child.classList.contains(target) : child.tagName === target) out.push(child);
             walk(child);
           }
         }
@@ -280,6 +282,8 @@ const savedGlobals = {
   document: globalThis.document,
   localStorage: globalThis.localStorage,
   getComputedStyle: globalThis.getComputedStyle,
+  IntersectionObserver: globalThis.IntersectionObserver,
+  fetch: globalThis.fetch,
   navigatorDescriptor: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
 };
 
@@ -300,6 +304,8 @@ function restoreGlobals() {
   globalThis.document = savedGlobals.document;
   globalThis.localStorage = savedGlobals.localStorage;
   globalThis.getComputedStyle = savedGlobals.getComputedStyle;
+  globalThis.IntersectionObserver = savedGlobals.IntersectionObserver;
+  globalThis.fetch = savedGlobals.fetch;
   if (savedGlobals.navigatorDescriptor) {
     Object.defineProperty(globalThis, 'navigator', savedGlobals.navigatorDescriptor);
   }
@@ -324,10 +330,65 @@ const { foldEvents } = await import('./conversation/fold.js');
 const { sendPrompt } = await import('./app/session-actions.js?v=20261117-app-split');
 const { handle, AppCommands } = await import('./app/events.js?v=20261117-app-split');
 handle(AppCommands.SESSION_SEND_PROMPT, sendPrompt);
-const { state, store } = contextMod;
+const { state, store, logEl } = contextMod;
+const { WHALE_UI_HIBERNATE_ROOT_MARGIN, WHALE_UI_MAX_ACTIVE_FRAMES } = await import('./ui/whale-ui-hibernation.js');
+
+function installMockIntersectionObserver() {
+  const instances = [];
+  class MockIntersectionObserver {
+    constructor(callback, options = {}) {
+      this.callback = callback;
+      this.options = options;
+      this.observed = new Set();
+      this.disconnected = false;
+      instances.push(this);
+    }
+
+    observe(target) {
+      this.observed.add(target);
+    }
+
+    unobserve(target) {
+      this.observed.delete(target);
+    }
+
+    disconnect() {
+      this.disconnected = true;
+      this.observed.clear();
+    }
+
+    takeRecords() {
+      return [];
+    }
+  }
+  env.win.IntersectionObserver = MockIntersectionObserver;
+  globalThis.IntersectionObserver = /** @type {any} */ (MockIntersectionObserver);
+  return {
+    instances,
+    trigger(target, isIntersecting) {
+      for (const observer of instances) {
+        if (!observer.disconnected && observer.observed.has(target)) {
+          observer.callback([{ target, isIntersecting, intersectionRatio: isIntersecting ? 1 : 0 }], observer);
+        }
+      }
+    },
+  };
+}
+
+function dispatchViewerMessage(iframe, instanceId, payload) {
+  env.win.dispatchEvent({
+    type: 'message',
+    source: iframe.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId, ...payload },
+  });
+}
 
 beforeEach(() => {
   installGlobals();
+  delete env.win.IntersectionObserver;
+  globalThis.IntersectionObserver = undefined;
+  globalThis.fetch = savedGlobals.fetch;
+  env.doc.activeElement = null;
   env.localStorage.clear();
   resetWhaleUiCards();
   state.sessionId = 'sess-1';
@@ -337,6 +398,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  env.doc.activeElement = null;
+  delete env.win.IntersectionObserver;
   resetWhaleUiCards();
   restoreGlobals();
 });
@@ -791,4 +854,315 @@ test('persisted callId prevents historical state-patch replay from overwriting n
   assert.equal(reloadedIframe.postedMessages.length, 0);
   const storedAfterReplay = JSON.parse(env.localStorage.getItem('whale-ui:state:v2:sess-reload:tool:ui-1'));
   assert.deepEqual(storedAfterReplay.state.values, { $budget: 8000, $note: 'user-edit' });
+});
+
+test('off-screen hibernation preserves height, tears down iframe, and scroll-back restores persisted InteractionState', () => {
+  const io = installMockIntersectionObserver();
+  const card = whaleUiCardNode({
+    cardKey: 'tool:trip-planner',
+    language: 'whale-ui',
+    program: 'Title("Trip Planner")',
+    streaming: false,
+  });
+  const initialIframe = card.querySelector('iframe');
+  const previewWrap = card.querySelector('.whale-ui-preview');
+  assert.ok(initialIframe);
+  assert.ok(previewWrap);
+
+  assert.equal(io.instances.length, 1);
+  assert.equal(io.instances[0].options.root, logEl);
+  assert.equal(io.instances[0].options.rootMargin, WHALE_UI_HIBERNATE_ROOT_MARGIN);
+  assert.equal(io.instances[0].observed.has(card), true);
+
+  const instanceId = 'sess-1:tool:trip-planner';
+  dispatchViewerMessage(initialIframe, instanceId, { type: 'ready' });
+  dispatchViewerMessage(initialIframe, instanceId, { type: 'height', height: 460 });
+  assert.equal(initialIframe.style.height, '460px');
+
+  const editedState = {
+    format: 'whale-ui-state',
+    version: 1,
+    values: { $days: 5, $selectedMarker: 'kyoto', $sortBy: 'price', $flipped: true },
+  };
+  dispatchViewerMessage(initialIframe, instanceId, { type: 'state', state: editedState });
+  initialIframe.postedMessages.length = 0;
+
+  // Scroll card off-screen -> hibernate with preserved height and restrained placeholder.
+  io.trigger(card, false);
+  assert.equal(card.dataset.hibernated, 'true');
+  assert.equal(card.querySelector('iframe'), null, 'iframe must be torn down while hibernated');
+  assert.equal(previewWrap.style.height, '460px', 'wrapper height must be locked to prevent scroll jumps');
+  assert.equal(previewWrap.style.minHeight, '460px');
+  const placeholder = card.querySelector('.whale-ui-placeholder');
+  const resumeBtn = card.querySelector('.whale-ui-placeholder-btn');
+  assert.ok(placeholder, 'placeholder must render while hibernated');
+  assert.ok(resumeBtn, 'placeholder resume button must render while hibernated');
+  assert.match(resumeBtn.getAttribute('aria-label') || '', /Trip Planner/);
+
+  // Context broadcasts & state-patches while hibernated must stay safe and persist without mounting.
+  store.scheme = 'dark';
+  broadcastWhaleUiTheme();
+  assert.equal(initialIframe.postedMessages.length, 0);
+  const patchRes = applyWhaleUiStatePatchCall({
+    sessionId: 'sess-1',
+    callId: 'patch-while-hibernated',
+    targetId: instanceId,
+    patch: { $budget: 9200 },
+  });
+  assert.equal(patchRes.applied, true);
+  assert.equal(card.querySelector('iframe'), null);
+
+  // Scroll card back into margin -> remount iframe and restore merged persisted InteractionState.
+  io.trigger(card, true);
+  assert.equal(card.dataset.hibernated, undefined);
+  assert.equal(card.querySelector('.whale-ui-placeholder'), null);
+  const wokenIframe = card.querySelector('iframe');
+  assert.ok(wokenIframe);
+  assert.notEqual(wokenIframe, initialIframe);
+  assert.equal(wokenIframe.style.height, '460px');
+  assert.equal(previewWrap.style.height, '');
+  assert.equal(previewWrap.style.minHeight, '460px');
+
+  dispatchViewerMessage(wokenIframe, instanceId, { type: 'ready' });
+  assert.equal(wokenIframe.postedMessages.length, 1);
+  const renderMsg = wokenIframe.postedMessages[0].msg;
+  assert.equal(renderMsg.type, 'render');
+  assert.equal(renderMsg.theme.appearance, 'dark');
+  assert.deepEqual(renderMsg.state, {
+    format: 'whale-ui-state',
+    version: 1,
+    values: { $days: 5, $selectedMarker: 'kyoto', $sortBy: 'price', $flipped: true, $budget: 9200 },
+  });
+
+  // Subsequent height measurement unlocks minHeight cleanly.
+  dispatchViewerMessage(wokenIframe, instanceId, { type: 'height', height: 480 });
+  assert.equal(wokenIframe.style.height, '480px');
+  assert.equal(previewWrap.style.minHeight, '');
+
+  resetWhaleUiCards();
+  assert.equal(io.instances[0].disconnected, true);
+});
+
+test('hibernated card stays asleep when viewing source and wakes with focus on placeholder click or focus', () => {
+  const io = installMockIntersectionObserver();
+  const card = whaleUiCardNode({
+    cardKey: 'tool:wake-click',
+    language: 'whale-ui',
+    program: 'Title("Interactive Map")',
+    streaming: false,
+  });
+  const instanceId = 'sess-1:tool:wake-click';
+  const iframe = card.querySelector('iframe');
+  dispatchViewerMessage(iframe, instanceId, { type: 'ready' });
+  dispatchViewerMessage(iframe, instanceId, {
+    type: 'state',
+    state: { format: 'whale-ui-state', version: 1, values: { $zoom: 12 } },
+  });
+
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), null);
+
+  // Toggling Source / Preview tabs must not wake a hibernated iframe.
+  const [previewTab, sourceTab] = card.querySelectorAll('button');
+  sourceTab.listeners.get('click')[0]();
+  assert.equal(card.dataset.mode, 'source');
+  assert.equal(card.querySelector('iframe'), null);
+  previewTab.listeners.get('click')[0]();
+  assert.equal(card.dataset.mode, 'preview');
+  assert.equal(card.querySelector('iframe'), null);
+
+  // Clicking the placeholder button wakes the iframe and focuses it once ready.
+  const resumeBtn = card.querySelector('.whale-ui-placeholder-btn');
+  resumeBtn.listeners.get('click')[0]();
+  const wokenByClick = card.querySelector('iframe');
+  assert.ok(wokenByClick);
+  let focusCalls = 0;
+  wokenByClick.focus = () => { focusCalls += 1; };
+  dispatchViewerMessage(wokenByClick, instanceId, { type: 'ready' });
+  assert.equal(focusCalls, 1);
+  assert.deepEqual(wokenByClick.postedMessages[0].msg.state, {
+    format: 'whale-ui-state',
+    version: 1,
+    values: { $zoom: 12 },
+  });
+
+  // Hibernate again and wake via keyboard focus on the placeholder button.
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), null);
+  const resumeBtnAgain = card.querySelector('.whale-ui-placeholder-btn');
+  resumeBtnAgain.listeners.get('focus')[0]();
+  const wokenByFocus = card.querySelector('iframe');
+  assert.ok(wokenByFocus);
+  let focusCalls2 = 0;
+  wokenByFocus.focus = () => { focusCalls2 += 1; };
+  dispatchViewerMessage(wokenByFocus, instanceId, { type: 'ready' });
+  assert.equal(focusCalls2, 1);
+});
+
+test('never hibernates cards that are streaming, focused, or have pending host actions or resource requests', async () => {
+  const io = installMockIntersectionObserver();
+  const card = whaleUiCardNode({
+    cardKey: 'tool:guarded',
+    language: 'whale-ui',
+    program: 'Title("Guarded")',
+    streaming: true,
+  });
+  const instanceId = 'sess-1:tool:guarded';
+  const iframe = card.querySelector('iframe');
+  dispatchViewerMessage(iframe, instanceId, { type: 'ready' });
+
+  // 1. Streaming card must NOT hibernate off-screen.
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), iframe);
+  assert.equal(card.dataset.hibernated, undefined);
+
+  // Settling streaming while still off-screen allows hibernation.
+  whaleUiCardNode({
+    cardKey: 'tool:guarded',
+    language: 'whale-ui',
+    program: 'Title("Guarded")',
+    streaming: false,
+  });
+  assert.equal(card.querySelector('iframe'), null);
+  assert.equal(card.dataset.hibernated, 'true');
+
+  // 2. Focused card (document.activeElement === iframe) must NOT hibernate.
+  io.trigger(card, true);
+  const liveIframe = card.querySelector('iframe');
+  assert.ok(liveIframe);
+  dispatchViewerMessage(liveIframe, instanceId, { type: 'ready' });
+  env.doc.activeElement = liveIframe;
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), liveIframe);
+  env.doc.activeElement = null;
+
+  // Focus event also protects until blur reconciles.
+  io.trigger(card, true);
+  liveIframe.listeners.get('focus')[0]();
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), liveIframe);
+  liveIframe.listeners.get('blur')[0]();
+  assert.equal(card.querySelector('iframe'), null);
+
+  // 3. Pending host action request protects card until response is delivered.
+  io.trigger(card, true);
+  const actionIframe = card.querySelector('iframe');
+  assert.ok(actionIframe);
+  dispatchViewerMessage(actionIframe, instanceId, { type: 'ready' });
+  let resolveAction;
+  const actionClient = {
+    hostRpc: (name) => {
+      if (name !== 'session.prompt') return Promise.resolve({ ok: true, value: { items: [], events: [] } });
+      return new Promise((resolve) => { resolveAction = resolve; });
+    },
+  };
+  Object.assign(state, {
+    transport: 'chisacode',
+    chisacode: { client: actionClient },
+    connPhase: 'online',
+    pendingApprovals: [],
+    sessions: [{ sessionId: 'sess-1' }],
+    attachments: [],
+    sendBusy: false,
+    promptIdentity: null,
+  });
+  dispatchViewerMessage(actionIframe, instanceId, {
+    type: 'action',
+    requestId: 'act-pending-1',
+    action: 'assistant',
+    message: 'run',
+  });
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), actionIframe, 'pending host action must prevent hibernation');
+  resolveAction({ ok: true, value: { accepted: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(actionIframe.postedMessages.some((m) => m.msg.type === 'action-response' && m.msg.requestId === 'act-pending-1'));
+  assert.equal(card.querySelector('iframe'), null, 'off-screen card should hibernate once pending action settles');
+
+  // 4. Pending resource request protects card until response is delivered.
+  io.trigger(card, true);
+  const resIframe = card.querySelector('iframe');
+  assert.ok(resIframe);
+  dispatchViewerMessage(resIframe, instanceId, { type: 'ready' });
+  const pendingFetches = [];
+  globalThis.fetch = /** @type {any} */ (() => new Promise((resolve) => { pendingFetches.push(resolve); }));
+  dispatchViewerMessage(resIframe, instanceId, {
+    type: 'resource',
+    requestId: 'res-pending-1',
+    path: '/api/wiki',
+    query: { title: 'Blue whale hibernation test' },
+  });
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), resIframe, 'pending resource request must prevent hibernation');
+  assert.equal(pendingFetches.length, 2);
+  for (const resolveFetch of pendingFetches) {
+    resolveFetch({ ok: true, json: async () => ({ coordinates: { lat: 35, lon: 139 }, items: [] }) });
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(resIframe.postedMessages.some((m) => m.msg.type === 'resource-response' && m.msg.requestId === 'res-pending-1'));
+  assert.equal(card.querySelector('iframe'), null, 'off-screen card should hibernate once resource request settles');
+});
+
+test('LRU cap bounds active iframes while prioritizing recently interacted and protected cards', () => {
+  installMockIntersectionObserver();
+  const cards = [];
+  for (let i = 1; i <= WHALE_UI_MAX_ACTIVE_FRAMES; i += 1) {
+    const card = whaleUiCardNode({
+      cardKey: `tool:lru-${i}`,
+      language: 'whale-ui',
+      program: `Title("Card ${i}")`,
+      streaming: i === 3,
+    });
+    const iframe = card.querySelector('iframe');
+    const instanceId = `sess-1:tool:lru-${i}`;
+    dispatchViewerMessage(iframe, instanceId, { type: 'ready' });
+    dispatchViewerMessage(iframe, instanceId, { type: 'height', height: 200 + i * 20 });
+    cards.push({ i, card, instanceId });
+  }
+  const activeCount = () => cards.filter((c) => c.card.querySelector('iframe') !== null).length;
+  assert.equal(activeCount(), WHALE_UI_MAX_ACTIVE_FRAMES);
+
+  // User interacts with Card 1 -> promotes Card 1 to MRU.
+  const card1Iframe = cards[0].card.querySelector('iframe');
+  dispatchViewerMessage(card1Iframe, cards[0].instanceId, {
+    type: 'state',
+    state: { format: 'whale-ui-state', version: 1, values: { $pinned: 'yes' } },
+  });
+
+  // Focus Card 2 (Card 3 is already streaming) -> both are protected from LRU eviction.
+  env.doc.activeElement = cards[1].card.querySelector('iframe');
+
+  // Mount Card 7 -> Card 4 (oldest unprotected & not recently interacted) is evicted with height preserved.
+  const card7 = whaleUiCardNode({
+    cardKey: 'tool:lru-7',
+    language: 'whale-ui',
+    program: 'Title("Card 7")',
+    streaming: false,
+  });
+  cards.push({ i: 7, card: card7, instanceId: 'sess-1:tool:lru-7' });
+  assert.equal(activeCount(), WHALE_UI_MAX_ACTIVE_FRAMES);
+  assert.ok(cards[0].card.querySelector('iframe'), 'recently interacted Card 1 must stay live');
+  assert.ok(cards[1].card.querySelector('iframe'), 'focused Card 2 must stay live');
+  assert.ok(cards[2].card.querySelector('iframe'), 'streaming Card 3 must stay live');
+  assert.equal(cards[3].card.querySelector('iframe'), null, 'oldest eligible Card 4 must be evicted');
+  assert.equal(cards[3].card.dataset.hibernated, 'true');
+  assert.equal(cards[3].card.querySelector('.whale-ui-preview').style.height, '280px');
+
+  // Mount Card 8 -> Card 5 is evicted next.
+  const card8 = whaleUiCardNode({
+    cardKey: 'tool:lru-8',
+    language: 'whale-ui',
+    program: 'Title("Card 8")',
+    streaming: false,
+  });
+  cards.push({ i: 8, card: card8, instanceId: 'sess-1:tool:lru-8' });
+  assert.equal(activeCount(), WHALE_UI_MAX_ACTIVE_FRAMES);
+  assert.equal(cards[4].card.querySelector('iframe'), null, 'next oldest eligible Card 5 must be evicted');
+
+  // Clicking Card 4's placeholder wakes Card 4 and evicts Card 6 to maintain the LRU cap.
+  cards[3].card.querySelector('.whale-ui-placeholder-btn').listeners.get('click')[0]();
+  assert.ok(cards[3].card.querySelector('iframe'), 'woken Card 4 must mount an iframe');
+  assert.equal(cards[5].card.querySelector('iframe'), null, 'Card 6 must be evicted to maintain active cap');
+  assert.equal(activeCount(), WHALE_UI_MAX_ACTIVE_FRAMES);
 });

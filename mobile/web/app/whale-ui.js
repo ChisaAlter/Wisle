@@ -7,8 +7,9 @@ import {
   routeWhaleUiStatePatchCall,
   savePersistedWhaleUiState,
 } from '../conversation/whale-ui-state.js';
+import { DEFAULT_WHALE_UI_HEIGHT, WHALE_UI_HIBERNATE_ROOT_MARGIN, WHALE_UI_MAX_ACTIVE_FRAMES, createWhaleUiHibernationController } from '../ui/whale-ui-hibernation.js';
 import { copyText, setToast } from './chrome.js?v=20261117-app-split';
-import { darkQuery, state, store } from './context.js?v=20261117-app-split';
+import { darkQuery, logEl, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, invoke } from './events.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { tabListNode } from './nodes.js?v=20261117-app-split';
@@ -38,33 +39,15 @@ const ALLOWED_WHALE_BUNDLES = new Set([
 const MAX_WHALE_RESOURCE_CACHE = 64;
 
 const WHALE_THEME_TOKEN_KEYS = [
-  '--dsw-alias-label-primary',
-  '--dsw-alias-label-secondary',
-  '--dsw-alias-label-tertiary',
-  '--dsw-alias-label-primary-foreground',
-  '--dsw-alias-bg-base',
-  '--dsw-alias-bg-layer-1',
-  '--dsw-alias-interactive-bg-hover',
-  '--dsw-alias-interactive-bg-active',
-  '--dsw-alias-border-l1',
-  '--dsw-alias-border-l2',
-  '--dsw-alias-state-business-primary',
-  '--dsw-alias-button-primary-fill',
-  '--dsw-alias-button-primary-hover',
-  '--dsw-alias-brand-primary',
-  '--dsw-alias-state-success-primary',
-  '--dsw-alias-state-warn-primary',
-  '--dsw-alias-state-error-primary',
-  '--dsw-static-green-500',
-  '--dsw-static-amber-500',
-  '--dsw-static-red-500',
-  '--dsw-font-family-base',
-  '--dsw-font-family',
-  '--ds-font-family-code',
-  '--dsw-font-family-code',
-  '--dsw-font-family-mono',
-  '--dsw-radius-sm',
-  '--dsw-radius-md',
+  '--dsw-alias-label-primary', '--dsw-alias-label-secondary', '--dsw-alias-label-tertiary',
+  '--dsw-alias-label-primary-foreground', '--dsw-alias-bg-base', '--dsw-alias-bg-layer-1',
+  '--dsw-alias-interactive-bg-hover', '--dsw-alias-interactive-bg-active',
+  '--dsw-alias-border-l1', '--dsw-alias-border-l2', '--dsw-alias-state-business-primary',
+  '--dsw-alias-button-primary-fill', '--dsw-alias-button-primary-hover', '--dsw-alias-brand-primary',
+  '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary', '--dsw-alias-state-error-primary',
+  '--dsw-static-green-500', '--dsw-static-amber-500', '--dsw-static-red-500',
+  '--dsw-font-family-base', '--dsw-font-family', '--ds-font-family-code',
+  '--dsw-font-family-code', '--dsw-font-family-mono', '--dsw-radius-sm', '--dsw-radius-md',
 ];
 
 const whaleUiInstances = new Map();
@@ -78,7 +61,18 @@ const whaleUiResourceCache = new Map();
 
 export const assistantUiRowCache = new Map();
 
+const whaleUiHibernation = createWhaleUiHibernationController({
+  getRoot: () => logEl || null,
+  locale: whaleUiLocale,
+  framePrefix: WHALE_FRAME_PREFIX,
+  viewerSrc: './whale-ui/viewer.html',
+  onTouch: touchWhaleUiEntry,
+  rootMargin: WHALE_UI_HIBERNATE_ROOT_MARGIN,
+  maxActiveFrames: WHALE_UI_MAX_ACTIVE_FRAMES,
+});
+
 export function resetWhaleUiCards() {
+  whaleUiHibernation.reset();
   whaleUiInstances.clear();
   whaleUiStateStore.clear();
   patchResults.clear();
@@ -90,6 +84,7 @@ function touchWhaleUiEntry(entry) {
   if (!entry?.instanceId) return;
   whaleUiInstances.delete(entry.instanceId);
   whaleUiInstances.set(entry.instanceId, entry);
+  whaleUiHibernation.touch(entry);
 }
 
 /**
@@ -107,7 +102,7 @@ export function applyWhaleUiStatePatchCall({ sessionId = state.sessionId || 'loc
     stateStore: whaleUiStateStore,
     onTouch: touchWhaleUiEntry,
     onPostPatch: (entry, validPatch) => {
-      if (entry.ready && entry.iframe.isConnected) {
+      if (entry.ready && entry.iframe?.isConnected) {
         postWhaleUiMessage(entry, { type: 'state-patch', patch: validPatch });
       }
     },
@@ -246,7 +241,7 @@ function postWhaleUiRender(entry) {
 function broadcastWhaleUiContext() {
   const payload = buildWhaleUiContextPayload();
   for (const entry of whaleUiInstances.values()) {
-    if (entry.ready && entry.iframe.isConnected) postWhaleUiMessage(entry, payload);
+    if (entry.ready && entry.iframe?.isConnected) postWhaleUiMessage(entry, payload);
   }
 }
 
@@ -563,9 +558,9 @@ async function handleWhaleUiAction(entry, data) {
   return { ok: false, error: `暂不支持此操作：${String(action)}` };
 }
 
-/** @param {string} instanceId */
-function initialWhaleUiState(instanceId) {
-  return whaleUiStateStore.get(instanceId) || readPersistedWhaleUiState(instanceId) || {};
+/** @param {string} instanceId @param {Record<string, any> | undefined} [fallback] */
+function initialWhaleUiState(instanceId, fallback = undefined) {
+  return readPersistedWhaleUiState(instanceId) ?? whaleUiStateStore.get(instanceId) ?? fallback ?? {};
 }
 
 /**
@@ -577,7 +572,7 @@ function handleWhaleUiViewerRequest(entry, data) {
   if (typeof requestId !== 'string') return;
   if (data.type === 'bundle') {
     const name = String(data.name || '');
-    loadWhaleUiBundleBase64(name)
+    whaleUiHibernation.trackPending(entry, loadWhaleUiBundleBase64(name)
       .then((base64) => { postWhaleUiMessage(entry, { type: 'bundle-response', requestId, name, base64 }); })
       .catch((error) => {
         postWhaleUiMessage(entry, {
@@ -586,18 +581,19 @@ function handleWhaleUiViewerRequest(entry, data) {
           name,
           error: error?.message || `无法加载组件资源 ${name}`,
         });
-      });
+      }));
     return;
   }
   if (data.type === 'resource') {
     const query = data.query && typeof data.query === 'object' ? data.query : {};
-    resolveWhaleUiResource(String(data.path || ''), query)
-      .then(({ status, body }) => { postWhaleUiMessage(entry, { type: 'resource-response', requestId, status, body }); });
+    whaleUiHibernation.trackPending(entry, resolveWhaleUiResource(String(data.path || ''), query)
+      .then(({ status, body }) => { postWhaleUiMessage(entry, { type: 'resource-response', requestId, status, body }); }));
     return;
   }
   if (data.type === 'action') {
-    handleWhaleUiAction(entry, data)
-      .then((result) => { postWhaleUiMessage(entry, { type: 'action-response', requestId, result }); });
+    touchWhaleUiEntry(entry);
+    whaleUiHibernation.trackPending(entry, handleWhaleUiAction(entry, data)
+      .then((result) => { postWhaleUiMessage(entry, { type: 'action-response', requestId, result }); }));
   }
 }
 
@@ -608,20 +604,24 @@ function handleWhaleUiViewerRequest(entry, data) {
  */
 function applyWhaleUiViewerEvent(entry, instanceId, data) {
   if (data.type === 'ready') {
+    entry.state = initialWhaleUiState(instanceId, entry.state);
     entry.ready = true;
     postWhaleUiRender(entry);
+    whaleUiHibernation.finishReadyFocus(entry);
     return;
   }
   if (data.type === 'height') {
-    const height = Math.max(60, Math.ceil(Number(data.height) || 0));
-    if (Number.isFinite(height) && height > 0) entry.iframe.style.height = `${height}px`;
+    whaleUiHibernation.recordHeight(entry, data.height);
     return;
   }
   if (data.type === 'title') {
     const title = typeof data.title === 'string' ? data.title.trim() : '';
     if (title) {
       entry.viewerTitle = title;
-      if (!entry.explicitTitle) entry.titleEl.textContent = title;
+      if (!entry.explicitTitle) {
+        entry.titleEl.textContent = title;
+        whaleUiHibernation.syncTitle(entry);
+      }
     }
     return;
   }
@@ -643,7 +643,7 @@ function handleWhaleUiWindowMessage(event) {
   if (!data || typeof data !== 'object' || data.channel !== WHALE_CHANNEL || data.version !== WHALE_VERSION) return;
   const instanceId = typeof data.instanceId === 'string' ? data.instanceId : '';
   const entry = whaleUiInstances.get(instanceId);
-  if (!entry || event.source !== entry.iframe.contentWindow) return;
+  if (!entry || !entry.iframe || event.source !== entry.iframe.contentWindow) return;
   applyWhaleUiViewerEvent(entry, instanceId, data);
 }
 
@@ -673,7 +673,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     existing.cardEl.dataset.streaming = existing.streaming ? 'true' : 'false';
     existing.titleEl.textContent = explicitTitle || existing.viewerTitle || (existing.streaming ? '正在生成交互界面…' : '交互界面');
     existing.sourceCode.textContent = program;
-    if (changed) postWhaleUiRender(existing);
+    if (whaleUiHibernation.onCardUpdated(existing, changed) && changed) postWhaleUiRender(existing);
     return existing.cardEl;
   }
 
@@ -710,16 +710,6 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
   const previewWrap = document.createElement('div');
   previewWrap.className = 'whale-ui-preview';
 
-  const iframe = document.createElement('iframe');
-  iframe.className = 'whale-ui-frame';
-  iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.setAttribute('referrerpolicy', 'no-referrer');
-  iframe.name = `${WHALE_FRAME_PREFIX}${instanceId}`;
-  iframe.title = explicitTitle || '交互界面';
-  iframe.style.height = '180px';
-  iframe.src = './whale-ui/viewer.html';
-  previewWrap.append(iframe);
-
   const sourcePre = document.createElement('pre');
   sourcePre.className = 'whale-ui-source md-code hidden';
   const sourceCode = document.createElement('code');
@@ -735,7 +725,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     cardKey,
     cardEl,
     titleEl,
-    iframe,
+    iframe: null,
     sourcePre,
     sourceCode,
     previewWrap,
@@ -748,6 +738,8 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     viewerTitle: '',
     state: initialWhaleUiState(instanceId),
     ready: false,
+    hibernated: false,
+    lastHeight: DEFAULT_WHALE_UI_HEIGHT,
   };
 
   const setMode = (mode) => {
@@ -767,8 +759,12 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
   copyBtn.addEventListener('click', () => {
     void copyText(entry.program, { done: '源码已复制' });
   });
+  cardEl.addEventListener('pointerdown', () => {
+    if (!entry.hibernated) touchWhaleUiEntry(entry);
+  });
 
   whaleUiInstances.set(instanceId, entry);
+  whaleUiHibernation.register(entry);
   return cardEl;
 }
 

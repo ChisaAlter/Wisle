@@ -2026,6 +2026,25 @@ button { cursor: pointer; }
 .whale-ui-frame {
   display: block; width: 100%; min-height: 120px; border: 0; background: transparent;
 }
+.whale-ui-placeholder {
+  box-sizing: border-box;
+  display: grid; place-items: center;
+  width: 100%; height: 100%; min-height: 120px; padding: 16px;
+  background: var(--dsw-alias-bg-module-platform);
+}
+.whale-ui-placeholder-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--mobile-touch-min); padding: 8px 14px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary);
+  font-size: 12px; line-height: 18px; font-weight: 500; cursor: pointer;
+}
+.whale-ui-placeholder-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
+}
+.whale-ui-placeholder-btn:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
 .whale-ui-source.md-code {
   margin: 0; border: 0; border-radius: 0; background: transparent;
 }
