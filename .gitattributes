@@ -1,16 +1,21 @@
-# Shell scripts must keep LF on Windows checkouts.
+# Shell scripts and Git hooks must keep LF on Windows checkouts.
 *.sh text eol=lf
+.githooks/* text eol=lf
 scripts/git-hooks/* text eol=lf
 docs/decisions/archived/** text eol=lf
 vendor/dsh-whale/assets/mascots/*.svg text eol=lf
 vendor/dsh-pad/** text eol=lf
-mobile/web/chisacode/daemon-client.bundle.js text eol=lf
-mobile/web/chisacode/daemon-client.bundle.js.map text eol=lf
-src/main/preview-guest-preload.bundle.js text eol=lf
-vendor/dsh-im/lib/client.js text eol=lf
-vendor/dsh-im/lib/index.js text eol=lf
-vendor/dsh-remote/lib/client.js text eol=lf
-vendor/dsh-usage-panel/lib/client.js text eol=lf
-vendor/dsh-usage-panel/lib/index.js text eol=lf
-vendor/dsh-whale/client/client.js text eol=lf
-vendor/dsh-cloud/client/client.js text eol=lf
+
+# Tracked generated bundles (never use merge=ours; regenerate from source on conflicts).
+mobile/web/chisacode/daemon-client.bundle.js text eol=lf linguist-generated=true
+mobile/web/chisacode/daemon-client.bundle.js.map text eol=lf linguist-generated=true
+src/main/preview-guest-preload.bundle.js text eol=lf linguist-generated=true
+dsh-acp/client/client.js text eol=lf linguist-generated=true
+dsh-acp/lib/vendor/** linguist-generated=true
+vendor/dsh-im/lib/client.js text eol=lf linguist-generated=true
+vendor/dsh-im/lib/index.js text eol=lf linguist-generated=true
+vendor/dsh-remote/lib/client.js text eol=lf linguist-generated=true
+vendor/dsh-usage-panel/lib/client.js text eol=lf linguist-generated=true
+vendor/dsh-usage-panel/lib/index.js text eol=lf linguist-generated=true
+vendor/dsh-whale/client/client.js text eol=lf linguist-generated=true
+vendor/dsh-cloud/client/client.js text eol=lf linguist-generated=true

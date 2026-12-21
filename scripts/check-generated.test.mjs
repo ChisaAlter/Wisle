@@ -6,9 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import { hashFileSet } from './check-vendor-provenance.mjs';
 import {
+  KNOWN_CLASSIFICATIONS,
+  KNOWN_TRACKING_POLICIES,
   checkGeneratedArtifacts,
+  loadRegistry,
   recordArtifact,
   registryPath,
+  repoRoot,
 } from './check-generated.mjs';
 
 function git(rootDir, args) {
@@ -182,4 +186,96 @@ test('the tracked-file sweep rejects unregistered bundles', async () => {
     const problems = await checkGeneratedArtifacts(dir);
     assert.ok(problems.some((p) => p.includes('"lib/app.bundle.js" is not registered')));
   });
+});
+
+test('governance metadata schema rejects unknown classification, trackingPolicy, or empty consumers', async () => {
+  await withRepo(REBUILD_FILES, {
+    'out/bundle.js': {
+      ...rebuildEntry(),
+      classification: 'unknown-class',
+      trackingPolicy: 'bad-policy',
+      consumers: [],
+    },
+  }, async (dir) => {
+    const problems = await checkGeneratedArtifacts(dir);
+    assert.ok(problems.some((p) => p.includes('unknown classification "unknown-class"')));
+    assert.ok(problems.some((p) => p.includes('unknown trackingPolicy "bad-policy"')));
+    assert.ok(problems.some((p) => p.includes('"consumers" must be a non-empty array')));
+  });
+
+  await withRepo(REBUILD_FILES, {
+    'out/bundle.js': {
+      ...rebuildEntry(),
+      classification: 'native-dsh-plugin-bundle',
+      trackingPolicy: 'tracked-deterministic-rebuild',
+      consumers: ['dsh-web-plugin-loader'],
+    },
+  }, async (dir) => {
+    const problems = await checkGeneratedArtifacts(dir);
+    assert.ok(problems.some((p) => p.includes('requires trackingPolicy "tracked-plugin-delivery"')));
+  });
+});
+
+test('rebuild check rejects non-deterministic builders that leak temp directory paths', async () => {
+  const leakyBuilder = `import fs from 'node:fs';
+fs.mkdirSync('out', { recursive: true });
+fs.writeFileSync('out/bundle.js', '// ' + process.cwd() + '\\nexport const v = 1;\\n');
+`;
+  await withRepo({
+    'src/in.js': 'export const v = 1;\n',
+    'scripts/build.mjs': leakyBuilder,
+    'out/bundle.js': '// /static/path\nexport const v = 1;\n',
+  }, { 'out/bundle.js': rebuildEntry() }, async (dir) => {
+    const problems = await checkGeneratedArtifacts(dir);
+    assert.ok(problems.some((p) => p.includes('embeds build temp directory path')));
+  });
+});
+
+test('repository registry governs all native dsh web plugin bundles and .gitattributes avoids merge=ours', () => {
+  const { data } = loadRegistry(repoRoot);
+  const entries = data.artifacts ?? {};
+  const classSet = new Set(KNOWN_CLASSIFICATIONS);
+  const policySet = new Set(KNOWN_TRACKING_POLICIES);
+
+  for (const [name, entry] of Object.entries(entries)) {
+    assert.ok(classSet.has(entry.classification), `${name} must declare a valid classification`);
+    assert.ok(policySet.has(entry.trackingPolicy), `${name} must declare a valid trackingPolicy`);
+    assert.ok(Array.isArray(entry.consumers) && entry.consumers.length > 0, `${name} must declare consumers`);
+  }
+
+  const nativePluginBundles = [
+    { artifact: 'dsh-acp/client/client.js', pkg: 'dsh-acp/package.json' },
+    { artifact: 'vendor/dsh-whale/client/client.js', pkg: 'vendor/dsh-whale/package.json' },
+    { artifact: 'vendor/dsh-cloud/client/client.js', pkg: 'vendor/dsh-cloud/package.json' },
+  ];
+  for (const { artifact, pkg } of nativePluginBundles) {
+    const entry = entries[artifact];
+    assert.ok(entry, `${artifact} must be registered in scripts/generated-artifacts.json`);
+    assert.equal(entry.kind, 'rebuild', `${artifact} must use isolated deterministic rebuild verification`);
+    assert.equal(entry.classification, 'native-dsh-plugin-bundle');
+    assert.equal(entry.trackingPolicy, 'tracked-plugin-delivery');
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(repoRoot, pkg), 'utf8'));
+    assert.equal(pkgJson.exports?.['./client'], './client/client.js', `${pkg} exports["./client"] must stay ./client/client.js`);
+    assert.ok(fs.existsSync(path.join(repoRoot, artifact)), `${artifact} must stay tracked on disk for native dsh web loading`);
+  }
+  assert.match(entries['vendor/dsh-whale/client/client.js'].rebuildCommand, /--no-minify/, 'dsh-whale rebuildCommand must include --no-minify for NODE_ENV=production parity');
+
+  const gitattributesLines = fs.readFileSync(path.join(repoRoot, '.gitattributes'), 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+  for (const line of gitattributesLines) {
+    assert.doesNotMatch(line, /\bmerge=ours\b/i, `.gitattributes must never use merge=ours: ${line}`);
+  }
+  for (const required of [
+    'vendor/dsh-whale/client/client.js',
+    'vendor/dsh-cloud/client/client.js',
+    'dsh-acp/client/client.js',
+    'src/main/preview-guest-preload.bundle.js',
+    'mobile/web/chisacode/daemon-client.bundle.js',
+    'mobile/web/chisacode/daemon-client.bundle.js.map',
+  ]) {
+    const line = gitattributesLines.find((l) => l.startsWith(`${required} `));
+    assert.ok(line && line.includes('linguist-generated=true'), `.gitattributes must mark ${required} as linguist-generated=true`);
+  }
 });
