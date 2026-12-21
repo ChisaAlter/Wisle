@@ -1441,3 +1441,44 @@ test('allowBotHomes authorizes verified bot homes and worker worktrees while iso
   fs.rmSync(newBot, { recursive: true, force: true });
   assert.equal(botAuth.resolveAuthorizedCwd(newBot), null);
 });
+
+test('workspace-authority blocks case-insensitive .env*, .kube, .ssh, .aws, .gnupg (including via symlinks) while keeping safe .env templates', (t) => {
+  const { identityKey } = require('./workspace-authority');
+  const root = makeRoot();
+  try {
+    fs.mkdirSync(path.join(root, '.kube'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'sub', '.ssh'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.env'), 'SECRET=1\n', 'utf8');
+    fs.writeFileSync(path.join(root, '.env.local'), 'SECRET=2\n', 'utf8');
+    fs.writeFileSync(path.join(root, '.env.example'), 'SAFE=1\n', 'utf8');
+    fs.writeFileSync(path.join(root, '.env.defaults'), 'SAFE=2\n', 'utf8');
+    fs.writeFileSync(path.join(root, '.kube', 'config'), 'kube\n', 'utf8');
+
+    const authority = createWorkspaceAuthority({ workspace: root });
+    for (const blocked of ['.env', '.ENV', '.Env.local', 'sub/.ENV.PRODUCTION', '.kube/config', '.KUBE/config', 'sub/.ssh/id_rsa', '.aws/credentials', '.gnupg/secring.gpg']) {
+      assert.equal(authority.resolveInside(root, blocked), null, `must block ${blocked}`);
+      assert.equal(resolveInsideAuthorizedBase(canonical(root), blocked), null, `base helper must block ${blocked}`);
+    }
+    assert.equal(authority.resolveAuthorizedCwd(path.join(root, '.kube')), null);
+    assert.equal(authority.resolveAuthorizedCwd(path.join(root, 'sub', '.ssh')), null);
+
+    // Safe templates remain accessible.
+    assert.equal(authority.resolveInside(root, '.env.example'), path.join(canonical(root), '.env.example'));
+    assert.equal(authority.resolveInside(root, '.env.defaults'), path.join(canonical(root), '.env.defaults'));
+
+    // Win32 identityKey normalization check.
+    assert.equal(identityKey('\\\\?\\C:\\Users\\Alice\\Proj\\', 'win32'), 'c:\\users\\alice\\proj');
+    assert.equal(identityKey('\\\\?\\UNC\\Srv\\Share\\Dir\\', 'win32'), '\\\\srv\\share\\dir');
+
+    if (!FILE_LINKS.ok) {
+      t.skip(FILE_LINKS.reason);
+      return;
+    }
+    fs.symlinkSync(path.join(root, '.env'), path.join(root, 'innocent.txt'));
+    assert.equal(authority.resolveInside(root, 'innocent.txt'), null, 'symlink targeting .env must be refused');
+    fs.symlinkSync(path.join(root, '.kube', 'config'), path.join(root, 'cluster.yaml'));
+    assert.equal(authority.resolveInside(root, 'cluster.yaml'), null, 'symlink targeting .kube/config must be refused');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

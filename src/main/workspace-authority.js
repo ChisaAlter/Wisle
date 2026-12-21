@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { logicalRealpathSync } = require('./logical-realpath');
+const { hasSensitivePathSegment } = require('./cloud/secret-file-barrier');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
 const {
   computeRegistryStamp,
@@ -78,7 +79,8 @@ function createWorkspaceAuthority({
       for (const entry of lookup.entries) {
         if (!realKey.startsWith(entry.prefix)) continue;
         if (!containedIn(entry.root, real)) continue;
-        if (hasGitDirSegment(path.relative(entry.root, real))) continue;
+        const rel = path.relative(entry.root, real);
+        if (hasGitDirSegment(rel) || hasSensitivePathSegment(rel)) continue;
         return real;
       }
       return null;
@@ -89,7 +91,8 @@ function createWorkspaceAuthority({
       // chosen base. Without this, `writeFile(cwd, 'hooks/pre-commit')` with
       // cwd = <root>/.git produces a relative path that no longer contains the
       // segment, and the metadata directory becomes writable again.
-      if (hasGitDirSegment(path.relative(root, real))) continue;
+      const rel = path.relative(root, real);
+      if (hasGitDirSegment(rel) || hasSensitivePathSegment(rel)) continue;
       return real;
     }
     return null;
@@ -118,6 +121,7 @@ function createWorkspaceAuthority({
       return null;
     }
     if (hasGitMetadataTarget(real)) return null;
+    if (hasSensitivePathSegment(real) || hasSensitiveNativeTarget(real)) return null;
     if (typeof getRootsSnapshot === 'function') {
       const snapshot = getRootsSnapshot({ forceRefresh: false });
       const matched = matchAuthorizedRoot(real, snapshot.roots, snapshot.lookup);
@@ -184,6 +188,14 @@ function resolveInsideWithBase(auth, cwd, relativePath) {
   return target === null ? null : { base: null, target, realTarget: null };
 }
 
+/** @param {string} base @param {string} nodeReal @returns {string | null} */
+function verifyCanonicalTarget(base, nodeReal) {
+  if (!containedIn(base, nodeReal)) return null;
+  if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
+  if (hasSensitivePathSegment(path.relative(base, nodeReal)) || hasSensitiveNativeTarget(nodeReal)) return null;
+  return nodeReal;
+}
+
 /**
  * Internal helper returning both the lexical target and, when the target node
  * itself already exists and passed canonical containment and `.git` checks, its
@@ -204,6 +216,7 @@ function resolveInsideAuthorizedBaseDetails(base, relativePath, baseVerified = f
   if (escapesBase(fromBase)) return null;
   if (hasUnsafeRelativeChars(fromBase)) return null;
   if (hasGitDirSegment(fromBase)) return null;
+  if (hasSensitivePathSegment(fromBase)) return null;
   if (baseVerified && fromBase === '') {
     return { target, realTarget: base };
   }
@@ -211,10 +224,7 @@ function resolveInsideAuthorizedBaseDetails(base, relativePath, baseVerified = f
   while (true) {
     const nodeReal = realPathOrNull(node);
     if (nodeReal !== null) {
-      if (!containedIn(base, nodeReal)) return null;
-      // Canonical form: catches `.git` reached through a link whose own name
-      // is innocuous, and `.GIT` on case-insensitive filesystems.
-      if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
+      if (verifyCanonicalTarget(base, nodeReal) === null) return null;
       return { target, realTarget: node === target ? nodeReal : null };
     }
     // realpath failed. Only a genuinely absent node may be folded into a
@@ -266,11 +276,33 @@ function collectRoots(candidates) {
 }
 
 /**
+ * Canonical comparison key for a resolved filesystem path.
+ * On Win32: strips `\\?\` / `\\?\UNC\` extended-length prefixes, normalizes
+ * slashes to `\`, trims trailing separators (preserving volume root), and
+ * lowercases to unify drive letters and case-insensitive paths.
  * @param {string} resolved
+ * @param {NodeJS.Platform} [platform]
  * @returns {string}
  */
-function identityKey(resolved) {
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+function identityKey(resolved, platform = process.platform) {
+  if (platform === 'win32') {
+    let cleaned = String(resolved);
+    if (/^\\\\\?\\UNC\\/i.test(cleaned)) {
+      cleaned = `\\\\${cleaned.slice(8)}`;
+    } else if (/^\\\\\?\\[A-Za-z]:/.test(cleaned)) {
+      cleaned = cleaned.slice(4);
+    }
+    cleaned = cleaned.replaceAll('/', '\\');
+    while (cleaned.length > 3 && cleaned.endsWith('\\')) {
+      cleaned = cleaned.slice(0, -1);
+    }
+    return cleaned.toLowerCase();
+  }
+  let cleaned = String(resolved);
+  while (cleaned.length > 1 && cleaned.endsWith('/')) {
+    cleaned = cleaned.slice(0, -1);
+  }
+  return cleaned;
 }
 
 /**
@@ -367,6 +399,19 @@ function hasGitMetadataTarget(target) {
   }
 }
 
+/**
+ * Native identity detects DOS short names or symlinks targeting `.env*` / `.ssh` / `.aws` / `.gnupg` / `.kube`.
+ * @param {string} target
+ * @returns {boolean}
+ */
+function hasSensitiveNativeTarget(target) {
+  try {
+    return hasSensitivePathSegment(fs.realpathSync.native(target));
+  } catch {
+    return true;
+  }
+}
+
 function dshHome() {
   return getDesktopDshHome();
 }
@@ -427,7 +472,13 @@ function highRiskAnchorPaths() {
     if (process.platform === 'darwin') {
       candidates.push(path.join(home, 'Library'), path.join(home, 'Library', 'Application Support'));
     }
-    candidates.push(path.join(home, '.config'), path.join(home, '.ssh'));
+    candidates.push(
+      path.join(home, '.config'),
+      path.join(home, '.ssh'),
+      path.join(home, '.aws'),
+      path.join(home, '.gnupg'),
+      path.join(home, '.kube'),
+    );
   }
   for (const envKey of ['APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']) {
     const value = process.env[envKey];
@@ -738,6 +789,7 @@ module.exports = {
   scratchWorkspacePath,
   hasGitDirSegment,
   hasGitMetadataTarget,
+  identityKey,
   isPathInside,
   resolveInsideAuthorizedBase,
   resolveInsideWithBase,

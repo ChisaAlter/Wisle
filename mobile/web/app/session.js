@@ -1,6 +1,8 @@
 import { callUnary } from '../host/rpc.js';
 import { hostCall } from '../host/backend.js';
 import { heldSessionRow, archivedSessionRows, withHeldLiveRow, liveSessionRows } from '../host/catalog.js';
+import { isPeerOfflineError } from '../host/peer-provenance.js';
+import { applyOfflinePeersToState, extractPeerOfflineMachineId, mergeCloudLiveRows, rowPeerMachineId } from '../host/offline-peer.js';
 import { hostHistoryPage, mergeLatestHistory, runningFromHistoryEvents, mergeApprovalPending, pendingFromHistoryEvents, POLL_PAGE_MESSAGES } from '../host/history.js?v=20261028-mobile';
 import { applyPermissionSnapshot, applyPermissionProjectionFrame } from '../host/permission.js';
 import { settleOutbox } from '../conversation/outbox.js?v=20261028-mobile';
@@ -26,7 +28,7 @@ import { hostFrameNeedsCatalogRefresh, applyHostFrame } from '../host/frames.js'
 import { titleFromProjection } from '../conversation/live.js';
 import { blankGreeting } from '../ui/greeting.js';
 import { flattenModels } from '../host/models.js';
-import { composerOffline, showBanner } from './chrome.js?v=20261117-app-split';
+import { composerOffline, renderConnBanner, setToast, showBanner } from './chrome.js?v=20261117-app-split';
 import { HISTORY_POLL_MS, blankEl, blankGreetingEl, blankWorkspaceChip, blankWorkspaceChipLabel, composer, logEl, origin, sendBtn, sheetRoot, state, stopBtn } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentReadOnlyReason, currentRow, historyRequest, promoteHeldLive } from './selectors.js?v=20261117-app-split';
@@ -153,7 +155,9 @@ export async function call(method, payload = {}) {
   assertNotLegacyHostRpc();
   const result = await callUnary({ origin, method, payload });
   if (!result.ok) {
-    throw new Error(result.error?.message || method);
+    const err = /** @type {Error & { code?: string }} */ (new Error(result.error?.message || method));
+    if (typeof result.error?.code === 'string' && result.error.code.trim()) err.code = result.error.code.trim();
+    throw err;
   }
   return result;
 }
@@ -176,60 +180,80 @@ export function stopMux({ keepResults = false } = {}) {
   pendingMarks.clear();
 }
 
-/**
- * @param {any[]} liveRows
- * @param {any} sessions
- * @param {string[]} archivedSessionIds
- * @returns {any[]}
- */
-function mergeCloudLiveRows(liveRows, sessions, archivedSessionIds) {
-  const seen = new Set(liveRows.map((/** @type {any} */ row) => row.sessionId));
-  const archived = new Set(archivedSessionIds || []);
-  const rawItems = Array.isArray(sessions?.items) ? sessions.items : (Array.isArray(sessions) ? sessions : []);
-  for (const item of rawItems) {
-    if (!item?.sessionId || seen.has(item.sessionId) || archived.has(item.sessionId) || item.origin === 'dshbot') continue;
-    liveRows.push({
-      sessionId: item.sessionId,
-      cwd: typeof item.cwd === 'string' ? item.cwd : '',
-      running: item.running === true,
-      parentSessionId: typeof item.parentSessionId === 'string' ? item.parentSessionId : '',
-      origin: typeof item.origin === 'string' ? item.origin : '',
-      presentationOwner: '',
-      workspaceId: typeof item.workspaceId === 'string' ? item.workspaceId : '',
-      workspaceTitle: '',
-      workspacePath: '',
-      projections: item.projections && typeof item.projections === 'object'
-        ? item.projections
-        : { values: { ...(item.title ? { title: item.title } : {}) } },
-      archived: false,
-      blank: false,
-    });
-  }
-  return liveRows;
-}
-
 export function applyHostCatalog({ sessions, workspaces }) {
   const normalizedWs = workspaces && typeof workspaces === 'object'
     ? {
       items: Array.isArray(workspaces.items) ? workspaces.items : [],
       archivedSessionIds: Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [],
       ...(typeof workspaces.scratchCwd === 'string' ? { scratchCwd: workspaces.scratchCwd } : {}),
+      ...(Array.isArray(workspaces.remoteScratchCwds) ? { remoteScratchCwds: workspaces.remoteScratchCwds } : {}),
     }
     : { items: [], archivedSessionIds: [] };
+  const isCloud = state.transport === 'cloud';
+  const prevHeld = state.heldSession;
   state.catalogSessions = sessions;
   state.workspaces = normalizedWs;
-  state.heldSession = heldSessionRow({
-    sessions,
-    workspaces: state.workspaces,
-    sessionId: state.sessionId,
-  });
-  state.archivedRows = archivedSessionRows({ sessions, workspaces: state.workspaces });
-  const liveRows = liveSessionRows({ sessions, workspaces: state.workspaces });
-  state.sessions = withHeldLiveRow(
-    state.transport === 'cloud' ? mergeCloudLiveRows(liveRows, sessions, normalizedWs.archivedSessionIds) : liveRows,
-    state.heldSession,
-  );
+  const nextHeld = heldSessionRow({ sessions, workspaces: state.workspaces, sessionId: state.sessionId });
+  const offlineMid = state.offlinePeerBanner?.machineId || '';
+  const activeMid = rowPeerMachineId(nextHeld || prevHeld, state.sessionId);
+  if (offlineMid && activeMid === offlineMid && nextHeld) {
+    state.offlinePeerBanner = null;
+    renderConnBanner();
+    renderComposer();
+  }
+  state.heldSession = nextHeld || (offlineMid && activeMid === offlineMid ? prevHeld : null);
+  state.archivedRows = archivedSessionRows({ sessions, workspaces: state.workspaces, allowCloudUngrouped: isCloud });
+  const liveRows = liveSessionRows({ sessions, workspaces: state.workspaces, allowCloudUngrouped: isCloud });
+  const rows = isCloud ? mergeCloudLiveRows(liveRows, sessions, normalizedWs.archivedSessionIds) : liveRows;
+  const keepHeldInDrawer = !(state.offlinePeerBanner?.machineId && activeMid === state.offlinePeerBanner.machineId);
+  state.sessions = keepHeldInDrawer ? withHeldLiveRow(rows, state.heldSession) : rows;
   state.sessionsError = '';
+}
+
+/** @param {string[]} machineIds */
+function applyOfflinePeers(machineIds) {
+  const res = applyOfflinePeersToState(state, machineIds);
+  if (!res.pruned) return;
+  if (res.activeAffected) { renderConnBanner(); renderComposer(); }
+  renderSessions();
+  renderHeader();
+  if (state.settingsOpen) renderSettings();
+}
+
+/** @param {{ wentOfflineMachineIds?: string[], cameOnlineMachineIds?: string[] } | null | undefined} change */
+export function handleCloudDevicesChanged(change) {
+  if (change?.wentOfflineMachineIds?.length) applyOfflinePeers(change.wentOfflineMachineIds);
+  if (change?.cameOnlineMachineIds?.length) {
+    const recoveredActive = Boolean(
+      state.offlinePeerBanner?.machineId && change.cameOnlineMachineIds.includes(state.offlinePeerBanner.machineId),
+    );
+    if (recoveredActive) {
+      state.offlinePeerBanner = null;
+      renderConnBanner();
+      renderComposer();
+      setToast('共享设备已重新上线，正在同步…', { tone: 'success' });
+      void refreshHostCatalog()
+        .then(() => { renderSessions(); renderHeader(); })
+        .catch((error) => { console.warn('[mobile/web/app.js] reconnect catalog refresh failed', error); });
+      void pullCurrentHistory();
+      void refreshProjections();
+    } else {
+      scheduleCatalogRefresh();
+    }
+  }
+  renderSessions();
+  renderHeader();
+  if (state.settingsOpen) renderSettings();
+  emit(AppEvents.BOTS_CLOUD_DEVICES_CHANGED, change);
+}
+
+/** @param {unknown} error @returns {boolean} */
+export function markActivePeerOfflineFromError(error) {
+  if (state.transport !== 'cloud' || !isPeerOfflineError(error)) return false;
+  const mid = rowPeerMachineId(currentRow(), state.sessionId);
+  if (!mid) return false;
+  applyOfflinePeers([mid]);
+  return true;
 }
 
 export async function refreshHostCatalog() {
@@ -300,7 +324,7 @@ let projectionsInflight = null;
 
 export function refreshProjections() {
   const owner = sessionOwner(state);
-  if (!owner.sessionId || !owner.client || composerOffline()) return Promise.resolve();
+  if (!owner.sessionId || !owner.client || composerOffline() || state.offlinePeerBanner) return Promise.resolve();
   if (projectionsInflight?.owns()) return projectionsInflight.promise;
   const promise = hostCall(owner.client, 'session.projections', { sessionId: owner.sessionId })
     .then((projections) => {
@@ -526,6 +550,14 @@ function handleMuxFrame(frame) {
   handleMuxApprovalFrame(frame);
   handleMuxQuestionFrame(frame);
   const { payload } = muxPayload(frame);
+  if (payload?.type === 'peer/offline') {
+    const mid = extractPeerOfflineMachineId(payload);
+    if (mid) {
+      applyOfflinePeers([mid]);
+      emit(AppEvents.BOTS_CLOUD_DEVICES_CHANGED, { wentOfflineMachineIds: [mid], cameOnlineMachineIds: [] });
+    }
+    return;
+  }
   if (payload?.type === 'host/session-status-baseline' || payload?.type === 'host/session-unread-changed') {
     applyResultFrame(payload);
     return;
@@ -667,7 +699,7 @@ let historyPullInflight = null;
 export function pullCurrentHistory() {
   const owner = sessionOwner(state);
   const { sessionId, client } = owner;
-  if (!sessionId || !client) return Promise.resolve();
+  if (!sessionId || !client || state.offlinePeerBanner) return Promise.resolve();
   if (historyPullInflight?.owns()) return historyPullInflight.promise;
   const fetchPage = (extra) => hostCall(client, 'session.history', historyRequest(sessionId, extra));
   const promise = fetchPage(state.events.length ? { maxMessages: POLL_PAGE_MESSAGES } : {})
@@ -692,9 +724,9 @@ export function pullCurrentHistory() {
 
 /** @param {any} row */
 function blankWorkspaceChipText(row) {
-  // A no-directory task never shows the scratch directory path (desktop parity).
   const scratch = state.workspaces?.scratchCwd;
-  const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
+  const remoteScratches = Array.isArray(state.workspaces?.remoteScratchCwds) ? state.workspaces.remoteScratchCwds : [];
+  const noDirectory = !row.workspaceTitle && (row.isScratch === true || !row.cwd || (scratch && row.cwd === scratch) || remoteScratches.includes(row.cwd));
   return noDirectory ? '无工作目录' : (row.workspaceTitle || row.cwd);
 }
 

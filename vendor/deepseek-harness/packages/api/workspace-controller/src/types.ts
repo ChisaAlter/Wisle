@@ -27,6 +27,15 @@ export interface WorkspaceView {
   readonly createdAt: string
   /** ISO-8601 last-mutation instant. */
   readonly updatedAt: string
+  /** Optional cloud multiplexer / live-peer provenance metadata. */
+  readonly backend?: 'local' | 'cloud'
+  readonly spaceId?: string
+  readonly shareSource?: 'live-peer' | 'cloud-sandbox' | string
+  readonly originMachineId?: string
+  readonly originDeviceId?: string
+  readonly originHostName?: string
+  readonly originPlatform?: string
+  readonly hostPathHint?: string
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -182,6 +191,8 @@ export interface WorkspaceBaseline {
   readonly pinnedSessionIds: readonly SessionId[]
   /** Host-owned cwd for Sessions without a Workspace. */
   readonly scratchCwd: string
+  /** Optional cross-OS scratch cwds reported by remote cloud / live-peer hosts. */
+  readonly remoteScratchCwds?: readonly string[]
 }
 
 /**

@@ -14,6 +14,21 @@ import {
   botChangeConcerns,
   readBotChangeScope,
 } from '../../shared/bot-rpc-methods.js';
+import {
+  findPeerEntityInParams,
+  getMountedCloudSpaces,
+  isPeerEntityId,
+  parsePeerEntityId,
+  type ParsedPeerEntityId,
+} from './peer-routing';
+
+export {
+  findPeerEntityInParams,
+  getMountedCloudSpaces,
+  isPeerEntityId,
+  parsePeerEntityId,
+  type ParsedPeerEntityId,
+};
 
 const sharedMethods = SHARED_RPC_METHODS as Record<string, string>;
 
@@ -177,7 +192,7 @@ export interface BotChatTree {
   workspaceChats?: Record<string, string>;
 }
 
-export type BotHostKind = 'local' | 'cloud-sandbox' | 'cloud-local-target';
+export type BotHostKind = 'local' | 'cloud-sandbox' | 'cloud-local-target' | 'device-shared';
 
 export type BotHostState =
   | 'active'
@@ -230,6 +245,8 @@ export interface OutboundPendingReconcileInfo {
 export interface BotCloudProxyConfig {
   proxyBaseUrl: string | null;
   activeSpaceId: string | null;
+  accountHubSpaceId?: string | null;
+  activeTeamSpaceId?: string | null;
   accountKey?: string | null;
 }
 
@@ -251,6 +268,11 @@ export interface BotRecord {
   activeHostKind?: BotHostKind | null;
   activeHostId?: string | null;
   spaceId?: string | null;
+  shareSource?: 'live-peer' | string | null;
+  originMachineId?: string | null;
+  originDeviceId?: string | null;
+  originHostName?: string | null;
+  originPlatform?: string | null;
   placementEpoch?: number;
   snapshotRevision?: number;
   placement?: {
@@ -338,6 +360,13 @@ export interface BotGroupRecord {
   members: BotGroupMember[];
   formerSessionIds?: string[];
   threads?: BotGroupThread[];
+  activeHostKind?: BotHostKind | null;
+  spaceId?: string | null;
+  shareSource?: 'live-peer' | string | null;
+  originMachineId?: string | null;
+  originDeviceId?: string | null;
+  originHostName?: string | null;
+  originPlatform?: string | null;
 }
 
 export interface BotItemRecord {
@@ -430,6 +459,8 @@ export interface BotChangeScope {
   spaceId?: string | null;
   placementEpoch?: number;
   snapshotRevision?: number;
+  originMachineId?: string | null;
+  offlineMachineId?: string | null;
   ts?: number;
 }
 
@@ -626,18 +657,32 @@ interface InflightEntry {
   controller: AbortController | null;
   botId: string;
   hostKey: string;
+  spaceId: string | null;
   generation: number;
+  spaceGeneration: number;
   aborted: boolean;
 }
 
 let cloudProxyConfig: BotCloudProxyConfig = {
   proxyBaseUrl: null,
   activeSpaceId: null,
+  accountHubSpaceId: null,
+  activeTeamSpaceId: null,
   accountKey: null,
 };
 let routingGeneration = 0;
+const spaceRoutingGenerations = new Map<string, number>();
 const botPlacements = new Map<string, BotHostPlacement>();
 const inflightRequests = new Set<InflightEntry>();
+
+function getSpaceRoutingGeneration(spaceId: string | null | undefined): number {
+  if (!spaceId) return 0;
+  return spaceRoutingGenerations.get(spaceId) ?? 0;
+}
+
+function bumpSpaceRoutingGeneration(spaceId: string): void {
+  spaceRoutingGenerations.set(spaceId, (spaceRoutingGenerations.get(spaceId) ?? 0) + 1);
+}
 const epochDriftListeners = new Set<(info: {
   botId?: string;
   hostKind: BotHostKind;
@@ -731,7 +776,12 @@ function emitOutboundPendingReconcile(info: OutboundPendingReconcileInfo): void 
 }
 
 function parseOptionalHostKind(value: unknown): BotHostKind | undefined {
-  if (value === 'local' || value === 'cloud-sandbox' || value === 'cloud-local-target') {
+  if (
+    value === 'local'
+    || value === 'cloud-sandbox'
+    || value === 'cloud-local-target'
+    || value === 'device-shared'
+  ) {
     return value;
   }
   return undefined;
@@ -761,27 +811,61 @@ export function setBotCloudProxyConfig(next: BotCloudProxyConfig): boolean {
   const normalizedSpace = typeof next.activeSpaceId === 'string' && next.activeSpaceId.trim()
     ? next.activeSpaceId.trim()
     : null;
+  const normalizedHub = typeof next.accountHubSpaceId === 'string' && next.accountHubSpaceId.trim()
+    ? next.accountHubSpaceId.trim()
+    : null;
+  const normalizedTeam = next.activeTeamSpaceId !== undefined
+    ? (typeof next.activeTeamSpaceId === 'string' && next.activeTeamSpaceId.trim()
+      ? next.activeTeamSpaceId.trim()
+      : null)
+    : (normalizedSpace && normalizedSpace !== normalizedHub ? normalizedSpace : null);
   const normalizedAccount = typeof next.accountKey === 'string' && next.accountKey.trim()
     ? next.accountKey.trim()
     : null;
   const changed = normalizedUrl !== cloudProxyConfig.proxyBaseUrl
     || normalizedSpace !== cloudProxyConfig.activeSpaceId
+    || normalizedHub !== (cloudProxyConfig.accountHubSpaceId ?? null)
+    || normalizedTeam !== (cloudProxyConfig.activeTeamSpaceId ?? null)
     || normalizedAccount !== cloudProxyConfig.accountKey;
   if (!changed) {
     return false;
   }
-  const accountOrSpaceChanged = normalizedAccount !== cloudProxyConfig.accountKey
-    || normalizedSpace !== cloudProxyConfig.activeSpaceId;
+  const prevMounted = new Set(getMountedCloudSpaces(cloudProxyConfig));
+  const accountOrUrlChanged = normalizedAccount !== cloudProxyConfig.accountKey
+    || normalizedUrl !== cloudProxyConfig.proxyBaseUrl;
   cloudProxyConfig = {
     proxyBaseUrl: normalizedUrl,
     activeSpaceId: normalizedSpace,
+    accountHubSpaceId: normalizedHub,
+    activeTeamSpaceId: normalizedTeam,
     accountKey: normalizedAccount,
   };
-  routingGeneration += 1;
-  if (accountOrSpaceChanged) {
+  const nextMounted = new Set(getMountedCloudSpaces(cloudProxyConfig));
+
+  if (accountOrUrlChanged) {
+    routingGeneration += 1;
+    spaceRoutingGenerations.clear();
     botPlacements.clear();
+    abortMatchingInflight(() => true, 'Cloud account or proxy routing changed');
+    return true;
   }
-  abortMatchingInflight(() => true, 'Cloud account or space routing changed');
+
+  const removedSpaces = [...prevMounted].filter((spaceId) => !nextMounted.has(spaceId));
+  if (removedSpaces.length > 0) {
+    const removedSet = new Set(removedSpaces);
+    for (const spaceId of removedSpaces) {
+      bumpSpaceRoutingGeneration(spaceId);
+    }
+    for (const [botId, placement] of [...botPlacements.entries()]) {
+      if (placement.hostKind !== 'local' && (!placement.spaceId || !nextMounted.has(placement.spaceId))) {
+        botPlacements.delete(botId);
+      }
+    }
+    abortMatchingInflight(
+      (entry) => entry.spaceId !== null && removedSet.has(entry.spaceId),
+      'Cloud team space unmounted',
+    );
+  }
   return true;
 }
 
@@ -867,6 +951,8 @@ export function getBotsApiBase(): string {
 
 export function resolveBotApiBase(opts: {
   botId?: string;
+  entityId?: string;
+  params?: Record<string, unknown>;
   hostKind?: BotHostKind;
   spaceId?: string | null;
 } = {}): {
@@ -878,8 +964,25 @@ export function resolveBotApiBase(opts: {
 } {
   const cleanBotId = typeof opts.botId === 'string' ? opts.botId.trim() : '';
   const placement = cleanBotId ? getBotHostPlacement(cleanBotId) : null;
-  const resolvedHostKind: BotHostKind = opts.hostKind ?? placement?.hostKind ?? 'local';
-  const resolvedSpaceId = (opts.spaceId ?? placement?.spaceId ?? cloudProxyConfig.activeSpaceId ?? null) || null;
+  const peerMatch = parsePeerEntityId(cleanBotId)
+    ?? parsePeerEntityId(opts.entityId)
+    ?? findPeerEntityInParams(opts.params, { botId: cleanBotId })?.parsed
+    ?? null;
+  const resolvedHostKind: BotHostKind = opts.hostKind
+    ?? placement?.hostKind
+    ?? (peerMatch ? 'device-shared' : 'local');
+  const resolvedSpaceId = resolvedHostKind === 'device-shared'
+    ? ((opts.spaceId
+      ?? placement?.spaceId
+      ?? cloudProxyConfig.accountHubSpaceId
+      ?? cloudProxyConfig.activeSpaceId
+      ?? null) || null)
+    : ((opts.spaceId
+      ?? placement?.spaceId
+      ?? cloudProxyConfig.activeTeamSpaceId
+      ?? cloudProxyConfig.activeSpaceId
+      ?? cloudProxyConfig.accountHubSpaceId
+      ?? null) || null);
   if (resolvedHostKind !== 'local' && resolvedSpaceId && cloudProxyConfig.proxyBaseUrl) {
     const encodedSpace = encodeURIComponent(resolvedSpaceId);
     return {
@@ -949,10 +1052,12 @@ export async function callBotRpc<T = unknown>(
   const targetBotId = inferBotIdFromParams(params, options);
   const route = resolveBotApiBase({
     botId: targetBotId,
+    params,
     hostKind: options.hostKind,
     spaceId: options.spaceId,
   });
   const startGen = routingGeneration;
+  const startSpaceGen = route.isCloud && route.spaceId ? getSpaceRoutingGeneration(route.spaceId) : 0;
   const startHostKey = hostKeyOf(route.hostKind, route.spaceId);
   const expectedEpoch = normalizePositiveEpoch(options.placementEpoch ?? route.placement?.placementEpoch);
   const expectedRev = options.snapshotRevision ?? route.placement?.snapshotRevision;
@@ -962,7 +1067,9 @@ export async function callBotRpc<T = unknown>(
     controller,
     botId: targetBotId,
     hostKey: startHostKey,
+    spaceId: route.isCloud ? route.spaceId : null,
     generation: startGen,
+    spaceGeneration: startSpaceGen,
     aborted: false,
   };
   inflightRequests.add(entry);
@@ -1004,7 +1111,10 @@ export async function callBotRpc<T = unknown>(
   }
 
   // Drop late responses if account/space switched or this bot moved to another host/epoch in flight.
-  if (entry.aborted || routingGeneration !== startGen) {
+  const spaceStale = route.isCloud && route.spaceId
+    ? getSpaceRoutingGeneration(route.spaceId) !== startSpaceGen
+    : false;
+  if (entry.aborted || routingGeneration !== startGen || spaceStale) {
     throw new BotRpcError('stale_host_response', 'Discarded stale response after host/account switch', method);
   }
   if (targetBotId) {
@@ -1105,7 +1215,11 @@ export async function callBotRpc<T = unknown>(
         ? null
         : (typeof rawSpace === 'string' && rawSpace.trim()
           ? rawSpace.trim()
-          : (route.spaceId ?? cloudProxyConfig.activeSpaceId ?? null));
+          : (route.spaceId
+            ?? (authoritativeHostKind === 'device-shared' ? cloudProxyConfig.accountHubSpaceId : null)
+            ?? cloudProxyConfig.activeSpaceId
+            ?? cloudProxyConfig.accountHubSpaceId
+            ?? null));
       const activeRawSessionId = typeof detailSource?.activeRawSessionId === 'string' && detailSource.activeRawSessionId.trim()
         ? detailSource.activeRawSessionId.trim()
         : null;
@@ -1197,12 +1311,20 @@ function parseEventData(raw: string, hostKind: BotHostKind, spaceId: string | nu
     const ts = typeof parsed.ts === 'number' ? parsed.ts : Date.now();
     const placementEpoch = typeof parsed.placementEpoch === 'number' ? parsed.placementEpoch : undefined;
     const snapshotRevision = typeof parsed.snapshotRevision === 'number' ? parsed.snapshotRevision : undefined;
+    const originMachineId = typeof parsed.originMachineId === 'string' && parsed.originMachineId.trim()
+      ? parsed.originMachineId.trim()
+      : undefined;
+    const offlineMachineId = typeof parsed.offlineMachineId === 'string' && parsed.offlineMachineId.trim()
+      ? parsed.offlineMachineId.trim()
+      : undefined;
     return {
       ...(scope ?? {}),
       hostKind,
       spaceId,
       ...(placementEpoch !== undefined ? { placementEpoch } : {}),
       ...(snapshotRevision !== undefined ? { snapshotRevision } : {}),
+      ...(originMachineId !== undefined ? { originMachineId } : {}),
+      ...(offlineMachineId !== undefined ? { offlineMachineId } : {}),
       ts,
     };
   } catch (err) {
@@ -1224,6 +1346,7 @@ function subscribeSingleHostBotEvents(
   const route = resolveBotApiBase({ hostKind: target.hostKind, spaceId: target.spaceId });
   const expectedHostKey = hostKeyOf(route.hostKind, route.spaceId);
   const startGen = routingGeneration;
+  const startSpaceGen = route.isCloud && route.spaceId ? getSpaceRoutingGeneration(route.spaceId) : 0;
 
   let source: EventSource | null = null;
   let retryTimer: number | null = null;
@@ -1247,7 +1370,12 @@ function subscribeSingleHostBotEvents(
     }
   };
 
-  const isStaleGeneration = () => closed || (route.isCloud && routingGeneration !== startGen);
+  const isStaleGeneration = () => closed || (
+    route.isCloud && (
+      routingGeneration !== startGen
+      || (route.spaceId ? getSpaceRoutingGeneration(route.spaceId) !== startSpaceGen : false)
+    )
+  );
 
   const scheduleReconnect = () => {
     if (isStaleGeneration() || retryTimer !== null) {
@@ -1354,7 +1482,10 @@ function subscribeSingleHostBotEvents(
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', handleVisibility);
     }
-    abortMatchingInflight((entry) => entry.hostKey === expectedHostKey && route.isCloud, 'SSE host unsubscribed');
+    abortMatchingInflight(
+      (entry) => route.isCloud && (entry.hostKey === expectedHostKey || (route.spaceId !== null && entry.spaceId === route.spaceId)),
+      'SSE host unsubscribed',
+    );
   };
 }
 
@@ -1950,8 +2081,8 @@ export async function renameBotGroup(params: {
   name?: string;
   threadId?: string;
   threadTitle?: string;
-}): Promise<{ group?: BotGroupRecord; thread?: BotGroupThread } | null> {
-  return callBotRpc<{ group?: BotGroupRecord; thread?: BotGroupThread } | null>(RPC_METHODS.GROUPS_RENAME, params);
+}, options: BotRpcOptions = {}): Promise<{ group?: BotGroupRecord; thread?: BotGroupThread } | null> {
+  return callBotRpc<{ group?: BotGroupRecord; thread?: BotGroupThread } | null>(RPC_METHODS.GROUPS_RENAME, params, options);
 }
 
 export interface BotWorkDiffParams {

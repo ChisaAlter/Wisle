@@ -235,6 +235,7 @@ function renderSessionConfirmDialog() {
         ? (state.transport === 'cloud' ? '永久删除此云端会话，不可恢复。' : '永久删除此会话，不可恢复。')
         : '移入「已归档会话」，可随时恢复。',
   );
+  if (confirm.error) dialog.append(errorNode(confirm.error));
   const cancelBtn = ghostButton('取消', close);
   cancelBtn.disabled = confirm.busy;
   const okBtn = document.createElement('button');
@@ -242,7 +243,7 @@ function renderSessionConfirmDialog() {
   okBtn.className = isDelete || isWorkspace ? 'danger-btn' : 'primary-btn';
   okBtn.textContent = isWorkspace ? '移除' : isDelete ? '删除' : '归档';
   buttonBusy(okBtn, confirm.busy, { label: isWorkspace ? '移除中…' : isDelete ? '删除中…' : '归档中…' });
-  okBtn.disabled = confirm.busy;
+  okBtn.disabled = confirm.busy || Boolean(confirm.permanentError);
   okBtn.addEventListener('click', () => runSessionConfirm());
   dialogFoot(dialog, [cancelBtn, okBtn]);
   dialogRoot.append(layer);

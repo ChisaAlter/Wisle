@@ -23,7 +23,7 @@ import { navigation, navigationBusy, scheduleNavigation } from './app/navigation
 import { browseDirectory, chooseNewSessionWorkspace, clearSessionView, createBrowsedWorkspace, createWorkspaceSession, openDirectoryBrowse, retryCreatedSession, startFolderCreate, startNewSessionChooser, startWorkspaceRename, submitFolderCreate, submitWorkspaceRename, updateNewSession } from './app/new-session.js?v=20261117-app-split';
 import { openPicker, renderSheet } from './app/pickers.js?v=20261117-app-split';
 import { closeScan, initScanButton } from './app/scan.js?v=20261117-app-split';
-import { openWorkspacePane, renderScreen, setDrawerOpen } from './app/screens.js?v=20261117-app-split';
+import { handleBotsDevicesChanged, openWorkspacePane, renderScreen, setDrawerOpen } from './app/screens.js?v=20261117-app-split';
 import { call, pullCurrentHistory, readVisibleResult, refreshHostCatalog, refreshProjections, renderBlankHero } from './app/session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { installSessionPanel } from './app/session-panel.js?v=20261216-session';
@@ -62,6 +62,7 @@ function registerAppBus() {
   on(AppEvents.HEADER_SYNC_SUBAGENT, syncSubagentButton);
   on(AppEvents.SCAN_CLOSE, () => closeScan());
   on(AppEvents.BOTS_STEP_BACK, stepBackBotsView);
+  on(AppEvents.BOTS_CLOUD_DEVICES_CHANGED, handleBotsDevicesChanged);
   on(AppEvents.NEW_SESSION_UPDATE, updateNewSession);
   on(AppEvents.NEW_SESSION_START_CHOOSER, () => startNewSessionChooser());
   on(AppEvents.NEW_SESSION_CLEAR_VIEW, clearSessionView);

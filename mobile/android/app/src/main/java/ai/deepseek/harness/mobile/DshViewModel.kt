@@ -185,6 +185,22 @@ class DshViewModel(
         private set
     var cloudPendingSwitchOrigin by mutableStateOf("")
         private set
+    var accountDevices by mutableStateOf<List<CloudSharedDevice>>(emptyList())
+        private set
+    var onlineSharedDevices by mutableStateOf<List<CloudSharedDevice>>(emptyList())
+        private set
+    var cloudDevicesBusy by mutableStateOf(false)
+        private set
+    private var cloudDevicesSeq = 0L
+    private val knownOnlinePeerNames = mutableMapOf<String, String>()
+    private val offlinePeerMachineIds = mutableSetOf<String>()
+    private var peerPresenceSeq = 0L
+    private val peerOfflineSeq = mutableMapOf<String, Long>()
+    internal var botsState by mutableStateOf(NativeBotsUiState())
+        private set
+    private var botsRefreshJob: Job? = null
+    private var botsEventDebounceJob: Job? = null
+    private var botsEventUnsubscribe: (() -> Unit)? = null
     private var cloudBillingSeq = 0L
     private var cloudRedeemSeq = 0L
     private var cloudSandboxConfigSeq = 0L
@@ -220,6 +236,13 @@ class DshViewModel(
             cloudLinkedServerSecret = null
             cloudLinkedServersError = ""
             cloudLinkedServerMessage = ""
+            cloudDevicesSeq++
+            cloudDevicesBusy = false
+            accountDevices = emptyList()
+            onlineSharedDevices = emptyList()
+            knownOnlinePeerNames.clear()
+            offlinePeerMachineIds.clear()
+            peerOfflineSeq.clear()
         }
         manualAccountRefreshSeq++
         cloudBillingSeq++
@@ -827,11 +850,17 @@ class DshViewModel(
         }
         return true
     }
-    fun leaveComputer() {
+    fun leaveComputer() = leaveComputerInternal(skipDraftSave = false)
+    private fun leaveComputerInternal(skipDraftSave: Boolean) {
         val prevServer = selectedServer
-        if (draftSaveJob?.isActive == true) flushDrafts()
+        if (skipDraftSave) {
+            draftSaveJob?.cancel()
+            draftSaveJob = null
+        } else if (draftSaveJob?.isActive == true) {
+            flushDrafts()
+        }
         val closeDeferred = retireDesktopLogin()
-        saveImageDraft()
+        if (!skipDraftSave) saveImageDraft()
         cancelGitReview()
         WhaleUiStateMemory.clearForServer(prevServer)
         generation++
@@ -841,6 +870,9 @@ class DshViewModel(
         networkProbeJob?.cancel(); networkProbeJob = null; probingClient = null
         startupHandled = true; connecting = false; autoConnecting = false; error = ""; connectionStatus = ""; transportMode = null; lastConnectionOffer = null; lastCloudSpaceId = ""; activeTargetKind = ActiveTargetKind.NONE; catalogSyncEpoch = null
         connectionJob?.cancel(); observerJob?.cancel(); pollJob?.cancel()
+        resetBotsState()
+        offlinePeerMachineIds.clear()
+        peerOfflineSeq.clear()
         if (!closeDeferred) client?.close()
         client = null
         workspaces = emptyList(); allSessions = emptyList(); catalogBlankSessions = emptyList(); agentPresets = emptyList(); subagentList = emptyList(); sessionGitCache.clear(); presetsLoadedServer = ""
@@ -1017,6 +1049,63 @@ class DshViewModel(
             }
         }
     }
+    private fun purgeCloudPersistedState(wipeDrafts: Boolean, wipeCatalogCache: Boolean) {
+        if (wipeDrafts) {
+            draftSaveJob?.cancel()
+            draftSaveJob = null
+        }
+        WhaleUiStateMemory.clearForScopePrefix("cloud:")
+        imageDrafts.keys.removeAll { it.startsWith("cloud:") }
+        fileDrafts.keys.removeAll { it.startsWith("cloud:") }
+        unconfirmedPrompts.keys.removeAll { it.startsWith("cloud:") }
+        if (pendingRestoredServer.startsWith("cloud:")) {
+            pendingRestoredRoute = ""
+            pendingRestoredPanel = ""
+            pendingRestoredSessionId = ""
+            pendingRestoredServer = ""
+        }
+        if (pendingNotificationOwner.startsWith("cloud:")) {
+            pendingNotificationSessionId = ""
+            pendingNotificationOwner = ""
+        }
+        synchronized(store) {
+            if (wipeDrafts) {
+                val cleanedDrafts = JsonObject(draftData.filterKeys { !it.startsWith("cloud:") })
+                if (cleanedDrafts.size != draftData.size || store.draftsJson.contains("\"cloud:")) {
+                    draftData = cleanedDrafts
+                    store.draftsJson = draftData.toString()
+                }
+            }
+            if (wipeCatalogCache) {
+                val catalog = readCatalogCache()
+                val cleanedCatalog = JsonObject(catalog.filterKeys { !it.startsWith("cloud:") })
+                if (cleanedCatalog.size != catalog.size) {
+                    store.catalogCacheJson = cleanedCatalog.toString()
+                }
+            }
+            if (store.selectedComputer.startsWith("cloud:")) {
+                store.selectedComputer = ""
+            }
+        }
+    }
+    private fun teardownPriorCloudBindingBeforeSignIn(prevSession: CloudSessionRecord?, nextSession: CloudSessionRecord) {
+        val accountChanged = prevSession != null && !sameCloudSession(prevSession, nextSession)
+        val hasLiveCloudConnection = activeTargetKind == ActiveTargetKind.CLOUD || client is CloudGatewayClient
+        val hasPriorCloudBinding = hasLiveCloudConnection ||
+            selectedServer.startsWith("cloud:") ||
+            lastCloudSpaceId.isNotBlank() ||
+            accountChanged
+        if (hasLiveCloudConnection) {
+            leaveComputerInternal(skipDraftSave = false)
+        }
+        if (hasPriorCloudBinding) {
+            lastCloudSpaceId = ""
+            if (selectedServer.startsWith("cloud:")) {
+                updateSelectedServer("")
+            }
+            purgeCloudPersistedState(wipeDrafts = false, wipeCatalogCache = accountChanged)
+        }
+    }
     fun signInCloudPassword(serverUrl: String, usernameOrEmail: String, password: String, autoConnect: Boolean = true) {
         if (cloudAuthBusy) return
         cloudAuthBusy = true
@@ -1026,6 +1115,7 @@ class DshViewModel(
                 val info = cloudApi.fetchServerInfo(serverUrl)
                 cloudProbeInfo = info
                 val record = cloudApi.loginWithPassword(serverUrl, usernameOrEmail, password, info)
+                teardownPriorCloudBindingBeforeSignIn(cloudSession, record)
                 persistCloudSession(record)
                 invalidateCloudOperations(accountChanged = true)
                 cloudBillingSummary = null
@@ -1037,7 +1127,8 @@ class DshViewModel(
                 cloudAuthBusy = false
                 refreshCloudBilling(record.activeSpaceId)
                 refreshCloudLinkedServers()
-                if (autoConnect) connectCloudSpace(record.activeSpaceId)
+                refreshCloudDevices()
+                if (autoConnect) connectCloudSpace(record.resolvePreferredCloudSpaceId())
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 cloudAuthBusy = false
@@ -1054,6 +1145,7 @@ class DshViewModel(
                 val info = cloudApi.fetchServerInfo(serverUrl)
                 cloudProbeInfo = info
                 val record = cloudApi.loginWithToken(serverUrl, accessToken, spaceId, info)
+                teardownPriorCloudBindingBeforeSignIn(cloudSession, record)
                 persistCloudSession(record)
                 invalidateCloudOperations(accountChanged = true)
                 cloudBillingSummary = null
@@ -1065,7 +1157,8 @@ class DshViewModel(
                 cloudAuthBusy = false
                 refreshCloudBilling(record.activeSpaceId)
                 refreshCloudLinkedServers()
-                if (autoConnect) connectCloudSpace(record.activeSpaceId)
+                refreshCloudDevices()
+                if (autoConnect) connectCloudSpace(spaceId.ifBlank { record.resolvePreferredCloudSpaceId() })
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 cloudAuthBusy = false
@@ -1107,11 +1200,13 @@ class DshViewModel(
                             user = mergeCloudUserSummary(latest.user, refreshed.user),
                             spaces = mergedSpaces,
                             activeSpaceId = preservedSpaceId,
+                            accountHubSpaceId = refreshed.accountHubSpaceId.ifBlank { latest.accountHubSpaceId },
                             savedAt = System.currentTimeMillis(),
                         ),
                     )
                     refreshCloudBilling(preservedSpaceId)
                     refreshCloudLinkedServers()
+                    refreshCloudDevices()
                 }
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
@@ -1131,6 +1226,9 @@ class DshViewModel(
         }
     }
     private fun clearLocalCloudState(authError: String = "") {
+        val shouldLeaveCloud = activeTargetKind == ActiveTargetKind.CLOUD || client is CloudGatewayClient
+        draftSaveJob?.cancel()
+        draftSaveJob = null
         persistCloudSession(null)
         clearCachedLinkedServers()
         invalidateCloudOperations(accountChanged = true)
@@ -1147,8 +1245,14 @@ class DshViewModel(
         cloudLinkedServersCached = false
         cloudLinkedServersIssuer = ""
         cloudPendingSwitchOrigin = ""
-        unconfirmedPrompts.keys.removeAll { it.startsWith("cloud:") }
-        if (activeTargetKind == ActiveTargetKind.CLOUD) leaveComputer()
+        if (shouldLeaveCloud) {
+            leaveComputerInternal(skipDraftSave = true)
+        }
+        lastCloudSpaceId = ""
+        if (selectedServer.startsWith("cloud:")) {
+            updateSelectedServer("")
+        }
+        purgeCloudPersistedState(wipeDrafts = true, wipeCatalogCache = true)
     }
     private suspend fun handleCloudRefreshAuthInvalid(expectedEpoch: Long, err: Throwable) {
         withContext(NonCancellable + viewModelScope.coroutineContext.minusKey(Job)) {
@@ -1250,6 +1354,7 @@ class DshViewModel(
                                 user = mergeCloudUserSummary(afterMe.user, refreshedMe.user),
                                 spaces = mergedSpaces.ifEmpty { afterMe.spaces },
                                 activeSpaceId = preservedSpace,
+                                accountHubSpaceId = refreshedMe.accountHubSpaceId.ifBlank { afterMe.accountHubSpaceId },
                             ),
                         )
                     }
@@ -1675,6 +1780,11 @@ class DshViewModel(
                         modelCatalogDirty = false
                         resetHostSettingsState()
                         desktop.reset()
+                        botsRefreshJob?.cancel()
+                        botsEventDebounceJob?.cancel()
+                        botsState = NativeBotsUiState()
+                        offlinePeerMachineIds.clear()
+                        peerOfflineSeq.clear()
                         updateSelectedServer(nextKey)
                         lastCloudSpaceId = target
                         history = emptyList(); beforeSeq = null
@@ -1709,8 +1819,58 @@ class DshViewModel(
             prepareCloudSpaceSwitch(target)
         }
     }
+    fun refreshCloudDevices() {
+        val current = cloudSession ?: return
+        val seq = ++cloudDevicesSeq
+        val accountEpoch = cloudAccountEpoch
+        cloudDevicesBusy = true
+        viewModelScope.launch {
+            try {
+                val devices = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.fetchDevices(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        spaceId = active.resolveAccountHubTargetSpaceId().orEmpty(),
+                    )
+                }
+                val latest = cloudSession
+                if (accountEpoch == cloudAccountEpoch && seq == cloudDevicesSeq && sameCloudSession(latest, current)) {
+                    applyAccountDevicesSnapshot(devices, fromLiveGateway = false)
+                }
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            } finally {
+                if (accountEpoch == cloudAccountEpoch && seq == cloudDevicesSeq) {
+                    cloudDevicesBusy = false
+                }
+            }
+        }
+    }
+
+    internal fun resolveAccountHubSpaceId(session: CloudSessionRecord? = cloudSession): String =
+        session?.resolveAccountHubTargetSpaceId().orEmpty()
+
+    fun connectCloudAccountHub() {
+        val session = cloudSession ?: run {
+            error = "请先登录 Wisle 账号"
+            return
+        }
+        val hubSpaceId = session.resolveAccountHubTargetSpaceId().orEmpty()
+        if (activeTargetKind == ActiveTargetKind.CLOUD && route == Route.Chat && isCloudConnected) {
+            panel = ""
+            if (hubSpaceId.isNotBlank() && hubSpaceId != lastCloudSpaceId) {
+                switchCloudSpace(hubSpaceId)
+            } else {
+                onForeground()
+            }
+            return
+        }
+        panel = ""
+        connectCloudSpace(hubSpaceId)
+    }
+
     fun connectCloudSpace(
-        spaceId: String = cloudSession?.activeSpaceId.orEmpty(),
+        spaceId: String = "",
         preserveTasks: Boolean = false,
         automatic: Boolean = false,
     ) {
@@ -1719,7 +1879,7 @@ class DshViewModel(
             error = "请先登录 Wisle 账号"
             return
         }
-        val targetSpaceId = spaceId.ifBlank { session.activeSpaceId }.ifBlank { session.spaces.firstOrNull()?.id.orEmpty() }
+        val targetSpaceId = session.resolvePreferredCloudSpaceId(spaceId)
         val updatedSession = if (targetSpaceId.isNotBlank() && targetSpaceId != session.activeSpaceId) {
             prepareCloudSpaceSwitch(targetSpaceId) ?: session
         } else {
@@ -1933,6 +2093,15 @@ class DshViewModel(
                             }
                         }
                     }
+                    if (connection is CloudGatewayClient) {
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            connection.devicesUpdateSeq.collect { seq ->
+                                if (epoch == generation && seq > 0L) {
+                                    applyAccountDevicesSnapshot(connection.accountDevices.value, fromLiveGateway = true)
+                                }
+                            }
+                        }
+                    }
                 }
                 observerJob = observer
                 val failure = try {
@@ -1949,6 +2118,23 @@ class DshViewModel(
                     update { copy(connected = true, offline = false, loading = true, error = "", transportLabel = currentMode?.displayLabel.orEmpty()) }
                     if (connecting) connectionStatus = syncStatusText
                     connection.subscribe()
+                    botsEventUnsubscribe?.invoke()
+                    botsEventUnsubscribe = connection.addBotsEventListener { event ->
+                        viewModelScope.launch {
+                            if (epoch == generation) {
+                                val evSpace = event.string("spaceId").trim()
+                                val evPeer = event.string("originMachineId")
+                                    .ifBlank { event.string("machineId") }
+                                    .ifBlank { parsePeerRawId(event.string("botId"))?.machineId.orEmpty() }
+                                    .ifBlank { parsePeerRawId(event.string("groupId"))?.machineId.orEmpty() }
+                                    .ifBlank { parsePeerRawId(event.string("uid"))?.machineId.orEmpty() }
+                                val isPeer = !isCloudSandboxShareSource(event.string("shareSource"), event.string("hostKind")) && evPeer.isNotBlank()
+                                if (isAllowedCloudSpaceId(evSpace, isVerifiedLivePeer = isPeer, peerMachineId = evPeer)) {
+                                    onBotsEventReceived(epoch)
+                                }
+                            }
+                        }
+                    }
                     val enteringChat = route != Route.Chat
                     syncCatalog(connection, epoch, restoringTasks, failConnection = enteringChat)
                     if (epoch != generation) return@launch
@@ -1971,9 +2157,13 @@ class DshViewModel(
                             openGit()
                         } else if (restorePanel == "desktop") {
                             desktop.open(desktop.state.section.ifBlank { "account" }, desktop.state.path)
+                        } else if (restorePanel == "bots") {
+                            refreshBotsOverview()
                         }
                     } else if (panel == "desktop" && desktop.state.section == "terminal") {
                         desktop.resubscribeActiveTerminal()
+                    } else if (panel == "bots") {
+                        refreshBotsOverview(silent = true)
                     }
                     reconnectEnabled = true
                     acknowledgeVisibleResult()
@@ -1983,6 +2173,8 @@ class DshViewModel(
                     if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                     failure
                 } finally {
+                    botsEventUnsubscribe?.invoke()
+                    botsEventUnsubscribe = null
                     observer.cancel()
                     connection.close()
                 }
@@ -2120,19 +2312,56 @@ class DshViewModel(
             if (catalogSyncEpoch == epoch) catalogSyncEpoch = null
         }
     }
-    internal fun update(transform: NativeChatState.() -> NativeChatState) { chat = chat.transform().copy(seq = chat.seq + 1) }
+    private val chatStateLock = Any()
+    internal fun update(transform: NativeChatState.() -> NativeChatState) {
+        synchronized(chatStateLock) {
+            chat = chat.transform().copy(seq = chat.seq + 1)
+        }
+    }
     internal fun report(message: String) { update { copy(banner = message) } }
     private fun action(work: suspend (MobileSessionTransport, Long) -> Unit) {
         val connection = client ?: return
         val epoch = generation
         viewModelScope.launch {
             try { work(connection, epoch) } catch (failure: Throwable) {
-                if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation) report(formatRpcError(failure, "电脑没有响应"))
+                if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation) {
+                    if (!handlePossiblePeerOfflineError(failure)) {
+                        report(formatRpcError(failure, "电脑没有响应"))
+                    }
+                }
             }
         }
     }
+    private fun activeCloudSpaceId(): String =
+        lastCloudSpaceId.trim().ifBlank { cloudSession?.activeSpaceId.orEmpty().trim() }
+
+    private fun isAllowedCloudSpaceId(
+        rawSpaceId: String,
+        isVerifiedLivePeer: Boolean = false,
+        peerMachineId: String = "",
+    ): Boolean {
+        if (activeTargetKind != ActiveTargetKind.CLOUD) return true
+        val incoming = rawSpaceId.trim()
+        if (incoming.isEmpty()) return true
+        val active = activeCloudSpaceId()
+        if (active.isEmpty()) return true
+        if (incoming == active) return true
+        if (isVerifiedLivePeer) {
+            val hubSpaceId = cloudSession?.verifiedAccountHubSpaceId().orEmpty().trim()
+            if (hubSpaceId.isNotEmpty() && incoming == hubSpaceId) {
+                val cleanMachine = peerMachineId.trim()
+                val knownOnlinePeer = cleanMachine.isNotEmpty() && accountDevices.any {
+                    it.machineId.trim() == cleanMachine && it.isOnlineShared
+                }
+                if (knownOnlinePeer) return true
+            }
+        }
+        return false
+    }
+
     private suspend fun refreshCatalog(connection: MobileSessionTransport, epoch: Long, keepSessionId: String = "") {
         val owner = uiOwnerEpoch
+        val refreshStartSeq = peerPresenceSeq
         val sessions = connection.host("session.list").objectValue().objects("items")
         if (epoch != generation || owner != uiOwnerEpoch) return
         val data = connection.host("workspace.list").objectValue()
@@ -2150,7 +2379,14 @@ class DshViewModel(
         items.forEach { ws -> ws["sessionIds"].arrayValue().forEach { bySession[it.text()] = ws } }
         val order = items.flatMap { it["sessionIds"].arrayValue().map { id -> id.text() } }.withIndex().associate { it.value to it.index }
         val preservedId = keepSessionId.ifBlank { chat.sessionId }
-        workspaces = items.map { wsItem ->
+        val currentDevices = accountDevices
+        val blockedOfflinePeers = offlinePeerMachineIds.filterTo(mutableSetOf()) { mid ->
+            val offlineAt = peerOfflineSeq[mid] ?: 0L
+            offlineAt > refreshStartSeq ||
+                currentDevices.any { it.machineId.trim() == mid && !it.isOnlineShared }
+        }
+        workspaces = items.mapNotNull { wsItem ->
+            val wsId = wsItem.string("workspaceId")
             val wsPath = wsItem.string("path")
             val wsSessionIds = wsItem["sessionIds"].arrayValue().map { it.text() }
             val projectDir = wsPath.isNotBlank() && wsPath in projectDirectories
@@ -2163,38 +2399,158 @@ class DshViewModel(
                         (projectDir && isEffectiveBlankSession(raw) && sid != preservedId)
                 }
             }
-            NativeWorkspace(wsItem.string("workspaceId"), wsItem.string("title"), wsPath, sidebarVisible = sidebarVisible)
+            val parsedPeer = parsePeerRawId(wsId)
+            val originMachineId = wsItem.string("originMachineId").trim()
+                .ifBlank { parsedPeer?.machineId.orEmpty() }
+            val wsHostKind = wsItem.string("hostKind").trim()
+            val shareSource = wsItem.string("shareSource").trim()
+                .ifBlank {
+                    when {
+                        wsHostKind.equals("cloud-sandbox", ignoreCase = true) || wsHostKind.equals("sandbox", ignoreCase = true) -> "cloud-sandbox"
+                        wsHostKind.equals("device-shared", ignoreCase = true) -> "device-shared"
+                        parsedPeer != null -> "live-peer"
+                        else -> ""
+                    }
+                }
+            val isWsSandbox = isCloudSandboxShareSource(shareSource, wsHostKind)
+            val wsPeerMachine = if (isWsSandbox) "" else originMachineId
+            val wsSpaceId = wsItem.string("spaceId").trim()
+            if (!isAllowedCloudSpaceId(wsSpaceId, isVerifiedLivePeer = wsPeerMachine.isNotEmpty(), peerMachineId = wsPeerMachine)) {
+                return@mapNotNull null
+            }
+            if (wsPeerMachine.isNotEmpty() && wsPeerMachine in blockedOfflinePeers) {
+                return@mapNotNull null
+            }
+            val matchedDev = lookupCloudDevice(wsPeerMachine, currentDevices)
+            val originHostName = wsItem.string("originHostName")
+                .ifBlank { wsItem.string("originDeviceName") }
+                .trim()
+                .ifBlank { matchedDev?.rawDisplayName.orEmpty() }
+            val originPlatform = wsItem.string("originPlatform")
+                .trim()
+                .ifBlank { matchedDev?.platform.orEmpty() }
+            if (wsPeerMachine.isNotBlank() && originHostName.isNotBlank()) {
+                knownOnlinePeerNames[wsPeerMachine] = originHostName
+            }
+            NativeWorkspace(
+                id = wsId,
+                title = wsItem.string("title"),
+                path = wsPath,
+                sidebarVisible = sidebarVisible,
+                shareSource = shareSource,
+                originMachineId = originMachineId,
+                originHostName = originHostName,
+                originPlatform = originPlatform,
+            )
         }
         val scratchCwd = data.string("scratchCwd")
+        val remoteScratchCwds = buildSet {
+            data["remoteScratchCwds"].arrayValue().forEach { elem ->
+                val p = elem.text().trim()
+                if (p.isNotEmpty()) add(p)
+            }
+            data["scratchCwds"].arrayValue().forEach { elem ->
+                val p = elem.text().trim()
+                if (p.isNotEmpty()) add(p)
+            }
+        }
         val reusableBlanks = mutableListOf<NativeSession>()
+        val rejectedSessionIds = mutableSetOf<String>()
         allSessions = sessions.mapNotNull { row ->
             val origin = row.string("origin")
             if (origin == "dshbot" || hasPluginPresentation(row)) return@mapNotNull null
             val projectionValues = row["projections"].objectValue()["values"].objectValue()
+            val listMeta = projectionValues["sessionListMetadata"].objectValue()
             val sessionId = row.string("sessionId")
             val ws = bySession[sessionId]
-            val inScratch = scratchCwd.isNotBlank() && row.string("cwd") == scratchCwd
-            val allowCloudUngrouped = activeTargetKind == ActiveTargetKind.CLOUD && (row.string("spaceId").isNotBlank() || (items.isEmpty() && scratchCwd.isBlank()))
+            val rowCwd = row.string("cwd")
+            val parsedPeer = parsePeerRawId(sessionId)
+            val originMachineId = row.string("originMachineId")
+                .ifBlank { listMeta.string("originMachineId") }
+                .ifBlank { ws?.string("originMachineId").orEmpty() }
+                .trim()
+                .ifBlank { parsedPeer?.machineId.orEmpty() }
+            val rowHostKind = row.string("hostKind")
+                .ifBlank { listMeta.string("hostKind") }
+                .ifBlank { ws?.string("hostKind").orEmpty() }
+                .trim()
+            val shareSource = row.string("shareSource")
+                .ifBlank { listMeta.string("shareSource") }
+                .ifBlank { ws?.string("shareSource").orEmpty() }
+                .trim()
+                .ifBlank {
+                    when {
+                        rowHostKind.equals("cloud-sandbox", ignoreCase = true) || rowHostKind.equals("sandbox", ignoreCase = true) -> "cloud-sandbox"
+                        rowHostKind.equals("device-shared", ignoreCase = true) -> "device-shared"
+                        parsedPeer != null -> "live-peer"
+                        else -> ""
+                    }
+                }
+            val isRowSandbox = isCloudSandboxShareSource(shareSource, rowHostKind)
+            val rowPeerMachine = if (isRowSandbox) "" else originMachineId
+            val rowSpaceId = row.string("spaceId")
+                .ifBlank { listMeta.string("spaceId") }
+                .ifBlank { ws?.string("spaceId").orEmpty() }
+                .trim()
+            if (!isAllowedCloudSpaceId(rowSpaceId, isVerifiedLivePeer = rowPeerMachine.isNotEmpty(), peerMachineId = rowPeerMachine)) {
+                rejectedSessionIds.add(sessionId)
+                return@mapNotNull null
+            }
+            if (rowPeerMachine.isNotEmpty() && rowPeerMachine in blockedOfflinePeers) {
+                rejectedSessionIds.add(sessionId)
+                return@mapNotNull null
+            }
+            val matchedDev = lookupCloudDevice(rowPeerMachine, currentDevices)
+            val originHostName = row.string("originHostName")
+                .ifBlank { row.string("originDeviceName") }
+                .ifBlank { listMeta.string("originHostName") }
+                .ifBlank { ws?.string("originHostName").orEmpty() }
+                .trim()
+                .ifBlank { matchedDev?.rawDisplayName.orEmpty() }
+            val originPlatform = row.string("originPlatform")
+                .ifBlank { listMeta.string("originPlatform") }
+                .ifBlank { ws?.string("originPlatform").orEmpty() }
+                .trim()
+                .ifBlank { matchedDev?.platform.orEmpty() }
+            if (rowPeerMachine.isNotBlank() && originHostName.isNotBlank()) {
+                knownOnlinePeerNames[rowPeerMachine] = originHostName
+            }
+            val isScratchFlag = row["isScratch"].flag() ||
+                listMeta["isScratch"].flag() ||
+                (scratchCwd.isNotBlank() && rowCwd == scratchCwd) ||
+                (rowCwd.isNotBlank() && rowCwd in remoteScratchCwds)
+            val inScratch = isScratchFlag
+            val allowCloudUngrouped = activeTargetKind == ActiveTargetKind.CLOUD && (
+                rowSpaceId.isNotBlank() ||
+                    isScratchFlag ||
+                    parsedPeer != null ||
+                    (items.isEmpty() && scratchCwd.isBlank())
+                )
             if (sessionId != preservedId && !allowCloudUngrouped && ws == null && origin != "subagent" && !inScratch && sessionId !in archived) return@mapNotNull null
             val effectiveBlank = isEffectiveBlankSession(row)
             val title = projectionValues.string("title")
             val workspaceLabel = ws?.string("title").orEmpty().ifBlank { if (ws == null && inScratch) "无工作目录" else "" }
             val sessionItem = NativeSession(
-                sessionId,
-                title.ifBlank { "新会话" },
-                workspaceLabel,
-                row["running"].flag(),
-                origin == "subagent" || sessionId in archived,
-                row.string("cwd").ifBlank { ws?.string("path").orEmpty() },
-                ws?.string("workspaceId").orEmpty(),
-                sessionId in archived,
-                origin,
-                row.string("parentSessionId"),
+                id = sessionId,
+                title = title.ifBlank { "新会话" },
+                workspace = workspaceLabel,
+                running = row["running"].flag(),
+                readOnly = origin == "subagent" || sessionId in archived,
+                cwd = rowCwd.ifBlank { ws?.string("path").orEmpty() },
+                workspaceId = ws?.string("workspaceId").orEmpty(),
+                archived = sessionId in archived,
+                origin = origin,
+                parentSessionId = row.string("parentSessionId"),
                 updatedAtMs = parseSessionTimestampMs(row),
                 blank = effectiveBlank,
                 pinned = sessionId !in archived && sessionId in pinnedSet,
                 unread = sessionId !in archived && sessionId in results.unread,
                 managedComposer = sessionPresentationComposer(row) == "managed",
+                shareSource = shareSource,
+                originMachineId = originMachineId,
+                originHostName = originHostName,
+                originPlatform = originPlatform,
+                isScratch = isScratchFlag,
             )
             if (effectiveBlank && sessionId !in archived && origin != "subagent") {
                 reusableBlanks += sessionItem
@@ -2209,13 +2565,28 @@ class DshViewModel(
                 { order[it.id] ?: Int.MAX_VALUE },
                 { it.id },
             ),
-        ) + archived.filter { id -> sessions.none { it.string("sessionId") == id } }
-            .map { NativeSession(it, "缺失会话", "", false, true, archived = true) }
+        ) + archived.filter { id ->
+            id !in rejectedSessionIds &&
+                parsePeerRawId(id)?.machineId?.let { it in blockedOfflinePeers } != true &&
+                sessions.none { it.string("sessionId") == id }
+        }.map { NativeSession(it, "缺失会话", "", false, true, archived = true) }
         catalogBlankSessions = reusableBlanks.sortedByDescending { it.updatedAtMs }
         val current = currentSession()
+        val offlineBannerMid = chat.offlinePeerBanner?.machineId.orEmpty()
+        val currentPeerMid = current?.resolvedOriginMachineId().orEmpty()
+        val recoveredActiveFromCatalog = offlineBannerMid.isNotBlank() &&
+            current != null &&
+            !current.archived &&
+            currentPeerMid == offlineBannerMid &&
+            offlineBannerMid !in blockedOfflinePeers
+        if (recoveredActiveFromCatalog) {
+            offlinePeerMachineIds.remove(offlineBannerMid)
+            peerOfflineSeq.remove(offlineBannerMid)
+        }
         update { copy(sessions = allSessions.filterNot { it.archived }, title = current?.title ?: title,
             running = current?.running ?: running, readOnly = readOnlyReason(current),
-            cloudViewer = this@DshViewModel.cloudViewer, error = if (catalogReady) "" else error) }
+            cloudViewer = this@DshViewModel.cloudViewer, error = if (catalogReady) "" else error,
+            offlinePeerBanner = if (recoveredActiveFromCatalog) null else offlinePeerBanner) }
     }
     internal fun currentSession() = allSessions.find { it.id == chat.sessionId }
     private fun draftKey(sessionId: String) = "$selectedServer/$sessionId"
@@ -2375,8 +2746,13 @@ class DshViewModel(
         action { connection, epoch ->
             try { loadSession(connection, epoch, id, opened.first, opened.second) }
             catch (failure: Throwable) {
-                if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation && chat.sessionId == id && sessionRevision == opened.second)
-                    update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话")) }
+                if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation && chat.sessionId == id && sessionRevision == opened.second) {
+                    if (handlePossiblePeerOfflineError(failure, id)) {
+                        update { copy(loading = false, modelCatalogLoading = false) }
+                    } else {
+                        update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话")) }
+                    }
+                }
             }
         }
     }
@@ -2411,7 +2787,8 @@ class DshViewModel(
             modelCatalogLoading = !isSubagent, modelCatalogLoaded = isSubagent, modelCatalogError = "", modelCatalogFailures = emptyList(),
             permission = "", permissionCurrent = "", permissionOptions = emptyList(), planOn = false, banner = "",
             isSubagentView = isSubagent, parentSessionId = session?.parentSessionId.orEmpty(),
-            gitBranchSummary = cachedGit?.first.orEmpty(), gitChangeCount = cachedGit?.second ?: 0) }
+            gitBranchSummary = cachedGit?.first.orEmpty(), gitChangeCount = cachedGit?.second ?: 0,
+            offlinePeerBanner = null) }
         return session to revision
     }
     private suspend fun loadSession(connection: MobileSessionTransport, epoch: Long, id: String, session: NativeSession?, revision: Long) {
@@ -2449,7 +2826,7 @@ class DshViewModel(
         }
     }
     private fun refreshModelCatalogAsync(id: String) {
-        if (id.isBlank() || id != chat.sessionId || connecting || chat.offline || !catalogReady || currentSession()?.origin == "subagent") return
+        if (id.isBlank() || id != chat.sessionId || connecting || chat.offline || chat.offlinePeerBanner != null || !catalogReady || currentSession()?.origin == "subagent") return
         if (chat.modelCatalogLoading) return
         val revision = sessionRevision
         action { connection, epoch ->
@@ -2958,7 +3335,77 @@ class DshViewModel(
         recentMuxActivity = true
         val envelope = payload["envelope"].objectValue()
         val event = (envelope["payload"] ?: envelope).objectValue()
+        val frameSpaceId = event.string("spaceId")
+            .ifBlank { envelope.string("spaceId") }
+            .ifBlank { payload.string("spaceId") }
+            .trim()
+        if (frameSpaceId.isNotEmpty()) {
+            val eventPeerMachine = event.string("originMachineId")
+                .ifBlank { event.string("machineId") }
+                .ifBlank { parsePeerRawId(event.string("sessionId"))?.machineId.orEmpty() }
+                .ifBlank { parsePeerRawId(event.string("workspaceId"))?.machineId.orEmpty() }
+            val isPeerFrame = !isCloudSandboxShareSource(event.string("shareSource"), event.string("hostKind")) &&
+                eventPeerMachine.isNotBlank()
+            if (!isAllowedCloudSpaceId(frameSpaceId, isVerifiedLivePeer = isPeerFrame, peerMachineId = eventPeerMachine)) {
+                return
+            }
+        }
         val type = event.string("type")
+        val errObj = event["error"].objectValue()
+        val errCode = event.string("code").ifBlank { errObj.string("code") }
+        if (
+            type == "peer/offline" ||
+            type == "host/peer-offline" ||
+            errCode.equals("peer/offline", ignoreCase = true) ||
+            errCode.equals("PEER_OFFLINE", ignoreCase = true)
+        ) {
+            val details = event["details"].objectValue().takeIf { it.isNotEmpty() }
+                ?: errObj["details"].objectValue()
+            val machineId = event.string("originMachineId")
+                .ifBlank { event.string("machineId") }
+                .ifBlank { details.string("originMachineId") }
+                .ifBlank { details.string("machineId") }
+                .ifBlank { parsePeerRawId(event.string("sessionId"))?.machineId.orEmpty() }
+                .ifBlank { parsePeerRawId(chat.sessionId)?.machineId.orEmpty() }
+            val hostName = event.string("originHostName")
+                .ifBlank { details.string("originHostName") }
+                .ifBlank { details.string("hostName") }
+            if (machineId.isNotBlank()) {
+                handlePeerOffline(machineId, explicitHostName = hostName)
+            }
+            return
+        }
+        if (type == "peer/online" || type == "host/peer-online") {
+            val details = event["details"].objectValue()
+            val machineId = event.string("originMachineId")
+                .ifBlank { event.string("machineId") }
+                .ifBlank { details.string("originMachineId") }
+                .ifBlank { details.string("machineId") }
+                .ifBlank { parsePeerRawId(event.string("sessionId"))?.machineId.orEmpty() }
+                .ifBlank { parsePeerRawId(event.string("workspaceId"))?.machineId.orEmpty() }
+                .ifBlank { chat.offlinePeerBanner?.machineId.orEmpty() }
+            val hostName = event.string("originHostName")
+                .ifBlank { details.string("originHostName") }
+                .ifBlank { details.string("hostName") }
+            if (machineId.isNotBlank()) {
+                if (hostName.isNotBlank()) knownOnlinePeerNames[machineId.trim()] = hostName.trim()
+                handlePeerRecovered(machineId)
+            }
+            return
+        }
+        if (type == "host/session-added") {
+            val addedMachine = event.string("originMachineId")
+                .ifBlank { event.string("machineId") }
+                .ifBlank { parsePeerRawId(event.string("sessionId"))?.machineId.orEmpty() }
+                .trim()
+            if (addedMachine.isNotBlank() && addedMachine in offlinePeerMachineIds) {
+                val knownOfflineInDevices = accountDevices.any { it.machineId.trim() == addedMachine && !it.isOnlineShared }
+                if (!knownOfflineInDevices) {
+                    handlePeerRecovered(addedMachine)
+                    return
+                }
+            }
+        }
         if (type in setOf("host/session-added", "host/session-removed", "host/session-status", "host/workspace-changed",
                 "host/workspace-removed", "host/workspace-order-changed", "host/archived-sessions-changed", "host/pinned-sessions-changed") ||
             type == "session/projection" && event.string("key") in setOf("title", "sessionListMetadata")) {
@@ -2991,6 +3438,8 @@ class DshViewModel(
         }
         val owner = event.string("sessionId")
         if (type == "approval/requested") {
+            val ownerPeerMid = parsePeerRawId(owner)?.machineId.orEmpty()
+            if (ownerPeerMid.isNotEmpty() && ownerPeerMid in offlinePeerMachineIds) return
             val id = event.string("approvalId")
             val rpcId = payload.string("rpcId").ifBlank { envelope.string("rpcId") }
             if (id.isNotBlank() && owner.isNotBlank() && rpcId.isNotBlank()) {
@@ -3026,6 +3475,8 @@ class DshViewModel(
             return
         }
         if (type == "question/requested") {
+            val ownerPeerMid = parsePeerRawId(owner)?.machineId.orEmpty()
+            if (ownerPeerMid.isNotEmpty() && ownerPeerMid in offlinePeerMachineIds) return
             val requestId = event.string("requestId").ifBlank { event.string("id") }
             val callId = event.string("callId")
             val rpcId = payload.string("rpcId").ifBlank { envelope.string("rpcId") }
@@ -3375,6 +3826,7 @@ class DshViewModel(
         val epoch = generation
         check(owner == uiOwnerEpoch && id.isNotBlank() && id == chat.sessionId) { "卡片所属的会话已切换" }
         check(!connecting && !chat.offline && catalogReady) { "连接已断开" }
+        check(chat.offlinePeerBanner == null) { chat.offlinePeerBanner?.message ?: "源设备已离线" }
         check(!chat.busy && !chat.loading) { "当前会话正在处理其他请求" }
         check(chat.readOnly.isBlank()) { chat.readOnly }
         check(chat.approval == null && chat.question == null) { "请先处理当前会话的审批或问题" }
@@ -3406,6 +3858,9 @@ class DshViewModel(
         val isCrossSessionApproval = request.type == "approve" && request.sessionId.isNotBlank() && request.sessionId != chat.sessionId
         if (!isCrossSessionApproval && request.sessionId != chat.sessionId) return
         if (request.type == "retry") { if (chat.offline || !catalogReady) onForeground() else openSession(request.sessionId); return }
+        if (chat.offlinePeerBanner != null && !isCrossSessionApproval) return
+        val targetPeerMachine = parsePeerRawId(request.sessionId)?.machineId.orEmpty()
+        if (targetPeerMachine.isNotEmpty() && targetPeerMachine in offlinePeerMachineIds) return
         if (connecting || chat.offline || !catalogReady || chat.busy || chat.loading || (!isCrossSessionApproval && chat.readOnly.isNotBlank() && request.type != "older")) return
         val id = request.sessionId
         val submitted = request.text
@@ -3541,7 +3996,7 @@ class DshViewModel(
         update { copy(fileAttachments = fileAttachments.filterIndexed { i, _ -> i != index }) }
     }
     internal fun uploadFileAttachment(server: String, session: String, name: String, bytes: ByteArray) {
-        if (selectedServer != server || session != chat.sessionId || chat.readOnly.isNotBlank() || chat.offline) return
+        if (selectedServer != server || session != chat.sessionId || chat.readOnly.isNotBlank() || chat.offline || chat.offlinePeerBanner != null) return
         val connection = client ?: return
         val epoch = generation
         val revision = sessionRevision
@@ -3580,7 +4035,7 @@ class DshViewModel(
     internal fun answerUserQuestion(answers: List<JsonObject>, cancelled: Boolean = false) {
         val q = chat.question ?: return
         val id = chat.sessionId
-        if (cloudViewer || id.isBlank() || chat.offline || chat.busy || q.sessionId != id) return
+        if (cloudViewer || id.isBlank() || chat.offline || chat.offlinePeerBanner != null || chat.busy || q.sessionId != id) return
         update { copy(busy = true, banner = "") }
         action { connection, epoch ->
             try {
@@ -3609,7 +4064,7 @@ class DshViewModel(
         }
     }
     internal fun startEditUserMessage(seq: Long, text: String) {
-        if (chat.running || chat.offline || chat.readOnly.isNotBlank() || chat.sessionId.isBlank()) return
+        if (chat.running || chat.offline || chat.offlinePeerBanner != null || chat.readOnly.isNotBlank() || chat.sessionId.isBlank()) return
         val prev = chat.draft
         saveDraft(chat.sessionId, text, immediate = true)
         update { copy(editingMessageSeq = seq, editingOriginalText = prev, nextPromptSuggestion = "", nextPromptSeq = null) }
@@ -4133,14 +4588,25 @@ class DshViewModel(
             openSession(session)
         }
     }
-    internal fun sessionAction(method: String, row: NativeSession, title: String = "") = panelAction { connection, epoch ->
-        val payload = obj("sessionId" to row.id).toMutableMap()
-        if (method == "session.rename") payload["title"] = JsonPrimitive(title)
-        val result = connection.host(method, JsonObject(payload)).objectValue()
-        if (epoch == generation) {
-            refreshCatalog(connection, epoch)
-            if (method == "session.fork" && result.string("sessionId").isNotEmpty()) openSession(result.string("sessionId"))
-            if (method == "session.delete" && chat.sessionId == row.id) update { copy(sessionId = "", rows = emptyList(), draft = "") }
+    private fun blockLivePeerSourceOnlyDelete(entityLabel: String) {
+        val message = "来自其他在线设备的共享$entityLabel，请前往来源设备删除（LIVE_PEER_DELETE_SOURCE_ONLY）"
+        panelError = message
+        report(message)
+    }
+    internal fun sessionAction(method: String, row: NativeSession, title: String = "") {
+        if (method == "session.delete" && activeTargetKind == ActiveTargetKind.CLOUD && row.isLivePeer()) {
+            blockLivePeerSourceOnlyDelete("会话")
+            return
+        }
+        panelAction { connection, epoch ->
+            val payload = obj("sessionId" to row.id).toMutableMap()
+            if (method == "session.rename") payload["title"] = JsonPrimitive(title)
+            val result = connection.host(method, JsonObject(payload)).objectValue()
+            if (epoch == generation) {
+                refreshCatalog(connection, epoch)
+                if (method == "session.fork" && result.string("sessionId").isNotEmpty()) openSession(result.string("sessionId"))
+                if (method == "session.delete" && chat.sessionId == row.id) update { copy(sessionId = "", rows = emptyList(), draft = "") }
+            }
         }
     }
     internal fun moveSession(row: NativeSession, direction: Int) = panelAction { connection, epoch ->
@@ -4152,11 +4618,17 @@ class DshViewModel(
         connection.host("workspace.insertSessionBefore", payload)
         if (epoch == generation) refreshCatalog(connection, epoch)
     }
-    internal fun workspaceAction(method: String, workspace: NativeWorkspace, title: String = "") = panelAction { connection, epoch ->
-        val payload = obj("workspaceId" to workspace.id).toMutableMap()
-        if (method == "workspace.rename") payload["title"] = JsonPrimitive(title)
-        connection.host(method, JsonObject(payload))
-        if (epoch == generation) refreshCatalog(connection, epoch)
+    internal fun workspaceAction(method: String, workspace: NativeWorkspace, title: String = "") {
+        if (method == "workspace.delete" && activeTargetKind == ActiveTargetKind.CLOUD && workspace.isLivePeer()) {
+            blockLivePeerSourceOnlyDelete("工作区")
+            return
+        }
+        panelAction { connection, epoch ->
+            val payload = obj("workspaceId" to workspace.id).toMutableMap()
+            if (method == "workspace.rename") payload["title"] = JsonPrimitive(title)
+            connection.host(method, JsonObject(payload))
+            if (epoch == generation) refreshCatalog(connection, epoch)
+        }
     }
     internal fun moveWorkspace(workspace: NativeWorkspace, direction: Int) = panelAction { connection, epoch ->
         val siblings = workspaces.filter { it.sidebarVisible }
@@ -4197,7 +4669,7 @@ class DshViewModel(
     }
     internal fun loadMentionFiles(query: String = "", force: Boolean = false) {
         val sid = chat.sessionId
-        if (sid.isBlank() || chat.offline || chat.loading) return
+        if (sid.isBlank() || chat.offline || chat.offlinePeerBanner != null || chat.loading) return
         if (!force && query.isBlank() && mentionFilesSessionId == sid && mentionFiles.isNotEmpty() && mentionSessionsSessionId == sid) return
         val connection = client ?: return
         val epoch = generation
@@ -4510,10 +4982,702 @@ class DshViewModel(
     override fun onCleared() {
         if (draftSaveJob?.isActive == true) flushDrafts()
         networkProbeJob?.cancel()
+        resetBotsState()
         retireDesktopLogin()
         desktop.reset()
         client?.close()
         super.onCleared()
+    }
+
+    private fun hasMountedPeerEntity(machineId: String): Boolean {
+        val clean = machineId.trim()
+        if (clean.isEmpty()) return false
+        val current = currentSession()
+        val activeMatchesPeer = if (current != null) {
+            current.isLivePeer() && current.resolvedOriginMachineId() == clean
+        } else {
+            parsePeerRawId(chat.sessionId)?.machineId == clean
+        }
+        return workspaces.any { it.resolvedOriginMachineId() == clean } ||
+            allSessions.any { it.resolvedOriginMachineId() == clean } ||
+            chat.sessions.any { it.resolvedOriginMachineId() == clean } ||
+            activeMatchesPeer ||
+            botsState.bots.any { it.resolvedOriginMachineId() == clean } ||
+            botsState.groups.any { it.resolvedOriginMachineId() == clean } ||
+            botsState.items.any { it.resolvedOriginMachineId() == clean }
+    }
+
+    internal fun applyAccountDevicesSnapshot(
+        nextDevices: List<CloudSharedDevice>,
+        fromLiveGateway: Boolean,
+    ) {
+        val prevOnlineIds = onlineSharedDevices
+            .mapNotNull { it.machineId.trim().takeIf { id -> id.isNotEmpty() } }
+            .toSet()
+        for (dev in nextDevices) {
+            val mid = dev.machineId.trim()
+            if (mid.isNotEmpty()) {
+                val label = formatDisambiguatedDeviceName(dev.rawDisplayName, mid, nextDevices)
+                if (label.isNotBlank()) knownOnlinePeerNames[mid] = label
+            }
+        }
+        accountDevices = nextDevices
+        val nextOnline = nextDevices.filter { it.isOnlineShared }
+        onlineSharedDevices = nextOnline
+
+        if (!fromLiveGateway || activeTargetKind != ActiveTargetKind.CLOUD) return
+
+        val nextOnlineIds = nextOnline
+            .mapNotNull { it.machineId.trim().takeIf { id -> id.isNotEmpty() } }
+            .toSet()
+
+        val wentOffline = linkedSetOf<String>()
+        for (mid in prevOnlineIds) {
+            if (mid !in nextOnlineIds) wentOffline.add(mid)
+        }
+        for (dev in nextDevices) {
+            val mid = dev.machineId.trim()
+            if (mid.isNotEmpty() && !dev.isOnlineShared && hasMountedPeerEntity(mid)) {
+                wentOffline.add(mid)
+            }
+        }
+        for (mid in wentOffline) {
+            handlePeerOffline(mid)
+        }
+
+        val recovered = nextOnlineIds.filter { mid ->
+            mid in offlinePeerMachineIds || chat.offlinePeerBanner?.machineId == mid
+        }
+        for (mid in recovered) {
+            handlePeerRecovered(mid)
+        }
+
+        val newlyAppeared = nextOnlineIds.any { mid -> mid !in prevOnlineIds && mid !in recovered }
+        if (newlyAppeared && route == Route.Chat && catalogReady && client?.connected == true) {
+            action { connection, epoch -> refreshCatalog(connection, epoch) }
+        }
+    }
+
+    internal fun handlePeerOffline(machineId: String, explicitHostName: String = "") {
+        val cleanMachine = machineId.trim()
+        if (cleanMachine.isEmpty()) return
+        val offlineSeq = ++peerPresenceSeq
+        offlinePeerMachineIds.add(cleanMachine)
+        peerOfflineSeq[cleanMachine] = offlineSeq
+
+        val prevCurrent = currentSession()
+        val prunedSessionIds = allSessions
+            .filter { it.resolvedOriginMachineId() == cleanMachine }
+            .mapTo(mutableSetOf()) { it.id }
+        val prevWsName = workspaces.firstOrNull { it.resolvedOriginMachineId() == cleanMachine }?.originHostName.orEmpty()
+        val prevSessionName = prevCurrent?.takeIf { it.resolvedOriginMachineId() == cleanMachine }?.originHostName.orEmpty()
+            .ifBlank { allSessions.firstOrNull { it.resolvedOriginMachineId() == cleanMachine }?.originHostName.orEmpty() }
+        val resolvedName = resolveCloudPeerDisplayName(
+            machineId = cleanMachine,
+            originHostName = explicitHostName
+                .ifBlank { knownOnlinePeerNames[cleanMachine].orEmpty() }
+                .ifBlank { prevSessionName }
+                .ifBlank { prevWsName },
+            devices = accountDevices,
+        ).ifBlank { cleanMachine }
+        knownOnlinePeerNames[cleanMachine] = resolvedName
+
+        workspaces = workspaces.filterNot { it.resolvedOriginMachineId() == cleanMachine }
+        allSessions = allSessions.filterNot { it.resolvedOriginMachineId() == cleanMachine }
+        catalogBlankSessions = catalogBlankSessions.filterNot { it.resolvedOriginMachineId() == cleanMachine }
+        if (botsState.hasLoaded || botsState.selectedGroupId.isNotBlank() || botsState.selectedItemUid.isNotBlank()) {
+            botsState = botsState.withoutPeer(cleanMachine, resolvedName)
+        }
+
+        fun isOfflinePeerSessionId(sid: String): Boolean {
+            if (sid.isBlank()) return false
+            if (sid in prunedSessionIds) return true
+            if (prevCurrent != null && sid == prevCurrent.id) {
+                return prevCurrent.isLivePeer() && prevCurrent.resolvedOriginMachineId() == cleanMachine
+            }
+            return parsePeerRawId(sid)?.machineId == cleanMachine
+        }
+
+        val staleApprovals = liveApprovals.keys.filter { (sid, _) -> isOfflinePeerSessionId(sid) }
+        for (key in staleApprovals) {
+            liveApprovals.remove(key)
+            attentionNotifier.cancel(key.first, "approval:${key.second}")
+        }
+        val staleQuestions = liveQuestions.keys.filter { (sid, _) -> isOfflinePeerSessionId(sid) }
+        for (key in staleQuestions) {
+            liveQuestions.remove(key)
+            attentionNotifier.cancel(key.first, "question:${key.second}")
+        }
+
+        val activeIsOfflinePeer = chat.sessionId.isNotBlank() && isOfflinePeerSessionId(chat.sessionId)
+        if (activeIsOfflinePeer) {
+            val banner = NativeOfflinePeerBanner(
+                machineId = cleanMachine,
+                hostName = resolvedName,
+                message = "设备 $resolvedName 已离线，上线后自动恢复",
+            )
+            update {
+                copy(
+                    sessions = allSessions.filterNot { it.archived },
+                    running = false,
+                    busy = false,
+                    approval = null,
+                    question = null,
+                    pendingApprovals = allPendingApprovals(),
+                    pendingQuestions = allPendingQuestions(),
+                    offlinePeerBanner = banner,
+                )
+            }
+        } else {
+            update {
+                copy(
+                    sessions = allSessions.filterNot { it.archived },
+                    approval = if (approval != null && isOfflinePeerSessionId(approval.sessionId)) null else approval,
+                    question = if (question != null && isOfflinePeerSessionId(question.sessionId)) null else question,
+                    pendingApprovals = allPendingApprovals(),
+                    pendingQuestions = allPendingQuestions(),
+                )
+            }
+        }
+    }
+
+    private fun handlePeerRecovered(machineId: String) {
+        val cleanMachine = machineId.trim()
+        if (cleanMachine.isEmpty()) return
+        peerPresenceSeq++
+        offlinePeerMachineIds.remove(cleanMachine)
+        peerOfflineSeq.remove(cleanMachine)
+        val wasShowingBanner = chat.offlinePeerBanner?.machineId == cleanMachine
+        if (wasShowingBanner) {
+            update { copy(offlinePeerBanner = null) }
+        }
+        if (botsState.notice.contains("已离线")) {
+            botsState = botsState.copy(notice = "")
+        }
+        val connection = client ?: return
+        if (activeTargetKind != ActiveTargetKind.CLOUD || route != Route.Chat || !connection.connected) return
+        val epoch = generation
+        val activeSessionId = chat.sessionId
+        val shouldResyncActiveSession = wasShowingBanner ||
+            (activeSessionId.isNotBlank() && parsePeerRawId(activeSessionId)?.machineId == cleanMachine)
+        viewModelScope.launch {
+            try {
+                refreshCatalog(connection, epoch, keepSessionId = activeSessionId)
+                if (epoch == generation && shouldResyncActiveSession && chat.sessionId == activeSessionId && activeSessionId.isNotBlank()) {
+                    loadHistory(connection, epoch, activeSessionId)
+                }
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch == generation) handlePossiblePeerOfflineError(failure, activeSessionId)
+            }
+        }
+        if (panel == "bots" || botsState.hasLoaded) {
+            refreshBotsOverview(silent = true)
+        }
+    }
+
+    private fun handlePossiblePeerOfflineError(
+        failure: Throwable,
+        targetEntityId: String = chat.sessionId,
+    ): Boolean {
+        val code = (failure as? MobileRpcException)?.code.orEmpty().trim()
+        val msg = failure.message.orEmpty()
+        val isPeerOffline = code.equals("peer/offline", ignoreCase = true) ||
+            code.equals("PEER_OFFLINE", ignoreCase = true) ||
+            msg.contains("peer/offline", ignoreCase = true) ||
+            msg.contains("PEER_OFFLINE", ignoreCase = true)
+        if (!isPeerOffline) return false
+        val machineId = parsePeerRawId(targetEntityId)?.machineId.orEmpty()
+            .ifBlank { currentSession()?.resolvedOriginMachineId().orEmpty() }
+            .ifBlank { parsePeerRawId(chat.sessionId)?.machineId.orEmpty() }
+        if (machineId.isBlank()) return false
+        handlePeerOffline(machineId)
+        return true
+    }
+
+    private fun resetBotsState() {
+        botsEventUnsubscribe?.invoke()
+        botsEventUnsubscribe = null
+        botsRefreshJob?.cancel()
+        botsRefreshJob = null
+        botsEventDebounceJob?.cancel()
+        botsEventDebounceJob = null
+        botsState = NativeBotsUiState()
+    }
+
+    private fun onBotsEventReceived(expectedEpoch: Long) {
+        if (expectedEpoch != generation || cloudViewer || client?.connected != true) return
+        if (panel != "bots" && !botsState.hasLoaded && route != Route.Chat) return
+        botsEventDebounceJob?.cancel()
+        botsEventDebounceJob = viewModelScope.launch {
+            delay(200L)
+            if (expectedEpoch == generation && client?.connected == true && !cloudViewer) {
+                refreshBotsOverview(silent = true)
+            }
+        }
+    }
+
+    internal fun openBotsPanel() {
+        if (cloudViewer) {
+            botsState = botsState.copy(error = "只读成员不能处理队友的工作。", unavailable = false)
+            panel = "bots"
+            return
+        }
+        panel = "bots"
+        refreshBotsOverview()
+    }
+
+    internal fun selectBotTab(tab: String) {
+        val normalized = when (tab.trim().lowercase()) {
+            "digest", "overview" -> "overview"
+            "needs_you" -> "needs_you"
+            "access" -> "access"
+            "groups" -> "groups"
+            else -> "overview"
+        }
+        botsState = botsState.copy(
+            tab = normalized,
+            selectedItemUid = "",
+            itemDecisions = emptyList(),
+            selectedGroupId = "",
+            selectedThreadId = "",
+            groupMessages = emptyList(),
+            error = "",
+            notice = "",
+        )
+    }
+
+    internal fun closeBotGroup() {
+        botsState = botsState.copy(
+            selectedGroupId = "",
+            selectedThreadId = "",
+            groupMessages = emptyList(),
+            groupMessagesLoading = false,
+            error = "",
+        )
+    }
+
+    internal fun closeBotItemDetail() {
+        botsState = botsState.copy(
+            selectedItemUid = "",
+            itemDecisions = emptyList(),
+            error = "",
+        )
+    }
+
+    internal fun stepBackBotsPanel(): Boolean {
+        if (botsState.selectedItemUid.isNotBlank()) {
+            closeBotItemDetail()
+            return true
+        }
+        if (botsState.selectedGroupId.isNotBlank()) {
+            closeBotGroup()
+            return true
+        }
+        panel = ""
+        return false
+    }
+
+    internal fun clearBotsFeedback() {
+        botsState = botsState.copy(error = "", notice = "")
+    }
+
+    private fun filterBotsJsonByCloudSpace(
+        raw: JsonElement?,
+        arrayKeys: List<String>,
+    ): JsonElement? {
+        if (raw == null || activeTargetKind != ActiveTargetKind.CLOUD) return raw
+        fun keepRow(obj: JsonObject): Boolean {
+            val rowSpace = obj.string("spaceId").trim()
+            if (rowSpace.isEmpty()) return true
+            val entityId = obj.string("uid")
+                .ifBlank { obj.string("id") }
+                .ifBlank { obj.string("groupId") }
+                .ifBlank { obj.string("botId") }
+                .ifBlank { obj.string("requestId") }
+            val originMachineId = obj.string("originMachineId")
+                .ifBlank { obj["provenance"].objectValue().string("originMachineId") }
+                .ifBlank { obj["host"].objectValue().string("originMachineId") }
+                .ifBlank { parsePeerRawId(entityId)?.machineId.orEmpty() }
+                .trim()
+            val shareSource = obj.string("shareSource")
+                .ifBlank { obj["provenance"].objectValue().string("shareSource") }
+                .ifBlank { obj["host"].objectValue().string("shareSource") }
+            val hostKind = obj.string("hostKind").ifBlank { obj["host"].objectValue().string("hostKind") }
+            val isPeer = !isCloudSandboxShareSource(shareSource, hostKind) && originMachineId.isNotEmpty()
+            return isAllowedCloudSpaceId(rowSpace, isVerifiedLivePeer = isPeer, peerMachineId = originMachineId)
+        }
+        return when (raw) {
+            is JsonArray -> JsonArray(raw.filter { it !is JsonObject || keepRow(it) })
+            is JsonObject -> {
+                val updated = raw.toMutableMap()
+                for (key in arrayKeys) {
+                    val arr = raw[key] as? JsonArray ?: continue
+                    updated[key] = JsonArray(arr.filter { it !is JsonObject || keepRow(it) })
+                }
+                JsonObject(updated)
+            }
+            else -> raw
+        }
+    }
+
+    internal fun refreshBotsOverview(silent: Boolean = false) {
+        if (cloudViewer) {
+            botsState = botsState.copy(loading = false, error = "只读成员不能处理队友的工作。")
+            return
+        }
+        val connection = client
+        if (connection == null || !connection.connected || chat.offline) {
+            if (!silent) {
+                botsState = botsState.copy(loading = false, error = "当前未连接主机，请恢复连接后重试。")
+            }
+            return
+        }
+        val epoch = generation
+        val owner = uiOwnerEpoch
+        botsRefreshJob?.cancel()
+        if (!silent) {
+            botsState = botsState.copy(loading = true, unavailable = false, error = "", notice = "")
+        }
+        botsRefreshJob = viewModelScope.launch {
+            try {
+                val (botsRaw, itemsRaw, accessRaw, groupsRaw) = coroutineScope {
+                    val botsDef = async { connection.dshBotsRpc("bots.list") }
+                    val itemsDef = async {
+                        connection.dshBotsRpc(
+                            "bots.items.owner.list",
+                            obj("includeClosed" to true, "attentionFirst" to true),
+                        )
+                    }
+                    val accessDef = async {
+                        runCatching { connection.dshBotsRpc("bots.access.list") }.getOrNull()
+                    }
+                    val groupsDef = async {
+                        runCatching { connection.dshBotsRpc("bots.groups.list") }.getOrNull()
+                    }
+                    listOf(botsDef.await(), itemsDef.await(), accessDef.await(), groupsDef.await())
+                }
+                if (epoch != generation || owner != uiOwnerEpoch) return@launch
+                val devicesSnapshot = accountDevices
+                val blockedPeers = offlinePeerMachineIds.toSet()
+                val allParsedBots = parseNativeBotsList(filterBotsJsonByCloudSpace(botsRaw, listOf("bots", "items")), devicesSnapshot)
+                val bots = allParsedBots.filterNot { b -> b.resolvedOriginMachineId().let { it.isNotEmpty() && it in blockedPeers } }
+                val items = parseNativeBotItems(filterBotsJsonByCloudSpace(itemsRaw, listOf("items")), allParsedBots, devicesSnapshot)
+                    .filterNot { item -> item.resolvedOriginMachineId().let { it.isNotEmpty() && it in blockedPeers } }
+                val access = parseNativeBotAccessRequests(filterBotsJsonByCloudSpace(accessRaw, listOf("requests", "items")), allParsedBots, devicesSnapshot)
+                    .filterNot { req -> req.resolvedOriginMachineId().let { it.isNotEmpty() && it in blockedPeers } }
+                val groups = parseNativeBotGroups(filterBotsJsonByCloudSpace(groupsRaw, listOf("groups", "items")), allParsedBots, devicesSnapshot)
+                    .filterNot { grp -> grp.resolvedOriginMachineId().let { it.isNotEmpty() && it in blockedPeers } }
+                val snapshot = botsState.copy(
+                    hasLoaded = true,
+                    loading = false,
+                    unavailable = false,
+                    error = "",
+                    bots = bots,
+                    items = items,
+                    access = access,
+                    groups = groups,
+                    accessUnavailable = accessRaw == null,
+                    groupsUnavailable = groupsRaw == null,
+                )
+                val activeGroupId = snapshot.selectedGroupId.takeIf { gid -> gid.isNotBlank() && snapshot.groups.any { it.id == gid } }.orEmpty()
+                val activeItemUid = snapshot.selectedItemUid.takeIf { uid -> uid.isNotBlank() && snapshot.items.any { it.uid == uid } }.orEmpty()
+                botsState = snapshot.copy(
+                    selectedGroupId = activeGroupId,
+                    selectedThreadId = if (activeGroupId.isNotBlank()) snapshot.selectedThreadId else "",
+                    groupMessages = if (activeGroupId.isNotBlank()) snapshot.groupMessages else emptyList(),
+                    selectedItemUid = activeItemUid,
+                    itemDecisions = if (activeItemUid.isNotBlank()) snapshot.itemDecisions else emptyList(),
+                )
+                if (activeGroupId.isNotBlank()) {
+                    loadBotGroupMessagesInternal(connection, epoch, owner, activeGroupId, botsState.selectedThreadId)
+                }
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch != generation || owner != uiOwnerEpoch) return@launch
+                handlePossiblePeerOfflineError(failure)
+                val unavailable = isBotsUnavailableError(failure)
+                if (!silent || botsState.hasLoaded) {
+                    botsState = botsState.copy(
+                        loading = false,
+                        unavailable = unavailable,
+                        error = if (unavailable) "" else formatRpcError(failure, "加载大肥鱼数据失败"),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadBotGroupMessagesInternal(
+        connection: MobileSessionTransport,
+        epoch: Long,
+        owner: String,
+        groupId: String,
+        threadId: String,
+    ) {
+        val params = mutableMapOf<String, JsonElement>("groupId" to JsonPrimitive(groupId))
+        if (threadId.isNotBlank()) params["threadId"] = JsonPrimitive(threadId)
+        val raw = connection.dshBotsRpc("bots.groups.messages", JsonObject(params))
+        if (epoch != generation || owner != uiOwnerEpoch || botsState.selectedGroupId != groupId) return
+        val messages = parseNativeBotGroupMessages(raw, botsState.bots)
+        botsState = botsState.copy(
+            groupMessages = messages,
+            groupMessagesLoading = false,
+            error = "",
+        )
+    }
+
+    internal fun openBotGroup(groupId: String, threadId: String = "") {
+        val cleanGroup = groupId.trim()
+        if (cleanGroup.isEmpty()) return
+        val connection = client
+        if (connection == null || !connection.connected || chat.offline) {
+            botsState = botsState.copy(error = "当前未连接主机，无法打开群聊。")
+            return
+        }
+        val cleanThread = threadId.trim()
+        val epoch = generation
+        val owner = uiOwnerEpoch
+        botsState = botsState.copy(
+            tab = "groups",
+            selectedGroupId = cleanGroup,
+            selectedThreadId = cleanThread,
+            groupMessages = emptyList(),
+            groupMessagesLoading = true,
+            error = "",
+            notice = "",
+        )
+        viewModelScope.launch {
+            try {
+                loadBotGroupMessagesInternal(connection, epoch, owner, cleanGroup, cleanThread)
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch == generation && owner == uiOwnerEpoch && botsState.selectedGroupId == cleanGroup) {
+                    handlePossiblePeerOfflineError(failure, cleanGroup)
+                    botsState = botsState.copy(
+                        groupMessagesLoading = false,
+                        error = formatRpcError(failure, "读取群聊消息失败"),
+                    )
+                }
+            }
+        }
+    }
+
+    internal fun openBotItemDetail(uid: String) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty()) return
+        val connection = client ?: return
+        val epoch = generation
+        val owner = uiOwnerEpoch
+        botsState = botsState.copy(
+            tab = "needs_you",
+            selectedItemUid = cleanUid,
+            itemDecisions = emptyList(),
+            busy = true,
+            error = "",
+        )
+        viewModelScope.launch {
+            try {
+                val detail = connection.dshBotsRpc("bots.items.detail", obj("uid" to cleanUid)).objectValue()
+                val itemObj = detail["item"].objectValue()
+                val botId = itemObj.string("ownerBotId")
+                    .ifBlank { itemObj.string("botId") }
+                    .ifBlank { botsState.items.find { it.uid == cleanUid }?.botId.orEmpty() }
+                val decisionsRaw = if (botId.isNotBlank()) {
+                    connection.dshBotsRpc("bots.decisions.read", obj("botId" to botId, "itemUid" to cleanUid))
+                } else {
+                    JsonArray(emptyList())
+                }
+                if (epoch == generation && owner == uiOwnerEpoch && botsState.selectedItemUid == cleanUid) {
+                    botsState = botsState.copy(
+                        busy = false,
+                        itemDecisions = parseNativeBotDecisions(decisionsRaw),
+                    )
+                }
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch == generation && owner == uiOwnerEpoch && botsState.selectedItemUid == cleanUid) {
+                    handlePossiblePeerOfflineError(failure, cleanUid)
+                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "读取决策记录失败"))
+                }
+            }
+        }
+    }
+
+    private fun runBotMutation(
+        targetEntityId: String = "",
+        fallbackError: String,
+        notice: String = "",
+        work: suspend (MobileSessionTransport) -> Unit,
+    ) {
+        if (cloudViewer || botsState.busy) return
+        val targetPeerMid = parsePeerRawId(targetEntityId)?.machineId.orEmpty()
+        if (targetPeerMid.isNotEmpty() && targetPeerMid in offlinePeerMachineIds) {
+            botsState = botsState.copy(error = "源设备已离线，上线后自动恢复")
+            return
+        }
+        val connection = client
+        if (connection == null || !connection.connected || chat.offline) {
+            botsState = botsState.copy(error = "当前未连接主机，无法执行操作。")
+            return
+        }
+        val epoch = generation
+        val owner = uiOwnerEpoch
+        botsState = botsState.copy(busy = true, error = "", notice = "")
+        viewModelScope.launch {
+            try {
+                work(connection)
+                if (epoch != generation || owner != uiOwnerEpoch) return@launch
+                botsState = botsState.copy(busy = false, notice = notice)
+                refreshBotsOverview(silent = true)
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch == generation && owner == uiOwnerEpoch) {
+                    handlePossiblePeerOfflineError(failure, targetEntityId)
+                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, fallbackError))
+                }
+            }
+        }
+    }
+
+    internal fun sendBotGroupMessage(
+        groupId: String,
+        text: String,
+        threadId: String = botsState.selectedThreadId,
+    ) {
+        val cleanGroup = groupId.trim()
+        val cleanText = text.trim()
+        if (cleanGroup.isEmpty() || cleanText.isEmpty()) return
+        val cleanThread = threadId.trim()
+        runBotMutation(targetEntityId = cleanGroup, fallbackError = "发送群聊消息失败") { connection ->
+            val params = mutableMapOf<String, JsonElement>(
+                "groupId" to JsonPrimitive(cleanGroup),
+                "text" to JsonPrimitive(cleanText),
+            )
+            if (cleanThread.isNotEmpty()) params["threadId"] = JsonPrimitive(cleanThread)
+            connection.dshBotsRpc("bots.groups.send", JsonObject(params))
+        }
+    }
+
+    internal fun approveBotGroupPlan(groupId: String, message: NativeBotGroupMessage) {
+        val cleanGroup = groupId.trim()
+        val gate = message.planGate
+        if (cleanGroup.isEmpty() || message.id.isBlank() || gate?.status != "awaiting_approval" || gate.planRevision < 1) {
+            botsState = botsState.copy(error = "没有找到待批准的计划，请刷新群聊。")
+            return
+        }
+        runBotMutation(targetEntityId = cleanGroup, fallbackError = "批准协调计划失败", notice = "已批准协调计划") { connection ->
+            val params = mutableMapOf<String, JsonElement>(
+                "groupId" to JsonPrimitive(cleanGroup),
+                "messageId" to JsonPrimitive(message.id),
+                "planRevision" to JsonPrimitive(gate.planRevision),
+            )
+            if (message.threadId.isNotBlank()) params["threadId"] = JsonPrimitive(message.threadId)
+            connection.dshBotsRpc("bots.groups.approvePlan", JsonObject(params))
+        }
+    }
+
+    internal fun replyBotItem(item: NativeBotItem, text: String) {
+        val cleanText = text.trim()
+        if (item.uid.isBlank() || cleanText.isEmpty()) return
+        runBotMutation(targetEntityId = item.uid, fallbackError = "回复待处理事项失败", notice = "已提交回复") { connection ->
+            val params = mutableMapOf<String, JsonElement>(
+                "uid" to JsonPrimitive(item.uid),
+                "text" to JsonPrimitive(cleanText),
+            )
+            if (item.questionEventId.isNotBlank()) {
+                val numeric = item.questionEventId.toLongOrNull()
+                val eventVal = if (numeric != null) JsonPrimitive(numeric) else JsonPrimitive(item.questionEventId)
+                params["questionEventId"] = eventVal
+                params["answers"] = eventVal
+            }
+            connection.dshBotsRpc("bots.items.ownerComment", JsonObject(params))
+        }
+    }
+
+    internal fun reviewBotItem(item: NativeBotItem, action: String, reason: String = "") {
+        val reviewUid = item.activeReview?.reviewUid.orEmpty().trim()
+        if (item.uid.isBlank() || reviewUid.isEmpty()) {
+            botsState = botsState.copy(error = "未找到可验收的交付记录。")
+            return
+        }
+        val cleanAction = action.trim()
+        val cleanReason = reason.trim()
+        if (cleanAction == "return" && cleanReason.isEmpty()) {
+            botsState = botsState.copy(error = "请填写需要补充的内容。")
+            return
+        }
+        runBotMutation(
+            targetEntityId = item.uid,
+            fallbackError = "提交验收结果失败",
+            notice = if (cleanAction == "accept") "已接受交付报告" else "已退回补充",
+        ) { connection ->
+            val params = mutableMapOf<String, JsonElement>(
+                "uid" to JsonPrimitive(item.uid),
+                "reviewUid" to JsonPrimitive(reviewUid),
+                "action" to JsonPrimitive(cleanAction),
+            )
+            if (cleanReason.isNotEmpty()) params["reason"] = JsonPrimitive(cleanReason)
+            connection.dshBotsRpc("bots.items.owner.review", JsonObject(params))
+        }
+    }
+
+    internal fun snoozeBotItem(uid: String, durationMs: Long = 3_600_000L) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isEmpty()) return
+        runBotMutation(targetEntityId = cleanUid, fallbackError = "延后事项失败", notice = "已延后 1 小时提醒") { connection ->
+            connection.dshBotsRpc(
+                "bots.items.ownerSnooze",
+                obj("items" to listOf(cleanUid), "until" to (System.currentTimeMillis() + durationMs)),
+            )
+        }
+    }
+
+    internal fun decideBotAccess(requestId: String, decision: String) {
+        val cleanId = requestId.trim()
+        if (cleanId.isEmpty()) return
+        val normalized = normalizeBotAccessDecision(decision)
+        runBotMutation(
+            targetEntityId = cleanId,
+            fallbackError = "提交访问审批失败",
+            notice = if (normalized == "granted") "已批准访问请求" else "已拒绝访问请求",
+        ) { connection ->
+            connection.dshBotsRpc(
+                "bots.access.decide",
+                obj("id" to cleanId, "requestId" to cleanId, "decision" to normalized),
+            )
+        }
+    }
+
+    internal fun openBotDirectChat(bot: NativeBotSummary) {
+        if (cloudViewer || botsState.busy || bot.id.isBlank()) return
+        val connection = client
+        if (connection == null || !connection.connected || chat.offline) {
+            botsState = botsState.copy(error = "当前未连接主机，无法打开对话。")
+            return
+        }
+        val epoch = generation
+        val owner = uiOwnerEpoch
+        botsState = botsState.copy(busy = true, error = "")
+        viewModelScope.launch {
+            try {
+                val res = connection.dshBotsRpc("bots.chat.open", obj("botId" to bot.id)).objectValue()
+                if (epoch != generation || owner != uiOwnerEpoch) return@launch
+                val sessionId = res.string("sessionId")
+                    .ifBlank { res["session"].objectValue().string("id") }
+                    .ifBlank { res.string("id") }
+                require(sessionId.isNotBlank()) { "未返回可打开的队友对话" }
+                botsState = botsState.copy(busy = false)
+                panel = ""
+                openSession(sessionId)
+            } catch (failure: Throwable) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                if (epoch == generation && owner == uiOwnerEpoch) {
+                    handlePossiblePeerOfflineError(failure, bot.id)
+                    botsState = botsState.copy(busy = false, error = formatRpcError(failure, "打开队友对话失败"))
+                }
+            }
+        }
     }
     companion object {
         private const val KEY_ROUTE = "dsh_route"
@@ -4530,7 +5694,7 @@ class DshViewModel(
         private const val MAX_UNCONFIRMED_PROMPTS = 16
         private const val NETWORK_PROBE_TIMEOUT_MS = 2_500L
         private const val AUTO_CONNECT_COMPUTER_TIMEOUT_MS = 12_000L
-        private val RETAINED_TASK_PANELS = setOf("work", "new", "settings", "sessions", "browse", "desktop")
+        private val RETAINED_TASK_PANELS = setOf("work", "new", "settings", "sessions", "browse", "desktop", "bots")
         private val TERMINAL_OR_INTERACTIVE_SESSION_EVENTS = setOf(
             "turn/end", "turn/completed", "turn/error", "turn/interrupt",
             "approval/asked", "approval/decided", "approval/requested", "approval/resolved",

@@ -186,3 +186,61 @@ test('clear physically deletes cloud-session.json immediately on sign-out and is
     assert.deepEqual(second, { ok: true, removed: false });
   });
 });
+
+test('persists and normalizes optional accountHubSpaceId while remaining backward-compatible with legacy sessions', async () => {
+  await withOwnedTempDir('wisle-cloud-session-hub-', async (dir) => {
+    const fakeStorage = createFakeSafeStorage();
+    const store = createCloudSessionStore({
+      userDataDir: dir,
+      safeStorage: fakeStorage,
+      now: () => 1_796_200_000_000,
+    });
+
+    const saved = store.save({
+      serverOrigin: 'https://wisle.net',
+      userId: 'usr_alice',
+      activeSpaceId: 'spc_team_1',
+      defaultSpaceId: 'spc_personal_1',
+      accountHubSpaceId: '  spc_hub_alice  ',
+      accessToken: 'jwt-hub-1',
+    });
+    assert.equal(saved.accountHubSpaceId, 'spc_hub_alice');
+
+    const loaded = store.load();
+    assert.equal(loaded.status, 'ok');
+    assert.equal(loaded.session.accountHubSpaceId, 'spc_hub_alice');
+
+    // Empty, null, control-char, or non-string values normalize cleanly to null.
+    for (const badHub of [null, undefined, '', '   ', 'bad\nspace', 42]) {
+      const res = store.save({
+        serverOrigin: 'https://wisle.net',
+        userId: 'usr_alice',
+        accountHubSpaceId: /** @type {any} */ (badHub),
+        accessToken: 'jwt-hub-2',
+      });
+      assert.equal(res.accountHubSpaceId, null);
+      assert.equal(store.read()?.accountHubSpaceId, null);
+    }
+
+    // Legacy encrypted session stored without accountHubSpaceId still loads cleanly as null.
+    const legacyPayload = {
+      version: 1,
+      serverOrigin: 'https://wisle.net',
+      userId: 'usr_legacy',
+      activeSpaceId: 'spc_1',
+      defaultSpaceId: 'spc_1',
+      accessToken: 'jwt-legacy',
+      updatedAtMs: 1_796_100_000_000,
+    };
+    const encrypted = fakeStorage.encryptString(JSON.stringify(legacyPayload)).toString('base64');
+    fs.writeFileSync(
+      store.filePath,
+      JSON.stringify({ version: 1, scheme: 'dpapi-safeStorage-v1', payload: encrypted }),
+      'utf8',
+    );
+    const legacyLoaded = store.load();
+    assert.equal(legacyLoaded.status, 'ok');
+    assert.equal(legacyLoaded.session.userId, 'usr_legacy');
+    assert.equal(legacyLoaded.session.accountHubSpaceId, null);
+  });
+});

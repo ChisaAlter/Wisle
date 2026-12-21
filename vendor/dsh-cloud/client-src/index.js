@@ -6,6 +6,7 @@ import * as React from 'react';
 import { NS, en, setActiveCloudLocale, zh } from './locales.js';
 import { installCloudStyles } from './styles.js';
 import { createCloudStore } from './cloud-store.js';
+import { authContextOf, sameAuthContext } from './cloud-store-normalize.js';
 import { createDeepSeekAccountStore } from './deepseek-account-store.js';
 import { createRemoteHostRegistry, remoteHostRegistry } from './remote-host-registry.js';
 import { bootstrapCloudMultiplexer } from './multiplexer-boot.js';
@@ -21,6 +22,169 @@ import {
   createSessionHandoffActions,
   createSessionRowBadge,
 } from './HybridExecutionUi.js';
+import {
+  createCloudWorkspaceMenuContribution,
+  createWorkspaceRowBadge,
+} from './hybrid-session-controller.js';
+
+const SHARE_STYLE_ID = 'dsh-cloud-share';
+const SHARE_CSS = `
+.dshc-wsBadge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  flex: 0 1 auto;
+  align-self: center;
+  min-width: 0;
+  max-width: 112px;
+  margin-left: 6px;
+  padding: 1px 5px 2px;
+  border-radius: 4px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+[data-slot='sidebar.workspace.row.badge'] .dshc-wsBadge {
+  margin-left: 0;
+}
+.dshc-wsBadgeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-peerOfflineBanner {
+  position: fixed;
+  left: 50%;
+  bottom: 148px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 6px 12px 7px;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsh-popover-shadow, 0 4px 16px rgba(0, 0, 0, 0.08));
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: auto;
+}
+.dshc-peerOfflineText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-shareBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dshc-shareSwitch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-skeleton);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.dshc-shareSwitch[aria-checked='true'] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
+}
+.dshc-shareSwitch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.dshc-shareSwitch:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+.dshc-shareSwitchThumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--dsw-alias-label-primary-foreground);
+  transform: translateX(0);
+  transition: transform 140ms ease;
+}
+.dshc-shareSwitch[aria-checked='true'] .dshc-shareSwitchThumb {
+  transform: translateX(14px);
+}
+.dshc-accountDeviceRow {
+  padding: 10px 12px;
+}
+.dshc-accountDeviceName {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-launcherShareRow {
+  display: block;
+  width: 100%;
+  padding: 2px 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-launcherShareRow:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-launcherShareRow:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshc-shareSwitch, .dshc-shareSwitchThumb { transition: none; }
+}
+`;
+
+function installCloudShareStyles() {
+  if (typeof document === 'undefined' || !document.head) return () => {};
+  const existing = document.querySelector(`style[data-plugin-css="${SHARE_STYLE_ID}"]`);
+  if (existing) return () => {};
+  const style = document.createElement('style');
+  style.dataset.plugin = 'dsh-cloud';
+  style.dataset.pluginCss = SHARE_STYLE_ID;
+  style.textContent = SHARE_CSS;
+  document.head.appendChild(style);
+  return () => style.remove();
+}
 
 export const name = 'dsh-cloud';
 export const inject = ['slots', 'locale'];
@@ -46,6 +210,57 @@ function safeGetService(target, key) {
   }
 }
 
+/** @param {unknown} id */
+function isCloudVirtualSessionId(id) {
+  return typeof id === 'string' && id.startsWith('cloud:');
+}
+
+/** @param {any} sessionsSvc */
+function purgeCloudSessionsFromManager(sessionsSvc) {
+  if (typeof sessionsSvc?.handleSessionDeleted !== 'function') return;
+  try {
+    const ids = sessionsSvc.list?.getSnapshot?.()?.ids;
+    if (!Array.isArray(ids)) return;
+    for (const sid of [...ids]) {
+      if (isCloudVirtualSessionId(sid)) sessionsSvc.handleSessionDeleted(sid);
+    }
+  } catch {
+    /* Keep account cleanup resilient if sessions service is tearing down. */
+  }
+}
+
+/** @param {boolean} dispatchEventFallback */
+function purgeCloudSessionsFromStorage(dispatchEventFallback) {
+  if (typeof window === 'undefined') return;
+  try {
+    const rawTabs = window.localStorage?.getItem('dsh.desktop.sessionTabs.v1');
+    if (rawTabs) {
+      const parsed = JSON.parse(rawTabs);
+      if (Array.isArray(parsed)) {
+        const filtered = parsed.filter((id) => !isCloudVirtualSessionId(id));
+        if (filtered.length !== parsed.length) {
+          window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(filtered));
+        }
+      }
+    }
+    const rawCurrent = window.localStorage?.getItem('dsh.sessions.current');
+    if (rawCurrent) {
+      const parsed = JSON.parse(rawCurrent);
+      if (parsed && typeof parsed === 'object' && isCloudVirtualSessionId(parsed.sessionId)) {
+        window.localStorage.setItem('dsh.sessions.current', JSON.stringify({}));
+      }
+    }
+  } catch {
+    /* Ignore storage quota or sandbox denials. */
+  }
+  if (!dispatchEventFallback) return;
+  try {
+    window.dispatchEvent(new CustomEvent('dsh:sessions-purged', { detail: { prefix: 'cloud:' } }));
+  } catch {
+    /* Ignore environments without CustomEvent. */
+  }
+}
+
 /**
  * Wire `dsh-cloud` slots, locale dictionaries, styles, dual-account stores, and multiplexer bootstrap onto Cordis client `ctx`.
  * @param {any} ctx
@@ -67,9 +282,14 @@ export function apply(ctx) {
     };
   }, 'dsh-cloud: active-locale');
   ctx.effect(installCloudStyles, 'dsh-cloud: styles');
+  ctx.effect(installCloudShareStyles, 'dsh-cloud: share styles');
 
   let injectedConnection = null;
   let injectedSessions = null;
+  /** @type {any} */
+  let injectedUiSession = null;
+  /** @type {any} */
+  let injectedLayout = null;
   let injectedUiWorkspace = null;
   /** @type {any} */
   let injectedWorkspaces = null;
@@ -82,6 +302,8 @@ export function apply(ctx) {
     }
   };
   const getSessions = () => injectedSessions || safeGetService(ctx, 'sessions');
+  const getUiSession = () => injectedUiSession || safeGetService(ctx, 'uiSession');
+  const getLayout = () => injectedLayout || safeGetService(ctx, 'layout');
   const getConnection = () => injectedConnection || safeGetService(ctx, 'connection');
   const bindConnectionState = (conn) => {
     if (offConnectionState) {
@@ -121,11 +343,34 @@ export function apply(ctx) {
   const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace');
   const getWorkspaces = () => injectedWorkspaces || safeGetService(ctx, 'workspaces');
   const sessionController = createCloudSessionController({ cloudStore, translate: t, getSessions, getUiWorkspace, getWorkspaces });
+
+  /**
+   * Dismiss all open `cloud:*` tabs, active `uiSession`, recent views, and transient cloud UI
+   * state whenever the user signs out or switches cloud accounts (BUG-D1).
+   */
+  const clearCloudSessionsOnAccountChange = () => {
+    sessionController.resetForAccountChange?.();
+    const uiWs = getUiWorkspace();
+    const hasWorkspaceClear = typeof uiWs?.clearMatchingSessions === 'function';
+    if (hasWorkspaceClear) {
+      try {
+        uiWs.clearMatchingSessions(isCloudVirtualSessionId);
+      } catch {
+        /* Fall through to defense-in-depth storage cleanup. */
+      }
+    }
+    purgeCloudSessionsFromManager(getSessions());
+    purgeCloudSessionsFromStorage(!hasWorkspaceClear);
+  };
+
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
     getConnection,
     refreshSessions: () => getSessions()?.refresh?.(),
+    onAccountContextCleared: () => {
+      clearCloudSessionsOnAccountChange();
+    },
   });
 
   let muxBootSynced = false;
@@ -161,9 +406,25 @@ export function apply(ctx) {
         return () => { injectedSessions = null; };
       }, 'dsh-cloud: sessions');
     });
+    ctx.inject(['uiSession'], (/** @type {any} */ scope) => {
+      scope.effect(() => {
+        injectedUiSession = scope.uiSession || safeGetService(scope, 'uiSession');
+        return () => { injectedUiSession = null; };
+      }, 'dsh-cloud: uiSession');
+    });
+    ctx.inject(['layout'], (/** @type {any} */ scope) => {
+      scope.effect(() => {
+        injectedLayout = scope.layout || safeGetService(scope, 'layout');
+        return () => { injectedLayout = null; };
+      }, 'dsh-cloud: layout');
+    });
     ctx.inject(['uiWorkspace'], (scope) => {
       scope.effect(() => {
         injectedUiWorkspace = scope.uiWorkspace || safeGetService(scope, 'uiWorkspace');
+        const snap = cloudStore.getSnapshot();
+        if (snap.loaded && !snap.signedIn) {
+          clearCloudSessionsOnAccountChange();
+        }
         return () => { injectedUiWorkspace = null; };
       }, 'dsh-cloud: uiWorkspace');
     });
@@ -196,14 +457,36 @@ export function apply(ctx) {
           t,
         })), `dsh-cloud: ${target} context menu`);
       }
+      scope.effect(() => contextMenus.register(createCloudWorkspaceMenuContribution({
+        cloudStore,
+        getWorkspaces,
+        controller: sessionController,
+        observeLocale: ctx.locale,
+        t,
+      })), 'dsh-cloud: workspace context menu');
     });
   }
 
   ctx.effect(() => {
     bindConnectionState(getConnection());
+    let lastAuthCtx = authContextOf(cloudStore.getSnapshot());
+    const unsubAuthIsolation = cloudStore.subscribe(() => {
+      const snap = cloudStore.getSnapshot();
+      const nextCtx = authContextOf(snap);
+      const sameAccount = sameAuthContext(lastAuthCtx, nextCtx, { checkSpace: false });
+      const accountCleared = Boolean(lastAuthCtx.signedIn) && (!nextCtx.signedIn || !sameAccount);
+      lastAuthCtx = nextCtx;
+      if (accountCleared) {
+        clearCloudSessionsOnAccountChange();
+        if (muxBootSynced) {
+          muxBridge.applyState(snap);
+        }
+      }
+    });
     const stopDeepSeek = deepseekStore.start();
     void cloudStore.start().then(() => {
       const snap = cloudStore.getSnapshot();
+      lastAuthCtx = authContextOf(snap);
       if (snap.loaded) {
         muxBootSynced = true;
         muxBridge.applyState(snap);
@@ -213,6 +496,7 @@ export function apply(ctx) {
     });
     return () => {
       muxBootSynced = false;
+      unsubAuthIsolation();
       if (offConnectionState) {
         offConnectionState();
         offConnectionState = null;
@@ -245,6 +529,7 @@ export function apply(ctx) {
   const ModelSyncExtras = createModelSyncExtras({ cloudStore, useCloudState });
   const CloudModelRoutingFooter = createCloudModelRoutingFooter({ cloudStore, useCloudState });
   const CloudSessionRowBadge = createSessionRowBadge({ useCloudState });
+  const CloudWorkspaceRowBadge = createWorkspaceRowBadge({ useCloudState, getWorkspaces });
   const SessionTabLocation = createSessionRowBadge({ useCloudState, tab: true });
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
@@ -256,7 +541,15 @@ export function apply(ctx) {
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, 'workspaces'),
   });
   const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState, sessionController, getUiWorkspace });
-  const CloudSessionOverlayHost = createCloudSessionOverlayHost({ cloudStore, useCloudState, sessionController, getUiWorkspace });
+  const CloudSessionOverlayHost = createCloudSessionOverlayHost({
+    cloudStore,
+    useCloudState,
+    sessionController,
+    getUiWorkspace,
+    getSessions,
+    getUiSession,
+    getLayout,
+  });
   const CloudContextMenuIcon = () => React.createElement(CloudOutlineIcon, { size: 14 });
 
   ctx.effect(() => ctx.slots.inject('settings.launcher', () => {
@@ -305,6 +598,27 @@ export function apply(ctx) {
     locale: NS,
   }, CloudSessionRowBadge)), 'dsh-cloud: sidebar session badge');
 
+  ctx.effect(() => ctx.slots.inject('sidebar.workspace.row.badge', () => ctx.slots.register({
+    name: 'sidebar.workspace.row.badge',
+    id: 'dsh-cloud-workspace-badge',
+    order: 5,
+    locale: NS,
+  }, CloudWorkspaceRowBadge)), 'dsh-cloud: sidebar workspace badge');
+
+  ctx.effect(() => ctx.slots.inject('conversation.hero.workspace.row.badge', () => ctx.slots.register({
+    name: 'conversation.hero.workspace.row.badge',
+    id: 'dsh-cloud-hero-workspace-badge',
+    order: 5,
+    locale: NS,
+  }, CloudWorkspaceRowBadge)), 'dsh-cloud: hero workspace badge');
+
+  ctx.effect(() => ctx.slots.inject('workspace.picker.row.badge', () => ctx.slots.register({
+    name: 'workspace.picker.row.badge',
+    id: 'dsh-cloud-picker-workspace-badge',
+    order: 5,
+    locale: NS,
+  }, CloudWorkspaceRowBadge)), 'dsh-cloud: picker workspace badge');
+
   ctx.effect(() => ctx.slots.inject('shell.titlebar.tabs.leading', () => ctx.slots.register({
     name: 'shell.titlebar.tabs.leading',
     id: 'dsh-cloud-session-location',
@@ -352,11 +666,13 @@ export {
   createModelSyncExtras,
   createCloudModelRoutingFooter,
   createSessionRowBadge,
+  createWorkspaceRowBadge,
   createHeroTargetSelector,
   createSessionHandoffActions,
   createCloudSessionController,
   createCloudSessionOverlayHost,
   createCloudSessionMenuContribution,
+  createCloudWorkspaceMenuContribution,
   createRemoteHostRegistry,
   remoteHostRegistry,
 };

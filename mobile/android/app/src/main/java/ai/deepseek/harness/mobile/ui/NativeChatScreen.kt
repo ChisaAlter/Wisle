@@ -1,5 +1,7 @@
 package ai.deepseek.harness.mobile.ui
 
+import ai.deepseek.harness.mobile.remote.CloudSharedDevice
+import ai.deepseek.harness.mobile.remote.formatCloudSourceBadgeText
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import android.view.View
 import android.view.ViewTreeObserver
@@ -172,6 +174,9 @@ internal fun NativeChatScreen(
     onStartEditMessage: (Long, String) -> Unit = { _, _ -> },
     onCancelEditMessage: () -> Unit = {},
     mentionSessions: List<NativeMentionSession> = emptyList(),
+    accountDevices: List<CloudSharedDevice> = emptyList(),
+    botsPendingCount: Int = 0,
+    onOpenBots: (() -> Unit)? = null,
 ) {
     val colors = dsh()
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -328,6 +333,9 @@ internal fun NativeChatScreen(
                             allSessions = allSessions,
                             onArchiveSessions = onArchiveSessions,
                             onUnarchiveSession = onUnarchiveSession,
+                            accountDevices = accountDevices,
+                            botsPendingCount = botsPendingCount,
+                            onOpenBots = if (onOpenBots != null) ({ closeDrawer { onOpenBots() } }) else null,
                         )
                     }
                 }
@@ -386,10 +394,29 @@ internal fun NativeChatScreen(
                             )
                             NativeIcon(NativeGlyph.Down, tint = colors.labelTertiary, size = 11.dp)
                         }
-                        if (!tightIme && (state.hostName.isNotBlank() || state.gitBranchSummary.isNotBlank())) {
+                        val currentSessionRow = remember(state.sessionId, allSessions, state.sessions) {
+                            (allSessions + state.sessions).find { it.id == state.sessionId }
+                        }
+                        val sessionSourceBadge = remember(
+                            isCloud,
+                            state.sessionId,
+                            currentSessionRow,
+                            accountDevices,
+                        ) {
+                            if (!isCloud || state.sessionId.isBlank()) ""
+                            else formatCloudSourceBadgeText(
+                                isCloud = true,
+                                entityId = state.sessionId,
+                                shareSource = currentSessionRow?.shareSource.orEmpty(),
+                                originMachineId = currentSessionRow?.originMachineId.orEmpty(),
+                                originHostName = currentSessionRow?.originHostName.orEmpty(),
+                                devices = accountDevices,
+                            )
+                        }
+                        if (!tightIme && (state.hostName.isNotBlank() || state.gitBranchSummary.isNotBlank() || sessionSourceBadge.isNotBlank())) {
                             val topStatusColor = when {
                                 state.offline -> colors.error
-                                state.loading -> colors.warn
+                                state.offlinePeerBanner != null || state.loading -> colors.warn
                                 else -> colors.success
                             }
                             val subtitleText = buildString {
@@ -402,17 +429,22 @@ internal fun NativeChatScreen(
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Box(Modifier.size(5.dp).background(topStatusColor, CircleShape))
-                                Text(
-                                    subtitleText,
-                                    color = colors.labelTertiary,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (sessionSourceBadge.isNotBlank()) {
+                                    CloudSourceBadge(text = sessionSourceBadge, maxWidth = 128.dp)
+                                }
+                                if (subtitleText.isNotBlank()) {
+                                    Text(
+                                        subtitleText,
+                                        color = colors.labelTertiary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -541,6 +573,9 @@ internal fun NativeChatScreen(
                             if (showConnectionNotice && picker.isBlank()) {
                                 NativeConnectionNotice(state, onAction, Modifier.align(Alignment.TopCenter))
                             }
+                        }
+                        state.offlinePeerBanner?.let { offlineBanner ->
+                            NativeOfflinePeerBannerCard(banner = offlineBanner)
                         }
                         Box(Modifier.fillMaxWidth().then(if (applySystemBarInsets) Modifier.navigationBarsPadding().imePadding() else Modifier)) {
                             when {

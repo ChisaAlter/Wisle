@@ -206,6 +206,13 @@ function createFakeEnv() {
     contains() {
       return false;
     }
+
+    cloneNode() {
+      const copy = new FakeElement(this.tagName, this.ownerDocument);
+      copy.textContent = this.textContent;
+      copy.className = this.className;
+      return copy;
+    }
   }
 
   class FakeResizeObserver {
@@ -326,9 +333,9 @@ const contextMod = await import('./app/context.js?v=20261117-app-split');
 const chromeMod = await import('./app/chrome.js?v=20261117-app-split');
 const sessionMod = await import('./chisacode/session.js');
 
-const { renderCustomRelayServersSection } = detailsMod;
-const { options, state } = contextMod;
-const { setToast } = chromeMod;
+const { renderConnectionDetailsPane, renderCustomRelayServersSection } = detailsMod;
+const { connBanner, options, state } = contextMod;
+const { renderConnBanner, setToast } = chromeMod;
 const { loadCustomIceServers, saveCustomIceServers } = sessionMod;
 
 beforeEach(() => {
@@ -445,3 +452,49 @@ test('renderCustomRelayServersSection handles 恢复默认 for both success and 
     env.localStorage.removeItem = origRemove;
   }
 });
+
+test('renderConnectionDetailsPane renders online shared PCs in cloud mode and renderConnBanner handles peer-offline', () => {
+  const mchMac = 'mch_0123456789abcdef0123456789abcdef';
+  state.transport = 'cloud';
+  state.connected = true;
+  state.connPhase = 'online';
+  state.hostName = 'Personal Hub';
+  state.offlinePeerBanner = {
+    machineId: mchMac,
+    hostName: 'MacBook Pro',
+    message: '设备 MacBook Pro 已离线，上线后自动恢复',
+  };
+  state.cloud = {
+    spaceId: 'sp-hub',
+    spaceName: 'Personal Hub',
+    serverOrigin: 'https://cloud.example.com',
+    serverDisplayName: 'Wisle Cloud',
+    role: 'owner',
+    spaces: [{ id: 'sp-hub', name: 'Personal Hub', kind: 'personal', role: 'owner' }],
+    devices: [
+      { deviceId: 'dev-1', machineId: mchMac, name: 'MacBook Pro', platform: 'darwin', online: true, cloudShareEnabled: true },
+      { deviceId: 'dev-2', machineId: 'mch_ffffffffffffffffffffffffffffffff', name: 'Offline PC', platform: 'win32', online: false, cloudShareEnabled: true },
+    ],
+  };
+
+  renderConnectionDetailsPane({ onLogout: () => {} });
+  const textNodes = findNodes(options, (n) => Boolean(n.textContent)).map((n) => n.textContent).join(' | ');
+  assert.match(textNodes, /同账号在线共享设备（1 台在线）/);
+  assert.match(textNodes, /MacBook Pro/);
+  assert.doesNotMatch(textNodes, /Offline PC/);
+  assert.match(textNodes, /1 台在线共享/);
+
+  // Non-destructive peer-offline banner renders while cloud gateway itself stays online.
+  renderConnBanner();
+  assert.equal(connBanner.classList.contains('hidden'), false);
+  assert.equal(connBanner.dataset.phase, 'peer-offline');
+  assert.equal(connBanner.children[0]?.textContent, '设备 MacBook Pro 已离线，上线后自动恢复');
+
+  state.offlinePeerBanner = null;
+  state.cloud = null;
+  state.transport = '';
+  state.connected = false;
+  renderConnBanner();
+  assert.equal(connBanner.classList.contains('hidden'), true);
+});
+

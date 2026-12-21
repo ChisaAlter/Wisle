@@ -1,6 +1,7 @@
 import { sessionTitle } from '../conversation/title.js';
 import { hostCall } from '../host/backend.js';
 import { insertSessionMove } from '../host/catalog.js';
+import { isLivePeerDeleteSourceOnlyError } from '../host/peer-provenance.js';
 import { promptPayload, textBlock } from '../host/prompt.js';
 import { applyHostFrame } from '../host/frames.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
@@ -15,7 +16,7 @@ import { composerOffline, operationError, setToast, showBanner } from './chrome.
 import { draft, origin, state, stopBtn, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, isCloudViewer, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
-import { applyHistoryPayload, assertNotLegacyHostRpc, call, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
+import { applyHistoryPayload, assertNotLegacyHostRpc, call, markActivePeerOfflineFromError, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
 
 const draftStore = {
   save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
@@ -175,12 +176,22 @@ export async function runSessionConfirm() {
   } catch (error) {
     if (state.sessionConfirm !== confirm) return;
     confirm.busy = false;
-    confirm.error = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
-    operationError(confirm.error, () => {
-      state.sessionConfirm = confirm;
-      renderDialog();
-      return runSessionConfirm();
-    });
+    const sourceOnly = isLivePeerDeleteSourceOnlyError(error);
+    confirm.permanentError = sourceOnly;
+    confirm.error = sourceOnly
+      ? (confirm.kind === 'workspace-delete'
+        ? '共享工作区仅允许在来源设备本地移除，请前往来源设备删除。'
+        : '共享会话仅允许在来源设备本地删除，请前往来源设备删除。')
+      : (error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'));
+    if (sourceOnly) {
+      operationError(confirm.error);
+    } else {
+      operationError(confirm.error, () => {
+        state.sessionConfirm = confirm;
+        renderDialog();
+        return runSessionConfirm();
+      });
+    }
     renderDialog();
   }
 }
@@ -283,6 +294,11 @@ function promptBlocker(card) {
     if (!card) showBanner('只读会话不能发送消息');
     return { ok: false, error: '只读会话不能发送消息' };
   }
+  if (state.offlinePeerBanner) {
+    const msg = `${state.offlinePeerBanner.message}；草稿已保留`;
+    if (!card) showBanner(msg);
+    return { ok: false, error: msg };
+  }
   if (composerOffline()) {
     if (!card) showBanner('连接已断开，消息未发送；草稿已保留，恢复连接后再发');
     return { ok: false, error: '连接已断开，消息未发送' };
@@ -350,6 +366,7 @@ async function submitPrompt(owner, submittedText, images, card) {
   } catch (error) {
     if (owner.owns()) {
       state.outbox = state.outbox.filter((item) => item !== entry);
+      markActivePeerOfflineFromError(error);
       renderLog({ anchor: 'hold' });
     }
     throw error;

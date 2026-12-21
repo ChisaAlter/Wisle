@@ -279,7 +279,7 @@ export async function loginWithPassword(serverUrl, { usernameOrEmail, password }
  * @param {string} serverUrl
  * @param {string} accessToken
  * @param {CloudTokenLoginOptions} [options]
- * @returns {Promise<{ accessToken: string, user: any, activeSpace: import('./cloud-store.js').CloudSpaceSummary | null, spaces: import('./cloud-store.js').CloudSpaceSummary[] }>}
+ * @returns {Promise<{ accessToken: string, user: any, activeSpace: import('./cloud-store.js').CloudSpaceSummary | null, accountHubSpaceId?: string | null, spaces: import('./cloud-store.js').CloudSpaceSummary[] }>}
  */
 export async function loginWithToken(serverUrl, accessToken, options = {}) {
   const token = String(accessToken || '').trim();
@@ -297,10 +297,13 @@ export async function loginWithToken(serverUrl, accessToken, options = {}) {
   const spaces = rawSpaces
     .map((/** @type {unknown} */ item) => normalizeCloudSpaceSummary(item))
     .filter((/** @type {import('./cloud-store.js').CloudSpaceSummary | null} */ item) => item !== null);
+  const rawHub = typeof me?.accountHubSpaceId === 'string' ? me.accountHubSpaceId.trim()
+    : (typeof me?.user?.accountHubSpaceId === 'string' ? me.user.accountHubSpaceId.trim() : '');
   return {
     accessToken: token,
     user: me?.user || null,
     activeSpace,
+    accountHubSpaceId: rawHub,
     spaces: spaces.length > 0 ? spaces : (activeSpace ? [activeSpace] : []),
   };
 }

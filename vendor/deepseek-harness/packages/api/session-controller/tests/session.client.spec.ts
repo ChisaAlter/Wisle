@@ -1445,6 +1445,25 @@ describe('resync', () => {
     expect(snapshot.openState).toBe('open') // stale failure did not settle the fresh generation into error
     expect(eventSeqs(session)).toEqual(plainTurn(SessionSeq(6), 1, '新', '代').map(event => event.seq))
   })
+
+  it('auto-resyncs on handleRemoved(false) when recovering from peer/offline openError', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(err(new RemoteError('peer/offline', 'peer offline', {}))))
+    await session.open()
+    expect(session.getSnapshot().openState).toBe('error')
+    expect(session.getSnapshot().openError?.code).toBe('peer/offline')
+
+    session.handleRemoved(true)
+    expect(session.getSnapshot().removed).toBe(true)
+
+    mock.stream(FOLLOW, followScript(history(plainTurn(SessionSeq(0), 0, '回', '复'))))
+    session.handleRemoved(false)
+    await vi.waitFor(() => {
+      expect(session.getSnapshot().openState).toBe('open')
+    })
+    expect(session.getSnapshot().removed).toBe(false)
+    expect(session.getSnapshot().openError).toBeNull()
+  })
 })
 
 describe('snapshot ownership', () => {

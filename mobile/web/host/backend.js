@@ -4,10 +4,21 @@ function hostErrorText(error) {
   return '';
 }
 
+/** @param {any} rawError @param {string} fallback */
+function buildHostError(rawError, fallback) {
+  const message = hostErrorText(rawError) || fallback;
+  const err = /** @type {Error & { code?: string, details?: unknown, data?: unknown }} */ (new Error(message));
+  if (rawError && typeof rawError === 'object') {
+    if (typeof rawError.code === 'string' && rawError.code.trim()) err.code = rawError.code.trim();
+    if (rawError.details !== undefined) err.details = rawError.details;
+    if (rawError.data !== undefined) err.data = rawError.data;
+  }
+  return err;
+}
+
 function unwrapHost(result) {
   if (result && result.ok === true) return result.value;
-  const message = hostErrorText(result?.error) || '远程服务无响应';
-  throw new Error(message);
+  throw buildHostError(result?.error, '远程服务无响应');
 }
 
 async function hostCall(client, method, payload = {}) {
@@ -19,7 +30,10 @@ async function hostCall(client, method, payload = {}) {
 
 function unwrapGitValue(value) {
   if (value && typeof value === 'object' && value.ok === false) {
-    throw new Error(hostErrorText(value.message || value.error) || 'Git 操作失败');
+    const rawError = value.error && typeof value.error === 'object'
+      ? { ...value.error, message: hostErrorText(value.message) || hostErrorText(value.error) }
+      : { message: hostErrorText(value.message || value.error), code: value.code, details: value.details, data: value.data };
+    throw buildHostError(rawError, 'Git 操作失败');
   }
   return value;
 }
@@ -38,7 +52,7 @@ async function gitCall(client, action, cwd, payload = {}) {
   }
   const result = await client.gitRpc(action, cwd, payload);
   if (result && result.ok === false) {
-    throw new Error(hostErrorText(result.error) || 'Git 操作失败');
+    throw buildHostError(result.error, 'Git 操作失败');
   }
   const value = unwrapGitValue(result?.value !== undefined ? result.value : result);
   if (action === 'git-commit') requireCommitReceipt(value);

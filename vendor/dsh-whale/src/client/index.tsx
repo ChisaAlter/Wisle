@@ -35,8 +35,9 @@ import {
   type FocusSessionSummary,
   type FocusWorkspaceView,
 } from './store/bot-fork-focus';
-import { botsStore, type HandToBotWorkspace } from './store/bots-store';
+import { botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
 import { readOptionalService, watchOptionalServices } from './store/ctx-service';
+import { parsePeerEntityId } from './store/peer-routing';
 import type { BotRecord } from './store/rpc';
 
 const NS = 'dsh-whale';
@@ -127,6 +128,14 @@ interface SessionsServiceLike {
   handleSessionAdded?: (summary: Record<string, unknown>) => void;
   binding?: (sessionId: string) => {
     ctx?: unknown;
+    session?: {
+      getSnapshot?: () => {
+        openState?: string;
+        removed?: boolean;
+        openError?: { code?: string; message?: string } | null;
+      };
+      resync?: () => Promise<void> | void;
+    };
     eventSource?: {
       getSnapshot?: () => { entries?: readonly FocusSessionEventEntry[] };
     };
@@ -367,18 +376,109 @@ function LegacyWhaleRedirect({ openDefaultBot }: { openDefaultBot: () => Promise
   return null;
 }
 
+function buildManagedBotSessionSummary(
+  id: string,
+  options?: BotSessionOpenOptions,
+): Record<string, unknown> {
+  const parsedPeer = parsePeerEntityId(id) ?? parsePeerEntityId(options?.botId);
+  const isDeviceShared = options?.hostKind === 'device-shared'
+    || options?.shareSource === 'live-peer'
+    || Boolean(parsedPeer);
+  const isCloudLocalTarget = options?.hostKind === 'cloud-local-target';
+  const isCloud = isDeviceShared || id.startsWith('cloud:') || (options?.hostKind && options.hostKind !== 'local');
+  const decodedSpaceId = id.startsWith('cloud:')
+    ? id.slice('cloud:'.length).split(':')[0] || options?.spaceId || undefined
+    : options?.spaceId || undefined;
+  const originMachineId = options?.originMachineId || parsedPeer?.machineId || undefined;
+  const originDeviceId = options?.originDeviceId || undefined;
+  const originHostName = options?.originHostName || undefined;
+  const originPlatform = options?.originPlatform || undefined;
+  const cloudTargetMeta = isDeviceShared
+    ? {
+      backend: 'cloud',
+      ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+      targetMode: 'live-peer',
+      shareSource: 'live-peer',
+      executionTarget: {
+        kind: 'device-shared',
+        ...(originMachineId ? { machineId: originMachineId } : {}),
+        ...(originDeviceId ? { deviceId: originDeviceId } : {}),
+        ...(originHostName ? { hostName: originHostName } : {}),
+        ...(originPlatform ? { platform: originPlatform } : {}),
+      },
+      ...(originMachineId ? { originMachineId } : {}),
+      ...(originDeviceId ? { originDeviceId, targetDeviceId: originDeviceId } : {}),
+      ...(originHostName ? { originHostName } : {}),
+      ...(originPlatform ? { originPlatform } : {}),
+    }
+    : isCloudLocalTarget
+      ? {
+        backend: 'cloud',
+        ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+        targetMode: 'local-target',
+        executionTarget: {
+          kind: 'local-daemon',
+          ...(originDeviceId ? { deviceId: originDeviceId } : {}),
+        },
+        ...(originDeviceId ? { targetDeviceId: originDeviceId } : {}),
+      }
+      : {
+        backend: 'cloud',
+        ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
+        targetMode: 'sandbox',
+        executionTarget: { kind: 'sandbox' },
+      };
+  return {
+    sessionId: id,
+    ...(options?.cwd ? { cwd: options.cwd } : {}),
+    updatedAt: Date.now(),
+    running: false,
+    blank: false,
+    agentAvailable: true,
+    presentation: {
+      owner: options?.owner || 'dsh-bots:home',
+      title: options?.botName || id,
+      rightbar: 'none',
+    },
+    ...(options?.botId ? { botId: options.botId } : {}),
+    ...(isCloud ? cloudTargetMeta : {}),
+  };
+}
+
+function resyncSessionViaHost(
+  ctx: HarnessClientContext,
+  sessions: SessionsServiceLike | undefined,
+  sessionId: string,
+  options?: BotSessionOpenOptions,
+): void {
+  const id = String(sessionId ?? '').trim();
+  if (!id) {
+    return;
+  }
+  const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+  const boundSession = liveSessions?.binding?.(id)?.session;
+  const snap = boundSession?.getSnapshot?.();
+  const needsRecovery = Boolean(
+    snap && (snap.removed || snap.openState === 'error' || snap.openError?.code === 'peer/offline'),
+  );
+  if (!needsRecovery) {
+    return;
+  }
+  if (typeof liveSessions?.handleSessionAdded === 'function') {
+    liveSessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
+  }
+  // Defense-in-depth: if `handleSessionAdded` did not already initiate a resync, force one directly.
+  const afterSnap = boundSession?.getSnapshot?.();
+  if (afterSnap && (afterSnap.openState === 'error' || afterSnap.removed) && typeof boundSession?.resync === 'function') {
+    void boundSession.resync();
+  }
+}
+
 function openSessionViaHost(
   ctx: HarnessClientContext,
   sessions: SessionsServiceLike | undefined,
   sessionId: string,
-  options?: {
-    botId?: string;
-    botName?: string;
-    owner?: string;
-    hostKind?: string;
-    spaceId?: string | null;
-    cwd?: string | null;
-  },
+  options?: BotSessionOpenOptions,
 ): void {
   const id = String(sessionId ?? '').trim();
   if (!id) {
@@ -390,32 +490,7 @@ function openSessionViaHost(
   // without leaking it into ordinary sidebar/tab/workspace lists.
   const existingRow = sessions?.list?.getSnapshot?.()?.byId?.[id];
   if (!existingRow && typeof sessions?.handleSessionAdded === 'function') {
-    const isCloud = id.startsWith('cloud:') || (options?.hostKind && options.hostKind !== 'local');
-    const decodedSpaceId = id.startsWith('cloud:')
-      ? id.slice('cloud:'.length).split(':')[0] || options?.spaceId || undefined
-      : options?.spaceId || undefined;
-    sessions.handleSessionAdded({
-      sessionId: id,
-      ...(options?.cwd ? { cwd: options.cwd } : {}),
-      updatedAt: Date.now(),
-      running: false,
-      blank: false,
-      agentAvailable: true,
-      presentation: {
-        owner: options?.owner || 'dsh-bots:home',
-        title: options?.botName || id,
-        rightbar: 'none',
-      },
-      ...(options?.botId ? { botId: options.botId } : {}),
-      ...(isCloud
-        ? {
-          backend: 'cloud',
-          ...(decodedSpaceId ? { spaceId: decodedSpaceId } : {}),
-          targetMode: 'sandbox',
-          executionTarget: { kind: 'sandbox' },
-        }
-        : {}),
-    });
+    sessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
   }
   const uiWorkspace = readOptionalService<{ openSession?: (sid: string) => Promise<void> | void }>(ctx, 'uiWorkspace');
   const tryOpen = () => Promise.resolve().then(() => {
@@ -832,6 +907,7 @@ export function apply(ctx: HarnessClientContext): void {
 
   botsStore.bindHost({
     openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
+    resyncSession: (sessionId, options) => resyncSessionViaHost(ctx, sessions, sessionId, options),
     selectPanel: (panelId) => {
       try {
         ctx.layout?.selectPanel?.(panelId || null);
@@ -966,7 +1042,7 @@ export function apply(ctx: HarnessClientContext): void {
 
       // Fast path for ordinary non-Bot session switches (`prevBot === null && nextBot === null`):
       // zero botsStore writes, zero localStorage reads, zero DOM tab queries, zero sweepQuiet HTTP calls.
-      if (panelId === null && !wasInBotContext && !nextBot && !settingsBotId) {
+      if (panelId === null && !wasInBotContext && !nextBot && !settingsBotId && !currentState.offlineActiveBotBanner) {
         return;
       }
 
@@ -984,6 +1060,20 @@ export function apply(ctx: HarnessClientContext): void {
         sessionId: string | null;
         closePageSettings: boolean;
       };
+
+      const preservedOfflineBanner = Boolean(
+        panelId === null
+        && !next.botId
+        && !next.groupId
+        && currentState.offlineActiveBotBanner
+        && (
+          (sid && currentState.offlineActiveBotBanner.sessionId === sid)
+          || (!sid && currentState.activeBotId === currentState.offlineActiveBotBanner.botId)
+        ),
+      );
+      if (preservedOfflineBanner && currentState.offlineActiveBotBanner) {
+        next.botId = currentState.offlineActiveBotBanner.botId;
+      }
 
       const nextInBotContext = Boolean(next.botId || next.groupId);
 

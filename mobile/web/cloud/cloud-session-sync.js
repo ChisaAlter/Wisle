@@ -7,6 +7,11 @@ import {
 import {
   resolveDevicesUpdatedState,
 } from './cloud-frames.js';
+import {
+  extractOnlineSharedDevices,
+  mergeDevicesUpdatedList,
+  resolveAccountHubSpaceId,
+} from '../host/peer-provenance.js';
 import { createDraftStore } from '../chisacode/controller.js';
 import {
   loadCloudSession,
@@ -96,9 +101,15 @@ function handleSubscriptionUpdatedFrame({ form, onRefresh }) {
  *   cloud: Record<string, any> | null,
  *   onRefresh?: () => void,
  *   onSpaceSync?: (ack: Record<string, any>) => void,
+ *   onDevicesChanged?: (change: {
+ *     devices: any[],
+ *     onlineSharedDevices: import('../host/peer-provenance.js').CloudSharedDevice[],
+ *     wentOfflineMachineIds: string[],
+ *     cameOnlineMachineIds: string[],
+ *   }) => void,
  * }} ctx
  */
-function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }) {
+function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync, onDevicesChanged }) {
   if (cloud) {
     const currentBound = typeof cloud.boundDeviceId === 'string' ? cloud.boundDeviceId : '';
     const resolved = resolveDevicesUpdatedState(currentBound, cloud.devicesUpdatedAtMs, frame);
@@ -107,15 +118,17 @@ function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }) {
     if (resolved.updatedAtMs !== null) {
       cloud.devicesUpdatedAtMs = resolved.updatedAtMs;
     }
-    if (Array.isArray(frame.devices)) {
-      cloud.devices = frame.devices;
-    }
+    const merged = mergeDevicesUpdatedList(cloud.devices, frame);
+    cloud.devices = merged.devices;
+    cloud.onlineSharedDevices = merged.onlineSharedDevices;
+    onDevicesChanged?.(merged);
     onSpaceSync?.({
       ...(cloud.client?.helloAck || {}),
       spaceId: cloud.spaceId,
       role: cloud.role,
       runtimeState: cloud.runtimeState,
       boundDeviceId: resolved.boundDeviceId,
+      devices: merged.devices,
     });
   }
   onRefresh?.();
@@ -133,6 +146,12 @@ function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }) {
  *   storage?: Storage | null,
  *   onRefresh?: () => void,
  *   onSpaceSync?: (ack: Record<string, any>) => void,
+ *   onDevicesChanged?: (change: {
+ *     devices: any[],
+ *     onlineSharedDevices: import('../host/peer-provenance.js').CloudSharedDevice[],
+ *     wentOfflineMachineIds: string[],
+ *     cameOnlineMachineIds: string[],
+ *   }) => void,
  * }} params
  */
 export function handleCloudPushFrame({
@@ -142,13 +161,14 @@ export function handleCloudPushFrame({
   storage = globalThis.localStorage,
   onRefresh,
   onSpaceSync,
+  onDevicesChanged,
 }) {
   if (!frame || typeof frame !== 'object') return;
   /** @type {Record<string, () => void>} */
   const handlers = {
     'account.profile_updated': () => handleProfileUpdatedFrame({ frame, cloud, storage, onRefresh }),
     'account.subscription_updated': () => handleSubscriptionUpdatedFrame({ form, onRefresh }),
-    'devices.updated': () => handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }),
+    'devices.updated': () => handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync, onDevicesChanged }),
   };
   handlers[String(frame.type || '')]?.();
 }
@@ -353,6 +373,7 @@ function resolveRefreshedExpiry(tokens) {
  *   fetchImpl?: typeof fetch,
  *   runtime: { client: CloudGatewayClient, paired?: Record<string, any>, onRefresh?: () => void },
  *   onSpaceSync?: (ack: Record<string, any>, client: CloudGatewayClient) => void,
+ *   onDevicesChanged?: (change: any, client: CloudGatewayClient) => void,
  *   onRefresh?: () => void,
  * }} ctx
  * @returns {CloudGatewayClient}
@@ -367,6 +388,7 @@ function createGatewaySessionClient({
   fetchImpl,
   runtime,
   onSpaceSync,
+  onDevicesChanged,
   onRefresh,
 }) {
   const onPushFrame = (/** @type {Record<string, any>} */ frame) => {
@@ -380,6 +402,7 @@ function createGatewaySessionClient({
         onRefresh?.();
       },
       onSpaceSync: (ack) => onSpaceSync?.(ack, runtime.client),
+      onDevicesChanged: (change) => onDevicesChanged?.(change, runtime.client),
     });
   };
   const entryIdentity = captureRuntimeIdentity(session);
@@ -460,11 +483,15 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
   const matched = latest.spaces.find((s) => s.id === resolvedSpaceId) || latest.spaces[0] || null;
   const resolvedName = matched?.name || spaceName;
   const identity = cloudAccountIdentity(latest, ack);
+  const initialDevices = Array.isArray(ack?.devices)
+    ? ack.devices.slice()
+    : (Array.isArray(client?.devices) ? client.devices.slice() : []);
   return {
     client,
     ...identity,
     serverId: cloudSpaceKey(identity.accountKey, resolvedSpaceId),
     spaceId: resolvedSpaceId,
+    accountHubSpaceId: resolveAccountHubSpaceId(latest),
     spaceName: resolvedName,
     computerName: resolvedName,
     serverOrigin: latest.serverOrigin,
@@ -474,6 +501,8 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
     role: ack?.role || matched?.role || 'member',
     runtimeState: ack?.runtimeState || '',
     boundDeviceId: ack?.boundDeviceId || '',
+    devices: initialDevices,
+    onlineSharedDevices: extractOnlineSharedDevices(initialDevices),
     transportMode: 'cloud',
     getTransportMode: () => 'cloud',
     refreshComputerName: () => resolvedName,
@@ -531,6 +560,7 @@ async function confirmPostHandshakeSession(client, storage, fallbackSession, ent
  *   webSocketFactory?: (url: string, protocols?: string[]) => WebSocket,
  *   fetchImpl?: typeof fetch,
  *   onSpaceSync?: (ack: Record<string, any>, client: CloudGatewayClient) => void,
+ *   onDevicesChanged?: (change: any, client: CloudGatewayClient) => void,
  *   onRefresh?: () => void,
  * }} params
  */
@@ -542,18 +572,19 @@ export async function connectCloudGatewaySession({
   webSocketFactory,
   fetchImpl,
   onSpaceSync,
+  onDevicesChanged,
   onRefresh,
 }) {
   const session = loadCloudSession(storage);
   if (!session) throw new Error('请先登录 Wisle 云端账号');
   const entryIdentity = captureRuntimeIdentity(session);
-  const targetSpaceId = spaceId || session.activeSpaceId || session.spaces[0]?.id || '';
+  const targetSpaceId = spaceId || session.activeSpaceId || resolveAccountHubSpaceId(session) || session.spaces[0]?.id || '';
   const spaceObj = session.spaces.find((s) => s.id === targetSpaceId) || session.spaces[0] || null;
   const spaceName = spaceObj?.name || session.serverDisplayName || 'Wisle 云端空间';
   /** @type {{ client: CloudGatewayClient, paired?: Record<string, any>, identity?: { serverOrigin: string, userId: string, sessionEpoch: number }, onRefresh?: () => void }} */
   const runtime = /** @type {any} */ ({ identity: entryIdentity });
   const client = createGatewaySessionClient({
-    form, session, targetSpaceId, spaceName, storage, webSocketFactory, fetchImpl, runtime, onSpaceSync, onRefresh,
+    form, session, targetSpaceId, spaceName, storage, webSocketFactory, fetchImpl, runtime, onSpaceSync, onDevicesChanged, onRefresh,
   });
   runtime.client = client;
   const ack = await connectWithAbortSignal(client, signal);

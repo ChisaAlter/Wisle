@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile.ui
 
+import ai.deepseek.harness.mobile.remote.CloudSharedDevice
 import ai.deepseek.harness.mobile.ui.theme.dsh
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -78,6 +79,9 @@ internal fun NativeDrawer(
     allSessions: List<NativeSession> = state.sessions,
     onArchiveSessions: (List<String>) -> Unit = {},
     onUnarchiveSession: (NativeSession) -> Unit = {},
+    accountDevices: List<CloudSharedDevice> = emptyList(),
+    botsPendingCount: Int = 0,
+    onOpenBots: (() -> Unit)? = null,
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
@@ -222,6 +226,64 @@ internal fun NativeDrawer(
             }
         }
 
+        // Clean Whale Bots entry accessible in both Cloud and Paired-PC modes (hidden for read-only cloudViewer)
+        if (!state.cloudViewer && onOpenBots != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.cardFill,
+                    border = BorderStroke(0.5.dp, colors.borderHair),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !state.offline, role = Role.Button, onClick = onOpenBots),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NativeIcon(NativeGlyph.Spark, tint = colors.labelSecondary, size = 14.dp)
+                        Text(
+                            "大肥鱼",
+                            Modifier.weight(1f),
+                            color = colors.labelPrimary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (botsPendingCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = colors.warn.copy(alpha = 0.14f),
+                                border = BorderStroke(0.5.dp, colors.warn.copy(alpha = 0.30f)),
+                            ) {
+                                Text(
+                                    "$botsPendingCount",
+                                    color = colors.warn,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 1.dp, bottom = 2.dp),
+                                )
+                            }
+                        }
+                        NativeIcon(NativeGlyph.ChevronRight, tint = colors.labelCaption, size = 12.dp)
+                    }
+                }
+            }
+        }
+
         // 4-key Workspace Toolbar: Search · Sliders (View/Sort/Archive) · WisleCheckbox Multiselect · New Directory
         Row(
             Modifier
@@ -323,7 +385,7 @@ internal fun NativeDrawer(
                     ) {
                         NativeIcon(NativeGlyph.Search, tint = colors.accent, size = 13.dp)
                         Text(
-                            "在电脑端全文搜索「$trimmedQuery」",
+                            if (isCloud) "在云端全文搜索「$trimmedQuery」" else "在电脑端全文搜索「$trimmedQuery」",
                             color = colors.accent,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -352,6 +414,7 @@ internal fun NativeDrawer(
                         enabled = !state.offline && !state.loading,
                         drawTreeGuide = false,
                         subtitle = row.workspace,
+                        sourceBadge = row.cloudSourceBadge(isCloud, accountDevices),
                         onOpen = { onOpen(row) },
                         onToggleSelect = { toggleSelection(row.id) },
                         onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
@@ -420,6 +483,7 @@ internal fun NativeDrawer(
                                 enabled = !state.offline && !state.loading,
                                 drawTreeGuide = true,
                                 subtitle = groupTitle,
+                                sourceBadge = row.cloudSourceBadge(isCloud, accountDevices),
                                 onOpen = { onOpen(row) },
                                 onToggleSelect = { toggleSelection(row.id) },
                                 onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
@@ -512,6 +576,12 @@ internal fun NativeDrawer(
                                         maxLines = 1,
                                     )
                                 }
+                                if (isCloud && group.workspace != null) {
+                                    val wsBadge = group.workspace.cloudSourceBadge(isCloud = true, devices = accountDevices)
+                                    if (wsBadge.isNotBlank()) {
+                                        CloudSourceBadge(text = wsBadge, maxWidth = 104.dp)
+                                    }
+                                }
                             }
                             if (group.workspace != null && !state.cloudViewer) {
                                 val ws = group.workspace
@@ -556,6 +626,7 @@ internal fun NativeDrawer(
                                 enabled = !state.offline && !state.loading,
                                 drawTreeGuide = true,
                                 subtitle = "",
+                                sourceBadge = row.cloudSourceBadge(isCloud, accountDevices),
                                 onOpen = { onOpen(row) },
                                 onToggleSelect = { toggleSelection(row.id) },
                                 onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
@@ -908,6 +979,7 @@ private fun DrawerSessionRow(
     enabled: Boolean,
     drawTreeGuide: Boolean,
     subtitle: String,
+    sourceBadge: String = "",
     onOpen: () -> Unit,
     onToggleSelect: () -> Unit,
     onSessionMenu: (() -> Unit)?,
@@ -985,15 +1057,26 @@ private fun DrawerSessionRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitle.isNotBlank()) {
-                            Text(
-                                subtitle,
-                                color = colors.labelTertiary,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if (subtitle.isNotBlank() || sourceBadge.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(top = 1.dp),
+                            ) {
+                                if (sourceBadge.isNotBlank()) {
+                                    CloudSourceBadge(text = sourceBadge, maxWidth = 118.dp)
+                                }
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        subtitle,
+                                        color = colors.labelTertiary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                     if (!multiSelect && !active && !row.blank && relativeTime.isNotBlank()) {

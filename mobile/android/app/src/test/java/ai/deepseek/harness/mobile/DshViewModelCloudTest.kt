@@ -899,7 +899,7 @@ class DshViewModelCloudTest {
         }
         suspend fun openTeam(member: String, server: String = "self.wisle.example") {
             withContext(dispatcher) {
-                if (vm.cloudSession != null) vm.signOutCloud()
+                // Switch accounts directly (without signOutCloud, which intentionally wipes all persisted cloud drafts).
                 vm.signInCloudToken(server, member, spaceId = "space-2", autoConnect = true)
             }
             await(5_000L) { vm.chat.sessionId == "cloud-s2" && !vm.chat.loading }

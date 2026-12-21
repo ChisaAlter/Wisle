@@ -705,6 +705,13 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-linked-server-rotate-secret', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-linked-server-delete', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-linked-server-switch', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-share-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-share-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-share-status', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-share-set-exclusion', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-profile-sync-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-profile-sync-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-profile-sync-now', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-state-changed', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Background desktop (Windows RDP Child Session) ---------------------------------------

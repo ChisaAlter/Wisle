@@ -847,3 +847,221 @@ test('verifyRequestWorkspacePath rejects conflicting relativePath vs path and va
     assert.equal(badExtraTarget.reason, 'path-escape-blocked');
   });
 });
+
+test('classifies Cloud-Share RPCs and enforces unified case-insensitive .env/.kube barrier in evaluateInboundAction', async () => {
+  await withOwnedTempDir('wisle-trust-cloud-share-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    fs.mkdirSync(path.join(ws, '.kube'), { recursive: true });
+    fs.writeFileSync(path.join(ws, '.env'), 'SECRET=1\n', 'utf8');
+    fs.writeFileSync(path.join(ws, '.env.defaults'), 'DEFAULT=1\n', 'utf8');
+    fs.writeFileSync(path.join(ws, '.env.example'), 'EXAMPLE=1\n', 'utf8');
+    fs.writeFileSync(path.join(ws, '.kube', 'config'), 'kube-secret\n', 'utf8');
+    fs.writeFileSync(path.join(ws, 'logo.png'), 'png', 'utf8');
+
+    const authority = createWorkspaceAuthority({ workspace: ws });
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => 1_797_700_000_000,
+    });
+
+    const expectedReadOnly = [
+      'host.session.page',
+      'host.session.projections',
+      'host.session.catalog',
+      'host.workspaceFiles.list',
+      'host.workspaceFiles.stat',
+      'host.workspaceFiles.read',
+      'host.workspaceFiles.readImage',
+      'host.workspaceFiles.changes',
+      'fs.readImage',
+      'host.dshBots.read',
+    ];
+    for (const method of expectedReadOnly) {
+      assert.equal(classifyInboundAction(method), 'read-only', `${method} must be read-only`);
+    }
+
+    const expectedRun = [
+      'host.session.create',
+      'host.session.prompt',
+      'host.session.cancel',
+      'host.events.result',
+      'host.dshBots.mutate',
+    ];
+    for (const method of expectedRun) {
+      assert.equal(classifyInboundAction(method), 'run', `${method} must be run`);
+    }
+
+    // Read-only Cloud-Share RPCs pass without popup in enforce mode on safe paths.
+    for (const req of [
+      { method: 'host.session.page', spaceId: 'sp_hub' },
+      { method: 'host.session.projections', spaceId: 'sp_hub' },
+      { method: 'host.session.catalog', spaceId: 'sp_hub' },
+      { method: 'host.dshBots.read', spaceId: 'sp_hub' },
+      { method: 'host.workspaceFiles.read', spaceId: 'sp_hub', relativePath: '.env.defaults' },
+      { method: 'fs.read', cwd: ws, relativePath: '.ENV.EXAMPLE' },
+      { method: 'fs.readImage', cwd: ws, relativePath: 'logo.png' },
+    ]) {
+      const res = await manager.evaluateInboundAction(req);
+      assert.equal(res.allowed, true, `safe read-only ${req.method} must be allowed`);
+      assert.equal(res.decision, 'allow-read-only');
+    }
+
+    // Secret `.env*` (case-insensitive) and `.kube`/`.ssh`/`.aws`/`.gnupg` are ALWAYS blocked!
+    for (const badReq of [
+      { method: 'fs.read', cwd: ws, relativePath: '.env' },
+      { method: 'fs.read', cwd: ws, relativePath: '.ENV' },
+      { method: 'fs.read', cwd: ws, relativePath: '.Env.local' },
+      { method: 'fs.readImage', cwd: ws, relativePath: '.env.production' },
+      { method: 'fs.read', cwd: ws, relativePath: '.kube/config' },
+      { method: 'fs.read', cwd: ws, relativePath: '.KUBE/config' },
+      { method: 'folder_browse', path: path.join(ws, '.kube') },
+      { method: 'host.workspaceFiles.read', spaceId: 'sp_hub', relativePath: '.ENV.LOCAL' },
+      { method: 'host.workspaceFiles.read', spaceId: 'sp_hub', relativePath: 'infra/.kube/config' },
+      { method: 'host.workspaceFiles.read', spaceId: 'sp_hub', relativePath: '../escape.txt' },
+    ]) {
+      const denied = await manager.evaluateInboundAction(badReq);
+      assert.equal(denied.allowed, false, `sensitive/escaping target ${JSON.stringify(badReq)} must be blocked`);
+      assert.equal(denied.code, 'DEVICE_TRUST_DENIED');
+    }
+  });
+});
+
+test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 5 live-share methods and requires verified 3-gate context', async () => {
+  await withOwnedTempDir('wisle-trust-owner-grant-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+    const authority = createWorkspaceAuthority({ workspace: ws });
+    let allowNative = false;
+
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: allowNative }),
+      now: () => 1_797_700_000_000,
+    });
+
+    const validContext = {
+      cloudShareEnabled: true,
+      isAccountHubSpace: true,
+      isSameOwnerActor: true,
+      spaceId: 'sp_hub',
+      accountHubSpaceId: 'sp_hub',
+      actorUserId: 'u_owner',
+      ownerUserId: 'u_owner',
+    };
+
+    // Before grant issuance, live-share run RPCs are denied in enforce mode.
+    const beforeGrant = await manager.evaluateInboundAction(
+      { method: 'host.session.prompt', spaceId: 'sp_hub' },
+      { ownerLiveShareContext: validContext },
+    );
+    assert.equal(beforeGrant.allowed, false);
+    assert.equal(beforeGrant.reason, 'confirmation-required');
+
+    // Grant issuance requires native confirmation.
+    await assert.rejects(
+      () => manager.grantOwnerLiveShareRun({ spaceId: 'sp_hub', userId: 'u_owner' }),
+      (err) => err.code === 'NATIVE_CONFIRMATION_REQUIRED',
+    );
+
+    // Grant issuance strictly forbids non-live-share methods (even with native approval).
+    allowNative = true;
+    for (const forbidden of ['fs.write', 'fs.delete', 'subprocess.exec', 'pty.spawn', 'git.commit', 'screen.capture', '*']) {
+      await assert.rejects(
+        () => manager.grantOwnerLiveShareRun({ allowedMethods: [forbidden] }),
+        (err) => err.code === 'FORBIDDEN_OWNER_LIVE_SHARE_METHOD',
+        `must forbid ${forbidden} in Owner Live-Share Run Grant`,
+      );
+    }
+
+    // Issue DPAPI-sealed grant.
+    const { grant, state } = await manager.grantOwnerLiveShareRun({
+      spaceId: 'sp_hub',
+      userId: 'u_owner',
+    });
+    assert.match(grant.grantId, /^olsg_/);
+    assert.equal(state.sealIntact, true);
+    assert.equal(state.ownerLiveShareRunGrant?.grantId, grant.grantId);
+
+    // All 5 allowed methods pass in enforce mode with verified 3-gate context.
+    for (const method of ['host.session.create', 'host.session.prompt', 'host.session.cancel', 'host.events.result', 'host.dshBots.mutate']) {
+      const ok = await manager.evaluateInboundAction(
+        { method, spaceId: 'sp_hub', ...(method === 'host.session.create' ? { cwd: ws } : {}) },
+        { ownerLiveShareContext: validContext },
+      );
+      assert.equal(ok.allowed, true, `${method} must be allowed by Owner Live-Share Run Grant`);
+      assert.equal(ok.decision, 'allow-owner-live-share-run-grant');
+      assert.equal(ok.grantId, grant.grantId);
+    }
+
+    // Missing or incomplete 3-gate context MUST deny.
+    for (const badCtx of [
+      undefined,
+      null,
+      { cloudShareEnabled: false, isAccountHubSpace: true, isSameOwnerActor: true },
+      { cloudShareEnabled: true, isAccountHubSpace: false, isSameOwnerActor: true },
+      { cloudShareEnabled: true, isAccountHubSpace: true, isSameOwnerActor: false },
+      { ...validContext, actorUserId: 'u_other' },
+      { ...validContext, spaceId: 'sp_team' },
+    ]) {
+      const denied = await manager.evaluateInboundAction(
+        { method: 'host.session.prompt', spaceId: 'sp_hub' },
+        { ownerLiveShareContext: badCtx },
+      );
+      assert.equal(denied.allowed, false, `bad context ${JSON.stringify(badCtx)} must deny`);
+    }
+
+    // Dangerous run/computer-use methods are NEVER allowed by Owner Live-Share Run Grant!
+    for (const dangerousReq of [
+      { method: 'fs.write', spaceId: 'sp_hub', cwd: ws, relativePath: 'a.txt' },
+      { method: 'fs.delete', spaceId: 'sp_hub', cwd: ws, relativePath: 'a.txt' },
+      { method: 'subprocess.exec', spaceId: 'sp_hub', cwd: ws, command: 'npm test' },
+      { method: 'pty.spawn', spaceId: 'sp_hub' },
+      { method: 'git.commit', spaceId: 'sp_hub', cwd: ws },
+      { method: 'screen.capture', spaceId: 'sp_hub' },
+    ]) {
+      const denied = await manager.evaluateInboundAction(dangerousReq, { ownerLiveShareContext: validContext });
+      assert.equal(denied.allowed, false, `${dangerousReq.method} must NEVER be allowed by Owner Live-Share Run Grant`);
+    }
+
+    // Tampered seal discards Owner Live-Share Run Grant fail-closed.
+    const sealBackup = fs.readFileSync(manager.sealFilePath, 'utf8');
+    fs.writeFileSync(manager.sealFilePath, '{"corrupt":true}', 'utf8');
+    assert.equal(manager.load().ownerLiveShareRunGrant, null);
+    const tamperedDeny = await manager.evaluateInboundAction(
+      { method: 'host.session.prompt', spaceId: 'sp_hub' },
+      { ownerLiveShareContext: validContext },
+    );
+    assert.equal(tamperedDeny.allowed, false);
+    fs.writeFileSync(manager.sealFilePath, sealBackup, 'utf8');
+
+    // Revocation immediately disables Owner Live-Share Run Grant.
+    const revokedState = manager.revokeOwnerLiveShareRun();
+    assert.equal(revokedState.ownerLiveShareRunGrant, null);
+    const afterRevoke = await manager.evaluateInboundAction(
+      { method: 'host.session.prompt', spaceId: 'sp_hub' },
+      { ownerLiveShareContext: validContext },
+    );
+    assert.equal(afterRevoke.allowed, false);
+
+    // Without OS keychain, issuing or revoking throws KEYCHAIN_UNAVAILABLE.
+    const noKeychain = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage({ available: false }),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+    });
+    await assert.rejects(
+      () => noKeychain.grantOwnerLiveShareRun(),
+      (err) => err.code === 'KEYCHAIN_UNAVAILABLE',
+    );
+    assert.throws(
+      () => noKeychain.revokeOwnerLiveShareRun(),
+      (err) => err.code === 'KEYCHAIN_UNAVAILABLE',
+    );
+  });
+});

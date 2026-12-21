@@ -17,6 +17,7 @@ import {
   useBotsState,
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
+import { botHostScopeOf } from '../store/peer-routing';
 import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, SplitRow } from './Primitives';
@@ -548,7 +549,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
             : tr('bots.chats.kindSide', 'Side chat')),
           100,
         );
-        const foldKey = botChatFoldKey('local', bot.id, chatKey);
+        const foldKey = botChatFoldKey(botHostScopeOf(bot), bot.id, chatKey);
         const foldCounts = chatFoldCounts(chat) as { waiting: number; running: number } | null;
         const hasWorkers = (chat.running?.length ?? 0) > 0 || (chat.finished?.length ?? 0) > 0;
         const folded = chatFolds[foldKey] ? chatFolds[foldKey] === 'folded' : !foldCounts;

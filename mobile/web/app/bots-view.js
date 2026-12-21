@@ -1,8 +1,10 @@
 // app/bots-view.js — compact mobile "大肥鱼" overview, Needs You quick-reply
 // (inline chips + 5s undo toast + quick reassign), Access approval, and Group chat
 // (threads, new thread, room/thread rename, local hide/reopen, create group)
-// riding E2EE `dshBots.rpc`.
+// riding E2EE or Wisle Cloud `dshBots.rpc` + live `dshBots.events`.
 import { createBotsBridge, normalizeGroupThreads, buildBotsDigest, buildQuickAnswerPayload } from '../host/bots-bridge.js';
+import { isPeerOfflineError, resolveCloudSourceBadge } from '../host/peer-provenance.js';
+import { syncBotsOfflinePeerState } from '../host/offline-peer.js';
 export { MOBILE_BOTS_RPC_ALLOWLIST, normalizeMobileAccessDecision, callBotsRpc, normalizeBotsList,
   normalizeItemQuestions, normalizeBotItems, normalizeAccessRequests, normalizeBotGroups,
   buildBotsDigest, createBotsBridge, buildQuickAnswerPayload } from '../host/bots-bridge.js';
@@ -10,7 +12,7 @@ import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
 // @ts-expect-error -- query-stamped sibling import required by mobile/web/app-structure.test.js
-import { tabListNode } from './nodes.js?v=20261117-app-split';
+import { sourceBadgeNode as renderSourceBadge, tabListNode } from './nodes.js?v=20261117-app-split';
 
 const BOTS_TABS = [['digest', '概览'], ['needs_you', '待处理'], ['access', '审批'], ['groups', '群聊']];
 const CLOSED_THREADS_STORAGE_KEY = 'dsh-bots.mobile.closedThreads';
@@ -39,6 +41,7 @@ export function ensureBotsState(state) {
   const spaceId = state.cloud?.spaceId || '';
   if (!state.botsView || state.botsView.client !== client || state.botsView.spaceId !== spaceId) {
     clearPendingUndoTimer(state.botsView);
+    stopBotsEventsSubscription(state.botsView);
     const storageKey = spaceId
       ? CLOSED_THREADS_STORAGE_KEY + ':' + JSON.stringify([state.cloud.accountKey, spaceId])
       : CLOSED_THREADS_STORAGE_KEY;
@@ -49,7 +52,7 @@ export function ensureBotsState(state) {
     budgetBotId: '', budgetError: '', digest: buildBotsDigest(), selectedItemUid: '', itemDetail: null, itemDecisions: [], selectedGroupId: '', selectedThreadId: '',
     groupMessages: [], reviewDrafts: {}, replyDrafts: {}, groupDrafts: {}, quickPicks: {}, reassignOpenUid: '', pendingUndo: null,
     createGroupOpen: false, createGroupName: '', createGroupBotIds: [], newThreadTitle: '', renamingKind: '', renameDraft: '',
-    showClosedThreads: false, unavailable: false,
+    showClosedThreads: false, unavailable: false, offlinePeerBanner: null, heldGroup: null, heldItem: null,
   };
   for (const [key, val] of Object.entries(defaults)) if (state.botsView[key] === undefined) state.botsView[key] = val;
   return state.botsView;
@@ -60,6 +63,23 @@ function clearPendingUndoTimer(/** @type {any} */ view) {
   if (view) view.pendingUndo = null;
 }
 
+function stopBotsEventsSubscription(/** @type {any} */ view) {
+  if (!view) return;
+  if (view.eventsRefreshTimer) {
+    clearTimeout(view.eventsRefreshTimer);
+    view.eventsRefreshTimer = null;
+  }
+  if (typeof view.eventsUnsub === 'function') {
+    try { view.eventsUnsub(); } catch { /* ignore */ }
+    view.eventsUnsub = null;
+  }
+}
+
+function sourceBadgeNode(/** @type {any} */ entity, /** @type {any} */ state) {
+  if (!state?.cloud) return null;
+  return renderSourceBadge(resolveCloudSourceBadge(entity, { isCloud: true, devices: state.cloud.devices }));
+}
+
 export function hasBotsSubView(/** @type {any} */ state) {
   return Boolean(state?.botsView && (state.botsView.selectedItemUid || state.botsView.selectedGroupId));
 }
@@ -68,8 +88,8 @@ export function hasBotsSubView(/** @type {any} */ state) {
 export function stepBackBotsView(state) {
   const view = ensureBotsState(state);
   clearPendingUndoTimer(view);
-  if (view.selectedItemUid) { Object.assign(view, { selectedItemUid: '', itemDetail: null, itemDecisions: [] }); return true; }
-  if (view.selectedGroupId) { Object.assign(view, { selectedGroupId: '', selectedThreadId: '', groupMessages: [], renamingKind: '', renameDraft: '' }); return true; }
+  if (view.selectedItemUid) { Object.assign(view, { selectedItemUid: '', heldItem: null, offlinePeerBanner: null, error: '', itemDetail: null, itemDecisions: [] }); return true; }
+  if (view.selectedGroupId) { Object.assign(view, { selectedGroupId: '', heldGroup: null, offlinePeerBanner: null, error: '', selectedThreadId: '', groupMessages: [], renamingKind: '', renameDraft: '' }); return true; }
   state.botsOpen = false;
   return false;
 }
@@ -84,8 +104,11 @@ function cardSection(/** @type {string} */ title, /** @type {string} */ desc, /*
     ...children);
 }
 
-function infoRow(/** @type {string} */ title, /** @type {string} */ desc, /** @type {Node | null} */ trailing = null) {
-  return h('div', { class: 'hair' }, h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, title), desc ? h('p', { class: 'row-desc' }, desc) : null), trailing);
+function infoRow(/** @type {string} */ title, /** @type {string} */ desc, /** @type {Node | null} */ trailing = null, /** @type {Node | null} */ badge = null) {
+  const titleNode = badge
+    ? h('div', { class: 'hair-title hair-title-row' }, h('span', { class: 'hair-title-text' }, title), badge)
+    : h('div', { class: 'hair-title' }, title);
+  return h('div', { class: 'hair' }, h('div', { class: 'grow' }, titleNode, desc ? h('p', { class: 'row-desc' }, desc) : null), trailing);
 }
 
 function badgeValue(/** @type {string} */ text) { return h('span', { class: 'hair-value' }, text); }
@@ -103,7 +126,7 @@ function textInput(/** @type {string} */ placeholder, /** @type {string} */ valu
   return el;
 }
 
-function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions) {
+function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions, /** @type {any} */ state) {
   const { needsYou, progress, fleet } = view.digest;
   const accessText = view.accessUnavailable ? '审批读取失败' : `${needsYou.pendingAccess.length} 条审批`;
   const groupText = view.groupsUnavailable ? '群聊读取失败' : `${fleet.groupCount} 个群聊 · ${fleet.pendingPlanCount} 个计划待批`;
@@ -118,9 +141,10 @@ function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions) {
     ? view.bots.map((/** @type {any} */ bot) => {
       const selected = view.budgetBotId === bot.id;
       return infoRow(bot.name, [bot.role, bot.needsYou > 0 ? `${bot.needsYou} 待处理` : '', selected ? budgetText : ''].filter(Boolean).join(' · '),
-        actionButton('查看用量', 'ghost-btn', () => actions.onUsage(bot.id), view.busy || view.loading, { 'aria-pressed': String(selected) }));
+        actionButton('查看用量', 'ghost-btn', () => actions.onUsage(bot.id), view.busy || view.loading, { 'aria-pressed': String(selected) }),
+        sourceBadgeNode(bot, state));
     })
-    : [h('p', { class: 'row-desc' }, '暂无大肥鱼队友，可在电脑端创建。')];
+    : [h('p', { class: 'row-desc' }, '暂无大肥鱼队友，可在云端或电脑端创建。')];
   return [cardSection('今日概览', '', digestGroup), cardSection('队友用量', '今日费用与预算（UTC）', h('div', { class: 'group' }, ...botRows))];
 }
 
@@ -183,8 +207,8 @@ function renderNeedsYouTab(/** @type {any} */ view, /** @type {any} */ actions) 
   const needs = view.digest.needsYou.items;
   const botNameMap = new Map((view.bots || []).map((/** @type {any} */ b) => [b.id, b.name]));
   if (view.selectedItemUid) {
-    const item = (view.items || []).find((/** @type {any} */ row) => row.uid === view.selectedItemUid);
-    if (!view.itemDetail) return [h('p', { class: 'notice' }, view.busy ? '正在读取决策记录…' : '请刷新后重试。')];
+    const item = (view.items || []).find((/** @type {any} */ row) => row.uid === view.selectedItemUid) || (view.heldItem?.uid === view.selectedItemUid ? view.heldItem : null);
+    if (!view.itemDetail) return [h('p', { class: 'notice' }, view.busy ? '正在读取决策记录…' : (view.offlinePeerBanner ? '源设备离线，暂无法读取决策记录。' : '请刷新后重试。'))];
     const trailRows = (view.itemDecisions || []).length
       ? view.itemDecisions.map((/** @type {any} */ row) => decisionRow(row, botNameMap))
       : [h('p', { class: 'row-desc' }, '暂无决策记录。')];
@@ -265,20 +289,22 @@ function renderGroupRenameBox(/** @type {any} */ view, /** @type {string} */ gro
 
 function renderGroupThreadControls(/** @type {any} */ view, /** @type {any} */ ctx, /** @type {any} */ actions) {
   const { group, openThreads, closedThreads, currentThread, activeThreadId } = ctx;
+  const locked = view.busy || Boolean(view.offlinePeerBanner);
   const threadChips = openThreads.map((/** @type {any} */ t) => actionButton(
     threadDisplayTitle(t), t.id === activeThreadId ? 'chip selector-chip' : 'chip',
-    () => actions.onSwitchThread(view.selectedGroupId, t.id), view.busy,
+    () => actions.onSwitchThread(view.selectedGroupId, t.id), locked,
     { dataset: { threadChip: t.id }, 'aria-pressed': String(t.id === activeThreadId) }));
   const newThreadInput = textInput('新话题名称（可选）…', view.newThreadTitle, (/** @type {string} */ val) => { view.newThreadTitle = val; }, { newThreadInput: 'true' });
-  const renameRoomBtn = actionButton('重命名群聊', 'ghost-btn', () => actions.onStartRename('room', group?.name || ''), view.busy, { dataset: { renameRoomBtn: 'true' } });
-  const renameThreadBtn = actionButton('重命名话题', 'ghost-btn', () => actions.onStartRename('thread', currentThread?.title || ''), view.busy, { dataset: { renameThreadBtn: 'true' } });
-  const hideThreadBtn = actionButton('隐藏话题', 'ghost-btn', () => actions.onHideThread(view.selectedGroupId, activeThreadId), view.busy, { dataset: { hideThreadBtn: 'true' } });
+  newThreadInput.disabled = Boolean(view.offlinePeerBanner);
+  const renameRoomBtn = actionButton('重命名群聊', 'ghost-btn', () => actions.onStartRename('room', group?.name || ''), locked, { dataset: { renameRoomBtn: 'true' } });
+  const renameThreadBtn = actionButton('重命名话题', 'ghost-btn', () => actions.onStartRename('thread', currentThread?.title || ''), locked, { dataset: { renameThreadBtn: 'true' } });
+  const hideThreadBtn = actionButton('隐藏话题', 'ghost-btn', () => actions.onHideThread(view.selectedGroupId, activeThreadId), locked, { dataset: { hideThreadBtn: 'true' } });
   const toggleClosedBtn = closedThreads.length > 0
     ? actionButton(`已隐藏（${closedThreads.length}）`, 'ghost-btn', actions.onToggleClosedThreads, false, { dataset: { toggleClosedThreads: 'true' } })
     : null;
   return h('div', { class: 'group' },
     h('div', { class: 'hair' }, h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, '话题'), h('div', { class: 'action-row' }, ...threadChips))),
-    h('div', { class: 'hair' }, newThreadInput, actionButton('新建话题', 'ghost-btn', () => actions.onCreateThread(view.selectedGroupId, newThreadInput.value), view.busy, { dataset: { newThreadSubmit: 'true' } })),
+    h('div', { class: 'hair' }, newThreadInput, actionButton('新建话题', 'ghost-btn', () => actions.onCreateThread(view.selectedGroupId, newThreadInput.value), locked, { dataset: { newThreadSubmit: 'true' } })),
     h('div', { class: 'action-row' }, renameRoomBtn, renameThreadBtn, hideThreadBtn, toggleClosedBtn));
 }
 
@@ -322,12 +348,14 @@ function renderGroupPlans(/** @type {any} */ view, /** @type {any} */ group, /**
         [view.bots.find((/** @type {any} */ bot) => bot.id === step.botId)?.name || step.botName, step.error || step.result?.error].filter(Boolean).join(' · '))),
       pending && !valid ? infoRow('计划版本不完整', '请刷新群聊。') : null,
       pending && valid ? h('div', { class: 'action-row' }, actionButton('批准计划 · 第 ' + gate.planRevision + ' 版', 'primary-btn',
-        () => actions.onApprovePlan(group.id, message), view.busy || view.loading, { dataset: { approveMessage: message.id } })) : null));
+        () => actions.onApprovePlan(group.id, message), view.busy || view.loading || Boolean(view.offlinePeerBanner), { dataset: { approveMessage: message.id } })) : null));
   });
 }
 
 function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
-  const group = (view.groups || []).find((/** @type {any} */ g) => g.id === view.selectedGroupId);
+  const group = (view.groups || []).find((/** @type {any} */ g) => g.id === view.selectedGroupId)
+    || (view.heldGroup?.id === view.selectedGroupId ? view.heldGroup : null);
+  const peerOffline = Boolean(view.offlinePeerBanner);
   const closedSet = new Set(Array.isArray(view.closedThreadKeys) ? view.closedThreadKeys : []);
   const allThreads = normalizeGroupThreads(group?.threads);
   const openThreads = allThreads.filter((/** @type {any} */ t) => !closedSet.has(`${view.selectedGroupId}:${t.id}`));
@@ -336,20 +364,21 @@ function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
   const activeThreadId = currentThread ? currentThread.id : '';
   const renameBox = renderGroupRenameBox(view, view.selectedGroupId, actions);
   const draftKey = JSON.stringify([view.selectedGroupId, activeThreadId]);
-  const msgInput = textInput('发消息到群聊…', view.groupDrafts[draftKey], (/** @type {string} */ val) => { view.groupDrafts[draftKey] = val; }, { focusKey: 'message:' + draftKey });
+  const msgInput = textInput(peerOffline ? '源设备已离线，上线后可继续发送…' : '发消息到群聊…', view.groupDrafts[draftKey], (/** @type {string} */ val) => { view.groupDrafts[draftKey] = val; }, { focusKey: 'message:' + draftKey });
+  msgInput.disabled = peerOffline;
 
   const nodes = [renderGroupThreadControls(view, { group, openThreads, closedThreads, currentThread, activeThreadId }, actions)];
-  if (renameBox) nodes.push(renameBox);
+  if (renameBox && !peerOffline) nodes.push(renameBox);
   if (closedThreads.length > 0 && view.showClosedThreads) {
-    nodes.push(cardSection('已隐藏话题', '仅当前设备隐藏，可随时恢复', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已隐藏', actionButton('重新打开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy, { dataset: { reopenThread: t.id } }))))));
+    nodes.push(cardSection('已隐藏话题', '仅当前设备隐藏，可随时恢复', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已隐藏', actionButton('重新打开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy || peerOffline, { dataset: { reopenThread: t.id } }))))));
   }
   if (group) nodes.push(...renderGroupPlans(view, group, actions));
   nodes.push(renderGroupMessageStream(view, group));
-  nodes.push(h('div', { class: 'group' }, msgInput, actionButton('发送', 'primary-btn', () => actions.onSend(view.selectedGroupId, msgInput.value, activeThreadId), view.busy)));
+  nodes.push(h('div', { class: 'group' }, msgInput, actionButton('发送', 'primary-btn', () => actions.onSend(view.selectedGroupId, msgInput.value, activeThreadId), view.busy || peerOffline)));
   return nodes;
 }
 
-function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
+function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions, /** @type {any} */ state) {
   if (view.groupsUnavailable) return [h('p', { class: 'error' }, '群聊读取失败，请刷新。')];
   if (view.selectedGroupId) return renderGroupRoom(view, actions);
   const nodes = [h('div', { class: 'action-row' }, actionButton(view.createGroupOpen ? '收起表单' : '新建群聊', 'primary-btn', actions.onToggleCreateGroup, view.busy, { dataset: { newGroupToggle: 'true' } }))];
@@ -364,7 +393,7 @@ function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
   }
   if (!view.groups.length) { nodes.push(h('p', { class: 'notice' }, '还没有大肥鱼群聊。')); return nodes; }
   const rows = view.groups.flatMap((/** @type {any} */ group) => [
-    infoRow(group.name, group.memberCount + ' 位成员', actionButton('进入', 'ghost-btn', () => actions.onOpenGroup(group.id), view.busy)),
+    infoRow(group.name, group.memberCount + ' 位成员', actionButton('进入', 'ghost-btn', () => actions.onOpenGroup(group.id), view.busy), sourceBadgeNode(group, state)),
     ...group.pendingPlans.map((/** @type {any} */ plan) => {
       const thread = group.threads.find((/** @type {any} */ t) => t.id === plan.threadId);
       const label = thread ? threadDisplayTitle(thread) : '群话题';
@@ -395,9 +424,9 @@ export function syncBotsDrawerEntry(/** @type {{ drawer: HTMLElement | null, sta
   if (countEl) countEl.textContent = pendingCount > 0 ? String(pendingCount) : '';
 }
 
-function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rerender, /** @type {(fn: (bridge: any) => Promise<any>, refresh?: boolean | 'always') => Promise<void>} */ runAction) {
-  if (view.loading && !view.bots.length) return [h('p', { class: 'notice', role: 'status' }, '正在读取队友和事项…')];
-  if (view.error && !view.bots.length) return [];
+function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rerender, /** @type {(fn: (bridge: any) => Promise<any>, refresh?: boolean | 'always') => Promise<void>} */ runAction, /** @type {any} */ state) {
+  if (view.loading && !view.bots.length && !view.selectedGroupId && !view.selectedItemUid) return [h('p', { class: 'notice', role: 'status' }, '正在读取队友和事项…')];
+  if (view.error && !view.bots.length && !view.selectedGroupId && !view.selectedItemUid) return [];
   if (view.tab === 'digest') return renderDigestTab(view, {
     switchTab: (/** @type {string} */ nextTab) => { view.tab = nextTab; rerender(); },
     onUsage: (/** @type {string} */ botId) => {
@@ -406,7 +435,7 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
         view.digest = buildBotsDigest(view);
       }, false);
     },
-  });
+  }, state);
   if (view.tab === 'access') return renderAccessTab(view, (id, decision) => { void runAction((bridge) => bridge.decideAccess(id, decision)); });
   if (view.tab === 'needs_you') {
     const commitQuickPayload = (/** @type {string} */ itemUid, /** @type {any} */ payload) => {
@@ -431,12 +460,11 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
     };
     return renderNeedsYouTab(view, {
       onOpenDetail: (/** @type {string} */ uid) => {
-        view.selectedItemUid = uid;
-        view.itemDetail = null;
-        view.itemDecisions = [];
+        const matched = (view.items || []).find((/** @type {any} */ row) => row.uid === uid) || null;
+        Object.assign(view, { selectedItemUid: uid, heldItem: matched, offlinePeerBanner: null, itemDetail: null, itemDecisions: [] });
         void runAction(async (bridge) => {
           const detail = await bridge.loadItemDetail(uid);
-          if (view.selectedItemUid === uid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions });
+          if (view.selectedItemUid === uid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions, offlinePeerBanner: null });
         }, false);
       },
       onReply: (/** @type {any} */ item, /** @type {string} */ key, /** @type {string} */ text) => {
@@ -489,7 +517,8 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
     });
   }
   const openThread = (/** @type {string} */ groupId, threadId = '', /** @type {any} */ plan = null) => {
-    Object.assign(view, { selectedGroupId: groupId, selectedThreadId: threadId, selectedPlan: plan,
+    const matched = (view.groups || []).find((/** @type {any} */ g) => g.id === groupId) || (view.heldGroup?.id === groupId ? view.heldGroup : null);
+    Object.assign(view, { selectedGroupId: groupId, heldGroup: matched, offlinePeerBanner: null, selectedThreadId: threadId, selectedPlan: plan,
       groupMessages: [], renamingKind: '', renameDraft: '' });
     void runAction((bridge) => readCurrentThread(view, bridge), false);
   };
@@ -540,7 +569,7 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
       openThread(groupId, threadId);
     },
     onSend: (/** @type {string} */ groupId, /** @type {string} */ text, /** @type {string} */ threadId) => {
-      if (String(text || '').trim()) void runAction(async (bridge) => {
+      if (!view.offlinePeerBanner && String(text || '').trim()) void runAction(async (bridge) => {
         await bridge.sendGroupMessage(groupId, text, { threadId });
         delete view.groupDrafts[JSON.stringify([groupId, threadId])];
         view.selectedPlan = null;
@@ -553,7 +582,7 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
         await bridge.approveGroupPlan(groupId, message);
       }, 'always');
     },
-  });
+  }, state);
 }
 
 async function readCurrentThread(/** @type {any} */ view, /** @type {any} */ bridge) {
@@ -569,6 +598,8 @@ async function readCurrentThread(/** @type {any} */ view, /** @type {any} */ bri
 }
 
 function applyOverview(/** @type {any} */ view, /** @type {any} */ snapshot) {
+  const prevGroup = (view.groups || []).find((/** @type {any} */ g) => g.id === view.selectedGroupId) || view.heldGroup;
+  const prevItem = (view.items || []).find((/** @type {any} */ r) => r.uid === view.selectedItemUid) || view.heldItem;
   const byUid = new Map(snapshot.items.map((/** @type {any} */ row) => [row.uid, row]));
   for (const previous of view.items) {
     const current = byUid.get(previous.uid);
@@ -578,6 +609,14 @@ function applyOverview(/** @type {any} */ view, /** @type {any} */ snapshot) {
     }
   }
   Object.assign(view, snapshot);
+  if (view.selectedGroupId && prevGroup && !(view.groups || []).some((/** @type {any} */ g) => g.id === view.selectedGroupId)) view.heldGroup = prevGroup;
+  if (view.selectedItemUid && prevItem && !(view.items || []).some((/** @type {any} */ r) => r.uid === view.selectedItemUid)) view.heldItem = prevItem;
+}
+
+function applyBotsRpcError(/** @type {any} */ state, /** @type {any} */ view, /** @type {unknown} */ error, /** @type {string} */ fallback, checkUnavailable = false) {
+  if (syncBotsOfflinePeerState(state, { error }).activeOffline) { view.error = ''; return; }
+  view.error = isPeerOfflineError(error) ? '源设备已离线，上线后自动恢复' : (error instanceof Error ? error.message : fallback);
+  if (checkUnavailable) view.unavailable = Boolean(state.cloud && /dshBots.*(?:404|not found|not allowed)|未启用大肥鱼|不支持此操作/i.test(view.error));
 }
 
 /** @param {any} state @param {any} view */
@@ -590,11 +629,36 @@ function ownsSpace(state, view) {
  * @param {any} state @param {any} view */
 function scopedBridge(state, view) {
   if (!view.client || !ownsSpace(state, view)) return null;
-  return createBotsBridge({
+  const scopedClient = {
     hostRpc(/** @type {string} */ method, /** @type {any} */ payload) {
       if (!ownsSpace(state, view)) throw new Error('云端空间已切换');
       return view.client.hostRpc(method, payload);
     },
+    ...(typeof view.client.dshBotsRpc === 'function'
+      ? {
+        dshBotsRpc(/** @type {string} */ method, /** @type {any} */ params) {
+          if (!ownsSpace(state, view)) throw new Error('云端空间已切换');
+          return view.client.dshBotsRpc(method, params);
+        },
+      }
+      : {}),
+  };
+  return createBotsBridge(scopedClient);
+}
+
+/** @param {BotsSurface} surface @param {any} view */
+function ensureBotsEventsSubscription(surface, view) {
+  if (view.eventsUnsub || typeof view.client?.subscribeBotsEvents !== 'function') return;
+  view.eventsUnsub = view.client.subscribeBotsEvents(() => {
+    if (!surface.state.botsOpen || !ownsSpace(surface.state, view) || view.busy) return;
+    if (view.eventsRefreshTimer) return;
+    view.eventsRefreshTimer = setTimeout(() => {
+      view.eventsRefreshTimer = null;
+      if (surface.state.botsOpen && ownsSpace(surface.state, view) && !view.busy) {
+        void refreshBotsOverview(surface);
+      }
+    }, 350);
+    view.eventsRefreshTimer?.unref?.();
   });
 }
 
@@ -617,18 +681,17 @@ export async function refreshBotsOverview(/** @type {BotsSurface} */ surface) {
     const snapshot = await bridge.loadOverview(view.budgetBotId);
     if (!ownsSpace(state, view)) return;
     applyOverview(view, snapshot);
-    if (view.selectedGroupId) await readCurrentThread(view, bridge);
+    if (view.selectedGroupId) { await readCurrentThread(view, bridge); view.offlinePeerBanner = null; }
     if (view.selectedItemUid) {
       const uid = view.selectedItemUid;
       const detail = await bridge.loadItemDetail(uid);
-      if (uid === view.selectedItemUid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions });
+      if (uid === view.selectedItemUid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions, offlinePeerBanner: null });
     }
     view.loading = false;
   } catch (error) {
     if (!ownsSpace(state, view)) return;
     view.loading = false;
-    view.error = error instanceof Error ? error.message : '加载大肥鱼数据失败';
-    view.unavailable = Boolean(state.cloud && /dshBots.*(?:404|not found|not allowed)|未连接.*执行器|未启用大肥鱼|不支持此操作|尚未连接支持此操作/i.test(view.error));
+    applyBotsRpcError(state, view, error, '加载大肥鱼数据失败', true);
   }
   renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
 }
@@ -641,9 +704,11 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
   let overlay = /** @type {HTMLElement | null} */ (getBotsOverlayElement(phone));
   if (!visible) {
     clearPendingUndoTimer(view);
+    stopBotsEventsSubscription(view);
     if (overlay) overlay.classList.add('hidden');
     return;
   }
+  ensureBotsEventsSubscription(surface, view);
   if (!overlay) {
     overlay = /** @type {HTMLElement} */ (h('section', {
       class: 'sessions-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': '大肥鱼', dataset: { botsOverlay: 'true' },
@@ -664,7 +729,7 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
       if (refresh && ownsSpace(state, view)) await refreshBotsOverview(surface);
     } catch (error) {
       if (refresh === 'always' && ownsSpace(state, view)) await refreshBotsOverview(surface);
-      view.error = error instanceof Error ? error.message : '操作失败';
+      applyBotsRpcError(state, view, error, '操作失败');
     } finally {
       view.busy = false;
       rerender();
@@ -679,7 +744,7 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', { tabindex: '-1' }, '大肥鱼'), refreshBtn);
   if (view.unavailable) {
     const content = h('div', { class: 'options surface-content' },
-      cardSection('当前工作空间未提供大肥鱼服务', '电脑端的队友、群聊和审批保存在对应的 Wisle 桌面端。你可以切换到已配对的电脑，同时保留云端登录状态。'),
+      cardSection('当前工作空间未提供大肥鱼服务', '当前云端服务尚未启用大肥鱼转发；可连接支持云端共享的服务器或切换至已配对电脑，同时保留云端登录状态。'),
       onConnections ? actionButton('打开连接详情', 'ghost-btn', onConnections) : null);
     overlay.replaceChildren(head, content);
     return;
@@ -691,12 +756,16 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
     className: 'tiles',
     tabClassName: 'tile',
     onSelect: (/** @type {string} */ id) => {
-      Object.assign(view, { tab: id, selectedItemUid: '', selectedGroupId: '', selectedThreadId: '', renamingKind: '', renameDraft: '' });
+      Object.assign(view, { tab: id, selectedItemUid: '', heldItem: null, selectedGroupId: '', heldGroup: null, selectedThreadId: '', renamingKind: '', renameDraft: '', offlinePeerBanner: null, error: '' });
       rerender();
     },
   });
 
-  const bodyNodes = [...(view.error ? [h('p', { class: 'error' }, view.error)] : []), ...buildBotsTabBody(view, rerender, runAction)];
+  const offlineBanner = view.offlinePeerBanner
+    ? [h('p', { class: 'conn-banner bots-offline-banner', role: 'status', dataset: { phase: 'peer-offline', botsOfflineBanner: 'true' } },
+      h('span', { class: 'conn-banner-text' }, view.offlinePeerBanner.message))]
+    : [];
+  const bodyNodes = [...offlineBanner, ...(!view.offlinePeerBanner && view.error ? [h('p', { class: 'error' }, view.error)] : []), ...buildBotsTabBody(view, rerender, runAction, state)];
   const panel = h('div', {
     id: 'bots-tabpanel',
     role: 'tabpanel',

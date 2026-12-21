@@ -293,3 +293,83 @@ test('desktop parity: plugin-owned presentation sessions (dsh-whale/dsh-bots/dsh
   assert.equal(heldSessionRow({ sessions: catalog, workspaces: reg, sessionId: 'whale-main' }), null);
 });
 
+test('cloud live federation: cross-OS isScratch, remoteScratchCwds, allowCloudUngrouped, and provenance propagation', () => {
+  const mchMac = 'mch_1234567890abcdef1234567890abcdef';
+  const mchWin = 'mch_abcdef1234567890abcdef1234567890';
+  const catalog = {
+    items: [
+      {
+        sessionId: `peer~${mchWin}~scratch-win`,
+        blank: false,
+        cwd: 'C:\\Users\\alice\\.wisle\\scratch',
+        originHostName: 'Win Desktop',
+        originPlatform: 'win32',
+        projections: { values: { title: 'Win 无目录对话' } },
+      },
+      {
+        sessionId: `peer~${mchMac}~scratch-flag`,
+        blank: false,
+        cwd: '/Users/alice/tmp',
+        isScratch: true,
+        projections: { values: { title: '显式 isScratch 对话' } },
+      },
+      {
+        sessionId: 'sbx-ungrouped',
+        blank: false,
+        cwd: '/workspace/sandbox-extra',
+        shareSource: 'cloud-sandbox',
+        projections: { values: { title: '云端未分组对话' } },
+      },
+      {
+        sessionId: `peer~${mchMac}~in-ws`,
+        blank: false,
+        cwd: '/Users/alice/repo',
+        projections: { values: { title: '共享目录对话' } },
+      },
+    ],
+  };
+  const workspaces = {
+    items: [
+      {
+        workspaceId: `peer~${mchMac}~ws-1`,
+        title: 'Wisle',
+        path: '/Users/alice/repo',
+        shareSource: 'live-peer',
+        originMachineId: mchMac,
+        originHostName: 'MacBook Pro',
+        originPlatform: 'darwin',
+        sessionIds: [`peer~${mchMac}~in-ws`],
+      },
+    ],
+    archivedSessionIds: [],
+    scratchCwd: '/var/lib/wisle/scratch',
+    remoteScratchCwds: ['C:\\Users\\alice\\.wisle\\scratch'],
+  };
+
+  // Default (paired PC) honors remoteScratchCwds + isScratch while keeping non-scratch ungrouped hidden.
+  const defaultLive = liveSessionRows({ sessions: catalog, workspaces });
+  assert.deepEqual(
+    defaultLive.map((r) => r.sessionId),
+    [`peer~${mchWin}~scratch-win`, `peer~${mchMac}~scratch-flag`, `peer~${mchMac}~in-ws`],
+  );
+
+  // Cloud mode (allowCloudUngrouped: true) also includes ungrouped cross-OS/cloud sessions.
+  const cloudLive = liveSessionRows({ sessions: catalog, workspaces, allowCloudUngrouped: true });
+  assert.deepEqual(
+    cloudLive.map((r) => r.sessionId),
+    [`peer~${mchWin}~scratch-win`, `peer~${mchMac}~scratch-flag`, 'sbx-ungrouped', `peer~${mchMac}~in-ws`],
+  );
+
+  // Provenance propagates from workspace to member session and to workspaceChoices.
+  const wsSession = cloudLive.find((r) => r.sessionId === `peer~${mchMac}~in-ws`);
+  assert.equal(wsSession?.shareSource, 'live-peer');
+  assert.equal(wsSession?.originMachineId, mchMac);
+  assert.equal(wsSession?.originHostName, 'MacBook Pro');
+  assert.equal(wsSession?.originPlatform, 'darwin');
+
+  const choices = workspaceChoices(workspaces);
+  assert.equal(choices.choices[0].shareSource, 'live-peer');
+  assert.equal(choices.choices[0].originMachineId, mchMac);
+});
+
+

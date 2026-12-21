@@ -8,6 +8,15 @@ const { atomicWriteFile, safeRemove } = require('../../shared/fs-safe');
 const { killProcessTree, spawnTreeOptions } = require('../../shared/process-tree');
 const { redactAuditSecrets } = require('../desktop-install-control');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
+const { wrapWorkspaceAuthorityWithExclusions } = require('./cloud-share-exclusions');
+const {
+  assertNotSensitiveSecretPath,
+  createCloudShareDispatchHandlers,
+  isCloudShareRpcMethod,
+  listDirectoryPaginated,
+  readAuthorizedFileRange,
+  readAuthorizedImageFile,
+} = require('./cloud-share-dispatch');
 const { stripControlBridgeSecretsFromEnv } = require('./control-origin-guard');
 const { createCloudError, errorCodeOf, errorMessageOf, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const { execGitOrThrow, parsePorcelainZ } = require('./handoff-git');
@@ -29,7 +38,6 @@ const {
 } = require('./tunnel-dispatch-helpers');
 const { createPortForwardManager } = require('./tunnel-port-forwards');
 
-const MAX_READ_BYTES = 1024 * 1024;
 const MAX_WRITE_BYTES = 2 * 1024 * 1024;
 const MAX_SUBPROCESS_OUTPUT_BYTES = 512 * 1024;
 const MAX_SUBPROCESS_TIMEOUT_MS = 120_000;
@@ -57,6 +65,8 @@ const DEFAULT_MAX_FINISHED_DEV_LOOPS = 20;
  *   deviceTrust: { evaluateInboundAction: (req: any, opts?: any) => Promise<any> },
  *   accountRemote?: Pick<ReturnType<typeof import('./account-remote').createAccountRemote>, 'dispatch'>,
  *   workspaceAuthority?: ReturnType<typeof loadWorkspaceAuthority> | (() => ReturnType<typeof loadWorkspaceAuthority>),
+ *   exclusionsStore?: any,
+ *   getCloudShareContext?: Parameters<typeof createCloudShareDispatchHandlers>[0]['getCloudShareContext'],
  *   handoffApi?: typeof handoffSnapshotApi,
  *   getDeviceId?: () => string | null,
  *   confirmAction?: (payload: any) => Promise<boolean | { approved?: boolean }>,
@@ -92,13 +102,25 @@ function createTunnelDispatcher(options) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const getDeviceId = typeof options.getDeviceId === 'function' ? options.getDeviceId : () => null;
 
+  function activeExclusionsStore() {
+    return options.exclusionsStore || options.getCloudShareContext?.()?.exclusionsStore || null;
+  }
+
   /** @returns {ReturnType<typeof loadWorkspaceAuthority>} */
   function authority() {
-    if (typeof options.workspaceAuthority === 'function') {
-      return options.workspaceAuthority();
-    }
-    return options.workspaceAuthority || loadWorkspaceAuthority();
+    const base = typeof options.workspaceAuthority === 'function'
+      ? options.workspaceAuthority()
+      : (options.workspaceAuthority || loadWorkspaceAuthority());
+    const store = activeExclusionsStore();
+    return store ? wrapWorkspaceAuthorityWithExclusions(base, store) : base;
   }
+
+  const cloudShare = createCloudShareDispatchHandlers({
+    getCloudShareContext: options.getCloudShareContext,
+    getAuthority: authority,
+    resolveAuthorizedTarget,
+    now,
+  });
 
   /** @type {Map<string, ActiveTunnelTask>} */
   const activeRpcTasks = new Map();
@@ -166,41 +188,47 @@ function createTunnelDispatcher(options) {
       roots: authority().authorizedRoots().map((root) => ({ path: root })),
     }),
 
-    folder_browse: async (_params, _request, resolved) => listDirectoryEntries(authority(), resolved),
-    'fs.list': async (_params, _request, resolved) => listDirectoryEntries(authority(), resolved),
+    folder_browse: async (params, _request, resolved) => listDirectoryPaginated({
+      authority: authority(), cwd: resolved.cwd, relativePath: resolved.relativePath,
+      params, exclusionsStore: activeExclusionsStore(), resolveAuthorizedTarget,
+    }),
+    'fs.list': async (params, _request, resolved) => listDirectoryPaginated({
+      authority: authority(), cwd: resolved.cwd, relativePath: resolved.relativePath,
+      params, exclusionsStore: activeExclusionsStore(), resolveAuthorizedTarget,
+    }),
 
     'fs.stat': async (_params, _request, resolved) => {
+      assertNotSensitiveSecretPath(resolved.cwd, 'Workspace');
+      assertNotSensitiveSecretPath(resolved.relativePath, 'Target');
       const { targetPath, cwd } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath);
       const target = targetPath || cwd;
+      assertNotSensitiveSecretPath(target, 'Target');
       const stat = await fs.promises.stat(target);
-      return {
-        path: target,
-        size: stat.size,
-        isFile: stat.isFile(),
-        isDirectory: stat.isDirectory(),
-        mtimeMs: stat.mtimeMs,
-      };
+      return { path: target, size: stat.size, isFile: stat.isFile(), isDirectory: stat.isDirectory(), mtimeMs: stat.mtimeMs };
     },
 
     'fs.read': async (params, _request, resolved) => {
+      assertNotSensitiveSecretPath(resolved.cwd, 'Workspace');
+      assertNotSensitiveSecretPath(resolved.relativePath, 'File');
       const { targetPath } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath);
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.read requires targetPath');
-      const stat = await fs.promises.stat(targetPath);
-      if (!stat.isFile()) throw createCloudError('VALIDATION_ERROR', 'Target is not a regular file');
-      if (stat.size > MAX_READ_BYTES) throw createCloudError('FILE_TOO_LARGE', 'File exceeds tunnel read limit');
-      const buf = await fs.promises.readFile(targetPath);
-      const encoding = params.encoding === 'base64' ? 'base64' : 'utf8';
-      return { content: buf.toString(encoding), encoding, size: buf.length };
+      return await readAuthorizedFileRange({ targetPath, params });
+    },
+
+    'fs.readImage': async (_params, _request, resolved) => {
+      assertNotSensitiveSecretPath(resolved.cwd, 'Workspace');
+      assertNotSensitiveSecretPath(resolved.relativePath, 'Image');
+      const { targetPath } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath);
+      if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.readImage requires targetPath');
+      return await readAuthorizedImageFile(targetPath);
     },
 
     'fs.write': async (params, _request, resolved) => {
-      const { targetPath } = resolveAuthorizedTarget(
-        authority(),
-        resolved.cwd,
-        resolved.relativePath,
-        { forbidGitDir: true },
-      );
+      assertNotSensitiveSecretPath(resolved.cwd, 'Workspace');
+      assertNotSensitiveSecretPath(resolved.relativePath, 'File');
+      const { targetPath } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath, { forbidGitDir: true });
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.write requires targetPath');
+      assertNotSensitiveSecretPath(targetPath, 'File');
       const encoding = params.encoding === 'base64' ? 'base64' : 'utf8';
       if (typeof params.content !== 'string') throw createCloudError('VALIDATION_ERROR', 'fs.write requires string content');
       const buf = Buffer.from(params.content, encoding);
@@ -211,16 +239,16 @@ function createTunnelDispatcher(options) {
     },
 
     'fs.delete': async (_params, _request, resolved) => {
-      const { targetPath } = resolveAuthorizedTarget(
-        authority(),
-        resolved.cwd,
-        resolved.relativePath,
-        { forbidGitDir: true },
-      );
+      assertNotSensitiveSecretPath(resolved.cwd, 'Workspace');
+      assertNotSensitiveSecretPath(resolved.relativePath, 'File');
+      const { targetPath } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath, { forbidGitDir: true });
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.delete requires targetPath');
+      assertNotSensitiveSecretPath(targetPath, 'File');
       await safeRemove(targetPath);
       return { ok: true, removed: true };
     },
+
+    ...cloudShare.handlers,
 
     'git.status': async (_params, _request, resolved) => {
       const auth = authority();
@@ -360,28 +388,6 @@ function createTunnelDispatcher(options) {
       params.ttlMs !== undefined ? { ttlMs: Number(params.ttlMs) } : undefined,
     ),
   };
-
-  /**
-   * @param {ReturnType<typeof loadWorkspaceAuthority>} auth
-   * @param {ReturnType<typeof resolveMethodParams>} resolved
-   */
-  async function listDirectoryEntries(auth, resolved) {
-    const rawRoot = resolved.cwd;
-    if (!rawRoot) {
-      return {
-        cwd: null,
-        entries: auth.authorizedRoots().map((root) => ({ name: root, path: root, kind: 'directory' })),
-      };
-    }
-    const { cwd, targetPath } = resolveAuthorizedTarget(auth, rawRoot, resolved.relativePath);
-    const dir = targetPath || cwd;
-    const dirents = await fs.promises.readdir(dir, { withFileTypes: true });
-    const entries = dirents
-      .filter((d) => d.name !== '.git' && !d.isSymbolicLink())
-      .slice(0, 500)
-      .map((d) => ({ name: d.name, kind: d.isDirectory() ? 'directory' : 'file' }));
-    return { cwd: dir, entries };
-  }
 
   /** @param {Record<string, any>} params @param {Record<string, any>} [request] @param {ReturnType<typeof resolveMethodParams>} [resolved] */
   async function runAuthorizedSubprocess(params, request, resolved) {
@@ -692,6 +698,11 @@ function createTunnelDispatcher(options) {
     const auditBase = buildRpcAuditBase(rpcId, request, effectiveDeviceId, partitionKey, method);
     assertAdmissionAllowed(method, auditBase);
     const resolvedParams = resolveMethodParams(method, params);
+    const isCloudShare = isCloudShareRpcMethod(method);
+    if (isCloudShare) {
+      cloudShare.assertTripleGate(request);
+    }
+    const ownerLiveShareContext = isCloudShare ? cloudShare.buildOwnerLiveShareContext(request) : undefined;
     /** @param {{ signal?: AbortSignal }} [authOpts] */
     async function authorize(authOpts = {}) {
       const confirmAction = options.confirmAction
@@ -699,7 +710,7 @@ function createTunnelDispatcher(options) {
         : undefined;
       const gate = await options.deviceTrust.evaluateInboundAction(
         buildTrustEvaluationRequest(request, params, effectiveDeviceId, resolvedParams),
-        { confirmAction },
+        { confirmAction, ...(ownerLiveShareContext ? { ownerLiveShareContext } : {}) },
       );
       if (!gate.allowed) {
         writeRedactedAudit({ event: 'tunnel.rpc.denied', ...auditBase, tier: gate.tier, mode: gate.mode, reason: gate.reason || 'denied' });

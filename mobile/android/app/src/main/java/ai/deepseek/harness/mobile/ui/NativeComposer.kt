@@ -168,7 +168,8 @@ internal fun NativeComposer(
     }
 
     val editable = sessionId.isNotBlank()
-    val available = editable && !state.loading && !state.offline && !state.busy
+    val peerOffline = state.offlinePeerBanner != null
+    val available = editable && !state.loading && !state.offline && !state.busy && !peerOffline
     val attachmentAnchor = remember { NativeMenuAnchor() }
     var attachMenuOpen by remember { mutableStateOf(false) }
     var lightboxIndex by remember { mutableIntStateOf(-1) }
@@ -725,6 +726,7 @@ internal fun NativeComposer(
                                         Text(
                                             when {
                                                 sessionId.isBlank() -> "新建会话后开始对话…"
+                                                peerOffline -> "源设备已离线，上线后可继续发送…"
                                                 state.planOn -> "计划模式 · 描述需要规划的任务…"
                                                 isCloud -> "给云端空间发送消息…"
                                                 else -> "发消息，/ 调用指令或 @ 引用…"

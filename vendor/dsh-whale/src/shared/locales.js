@@ -89,6 +89,10 @@ const EN_US = Object.freeze({
   'bots.row.unmute': 'Unmute notifications',
   'bots.row.muted': 'Muted',
   'bots.row.mutedTooltip': 'Notifications muted',
+  'bots.row.setLocalOnly': 'Keep local only',
+  'bots.row.restoreCloudShare': 'Restore cloud sharing',
+  'bots.row.sourceDevice': 'Source device: {{device}}',
+  'bots.row.peerManageHint': 'Host switch & remove are managed on the source device',
 
   // Chats & workers
   'bots.chats.home': 'Home Chat',
@@ -121,6 +125,8 @@ const EN_US = Object.freeze({
   // Center pane & first screen
   'bots.paused.banner': 'Paused. Automatic runs are suspended.',
   'bots.paused.resumeAction': 'Resume',
+  'bots.offline.banner': 'Device {{device}} is offline. It will restore automatically when back online.',
+  'bots.offline.dismiss': 'Dismiss',
   'bots.usageLimit.hit': 'Usage limit reached',
   'bots.usageLimit.badge': 'Usage limit',
   'bots.usageLimit.tooltip': 'Paused at daily limit. Adjust budget in settings.',
@@ -170,6 +176,8 @@ const EN_US = Object.freeze({
   'bots.firstScreen.proposalCreated': 'Teammate proposal created',
   'bots.avatar.host.local': 'Local',
   'bots.avatar.host.cloud': 'Cloud',
+  'bots.avatar.host.cloudSandbox': 'Cloud sandbox',
+  'bots.avatar.host.deviceShared': 'Cloud · {{device}}',
   'bots.avatar.host.takenOver': 'Cloud took over while this computer was offline',
   'bots.avatar.status.failed': 'Action failed',
   'bots.avatar.status.working': 'Working',
@@ -527,6 +535,10 @@ const ZH_CN = Object.freeze({
   'bots.row.unmute': '取消静音',
   'bots.row.muted': '已静音',
   'bots.row.mutedTooltip': '通知已静音',
+  'bots.row.setLocalOnly': '设为仅本地',
+  'bots.row.restoreCloudShare': '恢复云端共享',
+  'bots.row.sourceDevice': '来源设备：{{device}}',
+  'bots.row.peerManageHint': '仅可在源设备切换宿主或移除',
 
   // Chats & workers
   'bots.chats.home': '主对话',
@@ -559,6 +571,8 @@ const ZH_CN = Object.freeze({
   // Center pane & first screen
   'bots.paused.banner': '已暂停，恢复前不会自动运行。',
   'bots.paused.resumeAction': '恢复',
+  'bots.offline.banner': '设备 {{device}} 已离线，上线后自动恢复',
+  'bots.offline.dismiss': '关闭',
   'bots.usageLimit.hit': '已达用量上限',
   'bots.usageLimit.badge': '用量上限',
   'bots.usageLimit.tooltip': '已达每日限额并暂停，可在设置中调整预算。',
@@ -608,6 +622,8 @@ const ZH_CN = Object.freeze({
   'bots.firstScreen.proposalCreated': '已发起新队友组建提案',
   'bots.avatar.host.local': '本地',
   'bots.avatar.host.cloud': '云端',
+  'bots.avatar.host.cloudSandbox': '云端沙箱',
+  'bots.avatar.host.deviceShared': '云端 · {{device}}',
   'bots.avatar.host.takenOver': '本机离线后已由云端接管运行',
   'bots.avatar.status.failed': '运行失败',
   'bots.avatar.status.working': '运行中',

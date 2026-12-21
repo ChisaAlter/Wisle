@@ -697,7 +697,14 @@ export class SessionManager {
     this.mergeSummary(summary)
     if (!this.disposed && summary.running) this.engagedSessions.add(summary.sessionId)
     const session = this.sessions.get(summary.sessionId)
-    session?.handleRemoved(false)
+    if (session !== undefined) {
+      const snap = session.getSnapshot()
+      const recoverAlreadyPresentPeerOffline = !snap.removed
+        && snap.openState === 'error'
+        && snap.openError?.code === 'peer/offline'
+      session.handleRemoved(false)
+      if (recoverAlreadyPresentPeerOffline) void session.resync()
+    }
     session?.handleBlank(this.effectiveBlank(summary))
     if (summary.projections !== undefined) this.applyListBlock(summary.sessionId, summary.projections)
   }
@@ -854,6 +861,13 @@ export class SessionManager {
         && prev.ownerTag === entry.ownerTag
         && prev.botId === entry.botId
         && prev.visibilityState === entry.visibilityState
+        && prev.shareSource === entry.shareSource
+        && prev.originMachineId === entry.originMachineId
+        && prev.originDeviceId === entry.originDeviceId
+        && prev.originHostName === entry.originHostName
+        && prev.originPlatform === entry.originPlatform
+        && prev.isScratch === entry.isScratch
+        && prev.scratchCwd === entry.scratchCwd
       ) return prev
       this.entryCache.set(entry.sessionId, entry)
       return entry
@@ -911,6 +925,13 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
         ...(mutation.summary.ownerTag !== undefined ? { ownerTag: mutation.summary.ownerTag } : {}),
         ...(mutation.summary.botId !== undefined ? { botId: mutation.summary.botId } : {}),
         ...(mutation.summary.visibilityState !== undefined ? { visibilityState: mutation.summary.visibilityState } : {}),
+        ...(mutation.summary.shareSource !== undefined ? { shareSource: mutation.summary.shareSource } : {}),
+        ...(mutation.summary.originMachineId !== undefined ? { originMachineId: mutation.summary.originMachineId } : {}),
+        ...(mutation.summary.originDeviceId !== undefined ? { originDeviceId: mutation.summary.originDeviceId } : {}),
+        ...(mutation.summary.originHostName !== undefined ? { originHostName: mutation.summary.originHostName } : {}),
+        ...(mutation.summary.originPlatform !== undefined ? { originPlatform: mutation.summary.originPlatform } : {}),
+        ...(mutation.summary.isScratch !== undefined ? { isScratch: mutation.summary.isScratch } : {}),
+        ...(mutation.summary.scratchCwd !== undefined ? { scratchCwd: mutation.summary.scratchCwd } : {}),
       }
       if (filled.cwd === existing.cwd && filled.parentSessionId === existing.parentSessionId
         && filled.origin === existing.origin && filled.blank === existing.blank
@@ -928,6 +949,13 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
         && filled.ownerTag === existing.ownerTag
         && filled.botId === existing.botId
         && filled.visibilityState === existing.visibilityState
+        && filled.shareSource === existing.shareSource
+        && filled.originMachineId === existing.originMachineId
+        && filled.originDeviceId === existing.originDeviceId
+        && filled.originHostName === existing.originHostName
+        && filled.originPlatform === existing.originPlatform
+        && filled.isScratch === existing.isScratch
+        && filled.scratchCwd === existing.scratchCwd
       ) return [...summaries]
       return summaries.map(summary => summary.sessionId === mutation.summary.sessionId ? filled : summary)
     }

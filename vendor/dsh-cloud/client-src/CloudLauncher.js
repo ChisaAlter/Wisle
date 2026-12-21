@@ -22,6 +22,7 @@ import {
   Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { deviceStateNameOf } from './cloud-store.js';
+import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const h = React.createElement;
 const FALLBACK_DEEPSEEK_STATE = Object.freeze({
@@ -218,6 +219,53 @@ function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
   };
 }
 
+/** @param {any} dev @param {string} currentDeviceId @param {boolean} tunnelConnected */
+function isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected) {
+  const id = String(dev.deviceId || dev.id || dev.machineId || '').trim();
+  const isCurrent = Boolean(dev.isCurrent || dev.current || (currentDeviceId && id === currentDeviceId));
+  return isCurrent ? Boolean(tunnelConnected || isDeviceOnline(dev)) : isDeviceOnline(dev);
+}
+
+/** @param {any} cloudState */
+function countOnlineAccountDevices(cloudState) {
+  const devices = Array.isArray(cloudState?.devices) ? cloudState.devices : [];
+  const currentDeviceId = String(cloudState?.deviceState?.deviceId || '').trim();
+  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const seen = new Set();
+  let count = 0;
+  for (const dev of devices) {
+    if (!dev || typeof dev !== 'object') continue;
+    const id = String(dev.deviceId || dev.id || dev.machineId || '').trim();
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
+    if (isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected)) count += 1;
+  }
+  return count === 0 && tunnelConnected ? 1 : count;
+}
+
+/** @param {any} cloudState @param {any} onOpenAccountSettings @param {Function} t */
+function buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t) {
+  if (!cloudState?.signedIn || cloudState?.serverInfo?.capabilities?.cloudSharing === false) return null;
+  const shareEnabled = Boolean(cloudState.cloudShare?.enabled && !cloudState.cloudShare?.corrupt);
+  const onlineCount = countOnlineAccountDevices(cloudState);
+  const shareText = t(shareEnabled ? 'cloudShare.launcherOn' : 'cloudShare.launcherOff', { count: onlineCount });
+  return {
+    type: 'label',
+    id: 'cloud-share-status',
+    text: h(
+      'button',
+      {
+        type: 'button',
+        className: 'dshc-launcherShareRow',
+        'data-cloud-launcher-share': 'true',
+        'data-cloud-share-enabled': shareEnabled ? 'true' : 'false',
+        onClick: onOpenAccountSettings,
+      },
+      shareText,
+    ),
+  };
+}
+
 /**
  * Build `<Menu items={...}>` entries preserving the single Settings entry invariant.
  * @param {Record<string, any>} params
@@ -231,15 +279,14 @@ function buildLauncherMenuItems({
   deepseekState,
   identity,
   connStatus,
+  onOpenAccountSettings,
   t,
 }) {
   const headerItems = [];
-  if (identity?.signedIn) {
-    headerItems.push({ type: 'label', id: 'identity-header', text: identity.label });
-  }
-  if (connStatus?.statusText) {
-    headerItems.push({ type: 'label', id: 'connection-status', text: connStatus.statusText });
-  }
+  if (identity?.signedIn) headerItems.push({ type: 'label', id: 'identity-header', text: identity.label });
+  if (connStatus?.statusText) headerItems.push({ type: 'label', id: 'connection-status', text: connStatus.statusText });
+  const shareHeader = buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t);
+  if (shareHeader) headerItems.push(shareHeader);
   const connectionActionItems = connStatus?.action
     ? [
       {
@@ -504,6 +551,12 @@ export function createCloudLauncher({
       onToggle: () => setMenuOpen((prev) => !prev),
     });
 
+    const openAccountFromLauncher = () => {
+      setMenuOpen(false);
+      triggerRef.current?.focus?.();
+      openSettings('account');
+    };
+
     const menuItems = buildLauncherMenuItems({
       actions,
       locale,
@@ -513,6 +566,7 @@ export function createCloudLauncher({
       deepseekState,
       identity,
       connStatus,
+      onOpenAccountSettings: openAccountFromLauncher,
       t,
     });
 

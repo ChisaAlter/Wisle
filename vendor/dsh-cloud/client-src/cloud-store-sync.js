@@ -12,6 +12,7 @@ import {
   normalizeBillingSummary,
   normalizeLinkedServerEntry,
   normalizeLinkedServersPayload,
+  resolveVerifiedAccountHubSpaceId,
   sameAuthContext,
 } from './cloud-store-normalize.js';
 import {
@@ -142,6 +143,8 @@ export function createCloudSyncController(ctx) {
 
   const refreshSignedInDetails = async (immediateState, detailCtx, gen) => {
     const arg = immediateState.activeSpaceId ? { spaceId: immediateState.activeSpaceId } : undefined;
+    const devicesSpaceId = resolveVerifiedAccountHubSpaceId(immediateState) || immediateState.activeSpaceId;
+    const devicesArg = devicesSpaceId ? { spaceId: devicesSpaceId } : undefined;
     const call = (fn) => (typeof fn === 'function' ? fn(arg).catch(() => null) : null);
     const callNoArg = (fn) => (typeof fn === 'function' ? fn().catch(() => null) : null);
     const bGen = ++epochs.billingGen;
@@ -149,7 +152,7 @@ export function createCloudSyncController(ctx) {
     const linkedPromise = callNoArg(bridge.listLinkedServers);
     const billingCapabilityDisabled = immediateState.serverInfo?.capabilities?.billing === false;
     const [devRes, credRes, billRes] = await Promise.all([
-      call(bridge.listDevices),
+      typeof bridge.listDevices === 'function' ? bridge.listDevices(devicesArg).catch(() => null) : null,
       call(bridge.listSyncedCredentials),
       billingCapabilityDisabled
         ? Promise.resolve({ ok: false, enabled: false, code: 'BILLING_DISABLED' })

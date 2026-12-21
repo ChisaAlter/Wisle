@@ -61,14 +61,13 @@ const REQUIRED_SAFE_METHODS = [
 const BLOCKED_SENSITIVE_METHODS = [
   'bots.delete',
   'bots.create',
-  'bots.soul.write',
-  'bots.files.write',
   'bots.tools.add',
   'bots.tools.remove',
   'bots.share.import',
+  'bots.connectors.update',
   'bots.connectors.webhooks.create',
   'bots.settings.set',
-  'bots.automations.create',
+  'bots.settings.update',
 ];
 
 function createMockDocument() {
@@ -313,6 +312,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     assert.equal(normalizeMobileAccessDecision('denied'), 'declined');
     assert.equal(normalizeMobileAccessDecision('approve'), 'granted');
     await assert.rejects(() => callBotsRpc(pairedClient, 'bots.delete', { botId: 'cap' }), /不允许/);
+    await assert.rejects(() => callBotsRpc(pairedClient, 'bots.soul.write', { botId: 'cap' }), /不允许/);
 
     const bridge = createBotsBridge(pairedClient);
     const overview = await bridge.loadOverview();
@@ -800,6 +800,97 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       overlay.querySelector('[data-reopen-thread="th-1"]').click();
       await new Promise((r) => setTimeout(r, 20));
       assert.ok(overlay.querySelector('[data-thread-chip="th-1"]'));
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  test('cloud mode unlocks Whale Bots via dshBotsRpc + dshBots.events and renders restrained source badges', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = createMockDocument();
+    const mchMac = 'mch_0123456789abcdef0123456789abcdef';
+    try {
+      const phone = document.createElement('div');
+      /** @type {Array<{ method: string, params: any }>} */
+      const rpcCalls = [];
+      /** @type {Set<(evt: any) => void>} */
+      const botListeners = new Set();
+      let unsubscribed = false;
+
+      const cloudClient = {
+        async dshBotsRpc(method, params) {
+          rpcCalls.push({ method, params });
+          if (method === 'bots.list') {
+            return {
+              ok: true,
+              value: {
+                bots: [
+                  { id: 'sbx-bot', name: '云端助手', hostKind: 'cloud-sandbox', role: '值班' },
+                  { id: `peer~${mchMac}~bot-cap`, name: '船长', hostKind: 'device-shared', originMachineId: mchMac, originHostName: 'MacBook Pro', role: '架构' },
+                ],
+              },
+            };
+          }
+          if (method === 'bots.items.owner.list') return { ok: true, value: { items: [], counts: { done: 0 } } };
+          if (method === 'bots.access.list') return { ok: true, value: { requests: [] } };
+          if (method === 'bots.groups.list') {
+            return {
+              ok: true,
+              value: {
+                groups: [
+                  { id: `peer~${mchMac}~grp-1`, name: '跨端战情室', botIds: [`peer~${mchMac}~bot-cap`], hostKind: 'device-shared', originMachineId: mchMac, originHostName: 'MacBook Pro' },
+                ],
+              },
+            };
+          }
+          if (method === 'bots.budget.usage') return { ok: true, value: { botId: params.botId, today: { costUsd: 0.25 } } };
+          return { ok: true, value: {} };
+        },
+        subscribeBotsEvents(cb) {
+          botListeners.add(cb);
+          return () => {
+            unsubscribed = true;
+            botListeners.delete(cb);
+          };
+        },
+      };
+
+      const state = {
+        botsOpen: true,
+        cloud: {
+          client: cloudClient,
+          accountKey: 'acct-1',
+          spaceId: 'sp-hub',
+          role: 'owner',
+          devices: [{ deviceId: 'dev-1', machineId: mchMac, name: 'MacBook Pro', platform: 'darwin', online: true, cloudShareEnabled: true }],
+        },
+      };
+
+      await refreshBotsOverview({ phone, state, onBack: () => {} });
+      const overlay = getBotsOverlayElement(phone);
+      assert.ok(overlay);
+      assert.equal(state.botsView.unavailable, false);
+      assert.equal(botListeners.size, 1);
+      assert.ok(rpcCalls.some((c) => c.method === 'bots.list'));
+
+      // Digest renders 云端 for cloud-sandbox bot and 云端 · MacBook Pro for device-shared bot.
+      const digestText = overlay.textContent;
+      assert.match(digestText, /云端助手/);
+      assert.match(digestText, /船长/);
+      assert.match(digestText, /云端 · MacBook Pro/);
+
+      // Groups tab renders 云端 · MacBook Pro badge on device-shared group.
+      state.botsView.tab = 'groups';
+      renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      const groupText = overlay.textContent;
+      assert.match(groupText, /跨端战情室/);
+      assert.match(groupText, /云端 · MacBook Pro/);
+
+      // Closing overlay cleans up dshBots.events subscription.
+      state.botsOpen = false;
+      renderBotsOverlay({ phone, state, visible: false, onBack: () => {} });
+      assert.equal(unsubscribed, true);
+      assert.equal(botListeners.size, 0);
     } finally {
       globalThis.document = prevDoc;
     }

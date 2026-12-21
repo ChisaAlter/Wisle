@@ -173,6 +173,16 @@ const NATIVE_PROMPT_BUILDERS = {
       confirmLabel: '确认执行',
     };
   },
+  'owner-live-share-run-grant': (prompt) => {
+    const grant = prompt.grant || {};
+    return {
+      title: '确认开启本机云端共享（同账号在线联邦）',
+      message: '允许同账号的其他在线设备在开启云端共享期间发起本机对话与大肥鱼交互',
+      detail: `工作空间：${grant.spaceId || '个人云端中枢'}\n机器标识：${grant.machineId || '本机'}\n仅限同账号本人访问对话与大肥鱼；不放行直接写文件、终端或桌面远控，关闭共享即刻撤销。`,
+      cancelLabel: '取消',
+      confirmLabel: '确认开启',
+    };
+  },
 };
 
 const MAX_UNSETTLED_NATIVE_DIALOGS = 4;

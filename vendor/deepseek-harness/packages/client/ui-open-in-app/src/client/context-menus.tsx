@@ -13,7 +13,7 @@ import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import type { OpenInAppController } from './controller.ts'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
-import type { OpenInAppPathController } from './open-path.ts'
+import { isLocalEntityTarget, type OpenInAppPathController } from './open-path.ts'
 import type { OpenInAppKey } from './locales.ts'
 import type { OpenInAppToastSource } from './open-toast.tsx'
 
@@ -78,7 +78,13 @@ export function registerContextMenus(
   }
   ctx.effect(() => ctx.contextMenus.register({
     id: 'open-in-app.workspace', target: 'workspace', order: 200,
-    resolve: async ({ path }, signal) => {
+    resolve: async ({ workspaceId, path }, signal) => {
+      if (!isLocalEntityTarget(workspaceId)) {
+        return [{
+          id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: true,
+          failureLabel: t('path.revealError'),
+        }]
+      }
       await directories.load()
       signal.throwIfAborted()
       const manager = directories.apps.getSnapshot()?.find(id => ['finder', 'explorer', 'filemanager'].includes(id))
@@ -94,12 +100,14 @@ export function registerContextMenus(
     id: 'open-in-app.directory', target: 'directory', order: 100,
     resolve: async ({ sessionId, path }, signal) => {
       await paths.load()
-      const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
+      const list = ctx.sessions.list.getSnapshot()
+      const cwd = selectSessionDirectory(list, sessionId)
       const absolutePath = resolveWorkspacePath(cwd, path)
+      const canReveal = paths.canOpenEntity(sessionId, list.byId[sessionId]?.backend)
       signal.throwIfAborted()
       return [
-        { id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: paths.desktop.getSnapshot() !== true,
-          run: () => open(absolutePath, 'reveal') },
+        { id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: !canReveal,
+          ...canReveal ? { run: () => open(absolutePath, 'reveal') } : {} },
         { id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyDirectoryPath'), run: () => copy(absolutePath) },
       ]
     },
@@ -107,7 +115,8 @@ export function registerContextMenus(
   const fileMenu = (target: ContextMenuTargetMap['file'], absolutePath: string | undefined): MenuAction[] => {
     const { sessionId, path, line } = target
     const available = absolutePath !== undefined
-    const desktop = paths.desktop.getSnapshot() === true && available
+    const sessionRow = ctx.sessions.list.getSnapshot().byId[sessionId]
+    const desktop = paths.canOpenEntity(sessionId, sessionRow?.backend) && available
     // Undefined until the Host first answers for this file type; the row then opens through the association.
     const apps = desktop ? paths.cachedApplications(absolutePath) : []
     const application = apps?.find(app => app.default)
@@ -170,7 +179,7 @@ export function registerContextMenus(
         const absolutePath = await resolvePath(target.sessionId, target.path, signal)
         signal.throwIfAborted()
         if (absolutePath === undefined) return fileMenu(target, undefined)
-        if (paths.desktop.getSnapshot() === true) {
+        if (paths.canOpenEntity(target.sessionId, ctx.sessions.list.getSnapshot().byId[target.sessionId]?.backend)) {
           // Every opening re-queries so a changed association reaches this menu; a type's first opening waits for it briefly.
           const unanswered = paths.cachedApplications(absolutePath) === undefined
           const refreshed = paths.refreshApplications(absolutePath)
@@ -199,7 +208,9 @@ export function registerContextMenus(
     resolve: async (target, signal) => {
       const { sessionId, path } = target
       await paths.load()
-      const local = path !== undefined && sessionId !== undefined && paths.desktop.getSnapshot() === true
+      const canOpen = sessionId !== undefined
+        && paths.canOpenEntity(sessionId, ctx.sessions.list.getSnapshot().byId[sessionId]?.backend)
+      const local = path !== undefined && sessionId !== undefined && canOpen
         ? await resolvePath(sessionId, path, signal) : undefined
       signal.throwIfAborted()
       return [

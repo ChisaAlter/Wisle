@@ -467,6 +467,7 @@ private fun ConnectScreen(
                         var hasPreviousRow = false
                         if (cloudSession != null) {
                             WisleCloudSpaceRow(vm, cloudSession, onManage = { showCloudManage = true })
+                            WisleOnlineSharedDevicesConnectBlock(vm = vm, dividerColor = dividerColor)
                             hasPreviousRow = true
                         }
                         for (computer in computers) {

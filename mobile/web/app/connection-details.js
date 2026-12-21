@@ -5,6 +5,7 @@ import {
   saveCustomIceServers,
 } from '../chisacode/session.js';
 import { h } from '../ui/dom.js';
+import { renderSettingsSharedDevicesSection } from '../cloud/cloud-shared-devices-panel.js';
 import {
   getCloudConnectionSummary,
   renderCloudAdvancedPane,
@@ -81,9 +82,15 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
   ));
 
   if (state.transport === 'cloud') {
-    const { spaceLabel, balanceText } = getCloudConnectionSummary(state, onRefresh);
-    const spaceDesc = spaceLabel || '空间与算力';
+    const { spaceLabel, balanceText, onlineSharedCount, devices } = getCloudConnectionSummary(state, onRefresh);
+    const sharedHint = onlineSharedCount > 0 ? `${onlineSharedCount} 台在线共享` : '';
+    const spaceDesc = [spaceLabel || '空间与算力', sharedHint].filter(Boolean).join(' · ');
     const billingDesc = balanceText ? `余额 ${balanceText}` : '余额 · 配额 · 兑换码';
+    renderSettingsSharedDevicesSection({
+      options,
+      ui: { sectionNode, groupNode, hairRow, valueNode, descNode },
+      devices,
+    });
     options.append(sectionNode(
       '管理与设置',
       null,

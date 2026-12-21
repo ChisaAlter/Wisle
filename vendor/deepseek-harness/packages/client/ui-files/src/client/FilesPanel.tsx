@@ -21,7 +21,14 @@ import { serializeComposerFileLink } from './composerMention.ts'
 import { FileTree, joinRel, type FileTreeInlineEdit, type TreeEntry } from './FileTree.tsx'
 import { NS } from './locales.ts'
 import { getProjectFilePickerMatches, type ProjectEntry } from './projectFilePicker.ts'
-import type { FilesShellInjected, ListDirResult, SearchFileResult, SearchLineMatch } from './shell.ts'
+import {
+  isRemoteFilesSession,
+  isRemoteSessionId,
+  type FilesShellInjected,
+  type ListDirResult,
+  type SearchFileResult,
+  type SearchLineMatch,
+} from './shell.ts'
 import css from './FilesPanel.module.css'
 
 const SEARCH_LISTING_CONCURRENCY = 4
@@ -65,6 +72,7 @@ function directoryLister(listDir: FilesShellInjected['listDir']) {
   const pending: {
     cwd: string
     path: string
+    sessionId: string | undefined
     cancelled: () => boolean
     resolve: (value: ListDirResult | undefined) => void
     reject: (error: unknown) => void
@@ -83,16 +91,19 @@ function directoryLister(listDir: FilesShellInjected['listDir']) {
         drain()
       }
       try {
-        void listDir(request.cwd, request.path).then(request.resolve, request.reject).finally(finish)
+        const call = request.sessionId === undefined
+          ? listDir(request.cwd, request.path)
+          : listDir(request.cwd, request.path, request.sessionId)
+        void call.then(request.resolve, request.reject).finally(finish)
       } catch (error: unknown) {
         request.reject(error)
         finish()
       }
     }
   }
-  return (cwd: string, path: string, cancelled: () => boolean): Promise<ListDirResult | undefined> =>
+  return (cwd: string, path: string, cancelled: () => boolean, sessionId?: string): Promise<ListDirResult | undefined> =>
     new Promise((resolve, reject) => {
-      pending.push({ cwd, path, cancelled, resolve, reject })
+      pending.push({ cwd, path, sessionId, cancelled, resolve, reject })
       drain()
     })
 }
@@ -131,9 +142,10 @@ export function SidebarFilesPanel(props: SidebarFilesPanelProps): ReactNode {
     ? undefined
     : sessionWorkingDirectory(state.byId[sessionId as SessionId]))
   const openFile = async (relativePath: string, line?: number): Promise<void> => {
-    if (cwd === undefined || sessionId === undefined) return
-    if (line === undefined) await openWorkspaceFile(sessionId, cwd, relativePath)
-    else await openWorkspaceFile(sessionId, cwd, relativePath, line)
+    const openCwd = cwd ?? (isRemoteSessionId(sessionId) ? '' : undefined)
+    if (openCwd === undefined || sessionId === undefined) return
+    if (line === undefined) await openWorkspaceFile(sessionId, openCwd, relativePath)
+    else await openWorkspaceFile(sessionId, openCwd, relativePath, line)
   }
   const handleRenamed = onWorkspacePathRenamed === undefined || cwd === undefined || sessionId === undefined
     ? undefined
@@ -239,8 +251,29 @@ export function FilesPanel({
   workspaceCwd,
   t,
 }: FilesPanelProps): ReactNode {
+  const activeSessionId = useSessions((s) => {
+    if (sessionId !== undefined) return sessionId
+    return Object.values(s.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id
+  })
+  const activeSessionMeta = useSessions(s => (
+    activeSessionId === undefined ? undefined : s.byId[activeSessionId as SessionId]
+  ))
+  const isRemote = isRemoteFilesSession(activeSessionId, activeSessionMeta)
+  const remoteListSessionId = isRemote ? activeSessionId : undefined
+  const effectiveCreateFile = isRemote ? undefined : createFile
+  const effectiveCreateDir = isRemote ? undefined : createDir
+  const effectiveRenamePath = isRemote ? undefined : renamePath
+  const effectiveDeleteToTrash = isRemote ? undefined : deleteToTrash
+  const effectiveSearchFiles = isRemote ? undefined : searchFiles
+  const effectiveSearchContent = isRemote ? undefined : searchContent
+  const effectiveListEditors = isRemote ? undefined : listEditors
+  const effectiveOpenInEditor = isRemote ? undefined : openInEditor
+  const effectiveShowItemInFolder = isRemote ? undefined : showItemInFolder
+  const effectiveOpenWithSystemDefault = isRemote ? undefined : openWithSystemDefault
   const selectedCwd = currentCwd(sessionId, useSessions)
-  const cwd = workspaceCwd ?? selectedCwd
+  const rawCwd = workspaceCwd ?? selectedCwd
+  const cwd = rawCwd ?? (isRemote ? '' : undefined)
+  const scopeKey = `${activeSessionId ?? ''}\0${cwd ?? ''}`
   const [mode, setMode] = useState<PanelMode>('files')
   const [root, setRoot] = useState<TreeEntry[]>([])
   const [listing, setListing] = useState<'pending' | 'settled'>('pending')
@@ -292,9 +325,9 @@ export function FilesPanel({
 
   const searching = mode === 'files' && query.trim() !== ''
   const listDirectory = useMemo(() => directoryLister(listDir), [listDir])
-  const listingIdentity = useRef({ cwd, generation, searching })
-  listingIdentity.current = { cwd, generation, searching }
-  const previousCwd = useRef(cwd)
+  const listingIdentity = useRef({ scopeKey, generation, searching })
+  listingIdentity.current = { scopeKey, generation, searching }
+  const previousScope = useRef(scopeKey)
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -302,8 +335,8 @@ export function FilesPanel({
   }, [])
 
   useEffect(() => {
-    if (previousCwd.current !== cwd) {
-      previousCwd.current = cwd
+    if (previousScope.current !== scopeKey) {
+      previousScope.current = scopeKey
       setRoot([])
       setChildrenByPath({})
       setExpanded(new Set())
@@ -318,6 +351,7 @@ export function FilesPanel({
       setSettledSearchQuery('')
       setSearchFilesTruncated(false)
       setSearchPending(false)
+      if (isRemote && mode === 'search') setMode('files')
       if (activeFileSearchIdRef.current !== null) {
         void cancelSearch?.(activeFileSearchIdRef.current)
         activeFileSearchIdRef.current = null
@@ -337,7 +371,7 @@ export function FilesPanel({
     }
     setListing('pending')
     let cancelled = false
-    void listDirectory(cwd, '', () => cancelled).then((result) => {
+    void listDirectory(cwd, '', () => cancelled, remoteListSessionId).then((result) => {
       if (cancelled || result === undefined) return
       if (!result.ok) {
         notifyError(result.code === 'workspace/outside' ? t('error.workspaceAccess') : result.message ?? t('error.list'))
@@ -356,11 +390,11 @@ export function FilesPanel({
       }
     })
     return () => { cancelled = true }
-  }, [cwd, listDirectory, t, generation, notifyError, cancelSearch])
+  }, [cwd, scopeKey, remoteListSessionId, isRemote, mode, listDirectory, t, generation, notifyError, cancelSearch])
 
   // Debounced bounded main-process file search with cancellation when `searchFiles` IPC is available.
   useEffect(() => {
-    if (searchFiles === undefined) return
+    if (effectiveSearchFiles === undefined) return
     const trimmedQuery = query.trim()
     if (cwd === undefined || !searching || trimmedQuery === '') {
       if (activeFileSearchIdRef.current !== null) {
@@ -384,7 +418,7 @@ export function FilesPanel({
         void cancelSearch?.(activeFileSearchIdRef.current)
       }
       activeFileSearchIdRef.current = searchId
-      void searchFiles(cwd, { query: trimmedQuery, searchId }).then((result) => {
+      void effectiveSearchFiles(cwd, { query: trimmedQuery, searchId }).then((result) => {
         if (cancelled || activeFileSearchIdRef.current !== searchId) return
         if (result.cancelled) return
         if (!result.ok) {
@@ -422,12 +456,12 @@ export function FilesPanel({
         if (activeFileSearchIdRef.current === startedSearchId) activeFileSearchIdRef.current = null
       }
     }
-  }, [cwd, searching, query, generation, searchFiles, cancelSearch, t, notifyError])
+  }, [cwd, searching, query, generation, effectiveSearchFiles, cancelSearch, t, notifyError])
 
   // Capped client-side BFS fallback when `searchFiles` IPC is absent.
   // Runs once per search session without mutating `root`, `childrenByPath`, or `expanded`.
   useEffect(() => {
-    if (searchFiles !== undefined) return
+    if (effectiveSearchFiles !== undefined) return
     if (cwd === undefined || !searching) {
       setSearchFilesEntries([])
       setSettledSearchQuery('')
@@ -456,7 +490,7 @@ export function FilesPanel({
         const batch = await Promise.all(parents.map(async parent => {
           if (cancelled) return undefined
           try {
-            const result = await listDirectory(cwd, parent, () => cancelled)
+            const result = await listDirectory(cwd, parent, () => cancelled, remoteListSessionId)
             if (cancelled || result === undefined) return undefined
             if (!result.ok) {
               searchError ??= result.code === 'workspace/outside' ? t('error.workspaceAccess') : result.message ?? t('error.list')
@@ -500,11 +534,11 @@ export function FilesPanel({
     }
     void walk()
     return () => { cancelled = true }
-  }, [cwd, listDirectory, searching, generation, searchFiles, t, notifyError])
+  }, [cwd, scopeKey, remoteListSessionId, listDirectory, searching, generation, effectiveSearchFiles, t, notifyError])
 
   // Debounced workspace content search with cancellation of superseded runs.
   useEffect(() => {
-    if (mode !== 'search' || cwd === undefined || searchContent === undefined) {
+    if (mode !== 'search' || cwd === undefined || effectiveSearchContent === undefined) {
       if (activeSearchIdRef.current !== null) {
         void cancelSearch?.(activeSearchIdRef.current)
         activeSearchIdRef.current = null
@@ -538,7 +572,7 @@ export function FilesPanel({
         void cancelSearch?.(activeSearchIdRef.current)
       }
       activeSearchIdRef.current = searchId
-      void searchContent(cwd, {
+      void effectiveSearchContent(cwd, {
         query: contentQuery,
         caseSensitive: matchCase,
         wholeWord,
@@ -579,21 +613,24 @@ export function FilesPanel({
         if (activeSearchIdRef.current === startedSearchId) activeSearchIdRef.current = null
       }
     }
-  }, [mode, cwd, contentQuery, matchCase, wholeWord, regex, generation, searchContent, cancelSearch, t])
+  }, [mode, cwd, contentQuery, matchCase, wholeWord, regex, generation, effectiveSearchContent, cancelSearch, t])
 
   useEffect(() => {
-    if (listEditors === undefined) return
+    if (effectiveListEditors === undefined) {
+      setEditors([])
+      return
+    }
     let cancelled = false
-    void listEditors().then((listed) => {
+    void effectiveListEditors().then((listed) => {
       if (!cancelled) setEditors(listed)
     })
     return () => { cancelled = true }
-  }, [listEditors])
+  }, [effectiveListEditors])
 
   const refreshDirectory = useCallback(async (parentPath: string): Promise<void> => {
     if (cwd === undefined) return
     try {
-      const result = await listDirectory(cwd, parentPath, () => !mounted.current)
+      const result = await listDirectory(cwd, parentPath, () => !mounted.current, remoteListSessionId)
       if (!mounted.current || result === undefined) return
       if (!result.ok) {
         notifyError(result.code === 'workspace/outside' ? t('error.workspaceAccess') : result.message ?? t('error.list'))
@@ -608,7 +645,7 @@ export function FilesPanel({
     } catch {
       if (mounted.current) notifyError(t('error.list'))
     }
-  }, [cwd, listDirectory, notifyError, t])
+  }, [cwd, remoteListSessionId, listDirectory, notifyError, t])
 
   const onToggle = (path: string): void => {
     if (expanded.has(path)) {
@@ -621,11 +658,11 @@ export function FilesPanel({
     if (childrenByPath[path] !== undefined) return
     /* v8 ignore next -- the tree unmounts when cwd is missing. */
     if (cwd === undefined) return
-    const request = { cwd, generation, searching }
-    const current = (): boolean => mounted.current && request.cwd === listingIdentity.current.cwd
+    const request = { scopeKey, generation, searching }
+    const current = (): boolean => mounted.current && request.scopeKey === listingIdentity.current.scopeKey
       && request.generation === listingIdentity.current.generation
       && request.searching === listingIdentity.current.searching
-    void listDirectory(cwd, path, () => !current()).then((result) => {
+    void listDirectory(cwd, path, () => !current(), remoteListSessionId).then((result) => {
       if (!current() || result === undefined) return
       if (!result.ok) {
         notifyError(result.code === 'workspace/outside' ? t('error.workspaceAccess') : result.message ?? t('error.list'))
@@ -692,9 +729,9 @@ export function FilesPanel({
       return
     }
     if (active.kind === 'create-file') {
-      if (createFile === undefined) { setInlineEdit(null); return }
+      if (effectiveCreateFile === undefined) { setInlineEdit(null); return }
       const target = joinRel(active.parentPath, trimmed)
-      const res = await createFile(cwd, target)
+      const res = await effectiveCreateFile(cwd, target)
       if (!res.ok) {
         notifyError(res.message ?? t('crud.errorCreateFile'))
         setInlineEdit(null)
@@ -706,9 +743,9 @@ export function FilesPanel({
       return
     }
     if (active.kind === 'create-dir') {
-      if (createDir === undefined) { setInlineEdit(null); return }
+      if (effectiveCreateDir === undefined) { setInlineEdit(null); return }
       const target = joinRel(active.parentPath, trimmed)
-      const res = await createDir(cwd, target)
+      const res = await effectiveCreateDir(cwd, target)
       if (!res.ok) {
         notifyError(res.message ?? t('crud.errorCreateFolder'))
         setInlineEdit(null)
@@ -724,10 +761,10 @@ export function FilesPanel({
       setInlineEdit(null)
       return
     }
-    if (renamePath === undefined) { setInlineEdit(null); return }
+    if (effectiveRenamePath === undefined) { setInlineEdit(null); return }
     const oldPath = active.targetPath
     const nextPath = joinRel(active.parentPath, trimmed)
-    const res = await renamePath(cwd, oldPath, nextPath)
+    const res = await effectiveRenamePath(cwd, oldPath, nextPath)
     if (!res.ok) {
       notifyError(res.message ?? t('crud.errorRename'))
       setInlineEdit(null)
@@ -757,10 +794,10 @@ export function FilesPanel({
 
   const confirmDeleteToTrash = async (): Promise<void> => {
     const target = deleteTarget
-    if (target === null || cwd === undefined || deleteToTrash === undefined) return
+    if (target === null || cwd === undefined || effectiveDeleteToTrash === undefined) return
     setDeleteBusy(true)
     try {
-      const res = await deleteToTrash(cwd, target.path)
+      const res = await effectiveDeleteToTrash(cwd, target.path)
       if (!res.ok) {
         setDeleteBusy(false)
         notifyError(res.message ?? t('crud.errorDelete'))
@@ -854,9 +891,9 @@ export function FilesPanel({
     setGeneration(value => value + 1)
   }
 
-  const canSearchContent = searchContent !== undefined
-  const canCreateFile = createFile !== undefined && cwd !== undefined
-  const canCreateDir = createDir !== undefined && cwd !== undefined
+  const canSearchContent = effectiveSearchContent !== undefined
+  const canCreateFile = effectiveCreateFile !== undefined && cwd !== undefined
+  const canCreateDir = effectiveCreateDir !== undefined && cwd !== undefined
   const searchSummaryText = t('search.resultsSummary')
     .replace('{matches}', String(contentTotalMatches))
     .replace('{files}', String(contentResults.length))
@@ -1132,28 +1169,28 @@ export function FilesPanel({
                     mentionFile(sessionId, path)
                   }}
                   onCopyRelative={(path) => { copyPath(path) }}
-                  onCopyAbsolute={(path) => { copyPath(absoluteOf(cwd, path)) }}
+                  onCopyAbsolute={(path) => { copyPath(cwd === '' ? path : absoluteOf(cwd, path)) }}
                   onCopyMention={(path) => { copyPath(serializeComposerFileLink(path)) }}
                   mentionLabel={sessionId === undefined ? undefined : t('mention')}
                   copyMentionLabel={t('copy.mention')}
                   copyRelativeLabel={t('copy.relative')}
                   copyAbsoluteLabel={t('copy.absolute')}
-                  onShowInFolder={showItemInFolder === undefined ? undefined : (path) => {
-                    void showItemInFolder(cwd, path)
+                  onShowInFolder={effectiveShowItemInFolder === undefined ? undefined : (path) => {
+                    void effectiveShowItemInFolder(cwd, path)
                   }}
-                  onOpenInEditor={openInEditor === undefined ? undefined : (editor, path) => {
-                    void openInEditor({ editor, cwd, relativePath: path })
+                  onOpenInEditor={effectiveOpenInEditor === undefined ? undefined : (editor, path) => {
+                    void effectiveOpenInEditor({ editor, cwd, relativePath: path })
                   }}
-                  onOpenWithSystemDefault={openWithSystemDefault === undefined ? undefined : (path) => {
-                    void openWithSystemDefault(cwd, path)
+                  onOpenWithSystemDefault={effectiveOpenWithSystemDefault === undefined ? undefined : (path) => {
+                    void effectiveOpenWithSystemDefault(cwd, path)
                   }}
                   editors={editors}
                   showInFolderLabel={t('open.folder')}
                   openWithSystemDefaultLabel={t('open.system')}
-                  onNewFile={createFile === undefined ? undefined : (parentPath) => { startCreate('create-file', parentPath) }}
-                  onNewFolder={createDir === undefined ? undefined : (parentPath) => { startCreate('create-dir', parentPath) }}
-                  onRename={renamePath === undefined ? undefined : startRename}
-                  onDeleteToTrash={deleteToTrash === undefined ? undefined : (entry) => { setDeleteTarget(entry) }}
+                  onNewFile={effectiveCreateFile === undefined ? undefined : (parentPath) => { startCreate('create-file', parentPath) }}
+                  onNewFolder={effectiveCreateDir === undefined ? undefined : (parentPath) => { startCreate('create-dir', parentPath) }}
+                  onRename={effectiveRenamePath === undefined ? undefined : startRename}
+                  onDeleteToTrash={effectiveDeleteToTrash === undefined ? undefined : (entry) => { setDeleteTarget(entry) }}
                   newFileLabel={t('crud.newFile')}
                   newFolderLabel={t('crud.newFolder')}
                   renameLabel={t('crud.rename')}

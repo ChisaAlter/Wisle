@@ -219,7 +219,7 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
         ttlDays: 7,
       });
       assert.equal(grantRes.state.standingGrants.length, 1);
-      assert.equal(grantRes.state.standingGrants[0].workspacePath, targetRepo);
+      assert.equal(grantRes.state.standingGrants[0].workspacePath, fs.realpathSync(targetRepo));
       assert.equal(grantRes.state.standingGrants[0].remoteGrantId, 'grant_remote_1');
       assert.ok(nativePrompts.at(-1).detail.includes(targetRepo));
       assert.equal(nativePrompts.at(-1).defaultId, 0);
@@ -2387,6 +2387,813 @@ test('warm cloudRuntime.getState() and burst of 50 inbound tunnel RPCs perform z
     } finally {
       fs.readFileSync = origReadFileSync;
       await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('cloud-runtime maintains dedicated accountHubSpaceId partition, reconnects both partitions on resume, flushes sleep going_offline, and gates cloudShareSet with DPAPI grant + exclusions', async () => {
+  await withOwnedTempDir('wisle-cloud-wave1b-hub-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const pubRepo = path.join(tmpDir, 'pub-repo');
+    const privRepo = path.join(tmpDir, 'priv-repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(pubRepo, { recursive: true });
+    fs.mkdirSync(privRepo, { recursive: true });
+    fs.writeFileSync(path.join(pubRepo, 'a.txt'), 'public-ok', 'utf8');
+    fs.writeFileSync(path.join(privRepo, 'b.txt'), 'private-secret', 'utf8');
+
+    /** @type {Array<{ url: string, method: string, body: any }>} */
+    const cloudSharePatchCalls = [];
+    const server = http.createServer(async (req, res) => {
+      const raw = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH'
+        ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+        : '';
+      const body = raw ? JSON.parse(raw) : {};
+      const ok = (/** @type {any} */ data, /** @type {number} */ status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.url === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_hub', serverMode: 'self-hosted', displayName: 'Hub Server', capabilities: { cloudSharing: true } });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/login') {
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: 'jwt-hub-1',
+          refreshToken: 'ref-hub-1',
+          expiresInSec: 3600,
+          user: { id: 'u_hub_owner', email: 'owner@example.com', displayName: 'Owner' },
+          accountHubSpaceId: 'sp_hub_personal',
+          defaultSpace: { id: 'sp_team', name: 'Team Alpha', role: 'owner', kind: 'team' },
+          spaces: [
+            { id: 'sp_hub_personal', name: 'Personal Hub', role: 'owner', kind: 'personal', isPersonal: true, ownerUserId: 'u_hub_owner' },
+            { id: 'sp_team', name: 'Team Alpha', role: 'owner', kind: 'team' },
+          ],
+        });
+      }
+      if (req.method === 'GET' && req.url === '/api/v1/auth/me') {
+        return ok({
+          user: { id: 'u_hub_owner', email: 'owner@example.com', displayName: 'Owner' },
+          accountHubSpaceId: 'sp_hub_personal',
+          spaces: [
+            { id: 'sp_hub_personal', name: 'Personal Hub', role: 'owner', kind: 'personal', isPersonal: true, ownerUserId: 'u_hub_owner' },
+            { id: 'sp_team', name: 'Team Alpha', role: 'owner', kind: 'team' },
+          ],
+        });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/devices/register') {
+        const spaceId = String(body.spaceId || 'sp_unknown');
+        return ok({
+          deviceId: `dev_${spaceId}`,
+          deviceSecret: `sec_${spaceId}`,
+          serverId: 'srv_hub',
+        }, 201);
+      }
+      if (req.method === 'PUT' && String(req.url).includes('/cloud-share')) {
+        cloudSharePatchCalls.push({ url: String(req.url), method: 'PUT', body });
+        return ok({ updated: true });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/logout') return ok({ loggedOut: true });
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: req.url } }));
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const EventEmitter = require('node:events');
+    /** @type {Map<string, any[]>} */
+    const socketsByDevice = new Map();
+    let allowNative = false;
+    /** @type {any[]} */
+    const nativePrompts = [];
+    const authority = createWorkspaceAuthority({ workspace: pubRepo, extraWorkspaces: [privRepo] });
+
+    const runtime = createCloudRuntime({
+      userDataDir,
+      safeStorage: createFakeSafeStorage(),
+      clientVersion: '1.0.0',
+      workspaceAuthority: authority,
+      tunnelOptions: { baseReconnectMs: 15, maxReconnectMs: 25, randomFn: () => 0.5 },
+      webSocketFactory: (_url, wsOptions) => {
+        const ws = new EventEmitter();
+        const did = String(wsOptions?.headers?.['X-Wisle-Device-Id'] || 'unknown');
+        /** @type {any} */ (ws).deviceId = did;
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).bufferedAmount = 0;
+        /** @type {any} */ (ws).sent = [];
+        /** @type {any} */ (ws).terminated = false;
+        /** @type {any} */ (ws).send = (/** @type {string} */ raw, /** @type {Function} */ cb) => {
+          const parsed = JSON.parse(raw);
+          /** @type {any} */ (ws).sent.push(parsed);
+          if (parsed.type === 'device.hello') {
+            setImmediate(() => ws.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: did })));
+          }
+          if (typeof cb === 'function') cb();
+        };
+        /** @type {any} */ (ws).close = (/** @type {number} */ code = 1000, /** @type {string} */ reason = '') => {
+          if (/** @type {any} */ (ws).readyState === 3) return;
+          /** @type {any} */ (ws).readyState = 3;
+          ws.emit('close', code, Buffer.from(reason, 'utf8'));
+        };
+        /** @type {any} */ (ws).terminate = () => {
+          /** @type {any} */ (ws).terminated = true;
+          /** @type {any} */ (ws).close(1006, 'terminated');
+        };
+        if (!socketsByDevice.has(did)) socketsByDevice.set(did, []);
+        socketsByDevice.get(did)?.push(ws);
+        setImmediate(() => ws.emit('open'));
+        return ws;
+      },
+      presentNativeMessageBox: async (dialogOptions) => {
+        nativePrompts.push(dialogOptions);
+        return { response: allowNative ? 1 : 0 };
+      },
+    });
+
+    const waitFor = async (/** @type {() => boolean} */ pred, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!pred()) {
+        if (Date.now() > deadline) throw new Error('waitFor timed out');
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+
+    try {
+      await runtime.start();
+      const signedIn = await runtime.signInPassword({ email: 'owner@example.com', password: 'pw', serverOrigin: origin });
+      assert.equal(signedIn.activeSpaceId, 'sp_team');
+      assert.equal(signedIn.accountHubSpaceId, 'sp_hub_personal');
+      assert.match(String(signedIn.machineId), /^mch_[0-9a-f]{32}$/);
+      assert.equal(signedIn.cloudShareState.enabled, false);
+      assert.equal(signedIn.cloudShare.enabled, false);
+
+      // Both active Team Space AND dedicated Account Hub Space partitions connect simultaneously!
+      await waitFor(() => (socketsByDevice.get('dev_sp_hub_personal')?.length || 0) >= 1
+        && (socketsByDevice.get('dev_sp_team')?.length || 0) >= 1);
+      const hubWs1 = socketsByDevice.get('dev_sp_hub_personal')?.[0];
+      const teamWs1 = socketsByDevice.get('dev_sp_team')?.[0];
+      assert.ok(hubWs1 && teamWs1);
+      await waitFor(() => hubWs1.sent.some((/** @type {any} */ f) => f.type === 'device.hello')
+        && teamWs1.sent.some((/** @type {any} */ f) => f.type === 'device.hello'));
+
+      // Declining native prompt refuses cloudShareSet({ enabled: true }) and leaves sharing OFF!
+      allowNative = false;
+      await assert.rejects(
+        () => runtime.cloudShareSet({ enabled: true, preventSuspendWhenSharing: true }),
+        { code: 'NATIVE_CONFIRMATION_REQUIRED' },
+      );
+      assert.equal(runtime.cloudShareGet().enabled, false);
+      assert.equal(runtime.deviceTrust.load().ownerLiveShareRunGrant, null);
+
+      // Approving native prompt mints DPAPI-sealed ownerLiveShareRunGrant and publishes device.cloud_share ONLY on sp_hub_personal.
+      allowNative = true;
+      const enabledRes = await runtime.cloudShareSet({ enabled: true, preventSuspendWhenSharing: true });
+      assert.equal(enabledRes.enabled, true);
+      assert.equal(enabledRes.online, true);
+      assert.ok(runtime.deviceTrust.load().ownerLiveShareRunGrant);
+      assert.equal(runtime.deviceTrust.load().ownerLiveShareRunGrant?.spaceId, 'sp_hub_personal');
+      assert.ok(hubWs1.sent.some((/** @type {any} */ f) => f.type === 'device.cloud_share' && f.enabled === true));
+      assert.equal(teamWs1.sent.some((/** @type {any} */ f) => f.type === 'device.cloud_share'), false);
+      assert.ok(cloudSharePatchCalls.some((c) => c.url.includes('/sp_hub_personal/') && c.body.enabled === true));
+
+      // Adding a workspace exclusion immediately emits share.evict on hub tunnel AND blocks inbound fs.read on privRepo!
+      const exclRes = await runtime.cloudShareSetExclusion({ kind: 'workspace', workspaceId: 'ws_priv', path: privRepo, excluded: true });
+      assert.ok(exclRes.exclusions.excludedWorkspaceIds.includes('ws_priv'));
+      assert.ok(hubWs1.sent.some((/** @type {any} */ f) => f.type === 'share.evict' && f.workspaceIds.includes('ws_priv')));
+
+      hubWs1.emit('message', JSON.stringify({
+        type: 'rpc.request',
+        rpcId: 'rpc_priv_blocked',
+        spaceId: 'sp_hub_personal',
+        actorUserId: 'u_hub_owner',
+        method: 'fs.read',
+        params: { workspacePath: privRepo, targetPath: 'b.txt' },
+      }));
+      await waitFor(() => hubWs1.sent.some((/** @type {any} */ f) => f.rpcId === 'rpc_priv_blocked'));
+      const blockedReply = hubWs1.sent.find((/** @type {any} */ f) => f.rpcId === 'rpc_priv_blocked');
+      assert.equal(blockedReply.ok, false);
+      assert.match(String(blockedReply.error?.code || blockedReply.error?.message || ''), /EXCLUDED_LOCAL_ONLY|DEVICE_TRUST_DENIED/i);
+
+      // handleSystemSuspend flushes device.going_offline { reason: 'sleep' } on sp_hub_personal.
+      const suspendRes = await runtime.handleSystemSuspend();
+      assert.equal(suspendRes.sent, true);
+      assert.ok(hubWs1.sent.some((/** @type {any} */ f) => f.type === 'device.going_offline' && f.reason === 'sleep'));
+
+      // handleSystemResume reconnects BOTH sp_hub_personal AND sp_team partitions!
+      const hubCountBefore = socketsByDevice.get('dev_sp_hub_personal')?.length || 0;
+      const teamCountBefore = socketsByDevice.get('dev_sp_team')?.length || 0;
+      await runtime.handleSystemResume();
+      await waitFor(() => (socketsByDevice.get('dev_sp_hub_personal')?.length || 0) > hubCountBefore
+        && (socketsByDevice.get('dev_sp_team')?.length || 0) > teamCountBefore);
+
+      // Disabling cloud share revokes DPAPI ownerLiveShareRunGrant and publishes enabled:false.
+      const disabledRes = await runtime.cloudShareSet({ enabled: false });
+      assert.equal(disabledRes.enabled, false);
+      assert.equal(runtime.deviceTrust.load().ownerLiveShareRunGrant, null);
+      const hubLatest = socketsByDevice.get('dev_sp_hub_personal')?.at(-1);
+      assert.ok(hubLatest.sent.some((/** @type {any} */ f) => f.type === 'device.cloud_share' && f.enabled === false));
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('cloud-runtime wires credentialBroker unseal + safeStorage + getDeviceId and wipes offline cache on credential.revoked, tombstone, setServer switch, and signOut', async () => {
+  await withOwnedTempDir('wisle-cloud-wave1b-cred-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    const sealFilePath = path.join(userDataDir, 'cloud-synced-secrets.seal');
+    /** @type {any[]} */
+    const unsealBodies = [];
+
+    const server = http.createServer(async (req, res) => {
+      const raw = req.method === 'POST' || req.method === 'PUT'
+        ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+        : '';
+      const body = raw ? JSON.parse(raw) : {};
+      const ok = (/** @type {any} */ data, /** @type {number} */ status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.url === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_cred', serverMode: 'self-hosted', displayName: 'Cred Server' });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/login') {
+        const isSecond = body.usernameOrEmail === 'bob@example.com';
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: isSecond ? 'jwt-cred-2' : 'jwt-cred-1',
+          refreshToken: isSecond ? 'ref-cred-2' : 'ref-cred-1',
+          expiresInSec: 3600,
+          user: isSecond
+            ? { id: 'u_cred_bob', email: 'bob@example.com', displayName: 'Bob' }
+            : { id: 'u_cred', email: 'cred@example.com', displayName: 'Cred' },
+          defaultSpace: { id: isSecond ? 'sp_cred_bob' : 'sp_cred', name: 'Personal', role: 'owner', kind: 'personal', isPersonal: true },
+        });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/devices/register') {
+        return ok({ deviceId: 'dev_cred_1', deviceSecret: 'sec_cred_1', serverId: 'srv_cred' }, 201);
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/credentials/cred_1/unseal') {
+        unsealBodies.push(body);
+        return ok({
+          credentialId: 'cred_1',
+          provider: 'openai',
+          apiKey: 'sk-test-unsealed-secret-1234',
+          env: { OPENAI_API_KEY: 'sk-test-unsealed-secret-1234' },
+          ttlSec: 3600,
+        });
+      }
+      if (req.method === 'GET' && String(req.url).startsWith('/api/v1/credentials')) {
+        return ok({ items: [] });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/logout') return ok({ loggedOut: true });
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: req.url } }));
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const EventEmitter = require('node:events');
+    /** @type {any} */
+    let activeSocket = null;
+    const runtime = createCloudRuntime({
+      userDataDir,
+      safeStorage: createFakeSafeStorage(),
+      clientVersion: '1.0.0',
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+      resolveRefValue: async (ref) => (ref === 'CUSTOM_EXTERNAL_KEY' ? 'ext-resolved-val' : undefined),
+      webSocketFactory: () => {
+        const ws = new EventEmitter();
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).send = (/** @type {string} */ raw) => {
+          const parsed = JSON.parse(raw);
+          if (parsed.type === 'device.hello') {
+            setImmediate(() => ws.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: 'dev_cred_1' })));
+          }
+        };
+        /** @type {any} */ (ws).close = (/** @type {number} */ code = 1000, /** @type {string} */ reason = '') => {
+          if (/** @type {any} */ (ws).readyState === 3) return;
+          /** @type {any} */ (ws).readyState = 3;
+          ws.emit('close', code, Buffer.from(reason, 'utf8'));
+        };
+        /** @type {any} */ (ws).terminate = () => /** @type {any} */ (ws).close(1006, 'terminated');
+        activeSocket = ws;
+        setImmediate(() => ws.emit('open'));
+        return ws;
+      },
+    });
+
+    try {
+      await runtime.start();
+      await runtime.signInPassword({ email: 'cred@example.com', password: 'pw', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 25));
+
+      // 1) credentialBroker is wired with safeStorage, getDeviceId, userId, and resolveRefValue!
+      const unsealed = await runtime.credentialBroker.unsealApiKey('cred_1');
+      assert.equal(unsealed.apiKey, 'sk-test-unsealed-secret-1234');
+      assert.equal(unsealBodies.at(-1)?.deviceId, 'dev_cred_1');
+      assert.equal(fs.existsSync(sealFilePath), true, 'DPAPI offline secret seal file must be persisted');
+      const extRes = await runtime.handleDesktopCredentialRequest({ action: 'resolve-ref', ref: 'CUSTOM_EXTERNAL_KEY' });
+      assert.equal(extRes.hit, true);
+      assert.equal(extRes.value, 'ext-resolved-val');
+
+      // 2) Tunnel credential.revoked frame immediately wipes offline cache file!
+      activeSocket.emit('message', JSON.stringify({ type: 'credential.revoked', credentialId: 'cred_1' }));
+      assert.equal(fs.existsSync(sealFilePath), false, 'credential.revoked must wipe offline cache');
+
+      // 3) Re-populate offline cache, then trigger terminal tombstone (4003) -> wipes offline cache!
+      await runtime.credentialBroker.unsealApiKey('cred_1', { forceRefresh: true });
+      assert.equal(fs.existsSync(sealFilePath), true);
+      activeSocket.emit('close', 4003, Buffer.from('device revoked', 'utf8'));
+      assert.equal(fs.existsSync(sealFilePath), false, 'tombstone terminal state must wipe offline cache');
+
+      // 4) Re-populate offline cache, then signOut() -> wipes offline cache!
+      await runtime.credentialBroker.unsealApiKey('cred_1', { forceRefresh: true });
+      assert.equal(fs.existsSync(sealFilePath), true);
+      await runtime.signOut();
+      assert.equal(fs.existsSync(sealFilePath), false, 'signOut must wipe offline cache');
+
+      // 5) Sign back in, re-populate offline cache, then switch account -> wipes offline cache!
+      await runtime.signInPassword({ email: 'cred@example.com', password: 'pw', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 20));
+      await runtime.credentialBroker.unsealApiKey('cred_1', { forceRefresh: true });
+      assert.equal(fs.existsSync(sealFilePath), true);
+      await runtime.signInPassword({ email: 'bob@example.com', password: 'pw', serverOrigin: origin });
+      assert.equal(fs.existsSync(sealFilePath), false, 'account switch must wipe offline cache');
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('cloud-runtime stamps Account Hub deviceId (not active Team Space deviceId) on catalog frames and wires inbound host.events.result to forwardRemoteApprovalDecision', async () => {
+  await withOwnedTempDir('wisle-cloud-p1-4-hub-dev-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const pubRepo = path.join(tmpDir, 'pub-repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(pubRepo, { recursive: true });
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const harnessPosts = [];
+    const server = http.createServer(async (req, res) => {
+      const raw = req.method === 'POST' || req.method === 'PUT'
+        ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+        : '';
+      const body = raw ? JSON.parse(raw) : {};
+      const ok = (/** @type {any} */ data, /** @type {number} */ status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.url === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_hub', serverMode: 'self-hosted', displayName: 'Hub Server', capabilities: { cloudSharing: true } });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/login') {
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: 'jwt-hub-dev',
+          refreshToken: 'ref-hub-dev',
+          expiresInSec: 3600,
+          user: { id: 'u_owner', email: 'owner@example.com', username: 'owner', avatarUrl: '' },
+          accountHubSpaceId: 'sp_hub_personal',
+          defaultSpace: { id: 'sp_team_active', name: 'Team Active', role: 'owner', kind: 'team' },
+          spaces: [
+            { id: 'sp_hub_personal', name: 'Personal Hub', role: 'owner', kind: 'personal', isPersonal: true, ownerUserId: 'u_owner' },
+            { id: 'sp_team_active', name: 'Team Active', role: 'owner', kind: 'team' },
+          ],
+        });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/devices/register') {
+        const spaceId = String(body.spaceId || 'sp_unknown');
+        return ok({ deviceId: `dev_${spaceId}`, deviceSecret: `sec_${spaceId}`, serverId: 'srv_hub' }, 201);
+      }
+      if (req.method === 'PUT' && String(req.url).includes('/cloud-share')) return ok({ updated: true });
+      if (req.method === 'POST' && req.url === '/api/v1/auth/logout') return ok({ loggedOut: true });
+      res.writeHead(404).end();
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const origin = `http://127.0.0.1:${addr.port}`;
+
+    const EventEmitter = require('node:events');
+    const { createSharedLoopbackMux } = require('../approval-monitor/shared-mux');
+    /** @type {any[]} */
+    const loopbackSockets = [];
+    class FakeHarnessWs extends EventEmitter {
+      constructor(/** @type {string} */ url) {
+        super();
+        this.url = url;
+        this.readyState = 1;
+        /** @type {Array<{ id: string, endpoint: string }>} */
+        this.opens = [];
+        loopbackSockets.push(this);
+        setImmediate(() => this.emit('open'));
+      }
+      send(/** @type {string} */ raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'open') this.opens.push({ id: msg.streamId, endpoint: msg.endpoint });
+      }
+      close() { this.readyState = 3; }
+    }
+    const sharedMux = createSharedLoopbackMux({ WebSocketImpl: FakeHarnessWs });
+
+    /** @type {Map<string, any[]>} */
+    const socketsByDevice = new Map();
+    const realFetch = globalThis.fetch;
+    /** @type {typeof fetch} */
+    const routedFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.startsWith('http://127.0.0.1:43199')) {
+        if (url.includes('/dsh-bots/events?client=external')) {
+          const stream = new ReadableStream({ start() {} });
+          return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+        harnessPosts.push({ url, body });
+        const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+          type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/workspace/list')) {
+          return okRpc({ items: [{ workspaceId: 'ws_pub', title: 'Pub', path: pubRepo, sessionIds: ['s_pub'] }] });
+        }
+        if (url.endsWith('/api/session/list')) {
+          return okRpc({ items: [{ sessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubRepo, updatedAtMs: 5000 }] });
+        }
+        if (url.endsWith('/dsh-bots/rpc')) {
+          return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200 });
+        }
+        if (url.endsWith('/api/$events/result')) {
+          return okRpc({ settled: true });
+        }
+        return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      }
+      return await realFetch(rawUrl, init);
+    });
+
+    const runtime = createCloudRuntime({
+      userDataDir,
+      safeStorage: createFakeSafeStorage(),
+      clientVersion: '1.0.0',
+      workspaceAuthority: createWorkspaceAuthority({ workspace: pubRepo }),
+      getHarnessOrigin: () => 'http://127.0.0.1:43199',
+      getHarnessCookie: () => 'dsh_auth=tok',
+      sharedMux,
+      fetchImpl: routedFetch,
+      presentNativeMessageBox: async () => ({ response: 1 }),
+      webSocketFactory: (_url, wsOptions) => {
+        const ws = new EventEmitter();
+        const did = String(wsOptions?.headers?.['X-Wisle-Device-Id'] || 'unknown');
+        /** @type {any} */ (ws).deviceId = did;
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).bufferedAmount = 0;
+        /** @type {any} */ (ws).sent = [];
+        /** @type {any} */ (ws).send = (/** @type {string} */ raw, /** @type {Function} */ cb) => {
+          const parsed = JSON.parse(raw);
+          /** @type {any} */ (ws).sent.push(parsed);
+          if (parsed.type === 'device.hello') {
+            setImmediate(() => ws.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: did })));
+          }
+          if (typeof cb === 'function') cb();
+        };
+        /** @type {any} */ (ws).close = () => { /** @type {any} */ (ws).readyState = 3; };
+        /** @type {any} */ (ws).terminate = () => { /** @type {any} */ (ws).readyState = 3; };
+        if (!socketsByDevice.has(did)) socketsByDevice.set(did, []);
+        socketsByDevice.get(did)?.push(ws);
+        setImmediate(() => ws.emit('open'));
+        return ws;
+      },
+    });
+
+    const waitFor = async (/** @type {() => boolean} */ pred, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!pred()) {
+        if (Date.now() > deadline) throw new Error('waitFor timed out');
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+
+    try {
+      await runtime.start();
+      const st = await runtime.signInPassword({ email: 'owner@example.com', password: 'pw', serverOrigin: origin });
+      // Active space is Team Space (`dev_sp_team_active`), while Account Hub is `sp_hub_personal` (`dev_sp_hub_personal`)!
+      assert.equal(st.activeSpaceId, 'sp_team_active');
+      assert.equal(st.accountHubSpaceId, 'sp_hub_personal');
+      assert.equal(st.deviceState.deviceId, 'dev_sp_team_active');
+
+      await waitFor(() => (socketsByDevice.get('dev_sp_hub_personal')?.length || 0) >= 1);
+      const hubWs = socketsByDevice.get('dev_sp_hub_personal')?.[0];
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.type === 'device.hello'));
+
+      await runtime.cloudShareSet({ enabled: true });
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.type === 'share.catalog_sync'));
+      const syncFrame = hubWs.sent.find((/** @type {any} */ f) => f.type === 'share.catalog_sync');
+      assert.equal(syncFrame.deviceId, 'dev_sp_hub_personal', 'share.catalog_sync MUST carry Account Hub deviceId, NOT Team Space deviceId');
+      assert.notEqual(syncFrame.deviceId, 'dev_sp_team_active');
+
+      // Also verify share.catalog_delta stamps Account Hub deviceId when activeSpaceId is Team Space!
+      await waitFor(() => loopbackSockets.length >= 1 && loopbackSockets[0].opens.some((/** @type {any} */ o) => o.endpoint === 'workspace/follow'));
+      const lbWs = loopbackSockets[0];
+      const wsOpen = lbWs.opens.find((/** @type {any} */ o) => o.endpoint === 'workspace/follow');
+      const evOpen = lbWs.opens.find((/** @type {any} */ o) => o.endpoint === '$events');
+      lbWs.emit('message', JSON.stringify({ type: 'item', streamId: evOpen.id, value: { type: 'ready', clientId: 'mux_cli_rt' } }));
+      lbWs.emit('message', JSON.stringify({
+        type: 'item', streamId: wsOpen.id,
+        value: { type: 'upsert', workspace: { workspaceId: 'ws_delta', title: 'Delta', path: pubRepo } },
+      }));
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.type === 'share.catalog_delta'));
+      const deltaFrame = hubWs.sent.find((/** @type {any} */ f) => f.type === 'share.catalog_delta');
+      assert.equal(deltaFrame.deviceId, 'dev_sp_hub_personal', 'share.catalog_delta MUST carry Account Hub deviceId, NOT Team Space deviceId');
+
+      // End-to-end P1-3: inbound host.events.result over Account Hub tunnel forwards to local Harness /api/$events/result!
+      lbWs.emit('message', JSON.stringify({
+        type: 'item', streamId: evOpen.id,
+        value: { type: 'waterfall', event: 'approval/request', eventId: 'ev_rt_1', agentId: 's_pub', request: { toolName: 'Bash' } },
+      }));
+      hubWs.emit('message', JSON.stringify({
+        type: 'rpc.request',
+        rpcId: 'rpc_evt_rt_1',
+        spaceId: 'sp_hub_personal',
+        actorUserId: 'u_owner',
+        permissionTier: 'run',
+        method: 'host.events.result',
+        params: { eventId: 'ev_rt_1', outcome: { kind: 'result', value: 'allowed-once' }, action: 'allow-once' },
+      }));
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.rpcId === 'rpc_evt_rt_1'));
+      const evReply = hubWs.sent.find((/** @type {any} */ f) => f.rpcId === 'rpc_evt_rt_1');
+      assert.equal(evReply.ok, true);
+      const posted = harnessPosts.find((p) => p.url.endsWith('/api/$events/result'));
+      assert.ok(posted, 'host.events.result must forward decision to local Harness /api/$events/result');
+      assert.equal(posted.body.payload?.args?.eventId, 'ev_rt_1');
+      assert.equal(posted.body.payload?.args?.clientId, 'mux_cli_rt');
+      assert.deepEqual(posted.body.payload?.args?.outcome, { kind: 'result', value: 'allowed-once' });
+    } finally {
+      await runtime.stop();
+      sharedMux.dispose();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('BUG-04 & BUG-02 regressions: switching to unconnected Team Space keeps Account Hub socket and active streams uninterrupted, and wires harnessWebSocketImpl into catalog WS fallback', async () => {
+  await withOwnedTempDir('wisle-cloud-bug04-bug02-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const pubRepo = path.join(tmpDir, 'pub-repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(pubRepo, { recursive: true });
+
+    const server = http.createServer(async (req, res) => {
+      const raw = req.method === 'POST' || req.method === 'PUT'
+        ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res }))
+        : '';
+      const body = raw ? JSON.parse(raw) : {};
+      const ok = (/** @type {any} */ data, /** @type {number} */ status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      const userObj = { id: 'u_owner', email: 'owner@example.com', username: 'owner', avatarUrl: '' };
+      const spacesList = [
+        { id: 'sp_hub_personal', name: 'Personal Hub', role: 'owner', kind: 'personal', isPersonal: true, ownerUserId: 'u_owner' },
+        { id: 'sp_team_new', name: 'Unconnected Team', role: 'owner', kind: 'team' },
+      ];
+      if (req.url === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_hub', serverMode: 'self-hosted', displayName: 'Hub Server', capabilities: { cloudSharing: true } });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/auth/login') {
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: 'jwt-hub',
+          refreshToken: 'ref-hub',
+          expiresInSec: 3600,
+          user: userObj,
+          accountHubSpaceId: 'sp_hub_personal',
+          defaultSpace: spacesList[0],
+          spaces: spacesList,
+        });
+      }
+      if (req.method === 'GET' && req.url === '/api/v1/auth/me') {
+        return ok({ user: userObj, accountHubSpaceId: 'sp_hub_personal', defaultSpace: spacesList[0], spaces: spacesList });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/devices/register') {
+        const spaceId = String(body.spaceId || 'sp_unknown');
+        return ok({ deviceId: `dev_${spaceId}`, deviceSecret: `sec_${spaceId}`, serverId: 'srv_hub' }, 201);
+      }
+      if (req.method === 'PUT' && String(req.url).includes('/cloud-share')) return ok({ updated: true });
+      if (req.method === 'POST' && req.url === '/api/v1/auth/logout') return ok({ loggedOut: true });
+      res.writeHead(404).end();
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const origin = `http://127.0.0.1:${addr.port}`;
+
+    const EventEmitter = require('node:events');
+    const { createSharedLoopbackMux } = require('../approval-monitor/shared-mux');
+    /** @type {any[]} */
+    const loopbackSockets = [];
+    class FakeHarnessMuxWs extends EventEmitter {
+      constructor(/** @type {string} */ url) {
+        super();
+        this.url = url;
+        this.readyState = 1;
+        /** @type {Array<{ id: string, endpoint: string }>} */
+        this.opens = [];
+        loopbackSockets.push(this);
+        setImmediate(() => this.emit('open'));
+      }
+      send(/** @type {string} */ raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'open') this.opens.push({ id: msg.streamId, endpoint: msg.endpoint });
+      }
+      close() { this.readyState = 3; }
+    }
+    const sharedMux = createSharedLoopbackMux({ WebSocketImpl: FakeHarnessMuxWs });
+
+    // BUG-02: Fake WebSocket constructor used specifically when /api/workspace/list returns 404 (WS fallback).
+    let fallbackWsCreations = 0;
+    class FakeFallbackWs {
+      /** @param {string} url @param {any} opts */
+      constructor(url, opts) {
+        fallbackWsCreations += 1;
+        this.url = url;
+        this.opts = opts;
+        this.readyState = 1;
+        /** @type {Map<string, Set<Function>>} */
+        this.listeners = new Map();
+        setImmediate(() => this.dispatch('open', {}));
+      }
+      /** @param {string} type @param {Function} fn */
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)?.add(fn);
+      }
+      /** @param {string} type @param {any} ev */
+      dispatch(type, ev) {
+        for (const fn of [...(this.listeners.get(type) || [])]) fn(ev);
+      }
+      /** @param {string} raw */
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'open' && msg.endpoint === 'workspace/follow') {
+          setImmediate(() => this.dispatch('message', {
+            data: JSON.stringify({
+              type: 'item',
+              streamId: msg.streamId,
+              value: {
+                type: 'baseline',
+                value: { items: [{ workspaceId: 'ws_ws_fallback', title: 'Fallback WS', path: pubRepo, sessionIds: ['s_live'] }] },
+              },
+            }),
+          }));
+        }
+      }
+      close() { this.readyState = 3; }
+    }
+
+    const realFetch = globalThis.fetch;
+    /** @type {typeof fetch} */
+    const routedFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.startsWith('http://127.0.0.1:43201')) {
+        if (url.includes('/dsh-bots/events?client=external')) {
+          return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+        const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+          type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        // Return 404 on /api/workspace/list to exercise BUG-02 WS fallback via harnessWebSocketImpl!
+        if (url.endsWith('/api/workspace/list')) return new Response('not found', { status: 404 });
+        if (url.endsWith('/api/session/list')) {
+          return okRpc({ items: [{ sessionId: 's_live', workspaceId: 'ws_ws_fallback', cwd: pubRepo, updatedAtMs: 5000 }] });
+        }
+        if (url.endsWith('/dsh-bots/rpc')) return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200 });
+        return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      }
+      return await realFetch(rawUrl, init);
+    });
+
+    /** @type {Map<string, any[]>} */
+    const socketsByDevice = new Map();
+    let hubTeardowns = 0;
+
+    const runtime = createCloudRuntime({
+      userDataDir,
+      safeStorage: createFakeSafeStorage(),
+      clientVersion: '1.0.0',
+      workspaceAuthority: createWorkspaceAuthority({ workspace: pubRepo }),
+      getHarnessOrigin: () => 'http://127.0.0.1:43201',
+      getHarnessCookie: () => 'dsh_auth=tok_ws',
+      sharedMux,
+      harnessWebSocketImpl: FakeFallbackWs,
+      fetchImpl: routedFetch,
+      presentNativeMessageBox: async () => ({ response: 1 }),
+      webSocketFactory: (_url, wsOptions) => {
+        const ws = new EventEmitter();
+        const did = String(wsOptions?.headers?.['X-Wisle-Device-Id'] || 'unknown');
+        /** @type {any} */ (ws).deviceId = did;
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).bufferedAmount = 0;
+        /** @type {any} */ (ws).sent = [];
+        /** @type {any} */ (ws).send = (/** @type {string} */ raw, /** @type {Function} */ cb) => {
+          const parsed = JSON.parse(raw);
+          /** @type {any} */ (ws).sent.push(parsed);
+          if (parsed.type === 'device.hello') {
+            setImmediate(() => ws.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: did })));
+          }
+          if (typeof cb === 'function') cb();
+        };
+        /** @type {any} */ (ws).close = () => {
+          if (/** @type {any} */ (ws).readyState === 3) return;
+          if (did === 'dev_sp_hub_personal') hubTeardowns += 1;
+          /** @type {any} */ (ws).readyState = 3;
+          ws.emit('close', 1000, Buffer.from('closed', 'utf8'));
+        };
+        /** @type {any} */ (ws).terminate = () => /** @type {any} */ (ws).close();
+        if (!socketsByDevice.has(did)) socketsByDevice.set(did, []);
+        socketsByDevice.get(did)?.push(ws);
+        setImmediate(() => ws.emit('open'));
+        return ws;
+      },
+    });
+
+    const waitFor = async (/** @type {() => boolean} */ pred, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!pred()) {
+        if (Date.now() > deadline) throw new Error('waitFor timed out');
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+
+    try {
+      await runtime.start();
+      // Start signed in on Personal Account Hub (`sp_hub_personal`); Team Space (`sp_team_new`) is NOT yet connected!
+      const st = await runtime.signInPassword({ email: 'owner@example.com', password: 'pw', serverOrigin: origin });
+      assert.equal(st.activeSpaceId, 'sp_hub_personal');
+      assert.equal(st.accountHubSpaceId, 'sp_hub_personal');
+      await waitFor(() => runtime.tunnelPool.getActivePartitionState({
+        serverOrigin: origin, subject: 'u_owner', spaceId: 'sp_hub_personal',
+      }).connected === true);
+      assert.equal(socketsByDevice.get('dev_sp_hub_personal')?.length, 1);
+      assert.equal(socketsByDevice.get('dev_sp_team_new')?.length || 0, 0);
+
+      // Enable Cloud Share -> exercises BUG-02 WS fallback via harnessWebSocketImpl!
+      await runtime.cloudShareSet({ enabled: true });
+      const hubWs = socketsByDevice.get('dev_sp_hub_personal')?.[0];
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.type === 'share.catalog_sync'));
+      assert.ok(fallbackWsCreations >= 1, 'BUG-02: harnessWebSocketImpl must be wired into fetchLoopbackCatalogSnapshot WS fallback');
+      const syncFrame = hubWs.sent.find((/** @type {any} */ f) => f.type === 'share.catalog_sync');
+      assert.deepEqual(syncFrame.workspaces.map((/** @type {any} */ w) => w.workspaceId), ['ws_ws_fallback']);
+
+      // Open an active peer session/follow stream on the Account Hub tunnel!
+      await waitFor(() => loopbackSockets.length >= 1);
+      hubWs.emit('message', JSON.stringify({
+        type: 'stream.open',
+        streamId: 'st_peer_live_1',
+        endpoint: 'session/follow',
+        params: { sessionId: 's_live' },
+      }));
+      assert.equal(runtime.cloudShareBridge.getActiveStreamCount(), 1);
+      const lbWs = loopbackSockets[0];
+      const followOpen = lbWs.opens.find((/** @type {any} */ o) => o.endpoint === 'session/follow');
+      assert.ok(followOpen);
+
+      // BUG-04: Switch Source Device A to the unconnected Team Space (`sp_team_new`)!
+      await runtime.syncProfile({ spaceId: 'sp_team_new' });
+      await waitFor(() => runtime.tunnelPool.getActivePartitionState({
+        serverOrigin: origin, subject: 'u_owner', spaceId: 'sp_team_new',
+      }).connected === true);
+
+      // Account Hub WS socket & active peer stream MUST stay 100% uninterrupted (0 teardowns)!
+      assert.equal(hubTeardowns, 0, 'Account Hub WS must suffer 0 teardowns on Team Space switch');
+      assert.equal(socketsByDevice.get('dev_sp_hub_personal')?.length, 1, 'Account Hub must keep its exact original WS socket');
+      assert.equal(hubWs.readyState, 1);
+      assert.equal(runtime.cloudShareBridge.getActiveStreamCount(), 1, 'Active peer stream must remain alive across Team Space switch');
+
+      // Verify stream still actively relays chunks over the original hubWs!
+      lbWs.emit('message', JSON.stringify({
+        type: 'item',
+        streamId: followOpen.id,
+        value: { type: 'event', event: { type: 'assistant/chunk', data: { chunk: { type: 'text-delta', text: 'still-alive' } } } },
+      }));
+      await waitFor(() => hubWs.sent.some((/** @type {any} */ f) => f.type === 'stream.item' && f.streamId === 'st_peer_live_1'));
+
+      // Switching back to Personal Hub and back to Team Space also causes 0 Hub teardowns!
+      await runtime.syncProfile({ spaceId: 'sp_hub_personal' });
+      await runtime.syncProfile({ spaceId: 'sp_team_new' });
+      assert.equal(hubTeardowns, 0);
+      assert.equal(socketsByDevice.get('dev_sp_hub_personal')?.length, 1);
+      assert.equal(runtime.cloudShareBridge.getActiveStreamCount(), 1);
+    } finally {
+      await runtime.stop();
+      sharedMux.dispose();
       await new Promise((resolve) => server.close(resolve));
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });

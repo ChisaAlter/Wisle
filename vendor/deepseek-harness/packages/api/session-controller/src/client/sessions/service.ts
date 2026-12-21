@@ -66,6 +66,13 @@ export interface SessionSummary {
   spaceId?: string
   cloudState?: string
   placementEpoch?: number
+  shareSource?: 'live-peer' | 'cloud-sandbox' | string
+  originMachineId?: string
+  originDeviceId?: string
+  originHostName?: string
+  originPlatform?: string
+  isScratch?: boolean
+  scratchCwd?: string
 }
 
 export { sessionWorkingDirectory } from './directories.ts'
@@ -754,6 +761,13 @@ export class ClientSessions implements ISessions {
         ...(entry.spaceId !== undefined ? { spaceId: entry.spaceId } : {}),
         ...(entry.cloudState !== undefined ? { cloudState: entry.cloudState } : {}),
         ...(entry.placementEpoch !== undefined ? { placementEpoch: entry.placementEpoch } : {}),
+        ...(entry.shareSource !== undefined ? { shareSource: entry.shareSource } : {}),
+        ...(entry.originMachineId !== undefined ? { originMachineId: entry.originMachineId } : {}),
+        ...(entry.originDeviceId !== undefined ? { originDeviceId: entry.originDeviceId } : {}),
+        ...(entry.originHostName !== undefined ? { originHostName: entry.originHostName } : {}),
+        ...(entry.originPlatform !== undefined ? { originPlatform: entry.originPlatform } : {}),
+        ...(entry.isScratch !== undefined ? { isScratch: entry.isScratch } : {}),
+        ...(entry.scratchCwd !== undefined ? { scratchCwd: entry.scratchCwd } : {}),
       }
     }
     for (const [parentId, projection] of Object.entries(projectionsBySession)) {

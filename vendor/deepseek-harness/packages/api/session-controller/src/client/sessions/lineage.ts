@@ -52,6 +52,13 @@ export interface SessionListEntry {
   ownerTag?: SessionSummary['ownerTag']
   botId?: SessionSummary['botId']
   visibilityState?: SessionSummary['visibilityState']
+  shareSource?: SessionSummary['shareSource']
+  originMachineId?: SessionSummary['originMachineId']
+  originDeviceId?: SessionSummary['originDeviceId']
+  originHostName?: SessionSummary['originHostName']
+  originPlatform?: SessionSummary['originPlatform']
+  isScratch?: SessionSummary['isScratch']
+  scratchCwd?: SessionSummary['scratchCwd']
   /** Lineage indent depth: root = 0; the UI just multiplies by the indent width. */
   depth: number
 }

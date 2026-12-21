@@ -12,6 +12,7 @@
  */
 
 const {
+  createSelfEchoTracker,
   decodeCloudEventId,
   encodeCloudEventId,
   isPlainRecord,
@@ -56,6 +57,10 @@ const SESSION_SCOPED_EMITS = new Set([
  * @property {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor>} [clouds]
  * @property {import('./id-routing.js').IdRouter} [router]
  * @property {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
+ * @property {ReturnType<import('./id-routing.js').createSelfEchoTracker>} [selfEcho]
+ * @property {(sessionId: string) => boolean} [isSessionActivelyFollowed]
+ * @property {string | null} [selfMachineId]
+ * @property {() => string | null | undefined} [getSelfMachineId]
  * @property {number} [backoffBaseMs]
  * @property {number} [backoffFactor]
  * @property {number} [backoffMaxMs]
@@ -65,46 +70,78 @@ const SESSION_SCOPED_EMITS = new Set([
  * @property {(info: { spaceId: string, error: unknown }) => void} [onCloudError]
  */
 
-/**
- * Rewrite a session-scoped cloud `emit` frame into virtual IDs, or return null for
- * host-global cloud emits that must not pollute local Host state.
- * @param {Record<string, unknown>} frame
- * @param {string} spaceId
- * @param {import('./id-routing.js').IdRouter} router
- * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
- * @returns {Record<string, unknown> | null}
- */
-function translateCloudEmitFrame(frame, spaceId, router, visibility) {
-  const eventName = typeof frame.event === 'string' ? frame.event : '';
-  if (!SESSION_SCOPED_EMITS.has(eventName)) return null;
-  const rawArgs = Array.isArray(frame.args) ? frame.args : [];
-  if (eventName === 'api-session/added') {
-    const first = isPlainRecord(rawArgs[0])
-      ? rewriteCloudSessionSummary(rawArgs[0], spaceId, router, 'connected')
-      : rawArgs[0];
-    if (isPlainRecord(first) && typeof first.sessionId === 'string') {
-      visibility?.observeSession(first.sessionId, first);
-      if (visibility?.shouldHide(first.sessionId, first, { includeManagedOwners: false })) {
-        return null;
-      }
-    }
-    return { type: 'emit', event: eventName, args: [first, ...rawArgs.slice(1)] };
+/** @param {unknown[]} rawArgs @param {string} spaceId @param {any} router @param {any} visibility @param {any} selfEcho @param {((sessionId: string) => boolean) | undefined} [isSessionActivelyFollowed] */
+function translateSessionAddedEmit(rawArgs, spaceId, router, visibility, selfEcho, isSessionActivelyFollowed) {
+  const first = isPlainRecord(rawArgs[0])
+    ? rewriteCloudSessionSummary(rawArgs[0], spaceId, router, 'connected')
+    : rawArgs[0];
+  if (isPlainRecord(first) && typeof first.sessionId === 'string') {
+    selfEcho?.observe('session', first.sessionId, first);
+    if (selfEcho?.shouldSuppress('session', first.sessionId, first)) return null;
+    visibility?.observeSession(first.sessionId, first);
+    // Managed bot sessions stay hidden from ordinary sidebar lists by default, EXCEPT when the
+    // user currently has that bot session actively followed/open (e.g. recovering from `peer/offline`).
+    const allowManagedRecovery = typeof isSessionActivelyFollowed === 'function'
+      && isSessionActivelyFollowed(first.sessionId);
+    if (visibility?.shouldHide(first.sessionId, first, { includeManagedOwners: allowManagedRecovery })) return null;
   }
-  if (eventName === 'goal/activation-changed') {
-    const first = isPlainRecord(rawArgs[0]) && typeof rawArgs[0].sessionId === 'string'
-      ? { ...rawArgs[0], sessionId: router.toVirtualId('session', 'cloud', spaceId, rawArgs[0].sessionId) }
-      : rawArgs[0];
-    return { type: 'emit', event: eventName, args: [first, ...rawArgs.slice(1)] };
+  return { type: 'emit', event: 'api-session/added', args: [first, ...rawArgs.slice(1)] };
+}
+
+/** @param {unknown[]} rawArgs @param {string} spaceId @param {any} router @param {any} selfEcho */
+function translateGoalActivationEmit(rawArgs, spaceId, router, selfEcho) {
+  const first = isPlainRecord(rawArgs[0]) && typeof rawArgs[0].sessionId === 'string'
+    ? { ...rawArgs[0], sessionId: router.toVirtualId('session', 'cloud', spaceId, rawArgs[0].sessionId) }
+    : rawArgs[0];
+  if (isPlainRecord(first) && typeof first.sessionId === 'string' && selfEcho?.shouldSuppress('session', first.sessionId, first)) {
+    return null;
   }
+  return { type: 'emit', event: 'goal/activation-changed', args: [first, ...rawArgs.slice(1)] };
+}
+
+/** @param {string} eventName @param {unknown[]} rawArgs @param {string} spaceId @param {any} router @param {any} visibility @param {any} selfEcho */
+function translateSessionIdEmit(eventName, rawArgs, spaceId, router, visibility, selfEcho) {
   const first = typeof rawArgs[0] === 'string'
     ? router.toVirtualId('session', 'cloud', spaceId, rawArgs[0])
     : rawArgs[0];
-  if (typeof first === 'string' && (eventName === 'api-session/status' || eventName === 'api-session/activity')) {
-    if (visibility?.shouldHide(first, undefined, { includeManagedOwners: false })) {
+  if (typeof first === 'string') {
+    const isRemoval = eventName === 'api-session/removed' || eventName === 'api-session/deleted';
+    const meta = isPlainRecord(rawArgs[1]) ? rawArgs[1] : undefined;
+    if (selfEcho?.shouldSuppress('session', first, meta)) {
+      if (isRemoval) selfEcho.remove('session', first);
+      return null;
+    }
+    if (isRemoval) selfEcho?.remove('session', first);
+    const isActivity = eventName === 'api-session/status' || eventName === 'api-session/activity';
+    if (isActivity && visibility?.shouldHide(first, undefined, { includeManagedOwners: false })) {
       return null;
     }
   }
   return { type: 'emit', event: eventName, args: [first, ...rawArgs.slice(1)] };
+}
+
+/**
+ * Rewrite a session-scoped cloud `emit` frame into virtual IDs, or return null for
+ * host-global cloud emits or live-peer self-echoes that must not pollute local Host state.
+ * @param {Record<string, unknown>} frame
+ * @param {string} spaceId
+ * @param {import('./id-routing.js').IdRouter} router
+ * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
+ * @param {ReturnType<import('./id-routing.js').createSelfEchoTracker>} [selfEcho]
+ * @param {((sessionId: string) => boolean) | undefined} [isSessionActivelyFollowed]
+ * @returns {Record<string, unknown> | null}
+ */
+function translateCloudEmitFrame(frame, spaceId, router, visibility, selfEcho, isSessionActivelyFollowed) {
+  const eventName = typeof frame.event === 'string' ? frame.event : '';
+  if (!SESSION_SCOPED_EMITS.has(eventName)) return null;
+  const rawArgs = Array.isArray(frame.args) ? frame.args : [];
+  if (eventName === 'api-session/added') {
+    return translateSessionAddedEmit(rawArgs, spaceId, router, visibility, selfEcho, isSessionActivelyFollowed);
+  }
+  if (eventName === 'goal/activation-changed') {
+    return translateGoalActivationEmit(rawArgs, spaceId, router, selfEcho);
+  }
+  return translateSessionIdEmit(eventName, rawArgs, spaceId, router, visibility, selfEcho);
 }
 
 /**
@@ -116,6 +153,8 @@ function translateCloudEmitFrame(frame, spaceId, router, visibility) {
  * @param {Map<string, PendingCloudEvent>} pendingCloudEvents
  * @param {Set<string>} generationEventIds
  * @param {ReturnType<import('./visibility.js').createVisibilityTracker>} [visibility]
+ * @param {ReturnType<import('./id-routing.js').createSelfEchoTracker>} [selfEcho]
+ * @param {((sessionId: string) => boolean) | undefined} [isSessionActivelyFollowed]
  * @returns {Record<string, unknown> | null}
  */
 function translateCloudDownlinkFrame(
@@ -126,9 +165,11 @@ function translateCloudDownlinkFrame(
   pendingCloudEvents,
   generationEventIds,
   visibility,
+  selfEcho,
+  isSessionActivelyFollowed,
 ) {
   if (frame.type === 'emit') {
-    return translateCloudEmitFrame(frame, spaceId, router, visibility);
+    return translateCloudEmitFrame(frame, spaceId, router, visibility, selfEcho, isSessionActivelyFollowed);
   }
   if (frame.type === 'cancel' && typeof frame.eventId === 'string') {
     const virtualEventId = encodeCloudEventId(spaceId, frame.eventId);
@@ -137,10 +178,13 @@ function translateCloudDownlinkFrame(
     return { type: 'cancel', eventId: virtualEventId };
   }
   if ((frame.type === 'waterfall' || frame.type === 'invoke') && typeof frame.eventId === 'string') {
-    const virtualEventId = encodeCloudEventId(spaceId, frame.eventId);
     const virtualAgentId = typeof frame.agentId === 'string'
       ? router.toVirtualId('session', 'cloud', spaceId, frame.agentId)
       : frame.agentId;
+    if (typeof virtualAgentId === 'string' && selfEcho?.shouldSuppress('session', virtualAgentId, frame)) {
+      return null;
+    }
+    const virtualEventId = encodeCloudEventId(spaceId, frame.eventId);
     pendingCloudEvents.set(virtualEventId, {
       spaceId,
       rawEventId: frame.eventId,
@@ -223,6 +267,7 @@ function createEventsMultiplexer(options) {
   const { createIdRouter } = require('./id-routing.js');
   const router = options.router || createIdRouter();
   const visibility = options.visibility || createVisibilityTracker();
+  const selfEcho = options.selfEcho || createSelfEchoTracker(options.getSelfMachineId ?? options.selfMachineId);
   const localBackend = normalizeBackend('local', options.local);
   /** @type {Map<string, import('./stream-utils.js').NormalizedBackend>} */
   const cloudBackends = collectCloudBackends(options.cloud, options.clouds);
@@ -354,6 +399,8 @@ function createEventsMultiplexer(options) {
           pendingCloudEvents,
           generationEventIds,
           visibility,
+          selfEcho,
+          options.isSessionActivelyFollowed,
         );
         if (translated !== null) emit(translated);
       }
@@ -573,6 +620,7 @@ function createEventsMultiplexer(options) {
         cloudBackends.delete(spaceId);
         activeCloudClientIds.delete(spaceId);
         router.clearCloudSpace(spaceId);
+        selfEcho.clearCloudSpace(spaceId);
         for (const pump of activeCloudPumps) {
           if (pump.spaceId === spaceId) pump.abort();
         }

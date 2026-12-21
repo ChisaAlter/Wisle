@@ -116,7 +116,7 @@
       },
       "TS2339": {
         "Property 'label' does not exist on type 'object'.": 1,
-        "Property 'message' does not exist on type '{}'.": 6,
+        "Property 'message' does not exist on type '{}'.": 5,
         "Property 'phase' does not exist on type 'object'.": 2,
         "Property 'subagent' does not exist on type '{}'.": 4
       },
@@ -1202,7 +1202,6 @@
         "Parameter 'liveRows' implicitly has an 'any' type.": 3,
         "Parameter 'path' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1,
-        "Parameter 'scratchCwd' implicitly has an 'any' type.": 1,
         "Parameter 'session' implicitly has an 'any' type.": 4,
         "Parameter 'sessionId' implicitly has an 'any' type.": 2,
         "Parameter 'sessions' implicitly has an 'any' type.": 1,
@@ -7991,13 +7990,13 @@
         "Parameter 'idx' implicitly has an 'any' type.": 1,
         "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'loc' implicitly has an 'any' type.": 1,
-        "Parameter 'next' implicitly has an 'any' type.": 3,
+        "Parameter 'next' implicitly has an 'any' type.": 2,
         "Parameter 'planId' implicitly has an 'any' type.": 1,
         "Parameter 'prev' implicitly has an 'any' type.": 5,
         "Parameter 'rec' implicitly has an 'any' type.": 1,
         "Parameter 'root' implicitly has an 'any' type.": 1,
         "Parameter 's' implicitly has an 'any' type.": 1,
-        "Parameter 'signedIn' implicitly has an 'any' type.": 4,
+        "Parameter 'signedIn' implicitly has an 'any' type.": 3,
         "Parameter 'src' implicitly has an 'any' type.": 4,
         "Parameter 'value' implicitly has an 'any' type.": 2,
         "Parameter 'values' implicitly has an 'any' type.": 1
@@ -8207,12 +8206,10 @@
         "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'getUiWorkspace' implicitly has an 'any' type.": 1,
         "Parameter 'itemId' implicitly has an 'any' type.": 2,
-        "Parameter 'k' implicitly has an 'any' type.": 2,
+        "Parameter 'k' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'localHostRef' implicitly has an 'any' type.": 1,
         "Parameter 'modal' implicitly has an 'any' type.": 1,
-        "Parameter 'next' implicitly has an 'any' type.": 1,
-        "Parameter 'nextMode' implicitly has an 'any' type.": 1,
         "Parameter 'opts' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 3,
         "Parameter 'prev' implicitly has an 'any' type.": 2,
@@ -8222,8 +8219,7 @@
         "Parameter 'snapshot' implicitly has an 'any' type.": 1,
         "Parameter 't' implicitly has an 'any' type.": 1,
         "Parameter 'trimmedPath' implicitly has an 'any' type.": 1,
-        "Parameter 'useCloudState' implicitly has an 'any' type.": 1,
-        "Parameter 'v' implicitly has an 'any' type.": 5
+        "Parameter 'useCloudState' implicitly has an 'any' type.": 1
       },
       "TS7031": {
         "Binding element 'controller' implicitly has an 'any' type.": 1,
@@ -8259,9 +8255,8 @@
     },
     "vendor/dsh-cloud/client-src/multiplexer-boot.js": {
       "TS7005": {
-        "Variable 'activeCloudBackends' implicitly has an 'any[]' type.": 2,
-        "Variable 'activeLocalBackend' implicitly has an 'any' type.": 4,
-        "Variable 'mux' implicitly has an 'any' type.": 6
+        "Variable 'activeCloudBackends' implicitly has an 'any[]' type.": 1,
+        "Variable 'activeLocalBackend' implicitly has an 'any' type.": 4
       },
       "TS7006": {
         "Parameter 'callOpts' implicitly has an 'any' type.": 1,
@@ -8280,8 +8275,7 @@
       },
       "TS7034": {
         "Variable 'activeCloudBackends' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'activeLocalBackend' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'mux' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Variable 'activeLocalBackend' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "vendor/dsh-cloud/lib/cloud-credential-decorator.js": {

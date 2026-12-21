@@ -126,8 +126,23 @@ type RowRenderSlots = PropsRenderSlots<
   | 'sidebar.session.row.trailing'
   | 'sidebar.session.row.leading'
   | 'sidebar.session.row.badge'
+  | 'sidebar.workspace.row.badge'
   | 'sidebar.session.row.hover'
 >['renderSlot']
+
+/**
+ * Format a hover-card path: abbreviate POSIX local home ONLY for local entities;
+ * non-local (cloud / live-peer) entities display `hostPathHint ?? cwd` verbatim.
+ */
+function displayHoverPath(
+  cwd: string | undefined,
+  home: string | undefined,
+  isRemote: boolean,
+  hostPathHint?: string,
+): string | undefined {
+  if (isRemote) return hostPathHint ?? cwd
+  return cwd === undefined ? undefined : abbreviateHomePath(cwd, home)
+}
 
 /** Row display title: blank rows show the localized New Session label. */
 function displayTitle(node: SessionNode, t: RowTranslate): string {
@@ -219,6 +234,8 @@ type ProjectRowItemProps = {
   drag?: WorkspaceRowDragProps | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
+  /** Optional slot renderer for `sidebar.workspace.row.badge`. */
+  renderSlot?: PropsRenderSlots<'sidebar.workspace.row.badge'>['renderSlot'] | undefined
   t: RowTranslate
 } & Pick<WorkspaceBrowserProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
 
@@ -300,7 +317,7 @@ function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { 
 
 function ProjectRow({
   group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
-  renderFactorySlot, useContextMenuOpener, useContextMenu,
+  renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
 }: Omit<ProjectRowItemProps, 'onCreate'> & { actions: ProjectRowActions }) {
   const { getTriggerProps } = useContextMenu()
   const drag = actions.reorder ? offeredDrag : undefined
@@ -346,6 +363,7 @@ function ProjectRow({
       <span className={css.projectText}>
         <span className={css.title}>{label}</span>
       </span>
+      {row.workspaceId !== undefined && renderSlot?.('sidebar.workspace.row.badge', { workspaceId: row.workspaceId })}
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
           renderFactorySlot('contextMenu.button', {
@@ -373,19 +391,21 @@ function ProjectRow({
   )
   // The ungrouped bucket has no backing Workspace: no card to show.
   if (row.createdAt === undefined) return ownRow
+  const isRemoteWorkspace = row.isRemote === true || (row.workspaceId !== undefined && String(row.workspaceId).startsWith('cloud:'))
+  const hoverCwd = displayHoverPath(row.cwd, home, isRemoteWorkspace, row.hostPathHint)
   return (
     <HoverCard
       anchor={ownRow}
       content={<WorkspaceHoverContent
         label={row.label}
-        cwd={row.cwd === undefined ? undefined : abbreviateHomePath(row.cwd, home)}
+        cwd={hoverCwd}
         createdAt={row.createdAt}
         t={t}
       />}
       openDelayMs={800}
       grouped
       disabled={menuOpen}
-      copyText={row.cwd}
+      copyText={isRemoteWorkspace ? (row.hostPathHint ?? row.cwd) : row.cwd}
       copyLabel={t('copy')}
       copiedLabel={t('hover.copied')}
     />
@@ -676,7 +696,11 @@ export function SearchResultItem({
               items={[
                 { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconUnarchiveOutlineRegular size={16} /> },
                 ...result.owner === undefined
-                  ? [{ id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true }] : [],
+                  ? [
+                    String(result.id).startsWith('cloud:') && String(result.id).includes(':peer~')
+                      ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
+                      : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
+                  ] : [],
               ]}
               onSelect={(id) => {
                 setMenuOpen(false)
@@ -993,7 +1017,7 @@ const SessionRow = memo(function SessionRow({
       anchor={ownRow}
       content={<SessionHoverContent
         node={node}
-        cwd={row.cwd === undefined ? undefined : abbreviateHomePath(row.cwd, home)}
+        cwd={displayHoverPath(row.cwd, home, row.isRemote === true || String(node.id).startsWith('cloud:'))}
         now={now}
         renderSlot={renderSlot}
         t={t}
@@ -1078,7 +1102,13 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
   const [menuOpen, setMenuOpen] = useState(false)
   const archivedMenuItems = [
     { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconArchiveOutlineRegular size={16} /> },
-    ...(row.owner === undefined ? [{ id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true }] : []),
+    ...(row.owner === undefined
+      ? [
+        String(node.id).startsWith('cloud:') && String(node.id).includes(':peer~')
+          ? { id: 'delete-source-only', label: t('delete.livePeerSourceOnlyHint'), icon: <IconTrashOutlineRegular size={16} />, disabled: true }
+          : { id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true },
+      ]
+      : []),
   ]
   const monogram = cardLayout ? workspaceMonogram(node.workspaceLabel, row.cwd, t('section.sessions')) : undefined
   const archivedLeading = selection?.enabled && !row.blank
@@ -1165,7 +1195,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
       anchor={ownRow}
       content={<SessionHoverContent
         node={node}
-        cwd={row.cwd === undefined ? undefined : abbreviateHomePath(row.cwd, home)}
+        cwd={displayHoverPath(row.cwd, home, row.isRemote === true || String(node.id).startsWith('cloud:'))}
         now={now}
         renderSlot={renderSlot}
         t={t}

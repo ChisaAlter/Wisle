@@ -2,6 +2,7 @@
 .sessionRow {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: var(--dsh-sidebar-label-gap);
   margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
@@ -247,6 +248,7 @@
 
 .sessionRun {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
 }
 
@@ -259,6 +261,7 @@
 }
 
 .sessionRunInner {
+  min-width: 0;
   min-height: 0;
   overflow: visible;
   clip-path: inset(-8px -6px -10px -6px);

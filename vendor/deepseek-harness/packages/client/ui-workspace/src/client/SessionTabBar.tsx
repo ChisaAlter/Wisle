@@ -22,6 +22,7 @@ import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import css from './SessionTabBar.module.css'
 
 const STORAGE_KEY = 'dsh.desktop.sessionTabs.v1'
+const SESSIONS_PURGED_EVENT = 'dsh:sessions-purged'
 const SESSION_DRAG_TYPE = 'application/x-dsh-session'
 const MAX_TABS = 16
 const TAB_GAP_PX = 4
@@ -573,6 +574,39 @@ export function SessionTabBar({
     enterTimersRef.current.clear()
     exitTimersRef.current.clear()
   }, [clearClickSuppression])
+
+  useEffect(() => {
+    const onSessionsPurged = (event: Event) => {
+      const detail = (event as CustomEvent<{ predicate?: (id: SessionId) => boolean; prefix?: string } | undefined>).detail
+      const match = typeof detail?.predicate === 'function'
+        ? detail.predicate
+        : typeof detail?.prefix === 'string' && detail.prefix.length > 0
+          ? (id: SessionId) => String(id).startsWith(detail.prefix!)
+          : null
+      if (match === null) return
+      if (lastActiveTabIdRef.current !== undefined && match(lastActiveTabIdRef.current)) {
+        lastActiveTabIdRef.current = undefined
+      }
+      if (closingIdRef.current !== null && match(closingIdRef.current)) {
+        closingIdRef.current = null
+      }
+      if (emptyDraftRef.current.closedId !== undefined && match(emptyDraftRef.current.closedId)) {
+        emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
+      }
+      if (pendingNewTabRef.current.fromId !== undefined && match(pendingNewTabRef.current.fromId)) {
+        pendingNewTabRef.current = { active: false, fromId: undefined }
+      }
+      setFocusedTabId(prev => (prev !== undefined && match(prev) ? undefined : prev))
+      setTabIds((prev) => {
+        const next = prev.filter(id => !match(id))
+        if (next.length === prev.length) return prev
+        persistTabs(next)
+        return next
+      })
+    }
+    window.addEventListener(SESSIONS_PURGED_EVENT, onSessionsPurged)
+    return () => { window.removeEventListener(SESSIONS_PURGED_EVENT, onSessionsPurged) }
+  }, [])
 
   useEffect(() => {
     if (closingIdRef.current !== null && currentId !== closingIdRef.current) {

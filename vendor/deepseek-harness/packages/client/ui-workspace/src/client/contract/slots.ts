@@ -148,6 +148,12 @@ export interface SessionRowTrailingOwnerProps {
   readonly sessionId: SessionId
 }
 
+/** Owner share of a Workspace row badge seat; rendering does not bind any Session. */
+export interface WorkspaceRowBadgeOwnerProps {
+  /** Workspace this row shows. */
+  readonly workspaceId: WorkspaceId
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Additional categories after the workspace rows, sharing their scroll region. */
@@ -189,6 +195,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * message, in archived rows and in search results.
      */
     'sidebar.session.row.badge': { kind: 'list'; scope: 'root'; owner: SessionRowScheduleOwnerProps }
+    /**
+     * Compact provenance badge right after a Workspace row's title in the sidebar
+     * (e.g. cloud sandbox or online peer host). Return null for local Workspaces.
+     */
+    'sidebar.workspace.row.badge': { kind: 'list'; scope: 'root'; inline: true; owner: WorkspaceRowBadgeOwnerProps }
+    /** Compact provenance badge beside a Workspace row in the conversation hero picker. */
+    'conversation.hero.workspace.row.badge': { kind: 'list'; scope: 'root'; inline: true; owner: WorkspaceRowBadgeOwnerProps }
+    /** Compact provenance badge beside a Workspace row in the reusable `workspace.picker` Factory. */
+    'workspace.picker.row.badge': { kind: 'list'; scope: 'root'; inline: true; owner: WorkspaceRowBadgeOwnerProps }
     /**
      * Custom leading visual (18x18) for a top-bar Session tab, such as an
      * owning Bot's rounded avatar. Occupants address their own store by
@@ -265,7 +280,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       props: WorkspacePickerInput
       inject: WorkspacePickerInjected
       locale: 'workspace'
-      children: { 'workspace.picker.directoryFlow': { kind: 'single'; scope: 'root' } }
+      children: {
+        'workspace.picker.directoryFlow': { kind: 'single'; scope: 'root' }
+        'workspace.picker.row.badge': { kind: 'list'; scope: 'root'; inline: true }
+      }
     }
   }
 }
@@ -604,6 +622,7 @@ export type WorkspaceBrowserProps =
     | 'sidebar.session.row.trailing'
     | 'sidebar.session.row.leading'
     | 'sidebar.session.row.badge'
+    | 'sidebar.workspace.row.badge'
     | 'sidebar.session.row.hover'
   >
   & PropsStore<WorkspaceViewStoreHandle>
@@ -632,7 +651,7 @@ export type WorkspacePickerInjected = DirectoryPickingInjected & {
  */
 export type WorkspacePickerProps =
   PropsRuntime<'conversation.hero.workspace'>
-  & PropsRenderSlots<'conversation.hero.workspace.directoryFlow'>
+  & PropsRenderSlots<'conversation.hero.workspace.directoryFlow' | 'conversation.hero.workspace.row.badge'>
   & Omit<WorkspacePickerInjected, 'hooks'>
   & PropsHooks<WorkspacePickerInjected['hooks']>
   & PropsLocale<'workspace'>

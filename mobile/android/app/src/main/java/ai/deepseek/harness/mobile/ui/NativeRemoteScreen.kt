@@ -170,6 +170,7 @@ internal fun NativeRemoteScreen(
     CompositionLocalProvider(LocalWhaleUiHostBinding provides hostBinding) {
         when {
             vm.panel == "settings" -> NativeSettingsScreen(vm, onClose = { vm.panel = "" })
+            vm.panel == "bots" -> NativeBotsScreen(vm, onBack = { vm.panel = "" })
             reviewingGit -> {
                 // A file preview is part of the same review. Keep the draft, exact selection and scroll position.
                 val gitState = rememberSaveableStateHolder()
@@ -189,6 +190,7 @@ internal fun NativeRemoteScreen(
                         onPanel = { target ->
                             when (target) {
                                 "new" -> vm.openNewSessionPanel()
+                                "bots" -> vm.openBotsPanel()
                                 "diff", "files", "terminal" -> vm.openDesktop(target)
                                 "usage" -> { vm.settingsSection = "usage"; vm.panel = "settings" }
                                 else -> vm.panel = target
@@ -224,6 +226,9 @@ internal fun NativeRemoteScreen(
                         onStartEditMessage = vm::startEditUserMessage,
                         onCancelEditMessage = vm::cancelEditUserMessage,
                         mentionSessions = vm.mentionSessions,
+                        accountDevices = vm.accountDevices,
+                        botsPendingCount = vm.botsState.needsYouCount,
+                        onOpenBots = vm::openBotsPanel,
                     )
                 }
             }
@@ -837,7 +842,15 @@ internal fun NativeRemoteScreen(
                 )
                 if (row.archived) {
                     NativeGroupDivider(startIndent = 44.dp)
-                    NativeChoiceRow("永久删除", glyph = NativeGlyph.Close, enabled = remoteAvailable, danger = true, onClick = { confirmation = "delete:${row.id}" })
+                    val peerManaged = isCloud && row.isLivePeer()
+                    NativeChoiceRow(
+                        label = "永久删除",
+                        detail = if (peerManaged) "仅可在源设备删除" else "",
+                        glyph = NativeGlyph.Close,
+                        enabled = remoteAvailable && !peerManaged,
+                        danger = !peerManaged,
+                        onClick = { confirmation = "delete:${row.id}" },
+                    )
                 }
             }
         }
@@ -860,7 +873,15 @@ internal fun NativeRemoteScreen(
                 NativeGroupDivider(startIndent = 44.dp)
                 NativeChoiceRow("下移", glyph = NativeGlyph.ArrowDown, enabled = remoteAvailable, onClick = { vm.moveWorkspace(workspace, 1); selectedWorkspaceId = "" })
                 NativeGroupDivider(startIndent = 44.dp)
-                NativeChoiceRow("移除工作区", glyph = NativeGlyph.Close, enabled = remoteAvailable, danger = true, onClick = { confirmation = "workspace:${workspace.id}" })
+                val peerManagedWorkspace = isCloud && workspace.isLivePeer()
+                NativeChoiceRow(
+                    label = "移除工作区",
+                    detail = if (peerManagedWorkspace) "仅可在源设备移除" else "",
+                    glyph = NativeGlyph.Close,
+                    enabled = remoteAvailable && !peerManagedWorkspace,
+                    danger = !peerManagedWorkspace,
+                    onClick = { confirmation = "workspace:${workspace.id}" },
+                )
             }
         }
     }

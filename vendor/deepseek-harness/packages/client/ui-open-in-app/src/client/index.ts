@@ -26,7 +26,7 @@ import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@deepseek-ai/dsh-host-open-in-app
 import { OpenInAppController } from './controller.ts'
 import { registerSessionOpenWith } from './session-open-with.ts'
 import { OpenInAppAction, type OpenInAppActionInjected, type OpenInAppActionProps } from './OpenInAppAction.tsx'
-import { OpenInAppPathController } from './open-path.ts'
+import { isLocalEntityTarget, OpenInAppPathController } from './open-path.ts'
 import { OpenPathAction, type OpenPathInjected } from './OpenPathAction.tsx'
 import { FileRouteAction } from './FileRouteAction.tsx'
 import { OpenPathEmptyAction } from './OpenPathEmptyAction.tsx'
@@ -42,6 +42,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 export type { OpenInAppActionInjected, OpenInAppActionProps } from './OpenInAppAction.tsx'
+export { isLocalEntityTarget } from './open-path.ts'
 export type { OpenInAppPathAction, OpenInAppPathRemote } from './open-path.ts'
 export type { OpenInAppOutcome, OpenInAppPathFailure } from './outcome.ts'
 export type { OpenPathActionProps, OpenPathInjected } from './OpenPathAction.tsx'
@@ -81,7 +82,10 @@ export function apply(ctx: ClientContext): void {
     if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return undefined
     const list = ctx.sessions.list.getSnapshot()
     const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
-    const root = session === undefined || !sessionAllowsTitlebarWorkspaceControls(session, list.byId) ? undefined
+    const root = session === undefined
+      || !isLocalEntityTarget(session.id, session.backend)
+      || !sessionAllowsTitlebarWorkspaceControls(session, list.byId)
+      ? undefined
       : session.presentation?.workingDirectory || selectSessionDirectory(list, session.id)
     const appId = controller.currentApp()
     return root && appId !== undefined ? { appId, path: root } : undefined
@@ -123,6 +127,7 @@ export function apply(ctx: ClientContext): void {
     const { sessionId, useSessions } = props
     const cwd = useSessions((state) => {
       const row = state.byId[sessionId]
+      if (!isLocalEntityTarget(sessionId, row?.backend)) return undefined
       if (!sessionAllowsTitlebarWorkspaceControls(row, state.byId)) return undefined
       return row?.presentation?.workingDirectory || selectSessionDirectory(state, sessionId)
     })

@@ -140,6 +140,8 @@ export interface CodeEditorSurfaceProps {
   relativePath: string
   /** Whether soft word wrapping is active. */
   wordWrap: boolean
+  /** Whether the surface is read-only (e.g. remote read-only file previews). */
+  readOnly?: boolean | undefined
   /** Localized copy resolver from the `files` namespace. */
   t: PropsLocale<typeof NS>['t']
   /** Optional ref forwarded to the underlying `<textarea>` element. */
@@ -192,6 +194,7 @@ export function CodeEditorSurface({
   value,
   relativePath,
   wordWrap,
+  readOnly = false,
   t,
   textareaRef,
   surfaceRef,
@@ -947,6 +950,7 @@ export function CodeEditorSurface({
   }
 
   const handleTextareaChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+    if (readOnly) return
     pendingSelectionRef.current = null
     const nextValue = event.target.value
     const caret = event.target.selectionStart
@@ -1340,6 +1344,7 @@ export function CodeEditorSurface({
             ref={attachTextarea}
             className={clsx(css.textarea, wordWrap && css.wrap)}
             value={value}
+            readOnly={readOnly}
             aria-label={relativePath}
             aria-describedby={tabHintId}
             data-tab-moves-focus={tabMovesFocus ? 'true' : 'false'}
