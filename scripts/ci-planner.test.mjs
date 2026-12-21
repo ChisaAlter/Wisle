@@ -1,0 +1,846 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  WINDOWS_TOOLS_CONTRACT_TESTS,
+  applyEventScope,
+  applyReleaseScope,
+  assertDiscoveredMatchesPlanned,
+  assertShardInvariants,
+  auditCoverage,
+  buildUnifiedGraph,
+  computeReverseClosure,
+  createChangeSet,
+  createPlan,
+  discoverTestInventory,
+  formatGithubOutputs,
+  loadHarnessReverseDeps,
+  parseTargetedHarnessArgs,
+  resolveImpact,
+  runHarnessShard,
+  selectChecks,
+  selectHarnessTargets,
+  selectJobs,
+  shardRuntimeGroup,
+  shardTestsByRuntimeClass,
+  verifyResults,
+  versionChanged,
+} from './ci-scope.mjs'
+import { addDependencyEdge, addGraphNode, createEmptyGraph, loadBaseGraphFromGit, unionGraphs } from './ci-planner/repo-graph.mjs'
+import { parseGitNameStatusZ, resolveEventIntent } from './ci-planner/change-set.mjs'
+import { BUILT_REQUIRED_SPECS, WHALE_UI_REQUIRED_SPECS, WINDOWS_W0_SPECS, classifyTestFile } from './ci-planner/test-inventory.mjs'
+import { chunkFilesForArgv } from './ci-planner/sharding.mjs'
+
+/**
+ * Helper to build a synthetic UnifiedGraph for pure unit tests.
+ * @param {{
+ *   nodes: { id: string, kind?: 'package' | 'bundle' | 'app' | 'vendor' | 'contract' | 'wisle', npmName?: string }[],
+ *   edges?: [string, string, string?][],
+ * }} spec
+ */
+function makeSyntheticGraph({ nodes, edges = [] }) {
+  const g = createEmptyGraph()
+  for (const n of nodes) {
+    addGraphNode(g, { id: n.id, kind: n.kind ?? 'package', npmName: n.npmName })
+  }
+  for (const [consumer, dep, kind = 'package-dep'] of edges) {
+    addDependencyEdge(g, consumer, dep, kind)
+  }
+  return g
+}
+
+test('I-01: identical source, event, base, and policy inputs produce identical plan & digest regardless of path order', () => {
+  const pathsA = [
+    'vendor/deepseek-harness/packages/client/ui-diff/src/index.ts',
+    'src/main/update.js',
+    'vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts',
+  ]
+  const pathsB = [...pathsA].reverse()
+
+  const plan1 = createPlan({ intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' }, { paths: pathsA })
+  const plan2 = createPlan({ intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' }, { paths: pathsB })
+
+  assert.equal(plan1.planDigest, plan2.planDigest)
+  assert.deepEqual(plan1, plan2)
+  assert.match(plan1.planDigest, /^[0-9a-f]{64}$/)
+})
+
+test('I-02: reverse closure handles chains, cycles, diamonds, and 1-hop devDependencies cleanly', () => {
+  const g = makeSyntheticGraph({
+    nodes: [
+      { id: 'packages/core/a' },
+      { id: 'packages/core/b' },
+      { id: 'packages/core/c' },
+      { id: 'packages/core/d' },
+      { id: 'packages/core/cycle-1' },
+      { id: 'packages/core/cycle-2' },
+      { id: 'packages/core/cycle-consumer' },
+      { id: 'packages/core/dev-only-consumer' },
+      { id: 'packages/core/downstream-of-dev' },
+    ],
+    edges: [
+      // Diamond: a -> b, a -> c, b -> d, c -> d
+      ['packages/core/b', 'packages/core/a', 'package-dep'],
+      ['packages/core/c', 'packages/core/a', 'package-dep'],
+      ['packages/core/d', 'packages/core/b', 'package-dep'],
+      ['packages/core/d', 'packages/core/c', 'package-dep'],
+      // Cycle: cycle-1 <-> cycle-2 -> cycle-consumer
+      ['packages/core/cycle-2', 'packages/core/cycle-1', 'package-dep'],
+      ['packages/core/cycle-1', 'packages/core/cycle-2', 'package-dep'],
+      ['packages/core/cycle-consumer', 'packages/core/cycle-2', 'static-import'],
+      // Dev-only edge: dev-only-consumer tests `a`, downstream-of-dev depends on dev-only-consumer
+      ['packages/core/dev-only-consumer', 'packages/core/a', 'package-dev-dep'],
+      ['packages/core/downstream-of-dev', 'packages/core/dev-only-consumer', 'package-dep'],
+    ],
+  })
+
+  const diamond = computeReverseClosure(g, ['packages/core/a'])
+  assert.deepEqual(diamond.affectedPackages, [
+    'packages/core/a',
+    'packages/core/b',
+    'packages/core/c',
+    'packages/core/d',
+    'packages/core/dev-only-consumer',
+  ])
+  assert.equal(diamond.affectedPackages.includes('packages/core/downstream-of-dev'), false)
+
+  const cycle = computeReverseClosure(g, ['packages/core/cycle-1'])
+  assert.deepEqual(cycle.affectedPackages, [
+    'packages/core/cycle-1',
+    'packages/core/cycle-2',
+    'packages/core/cycle-consumer',
+  ])
+})
+
+test('I-03: monotonicity — adding changed paths never drops required jobs, packages, contracts, or tests', () => {
+  const samplePaths = [
+    'docs/features/remote.md',
+    'src/main/update.js',
+    'vendor/deepseek-harness/packages/client/ui-diff/src/index.ts',
+    'vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts',
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css',
+    'vendor/dsh-whale/src/client/index.tsx',
+    'mobile/android/app/build.gradle.kts',
+    'scripts/after-pack.js',
+  ]
+
+  /** @param {ReturnType<typeof createPlan>} plan */
+  const extractSets = (plan) => ({
+    linuxJobs: new Set(selectJobs(plan, 'linux').filter((j) => j.required).map((j) => j.id)),
+    windowsJobs: new Set(selectJobs(plan, 'windows').filter((j) => j.required).map((j) => j.id)),
+    affectedPackages: new Set(plan.affectedPackages),
+    assemblyContracts: new Set(plan.assemblyContracts),
+    linuxTests: new Set([...plan.shards['linux-source'], ...plan.shards['linux-built']].flatMap((s) => s.testIds)),
+    windowsTests: new Set([...plan.shards['windows-source'], ...plan.shards['windows-native']].flatMap((s) => s.testIds)),
+  })
+
+  const cachedGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
+  const cachedInventory = discoverTestInventory({ rootDir: process.cwd() })
+
+  for (let i = 0; i < samplePaths.length; i += 1) {
+    const basePaths = [samplePaths[i]]
+    const baseSets = extractSets(createPlan({ intent: 'pull_request' }, { paths: basePaths, graph: cachedGraph, inventory: cachedInventory }))
+    for (let j = 0; j < samplePaths.length; j += 1) {
+      if (i === j) continue
+      const expandedSets = extractSets(createPlan({ intent: 'pull_request' }, { paths: [samplePaths[i], samplePaths[j]], graph: cachedGraph, inventory: cachedInventory }))
+      for (const [key, prevSet] of Object.entries(baseSets)) {
+        const nextSet = expandedSets[/** @type {keyof typeof expandedSets} */ (key)]
+        for (const elem of prevSet) {
+          assert.ok(nextSet.has(elem), `Monotonicity violated for ${key}: adding ${samplePaths[j]} to ${samplePaths[i]} dropped ${elem}`)
+        }
+      }
+    }
+  }
+})
+
+test('I-04: deletions and renames use baseGraph ∪ targetGraph so deleted consumer edges are never lost', () => {
+  const baseGraph = makeSyntheticGraph({
+    nodes: [
+      { id: 'packages/core/shared-util', npmName: '@dsh/shared-util' },
+      { id: 'packages/host/consumer-a', npmName: '@dsh/consumer-a' },
+      { id: 'packages/bundle/web-app', kind: 'bundle' },
+    ],
+    edges: [
+      ['packages/host/consumer-a', 'packages/core/shared-util', 'package-dep'],
+      ['packages/bundle/web-app', 'packages/host/consumer-a', 'package-dep'],
+    ],
+  })
+  // Target graph no longer contains deleted shared-util or its edge!
+  const targetGraph = makeSyntheticGraph({
+    nodes: [
+      { id: 'packages/host/consumer-a', npmName: '@dsh/consumer-a' },
+      { id: 'packages/bundle/web-app', kind: 'bundle' },
+    ],
+    edges: [
+      ['packages/bundle/web-app', 'packages/host/consumer-a', 'package-dep'],
+    ],
+  })
+
+  const merged = unionGraphs(baseGraph, targetGraph)
+  const closure = computeReverseClosure(merged, ['packages/core/shared-util'])
+  assert.ok(closure.affectedPackages.includes('packages/host/consumer-a'))
+  assert.ok(closure.affectedBundles.includes('packages/bundle/web-app'))
+
+  const plan = createPlan(
+    { intent: 'pull_request', baseSha: '1111111', headSha: '2222222' },
+    {
+      changes: [{ status: 'D', path: 'vendor/deepseek-harness/packages/core/shared-util/package.json' }],
+      graph: targetGraph,
+      baseGraph,
+      testIds: [
+        'packages/host/consumer-a/tests/consumer.spec.ts',
+        'packages/bundle/web-app/tests/web-app.spec.ts',
+      ],
+    },
+  )
+  assert.ok(plan.affectedPackages.includes('packages/host/consumer-a'))
+  assert.ok(plan.assemblyContracts.includes('packages/bundle/web-app'))
+  assert.ok(plan.shards['linux-source'].flatMap((s) => s.testIds).includes('packages/host/consumer-a/tests/consumer.spec.ts'))
+  assert.equal(plan.windowsHarnessTier, 'W1')
+})
+
+test('I-04 (real git): deleting a shared harness package recovers consumer edges from base commit via git', () => {
+  const tmpRepo = mkdtempSync(join(tmpdir(), 'wisle-planner-git-'))
+  try {
+    const runGit = (args) => execFileSync('git', args, { cwd: tmpRepo, encoding: 'utf8' }).trim()
+    runGit(['init'])
+    runGit(['config', 'user.email', 'test@wisle.local'])
+    runGit(['config', 'user.name', 'Wisle Test'])
+
+    const pkgShared = join(tmpRepo, 'vendor', 'deepseek-harness', 'packages', 'core', 'shared-x')
+    const pkgConsumer = join(tmpRepo, 'vendor', 'deepseek-harness', 'packages', 'host', 'consumer-x')
+    mkdirSync(join(pkgShared, 'src'), { recursive: true })
+    mkdirSync(join(pkgConsumer, 'tests'), { recursive: true })
+    writeFileSync(join(pkgShared, 'package.json'), JSON.stringify({ name: '@test/shared-x' }))
+    writeFileSync(join(pkgConsumer, 'package.json'), JSON.stringify({ name: '@test/consumer-x', dependencies: { '@test/shared-x': 'workspace:*' } }))
+    writeFileSync(join(pkgConsumer, 'tests', 'c.spec.ts'), 'export {}\n')
+    runGit(['add', '.'])
+    runGit(['commit', '-m', 'base'])
+    const baseSha = runGit(['rev-parse', 'HEAD'])
+
+    // Delete shared-x and remove it from consumer-x package.json in HEAD
+    rmSync(pkgShared, { recursive: true, force: true })
+    writeFileSync(join(pkgConsumer, 'package.json'), JSON.stringify({ name: '@test/consumer-x' }))
+    runGit(['add', '-A'])
+    runGit(['commit', '-m', 'delete shared-x'])
+    const headSha = runGit(['rev-parse', 'HEAD'])
+
+    const baseGraph = loadBaseGraphFromGit({ rootDir: tmpRepo, baseSha })
+    assert.equal(baseGraph.broken, false)
+    const plan = createPlan({ intent: 'pull_request', baseSha, headSha }, { rootDir: tmpRepo })
+    assert.ok(plan.deletedPaths.includes('vendor/deepseek-harness/packages/core/shared-x/package.json'))
+    assert.ok(plan.affectedPackages.includes('packages/host/consumer-x'))
+    assert.ok(plan.shards['linux-source'].flatMap((s) => s.testIds).includes('packages/host/consumer-x/tests/c.spec.ts'))
+  } finally {
+    rmSync(tmpRepo, { recursive: true, force: true })
+  }
+})
+
+test('I-05: fail-closed fallback expands to full relevant platforms INCLUDING Windows without authorizing release', () => {
+  const fallbackCases = [
+    ['unknown path', { intent: 'pull_request' }, { paths: ['mystery-top-level/foo.bin'] }],
+    ['missing base SHA', { intent: 'pull_request', baseSha: '' }, {}],
+    ['all-zero base SHA', { intent: 'pull_request', baseSha: '0000000000000000000000000000000000000000' }, {}],
+    ['git diff failure', { intent: 'pull_request', baseSha: 'abc1234' }, { gitDiffRunner: () => ({ ok: false, error: 'bad object' }) }],
+    ['root lockfile edit', { intent: 'pull_request' }, { paths: ['package-lock.json'] }],
+    ['harness vitest config edit', { intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/vitest.config.ts'] }],
+    ['harness tsconfig edit', { intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/tsconfig.base.json'] }],
+    ['planner self-edit (ci-scope)', { intent: 'pull_request' }, { paths: ['scripts/ci-scope.mjs'] }],
+    ['planner self-edit (internal)', { intent: 'pull_request' }, { paths: ['scripts/ci-planner/sharding.mjs'] }],
+    ['broken repository graph', { intent: 'pull_request' }, {
+      paths: ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'],
+      graph: { ...createEmptyGraph(), broken: true, errors: ['corrupt_manifest'] },
+    }],
+  ]
+
+  for (const [label, event, snapshot] of fallbackCases) {
+    const plan = createPlan(event, snapshot)
+    const out = formatGithubOutputs(plan, 'all')
+    assert.equal(plan.fallbackFull, true, `${label} must trigger fallbackFull`)
+    assert.ok(plan.fallbackReasons.length > 0, `${label} must record fallbackReasons`)
+    assert.equal(plan.windowsHarnessTier, 'W2', `${label} fallback must include Windows W2`)
+    assert.equal(out.run_windows_tools, 'true', `${label} fallback must include Windows tools contracts`)
+    assert.equal(out.run_windows_desktop, 'true', `${label} fallback must include Windows desktop`)
+    assert.equal(out.run_windows_harness, 'true', `${label} fallback must include Windows harness`)
+    assert.equal(out.run_harness_source, 'true', `${label} fallback must include Linux harness`)
+    assert.equal(out.release_authorized, 'false', `${label} fallback must NEVER authorize formal release`)
+  }
+})
+
+test('I-06: bundle-only consumers become explicit assembly verification contracts without exploding unrelated packages', () => {
+  const g = makeSyntheticGraph({
+    nodes: [
+      { id: 'packages/client/ui-leaf-only' },
+      { id: 'packages/client/ui-unrelated' },
+      { id: 'packages/bundle/web-app', kind: 'bundle' },
+    ],
+    edges: [
+      ['packages/bundle/web-app', 'packages/client/ui-leaf-only', 'bundle-patch'],
+      ['packages/bundle/web-app', 'packages/client/ui-unrelated', 'bundle-patch'],
+    ],
+  })
+
+  const plan = createPlan(
+    { intent: 'pull_request' },
+    {
+      paths: ['vendor/deepseek-harness/packages/client/ui-leaf-only/src/index.ts'],
+      graph: g,
+      testIds: [
+        'packages/client/ui-leaf-only/tests/leaf.spec.ts',
+        'packages/client/ui-unrelated/tests/unrelated.spec.ts',
+        'packages/bundle/web-app/tests/web-app.spec.ts',
+      ],
+    },
+  )
+
+  assert.deepEqual(plan.affectedPackages, ['packages/client/ui-leaf-only'])
+  assert.deepEqual(plan.assemblyContracts, ['packages/bundle/web-app'])
+  assert.deepEqual(plan.assemblyTestFiles, ['packages/bundle/web-app/tests/web-app.spec.ts'])
+  assert.deepEqual(plan.shards['linux-source'].flatMap((s) => s.testIds), ['packages/client/ui-leaf-only/tests/leaf.spec.ts'])
+  assert.equal(formatGithubOutputs(plan, 'linux').run_assembly_verify, 'true')
+})
+
+test('I-07: Cordis service/inject, dynamic plugin registries, and ui-theme token-mirrors propagate across packages and Wisle products', () => {
+  // 1. Real repo Cordis dsh.client.inject & service edges
+  const realGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
+  assert.equal(realGraph.broken, false)
+
+  // ui-theme -> UI closure + token-mirrors -> src/shared, mobile/web, src/whale-ui -> android + web + motion + tools
+  const themePlan = createPlan(
+    { intent: 'pull_request' },
+    {
+      paths: ['vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css'],
+      graph: realGraph,
+    },
+  )
+  const themeOut = formatGithubOutputs(themePlan, 'all')
+  assert.ok(themePlan.assemblyContracts.includes('contract:token-mirrors'))
+  assert.ok(themePlan.affectedPackages.length > 5)
+  assert.equal(themeOut.run_tools, 'true')
+  assert.equal(themeOut.run_web, 'true')
+  assert.equal(themeOut.run_android, 'true')
+  assert.equal(themeOut.run_windows_motion, 'true')
+  assert.equal(themeOut.run_windows_remote, 'true')
+
+  // 2. Synthetic Cordis service provide <-> inject propagation
+  const tmpDir = mkdtempSync(join(tmpdir(), 'wisle-cordis-graph-'))
+  try {
+    const provDir = join(tmpDir, 'vendor', 'deepseek-harness', 'packages', 'core', 'svc-provider', 'src')
+    const consDir = join(tmpDir, 'vendor', 'deepseek-harness', 'packages', 'client', 'svc-consumer', 'src', 'client')
+    mkdirSync(provDir, { recursive: true })
+    mkdirSync(consDir, { recursive: true })
+    writeFileSync(join(tmpDir, 'vendor', 'deepseek-harness', 'packages', 'core', 'svc-provider', 'package.json'), JSON.stringify({ name: '@test/svc-provider' }))
+    writeFileSync(join(provDir, 'index.ts'), "export function apply(ctx) { ctx.provide('customTelemetry', {}) }\n")
+    writeFileSync(join(tmpDir, 'vendor', 'deepseek-harness', 'packages', 'client', 'svc-consumer', 'package.json'), JSON.stringify({ name: '@test/svc-consumer' }))
+    writeFileSync(join(consDir, 'index.ts'), "export const inject = ['customTelemetry']\n")
+
+    const g = buildUnifiedGraph({ rootDir: tmpDir, scanSource: true })
+    const closure = computeReverseClosure(g, ['packages/core/svc-provider'])
+    assert.ok(closure.affectedPackages.includes('packages/client/svc-consumer'))
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+
+  // 3. Dynamic plugin registry change -> client-catalog & desktop-plugin-loading contracts
+  const registryPlan = createPlan(
+    { intent: 'pull_request' },
+    { paths: ['vendor/deepseek-harness/packages/bundle/web-app/cordis.patch.yml'], graph: realGraph },
+  )
+  assert.ok(registryPlan.assemblyContracts.includes('contract:client-catalog'))
+  assert.ok(registryPlan.assemblyContracts.includes('contract:desktop-plugin-loading'))
+  assert.ok(registryPlan.assemblyContracts.includes('packages/bundle/web-app'))
+})
+
+test('I-08: real repo test inventory classifies every spec with owner, platforms, and empirical requiresBuild boundaries', () => {
+  const audit = auditCoverage()
+  assert.equal(audit.ok, true, `Coverage audit failed: ${audit.errors.join('; ')}`)
+  assert.ok(audit.totalPackages >= 450)
+  assert.ok(audit.totalTests >= 3500)
+
+  const inventory = discoverTestInventory()
+  const byId = new Map(inventory.map((t) => [t.id, t]))
+
+  // Empirical Phase 1 & Phase 2 audits (#11, #28): 4 built-bundle client specs + native-windows MUST be requiresBuild: true
+  assert.ok(BUILT_REQUIRED_SPECS.has('packages/client/ui-trajectory/tests/client-bundle.client.spec.ts'))
+  for (const id of BUILT_REQUIRED_SPECS) {
+    const desc = byId.get(id)
+    assert.ok(desc, `Expected discovered built-required spec: ${id}`)
+    assert.equal(desc.requiresBuild, true, `${id} must require build`)
+  }
+  // linux-execve.spec.ts is Linux-only (must not be scheduled on Windows)
+  const linuxExecve = byId.get('packages/subprocess/subprocess-local/tests/linux-execve.spec.ts')
+  assert.ok(linuxExecve)
+  assert.deepEqual(linuxExecve.platforms, ['linux'])
+  assert.equal(linuxExecve.windowsTier, 'none')
+  // 2 Whale UI runtime host specs MUST require build + prepare:whale-ui
+  for (const id of WHALE_UI_REQUIRED_SPECS) {
+    const desc = byId.get(id)
+    assert.ok(desc, `Expected discovered Whale UI spec: ${id}`)
+    assert.equal(desc.requiresBuild, true)
+    assert.equal(desc.requiresWhaleUi, true)
+    assert.equal(desc.runtimeClass, 'linux-built')
+  }
+  // native-windows.spec.ts MUST be windows-native (requiresBuild: true, W0)
+  const nativeWin = byId.get('packages/subprocess/subprocess-local/tests/native-windows.spec.ts')
+  assert.ok(nativeWin)
+  assert.equal(nativeWin.requiresBuild, true)
+  assert.equal(nativeWin.runtimeClass, 'windows-native')
+  assert.equal(nativeWin.windowsTier, 'W0')
+  assert.deepEqual(nativeWin.platforms, ['windows'])
+
+  // Windows PR/main/nightly NEVER runs the 1,067 pure jsdom packages/client/* specs
+  const nightlyPlan = createPlan({ intent: 'nightly' })
+  const allWindowsPlanned = [...nightlyPlan.shards['windows-source'], ...nightlyPlan.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.equal(allWindowsPlanned.some((id) => id.startsWith('packages/client/')), false)
+  assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.preBuild.includes('scripts/lib/windows-integrity.test.mjs'))
+  assert.ok(WINDOWS_TOOLS_CONTRACT_TESTS.postBuild.includes('scripts/windows-sandbox-revoke.test.mjs'))
+})
+
+test('I-09: deterministic LPT sharding guarantees exact union, disjointness, non-empty matrices, and zero double-sharding', () => {
+  const synthetic = Array.from({ length: 25 }, (_, i) => classifyTestFile(`packages/core/mod-${i}/tests/t.spec.ts`, {
+    durationWeights: { [`packages/core/mod-${i}/tests/t.spec.ts`]: (i + 1) * 15_000 },
+  }))
+
+  const shards1 = shardRuntimeGroup(synthetic, { runtimeClass: 'linux-source', maxShards: 4, targetShardDurationMs: 100_000 })
+  const shards2 = shardRuntimeGroup(synthetic, { runtimeClass: 'linux-source', maxShards: 4, targetShardDurationMs: 100_000 })
+  assert.deepEqual(shards1, shards2)
+  assert.equal(shards1.length, 4)
+  assertShardInvariants(synthetic, shards1)
+
+  // Verify LPT balanced durations within tight margin
+  const durations = shards1.map((s) => s.estimatedDurationMs)
+  const spread = Math.max(...durations) - Math.min(...durations)
+  assert.ok(spread <= 150_000, `Expected balanced LPT shard durations, got ${JSON.stringify(durations)}`)
+
+  // Verify empty input produces 0 shards cleanly
+  assert.deepEqual(shardRuntimeGroup([], { runtimeClass: 'linux-source' }), [])
+
+  // Verify assertShardInvariants catches overlap and missing tests
+  assert.throws(
+    () => assertShardInvariants(synthetic, [shards1[0], shards1[0]]),
+    /Duplicate test ID across shards/,
+  )
+  assert.throws(
+    () => assertShardInvariants(synthetic, [shards1[0]]),
+    /Shard union missing/,
+  )
+
+  // Verify discovery mismatch guard rejects substring over-inclusion or missing test IDs
+  assert.throws(
+    () => assertDiscoveredMatchesPlanned(['a.spec.ts'], ['a.spec.ts', 'a-extra.spec.ts']),
+    /Shard discovery mismatch/,
+  )
+  assert.throws(
+    () => assertDiscoveredMatchesPlanned(['a.spec.ts', 'b.spec.ts'], ['a.spec.ts']),
+    /Shard discovery mismatch/,
+  )
+
+  // Verify runHarnessShard invokes Vitest with exact files and ZERO `--shard` flag
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'wisle-shard-runner-'))
+  try {
+    const specRel = 'packages/core/demo/tests/demo.spec.ts'
+    const specAbs = join(tmpRoot, 'vendor', 'deepseek-harness', specRel)
+    mkdirSync(join(tmpRoot, 'vendor', 'deepseek-harness', 'packages', 'core', 'demo', 'tests'), { recursive: true })
+    writeFileSync(specAbs, 'export {}\n')
+
+    const plan = {
+      shards: {
+        'linux-source': [{
+          id: 'linux-source-1',
+          index: 1,
+          total: 1,
+          runtimeClass: /** @type {const} */ ('linux-source'),
+          requiresBuild: false,
+          count: 1,
+          estimatedDurationMs: 1000,
+          files: [specRel],
+          testIds: [specRel],
+        }],
+      },
+    }
+    /** @type {string[]} */
+    let capturedArgs = []
+    const reportOut = join(tmpRoot, 'report.json')
+    const report = runHarnessShard({
+      rootDir: tmpRoot,
+      plan,
+      shardId: 'linux-source-1',
+      reportOut,
+      spawnFn: /** @type {any} */ ((_cmd, args) => {
+        capturedArgs = [...args]
+        return { status: 0 }
+      }),
+    })
+    assert.equal(capturedArgs.includes('--shard'), false, 'must NEVER pass --shard with explicit file list')
+    assert.ok(capturedArgs.includes(specRel))
+    assert.equal(report.exitCode, 0)
+    assert.equal(JSON.parse(readFileSync(reportOut, 'utf8')).shardId, 'linux-source-1')
+
+    // Windows 32KB CreateProcessW argv-overflow guard: >32KB of file paths MUST chunk into <16KB batches
+    const hugeFiles = Array.from({ length: 650 }, (_, idx) => {
+      const rel = `packages/core/batch-pkg-${String(idx).padStart(4, '0')}/tests/long-suite-name-${idx}.spec.ts`
+      const abs = join(tmpRoot, 'vendor', 'deepseek-harness', rel)
+      mkdirSync(join(tmpRoot, 'vendor', 'deepseek-harness', `packages/core/batch-pkg-${String(idx).padStart(4, '0')}/tests`), { recursive: true })
+      writeFileSync(abs, 'export {}\n')
+      return rel
+    })
+    assert.ok(hugeFiles.join(' ').length > 35_000, 'fixture must exceed Windows 32KB CreateProcessW limit')
+    const batches = chunkFilesForArgv(hugeFiles)
+    assert.ok(batches.length >= 4)
+    assert.deepEqual(batches.flat(), hugeFiles)
+
+    const hugePlan = {
+      shards: {
+        'windows-source': [{
+          id: 'windows-source-1',
+          index: 1,
+          total: 1,
+          runtimeClass: /** @type {const} */ ('windows-source'),
+          requiresBuild: false,
+          count: hugeFiles.length,
+          estimatedDurationMs: 1000,
+          files: hugeFiles,
+          testIds: hugeFiles,
+        }],
+      },
+    }
+    /** @type {string[][]} */
+    const spawnedArgvs = []
+    const hugeReport = runHarnessShard({
+      rootDir: tmpRoot,
+      plan: hugePlan,
+      shardId: 'windows-source-1',
+      spawnFn: /** @type {any} */ ((_cmd, args) => {
+        spawnedArgvs.push([...args])
+        return { status: 0 }
+      }),
+    })
+    assert.ok(spawnedArgvs.length >= 4, `expected >= 4 argv-safe batches, got ${spawnedArgvs.length}`)
+    /** @type {string[]} */
+    const seenBatchFiles = []
+    for (const argv of spawnedArgvs) {
+      assert.equal(argv.includes('--shard'), false)
+      assert.ok(argv.join(' ').length < 16_384, `spawned argv exceeded 16KB safety ceiling: ${argv.join(' ').length}`)
+      seenBatchFiles.push(...argv.filter((a) => a.endsWith('.spec.ts')))
+    }
+    assert.deepEqual(seenBatchFiles, hugeFiles)
+    assert.equal(hugeReport.exitCode, 0)
+    assert.equal(hugeReport.executedTestIds.length, hugeFiles.length)
+    assert.equal(hugeReport.batches, spawnedArgvs.length)
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true })
+  }
+
+  // Verify shardTestsByRuntimeClass groups mixed runtime classes cleanly
+  const mixed = [
+    classifyTestFile('packages/client/ui-diff/tests/a.spec.ts'),
+    classifyTestFile('packages/client/ui-react/tests/client-bundle.client.spec.ts'),
+    classifyTestFile('packages/subprocess/subprocess-local/tests/native-windows.spec.ts'),
+    classifyTestFile('packages/sandbox/sandbox-windows-acl/tests/ffi.spec.ts'),
+  ]
+  const grouped = shardTestsByRuntimeClass(mixed)
+  assert.equal(grouped['linux-source'].length, 1)
+  assert.equal(grouped['linux-built'].length, 1)
+  assert.equal(grouped['windows-source'].length, 1)
+  assert.equal(grouped['windows-native'].length, 1)
+})
+
+test('I-10 & I-15: Gate verifier fails on missing/cancelled/failed/unexpected-skip jobs and silent shard skips', () => {
+  const plan = createPlan(
+    { intent: 'pull_request' },
+    { paths: ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'] },
+  )
+  const linuxJobs = selectJobs(plan, 'linux')
+  const passingNeeds = Object.fromEntries(
+    linuxJobs.map((j) => [j.id, { result: j.required ? 'success' : 'skipped' }]),
+  )
+
+  // All required success + plan-allowed skips -> PASS
+  const okVerdict = verifyResults(plan, passingNeeds, { platform: 'linux' })
+  assert.equal(okVerdict.ok, true)
+
+  // Missing required job -> FAIL
+  const missingReq = { ...passingNeeds }
+  delete missingReq['harness-source']
+  const missingVerdict = verifyResults(plan, missingReq, { platform: 'linux' })
+  assert.equal(missingVerdict.ok, false)
+  assert.ok(missingVerdict.failures.some((f) => f.includes('harness-source') && f.includes('missing')))
+
+  // Cancelled required job -> FAIL
+  const cancelledVerdict = verifyResults(plan, { ...passingNeeds, web: { result: 'cancelled' } }, { platform: 'linux' })
+  assert.equal(cancelledVerdict.ok, false)
+
+  // Unexpectedly skipped required job -> FAIL
+  const skippedReqVerdict = verifyResults(plan, { ...passingNeeds, 'harness-source': { result: 'skipped' } }, { platform: 'linux' })
+  assert.equal(skippedReqVerdict.ok, false)
+
+  // Optional job that failed -> FAIL
+  const failedOptVerdict = verifyResults(plan, { ...passingNeeds, android: { result: 'failure' } }, { platform: 'linux' })
+  assert.equal(failedOptVerdict.ok, false)
+
+  // Unexpected extra job that failed -> FAIL
+  const extraFailVerdict = verifyResults(plan, { ...passingNeeds, rogue: { result: 'failure' } }, { platform: 'linux' })
+  assert.equal(extraFailVerdict.ok, false)
+
+  // Missing plan -> FAIL
+  assert.equal(verifyResults(null, passingNeeds, { platform: 'linux' }).ok, false)
+
+  // I-10: Legitimate OS-capability skipIf sub-case in a cross-platform non-strict spec PASSES
+  const shard = plan.shards['linux-source'][0]
+  const legitOsSkipVerdict = verifyResults(plan, passingNeeds, {
+    platform: 'linux',
+    shardReports: [{
+      shardId: shard.id,
+      runtimeClass: 'linux-source',
+      plannedTestIds: shard.testIds,
+      discoveredTestIds: shard.testIds,
+      executedTestIds: shard.testIds,
+      skippedTests: [{ id: `${shard.testIds[0]}::zsh-only case`, file: shard.testIds[0], reason: 'vitest_skipped' }],
+      fileStats: Object.fromEntries(shard.testIds.map((id) => [id, { passed: 4, failed: 0, skipped: id === shard.testIds[0] ? 1 : 0 }])),
+      passedCount: 12,
+      failedCount: 0,
+      skippedCount: 1,
+      exitCode: 0,
+      durationMs: 100,
+    }],
+  })
+  assert.equal(legitOsSkipVerdict.ok, true)
+
+  // I-10: strictAllSkips mode rejects even non-strict skips unless allowlisted
+  const strictAllVerdict = verifyResults(plan, passingNeeds, {
+    platform: 'linux',
+    strictAllSkips: true,
+    shardReports: [{
+      shardId: shard.id,
+      runtimeClass: 'linux-source',
+      plannedTestIds: shard.testIds,
+      discoveredTestIds: shard.testIds,
+      executedTestIds: shard.testIds,
+      skippedTests: [{ id: `${shard.testIds[0]}::renders`, file: shard.testIds[0], reason: 'missing_dist' }],
+      passedCount: 1,
+      failedCount: 0,
+      skippedCount: 1,
+      exitCode: 0,
+      durationMs: 100,
+    }],
+  })
+  assert.equal(strictAllVerdict.ok, false)
+  assert.ok(strictAllVerdict.failures.some((f) => f.includes('unapproved_silent_skip')))
+
+  // I-10: ANY skip in strict-no-skip files (BUILT_REQUIRED_SPECS / WHALE_UI_REQUIRED_SPECS / WINDOWS_W0_SPECS) ALWAYS FAILS
+  const builtPlan = createPlan(
+    { intent: 'pull_request' },
+    { paths: ['vendor/deepseek-harness/packages/client/ui-trajectory/src/index.ts'] },
+  )
+  const builtNeeds = Object.fromEntries(
+    selectJobs(builtPlan, 'linux').map((j) => [j.id, { result: j.required ? 'success' : 'skipped' }]),
+  )
+  const builtShard = builtPlan.shards['linux-built'][0]
+  assert.ok(builtShard && builtShard.testIds.includes('packages/client/ui-trajectory/tests/client-bundle.client.spec.ts'))
+  const strictBuiltSkipVerdict = verifyResults(builtPlan, builtNeeds, {
+    platform: 'linux',
+    shardReports: [
+      ...builtPlan.shards['linux-source'].map((s) => ({
+        shardId: s.id,
+        runtimeClass: s.runtimeClass,
+        plannedTestIds: s.testIds,
+        discoveredTestIds: s.testIds,
+        executedTestIds: s.testIds,
+        skippedTests: [],
+        passedCount: s.testIds.length,
+        failedCount: 0,
+        skippedCount: 0,
+        exitCode: 0,
+        durationMs: 50,
+      })),
+      {
+        shardId: builtShard.id,
+        runtimeClass: 'linux-built',
+        plannedTestIds: builtShard.testIds,
+        discoveredTestIds: builtShard.testIds,
+        executedTestIds: builtShard.testIds,
+        skippedTests: [{
+          id: 'packages/client/ui-trajectory/tests/client-bundle.client.spec.ts::loads built bundle',
+          file: 'packages/client/ui-trajectory/tests/client-bundle.client.spec.ts',
+          reason: 'vitest_skipped',
+        }],
+        fileStats: {
+          'packages/client/ui-trajectory/tests/client-bundle.client.spec.ts': { passed: 0, failed: 0, skipped: 3 },
+        },
+        passedCount: 1,
+        failedCount: 0,
+        skippedCount: 3,
+        exitCode: 0,
+        durationMs: 50,
+      },
+    ],
+  })
+  assert.equal(strictBuiltSkipVerdict.ok, false)
+  assert.ok(strictBuiltSkipVerdict.failures.some((f) => f.includes('strict_no_skip_violation')))
+  assert.ok(strictBuiltSkipVerdict.failures.some((f) => f.includes('built_file_fully_skipped')))
+  assert.ok(WINDOWS_W0_SPECS.has('packages/subprocess/subprocess-local/tests/native-windows.spec.ts'))
+
+  const zeroExecVerdict = verifyResults(plan, passingNeeds, {
+    platform: 'linux',
+    shardReports: [{
+      shardId: shard.id,
+      runtimeClass: 'linux-source',
+      plannedTestIds: shard.testIds,
+      discoveredTestIds: shard.testIds,
+      executedTestIds: shard.testIds,
+      skippedTests: [],
+      passedCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      exitCode: 0,
+      durationMs: 100,
+    }],
+  })
+  assert.equal(zeroExecVerdict.ok, false)
+  assert.ok(zeroExecVerdict.failures.some((f) => f.includes('silent_zero_execution')))
+})
+
+test('Section 4.2 regression scenarios + P0-2 event intent separation (pull_request, merge_group, main, nightly, release)', () => {
+  // 1. Pure docs -> lightweight plan + stable Gate, no product/harness/web/android/windows-desktop
+  const docs = formatGithubOutputs(createPlan({ intent: 'pull_request' }, { paths: ['docs/features/remote.md'] }), 'all')
+  assert.equal(docs.run_harness_source, 'false')
+  assert.equal(docs.run_web, 'false')
+  assert.equal(docs.run_windows_desktop, 'false')
+  assert.equal(docs.windows_harness_tier, 'none')
+  assert.equal(docs.linux_source_shards, '[]')
+
+  // 2. Single pure leaf package -> targeted linux-source + bundle assembly contract + W0 smoke
+  const leaf = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'] })
+  const leafOut = formatGithubOutputs(leaf, 'all')
+  assert.deepEqual(leaf.affectedPackages, ['packages/client/ui-diff'])
+  assert.equal(leafOut.run_harness_source, 'true')
+  assert.equal(leafOut.run_assembly_verify, 'true')
+  assert.equal(leafOut.windows_harness_tier, 'W0')
+  assert.equal(leafOut.run_android, 'false')
+
+  // 3. ui-workspace -> transitive closure + bundle assembly, without spurious Android build
+  const ws = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/client/ui-workspace/src/index.ts'] })
+  assert.ok(ws.affectedPackages.length > 1)
+  assert.ok(ws.assemblyContracts.includes('packages/bundle/web-app'))
+  assert.equal(formatGithubOutputs(ws, 'linux').run_android, 'false')
+
+  // 4. Windows file lock logic -> source + Windows W1 native tests
+  const lockPlan = createPlan({ intent: 'pull_request' }, { paths: ['src/shared/file-lock.js'] })
+  assert.equal(lockPlan.windowsHarnessTier, 'W1')
+  assert.equal(formatGithubOutputs(lockPlan, 'windows').run_windows_harness, 'true')
+
+  // 5. pwsh executor -> Linux source + Windows W1 PowerShell tests
+  const pwshPlan = createPlan({ intent: 'pull_request' }, { paths: ['vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts'] })
+  assert.equal(pwshPlan.windowsHarnessTier, 'W1')
+  const pwshWinTests = [...pwshPlan.shards['windows-source'], ...pwshPlan.shards['windows-native']].flatMap((s) => s.testIds)
+  assert.ok(pwshWinTests.some((t) => t.startsWith('packages/shell/pwsh-local/')))
+
+  // 6. after-pack / release signing script -> packaging + Windows tools contracts
+  const packOut = formatGithubOutputs(createPlan({ intent: 'pull_request' }, { paths: ['scripts/after-pack.js'] }), 'all')
+  assert.equal(packOut.run_windows_packaging, 'true')
+  assert.equal(packOut.run_windows_tools, 'true')
+  assert.equal(packOut.release_authorized, 'false')
+
+  // 7. P0-2: ordinary push:main product change runs incremental verification, NO forced packaging, NO release authority
+  const mainPlan = createPlan({ eventName: 'push', ref: 'refs/heads/main' }, { paths: ['src/main/update.js'] })
+  const mainOut = formatGithubOutputs(mainPlan, 'all')
+  assert.equal(mainPlan.eventIntent, 'main')
+  assert.equal(mainOut.run_windows_desktop, 'true')
+  assert.equal(mainOut.run_windows_packaging, 'false')
+  assert.equal(mainOut.release_authorized, 'false')
+
+  // 8. merge_group maps cleanly to incremental pre-merge validation
+  const mgPlan = createPlan({ eventName: 'merge_group' }, { paths: ['src/main/update.js'] })
+  assert.equal(mgPlan.eventIntent, 'merge_group')
+  assert.equal(mgPlan.releaseAuthorized, false)
+
+  // 9. Explicit release intent authorizes formal release + full coverage
+  const relPlan = createPlan({ intent: 'release' })
+  const relOut = formatGithubOutputs(relPlan, 'all')
+  assert.equal(relPlan.releaseAuthorized, true)
+  assert.equal(relOut.release_authorized, 'true')
+  assert.equal(relOut.run_windows_packaging, 'true')
+  assert.equal(relOut.windows_harness_tier, 'W2')
+
+  // 10. Event intent parser & git rename parsing helpers
+  assert.equal(resolveEventIntent({ eventName: 'schedule' }), 'nightly')
+  assert.equal(resolveEventIntent({ workflowRef: 'org/repo/.github/workflows/build-release.yml@refs/heads/main' }), 'release')
+  const parsedDiff = parseGitNameStatusZ('R100\0packages/a.js\0packages/b.js\0D\0old.js\0M\0keep.js\0')
+  assert.deepEqual(parsedDiff, [
+    { status: 'R', path: 'packages/b.js', oldPath: 'packages/a.js' },
+    { status: 'D', path: 'old.js' },
+    { status: 'M', path: 'keep.js' },
+  ])
+  const cs = createChangeSet({ intent: 'pull_request' }, { changes: parsedDiff })
+  assert.deepEqual(cs.deletedPaths, ['old.js'])
+  assert.deepEqual(cs.renamedPaths, [{ oldPath: 'packages/a.js', newPath: 'packages/b.js' }])
+  assert.ok(resolveImpact(cs, createEmptyGraph()).fallbackFull)
+})
+
+test('CLI integration: --plan, --verify-gate (pass & fail-closed), --audit-coverage, and compatibility exports', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'wisle-planner-cli-'))
+  try {
+    const planFile = join(tmpDir, 'plan.json')
+    const ghOutFile = join(tmpDir, 'gh-output.txt')
+    const planRun = spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--plan',
+      '--platform', 'linux',
+      '--event', 'nightly',
+      '--plan-out', planFile,
+    ], {
+      env: { ...process.env, GITHUB_OUTPUT: ghOutFile },
+      encoding: 'utf8',
+    })
+    assert.equal(planRun.status, 0, planRun.stderr)
+    const planJson = JSON.parse(readFileSync(planFile, 'utf8'))
+    assert.equal(planJson.eventIntent, 'nightly')
+    const outText = readFileSync(ghOutFile, 'utf8')
+    assert.match(outText, /^harness_changed=true$/m)
+    assert.match(outText, /^release_authorized=false$/m)
+
+    // --verify-gate passes when all required linux jobs succeed
+    const allPassNeeds = Object.fromEntries(selectJobs(planJson, 'linux').map((j) => [j.id, { result: 'success' }]))
+    const gateOk = spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--verify-gate',
+      '--platform', 'linux',
+      '--plan', planFile,
+    ], {
+      env: { ...process.env, RESULTS: JSON.stringify(allPassNeeds) },
+      encoding: 'utf8',
+    })
+    assert.equal(gateOk.status, 0, gateOk.stderr)
+
+    // --verify-gate fails closed when plan file is missing
+    const gateMissingPlan = spawnSync(process.execPath, [
+      'scripts/ci-scope.mjs',
+      '--verify-gate',
+      '--platform', 'linux',
+      '--plan', join(tmpDir, 'nonexistent.json'),
+    ], {
+      env: { ...process.env, RESULTS: JSON.stringify(allPassNeeds) },
+      encoding: 'utf8',
+    })
+    assert.equal(gateMissingPlan.status, 1)
+
+    // --audit-coverage succeeds on live repo
+    const auditRun = spawnSync(process.execPath, ['scripts/ci-scope.mjs', '--audit-coverage', '--json'], { encoding: 'utf8' })
+    assert.equal(auditRun.status, 0, auditRun.stderr)
+    assert.equal(JSON.parse(auditRun.stdout).ok, true)
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+
+  // Backward-compatible facade exports remain functional
+  assert.ok(loadHarnessReverseDeps() instanceof Map)
+  assert.equal(selectChecks(['src/main/update.js']).product, true)
+  assert.equal(selectHarnessTargets(['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts']), 'packages/client/ui-diff')
+  assert.deepEqual(parseTargetedHarnessArgs('packages/client/ui-diff'), ['packages/client/ui-diff/'])
+  assert.equal(versionChanged('{"version":"0.3.18"}', '{"version":"0.3.19"}'), true)
+  assert.equal(applyEventScope(selectChecks(['src/main/update.js']), { mainPush: true }).packaging, false)
+  assert.equal(applyReleaseScope(selectChecks(['src/main/update.js']), true).packaging, true)
+})
