@@ -29,9 +29,12 @@ function snapValue(value: number, step: number, reference: number): number {
 }
 
 export function formatStepperValue(value: number, unit?: string): string {
+  const places = decimalPlaces(value);
   if (unit === "$") return dataFunctions.Format({ value, kind: "currency", currency: "USD" });
-  if (unit === "%") return dataFunctions.Format({ value, kind: "percent" });
-  const formatted = dataFunctions.Format({ value });
+  if (unit === "%") {
+    return dataFunctions.Format({ value, kind: "percent", ...(places > 0 ? { decimals: places } : {}) });
+  }
+  const formatted = dataFunctions.Format({ value, ...(places > 3 ? { decimals: places } : {}) });
   if (!unit) return formatted;
   return /^[A-Za-z]/.test(unit) ? `${formatted} ${unit}` : `${formatted}${unit}`;
 }

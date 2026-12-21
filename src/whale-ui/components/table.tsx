@@ -12,6 +12,8 @@ export type TableSortState = { col: number; dir: "asc" | "desc" } | null;
 const shortCell = (value: unknown) =>
   typeof value === "number" || (typeof value === "string" && !/[\r\n]/.test(value) && Array.from(value).length <= 16);
 
+const cellAt = (row: unknown, col: number): unknown => (Array.isArray(row) ? row[col] : undefined);
+
 /** Extract searchable/sortable plain text from primitives, arrays, objects, or Whale UI ElementNodes. */
 export function extractCellText(value: unknown): string {
   if (value == null) return "";
@@ -120,7 +122,7 @@ function TableView(p: {
   const numeric = useMemo(
     () =>
       columns.map((_: string, i: number) => {
-        const values = rows.map((row: unknown[]) => row[i]).filter((value: unknown) => value != null);
+        const values = rows.map((row: unknown) => cellAt(row, i)).filter((value: unknown) => value != null);
         return (
           values.length > 0
           && values.every((value: unknown) =>
@@ -136,12 +138,12 @@ function TableView(p: {
     const needle = searchable ? query.trim().toLowerCase() : "";
     const filtered = needle
       ? indexed.filter(({ row }) =>
-          columns.some((_, colIndex) => extractCellText(row[colIndex]).toLowerCase().includes(needle)))
+          columns.some((_, colIndex) => extractCellText(cellAt(row, colIndex)).toLowerCase().includes(needle)))
       : indexed;
     if (!activeSort) return filtered;
     const { col, dir } = activeSort;
     return [...filtered].sort((left, right) => {
-      const cmp = compareTableCells(left.row[col], right.row[col], dir);
+      const cmp = compareTableCells(cellAt(left.row, col), cellAt(right.row, col), dir);
       return cmp !== 0 ? cmp : left.index - right.index;
     });
   }, [rows, columns, searchable, query, activeSort]);
@@ -261,21 +263,24 @@ function TableView(p: {
             ) : (
               visibleRows.map(({ row, index: originalIndex }) => (
                 <tr key={originalIndex}>
-                  {columns.map((_: string, i: number) => (
-                    <td
-                      key={i}
-                      style={{
-                        textAlign: numeric[i] ? "right" : undefined,
-                        fontVariantNumeric: numeric[i] ? "tabular-nums" : undefined,
-                      }}
-                    >
-                      <div className="whale-table-cell" data-short={shortCell(row[i]) || undefined}>
-                        {typeof row[i] === "object" && row[i] != null && !Array.isArray(row[i]) && !isElementNode(row[i])
-                          ? textValue(row[i])
-                          : p.render(row[i])}
-                      </div>
-                    </td>
-                  ))}
+                  {columns.map((_: string, i: number) => {
+                    const cell = cellAt(row, i);
+                    return (
+                      <td
+                        key={i}
+                        style={{
+                          textAlign: numeric[i] ? "right" : undefined,
+                          fontVariantNumeric: numeric[i] ? "tabular-nums" : undefined,
+                        }}
+                      >
+                        <div className="whale-table-cell" data-short={shortCell(cell) || undefined}>
+                          {typeof cell === "object" && cell != null && !Array.isArray(cell) && !isElementNode(cell)
+                            ? textValue(cell)
+                            : p.render(cell)}
+                        </div>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))
             )}

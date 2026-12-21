@@ -335,14 +335,47 @@ test('Stepper updates bound state via buttons and keyboard arrows, clamps min/ma
     await click([...app.element.querySelectorAll('button')].find(b => b.textContent.trim() === 'Reset'));
     assert.equal(rateOutput.textContent, '0.1');
 
-    // Unit formatting helper checks
+    // Unit formatting helper checks (including fractional percentages)
     assert.equal(ui.formatStepperValue(4, '人'), '4人');
     assert.equal(ui.formatStepperValue(3, 'nights'), '3 nights');
     assert.equal(ui.formatStepperValue(25, '%'), '25%');
+    assert.equal(ui.formatStepperValue(4.5, '%'), '4.5%');
+    assert.equal(ui.formatStepperValue(4.25, '%'), '4.25%');
     assert.match(ui.formatStepperValue(12, '$'), /\$12/);
   } finally {
     if (app) await app.close();
     document.documentElement.lang = prevLang;
+  }
+});
+
+test('Stepper renders fractional percent steps accurately and Table handles malformed/partial rows defensively', async () => {
+  const source = [
+    'root = Col([',
+    '  Stepper($tax, 0, 10, 0.25, "Tax", "%"),',
+    '  Table(["Name", "Amount"], [["Alpha", 10], null, ["Beta"]], true, true)',
+    '])',
+    '$tax = 4.5',
+  ].join('\n');
+  const app = await mounted(source);
+  try {
+    const output = app.element.querySelector('.whale-stepper-value');
+    assert.equal(output.textContent, '4.5%');
+    const [, incBtn] = [...app.element.querySelectorAll('.whale-stepper-btn')];
+    await click(incBtn);
+    assert.equal(output.textContent, '4.75%');
+    await click(incBtn);
+    assert.equal(output.textContent, '5%');
+
+    // Table with null/partial rows renders, sorts, and searches without throwing
+    assert.equal(app.element.querySelectorAll('tbody tr').length, 3);
+    await click(app.element.querySelector('button.whale-table-sort'));
+    assert.equal(app.element.querySelectorAll('tbody tr td:first-child')[0].textContent, 'Alpha');
+    assert.equal(app.element.querySelectorAll('tbody tr td:first-child')[2].textContent, '');
+    await typeInput(app.element.querySelector('.whale-table-search-input'), 'beta');
+    assert.equal(app.element.querySelectorAll('tbody tr').length, 1);
+    assert.equal(app.element.querySelector('tbody tr td:first-child').textContent, 'Beta');
+  } finally {
+    await app.close();
   }
 });
 
