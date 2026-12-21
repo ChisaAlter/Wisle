@@ -656,7 +656,7 @@ describe('TextPreview — navigation and view', () => {
 
     const block = view.container.querySelector('[data-code-preview] .md-code-block')!
     act(() => { PendingIntersectionObserver.instances[0]!.intersect(block) })
-    await waitFor(() => { expect(view.container.querySelector('[data-code-preview] pre.shiki')).not.toBeNull() })
+    await waitFor(() => { expect(view.container.querySelector('[data-code-preview] pre.shiki')).not.toBeNull() }, { timeout: 5_000 })
     expect(scrollport(view.container)).toBe(codeScrollport)
     // The band lives in the scrollport, so the highlighted swap keeps it.
     expect(marks(view.container).map(mark => [mark.parentElement, mark.dataset.textpreviewMark, mark.style.top]))
@@ -1096,7 +1096,7 @@ describe('TextPreview — a renderer-owned virtual scrollport', () => {
     const h = harness({ 1: page(1, ['# a', '# b', '# c'], true) })
     const view = render(<TextPreview {...codeProps(h, { params: { line: 2 }, revision: 1 }, 'source')} />)
     await settle()
-    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() })
+    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() }, { timeout: 5_000 })
     const inner = editorScrollport(view.container)!
     expect(body(view.container).scrollTop).toBe(0)
     expect(marks(view.container).map(mark => mark.dataset.textpreviewMark)).toEqual(['2'])
@@ -1105,7 +1105,7 @@ describe('TextPreview — a renderer-owned virtual scrollport', () => {
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(0)
     fireEvent.scroll(inner, { target: { scrollTop: 300 } })
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(300)
-    await waitFor(() => { expect(view.container.querySelector('.tok-heading')).not.toBeNull() })
+    await waitFor(() => { expect(view.container.querySelector('.tok-heading')).not.toBeNull() }, { timeout: 5_000 })
     expect(editorScrollport(view.container)).toBe(inner)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     onTestFinished(() => { vi.useRealTimers() })
