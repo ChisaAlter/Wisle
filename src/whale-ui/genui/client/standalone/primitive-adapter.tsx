@@ -121,6 +121,10 @@ export function JsonTree({ data, label, copyable, labels }: { data: object | unk
   const toggleLabel = expanded
     ? (labels?.collapseNode ?? t('label.collapseNode'))
     : (labels?.expandNode ?? t('label.expandNode'))
+  const nodeLabel = label ?? 'JSON'
+  const toggleText = toggleLabel.toLowerCase().includes(nodeLabel.toLowerCase())
+    ? toggleLabel
+    : `${toggleLabel} ${nodeLabel}`
   const copyActionLabel = labels?.copyJson ?? t('label.copyJson')
   const copyText = copyStatus === 'copied'
     ? (labels?.copied ?? t('label.copiedDone'))
@@ -136,7 +140,7 @@ export function JsonTree({ data, label, copyable, labels }: { data: object | unk
           aria-expanded={expanded}
           onClick={() => setExpanded(value => !value)}
         >
-          {toggleLabel} {label ?? 'JSON'}
+          {toggleText}
         </button>
         {copyable && (
           <button

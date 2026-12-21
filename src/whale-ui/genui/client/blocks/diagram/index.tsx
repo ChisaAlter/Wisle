@@ -9,13 +9,13 @@
  * @module whale-ui/genui/client/blocks/diagram
  */
 import { renderInline } from '../../inline.ts'
-import { useId, useMemo } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useT, type GenuiTextKey } from '../../i18n/index.ts'
 import type { GenuiDiagram } from '../../spec.ts'
 import { GENUI_LIMITS } from '../../genui-runtime/index.ts'
 import { resolveLayout } from './layout.ts'
 import { attachPoint, center, fanPoint, labelGeometry, orthogonalPath, type Attach, type Box } from './geometry.ts'
-import { resolvePalette, nodeTreatment, edgeStroke, inkAt } from './theme.ts'
+import { isDarkHost, resolvePalette, nodeTreatment, edgeStroke, inkAt } from './theme.ts'
 
 const FONT_SANS = 'var(--dsw-font-family)'
 const FONT_MONO = 'var(--ds-font-family-code)'
@@ -206,12 +206,27 @@ function markerFor(kind: string | undefined, uid: string): string {
   return `${uid}-arrow`
 }
 
+function useDarkHost(): boolean {
+  const [dark, setDark] = useState(isDarkHost)
+  useEffect(() => {
+    setDark(isDarkHost())
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(() => setDark(isDarkHost()))
+    const opts = { attributes: true, attributeFilter: ['data-theme', 'data-ds-dark-theme'] }
+    observer.observe(document.documentElement, opts)
+    if (document.body) observer.observe(document.body, opts)
+    return () => observer.disconnect()
+  }, [])
+  return dark
+}
+
 /** The `diagram` node renderer. */
 export function DiagramNode({ node }: { node: GenuiDiagram }) {
   const t = useT()
   const uid = `genui-diagram-${useId().replace(/:/g, '-')}`
+  const darkHost = useDarkHost()
   // CSS token references follow the surrounding theme without remounting SVG nodes.
-  const palette = useMemo(() => resolvePalette(node.variant, node.theme), [node.variant, node.theme])
+  const palette = useMemo(() => resolvePalette(node.variant, node.theme, darkHost), [node.variant, node.theme, darkHost])
   const layout = useMemo(() => resolveLayout(node, buildParentMap(node.edges ?? [])), [node])
 
   const byId = useMemo(() => new Map(layout.nodes.map(l => [l.node.id, l.box])), [layout])

@@ -20,6 +20,12 @@ const bundle = await build({
       export { generateCompactWhaleGuide, generateWhaleGuide as generateFullGuide } from './runtime/guide.ts';
       export { parseSortableNumber, extractCellText, compareTableCells } from './components/table';
       export { formatStepperValue } from './components/stepper';
+      export { hostPalette, resolvePalette, isDarkHost } from './genui/client/blocks/diagram/theme.ts';
+      export { DiagramNode } from './genui/client/blocks/diagram/index.tsx';
+      export { compileMathExpr, sampleExpr } from './genui/client/safe-math.ts';
+      export { JsonTree } from './genui/client/standalone/primitive-adapter.tsx';
+      export { jsonTreeLabels } from './genui/client/primitive-labels.ts';
+      export { setLocale } from './genui/client/i18n/runtime.ts';
     `,
     sourcefile: 'rich-components-tests.ts',
     resolveDir: base,
@@ -386,4 +392,106 @@ test('styles.css passes vertical-symmetry and focus-outline guards and preserves
   assert.match(css, /:root\[data-density-coarse\] \.whale-stepper-btn \{[^}]*min-height:\s*44px/);
   assert.match(css, /:root\[data-density-coarse\] \.whale-table-sort \{[^}]*min-height:\s*44px/);
   assert.match(css, /:root\[data-density-coarse\] \.whale-table-page-btn \{[^}]*min-height:\s*44px/);
+});
+
+test('Diagram theme follows dark host tokens and editorial variant flips cleanly on live theme changes', async () => {
+  const prevTheme = document.documentElement.dataset.theme;
+  const hadBodyDark = document.body.hasAttribute('data-ds-dark-theme');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    delete document.documentElement.dataset.theme;
+    document.body.removeAttribute('data-ds-dark-theme');
+    assert.equal(ui.isDarkHost(), false);
+    const lightHost = ui.hostPalette(false);
+    const darkHost = ui.hostPalette(true);
+    assert.match(darkHost.paper, /--whale-panel/);
+    assert.doesNotMatch(darkHost.paper, /#ffffff/i, 'dark host fallback must never be white');
+    assert.match(darkHost.paper, /#2d3142/i);
+    assert.match(lightHost.paper, /--whale-panel/);
+
+    assert.equal(ui.resolvePalette('editorial', undefined, false).paper, '#f5f5f5');
+    assert.equal(ui.resolvePalette('editorial', undefined, true).paper, '#2d3142');
+    assert.equal(ui.resolvePalette('editorial', undefined, true).ink, '#f5f5f5');
+
+    const node = {
+      type: 'diagram',
+      kind: 'architecture',
+      variant: 'editorial',
+      nodes: [{ id: 'a', label: 'Gateway', x: 40, y: 40 }],
+      edges: [],
+    };
+    await act(async () => root.render(React.createElement(ui.DiagramNode, { node })));
+    assert.equal(container.querySelector('svg')?.style.background, 'rgb(245, 245, 245)');
+
+    await act(async () => {
+      document.documentElement.dataset.theme = 'dark';
+      await new Promise(resolve => queueMicrotask(resolve));
+    });
+    assert.equal(container.querySelector('svg')?.style.background, 'rgb(45, 49, 66)');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    if (prevTheme === undefined) delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = prevTheme;
+    if (hadBodyDark) document.body.setAttribute('data-ds-dark-theme', '');
+    else document.body.removeAttribute('data-ds-dark-theme');
+  }
+});
+
+test('SafeMath supports hyperbolic sinh, cosh, and tanh with finite guards', () => {
+  const tanhFn = ui.compileMathExpr('tanh(x)');
+  const sinhFn = ui.compileMathExpr('sinh(x)');
+  const coshFn = ui.compileMathExpr('cosh(x)');
+  assert.ok(tanhFn && sinhFn && coshFn);
+  assert.equal(tanhFn(0), 0);
+  assert.equal(sinhFn(0), 0);
+  assert.equal(coshFn(0), 1);
+  assert.ok(Math.abs(tanhFn(1) - Math.tanh(1)) < 1e-12);
+  assert.ok(Math.abs(sinhFn(1.5) - Math.sinh(1.5)) < 1e-12);
+  assert.ok(Math.abs(coshFn(-1.5) - Math.cosh(-1.5)) < 1e-12);
+  assert.ok(Number.isNaN(sinhFn(1000)), 'overflow sinh returns NaN instead of Infinity');
+  assert.ok(Number.isNaN(coshFn(1000)), 'overflow cosh returns NaN instead of Infinity');
+  assert.ok(Number.isNaN(tanhFn(Infinity)), 'non-finite tanh input returns NaN');
+
+  const points = ui.sampleExpr('tanh(x)', -4, 4, 50);
+  assert.equal(points.length, 50);
+  assert.ok(points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && y > -1 && y < 1));
+});
+
+test('JsonTree avoids duplicate JSON label in zh and en while preserving custom labels', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    ui.setLocale('zh');
+    await act(async () => root.render(React.createElement(ui.JsonTree, { data: { ok: true }, label: 'JSON', labels: ui.jsonTreeLabels() })));
+    const zhBtn = container.querySelector('button[aria-expanded]');
+    assert.equal(zhBtn?.textContent, '收起 JSON 节点');
+    await click(zhBtn);
+    assert.equal(zhBtn?.textContent, '展开 JSON 节点');
+
+    ui.setLocale('en');
+    await act(async () => root.render(React.createElement(ui.JsonTree, { data: { ok: true }, label: 'JSON', labels: ui.jsonTreeLabels() })));
+    const enBtn = container.querySelector('button[aria-expanded]');
+    assert.equal(enBtn?.textContent, 'Expand JSON node');
+    await click(enBtn);
+    assert.equal(enBtn?.textContent, 'Collapse JSON node');
+
+    await act(async () => root.render(React.createElement(ui.JsonTree, { data: { ok: true }, label: 'Payload', labels: { ...ui.jsonTreeLabels(), collapseNode: 'Hide', expandNode: 'Show' } })));
+    assert.equal(container.querySelector('button[aria-expanded]')?.textContent, 'Hide Payload');
+  } finally {
+    ui.setLocale('en');
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test('WHALE_UI_GUIDE includes Scene3D.meshes and Blocks.rows nested hints while compact guide stays <= 1500 chars', () => {
+  const compact = ui.generateCompactWhaleGuide();
+  assert.ok(compact.length <= 1500, `compact guide too long: ${compact.length}`);
+  const full = ui.generateFullGuide();
+  assert.match(full, /scene3d:.*meshes:.*shape:"box"\|"sphere"\|"cone"\|"cylinder"\|"torus"/);
+  assert.match(full, /blocks:.*rows:.*cells:\(string\|null\|\{text:string/);
 });

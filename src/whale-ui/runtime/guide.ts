@@ -63,9 +63,13 @@ $radius = 2`,
       'root = Col([Plot({series: [{expr: "sin(x)"}], xMin: -6, xMax: 6})])',
     ],
   });
+  const nestedHints: Record<string, string> = {
+    scene3d: ' // meshes: [{shape:"box"|"sphere"|"cone"|"cylinder"|"torus", color?:string, position?:[x,y,z], rotation?:[rx,ry,rz], scale?:number|[x,y,z], size?:number|[w,h,d]}]',
+    blocks: ' // rows: [{label?:string, cells:(string|null|{text:string, color?:string, tone?:"accent"|"success"|"warning"|"danger"|"muted", sub?:string})[], color?:string, variant?:"fill"|"outline"|"plain"}]',
+  };
   const specialized = Object.entries(genuiSchema).map(([name, schema]) => {
     const fields = Object.entries(schema.fields).map(([field, type]) => `${field}${schema.required.includes(field) ? '' : '?'}:${schema.enums[field] ? schema.enums[field].join('|') : type}`).join(', ');
-    return `${name}: {${fields}}`;
+    return `${name}: {${fields}}${nestedHints[name] ?? ''}`;
   }).join('\n');
   return [
     '## Interactive answers with Whale UI',

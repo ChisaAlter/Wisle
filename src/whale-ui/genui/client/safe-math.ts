@@ -10,7 +10,7 @@
  *   power   := atom ('^' unary)?
  *   atom    := number | variable | constant | func '(' expr ')' | '(' expr ')'
  *   constant: 'pi' | 'e' | 'tau'
- *   func    : sin cos tan asin acos atan sqrt cbrt exp log ln abs floor ceil round min max pow
+ *   func    : sin cos tan asin acos atan sinh cosh tanh sqrt cbrt exp log ln abs floor ceil round min max pow
  */
 
 export interface SafeMathOptions {
@@ -51,6 +51,9 @@ const CONSTANTS: Record<string, number> = {
 const FUNCTIONS: Record<string, (...args: number[]) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan,
   asin: Math.asin, acos: Math.acos, atan: Math.atan,
+  sinh: x => { const y = Math.sinh(x); return Number.isFinite(y) ? y : NaN },
+  cosh: x => { const y = Math.cosh(x); return Number.isFinite(y) ? y : NaN },
+  tanh: x => (Number.isFinite(x) ? Math.tanh(x) : NaN),
   sqrt: Math.sqrt, cbrt: Math.cbrt,
   exp: Math.exp, log: Math.log10, ln: Math.log,
   abs: Math.abs, floor: Math.floor, ceil: Math.ceil, round: Math.round,

@@ -49,16 +49,25 @@ const DARK: DiagramPalette = {
   link: '#6a95d8',
 }
 
+/** Detect whether the surrounding host document is currently in dark appearance. */
+export function isDarkHost(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.documentElement.dataset.theme === 'dark'
+    || document.documentElement.hasAttribute('data-ds-dark-theme')
+    || document.body?.hasAttribute('data-ds-dark-theme') === true
+}
+
 /** Native SVG paint values keep inherited host tokens live across theme changes. */
-export function hostPalette(): DiagramPalette {
-  const accent = 'var(--dsw-alias-state-business-primary, #4f8ef7)'
+export function hostPalette(dark = isDarkHost()): DiagramPalette {
+  const fallback = dark ? DARK : LIGHT
+  const accent = `var(--whale-accent, var(--dsw-alias-state-business-primary, ${fallback.accent}))`
   return {
-    paper: 'var(--dsw-alias-bg-layer-2, #ffffff)',
-    paper2: 'var(--dsw-alias-bg-layer-3, #f5f5f5)',
-    ink: 'var(--dsw-alias-label-primary, #2d3142)',
-    muted: 'var(--dsw-alias-label-secondary, #4f5d75)',
-    soft: 'var(--dsw-alias-label-tertiary, #7a8399)',
-    rule: 'var(--dsw-alias-border-l2, rgba(45,49,66,0.12))',
+    paper: `var(--whale-panel, var(--dsw-alias-bg-layer-2, ${fallback.paper}))`,
+    paper2: `var(--whale-surface, var(--dsw-alias-bg-layer-3, ${fallback.paper2}))`,
+    ink: `var(--whale-fg, var(--dsw-alias-label-primary, ${fallback.ink}))`,
+    muted: `var(--whale-fg-muted, var(--dsw-alias-label-secondary, ${fallback.muted}))`,
+    soft: `var(--whale-fg-faint, var(--dsw-alias-label-tertiary, ${fallback.soft}))`,
+    rule: `var(--whale-border, var(--dsw-alias-border-l2, ${fallback.rule}))`,
     accent,
     accentTint: `color-mix(in srgb, ${accent} 10%, transparent)`,
     link: accent,
@@ -66,10 +75,20 @@ export function hostPalette(): DiagramPalette {
 }
 
 /** Resolve the active palette from variant + optional theme overrides. */
-export function resolvePalette(variant: GenuiDiagramVariant | undefined, theme: GenuiDiagramTheme | undefined): DiagramPalette {
-  // No explicit variant -> follow the host theme; an explicit variant keeps the
-  // editorial skin (that is what the field is for).
-  const base = variant === undefined ? hostPalette() : variant === 'dark' ? DARK : LIGHT
+export function resolvePalette(
+  variant: GenuiDiagramVariant | undefined,
+  theme: GenuiDiagramTheme | undefined,
+  dark = isDarkHost(),
+): DiagramPalette {
+  // No explicit variant -> follow the host theme; `editorial` follows host light/dark;
+  // explicit `light` or `dark` keeps its fixed editorial skin.
+  const base = variant === undefined
+    ? hostPalette(dark)
+    : variant === 'editorial'
+      ? (dark ? DARK : LIGHT)
+      : variant === 'dark'
+        ? DARK
+        : LIGHT
   if (theme === undefined) return base
   return {
     paper: theme.paper ?? base.paper,
