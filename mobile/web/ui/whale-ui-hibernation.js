@@ -107,6 +107,8 @@ export function createWhaleUiHibernationController({
   const targetToEntry = new WeakMap();
   /** @type {IntersectionObserver | null} */
   let observer = null;
+  /** @type {(() => void) | null} */
+  let detachGlobalFocusListeners = null;
   let clock = 0;
 
   /** @param {HibernatableWhaleUiEntry} entry */
@@ -327,6 +329,27 @@ export function createWhaleUiHibernationController({
     return observer;
   }
 
+  function handleParentFocusChange() {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    for (const entry of [...entries]) {
+      if (!entry.iframe || entry.iframe === active) continue;
+      entry.focused = false;
+      reconcile(entry);
+    }
+  }
+
+  function ensureFocusListeners() {
+    if (detachGlobalFocusListeners) return;
+    const doc = typeof document !== 'undefined' ? document : null;
+    const win = typeof window !== 'undefined' ? window : null;
+    doc?.addEventListener?.('focusin', handleParentFocusChange);
+    win?.addEventListener?.('focus', handleParentFocusChange);
+    detachGlobalFocusListeners = () => {
+      doc?.removeEventListener?.('focusin', handleParentFocusChange);
+      win?.removeEventListener?.('focus', handleParentFocusChange);
+    };
+  }
+
   /** @param {HibernatableWhaleUiEntry} entry */
   function register(entry) {
     const height = Math.max(MIN_WHALE_UI_HEIGHT, Number(entry.lastHeight) || DEFAULT_WHALE_UI_HEIGHT);
@@ -346,6 +369,7 @@ export function createWhaleUiHibernationController({
     entries.add(entry);
     targetToEntry.set(entry.cardEl, entry);
     touch(entry);
+    ensureFocusListeners();
     ensureObserver()?.observe(entry.cardEl);
     enforceCap(entry);
   }
@@ -354,6 +378,10 @@ export function createWhaleUiHibernationController({
     if (observer) {
       observer.disconnect();
       observer = null;
+    }
+    if (detachGlobalFocusListeners) {
+      detachGlobalFocusListeners();
+      detachGlobalFocusListeners = null;
     }
     for (const entry of entries) {
       entry.detachFrameListeners?.();

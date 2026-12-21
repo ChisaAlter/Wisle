@@ -244,6 +244,7 @@ function createFakeEnv() {
   };
 
   const byId = new Map();
+  const docListeners = new Map();
   const doc = {
     defaultView: win,
     title: 'Wisle',
@@ -261,8 +262,21 @@ function createFakeEnv() {
     createTextNode(text) {
       return { nodeType: 3, textContent: String(text), children: [], childNodes: [], parentNode: null };
     },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchEvent(event) {
+      const type = typeof event === 'string' ? event : event?.type;
+      for (const fn of [...(docListeners.get(type) || [])]) fn(event);
+      return true;
+    },
   };
   doc.documentElement = new FakeElement('html', doc);
   doc.body = new FakeElement('body', doc);
@@ -1165,4 +1179,49 @@ test('LRU cap bounds active iframes while prioritizing recently interacted and p
   assert.ok(cards[3].card.querySelector('iframe'), 'woken Card 4 must mount an iframe');
   assert.equal(cards[5].card.querySelector('iframe'), null, 'Card 6 must be evicted to maintain active cap');
   assert.equal(activeCount(), WHALE_UI_MAX_ACTIVE_FRAMES);
+});
+
+test('parent-document focusin and window focus hibernate an off-screen iframe after focus leaves without iframe blur', () => {
+  const io = installMockIntersectionObserver();
+  const card = whaleUiCardNode({
+    cardKey: 'tool:sandbox-focus-exit',
+    language: 'whale-ui',
+    program: 'Title("Sandboxed Card")',
+    streaming: false,
+  });
+  const instanceId = 'sess-1:tool:sandbox-focus-exit';
+  const iframe = card.querySelector('iframe');
+  const previewWrap = card.querySelector('.whale-ui-preview');
+  assert.ok(iframe);
+  dispatchViewerMessage(iframe, instanceId, { type: 'ready' });
+  dispatchViewerMessage(iframe, instanceId, { type: 'height', height: 340 });
+
+  // Simulate Chromium clicking inside a sandboxed iframe: document.activeElement === iframe,
+  // no iframe focus/blur events fire on parent.
+  env.doc.activeElement = iframe;
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), iframe, 'focused off-screen iframe must stay alive');
+  assert.equal(card.dataset.hibernated, undefined);
+
+  // Moving focus to #draft in parent document fires focusin without firing blur on iframe.
+  const draft = env.doc.getElementById('draft');
+  env.doc.activeElement = draft;
+  env.doc.dispatchEvent({ type: 'focusin', target: draft });
+  assert.equal(card.querySelector('iframe'), null, 'off-screen iframe must hibernate when parent receives focusin');
+  assert.equal(card.dataset.hibernated, 'true');
+  assert.equal(previewWrap.style.height, '340px');
+
+  // Also verify window focus (e.g. clicking non-focusable parent background -> activeElement = body) reconciles.
+  io.trigger(card, true);
+  const wokenIframe = card.querySelector('iframe');
+  assert.ok(wokenIframe);
+  dispatchViewerMessage(wokenIframe, instanceId, { type: 'ready' });
+  env.doc.activeElement = wokenIframe;
+  io.trigger(card, false);
+  assert.equal(card.querySelector('iframe'), wokenIframe);
+
+  env.doc.activeElement = env.doc.body;
+  env.win.dispatchEvent({ type: 'focus' });
+  assert.equal(card.querySelector('iframe'), null, 'off-screen iframe must hibernate when window regains focus');
+  assert.equal(card.dataset.hibernated, 'true');
 });
