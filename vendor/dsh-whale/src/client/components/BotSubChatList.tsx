@@ -12,6 +12,7 @@ import {
   orderBotChats,
 } from '../../shared/bot-sidebar-logic.js';
 import {
+  SESSION_DRAG_TYPE,
   botsStore,
   useBotsLocale,
   useBotsState,
@@ -141,6 +142,7 @@ function ChatLiveBadge({ live }: { live?: BotChatRow['live'] }) {
 }
 
 function BotChatWorkerRows({
+  bot,
   botId,
   keyPrefix,
   running: rawRunning,
@@ -156,6 +158,7 @@ function BotChatWorkerRows({
   onToggleWorkerMenu,
   onOpenWorkerContextMenu,
 }: {
+  bot: BotRecord;
   botId: string;
   keyPrefix: string;
   running: SidebarWorkerRow[];
@@ -251,6 +254,14 @@ function BotChatWorkerRows({
             data-active={isRowActive ? 'true' : 'false'}
             data-active-worker={active ? 'true' : 'false'}
             data-menu-open={menuOpen ? 'true' : 'false'}
+            draggable={hasSession}
+            onDragStart={worker.sessionId ? (e) => {
+              e.stopPropagation();
+              const dragSessionId = botsStore.prepareSessionDrag(bot, worker.sessionId, 'dsh-bots:worker', label);
+              if (!dragSessionId || !e.dataTransfer) return;
+              e.dataTransfer.effectAllowed = 'copy';
+              e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+            } : undefined}
             primaryDisabled={!hasSession}
             primaryAriaCurrent={isRowActive ? 'page' : undefined}
             primaryTitle={worker.statusText || worker.taskId || label}
@@ -515,6 +526,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
     <div className="dsh-bots-sublist" data-paused={bot.paused ? 'true' : 'false'}>
       {hasVisibleHomeWorkers && (
         <BotChatWorkerRows
+          bot={bot}
           botId={bot.id}
           keyPrefix={`home:${bot.id}`}
           running={homeRunning}
@@ -572,6 +584,14 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
               data-active={isActive ? 'true' : 'false'}
               data-unread={chat.unread ? 'true' : 'false'}
               data-menu-open={menuOpen ? 'true' : 'false'}
+              draggable={Boolean(chat.sessionId)}
+              onDragStart={chat.sessionId ? (e) => {
+                e.stopPropagation();
+                const dragSessionId = botsStore.prepareSessionDrag(bot, chat.sessionId, 'dsh-bots:chat', label);
+                if (!dragSessionId || !e.dataTransfer) return;
+                e.dataTransfer.effectAllowed = 'copy';
+                e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+              } : undefined}
               title={label}
               primaryTitle={label}
               primaryAriaCurrent={isActive ? 'page' : undefined}
@@ -642,6 +662,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
             </SplitRow>
             <BotDisclosure open={hasWorkers && !folded} className="dsh-bots-workers-disclosure">
               <BotChatWorkerRows
+                bot={bot}
                 botId={bot.id}
                 keyPrefix={chatKey}
                 running={(chat.running ?? []) as SidebarWorkerRow[]}

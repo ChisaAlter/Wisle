@@ -151,12 +151,17 @@ function defaultFixtures() {
 function makeHarnessCtx(disposers) {
   const declared = new Set(ALL_SLOT_SPECS);
   const registrations = [];
-  const calls = { openSession: [] };
+  const calls = { openSession: [], addedSessions: [] };
+  const sessionById = {};
   const services = {
     sessions: {
       list: {
-        getSnapshot: () => ({ byId: {} }),
+        getSnapshot: () => ({ byId: sessionById }),
         subscribe: () => () => {},
+      },
+      handleSessionAdded: (summary) => {
+        calls.addedSessions.push(summary);
+        if (summary?.sessionId) sessionById[summary.sessionId] = summary;
       },
     },
     uiWorkspace: { openSession: async (id) => { calls.openSession.push(id); } },
@@ -1842,4 +1847,180 @@ domTest('Issue 2: attention avatar uses yellow dot without border, header suppre
     .find((el) => (el.querySelector('.dsh-bots-card-name')?.textContent || '').includes('鱼鱼'));
   assert.equal(feiyuCardAfter?.querySelector('.dsh-bots-avatar-dot'), null, 'items-only SSE 1->0 must clear sidebar yellow dot');
   assert.doesNotMatch(feiyuCardAfter?.querySelector('.dsh-bots-card-line')?.textContent || '', /项需要你处理/, 'items-only SSE 1->0 must clear sidebar pending text');
+});
+
+domTest('Bot cards, icon tiles, sub-chats, workers, and cold bots drag to SessionTabBar in all sort modes without breaking manual reorder', async (t) => {
+  const makeTransfer = () => {
+    const map = new Map();
+    return {
+      effectAllowed: 'uninitialized',
+      dropEffect: 'none',
+      setData(type, val) { map.set(type, String(val)); },
+      getData(type) { return map.get(type) ?? ''; },
+      get types() { return [...map.keys()]; },
+    };
+  };
+  const fireDrag = async (dom, act, flush, target, type, dataTransfer) => {
+    const evt = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'dataTransfer', { value: dataTransfer });
+    await act(async () => { target.dispatchEvent(evt); });
+    await flush();
+    return evt;
+  };
+
+  // 1. Default non-manual sort (smart) + list mode: bot card, sub-chat row, worker row, and cold bot all drag cleanly.
+  const fixtures = defaultFixtures();
+  fixtures.bots.push({
+    id: 'bot-cold',
+    name: '冷启动鱼',
+    purpose: '未打开过的队友',
+    avatar: 'mascot:W3',
+    avatarColor: '#10b981',
+    paused: false,
+    dotState: 'idle',
+    homeSessionId: null,
+    chatSessionId: null,
+    needsYouCount: 0,
+  });
+  fixtures.chatsByBot['bot-whale'].chats[0].running = [
+    { id: 'w-drag-1', sessionId: 'sess-whale-worker-drag', title: '子代理任务', state: 'running', startedAt: Date.now() - 5000 },
+  ];
+
+  const openedColdBots = [];
+  const reorderedPayloads = [];
+  const { dom, doc, root, act, h, flush, slotComp, host } = createDomHarness(t, {
+    fixtures,
+    rpcOverride: (method, params) => {
+      if (method === 'bots.chat.open' && params?.botId === 'bot-cold') {
+        openedColdBots.push(params.botId);
+        return { sessionId: 'sess-cold-created' };
+      }
+      if (method === 'bots.update' && typeof params?.sidebarOrder === 'number') {
+        reorderedPayloads.push(params);
+        return { ok: true };
+      }
+      return undefined;
+    },
+  });
+
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  await act(async () => {
+    root.render(
+      h('div', null,
+        h('div', { 'data-dsh-session-tabs': '' }, h('div', { 'data-dsh-session-tab': 'sess-conv-1' }, '对话 1')),
+        h(SidebarComp, { wide: true }),
+      ),
+    );
+  });
+  await flush();
+
+  const findCard = (name) => [...doc.querySelectorAll('.dsh-bots-card')]
+    .find((el) => el.querySelector('.dsh-bots-card-name')?.textContent === name);
+  const whaleCard = findCard('鲸鱼娘');
+  const scoutCard = findCard('巡检官');
+  const coldCard = findCard('冷启动鱼');
+  assert.ok(whaleCard && scoutCard && coldCard);
+
+  assert.equal(whaleCard.getAttribute('draggable'), 'true', 'bot card must be draggable in non-manual sort mode');
+  const cardTransfer = makeTransfer();
+  await fireDrag(dom, act, flush, whaleCard, 'dragstart', cardTransfer);
+  assert.equal(cardTransfer.effectAllowed, 'copy');
+  assert.equal(cardTransfer.getData('application/x-dsh-session'), 'sess-whale-home');
+  assert.ok(
+    host.calls.addedSessions.some((s) => s.sessionId === 'sess-whale-home' && s.presentation?.owner === 'dsh-bots:home'),
+    'dragstart must synchronously register managed bot session summary for SessionTabBar',
+  );
+  // Hovering/dropping over sibling card in non-manual sort must NOT trigger reorder.
+  const siblingOver = await fireDrag(dom, act, flush, scoutCard.closest('.dsh-bots-card-wrap'), 'dragover', cardTransfer);
+  assert.equal(siblingOver.defaultPrevented, false, 'non-manual dragover on sibling must not intercept as reorder');
+  await fireDrag(dom, act, flush, whaleCard, 'dragend', cardTransfer);
+  assert.equal(reorderedPayloads.length, 0);
+
+  // Sub-chat row & worker row drag independently with application/x-dsh-session.
+  const subRow = doc.querySelector('.dsh-bots-subrow');
+  assert.ok(subRow, 'sub-chat row must render');
+  assert.equal(subRow.getAttribute('draggable'), 'true');
+  const subTransfer = makeTransfer();
+  await fireDrag(dom, act, flush, subRow, 'dragstart', subTransfer);
+  assert.equal(subTransfer.effectAllowed, 'copy');
+  assert.equal(subTransfer.getData('application/x-dsh-session'), 'sess-whale-side');
+  assert.ok(host.calls.addedSessions.some((s) => s.sessionId === 'sess-whale-side' && s.presentation?.owner === 'dsh-bots:chat'));
+
+  const workerRow = doc.querySelector('.dsh-bots-worker-row');
+  assert.ok(workerRow, 'worker row must render');
+  assert.equal(workerRow.getAttribute('draggable'), 'true');
+  const workerTransfer = makeTransfer();
+  await fireDrag(dom, act, flush, workerRow, 'dragstart', workerTransfer);
+  assert.equal(workerTransfer.effectAllowed, 'copy');
+  assert.equal(workerTransfer.getData('application/x-dsh-session'), 'sess-whale-worker-drag');
+  assert.ok(host.calls.addedSessions.some((s) => s.sessionId === 'sess-whale-worker-drag' && s.presentation?.owner === 'dsh-bots:worker'));
+
+  // Cold bot without chatSessionId sets application/x-dsh-bot and dropping on [data-dsh-session-tabs] opens its home chat.
+  assert.equal(coldCard.getAttribute('draggable'), 'true');
+  const coldTransfer = makeTransfer();
+  await fireDrag(dom, act, flush, coldCard, 'dragstart', coldTransfer);
+  assert.equal(coldTransfer.getData('application/x-dsh-session'), '');
+  assert.equal(coldTransfer.getData('application/x-dsh-bot'), 'bot-cold');
+  const tabBar = doc.querySelector('[data-dsh-session-tabs]');
+  const coldOver = await fireDrag(dom, act, flush, tabBar, 'dragover', coldTransfer);
+  assert.equal(coldOver.defaultPrevented, true, 'cold bot dragover on tab bar must be accepted');
+  assert.equal(coldTransfer.dropEffect, 'copy');
+  await fireDrag(dom, act, flush, tabBar, 'drop', coldTransfer);
+  assert.deepEqual(openedColdBots, ['bot-cold']);
+});
+
+domTest('Bot icon tiles in manual sort drag to SessionTabBar with copyMove and preserve sibling reorder', async (t) => {
+  const makeTransfer = () => {
+    const map = new Map();
+    return {
+      effectAllowed: 'uninitialized',
+      dropEffect: 'none',
+      setData(type, val) { map.set(type, String(val)); },
+      getData(type) { return map.get(type) ?? ''; },
+      get types() { return [...map.keys()]; },
+    };
+  };
+  const fireDrag = async (dom, act, flush, target, type, dataTransfer) => {
+    const evt = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'dataTransfer', { value: dataTransfer });
+    await act(async () => { target.dispatchEvent(evt); });
+    await flush();
+    return evt;
+  };
+
+  const manualFixtures = defaultFixtures();
+  manualFixtures.botSidebarView = { sortBy: 'manual', displayMode: 'icons', hidePausedBots: false, hideSleepingWorkers: false };
+  const manualReorders = [];
+  const harness2 = createDomHarness(t, {
+    fixtures: manualFixtures,
+    rpcOverride: (method, params) => {
+      if (method === 'bots.update' && typeof params?.sidebarOrder === 'number') {
+        manualReorders.push(params);
+        return { ok: true };
+      }
+      return undefined;
+    },
+  });
+  const SidebarComp2 = harness2.slotComp((d) => d.name === 'sidebar.sections.before');
+  await harness2.act(async () => {
+    harness2.root.render(harness2.h(SidebarComp2, { wide: true }));
+  });
+  await harness2.flush();
+
+  const tiles = [...harness2.doc.querySelectorAll('.dsh-bots-icon-tile')];
+  assert.equal(tiles.length, 2);
+  assert.equal(tiles[0].getAttribute('draggable'), 'true');
+  const tileTransfer = makeTransfer();
+  await fireDrag(harness2.dom, harness2.act, harness2.flush, tiles[0], 'dragstart', tileTransfer);
+  assert.equal(tileTransfer.effectAllowed, 'copyMove');
+  assert.equal(tileTransfer.getData('application/x-dsh-session'), 'sess-whale-home');
+  assert.ok(harness2.host.calls.addedSessions.some((s) => s.sessionId === 'sess-whale-home'));
+  const targetWrap = tiles[1].closest('.dsh-bots-icon-tile-wrap');
+  const overEvt = await fireDrag(harness2.dom, harness2.act, harness2.flush, targetWrap, 'dragover', tileTransfer);
+  assert.equal(overEvt.defaultPrevented, true);
+  assert.equal(tileTransfer.dropEffect, 'move');
+  await fireDrag(harness2.dom, harness2.act, harness2.flush, targetWrap, 'drop', tileTransfer);
+  assert.ok(manualReorders.length >= 2, 'manual sort sibling drop must still persist sidebarOrder via bots.update');
+  const orderedIds = manualReorders.sort((a, b) => a.sidebarOrder - b.sidebarOrder).map((p) => p.botId);
+  assert.deepEqual(orderedIds, ['bot-scout', 'bot-whale'], 'manual sort sibling drop must move dragged tile after target');
 });

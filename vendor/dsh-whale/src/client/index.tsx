@@ -35,7 +35,7 @@ import {
   type FocusSessionSummary,
   type FocusWorkspaceView,
 } from './store/bot-fork-focus';
-import { botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
+import { BOT_DRAG_TYPE, SESSION_DRAG_TYPE, botsStore, type BotSessionOpenOptions, type HandToBotWorkspace } from './store/bots-store';
 import { readOptionalService, watchOptionalServices } from './store/ctx-service';
 import { parsePeerEntityId } from './store/peer-routing';
 import type { BotRecord } from './store/rpc';
@@ -474,7 +474,7 @@ function resyncSessionViaHost(
   }
 }
 
-function openSessionViaHost(
+function ensureSessionRegisteredViaHost(
   ctx: HarnessClientContext,
   sessions: SessionsServiceLike | undefined,
   sessionId: string,
@@ -486,12 +486,26 @@ function openSessionViaHost(
   }
   // Managed Whale bot sessions are intentionally filtered from ordinary `session/list`
   // surfaces (7-surface zero-leak invariant). Register a managed presentation-owned summary
-  // on demand so `SessionManager.resolveTarget` can retain and route the session directly
-  // without leaking it into ordinary sidebar/tab/workspace lists.
-  const existingRow = sessions?.list?.getSnapshot?.()?.byId?.[id];
-  if (!existingRow && typeof sessions?.handleSessionAdded === 'function') {
-    sessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
+  // on demand so `SessionManager.resolveTarget` and `SessionTabBar` drop targets can retain
+  // and route the session directly without leaking it into ordinary sidebar/workspace lists.
+  const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
+  const existingRow = liveSessions?.list?.getSnapshot?.()?.byId?.[id];
+  if (!existingRow && typeof liveSessions?.handleSessionAdded === 'function') {
+    liveSessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
   }
+}
+
+function openSessionViaHost(
+  ctx: HarnessClientContext,
+  sessions: SessionsServiceLike | undefined,
+  sessionId: string,
+  options?: BotSessionOpenOptions,
+): void {
+  const id = String(sessionId ?? '').trim();
+  if (!id) {
+    return;
+  }
+  ensureSessionRegisteredViaHost(ctx, sessions, id, options);
   const uiWorkspace = readOptionalService<{ openSession?: (sid: string) => Promise<void> | void }>(ctx, 'uiWorkspace');
   const tryOpen = () => Promise.resolve().then(() => {
     if (typeof uiWorkspace?.openSession === 'function') {
@@ -907,6 +921,7 @@ export function apply(ctx: HarnessClientContext): void {
 
   botsStore.bindHost({
     openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
+    ensureSessionRegistered: (sessionId, options) => ensureSessionRegisteredViaHost(ctx, sessions, sessionId, options),
     resyncSession: (sessionId, options) => resyncSessionViaHost(ctx, sessions, sessionId, options),
     selectPanel: (panelId) => {
       try {
@@ -1640,9 +1655,33 @@ export function apply(ctx: HarnessClientContext): void {
       win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__ = defaultFocusMainComposer;
     }
 
+    const isColdBotTabDrop = (event: globalThis.DragEvent): boolean => {
+      const types = event.dataTransfer?.types;
+      if (!types) return false;
+      const list = Array.from(types);
+      if (!list.includes(BOT_DRAG_TYPE) || list.includes(SESSION_DRAG_TYPE)) return false;
+      const target = event.target as Element | null;
+      return Boolean(target && typeof target.closest === 'function' && target.closest('[data-dsh-session-tabs]'));
+    };
+    const handleColdBotTabDragOver = (event: globalThis.DragEvent) => {
+      if (!isColdBotTabDrop(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    };
+    const handleColdBotTabDrop = (event: globalThis.DragEvent) => {
+      if (!isColdBotTabDrop(event)) return;
+      event.preventDefault();
+      const botId = event.dataTransfer?.getData(BOT_DRAG_TYPE)?.trim();
+      if (botId) {
+        void botsStore.openBotHome(botId);
+      }
+    };
+
     win.addEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
     win.addEventListener?.(FLASH_CHAT_PANE_EVENT, handleFlashChatPane);
     win.addEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
+    document?.addEventListener?.('dragover', handleColdBotTabDragOver);
+    document?.addEventListener?.('drop', handleColdBotTabDrop);
 
     return () => {
       for (const tid of [...activeTimers]) {
@@ -1653,6 +1692,8 @@ export function apply(ctx: HarnessClientContext): void {
       win.removeEventListener?.(PREFILL_CHAT_DRAFT_EVENT, handlePrefillDraft);
       win.removeEventListener?.(FLASH_CHAT_PANE_EVENT, handleFlashChatPane);
       win.removeEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
+      document?.removeEventListener?.('dragover', handleColdBotTabDragOver);
+      document?.removeEventListener?.('drop', handleColdBotTabDrop);
 
       if (win.__dshWhaleOpen === openDefaultBot) {
         if (previousOpen !== undefined) {

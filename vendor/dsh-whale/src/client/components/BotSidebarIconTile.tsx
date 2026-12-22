@@ -16,6 +16,8 @@ import {
   resolveBotRowActivityLine,
 } from '../../shared/bot-sidebar-logic.js';
 import {
+  BOT_DRAG_TYPE,
+  SESSION_DRAG_TYPE,
   botsStore,
   resolveBotAvatarDotState,
   useBotsLocale,
@@ -70,6 +72,7 @@ export function BotSidebarIconTile({
   const zh = locale === 'zh-CN';
   const activeBotId = useBotsState((state) => state.activeBotId);
   const activeGroupId = useBotsState((state) => state.activeGroupId);
+  const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
 
@@ -196,6 +199,11 @@ export function BotSidebarIconTile({
   };
 
   const isActive = activeBotId === bot.id && !activeGroupId;
+  const homeChat = useMemo(
+    () => (chatTree?.chats ?? []).find((chat) => chat.origin === 'home' && !chat.closed) ?? null,
+    [chatTree?.chats],
+  );
+  const homeSessionId = bot.chatSessionId ?? bot.homeSessionId ?? homeChat?.sessionId ?? homeChat?.chatId ?? null;
   const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} · ${lineText}` : bot.name;
 
@@ -210,8 +218,26 @@ export function BotSidebarIconTile({
       <div
         ref={tileRef}
         className="dsh-bots-icon-tile"
-        draggable={manualSort && !renaming}
-        onDragStart={() => onDragStart?.(bot.id)}
+        draggable={!renaming}
+        onDragStart={(e) => {
+          clearHoverTimers();
+          setHoverRect(null);
+          const dragSessionId = botsStore.prepareSessionDrag(bot, homeSessionId, 'dsh-bots:home');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = manualSort ? 'copyMove' : 'copy';
+            if (dragSessionId) {
+              e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+            } else {
+              e.dataTransfer.setData(BOT_DRAG_TYPE, bot.id);
+            }
+            if (manualSort) {
+              e.dataTransfer.setData('text/plain', dragSessionId ?? bot.id);
+            }
+          }
+          if (manualSort) {
+            onDragStart?.(bot.id);
+          }
+        }}
         onDragEnd={onDragEnd}
         data-active={isActive ? 'true' : 'false'}
         data-unread={bot.unread ? 'true' : 'false'}

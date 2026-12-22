@@ -115,8 +115,12 @@ export interface BotSessionOpenOptions {
   originPlatform?: string | null;
 }
 
+export const SESSION_DRAG_TYPE = 'application/x-dsh-session';
+export const BOT_DRAG_TYPE = 'application/x-dsh-bot';
+
 export interface BotsHostBridge {
   openSession?: (sessionId: string, options?: BotSessionOpenOptions) => void;
+  ensureSessionRegistered?: (sessionId: string, options?: BotSessionOpenOptions) => void;
   resyncSession?: (sessionId: string, options?: BotSessionOpenOptions) => void;
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
   openGlobalSettings?: () => void;
@@ -2355,6 +2359,23 @@ class BotsStore {
       if (!known && seq === this.selectionSeq && this.state.activeBotId === botId) this.setState({ activeBotId: null });
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     }
+  }
+
+  prepareSessionDrag(
+    bot: BotRecord,
+    rawSessionId?: string | null,
+    owner = 'dsh-bots:home',
+    displayTitle?: string,
+  ): string | null {
+    const uiSid = resolveBotUiSessionId(bot, rawSessionId ?? resolveKnownBotSession(bot));
+    if (!uiSid) return null;
+    const openOpts = buildOpenSessionOptions(bot, bot.id, owner);
+    const trimmedTitle = typeof displayTitle === 'string' ? displayTitle.trim() : '';
+    if (trimmedTitle) {
+      openOpts.botName = trimmedTitle;
+    }
+    this.host.ensureSessionRegistered?.(uiSid, openOpts);
+    return uiSid;
   }
 
   openBotChat(botId: string, sessionId: string): void {

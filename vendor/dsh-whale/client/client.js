@@ -3293,6 +3293,8 @@ async function sweepQuietBotChats(openTabSessionIds) {
 }
 
 // vendor/dsh-whale/src/client/store/bots-store.ts
+var SESSION_DRAG_TYPE = "application/x-dsh-session";
+var BOT_DRAG_TYPE = "application/x-dsh-bot";
 function buildBotSessionIndex(bots, chatsByBot) {
   const index = /* @__PURE__ */ new Map();
   for (const bot of bots) {
@@ -5066,6 +5068,17 @@ var BotsStore = class {
       if (!known && seq === this.selectionSeq && this.state.activeBotId === botId) this.setState({ activeBotId: null });
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
     }
+  }
+  prepareSessionDrag(bot, rawSessionId, owner = "dsh-bots:home", displayTitle) {
+    const uiSid = resolveBotUiSessionId(bot, rawSessionId ?? resolveKnownBotSession(bot));
+    if (!uiSid) return null;
+    const openOpts = buildOpenSessionOptions(bot, bot.id, owner);
+    const trimmedTitle = typeof displayTitle === "string" ? displayTitle.trim() : "";
+    if (trimmedTitle) {
+      openOpts.botName = trimmedTitle;
+    }
+    this.host.ensureSessionRegistered?.(uiSid, openOpts);
+    return uiSid;
   }
   openBotChat(botId, sessionId) {
     this.selectionSeq += 1;
@@ -32180,6 +32193,7 @@ function ChatLiveBadge({ live }) {
   return /* @__PURE__ */ (0, import_jsx_runtime40.jsx)("span", { className: "dsh-bots-subrow-badge", "data-live": tone });
 }
 function BotChatWorkerRows({
+  bot,
   botId,
   keyPrefix,
   running: rawRunning,
@@ -32245,6 +32259,14 @@ function BotChatWorkerRows({
           "data-active": isRowActive ? "true" : "false",
           "data-active-worker": active ? "true" : "false",
           "data-menu-open": menuOpen ? "true" : "false",
+          draggable: hasSession,
+          onDragStart: worker.sessionId ? (e) => {
+            e.stopPropagation();
+            const dragSessionId = botsStore.prepareSessionDrag(bot, worker.sessionId, "dsh-bots:worker", label);
+            if (!dragSessionId || !e.dataTransfer) return;
+            e.dataTransfer.effectAllowed = "copy";
+            e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+          } : void 0,
           primaryDisabled: !hasSession,
           primaryAriaCurrent: isRowActive ? "page" : void 0,
           primaryTitle: worker.statusText || worker.taskId || label,
@@ -32446,6 +32468,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
     hasVisibleHomeWorkers && /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(
       BotChatWorkerRows,
       {
+        bot,
         botId: bot.id,
         keyPrefix: `home:${bot.id}`,
         running: homeRunning,
@@ -32497,6 +32520,14 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
             "data-active": isActive ? "true" : "false",
             "data-unread": chat.unread ? "true" : "false",
             "data-menu-open": menuOpen ? "true" : "false",
+            draggable: Boolean(chat.sessionId),
+            onDragStart: chat.sessionId ? (e) => {
+              e.stopPropagation();
+              const dragSessionId = botsStore.prepareSessionDrag(bot, chat.sessionId, "dsh-bots:chat", label);
+              if (!dragSessionId || !e.dataTransfer) return;
+              e.dataTransfer.effectAllowed = "copy";
+              e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+            } : void 0,
             title: label,
             primaryTitle: label,
             primaryAriaCurrent: isActive ? "page" : void 0,
@@ -32566,6 +32597,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
         /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(BotDisclosure, { open: hasWorkers && !folded, className: "dsh-bots-workers-disclosure", children: /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(
           BotChatWorkerRows,
           {
+            bot,
             botId: bot.id,
             keyPrefix: chatKey,
             running: chat.running ?? [],
@@ -33344,8 +33376,26 @@ function BotSidebarCard({
           {
             ref: cardRef,
             className: "dsh-bots-card",
-            draggable: manualSort && !renaming,
-            onDragStart: () => onDragStart?.(bot.id),
+            draggable: !renaming,
+            onDragStart: (e) => {
+              clearHoverTimers();
+              setHoverRect(null);
+              const dragSessionId = botsStore.prepareSessionDrag(bot, homeSessionId, "dsh-bots:home");
+              if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = manualSort ? "copyMove" : "copy";
+                if (dragSessionId) {
+                  e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+                } else {
+                  e.dataTransfer.setData(BOT_DRAG_TYPE, bot.id);
+                }
+                if (manualSort) {
+                  e.dataTransfer.setData("text/plain", dragSessionId ?? bot.id);
+                }
+              }
+              if (manualSort) {
+                onDragStart?.(bot.id);
+              }
+            },
             onDragEnd,
             "data-active": parentActive ? "true" : "false",
             "data-has-active-child": hasActiveChild ? "true" : "false",
@@ -33580,6 +33630,7 @@ function BotSidebarIconTile({
   const zh = locale === "zh-CN";
   const activeBotId = useBotsState((state) => state.activeBotId);
   const activeGroupId = useBotsState((state) => state.activeGroupId);
+  const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
   const needsYouCount = useBotsState((state) => state.needsYou[bot.id] ?? bot.needsYouCount ?? 0);
   const startingSessionIds = useBotsState((state) => state.startingSessionIds);
   const tileRef = (0, import_react41.useRef)(null);
@@ -33685,6 +33736,11 @@ function BotSidebarIconTile({
     }
   };
   const isActive = activeBotId === bot.id && !activeGroupId;
+  const homeChat = (0, import_react41.useMemo)(
+    () => (chatTree?.chats ?? []).find((chat) => chat.origin === "home" && !chat.closed) ?? null,
+    [chatTree?.chats]
+  );
+  const homeSessionId = bot.chatSessionId ?? bot.homeSessionId ?? homeChat?.sessionId ?? homeChat?.chatId ?? null;
   const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} \xB7 ${lineText}` : bot.name;
   return /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)(
@@ -33701,8 +33757,26 @@ function BotSidebarIconTile({
           {
             ref: tileRef,
             className: "dsh-bots-icon-tile",
-            draggable: manualSort && !renaming,
-            onDragStart: () => onDragStart?.(bot.id),
+            draggable: !renaming,
+            onDragStart: (e) => {
+              clearHoverTimers();
+              setHoverRect(null);
+              const dragSessionId = botsStore.prepareSessionDrag(bot, homeSessionId, "dsh-bots:home");
+              if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = manualSort ? "copyMove" : "copy";
+                if (dragSessionId) {
+                  e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+                } else {
+                  e.dataTransfer.setData(BOT_DRAG_TYPE, bot.id);
+                }
+                if (manualSort) {
+                  e.dataTransfer.setData("text/plain", dragSessionId ?? bot.id);
+                }
+              }
+              if (manualSort) {
+                onDragStart?.(bot.id);
+              }
+            },
             onDragEnd,
             "data-active": isActive ? "true" : "false",
             "data-unread": bot.unread ? "true" : "false",
@@ -34530,19 +34604,19 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   const handleDragOverBot = (targetId, event) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
     const rect = event.currentTarget.getBoundingClientRect();
     const isBefore = isIconsMode ? event.clientX - rect.left < rect.width / 2 : event.clientY - rect.top < rect.height / 2;
     setDropTarget({ botId: targetId, position: isBefore ? "before" : "after" });
   };
   const handleDropBot = (targetId, event) => {
+    if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
-    if (draggingBotId && draggingBotId !== targetId) {
-      const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
-      const idx = ids.indexOf(targetId);
-      if (idx >= 0) {
-        ids.splice(dropTarget?.position === "after" ? idx + 1 : idx, 0, draggingBotId);
-        void botsStore.reorderBots(ids);
-      }
+    const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
+    const idx = ids.indexOf(targetId);
+    if (idx >= 0) {
+      ids.splice(dropTarget?.position === "after" ? idx + 1 : idx, 0, draggingBotId);
+      void botsStore.reorderBots(ids);
     }
     setDraggingBotId(null);
     setDropTarget(null);
@@ -34683,6 +34757,11 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
                   "data-display-mode": displayMode,
                   "data-sidebar-nested-scroller": "",
                   style: { maxHeight: effectiveMaxHeight ? `${effectiveMaxHeight}px` : "40vh" },
+                  onDragLeave: (e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setDropTarget(null);
+                    }
+                  },
                   children: isIconsMode ? /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)(import_jsx_runtime43.Fragment, { children: [
                     /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("div", { className: "dsh-bots-icon-grid", "data-display-mode": "icons", children: visibleRows.map(({ entry, match }) => {
                       if (entry.kind === "group") {
@@ -35408,15 +35487,23 @@ function resyncSessionViaHost(ctx, sessions, sessionId, options) {
     void boundSession.resync();
   }
 }
+function ensureSessionRegisteredViaHost(ctx, sessions, sessionId, options) {
+  const id = String(sessionId ?? "").trim();
+  if (!id) {
+    return;
+  }
+  const liveSessions = readOptionalService(ctx, "sessions") ?? sessions;
+  const existingRow = liveSessions?.list?.getSnapshot?.()?.byId?.[id];
+  if (!existingRow && typeof liveSessions?.handleSessionAdded === "function") {
+    liveSessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
+  }
+}
 function openSessionViaHost(ctx, sessions, sessionId, options) {
   const id = String(sessionId ?? "").trim();
   if (!id) {
     return;
   }
-  const existingRow = sessions?.list?.getSnapshot?.()?.byId?.[id];
-  if (!existingRow && typeof sessions?.handleSessionAdded === "function") {
-    sessions.handleSessionAdded(buildManagedBotSessionSummary(id, options));
-  }
+  ensureSessionRegisteredViaHost(ctx, sessions, id, options);
   const uiWorkspace = readOptionalService(ctx, "uiWorkspace");
   const tryOpen = () => Promise.resolve().then(() => {
     if (typeof uiWorkspace?.openSession === "function") {
@@ -35757,6 +35844,7 @@ function apply(ctx) {
   };
   botsStore.bindHost({
     openSession: (sessionId, options) => openSessionViaHost(ctx, sessions, sessionId, options),
+    ensureSessionRegistered: (sessionId, options) => ensureSessionRegisteredViaHost(ctx, sessions, sessionId, options),
     resyncSession: (sessionId, options) => resyncSessionViaHost(ctx, sessions, sessionId, options),
     selectPanel: (panelId) => {
       try {
@@ -36378,9 +36466,32 @@ function apply(ctx) {
     if (typeof previousFocusComposerHook !== "function") {
       win.__DSH_BOTS_FOCUS_MAIN_COMPOSER__ = defaultFocusMainComposer;
     }
+    const isColdBotTabDrop = (event) => {
+      const types = event.dataTransfer?.types;
+      if (!types) return false;
+      const list = Array.from(types);
+      if (!list.includes(BOT_DRAG_TYPE) || list.includes(SESSION_DRAG_TYPE)) return false;
+      const target = event.target;
+      return Boolean(target && typeof target.closest === "function" && target.closest("[data-dsh-session-tabs]"));
+    };
+    const handleColdBotTabDragOver = (event) => {
+      if (!isColdBotTabDrop(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    };
+    const handleColdBotTabDrop = (event) => {
+      if (!isColdBotTabDrop(event)) return;
+      event.preventDefault();
+      const botId = event.dataTransfer?.getData(BOT_DRAG_TYPE)?.trim();
+      if (botId) {
+        void botsStore.openBotHome(botId);
+      }
+    };
     win.addEventListener?.(PREFILL_CHAT_DRAFT_EVENT3, handlePrefillDraft);
     win.addEventListener?.(FLASH_CHAT_PANE_EVENT3, handleFlashChatPane);
     win.addEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
+    document?.addEventListener?.("dragover", handleColdBotTabDragOver);
+    document?.addEventListener?.("drop", handleColdBotTabDrop);
     return () => {
       for (const tid of [...activeTimers]) {
         clearTrackedTimer(tid);
@@ -36390,6 +36501,8 @@ function apply(ctx) {
       win.removeEventListener?.(PREFILL_CHAT_DRAFT_EVENT3, handlePrefillDraft);
       win.removeEventListener?.(FLASH_CHAT_PANE_EVENT3, handleFlashChatPane);
       win.removeEventListener?.(HAND_TO_BOT_EVENT, handleHandToBot);
+      document?.removeEventListener?.("dragover", handleColdBotTabDragOver);
+      document?.removeEventListener?.("drop", handleColdBotTabDrop);
       if (win.__dshWhaleOpen === openDefaultBot) {
         if (previousOpen !== void 0) {
           win.__dshWhaleOpen = previousOpen;

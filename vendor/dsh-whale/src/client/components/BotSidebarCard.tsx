@@ -23,6 +23,8 @@ import {
   resolveBotRowActivityLine,
 } from '../../shared/bot-sidebar-logic.js';
 import {
+  BOT_DRAG_TYPE,
+  SESSION_DRAG_TYPE,
   botsStore,
   isBotHostSwitchAvailable,
   resolveBotAvatarDotState,
@@ -743,8 +745,26 @@ export function BotSidebarCard({
       <SplitRow
         ref={cardRef}
         className="dsh-bots-card"
-        draggable={manualSort && !renaming}
-        onDragStart={() => onDragStart?.(bot.id)}
+        draggable={!renaming}
+        onDragStart={(e) => {
+          clearHoverTimers();
+          setHoverRect(null);
+          const dragSessionId = botsStore.prepareSessionDrag(bot, homeSessionId, 'dsh-bots:home');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = manualSort ? 'copyMove' : 'copy';
+            if (dragSessionId) {
+              e.dataTransfer.setData(SESSION_DRAG_TYPE, dragSessionId);
+            } else {
+              e.dataTransfer.setData(BOT_DRAG_TYPE, bot.id);
+            }
+            if (manualSort) {
+              e.dataTransfer.setData('text/plain', dragSessionId ?? bot.id);
+            }
+          }
+          if (manualSort) {
+            onDragStart?.(bot.id);
+          }
+        }}
         onDragEnd={onDragEnd}
         data-active={parentActive ? 'true' : 'false'}
         data-has-active-child={hasActiveChild ? 'true' : 'false'}

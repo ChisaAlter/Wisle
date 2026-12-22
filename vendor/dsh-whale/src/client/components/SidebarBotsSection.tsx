@@ -647,6 +647,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const handleDragOverBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
     if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     const rect = event.currentTarget.getBoundingClientRect();
     const isBefore = isIconsMode
       ? event.clientX - rect.left < rect.width / 2
@@ -655,14 +656,13 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   };
 
   const handleDropBot = (targetId: string, event: DragEvent<HTMLDivElement>) => {
+    if (!draggingBotId || draggingBotId === targetId) return;
     event.preventDefault();
-    if (draggingBotId && draggingBotId !== targetId) {
-      const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
-      const idx = ids.indexOf(targetId);
-      if (idx >= 0) {
-        ids.splice(dropTarget?.position === 'after' ? idx + 1 : idx, 0, draggingBotId);
-        void botsStore.reorderBots(ids);
-      }
+    const ids = bots.map((b) => b.id).filter((id) => id !== draggingBotId);
+    const idx = ids.indexOf(targetId);
+    if (idx >= 0) {
+      ids.splice(dropTarget?.position === 'after' ? idx + 1 : idx, 0, draggingBotId);
+      void botsStore.reorderBots(ids);
     }
     setDraggingBotId(null);
     setDropTarget(null);
@@ -812,6 +812,11 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                 data-display-mode={displayMode}
                 data-sidebar-nested-scroller=""
                 style={{ maxHeight: effectiveMaxHeight ? `${effectiveMaxHeight}px` : '40vh' }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setDropTarget(null);
+                  }
+                }}
               >
                 {isIconsMode ? (
                   <>
