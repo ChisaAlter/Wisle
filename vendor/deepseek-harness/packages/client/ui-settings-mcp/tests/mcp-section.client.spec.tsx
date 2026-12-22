@@ -107,6 +107,34 @@ function pickTransport(dialog: HTMLElement, optionLabel: string): void {
 }
 
 describe('McpSection', () => {
+  it('keeps the current import source and only counts confirmed replacements', async () => {
+    const cursor = deferred<{ mcp: { id: string }[] }>()
+    vi.stubGlobal('shell', { scanIdeImport: () => cursor.promise, applyIdeImport: vi.fn() })
+    try {
+      render(<McpSection {...props({ list: async () => ({ servers: [managedStdio] }) })} />)
+      await screen.findByText('github')
+      fireEvent.click(screen.getByRole('button', { name: en.importAction }))
+      const dialog = within(await screen.findByRole('dialog', { name: en.importTitle }))
+      fireEvent.click(dialog.getByText(en.importSourceJson))
+      fireEvent.change(dialog.getByLabelText(en.importJsonLabel), {
+        target: { value: JSON.stringify({ mcpServers: { 'github-id': { command: 'local-test' } } }) },
+      })
+      await act(async () => { cursor.resolve({ mcp: [{ id: 'stale' }] }) })
+      expect(dialog.queryByText('stale')).toBeNull()
+      const row = dialog.getByRole<HTMLInputElement>('checkbox', { name: /github-id/ })
+      expect(row.disabled).toBe(true)
+      const overwrite = dialog.getByLabelText(en.importOverwrite)
+      fireEvent.click(overwrite)
+      fireEvent.click(row)
+      expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Import selected (1)' }).disabled).toBe(false)
+      fireEvent.click(overwrite)
+      expect(row.checked).toBe(false)
+      expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Import selected (0)' }).disabled).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('searches name, ID, command, and URL and filters by enabled state', async () => {
     render(<McpSection {...props({ list: async () => ({ servers: [managedStdio, compositionHttp] }) })} />)
     const search = await screen.findByRole('searchbox', { name: en.search })

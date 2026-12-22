@@ -113,6 +113,7 @@ class DesktopPlatformView {
     if (!owner || owner.isDestroyed() || (trackedContents && trackedContents.isDestroyed?.())) return;
     const generation = this.generation;
     this.owner = owner;
+    this.bounds = bounds;
     const closeOwnedView = () => { if (generation === this.generation) this.close(); };
     const navigateOwner = (_event, _url, isInPlace, isMainFrame) => {
       if (isMainFrame && !isInPlace) closeOwnedView();
@@ -137,7 +138,7 @@ class DesktopPlatformView {
     });
     view.setVisible(false);
     owner.contentView.addChildView(view);
-    view.setBounds(bounds);
+    view.setBounds(this.bounds);
     try {
       await loadPlatformDocument(view, account, page);
     } catch (error) {
@@ -147,7 +148,11 @@ class DesktopPlatformView {
     if (generation === this.generation && this.view === view) view.setVisible(true);
   }
 
-  setBounds(bounds) { this.view?.setBounds(bounds); }
+  /** @param {Electron.Rectangle} bounds */
+  setBounds(bounds) {
+    this.bounds = bounds;
+    this.view?.setBounds(bounds);
+  }
 
   /** Return prepared credentials + locale only to the current Platform main frame. */
   bootstrap(event) {

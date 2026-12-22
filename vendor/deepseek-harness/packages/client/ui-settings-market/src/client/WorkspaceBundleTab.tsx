@@ -2,7 +2,7 @@
  * Workspace Bundle tab + Export Bundle & Import from IDE modals for Settings Market.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Button,
   IconRefreshOutline16,
@@ -387,19 +387,26 @@ export function ExportBundleModal({
   onNotify,
 }: ExportBundleModalProps): ReactNode {
   const [yamlText, setYamlText] = useState('')
+  const [previewError, setPreviewError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [writing, setWriting] = useState(false)
 
   useEffect(() => {
     if (!open || !exportWorkspaceBundle) return
+    let active = true
+    setPreviewError(null)
+    setYamlText('')
     setLoading(true)
     void exportWorkspaceBundle({ write: false }).then((res) => {
-      setYamlText(res.yaml ?? '')
+      if (!active) return
+      if (res.ok) setYamlText(res.yaml)
+      else setPreviewError(res.error ?? '')
     }).catch(() => {
-      setYamlText('')
+      if (active) setPreviewError('')
     }).finally(() => {
-      setLoading(false)
+      if (active) setLoading(false)
     })
+    return () => { active = false }
   }, [open, exportWorkspaceBundle])
 
   const handleWrite = async (): Promise<void> => {
@@ -443,7 +450,9 @@ export function ExportBundleModal({
         </>
       )}
     >
-      <pre className={css.bundleYamlPre}>{loading ? t('bundleLoading') : yamlText}</pre>
+      {previewError !== null
+        ? <p role="alert" className={css.detailsCopy}>{previewError || t('operationFailed')}</p>
+        : <pre className={css.bundleYamlPre}>{loading ? t('bundleLoading') : yamlText}</pre>}
     </Modal>
   )
 }
@@ -472,28 +481,40 @@ export function IdeImportModal({
   const [selectedMcp, setSelectedMcp] = useState<ReadonlySet<string>>(new Set())
   const [selectedSkills, setSelectedSkills] = useState<ReadonlySet<string>>(new Set())
   const [overwrite, setOverwrite] = useState(false)
+  const scanId = useRef(0)
+  const [scanFailed, setScanFailed] = useState(false)
 
   const runScan = useCallback(async (target: 'cursor' | 'claude' | 'vscode') => {
     if (!scanIdeImport) return
+    const id = ++scanId.current
+    setScanFailed(false)
+    setScan(null)
+    setSelectedMcp(new Set())
+    setSelectedSkills(new Set())
+    setOverwrite(false)
     setLoading(true)
     try {
       const res = await scanIdeImport({ sourcePreset: target })
+      if (id !== scanId.current) return
       setScan(res)
       setSelectedMcp(new Set((res.mcp ?? []).filter(m => !m.conflict).map(m => m.id)))
       setSelectedSkills(new Set((res.skills ?? []).filter(s => !s.conflict).map(s => s.id)))
+    } catch {
+      if (id === scanId.current) setScanFailed(true)
     } finally {
-      setLoading(false)
+      if (id === scanId.current) setLoading(false)
     }
   }, [scanIdeImport])
 
   useEffect(() => {
     if (open) void runScan(preset)
+    return () => { scanId.current += 1 }
   }, [open, preset, runScan])
 
   const selectedCount = selectedMcp.size + selectedSkills.size
 
   const handleImport = async (): Promise<void> => {
-    if (!applyIdeImport || applying || selectedCount === 0) return
+    if (!applyIdeImport || applying || loading || selectedCount === 0) return
     setApplying(true)
     try {
       const res = await applyIdeImport({
@@ -509,6 +530,8 @@ export function IdeImportModal({
       } else {
         onNotify({ kind: 'error', text: res.error ?? t('operationFailed') })
       }
+    } catch {
+      onNotify({ kind: 'error', text: t('operationFailed') })
     } finally {
       setApplying(false)
     }
@@ -520,10 +543,10 @@ export function IdeImportModal({
       title={t('bundleIdeTitle')}
       description={t('bundleIdeDesc')}
       closeLabel={t('close')}
-      onClose={onClose}
+      onClose={() => { if (!applying) onClose() }}
       footer={(
         <>
-          <Button size="sm" variant="ghost" onClick={onClose}>{t('allowBuildsCancel')}</Button>
+          <Button size="sm" variant="ghost" disabled={applying} onClick={onClose}>{t('allowBuildsCancel')}</Button>
           <Button
             size="sm"
             variant="primary"
@@ -544,12 +567,13 @@ export function IdeImportModal({
               size="sm"
               shape="pill"
               variant={preset === id ? 'primary' : 'outline'}
+              disabled={applying}
               onClick={() => { setPreset(id) }}
             >
               {id === 'cursor' ? 'Cursor' : id === 'claude' ? 'Claude' : 'VS Code'}
             </Button>
           ))}
-          <Button size="sm" variant="ghost" disabled={loading} onClick={() => { void runScan(preset) }}>
+          <Button size="sm" variant="ghost" disabled={loading || applying} onClick={() => { void runScan(preset) }}>
             {t('bundleIdeScan')}
           </Button>
         </div>
@@ -559,6 +583,8 @@ export function IdeImportModal({
             <StateDot state="ongoing" size={16} />
             <span className={css.loadingText}>{t('bundleLoading')}</span>
           </div>
+        ) : scanFailed ? (
+          <p role="alert" className={css.detailsCopy}>{t('operationFailed')}</p>
         ) : (!scan || (scan.mcp.length === 0 && scan.skills.length === 0)) ? (
           <p className={css.detailsCopy}>{t('bundleIdeEmpty')}</p>
         ) : (
@@ -568,6 +594,7 @@ export function IdeImportModal({
                 <input
                   type="checkbox"
                   checked={selectedMcp.has(row.id)}
+                  disabled={applying || (row.conflict === true && !overwrite)}
                   onChange={() => {
                     setSelectedMcp((prev) => {
                       const next = new Set(prev)
@@ -580,6 +607,7 @@ export function IdeImportModal({
                 <div className={css.bundleRowMain}>
                   <div className={css.bundleRowHead}>
                     <span className={css.bundleRowTitle}>{row.name}</span>
+                    {row.conflict ? <Tag>{t('bundleIdeConflict')}</Tag> : null}
                     {row.hasSecrets ? <Tag>{t('bundleIdeSecretsMasked')}</Tag> : null}
                   </div>
                   <code className={css.bundleRowSub}>{row.endpoint}</code>
@@ -591,6 +619,7 @@ export function IdeImportModal({
                 <input
                   type="checkbox"
                   checked={selectedSkills.has(row.id)}
+                  disabled={applying || (row.conflict === true && !overwrite)}
                   onChange={() => {
                     setSelectedSkills((prev) => {
                       const next = new Set(prev)
@@ -602,6 +631,7 @@ export function IdeImportModal({
                 />
                 <div className={css.bundleRowMain}>
                   <span className={css.bundleRowTitle}>{row.displayName ?? row.name}</span>
+                  {row.conflict ? <Tag>{t('bundleIdeConflict')}</Tag> : null}
                 </div>
               </label>
             ))}
@@ -609,7 +639,13 @@ export function IdeImportModal({
         )}
 
         <label className={css.ideOverwriteRow}>
-          <input type="checkbox" checked={overwrite} onChange={(e) => { setOverwrite(e.target.checked) }} />
+          <input type="checkbox" disabled={loading || applying} checked={overwrite} onChange={(e) => {
+            setOverwrite(e.target.checked)
+            if (!e.target.checked && scan) {
+              setSelectedMcp(new Set(scan.mcp.filter(row => !row.conflict && selectedMcp.has(row.id)).map(row => row.id)))
+              setSelectedSkills(new Set(scan.skills.filter(row => !row.conflict && selectedSkills.has(row.id)).map(row => row.id)))
+            }
+          }} />
           <span>{t('bundleIdeOverwrite')}</span>
         </label>
       </div>

@@ -201,9 +201,12 @@ describe('wallpaper helpers', () => {
     expect(dark['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #120e18 60%, transparent)')
   })
 
-  it('dims the wallpaper bitmap with mask-1, eliminates blur(64px)/hard-light, and routes solely through data-dsh-backdrop', () => {
+  it('dims the wallpaper bitmap with mode-aware --dsh-wallpaper-veil, eliminates blur(64px)/hard-light, and routes solely through data-dsh-backdrop', () => {
     const css = readFileSync(join(process.cwd(), 'packages/client/ui-theme/src/styles/wallpaper.css'), 'utf8')
-    expect(css).toMatch(/#dsh-wallpaper::after[\s\S]{0,220}--dsw-alias-bg-mask-1/)
+    expect(css).toMatch(/body\s*\{[\s\S]{0,120}--dsh-wallpaper-veil:\s*rgba\(255,\s*255,\s*255,\s*0\.\d+\)/)
+    expect(css).toMatch(/body\[data-ds-dark-theme\]\s*\{[\s\S]{0,120}--dsh-wallpaper-veil:\s*var\(--dsw-alias-bg-mask-1\)/)
+    expect(css).toMatch(/#dsh-wallpaper::after[\s\S]{0,220}--dsh-wallpaper-veil/)
+    expect(css).toMatch(/html\[data-dsh-backdrop='gradient'\] #dsh-wallpaper::after[\s\S]{0,120}background: transparent/)
     expect(css).not.toMatch(/--dsw-terminal-pane-blur/)
     expect(css).not.toMatch(/blur\(64px\)/)
     expect(css).not.toMatch(/hard-light/)

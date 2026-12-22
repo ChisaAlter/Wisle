@@ -512,7 +512,7 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
  * @param input - active backdrop mode, palette half, skin, sliders, and solid base tokens.
  * @returns CSS custom-property dictionary ready to merge into `ThemeDefinition.tokens`.
  */
-type VibrancyTier = 'acrylic' | 'crystal' | 'ambient'
+type VibrancyTier = 'acrylic' | 'crystal' | 'ambient' | 'wallpaper'
 
 interface VibrancyLabelPalette {
   readonly primary: string
@@ -540,11 +540,13 @@ const VIBRANCY_LABEL_ALPHAS: Record<'dark' | 'light', Record<VibrancyTier, Vibra
     acrylic: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.82, tertiary: 0.66, caption: 0.52, dimmed: 0.42, menuIcon: 0.74 },
     crystal: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.90, tertiary: 0.80, caption: 0.68, dimmed: 0.56, menuIcon: 0.74 },
     ambient: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.84, tertiary: 0.68, caption: 0.54, dimmed: 0.42, menuIcon: 0.76 },
+    wallpaper: { primary: 0.96, primaryDimmed: 0.88, secondary: 0.84, tertiary: 0.68, caption: 0.54, dimmed: 0.42, menuIcon: 0.76 },
   },
   light: {
     acrylic: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.74, tertiary: 0.58, caption: 0.46, dimmed: 0.36, menuIcon: 0.68 },
     crystal: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.86, tertiary: 0.74, caption: 0.62, dimmed: 0.50, menuIcon: 0.68 },
     ambient: { primary: 0.92, primaryDimmed: 0.86, secondary: 0.68, tertiary: 0.55, caption: 0.42, dimmed: 0.34, menuIcon: 0.68 },
+    wallpaper: { primary: 1, primaryDimmed: 0.88, secondary: 0.78, tertiary: 0.64, caption: 0.50, dimmed: 0.40, menuIcon: 0.74 },
   },
 }
 
@@ -572,6 +574,16 @@ const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, Vib
     },
     ambient: {
       // Dark ambient fluid shader caps canvas luminance at Y <= 0.125 and keeps L0 sidebar translucent.
+      primary: 'rgba(255, 255, 255, 0.96)',
+      primaryDimmed: 'rgba(255, 255, 255, 0.88)',
+      secondary: 'rgba(255, 255, 255, 0.84)',
+      tertiary: 'rgba(255, 255, 255, 0.68)',
+      caption: 'rgba(255, 255, 255, 0.54)',
+      dimmed: 'rgba(255, 255, 255, 0.42)',
+      menuIcon: 'rgba(255, 255, 255, 0.76)',
+      errorPrimary: '#ffc0c0',
+    },
+    wallpaper: {
       primary: 'rgba(255, 255, 255, 0.96)',
       primaryDimmed: 'rgba(255, 255, 255, 0.88)',
       secondary: 'rgba(255, 255, 255, 0.84)',
@@ -613,6 +625,17 @@ const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, Vib
       dimmed: 'rgba(20, 28, 44, 0.34)',
       menuIcon: 'rgba(16, 22, 34, 0.68)',
       errorPrimary: '#b01818',
+    },
+    wallpaper: {
+      // Light wallpaper scrim lifts dark image pixels toward the active light canvas without hiding the image.
+      primary: 'rgba(12, 16, 24, 1)',
+      primaryDimmed: 'rgba(12, 16, 24, 0.88)',
+      secondary: 'rgba(16, 22, 34, 0.78)',
+      tertiary: 'rgba(20, 28, 44, 0.64)',
+      caption: 'rgba(20, 28, 44, 0.50)',
+      dimmed: 'rgba(20, 28, 44, 0.40)',
+      menuIcon: 'rgba(16, 22, 34, 0.74)',
+      errorPrimary: '#7f0d0d',
     },
   },
 }
@@ -763,6 +786,13 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     ? (isDark ? '#0c111d' : '#fcfdff')
     : solidColor(base, mode, '--dsh-chrome-topbar-bg', '--dsw-specific-sidebar-fill')
   const sidebarSolid = defaultGradient ? frameSolid : solidColor(base, mode, '--dsh-sidebar-bg', '--dsw-specific-sidebar-fill')
+  if (input.backdrop === 'wallpaper') {
+    tokens['--dsh-wallpaper-veil'] = transparentLive
+      ? 'transparent'
+      : isDark
+        ? 'rgba(0, 0, 0, 0.5)'
+        : mixAlpha(surfaceSolid, Math.round(52 + 28 * s))
+  }
   if (transparentLive) {
     tokens['--dsh-chrome-topbar-bg'] = 'transparent'
     tokens['--dsh-sidebar-bg'] = 'transparent'
@@ -949,9 +979,11 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   const vibrancyTier: VibrancyTier | null = s < 0.96
     ? (nativeWindowMaterial
         ? (isCrystal ? 'crystal' : 'acrylic')
-        : isPaintedBackdrop
-          ? 'ambient'
-          : null)
+        : input.backdrop === 'wallpaper'
+          ? 'wallpaper'
+          : isPaintedBackdrop
+            ? 'ambient'
+            : null)
     : null
   if (vibrancyTier !== null) {
     const fallbackPalette = VIBRANCY_LABEL_PALETTES[mode][vibrancyTier]
@@ -959,8 +991,8 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     if (themeLabelRgb !== null) {
       const alphas = VIBRANCY_LABEL_ALPHAS[mode][vibrancyTier]
       const targetLum = isDark
-        ? (vibrancyTier === 'ambient' ? 0.94 : 0.72)
-        : (vibrancyTier === 'ambient' ? 0.025 : 0.05)
+        ? (vibrancyTier === 'ambient' || vibrancyTier === 'wallpaper' ? 0.94 : 0.72)
+        : (vibrancyTier === 'ambient' || vibrancyTier === 'wallpaper' ? 0.025 : 0.05)
       let inkRgb: RgbTuple = themeLabelRgb
       if (isDark ? rgbLuminance(inkRgb) < targetLum : rgbLuminance(inkRgb) > targetLum) {
         const anchor: RgbTuple = isDark ? [255, 255, 255] : [0, 0, 0]
@@ -980,11 +1012,26 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-menu-icon'] = rgba(inkRgb, alphas.menuIcon)
       const rawError = base?.['--dsw-alias-state-error-primary']
       const rawErrorRgb = parseRgb(rawError)
-      const errorPrimary = rawError && rawErrorRgb
-        ? (isDark
-            ? (rgbLuminance(rawErrorRgb) < 0.42 ? liftDarkColor(rawError, 0.25) : rawError)
-            : (rgbLuminance(rawErrorRgb) > 0.14 ? darkenColor(rawError, 0.15) : rawError))
-        : fallbackPalette.errorPrimary
+      let errorPrimary: string
+      if (rawError && rawErrorRgb) {
+        if (isDark) {
+          errorPrimary = rgbLuminance(rawErrorRgb) < 0.42 ? liftDarkColor(rawError, 0.25) : rawError
+        } else if (vibrancyTier === 'wallpaper') {
+          let errRgb: RgbTuple = rawErrorRgb
+          if (rgbLuminance(errRgb) > 0.042) {
+            for (let step = 1; step <= 20; step += 1) {
+              const candidate = mixRgb(rawErrorRgb, [0, 0, 0], step * 0.05)
+              errRgb = candidate
+              if (rgbLuminance(candidate) <= 0.042) break
+            }
+          }
+          errorPrimary = rgbToHex(errRgb)
+        } else {
+          errorPrimary = rgbLuminance(rawErrorRgb) > 0.14 ? darkenColor(rawError, 0.15) : rawError
+        }
+      } else {
+        errorPrimary = fallbackPalette.errorPrimary
+      }
       tokens['--dsw-alias-state-error-primary'] = errorPrimary
       tokens['--dsw-alias-state-error-secondary'] = errorPrimary
     } else {

@@ -6,9 +6,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  flex: none;
   min-width: 0;
   padding: 0 24px;
+}
+
+/* Give the workspace picker and draft priority above a tall terminal. */
+@container (max-height: 320px) {
+  .root {
+    display: none;
+  }
 }
 
 /* Cap matches the InputBar card. Glow may paint past the sides. */

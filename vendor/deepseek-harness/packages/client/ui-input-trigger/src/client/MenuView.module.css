@@ -1,6 +1,6 @@
 .menu {
   position: absolute;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 4px - var(--dsh-composer-menu-offset, 0px));
   /* The overlay anchor is exactly the composer card's width; both insets pin
      the menu edge to edge with border and padding kept inside. */
   left: 0;

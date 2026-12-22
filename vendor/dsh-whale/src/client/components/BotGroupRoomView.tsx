@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -162,6 +163,14 @@ interface GroupImageItem {
   path?: string;
   url?: string;
 }
+
+interface RoomDraft {
+  text: string;
+  images: GroupImageItem[];
+  sending: boolean;
+}
+
+const EMPTY_DRAFT: RoomDraft = { text: '', images: [], sending: false };
 
 interface GroupMessageRecord {
   id: string;
@@ -824,16 +833,35 @@ export function BotGroupRoomView() {
   const workbenchPopoverRef = useRef<HTMLElement | null>(null);
 
   const [groupDetail, setGroupDetail] = useState<BotGroupRecord | null>(null);
-  const [threadId, setThreadId] = useState<string>('');
+  const [thread, setThread] = useState({ groupId: storeGroup?.id, id: '' });
+  const threadId = thread.groupId === storeGroup?.id ? thread.id : '';
+  const setThreadId = (id: string) => setThread({ groupId: storeGroup?.id, id });
+  const roomKey = JSON.stringify([storeGroup?.id, threadId]);
+  const activeRoom = useRef(roomKey);
   const [messages, setMessages] = useState<GroupMessageRecord[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [hasMore, setHasMore] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [pendingImages, setPendingImages] = useState<GroupImageItem[]>([]);
+  // Async uploads and send receipts retain the destination that started them.
+  const [drafts, setDrafts] = useState(() => new Map<string, RoomDraft>());
+  const { text: draft, images: pendingImages, sending } = drafts.get(roomKey) ?? EMPTY_DRAFT;
+  const updateDraft = (change: (prev: RoomDraft) => RoomDraft) => {
+    setDrafts((prev) => {
+      const next = new Map(prev);
+      const value = change(prev.get(roomKey) ?? EMPTY_DRAFT);
+      if (value.text || value.images.length || value.sending) next.set(roomKey, value);
+      else next.delete(roomKey);
+      return next;
+    });
+  };
+  const setDraft = (value: string | ((text: string) => string)) => updateDraft((prev) => ({
+    ...prev, text: typeof value === 'string' ? value : value(prev.text),
+  }));
+  const setPendingImages = (change: (images: GroupImageItem[]) => GroupImageItem[]) =>
+    updateDraft((prev) => ({ ...prev, images: change(prev.images).slice(0, BOT_GROUP_LIMITS.maxImages) }));
   const [caret, setCaret] = useState(0);
   const [mentionIdx, setMentionIdx] = useState(0);
-  const [sending, setSending] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [stopping, setStopping] = useState(false);
   const [approvingMsgId, setApprovingMsgId] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
@@ -955,6 +983,7 @@ export function BotGroupRoomView() {
         threadId: threadId || undefined,
         limit: PAGE_LIMIT,
       });
+      if (activeRoom.current !== roomKey) return;
       if (res?.group) {
         setGroupDetail(res.group);
       }
@@ -995,11 +1024,11 @@ export function BotGroupRoomView() {
     } catch (err) {
       console.warn('[dsh-bots] Failed to read group messages', err);
     } finally {
-      if (options.reset) {
+      if (options.reset && activeRoom.current === roomKey) {
         setLoadingMessages(false);
       }
     }
-  }, [scrollToBottom, storeGroup?.id, threadId]);
+  }, [scrollToBottom, storeGroup?.id, threadId, roomKey]);
 
   const loadEarlierMessages = async () => {
     if (!storeGroup?.id || loadingEarlier || !hasMore) {
@@ -1025,6 +1054,7 @@ export function BotGroupRoomView() {
         beforeSequence: oldestSeq,
         limit: PAGE_LIMIT,
       });
+      if (activeRoom.current !== roomKey) return;
       const older = Array.isArray(res?.messages) ? res.messages : [];
       setHasMore(Boolean(res?.hasMore));
       if (older.length > 0) {
@@ -1043,18 +1073,22 @@ export function BotGroupRoomView() {
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
-      setLoadingEarlier(false);
+      if (activeRoom.current === roomKey) setLoadingEarlier(false);
     }
   };
 
-  useEffect(() => {
-    setThreadId('');
+  useLayoutEffect(() => {
+    activeRoom.current = roomKey;
+    setCaret(0);
+    setMentionIdx(0);
+    setDismissedAt(null);
+    setLoadingEarlier(false);
     setMessages([]);
     setLoadingMessages(true);
     setHasMore(false);
     setStopNotice(null);
     lastLatestSeqRef.current = 0;
-  }, [storeGroup?.id]);
+  }, [roomKey]);
 
   useEffect(() => {
     void loadMessages({ reset: true });
@@ -1084,7 +1118,7 @@ export function BotGroupRoomView() {
   );
   const liveNow = useLiveTick(hasRunningTurns);
 
-  const mentionMatch = useMemo(() => findMentionQuery(draft, caret), [draft, caret]);
+  const mentionMatch = useMemo(() => dismissedAt === caret ? null : findMentionQuery(draft, caret), [draft, caret, dismissedAt]);
 
   const mentionCandidates = useMemo(() => {
     if (!mentionMatch) {
@@ -1228,7 +1262,7 @@ export function BotGroupRoomView() {
     if ((!text && pendingImages.length === 0) || sending || draftAudience === 'invalid') {
       return;
     }
-    setSending(true);
+    updateDraft((prev) => ({ ...prev, sending: true }));
     setStopNotice(null);
     try {
       await callBotRpc(RPC_METHODS.GROUPS_SEND, {
@@ -1245,17 +1279,22 @@ export function BotGroupRoomView() {
           }
           : {}),
       });
-      setDraft('');
-      setPendingImages([]);
-      setCaret(0);
+      updateDraft((prev) => ({
+        ...prev,
+        text: prev.text === draft ? '' : prev.text,
+        images: prev.images.filter((image) => !pendingImages.includes(image)),
+      }));
+      if (activeRoom.current !== roomKey) return;
       nearBottomRef.current = true;
       setIsNearBottom(true);
       await loadMessages({ reset: false });
-      window.requestAnimationFrame(() => scrollToBottom('smooth'));
+      window.requestAnimationFrame(() => {
+        if (activeRoom.current === roomKey) scrollToBottom('smooth');
+      });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
-      setSending(false);
+      updateDraft((prev) => ({ ...prev, sending: false }));
     }
   };
 
@@ -1318,6 +1357,7 @@ export function BotGroupRoomView() {
         RPC_METHODS.GROUPS_NEW_THREAD,
         { groupId: group.id, title },
       );
+      if (activeRoom.current !== roomKey) return;
       if (res?.group) {
         setGroupDetail(res.group);
       }
@@ -1330,6 +1370,7 @@ export function BotGroupRoomView() {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeComposing(event)) return;
     if (mentionCandidates.length > 0) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -1348,11 +1389,11 @@ export function BotGroupRoomView() {
       }
       if (event.key === 'Escape') {
         event.preventDefault();
-        setCaret(0);
+        setDismissedAt(caret);
         return;
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event)) {
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void handleSend();
     }
@@ -2324,6 +2365,7 @@ export function BotGroupRoomView() {
             onPaste={handlePaste}
             onChange={(e) => {
               setDraft(e.target.value);
+              setDismissedAt(null);
               setCaret(e.target.selectionStart ?? e.target.value.length);
               setMentionIdx(0);
             }}

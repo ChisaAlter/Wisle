@@ -407,6 +407,24 @@ describe('workspace browser rows', () => {
     vi.useRealTimers()
   })
 
+  it('selects a session instead of opening it on Enter and Space in batch mode', () => {
+    const node: SessionNode = {
+      id: sid('session'), title: 'Session', blank: false, running: false,
+      runningSubagentCount: 0, completed: false, failed: false, updatedAt: 0, pinned: false, archived: false,
+    }
+    const onOpen = vi.fn()
+    const toggle = vi.fn()
+    render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={onOpen} t={t}
+      selection={{ enabled: true, busy: false, selected: new Set(), toggle, register: () => () => {} }} />)
+    const row = screen.getByRole('treeitem')
+    fireEvent.keyDown(row, { key: ' ' })
+    fireEvent.keyDown(row, { key: ' ', repeat: true })
+    fireEvent.keyDown(row, { key: 'Enter' })
+    fireEvent.keyDown(row, { key: 'Enter', isComposing: true })
+    expect(toggle).toHaveBeenCalledTimes(2)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
   it('renders and opens a selected running Session row', () => {
     const node: SessionNode = {
       id: sid('session'), title: 'Session', blank: false, running: true,

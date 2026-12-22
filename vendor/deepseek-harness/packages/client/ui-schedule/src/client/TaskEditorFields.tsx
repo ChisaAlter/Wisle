@@ -185,6 +185,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
   const pickDate = useCallback((date: string): void => {
     change({ start: `${date}T${clock}` })
     setDateOpen(false)
+    dateAnchor.current?.focus()
   }, [change, clock])
   const closeDatePicker = useCallback((): void => { setDateOpen(false) }, [])
   const pickTime = useCallback((time: string): void => {

@@ -1638,13 +1638,19 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const previewId = useRef(0)
 
   const runIdeScan = useCallback((preset: Exclude<ImportSourceKind, 'json'>) => {
     const shell = getDesktopIdeShell()
     if (!shell?.scanIdeImport) return
+    const id = ++previewId.current
+    setOverwrite(false)
+    setItems([])
+    setSelected(new Set())
     setScanning(true)
     setError(undefined)
     void shell.scanIdeImport({ sourcePreset: preset }).then((res) => {
+      if (id !== previewId.current) return
       const rows: IdeMcpPreviewItem[] = (res?.mcp ?? []).map(row => ({
         id: row.id,
         name: row.name ?? row.id,
@@ -1656,11 +1662,10 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
       setItems(rows)
       setSelected(new Set(rows.filter(r => !r.conflict).map(r => r.id)))
     }).catch((err: unknown) => {
-      setItems([])
-      setSelected(new Set())
+      if (id !== previewId.current) return
       setError(messageOf(err, t('importFailed')))
     }).finally(() => {
-      setScanning(false)
+      if (id === previewId.current) setScanning(false)
     })
   }, [existingIds, t])
 
@@ -1668,6 +1673,8 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
     if (!open) return
     setError(undefined)
     if (source === 'json') {
+      setScanning(false)
+      setOverwrite(false)
       const parsed = parseMcpBundleJson(jsonText, existingIds)
       if (!parsed.ok) {
         setItems([])
@@ -1680,14 +1687,21 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
     } else {
       runIdeScan(source)
     }
+    return () => { previewId.current += 1 }
   }, [open, source, jsonText, existingIds, runIdeScan, t])
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0]
     if (!file) return
+    const id = ++previewId.current
+    setError(undefined)
+    setScanning(true)
     void file.text().then((content) => {
-      setSource('json')
-      setJsonText(content)
+      if (id === previewId.current) setJsonText(content)
+    }).catch((err: unknown) => {
+      if (id === previewId.current) setError(messageOf(err, t('importFailed')))
+    }).finally(() => {
+      if (id === previewId.current) setScanning(false)
     })
     event.target.value = ''
   }
@@ -1702,7 +1716,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
   }
 
   const handleImport = (): void => {
-    if (importing || selected.size === 0) return
+    if (importing || scanning || selected.size === 0) return
     setImporting(true)
     setError(undefined)
     const ids = [...selected]
@@ -1783,6 +1797,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
               size="sm"
               shape="pill"
               variant={source === opt.id ? 'primary' : 'outline'}
+              disabled={importing}
               onClick={() => { setSource(opt.id) }}
             >
               {opt.label}
@@ -1802,6 +1817,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
                 variant="outline"
                 shape="pill"
                 onClick={() => { fileInputRef.current?.click() }}
+                disabled={importing}
               >
                 {t('importChooseFile')}
               </Button>
@@ -1811,7 +1827,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
               size="sm"
               variant="outline"
               shape="pill"
-              disabled={scanning}
+              disabled={scanning || importing}
               onClick={() => { runIdeScan(source) }}
             >
               {scanning ? t('importScanning') : t('importScan')}
@@ -1825,6 +1841,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
             <SettingsTextarea
               mono
               aria-label={t('importJsonLabel')}
+              disabled={importing}
               value={jsonText}
               placeholder={t('importJsonPlaceholder')}
               rows={5}
@@ -1866,6 +1883,7 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
                 <input
                   type="checkbox"
                   checked={selected.has(item.id)}
+                  disabled={importing || scanning || (item.conflict && !overwrite)}
                   onChange={() => { toggleItem(item.id) }}
                 />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
@@ -1888,7 +1906,13 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
           <input
             type="checkbox"
             checked={overwrite}
-            onChange={(event) => { setOverwrite(event.target.checked) }}
+            disabled={importing || scanning}
+            onChange={(event) => {
+              setOverwrite(event.target.checked)
+              if (!event.target.checked) {
+                setSelected(new Set(items.filter(item => !item.conflict && selected.has(item.id)).map(item => item.id)))
+              }
+            }}
           />
           <span>{t('importOverwrite')}</span>
         </label>

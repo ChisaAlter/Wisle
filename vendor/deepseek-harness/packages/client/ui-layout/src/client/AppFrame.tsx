@@ -28,7 +28,7 @@ import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  computeColumns, PHONE_DRAWER, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO,
+  computeColumns, PHONE_DRAWER, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO, TERMINAL_DRAWER_MIN,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_MIN,
 } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
@@ -434,7 +434,11 @@ export function AppFrame({
   const desktopTabs = shellMode.desktopTabs
   // Subscribe narrowly so switching main panels only re-renders AppFrame when a session terminal drawer is actually open.
   const hideTerminalDrawer = usePanelInfo(info => layoutInfo.terminalDrawer > 0 && info.activePanelId !== null)
-  const effectiveTerminalDrawer = hideTerminalDrawer ? 0 : layoutInfo.terminalDrawer
+  // Reserve the caption, session header and a usable composer even when a
+  // larger window saved a tall drawer. Never persist this temporary fit.
+  const [frameHeight, setFrameHeight] = useState(() => window.innerHeight)
+  const drawerLimit = Math.max(TERMINAL_DRAWER_MIN, frameHeight - 288)
+  const effectiveTerminalDrawer = hideTerminalDrawer ? 0 : Math.min(layoutInfo.terminalDrawer, drawerLimit)
   const managedSession = useSessions((s) => {
     for (const id of s.ids) {
       const row = s.byId[id]
@@ -587,7 +591,8 @@ export function AppFrame({
       }
       raf = null
       setLandscape(readDeviceLandscape())
-      const frameWidth = el.getBoundingClientRect().width
+      const { width: frameWidth, height } = el.getBoundingClientRect()
+      if (height > 0) setFrameHeight(Math.floor(height))
       // The layout solver fits the frame's content box: a skin may inset the
       // grid from a wallpaper, and fixed columns must not overflow that inset.
       const computed = window.getComputedStyle(el)
@@ -737,8 +742,8 @@ export function AppFrame({
     desktopTabs ? renderSlot('shell.titlebar.tabs', {}) : null
   ), [desktopTabs, renderSlot])
   const drawerCollapsed = effectiveTerminalDrawer === 0
-  const terminalDrawerSlot = useMemo(() => renderSlot('shell.terminalDrawer', { collapsed: drawerCollapsed }),
-    [renderSlot, drawerCollapsed])
+  const terminalDrawerSlot = useMemo(() => renderSlot('shell.terminalDrawer', { collapsed: drawerCollapsed, drawerLimit }),
+    [renderSlot, drawerCollapsed, drawerLimit])
   const rightbarSlot = useMemo(() => renderSlot('rightbar', {
     width: normal.rightbar,
     viewportWidth: viewport,

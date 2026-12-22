@@ -94,6 +94,23 @@ it('restores the opener after a closing dialog updates its retained controls', (
   expect(document.activeElement).toBe(opener)
 })
 
+it('tabs to disclosure summaries and skips controls without a visible box', () => {
+  render(<Modal open title="Policy" closeLabel="Close" onClose={() => {}}>
+    <button>Retry</button>
+    <details><summary tabIndex={0}>Backoff</summary><input aria-label="Delay" /></details>
+    <button>Save</button>
+  </Modal>)
+  const summary = screen.getByText('Backoff')
+  const hidden = screen.getByLabelText('Delay')
+  Object.defineProperty(hidden, 'checkVisibility', { value: () => false })
+  const retry = screen.getByText('Retry')
+  retry.focus()
+  fireEvent.keyDown(retry, { key: 'Tab' })
+  expect(document.activeElement).toBe(summary)
+  fireEvent.keyDown(summary, { key: 'Tab' })
+  expect(document.activeElement).toBe(screen.getByText('Save'))
+})
+
 it('preserves the owner return focus when a dialog unmounts', () => {
   function Details() {
     const [open, setOpen] = useState(false)

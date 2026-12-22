@@ -54,11 +54,19 @@ html[data-dsh-backdrop='crystal'] #dshd-frame-canvas {
   background: transparent;
 }
 
+body {
+  --dsh-wallpaper-veil: rgba(255, 255, 255, 0.63);
+}
+
+body[data-ds-dark-theme] {
+  --dsh-wallpaper-veil: var(--dsw-alias-bg-mask-1);
+}
+
 #dsh-wallpaper::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-wallpaper-veil, var(--dsw-alias-bg-mask-1));
   pointer-events: none;
 }
 

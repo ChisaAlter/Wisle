@@ -987,6 +987,7 @@
 /* Composer context stack (Figma 9:937): standalone dock cards share one
    rhythm above the input card. */
 .composerStack {
+  min-height: 0;
   /* Horizontal geometry (card width, clearance, dock inset) rides the shared
      .root variables above so takeover siblings match the stack. */
   --dsh-composer-stack-gap: 6px;
@@ -1360,6 +1361,8 @@
 .embeddedBody[data-content-phase='active'] :where(:scope, *) .composerSeat {
   box-sizing: border-box;
   position: absolute;
+  /* Leave the session header and at least one transcript row reachable. */
+  max-height: max(150px, calc(100% - 48px));
   right: calc(2px + var(--dsh-scrollbar-width));
   bottom: 0;
   left: 0;
@@ -1485,6 +1488,7 @@
 
 .heroWorkspaceRow {
   box-sizing: border-box;
+  flex: none;
   display: flex;
   align-items: center;
   align-self: center;
@@ -1539,11 +1543,18 @@
 
 .root[data-phase='hero'] .composerSeat,
 .embeddedBody[data-content-phase='hero'] .composerSeat {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  container-type: size;
   min-height: 0;
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+
+@container (max-height: 320px) {
+  .composerHero {
+    padding-bottom: 6px;
+  }
 }
 
 /* Settling (session replaying, hero/docked unknown): keep the composer seat

@@ -745,11 +745,21 @@ export function SessionTabBar({
     // animation or menu update can invalidate the next tab's measurement.
     let firstReport = true
     const measure = () => {
-      const next = el.scrollWidth > el.clientWidth + 2
+      const width = el.clientWidth
+      const next = el.scrollWidth > width + 2
       const lefts = new Map<SessionId, number>()
       for (const id of visibleTabIds) {
         const node = tabNodesRef.current.get(id)
         if (node !== undefined && node.offsetWidth > 0) lefts.set(id, node.offsetLeft)
+      }
+      // Selecting via the sidebar or overflow menu does not focus a tab.
+      // Reveal it within this strip only; don't scroll the whole application.
+      const active = activePanelId === null && currentId !== undefined ? tabNodesRef.current.get(currentId) : undefined
+      if (next && active && width > 0 && active.offsetWidth > 0) {
+        const left = active.offsetLeft
+        const right = left + active.offsetWidth
+        if (left < el.scrollLeft) el.scrollLeft = left
+        else if (right > el.scrollLeft + width) el.scrollLeft = right - width
       }
       if (firstReport && !motionDisabled()) {
         for (const [id, left] of lefts) {
@@ -781,7 +791,7 @@ export function SessionTabBar({
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => { observer.disconnect() }
-  }, [visibleTabIds])
+  }, [visibleTabIds, activePanelId, currentId])
 
   useLayoutEffect(() => {
     const nextIds = new Set(visibleTabIds)

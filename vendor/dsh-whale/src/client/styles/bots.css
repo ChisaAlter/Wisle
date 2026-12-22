@@ -1374,14 +1374,14 @@
   animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
-/* Non-modal shell popovers sit below modal backdrop (1400) while modal-internal popovers (e.g. avatar-picker) stay at 1450. */
+/* Shell menus sit below settings (1000); only dialog-owned popovers rise above it. */
 .dsh-bots-popover[data-dsh-bots-popover='create'],
 .dsh-bots-popover[data-dsh-bots-popover='options'],
 .dsh-bots-popover[data-dsh-bots-popover='conv-chats'],
 .dsh-bots-popover[data-dsh-bots-popover='panel-header-more'],
 .dsh-bots-popover[data-dsh-bots-popover='group-thread-menu'],
 .dsh-bots-popover[data-dsh-bots-popover='chats-row-menu'] {
-  z-index: 1200;
+  z-index: 980;
 }
 
 .dsh-bots-popover[data-motion='presence'] {
@@ -1465,7 +1465,7 @@
 
 .dsh-bots-hovercard {
   position: fixed;
-  z-index: 1180;
+  z-index: 970;
   width: 288px;
   padding: 12px;
   box-sizing: border-box;
@@ -1843,7 +1843,8 @@
   pointer-events: auto;
   position: fixed;
   inset: 0;
-  z-index: 1400;
+  /* Above Settings (1000), below portaled SettingsSelect menus (1100). */
+  z-index: 1050;
   -webkit-app-region: no-drag;
   background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
   display: flex;

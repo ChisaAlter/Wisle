@@ -521,17 +521,11 @@
         }
         event.preventDefault();
         event.stopPropagation();
-        host.dataset.pointerAct = button.dataset.act || '1';
         window.shell.windowAction(button.dataset.act);
-        window.setTimeout(() => {
-          delete host.dataset.pointerAct;
-        }, 0);
         return;
       }
-      if (host.dataset.pointerAct && host.dataset.pointerAct === button.dataset.act) {
-        return;
-      }
-      window.shell.windowAction(button.dataset.act);
+      // Pointer activation was handled on press. Keyboard and AT clicks have detail 0.
+      if (button.dataset.act === 'close' || event.detail === 0) window.shell.windowAction(button.dataset.act);
     };
     host.addEventListener('pointerdown', dispatch);
     host.addEventListener('click', dispatch);

@@ -81,23 +81,17 @@ function mountWindowControls(host) {
     if (!button || !window.shell || typeof window.shell.windowAction !== 'function') {
       return;
     }
-    event.preventDefault();
     event.stopPropagation();
-    host.dataset.pointerAct = '1';
+    if (button.dataset.act === 'close') return;
+    event.preventDefault();
     window.shell.windowAction(button.dataset.act);
-    window.setTimeout(() => {
-      delete host.dataset.pointerAct;
-    }, 0);
   });
   host.addEventListener('click', (event) => {
-    if (host.dataset.pointerAct === '1') {
-      return;
-    }
     const button = event.target.closest('[data-act]');
     if (!button || !window.shell || typeof window.shell.windowAction !== 'function') {
       return;
     }
-    window.shell.windowAction(button.dataset.act);
+    if (button.dataset.act === 'close' || event.detail === 0) window.shell.windowAction(button.dataset.act);
   });
 
   const minBtn = host.querySelector('[data-act="minimize"]');

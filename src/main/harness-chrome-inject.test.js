@@ -193,10 +193,13 @@ test('injected window controls defer close to click while keeping minimize/maxim
   host.emit('click', {
     type: 'click',
     target: minimize,
+    detail: 1,
     preventDefault() {},
     stopPropagation() {},
   });
   assert.deepEqual(actions, ['close', 'minimize']);
+  host.emit('click', { type: 'click', target: minimize, detail: 0 });
+  assert.deepEqual(actions, ['close', 'minimize', 'minimize']);
 });
 
 test('injected window controls localize aria-labels across all 8+ locales and update dynamically on html[lang] changes', () => {

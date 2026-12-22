@@ -510,6 +510,7 @@
 
   /** @param {PopupSnapshot} view */
   function render(view) {
+    const previousEventId = currentView?.activeItem?.eventId;
     currentView = view;
     applyTheme(view.theme);
     const locale = view.locale === 'en' ? 'en' : 'zh';
@@ -533,6 +534,7 @@
     const pagerText = view.total > 1 ? `${view.selectedIndex + 1} / ${view.total}` : '';
     syncPager(view);
     renderItemBody(item, copy, /** @type {any} */ (view).harnessOrigin);
+    if (els.body && item.eventId !== previousEventId) els.body.scrollTop = 0;
     renderActions(item, copy);
     announceActiveItem(view, item, kindText, pagerText);
 

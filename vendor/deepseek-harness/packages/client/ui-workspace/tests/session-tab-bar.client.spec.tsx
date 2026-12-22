@@ -262,7 +262,11 @@ describe('SessionTabBar', () => {
 
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 })
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 360 })
+    const active = strip.querySelector<HTMLElement>('[data-dsh-session-tab="s2"]')!
+    Object.defineProperty(active, 'offsetLeft', { configurable: true, value: 180 })
+    Object.defineProperty(active, 'offsetWidth', { configurable: true, value: 180 })
     act(() => { resize() })
+    expect(strip.scrollLeft).toBe(180)
 
     const overflowBtn = document.querySelector<HTMLButtonElement>('[data-dsh-session-tabs-overflow]')
     expect(overflowBtn).not.toBeNull()

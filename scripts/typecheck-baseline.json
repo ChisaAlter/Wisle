@@ -5000,7 +5000,7 @@
     },
     "src/main/platform-ipc.js": {
       "TS7006": {
-        "Parameter '_event' implicitly has an 'any' type.": 3,
+        "Parameter '_event' implicitly has an 'any' type.": 1,
         "Parameter 'bounds' implicitly has an 'any' type.": 2,
         "Parameter 'event' implicitly has an 'any' type.": 3,
         "Parameter 'owned' implicitly has an 'any' type.": 1,
@@ -5014,7 +5014,6 @@
         "Parameter '_event' implicitly has an 'any' type.": 1,
         "Parameter '_url' implicitly has an 'any' type.": 1,
         "Parameter 'base' implicitly has an 'any' type.": 1,
-        "Parameter 'bounds' implicitly has an 'any' type.": 1,
         "Parameter 'browserSession' implicitly has an 'any' type.": 1,
         "Parameter 'client' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 1,
@@ -5270,7 +5269,7 @@
         "Variable 'host' implicitly has an 'any' type.": 7
       },
       "TS7006": {
-        "Parameter '_event' implicitly has an 'any' type.": 29,
+        "Parameter '_event' implicitly has an 'any' type.": 26,
         "Parameter 'artifactPath' implicitly has an 'any' type.": 2,
         "Parameter 'bounds' implicitly has an 'any' type.": 2,
         "Parameter 'channel' implicitly has an 'any' type.": 1,

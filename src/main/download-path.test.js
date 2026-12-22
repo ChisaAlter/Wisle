@@ -48,6 +48,15 @@ test('downloadSavePath deduplicates disk and concurrent reserved paths', () => {
   }
 });
 
+test('missing Downloads folder requests a destination without stopping other download listeners', () => {
+  const { createDownloadCollisionHandler } = require('./download-path');
+  const handler = createDownloadCollisionHandler({ getPath() { throw new Error('Downloads unavailable'); } });
+  let options;
+  handler({}, { getFilename: () => '../report.zip', setSaveDialogOptions: (value) => { options = value; } });
+  assert.equal(options.defaultPath, 'report.zip');
+  assert.ok(options.properties.includes('showOverwriteConfirmation'));
+});
+
 test('createDownloadCollisionHandler reserves unique paths and releases on done or error', () => {
   const { EventEmitter } = require('node:events');
   const fs = require('node:fs');

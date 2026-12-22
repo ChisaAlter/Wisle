@@ -65,10 +65,22 @@
   outline: none;
 }
 
+/* The overlay already reserves the native caption and outer margins. */
+:where(.dialog:has(> .content)) {
+  max-height: 100%;
+}
+
 .content {
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.content > * {
+  flex-shrink: 0;
 }
 
 /* Header controls and footer actions share the content column's trailing edge. */
@@ -170,7 +182,9 @@
 }
 
 .footer {
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;

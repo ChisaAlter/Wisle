@@ -1,6 +1,7 @@
 
 .root {
   position: relative;
+  min-height: 0;
   box-sizing: border-box;
   width: 100%;
   display: flex;
@@ -17,6 +18,7 @@
 /* Query container width against the composer card's own shared width axis so
    manual card drag-resizing inside wide panes triggers narrow dock layouts. */
 .dockShell {
+  flex: none;
   container-type: inline-size;
   width: 100%;
   max-width: min(100%, var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)));
@@ -182,6 +184,10 @@
   padding: 0 var(--dsh-composer-side-clearance);
 }
 
+.card:not([data-composer-collapsed]) .scroll {
+  min-height: 36px;
+}
+
 /* Keep the statistics line's space through admission and projection updates. */
 .footer {
   width: 100%;
@@ -209,6 +215,7 @@
 
 .card {
   box-sizing: border-box;
+  min-height: 0;
   position: relative; /* overlay anchor positioning context */
   display: flex;
   flex-direction: column;
@@ -271,6 +278,7 @@
 }
 
 .cardBody {
+  min-height: 0;
   position: relative;
   z-index: 1;
   display: flex;
@@ -389,7 +397,7 @@
    themselves against the card (bottom: 100% + gap); closed entries render null. */
 .overlayAnchor {
   position: absolute;
-  inset: 0 0 auto;
+  inset: -8px 0 auto;
   height: 0;
   z-index: 5;
 }
@@ -660,6 +668,7 @@
    (figma Input_Bottom chrome). */
 .row {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;

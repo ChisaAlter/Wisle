@@ -1199,4 +1199,97 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(solid100['--dsh-codeblock-header-bg'], `${backdrop}@100 codeblock header`).toBe(amberDark['--dsh-codeblock-header-bg'])
     }
   })
+
+  it('calibrates light-mode --dsh-wallpaper-veil and text contrast over worst-case dark wallpapers', () => {
+    const parseColorMix = (value: string): { hex: string; pct: number } => {
+      const m = /^color-mix\(in srgb,\s*(#[0-9a-f]{6})\s+(\d+)%,\s*transparent\)$/i.exec(value.trim())
+      if (!m) throw new Error(`Expected color-mix, got: ${value}`)
+      return { hex: m[1]!, pct: Number(m[2]) }
+    }
+    const hexToRgb = (hex: string): [number, number, number] => [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+    ]
+    const rgbToHex = ([r, g, b]: readonly [number, number, number]): string =>
+      `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+    const compositeMixedOver = (mixedColor: string, bgHex: string): string => {
+      const { hex, pct } = parseColorMix(mixedColor)
+      const [fr, fg, fb] = hexToRgb(hex)
+      const [br, bg, bb] = hexToRgb(bgHex)
+      const a = pct / 100
+      return rgbToHex([
+        Math.round(br * (1 - a) + fr * a),
+        Math.round(bg * (1 - a) + fg * a),
+        Math.round(bb * (1 - a) + fb * a),
+      ])
+    }
+    const blendRgbaOver = (fgRgba: string, bgHex: string): string => {
+      const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/.exec(fgRgba)
+      if (!m) return fgRgba
+      const [fr, fg, fb, a] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]
+      const [br, bg, bb] = hexToRgb(bgHex)
+      return rgbToHex([
+        Math.round(br * (1 - a) + fr * a),
+        Math.round(bg * (1 - a) + fg * a),
+        Math.round(bb * (1 - a) + fb * a),
+      ])
+    }
+
+    const cases: Array<{ id: string; baseTokens?: Record<string, string>; expectedSurfaceHex: string }> = [
+      { id: 'deepseek', expectedSurfaceHex: '#ffffff' },
+    ]
+    for (const familyId of ['amber', 'paper', 'celadon'] as const) {
+      const family = BUILTIN_THEME_FAMILIES.find(item => item.id === familyId)!
+      const baseTokens = deriveThemeTokens(family.light, 'light')
+      cases.push({
+        id: familyId,
+        baseTokens,
+        expectedSurfaceHex: baseTokens['--dsh-workspace-surface-bg']!,
+      })
+    }
+
+    for (const { id, baseTokens, expectedSurfaceHex } of cases) {
+      const tokens = computeOpticalMaterial({
+        backdrop: 'wallpaper',
+        mode: 'light',
+        glassOpacity: 40,
+        ...(baseTokens !== undefined ? { baseTokens } : {}),
+      })
+      expect(tokens['--dsh-wallpaper-veil'], `${id} veil`).toBe(`color-mix(in srgb, ${expectedSurfaceHex} 63%, transparent)`)
+      const afterVeil = compositeMixedOver(tokens['--dsh-wallpaper-veil']!, '#000000')
+      const compositedBg = compositeMixedOver(tokens['--dsh-workspace-surface-bg']!, afterVeil)
+
+      expect(contrastRatio(blendRgbaOver(tokens['--dsw-alias-label-primary']!, compositedBg), compositedBg), `${id} primary`).toBeGreaterThanOrEqual(7.0)
+      expect(contrastRatio(blendRgbaOver(tokens['--dsw-alias-label-secondary']!, compositedBg), compositedBg), `${id} secondary`).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(blendRgbaOver(tokens['--dsw-alias-label-tertiary']!, compositedBg), compositedBg), `${id} tertiary`).toBeGreaterThanOrEqual(3.2)
+      expect(contrastRatio(blendRgbaOver(tokens['--dsw-alias-label-caption']!, compositedBg), compositedBg), `${id} caption`).toBeGreaterThanOrEqual(2.4)
+      expect(contrastRatio(tokens['--dsw-alias-state-error-primary']!, compositedBg), `${id} errorPrimary`).toBeGreaterThanOrEqual(4.5)
+    }
+
+    // Dark wallpaper keeps the dark scrim; transparent wallpaper drops the veil; non-wallpaper backdrops omit it.
+    const darkWallpaper = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40 })
+    expect(darkWallpaper['--dsh-wallpaper-veil']).toBe('rgba(0, 0, 0, 0.5)')
+
+    const transparentLight = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 40, transparent: true })
+    expect(transparentLight['--dsh-wallpaper-veil']).toBe('transparent')
+
+    for (const backdrop of ['solid', 'gradient', 'acrylic', 'crystal'] as const) {
+      for (const mode of ['light', 'dark'] as const) {
+        const other = computeOpticalMaterial({ backdrop, mode, glassOpacity: 40 })
+        expect(other['--dsh-wallpaper-veil'], `${backdrop}/${mode} omits veil`).toBeUndefined()
+      }
+    }
+
+    // Light wallpaper veil opacity scales monotonically across glassOpacity 0..100.
+    let previousPct = 0
+    for (let glassOpacity = 0; glassOpacity <= 100; glassOpacity += 1) {
+      const mat = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity })
+      const { pct } = parseColorMix(mat['--dsh-wallpaper-veil']!)
+      expect(pct).toBeGreaterThanOrEqual(previousPct)
+      previousPct = pct
+    }
+    expect(parseColorMix(computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 0 })['--dsh-wallpaper-veil']!).pct).toBe(52)
+    expect(parseColorMix(computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 100 })['--dsh-wallpaper-veil']!).pct).toBe(80)
+  })
 })

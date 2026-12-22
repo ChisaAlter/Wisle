@@ -149,8 +149,9 @@ function ThemeLibraryImpl({
   const reserved = new Set([...getReservedThemeIds(), ...customThemes.map(family => family.id)])
 
   const startCreate = (): void => {
-    const source = families.find(family => family.id === activeDarkThemeId)
-      ?? families.find(family => family.id === activeLightThemeId)
+    const activeId = resolvedMode === 'light' ? activeLightThemeId : activeDarkThemeId
+    const source = families.find(family => family.id === activeId)
+      ?? families.find(family => family.id === activeLightThemeId || family.id === activeDarkThemeId)
       ?? families[0]!
     openDraft(duplicateThemeFamily({ ...source, name: formatThemeFamilyName(source, t) }, reserved))
   }

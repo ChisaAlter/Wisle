@@ -10,7 +10,7 @@
  * hover cards are suppressed while their menu is open.
  */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ComponentProps, MouseEvent, ReactNode, RefObject } from 'react'
+import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -72,6 +72,14 @@ function workspaceMonogram(
   }
   const toneClass = MONOGRAM_TONES[Math.abs(hash) % MONOGRAM_TONES.length] ?? css.monogramTone0 ?? ''
   return { label: display, glyphs: monogramGlyphs(display), toneClass }
+}
+
+/** Enter and Space use the row's click semantics, including batch selection. */
+function activateRow(event: KeyboardEvent<HTMLElement>) {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return
+  event.preventDefault()
+  if (!event.repeat) event.currentTarget.click()
 }
 
 /** Register a real row for the browser's visible-row selection control. */
@@ -670,6 +678,8 @@ export function SearchResultItem({
       role="treeitem"
       aria-selected={selected}
       aria-description={result.archived && result.owner === undefined ? t('toast.archivedNotOpenable') : undefined}
+      tabIndex={0}
+      onKeyDown={activateRow}
       onClick={() => {
         if (selection?.enabled) { selection.toggle(result.id, title) }
         else onOpen(result.id)
@@ -908,12 +918,7 @@ const SessionRow = memo(function SessionRow({
         if (selection?.enabled) { if (!row.blank) selection.toggle(node.id, title) }
         else onOpen(node.id)
       }}
-      {...getTriggerProps(row.blank ? undefined : { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }, { onKeyDown: (event) => {
-        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-        event.preventDefault()
-        onOpen(node.id)
-      } }, menuOpener)}
+      {...getTriggerProps(row.blank ? undefined : { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }, { onKeyDown: activateRow }, menuOpener)}
       onPointerEnter={marquee.onPointerEnter}
       onPointerLeave={marquee.onPointerLeave}
       draggable={draggable}
@@ -1148,6 +1153,8 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
       role="treeitem"
       aria-selected={selected}
       aria-description={node.owner === undefined ? t('toast.archivedNotOpenable') : undefined}
+      tabIndex={(selection?.enabled && !row.blank) || node.owner !== undefined ? 0 : undefined}
+      onKeyDown={activateRow}
       onClick={() => {
         if (selection?.enabled && !row.blank) selection.toggle(node.id, title)
         else if (node.owner !== undefined) onOpen?.(node.id)
