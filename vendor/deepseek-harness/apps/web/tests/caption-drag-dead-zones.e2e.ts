@@ -19,7 +19,11 @@ import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts
 import { connectFreshWorkspace, hideSessionPanel, newEnglishPage, saveFailureShot, showSessionPanel } from './support.ts'
 
 const RELEASE = '.caption-drag-dead-zones.release'
-const COMMAND = `for _ in $(seq 1 3000); do [ -e ${RELEASE} ] && break; sleep 0.2; done`
+const SHELL_TOOL = process.platform === 'win32' ? 'pwsh' : 'bash'
+const COMMAND = process.platform === 'win32'
+  ? `for ($i = 0; $i -lt 3000; $i++) { if (Test-Path '${RELEASE}') { break }; Start-Sleep -Milliseconds 200 }`
+  : `for _ in $(seq 1 3000); do [ -e ${RELEASE} ] && break; sleep 0.2; done`
+const JOB_ID_RE = process.platform === 'win32' ? /\bpwsh-[0-9a-f]{16}\b/ : /\bbash-[0-9a-f]{16}\b/
 /** The AppFrame caption band height. */
 const BAND = 48
 const STEP = 4
@@ -187,13 +191,13 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
       calls: [{
         type: 'tool-call',
         id: ToolCallId('caption-drag-dead-zones-e2e'),
-        name: 'bash',
+        name: SHELL_TOOL,
         arguments: JSON.stringify({ command: COMMAND, description: 'Hold one background job', run_in_background: true }),
       }],
       agent,
     })).results[0]!.result
-    const matched = /\bbash-[0-9a-f]{16}\b/.exec(started.content.map(block => block.type === 'text' ? block.text : '').join(''))
-    if (matched === null) throw new Error('background bash reported no job id')
+    const matched = JOB_ID_RE.exec(started.content.map(block => block.type === 'text' ? block.text : '').join(''))
+    if (matched === null) throw new Error(`background ${SHELL_TOOL} reported no job id`)
     jobId = JobId(matched[0])
     await hideSessionPanel(page)
     const jobs = page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true })

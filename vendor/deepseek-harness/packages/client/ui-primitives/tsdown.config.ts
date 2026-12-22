@@ -16,13 +16,15 @@ const bundle = clientBundle(
  * The sub-build inlines the engine's shiki dependencies (an iife has no loader)
  * while `highlight-engine.ts` keeps the worker free of lazy-grammar imports.
  */
+const HIGHLIGHT_WORKER_VIRTUAL_ID = '\0dsh-highlight-worker-source/highlight-worker-source'
+
 const highlightWorker: NonNullable<UserConfig['plugins']> = [{
   name: 'dsh-highlight-worker-source',
   resolveId(source) {
-    return source === './highlight.worker.ts?raw' ? '\0dsh-highlight-worker-source' : null
+    return source === './highlight.worker.ts?raw' ? HIGHLIGHT_WORKER_VIRTUAL_ID : null
   },
   async load(id) {
-    if (id !== '\0dsh-highlight-worker-source') return null
+    if (id !== HIGHLIGHT_WORKER_VIRTUAL_ID) return null
     const worker = await Rolldown.rolldown({
       input: join(import.meta.dirname, 'src/client/markdown/highlight.worker.ts'), platform: 'browser',
       transform: { define: { 'process.env.NODE_ENV': JSON.stringify('production') } },
