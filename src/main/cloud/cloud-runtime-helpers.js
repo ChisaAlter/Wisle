@@ -157,7 +157,7 @@ function resolveVerifiedAccountHubSpaceId(session, spaces) {
 function normalizeSpaceSummary(space) {
   if (!isPlainObject(space)) return space;
   const rawSize = typeof space.sandboxMachineSize === 'string' ? space.sandboxMachineSize.trim() : '';
-  const sandboxMachineSize = rawSize === 'm_2c4g' ? 'm_2c4g' : 's_1c2g';
+  const sandboxMachineSize = rawSize === 'm_2c4g' || rawSize === 's_2c2g' ? rawSize : 's_1c2g';
   return {
     ...space,
     sandboxMachineSize,

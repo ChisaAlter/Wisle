@@ -2267,4 +2267,45 @@ class DshViewModelCloudTest {
             withContext(dispatcher) { vm.leaveComputer() }
         }
     }
+
+    @Test
+    fun freeBetaSummaryAndMachineSpecFormattingHidesPaidWalletAndShows2C2G() {
+        val betaSub = CloudSubscriptionSummary(
+            subscriptionId = "sub_beta",
+            ownerUserId = "u-1",
+            planId = "free",
+            planName = "Free Beta",
+            status = "active",
+            includedComputeMinutes = 600L,
+            usedComputeMinutes = 0L,
+            remainingComputeMinutes = 600L,
+            activeSandboxes = 0,
+            maxConcurrentSandboxes = 1,
+            allowedMachineSizes = listOf("s_2c2g"),
+            defaultMachineSize = "s_2c2g",
+            allowCloudSandbox = true,
+            enforcementEnabled = true,
+            paidBillingEnabled = false,
+        )
+        val betaBilling = CloudBillingSummary(
+            account = CloudBillingAccount(
+                accountId = "acct_beta",
+                ownerUserId = "u-1",
+                balanceCents = 0L,
+                usedThisPeriodCents = 0L,
+                quotaLimitCents = null,
+                status = "active",
+                subscription = betaSub,
+            ),
+        )
+        assertEquals("2C/2G · 1x", ai.deepseek.harness.mobile.ui.localizedMachineSpec("s_2c2g"))
+        assertEquals("免费公测版 · 剩余 600 分钟", ai.deepseek.harness.mobile.ui.cloudPlanBadge(betaSub))
+        val line = ai.deepseek.harness.mobile.ui.formatBillingSummaryLine(betaBilling)
+        assertTrue(line.contains("免费公测版"))
+        assertTrue(line.contains("剩余 600 分钟"))
+        assertTrue(line.contains("2C/2G 10h"))
+        assertFalse(line.contains("余额"))
+        val footerLine = ai.deepseek.harness.mobile.ui.formatBillingSummaryLine(betaBilling, includePlan = false)
+        assertTrue(footerLine.contains("每 30 天重置 600 分钟"))
+    }
 }

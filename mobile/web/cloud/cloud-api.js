@@ -734,7 +734,7 @@ export async function redeemSubscriptionCode(serverUrl, accessToken, code, optio
 function hasValidUpdatedSpaceFields(rawSpace, cleanSpace) {
   if (strictExactString(rawSpace.id) !== cleanSpace) return false;
   const size = strictExactString(rawSpace.sandboxMachineSize);
-  if (size !== 's_1c2g' && size !== 'm_2c4g') return false;
+  if (size !== 's_1c2g' && size !== 's_2c2g' && size !== 'm_2c4g') return false;
   if (!hasRequiredBooleans(rawSpace, SPACE_BOOL_FIELDS)) return false;
   return (
     'ownerUserId' in rawSpace &&
@@ -781,8 +781,8 @@ export async function updateSpaceSandboxConfig(serverUrl, accessToken, spaceId, 
   if (!cleanSpace) {
     throw new CloudGatewayError('更新算力规格需要有效的空间 ID', { code: 'VALIDATION_ERROR', status: 400 });
   }
-  if (cleanSize !== 's_1c2g' && cleanSize !== 'm_2c4g') {
-    throw new CloudGatewayError('算力规格仅支持 1C/2G 或 2C/4G', { code: 'VALIDATION_ERROR', status: 400 });
+  if (cleanSize !== 's_1c2g' && cleanSize !== 's_2c2g' && cleanSize !== 'm_2c4g') {
+    throw new CloudGatewayError('算力规格仅支持 1C/2G、2C/2G 或 2C/4G', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sandbox-config`;
   const data = await apiJson(serverUrl, apiPath, {

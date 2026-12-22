@@ -10,7 +10,7 @@
 
 const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const VALID_PLAN_IDS = new Set(['free', 'pro', 'max']);
-const VALID_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
+const VALID_MACHINE_SIZES = new Set(['s_1c2g', 's_2c2g', 'm_2c4g']);
 
 /**
  * @typedef {{
@@ -56,6 +56,7 @@ const VALID_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
  *   allowBundleSync: boolean,
  *   maxSyncedCredentials: number,
  *   enforcementEnabled: boolean,
+ *   paidBillingEnabled: boolean,
  * }} CloudSubscriptionSummary
  */
 
@@ -512,5 +513,6 @@ export function normalizeSubscriptionSummary(raw) {
     allowBundleSync: typeof raw.allowBundleSync === 'boolean' ? raw.allowBundleSync : planId !== 'free',
     maxSyncedCredentials: toFiniteNonNeg(raw.maxSyncedCredentials, defaultMaxCreds),
     enforcementEnabled: raw.enforcementEnabled === true,
+    paidBillingEnabled: typeof raw.paidBillingEnabled === 'boolean' ? raw.paidBillingEnabled : true,
   };
 }

@@ -80,6 +80,16 @@ data class CloudSpaceSummary(
 )
 
 @Serializable
+data class CloudServerCapabilities(
+    val registration: Boolean = true,
+    val cloudSandbox: Boolean = true,
+    val billing: Boolean = true,
+    val paidBilling: Boolean = true,
+    val handoff: Boolean = true,
+    val bundleSync: Boolean = true,
+)
+
+@Serializable
 data class CloudServerInfo(
     val serverId: String = "",
     val serverMode: String = "official",
@@ -87,6 +97,7 @@ data class CloudServerInfo(
     val protocolVersion: String = "1.0",
     val minClientVersion: String = WISLE_CLIENT_VERSION,
     val authMethods: List<String> = emptyList(),
+    val capabilities: CloudServerCapabilities = CloudServerCapabilities(),
 )
 
 @Serializable
@@ -162,6 +173,7 @@ data class CloudSubscriptionSummary(
     val allowBundleSync: Boolean = false,
     val maxSyncedCredentials: Int = 0,
     val enforcementEnabled: Boolean = false,
+    val paidBillingEnabled: Boolean = true,
 )
 
 @Serializable
@@ -839,8 +851,8 @@ class OkHttpCloudGatewayApi(
         val cleanSpace = spaceId.trim()
         if (cleanSpace.isEmpty()) throw CloudApiException("缺少目标空间 ID", "VALIDATION_ERROR", 400, false)
         val cleanSize = machineSize.trim()
-        if (cleanSize != "s_1c2g" && cleanSize != "m_2c4g") {
-            throw CloudApiException("计算规格仅支持 1C/2G 或 2C/4G", "VALIDATION_ERROR", 400, false)
+        if (cleanSize != "s_1c2g" && cleanSize != "s_2c2g" && cleanSize != "m_2c4g") {
+            throw CloudApiException("计算规格仅支持 1C/2G、2C/2G 或 2C/4G", "VALIDATION_ERROR", 400, false)
         }
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/spaces")
@@ -870,7 +882,7 @@ class OkHttpCloudGatewayApi(
             spaceObj["ownerUserId"] is JsonNull ||
                 spaceObj.strictTrimmedId("ownerUserId") != null
             )
-        if (returnedId != cleanSpace || returnedSize !in setOf("s_1c2g", "m_2c4g") || !validReqBools || !validOwner) {
+        if (returnedId != cleanSpace || returnedSize !in setOf("s_1c2g", "s_2c2g", "m_2c4g") || !validReqBools || !validOwner) {
             throw CloudApiException("服务器未返回有效的空间算力配置", "INVALID_RESPONSE", 500, false)
         }
         return jsonCodec.decodeFromJsonElement(CloudSpaceSummary.serializer(), spaceObj)

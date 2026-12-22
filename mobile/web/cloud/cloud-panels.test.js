@@ -584,3 +584,93 @@ test('cloud login server URL and credential inputs expose accessible aria-label 
     globalThis.document = prevDoc;
   }
 });
+
+test('renderBillingSummarySection in Free Beta mode hides wallet/redeem and shows 2C/2G 600m quota', () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = /** @type {any} */ (createFakeDom());
+  try {
+    const ui = makeFakeUi();
+    const opts = globalThis.document.createElement('div');
+    const betaBilling = normalizeBillingAccount({
+      accountId: 'acct_beta',
+      ownerUserId: 'u_beta',
+      balanceCents: 0,
+      currency: 'USD',
+      usedThisPeriodCents: 0,
+      quotaLimitCents: null,
+      status: 'active',
+      subscription: {
+        subscriptionId: 'sub_beta',
+        ownerUserId: 'u_beta',
+        planId: 'free',
+        planName: 'Free Beta',
+        status: 'active',
+        billingCycle: 'monthly',
+        source: 'default',
+        includedComputeMinutes: 600,
+        usedComputeMinutes: 0,
+        remainingComputeMinutes: 600,
+        currentPeriodStartMs: 1_750_000_000_000,
+        currentPeriodEndMs: 1_752_592_000_000,
+        activeSandboxes: 0,
+        maxConcurrentSandboxes: 1,
+        allowedMachineSizes: ['s_2c2g'],
+        defaultMachineSize: 's_2c2g',
+        sandboxDiskGb: 10,
+        bundleStorageGb: 2,
+        allowCloudSandbox: true,
+        allowHandoff: true,
+        allowBundleSync: true,
+        maxSyncedCredentials: 50,
+        enforcementEnabled: true,
+        paidBillingEnabled: false,
+      },
+    });
+    const billingSummary = {
+      account: betaBilling,
+      items: [{ id: 'led_1', kind: 'topup', amountCents: 500, balanceAfterCents: 500, currency: 'USD', description: 'hidden', spaceId: null, createdAtMs: 1 }],
+      total: 1,
+      limit: 10,
+      offset: 0,
+      balanceCents: 0,
+      currency: 'USD',
+      quotaLimitCents: null,
+      usedThisPeriodCents: 0,
+      status: 'active',
+      periodStartMs: null,
+      updatedAtMs: null,
+      subscription: betaBilling.subscription,
+    };
+    const betaLine = formatBillingSummaryLine(billingSummary);
+    assert.match(betaLine, /免费公测版/);
+    assert.match(betaLine, /剩余 600 分钟（2C\/2G 10 小时）/);
+    assert.doesNotMatch(betaLine, /余额/);
+
+    renderBillingSummarySection({
+      options: opts,
+      ui,
+      billing: billingSummary,
+      paidBilling: false,
+      activeSpace: {
+        id: 'spc_beta',
+        name: 'Beta Space',
+        kind: 'personal',
+        role: 'owner',
+        ownerUserId: 'u_beta',
+        blockServerFallback: false,
+        sandboxMachineSize: 's_2c2g',
+      },
+      currentUserId: 'u_beta',
+      onRefresh: () => {},
+    });
+    const text = findNodes(opts, () => true).map((n) => n.textContent).filter(Boolean).join('\n');
+    assert.match(text, /免费公测版/);
+    assert.match(text, /600 \/ 600 分钟（2C\/2G 10 小时）/);
+    assert.match(text, /下次重置/);
+    assert.doesNotMatch(text, /可用余额/);
+    assert.doesNotMatch(text, /近期账单明细/);
+    assert.equal(findNodes(opts, (n) => n.tagName === 'INPUT').length, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

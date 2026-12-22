@@ -69,13 +69,24 @@ export function formatBillingSummaryLine(billing) {
     return `未启用方案限制 · 余额 ${balance} · 本期已用 ${used}${suffix}`;
   }
   const plan = formatPlanTierLabel(sub);
-  if (sub.planId === 'free' && sub.enforcementEnabled) {
+  if (!sub.allowCloudSandbox && sub.enforcementEnabled) {
     return `${plan} · 云端沙箱 0 分钟（本地/自建免费） · 余额 ${balance}${suffix}`;
   }
+  const paidBilling = sub.paidBillingEnabled !== false;
   if (sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0) {
     const h1 = formatComputeHours(sub.remainingComputeMinutes, 60);
     const h2 = formatComputeHours(sub.remainingComputeMinutes, 120);
-    return `${plan} · 剩余 ${sub.remainingComputeMinutes} 分钟（1C/2G ${h1} 小时 · 2C/4G ${h2} 小时） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance}${suffix}`;
+    const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+    const specHours = allowed.length === 1 && allowed[0] === 's_2c2g'
+      ? `2C/2G ${h1} 小时`
+      : `1C/2G ${h1} 小时 · 2C/4G ${h2} 小时`;
+    if (!paidBilling) {
+      return `${plan} · 剩余 ${sub.remainingComputeMinutes} 分钟（${specHours}） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes}${suffix}`;
+    }
+    return `${plan} · 剩余 ${sub.remainingComputeMinutes} 分钟（${specHours}） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance}${suffix}`;
+  }
+  if (!paidBilling) {
+    return `${plan} · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes}${suffix}`;
   }
   return `${plan} · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 ${balance} · 本期已用 ${used}${suffix}`;
 }
@@ -196,13 +207,18 @@ export function renderExternalAuthProvidersBlock({
  * @param {CloudSettingsUi} ui
  * @returns {HTMLElement}
  */
-function buildBillingSummaryCard(billing, sub, ui) {
+function buildBillingSummaryCard(billing, sub, ui, paidBilling = true) {
   const { groupNode, hairRow, valueNode } = ui;
+  const subRows = sub ? buildSubscriptionCardRows(sub, ui, { paidBilling }) : [];
+  if (!paidBilling) {
+    if (subRows.length > 0) return groupNode(...subRows);
+    return groupNode(hairRow('账户状态', '', valueNode(formatBillingStatusLabel(billing.status))));
+  }
   const quotaText = billing.quotaLimitCents !== null
     ? formatBillingCents(billing.quotaLimitCents, billing.currency)
     : '不限额';
   return groupNode(
-    ...(sub ? buildSubscriptionCardRows(sub, ui) : []),
+    ...subRows,
     hairRow('账户状态', '', valueNode(formatBillingStatusLabel(billing.status))),
     hairRow('可用余额', '', valueNode(formatBillingCents(billing.balanceCents, billing.currency))),
     hairRow('本期已用', '', valueNode(formatBillingCents(billing.usedThisPeriodCents, billing.currency))),
@@ -262,6 +278,7 @@ function billingOwnerLabel(owner, currentUser) {
  *   billing: CloudBillingSummary | null,
  *   billingDisabled?: boolean,
  *   cloudSandboxPaused?: boolean,
+ *   paidBilling?: boolean,
  *   loading?: boolean,
  *   error?: string,
  *   busy?: boolean,
@@ -280,43 +297,47 @@ function billingOwnerLabel(owner, currentUser) {
  *   onMachineSizeChange?: (machineSize: string) => void,
  * }} params
  */
+function billingRefreshButtonLabel(paidBilling, loading) {
+  if (loading) return paidBilling ? '正在刷新余额…' : '正在刷新额度…';
+  return paidBilling ? '刷新余额与配额' : '刷新沙箱额度';
+}
+
+function billingSectionTitleDesc(paidBilling, ownerUserId, currentUserId) {
+  if (!paidBilling) return ['云端沙箱公测额度', '测试阶段免费提供（每 30 天重置 600 分钟）'];
+  return ['账户余额与周期配额', `账单归属：${billingOwnerLabel(ownerUserId, currentUserId)}`];
+}
+
+function buildBillingSectionWrap(params, sub, paidBilling, refreshBtn) {
+  const { ui, billing, error = '', busy = false, currentUserId = '' } = params;
+  const wrap = document.createElement('div');
+  wrap.className = 'cloud-billing-wrap';
+  wrap.append(buildBillingSummaryCard(billing, sub, ui, paidBilling));
+  if (paidBilling) appendBillingLedgerRows(wrap, billing, ui);
+  wrap.append(refreshBtn);
+  if (error) wrap.append(ui.descNode(error, 'cloud-error'));
+  if (sub) {
+    appendSubscriptionControls({ ...params, paidBilling, wrap, ui, sub, activeSpace: params.activeSpace ?? null, currentUserId, busy });
+  }
+  return wrap;
+}
+
 export function renderBillingSummarySection(params) {
-  const { options, ui, billing, billingDisabled = false, cloudSandboxPaused = false, loading = false, error = '', busy = false, onRefresh } = params;
+  const { options, ui, billing, billingDisabled = false, cloudSandboxPaused = false, paidBilling: paidBillingProp = true, loading = false, error = '', busy = false, onRefresh } = params;
   if (billingDisabled) {
     renderBillingDisabledSection(options, ui, cloudSandboxPaused);
     return;
   }
-  const { sectionNode, descNode, ghostButton } = ui;
-  const refreshBtn = ghostButton(loading ? '正在刷新余额…' : '刷新余额与配额', onRefresh);
+  const sub = billing ? extractSubscription(billing) : null;
+  const paidBilling = paidBillingProp !== false && sub?.paidBillingEnabled !== false;
+  const refreshBtn = ui.ghostButton(billingRefreshButtonLabel(paidBilling, loading), onRefresh);
   refreshBtn.disabled = busy || loading;
-
   if (!billing) {
     renderEmptyBillingSection(options, ui, loading, error, refreshBtn);
     return;
   }
-
-  const sub = extractSubscription(billing);
-  const wrap = document.createElement('div');
-  wrap.className = 'cloud-billing-wrap';
-  wrap.append(buildBillingSummaryCard(billing, sub, ui));
-  appendBillingLedgerRows(wrap, billing, ui);
-  wrap.append(refreshBtn);
-  if (error) wrap.append(descNode(error, 'cloud-error'));
-
-  if (sub) {
-    appendSubscriptionControls({
-      ...params,
-      wrap,
-      ui,
-      sub,
-      activeSpace: params.activeSpace ?? null,
-      currentUserId: params.currentUserId ?? '',
-      busy,
-    });
-  }
-
-  const ownerLabel = billingOwnerLabel(billing.account?.ownerUserId, params.currentUserId);
-  options.append(sectionNode('账户余额与周期配额', `账单归属：${ownerLabel}`, wrap));
+  const wrap = buildBillingSectionWrap(params, sub, paidBilling, refreshBtn);
+  const [title, desc] = billingSectionTitleDesc(paidBilling, billing.account?.ownerUserId, params.currentUserId);
+  options.append(ui.sectionNode(title, desc, wrap));
 }
 
 /**
@@ -735,56 +756,28 @@ export function renderCloudCredentialInputs({
   }
   formWrap.append(authTabs);
 
+  const appendInput = ({ prefix, type, autocomplete, label, placeholder, value, onInput }) => {
+    const id = nextCloudFieldId(prefix);
+    const lbl = document.createElement('label');
+    lbl.className = 'sr-only';
+    lbl.htmlFor = id;
+    lbl.textContent = label;
+    const input = document.createElement('input');
+    input.id = id;
+    input.className = 'cloud-input';
+    input.type = type;
+    input.autocomplete = autocomplete;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', label);
+    input.value = value;
+    input.disabled = busy;
+    input.addEventListener('input', () => onInput(input.value));
+    formWrap.append(lbl, input);
+  };
   if (authKind === 'password') {
-    const userId = nextCloudFieldId('cloud-username');
-    const userLabel = document.createElement('label');
-    userLabel.className = 'sr-only';
-    userLabel.htmlFor = userId;
-    userLabel.textContent = '用户名或邮箱';
-    const userInput = document.createElement('input');
-    userInput.id = userId;
-    userInput.className = 'cloud-input';
-    userInput.type = 'text';
-    userInput.autocomplete = 'username';
-    userInput.placeholder = '用户名或邮箱';
-    userInput.setAttribute('aria-label', '用户名或邮箱');
-    userInput.value = usernameOrEmail;
-    userInput.disabled = busy;
-    userInput.addEventListener('input', () => onUsernameInput(userInput.value));
-
-    const passId = nextCloudFieldId('cloud-password');
-    const passLabel = document.createElement('label');
-    passLabel.className = 'sr-only';
-    passLabel.htmlFor = passId;
-    passLabel.textContent = '密码';
-    const passInput = document.createElement('input');
-    passInput.id = passId;
-    passInput.className = 'cloud-input';
-    passInput.type = 'password';
-    passInput.autocomplete = 'current-password';
-    passInput.placeholder = '密码';
-    passInput.setAttribute('aria-label', '密码');
-    passInput.value = password;
-    passInput.disabled = busy;
-    passInput.addEventListener('input', () => onPasswordInput(passInput.value));
-
-    formWrap.append(userLabel, userInput, passLabel, passInput);
+    appendInput({ prefix: 'cloud-username', type: 'text', autocomplete: 'username', label: '用户名或邮箱', placeholder: '用户名或邮箱', value: usernameOrEmail, onInput: onUsernameInput });
+    appendInput({ prefix: 'cloud-password', type: 'password', autocomplete: 'current-password', label: '密码', placeholder: '密码', value: password, onInput: onPasswordInput });
   } else {
-    const tokenId = nextCloudFieldId('cloud-token');
-    const tokenLabel = document.createElement('label');
-    tokenLabel.className = 'sr-only';
-    tokenLabel.htmlFor = tokenId;
-    tokenLabel.textContent = 'Wisle 登录凭据';
-    const tokenInput = document.createElement('input');
-    tokenInput.id = tokenId;
-    tokenInput.className = 'cloud-input';
-    tokenInput.type = 'password';
-    tokenInput.autocomplete = 'off';
-    tokenInput.placeholder = '粘贴 Wisle 登录凭据';
-    tokenInput.setAttribute('aria-label', 'Wisle 登录凭据');
-    tokenInput.value = token;
-    tokenInput.disabled = busy;
-    tokenInput.addEventListener('input', () => onTokenInput(tokenInput.value));
-    formWrap.append(tokenLabel, tokenInput);
+    appendInput({ prefix: 'cloud-token', type: 'password', autocomplete: 'off', label: 'Wisle 登录凭据', placeholder: '粘贴 Wisle 登录凭据', value: token, onInput: onTokenInput });
   }
 }

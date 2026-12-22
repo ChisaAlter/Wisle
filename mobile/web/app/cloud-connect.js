@@ -392,7 +392,8 @@ async function probeConfiguredServer({ onConnect }) {
     const methods = Array.isArray(info?.authMethods)
       ? info.authMethods.map((/** @type {string} */ m) => methodLabels[m] || m).join('、')
       : '';
-    const sandboxNote = info?.capabilities?.cloudSandbox === false ? ' · 官方云沙箱已暂停' : '';
+    const caps = info?.capabilities;
+    const sandboxNote = caps?.cloudSandbox === false ? ' · 官方云沙箱已暂停' : (caps?.paidBilling === false ? ' · 云端沙箱公测（2C/2G · 600 分钟/30 天）' : '');
     form.probeNote = `${info?.displayName || origin}（${modeLabel}）${methods ? ` · 支持 ${methods}` : ''}${sandboxNote}`;
     if (Array.isArray(info?.authMethods) && !info.authMethods.includes('password')) {
       form.authKind = 'token';
@@ -727,6 +728,7 @@ export function renderCloudBillingPane({ options, state, onRefresh }) {
     options, ui: settingsUi, billing: form.billing,
     billingDisabled: form.billingDisabled || session.serverCapabilities?.billing === false,
     cloudSandboxPaused: session.serverCapabilities?.cloudSandbox === false,
+    paidBilling: session.serverCapabilities?.paidBilling !== false,
     loading: form.billingLoading, error: form.billingError, busy: form.bundleBusy,
     activeSpace, currentUserId: String(session.user?.id || ''),
     redeemCode: form.redeemCode, redeemBusy: form.redeemBusy, redeemMessage: form.redeemMessage, redeemError: form.redeemError,

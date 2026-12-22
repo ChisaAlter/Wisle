@@ -150,3 +150,32 @@ test('cloud-store skips billing requests when capabilities.billing is false and 
   assert.equal(store.getSnapshot().billingSummary, null);
   assert.equal(targetUnavailable(store.getSnapshot(), 'cloud-sandbox', ''), 'machine.nodeNoSandbox');
 });
+
+test('getExecutionAvailability handles Free Beta (paidBillingEnabled=false) with 600 min quota and exhaustion', () => {
+  const state = context();
+  state.serverInfo = {
+    serverMode: 'official',
+    capabilities: { billing: true, paidBilling: false, cloudSandbox: true, accountRemote: true },
+  };
+  state.billingStatus = 'ready';
+  state.billingSummary = {
+    status: 'active',
+    subscription: {
+      planId: 'free',
+      planName: 'Free Beta',
+      enforcementEnabled: true,
+      allowCloudSandbox: true,
+      paidBillingEnabled: false,
+      includedComputeMinutes: 600,
+      remainingComputeMinutes: 600,
+      allowedMachineSizes: ['s_2c2g'],
+    },
+  };
+  assert.equal(targetUnavailable(state, 'cloud-sandbox', ''), '');
+
+  state.billingSummary.status = 'exhausted';
+  assert.equal(targetUnavailable(state, 'cloud-sandbox', ''), '');
+
+  state.billingSummary.subscription.remainingComputeMinutes = 0;
+  assert.equal(targetUnavailable(state, 'cloud-sandbox', ''), 'machine.noQuota');
+});
