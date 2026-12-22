@@ -12,6 +12,7 @@ const h = React.createElement;
 
 const SANDBOX_MACHINE_OPTIONS = Object.freeze([
   Object.freeze({ id: 's_1c2g', labelKey: 'account.subMachineS1c2g' }),
+  Object.freeze({ id: 's_2c2g', labelKey: 'account.subMachineS2c2g' }),
   Object.freeze({ id: 'm_2c4g', labelKey: 'account.subMachineM2c4g' }),
 ]);
 
@@ -129,7 +130,7 @@ function resolveMachineDisabledReason(sub, activeSpace, activeSpaceId, t) {
       : t('account.subMachineDisabledFree');
   }
   const noAllowedSizes = Array.isArray(sub.allowedMachineSizes) && sub.allowedMachineSizes.length === 0;
-  if (sub.enforcementEnabled && (sub.planId === 'free' || !sub.allowCloudSandbox || noAllowedSizes)) {
+  if (sub.enforcementEnabled && (!sub.allowCloudSandbox || noAllowedSizes)) {
     return t('account.subMachineDisabledFree');
   }
   if (role && role !== 'owner' && role !== 'admin') {
@@ -184,21 +185,29 @@ function resolveSubStatus(sub, t) {
   return { subStatusLabel, subStatusTone };
 }
 
+/** @param {any} activeSpace @param {any} sub @returns {string} */
+function resolveCurrentMachineSize(activeSpace, sub) {
+  const spaceSize = activeSpace?.sandboxMachineSize;
+  if (spaceSize === 'm_2c4g' || spaceSize === 's_2c2g' || spaceSize === 's_1c2g') return spaceSize;
+  return sub?.defaultMachineSize || 's_1c2g';
+}
+
+/** @param {any} sub @returns {number} */
+function resolveComputeProgressPct(sub) {
+  if (!sub || sub.includedComputeMinutes <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((sub.remainingComputeMinutes / sub.includedComputeMinutes) * 100)));
+}
+
 function resolveSubscriptionDisplay(sub, activeSpace, activeSpaceId, currentUserId, t) {
   const activeSpaceName = String(activeSpace?.name || activeSpaceId || t('account.subMachineDefaultSpace'));
   const spaceOwnerId = typeof activeSpace?.ownerUserId === 'string' ? activeSpace.ownerUserId.trim() : '';
   const isOwnedActiveSpace = Boolean(activeSpaceId && spaceOwnerId && currentUserId && spaceOwnerId === currentUserId);
   const isNonOwnerSpace = Boolean(activeSpace && !isOwnedActiveSpace);
   const redeemSpaceId = isOwnedActiveSpace ? activeSpaceId : undefined;
-  const spaceSize = activeSpace?.sandboxMachineSize;
-  const currentMachineSize = spaceSize === 'm_2c4g' || spaceSize === 's_1c2g'
-    ? spaceSize
-    : (sub?.defaultMachineSize || 's_1c2g');
+  const currentMachineSize = resolveCurrentMachineSize(activeSpace, sub);
   const machineDisabledReason = sub ? resolveMachineDisabledReason(sub, activeSpace, activeSpaceId, t) : '';
   const expiryDate = sub ? formatExpiryDate(sub.currentPeriodEndMs) : '';
-  const computeProgressPct = sub && sub.includedComputeMinutes > 0
-    ? Math.min(100, Math.max(0, Math.round((sub.remainingComputeMinutes / sub.includedComputeMinutes) * 100)))
-    : 0;
+  const computeProgressPct = resolveComputeProgressPct(sub);
   const { subStatusLabel, subStatusTone } = resolveSubStatus(sub, t);
   return {
     activeSpaceName,
@@ -272,6 +281,7 @@ function SubscriptionRedeemRow({
 
 function SubscriptionMachineSizeRow({
   sub,
+  paidBilling = true,
   activeSpaceName,
   currentMachineSize,
   machineDisabledReason,
@@ -282,6 +292,10 @@ function SubscriptionMachineSizeRow({
   onClearMachineFeedback,
   t,
 }) {
+  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+  const visibleOptions = !paidBilling && allowed.length > 0
+    ? SANDBOX_MACHINE_OPTIONS.filter((opt) => allowed.includes(opt.id))
+    : SANDBOX_MACHINE_OPTIONS;
   return h(
     'div',
     { className: 'dshc-col', 'data-cloud-subscription': 'machine-size' },
@@ -289,11 +303,10 @@ function SubscriptionMachineSizeRow({
     h(
       'div',
       { className: 'dshc-row', role: 'group', 'aria-label': t('account.subMachineTitle', { space: activeSpaceName }) },
-      SANDBOX_MACHINE_OPTIONS.map((opt) => {
+      visibleOptions.map((opt) => {
         const disallowedByPlan = sub.enforcementEnabled
-          && Array.isArray(sub.allowedMachineSizes)
-          && sub.allowedMachineSizes.length > 0
-          && !sub.allowedMachineSizes.includes(opt.id);
+          && allowed.length > 0
+          && !allowed.includes(opt.id);
         const active = currentMachineSize === opt.id;
         return h(
           Button,
@@ -326,11 +339,15 @@ function SubscriptionMachineSizeRow({
   );
 }
 
-/** @param {{sub: any, display: any, t: Function}} props */
-function ComputeStats({ sub, display, t }) {
+/** @param {{sub: any, paidBilling: boolean, display: any, t: Function}} props */
+function ComputeStats({ sub, paidBilling, display, t }) {
   if (!sub.enforcementEnabled && sub.includedComputeMinutes === 0 && sub.maxConcurrentSandboxes === 0) {
     return h('div', { className: 'dshc-caption' }, t('account.subNoLimit'));
   }
+  const single2c2gOnly = !paidBilling && (
+    sub.defaultMachineSize === 's_2c2g' ||
+    (Array.isArray(sub.allowedMachineSizes) && sub.allowedMachineSizes.length === 1 && sub.allowedMachineSizes[0] === 's_2c2g')
+  );
   return h(
     'div',
     { className: 'dshc-statGrid' },
@@ -346,10 +363,15 @@ function ComputeStats({ sub, display, t }) {
         className: 'dshc-progressFill',
         style: { width: `${display.computeProgressPct}%` },
       })),
-      h('span', { className: 'dshc-caption' }, t('account.subHoursEquivalent', {
-        h1: formatComputeHours(sub.remainingComputeMinutes, 1),
-        h2: formatComputeHours(sub.remainingComputeMinutes, 2),
-      })),
+      h('span', { className: 'dshc-caption' }, single2c2gOnly
+        ? t('account.subHoursSingle', {
+          spec: '2C/2G',
+          h: formatComputeHours(sub.remainingComputeMinutes, 1),
+        })
+        : t('account.subHoursEquivalent', {
+          h1: formatComputeHours(sub.remainingComputeMinutes, 1),
+          h2: formatComputeHours(sub.remainingComputeMinutes, 2),
+        })),
     ),
     h(
       'div',
@@ -362,6 +384,7 @@ function ComputeStats({ sub, display, t }) {
 
 function SubscriptionSummaryBox({
   sub,
+  paidBilling = true,
   display,
   busy,
   redeemCode,
@@ -376,6 +399,8 @@ function SubscriptionSummaryBox({
   onClearMachineFeedback,
   t,
 }) {
+  const showNoSandboxNotice = sub.enforcementEnabled && !sub.allowCloudSandbox;
+  const showBetaFreeNotice = !paidBilling && sub.allowCloudSandbox;
   return h(
     'div',
     { className: 'dshc-subBox', 'data-cloud-subscription': 'panel' },
@@ -390,26 +415,32 @@ function SubscriptionSummaryBox({
         h('span', { 'data-cloud-subscription': 'status' }, h(Tag, { tone: display.subStatusTone }, display.subStatusLabel)),
       ),
       display.expiryDate
-        ? h('span', { className: 'dshc-caption', 'data-cloud-subscription': 'expiry' }, t('account.subExpiresAt', { date: display.expiryDate }))
+        ? h('span', { className: 'dshc-caption', 'data-cloud-subscription': 'expiry' }, t(paidBilling ? 'account.subExpiresAt' : 'account.subResetsAt', { date: display.expiryDate }))
         : null,
     ),
-    sub.planId === 'free' && sub.enforcementEnabled
+    showNoSandboxNotice
       ? h('div', { className: 'dshc-infoBanner', 'data-cloud-subscription': 'free-notice' }, t('account.subFreeNotice'))
       : null,
-    h(ComputeStats, { sub, display, t }),
-    h(SubscriptionRedeemRow, {
-      redeemCode,
-      onRedeemCodeChange,
-      redeeming,
-      busy,
-      onRedeem,
-      redeemFeedback,
-      onClearRedeemFeedback,
-      isNonOwnerSpace: display.isNonOwnerSpace,
-      t,
-    }),
+    showBetaFreeNotice
+      ? h('div', { className: 'dshc-infoBanner', 'data-cloud-subscription': 'beta-free-notice' }, t('account.subBetaFreeNotice'))
+      : null,
+    h(ComputeStats, { sub, paidBilling, display, t }),
+    paidBilling
+      ? h(SubscriptionRedeemRow, {
+        redeemCode,
+        onRedeemCodeChange,
+        redeeming,
+        busy,
+        onRedeem,
+        redeemFeedback,
+        onClearRedeemFeedback,
+        isNonOwnerSpace: display.isNonOwnerSpace,
+        t,
+      })
+      : null,
     h(SubscriptionMachineSizeRow, {
       sub,
+      paidBilling,
       activeSpaceName: display.activeSpaceName,
       currentMachineSize: display.currentMachineSize,
       machineDisabledReason: display.machineDisabledReason,
@@ -572,7 +603,9 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
         pushFeedback(setMachineFeedbackState, capturedKey, 'error', res.error || t('account.subMachineError'));
         return;
       }
-      const sizeLabel = machineSize === 'm_2c4g' ? t('account.subMachineM2c4g') : t('account.subMachineS1c2g');
+      const sizeLabel = machineSize === 'm_2c4g'
+        ? t('account.subMachineM2c4g')
+        : (machineSize === 's_2c2g' ? t('account.subMachineS2c2g') : t('account.subMachineS1c2g'));
       pushFeedback(setMachineFeedbackState, capturedKey, 'ok', t('account.subMachineSaved', { size: sizeLabel }));
     } catch (err) {
       if (isCurrentRequest(machineReqRef, reqId, capturedKey)) {
@@ -582,6 +615,8 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
       if (isCurrentRequest(machineReqRef, reqId, capturedKey)) setUpdatingMachine(false);
     }
   };
+
+  const paidBilling = state.serverInfo?.capabilities?.paidBilling !== false && sub?.paidBillingEnabled !== false;
 
   return h(
     'div',
@@ -594,7 +629,7 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
         { className: 'dshc-row' },
         h('span', { className: 'dshc-fieldLabel' }, t('account.billingTitle')),
         sub ? h('span', { 'data-cloud-subscription': 'plan-tag' }, h(Tag, { tone: 'outline' }, sub.planName)) : null,
-        walletStatus
+        paidBilling && walletStatus
           ? h('span', { 'data-cloud-billing': 'wallet-status' }, h(Tag, { tone: walletStatus.tone }, walletStatus.label))
           : null,
       ),
@@ -618,14 +653,17 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
       : h(
         'div',
         { className: 'dshc-col' },
-        h('div', { className: 'dshc-caption', 'data-cloud-billing': 'owner' }, t('account.billingOwner', {
-          space: display.activeSpaceName,
-          owner: summary.ownerUserId === state.user?.id ? t('account.billingSelf') : (summary.ownerUserId || t('account.billingUnknownOwner')),
-          currency,
-        })),
+        paidBilling
+          ? h('div', { className: 'dshc-caption', 'data-cloud-billing': 'owner' }, t('account.billingOwner', {
+            space: display.activeSpaceName,
+            owner: summary.ownerUserId === state.user?.id ? t('account.billingSelf') : (summary.ownerUserId || t('account.billingUnknownOwner')),
+            currency,
+          }))
+          : null,
         sub
           ? h(SubscriptionSummaryBox, {
             sub,
+            paidBilling,
             display,
             busy: state.busy,
             redeemCode,
@@ -641,24 +679,26 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
             t,
           })
           : null,
-        h(
-          'div',
-          { className: 'dshc-statGrid' },
-          h(
+        paidBilling
+          ? h(
             'div',
-            { className: 'dshc-statBox', 'data-cloud-billing': 'balance' },
-            h('span', { className: 'dshc-caption' }, t('account.billingBalance')),
-            h('strong', { className: 'dshc-mono' }, formatBillingMoney(summary.balanceCents, currency)),
-          ),
-          h(
-            'div',
-            { className: 'dshc-statBox', 'data-cloud-billing': 'usage' },
-            h('span', { className: 'dshc-caption' }, t('account.billingUsage')),
-            h('strong', { className: 'dshc-mono' }, quotaText),
-          ),
-        ),
-        h('div', { className: 'dshc-caption' }, t('account.billingLedgerTitle')),
-        h(BillingLedgerList, { ledger: summary.ledger, currency, t }),
+            { className: 'dshc-statGrid' },
+            h(
+              'div',
+              { className: 'dshc-statBox', 'data-cloud-billing': 'balance' },
+              h('span', { className: 'dshc-caption' }, t('account.billingBalance')),
+              h('strong', { className: 'dshc-mono' }, formatBillingMoney(summary.balanceCents, currency)),
+            ),
+            h(
+              'div',
+              { className: 'dshc-statBox', 'data-cloud-billing': 'usage' },
+              h('span', { className: 'dshc-caption' }, t('account.billingUsage')),
+              h('strong', { className: 'dshc-mono' }, quotaText),
+            ),
+          )
+          : null,
+        paidBilling ? h('div', { className: 'dshc-caption' }, t('account.billingLedgerTitle')) : null,
+        paidBilling ? h(BillingLedgerList, { ledger: summary.ledger, currency, t }) : null,
       ),
   );
 }

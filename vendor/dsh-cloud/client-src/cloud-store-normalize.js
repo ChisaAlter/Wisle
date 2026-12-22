@@ -18,7 +18,7 @@ const EXECUTION_TARGETS = Object.freeze([
 ]);
 
 const VALID_PLAN_IDS = new Set(['free', 'pro', 'max']);
-const VALID_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
+const VALID_MACHINE_SIZES = new Set(['s_1c2g', 's_2c2g', 'm_2c4g']);
 const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const TRUST_MODES = Object.freeze(['enforce', 'observe', 'off']);
@@ -262,7 +262,7 @@ export function normalizeSpaceEntry(space) {
   if (!space || typeof space !== 'object') return space;
   const rec = /** @type {Record<string, any>} */ (space);
   const rawSize = typeof rec.sandboxMachineSize === 'string' ? rec.sandboxMachineSize.trim() : '';
-  const sandboxMachineSize = rawSize === 'm_2c4g' ? 'm_2c4g' : 's_1c2g';
+  const sandboxMachineSize = rawSize === 'm_2c4g' || rawSize === 's_2c2g' ? rawSize : 's_1c2g';
   return {
     ...rec,
     sandboxMachineSize,
@@ -354,6 +354,7 @@ export function normalizeSubscriptionSummary(raw) {
     allowBundleSync: typeof rec.allowBundleSync === 'boolean' ? rec.allowBundleSync : paidFallback,
     maxSyncedCredentials: nonNegNum(rec.maxSyncedCredentials, defaultMaxCreds),
     enforcementEnabled: Boolean(rec.enforcementEnabled),
+    paidBillingEnabled: typeof rec.paidBillingEnabled === 'boolean' ? rec.paidBillingEnabled : true,
   };
 }
 
@@ -745,9 +746,8 @@ function resolveSessionExpiryPatch(prev, src, signedIn) {
   const sessionExpiredReason = typeof src.sessionExpiredReason === 'string'
     ? src.sessionExpiredReason
     : (signedIn || src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || ''));
-  const subscriptionSyncVersion = typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
-    ? src.subscriptionSyncVersion
-    : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0);
+  const subscriptionSyncVersion = Number.isFinite(src.subscriptionSyncVersion)
+    ? src.subscriptionSyncVersion : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0);
   return { sessionExpired, sessionExpiredReason, subscriptionSyncVersion };
 }
 
@@ -793,8 +793,8 @@ export function mergeCloudState(prev, raw) {
   };
   if (!next.signedIn) {
     resetSignedOutStateFields(next, buildRoutingPolicy);
-    return next;
+  } else {
+    applyContextSwitchIfNeeded(prev, next, src);
   }
-  applyContextSwitchIfNeeded(prev, next, src);
   return next;
 }

@@ -28,7 +28,7 @@ const { executeDecisionLedgerAction } = require('../approval-monitor/decision-le
 const VALID_MACHINE_KINDS = new Set(['local', 'cloud', 'paired-device', 'ssh']);
 const VALID_SPACE_SESSION_ACTIONS = new Set(['start', 'status', 'stop', 'resume', 'fetch-diff']);
 const VALID_BILLING_ACTIONS = new Set(['reserve', 'settle', 'release', 'meter']);
-const VALID_CLOUD_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
+const VALID_CLOUD_MACHINE_SIZES = new Set(['s_1c2g', 's_2c2g', 'm_2c4g']);
 
 const SENSITIVE_LABEL_RE = /(?:^|[\s(@/\\])(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4}:[0-9a-f:]+|[a-z]:\\|\/(?:Users|home|root|etc|var|opt)\/|[^\s@]+@[^\s@]+)/i;
 

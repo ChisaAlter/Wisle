@@ -15,6 +15,7 @@
 
 const MACHINE_SPEC_OPTIONS = [
   ['s_1c2g', '1C/2G（1x）'],
+  ['s_2c2g', '2C/2G（1x）'],
   ['m_2c4g', '2C/4G（2x）'],
 ];
 
@@ -32,7 +33,7 @@ export function extractSubscription(billing) {
  */
 export function formatPlanTierLabel(sub) {
   const id = String(sub.planId || '').trim().toLowerCase();
-  if (id === 'free') return '免费版';
+  if (id === 'free') return sub.allowCloudSandbox ? '免费公测版' : '免费版';
   if (id === 'pro') return 'Pro';
   if (id === 'max') return 'Max';
   return sub.planName || sub.planId || '免费版';
@@ -94,27 +95,34 @@ export function billingStatusSuffix(billing, sub) {
  * @returns {string}
  */
 function formatRemainingMinutesText(sub) {
-  if (sub.planId === 'free' && sub.enforcementEnabled) {
+  if (!sub.allowCloudSandbox && sub.enforcementEnabled) {
     return '0 分钟（仅本地与自建）';
   }
+  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+  const allow2c2gOnly = allowed.length === 1 && allowed[0] === 's_2c2g';
+  const h1 = formatComputeHours(sub.remainingComputeMinutes, 60);
+  const h2 = formatComputeHours(sub.remainingComputeMinutes, 120);
+  const specSummary = allow2c2gOnly
+    ? `2C/2G ${h1} 小时`
+    : `1C/2G ${h1} 小时 · 2C/4G ${h2} 小时`;
   if (sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0) {
-    const h1 = formatComputeHours(sub.remainingComputeMinutes, 60);
-    const h2 = formatComputeHours(sub.remainingComputeMinutes, 120);
     const total = sub.includedComputeMinutes > 0
       ? `${sub.remainingComputeMinutes} / ${sub.includedComputeMinutes}`
       : String(sub.remainingComputeMinutes);
-    return `${total} 分钟（1C/2G ${h1} 小时 · 2C/4G ${h2} 小时）`;
+    return `${total} 分钟（${specSummary}）`;
   }
-  return sub.enforcementEnabled ? '0 分钟' : '自建不限时长';
+  return sub.enforcementEnabled ? `0 分钟（${specSummary}）` : '自建不限时长';
 }
 
 /**
  * @param {CloudSubscriptionSummary} sub
  * @param {CloudSettingsUi} ui
+ * @param {{ paidBilling?: boolean }} [options]
  * @returns {HTMLElement[]}
  */
-export function buildSubscriptionCardRows(sub, ui) {
+export function buildSubscriptionCardRows(sub, ui, options = {}) {
   const { hairRow, valueNode } = ui;
+  const paidBilling = options.paidBilling !== false && sub.paidBillingEnabled !== false;
   if (!sub.enforcementEnabled && !sub.includedComputeMinutes && !sub.maxConcurrentSandboxes) {
     return [hairRow('方案限制', '由当前服务器管理', valueNode('未启用'))];
   }
@@ -124,7 +132,7 @@ export function buildSubscriptionCardRows(sub, ui) {
   ];
   const expiryText = formatSubscriptionPeriodEnd(sub.currentPeriodEndMs);
   if (expiryText) {
-    rows.push(hairRow('到期时间', '', valueNode(expiryText)));
+    rows.push(hairRow(paidBilling ? '到期时间' : '下次重置', '', valueNode(expiryText)));
   }
   rows.push(hairRow('并发沙箱', '', valueNode(`${sub.activeSandboxes} / ${sub.maxConcurrentSandboxes}`)));
   return rows;
@@ -200,16 +208,21 @@ function renderRedeemCodeBlock({
 }
 
 /**
- * @param {boolean} isEnforcedFree
+ * @param {boolean} isBlockedFree
  * @param {CloudSpaceSummary | null} activeSpace
  * @param {boolean} isAdminOrOwner
+ * @param {CloudSubscriptionSummary} sub
  * @returns {string}
  */
-function resolveMachineSpecHint(isEnforcedFree, activeSpace, isAdminOrOwner, enforced = true) {
-  if (isEnforcedFree) return '免费版仅支持本地与自建，激活兑换码后可调整。';
+function resolveMachineSpecHint(isBlockedFree, activeSpace, isAdminOrOwner, sub) {
+  if (isBlockedFree) return '当前方案仅支持本地与自建，激活兑换码后可调整。';
   if (!activeSpace?.id) return '请先选择云端空间';
   if (!isAdminOrOwner) return '无权修改此空间算力规格';
-  if (!enforced) return '未启用方案限制';
+  if (!sub.enforcementEnabled) return '未启用方案限制';
+  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+  if (allowed.length === 1 && allowed[0] === 's_2c2g') {
+    return '当前公测方案免费提供 2C/2G（1x）云端算力，按每分钟 1 分钟扣减额度';
+  }
   return '2C/4G 按 2 倍消耗算力时长';
 }
 
@@ -243,6 +256,31 @@ function buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChang
 }
 
 /**
+ * @param {CloudSubscriptionSummary} sub
+ * @param {CloudSpaceSummary | null} activeSpace
+ * @returns {{ canConfigure: boolean, isBlockedFree: boolean, currentSize: string, lockedSingleAllowed: boolean }}
+ */
+function resolveSandboxSpecState(sub, activeSpace) {
+  const role = String(activeSpace?.role || '').trim().toLowerCase();
+  const canConfigure = typeof activeSpace?.sandboxConfigAllowed === 'boolean'
+    ? activeSpace.sandboxConfigAllowed
+    : (role === 'owner' || role === 'admin');
+  const isBlockedFree = Boolean(sub.enforcementEnabled && !sub.allowCloudSandbox);
+  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+  const rawSize = String(activeSpace?.sandboxMachineSize || '').trim();
+  const defaultSize = typeof sub.defaultMachineSize === 'string' ? sub.defaultMachineSize : '';
+  const fallbackSize = defaultSize && allowed.includes(defaultSize)
+    ? defaultSize
+    : (allowed.length === 1 ? allowed[0] : 's_1c2g');
+  const recognizedSize = MACHINE_SPEC_OPTIONS.some(([k]) => k === rawSize) ? rawSize : fallbackSize;
+  const currentSize = sub.enforcementEnabled && allowed.length > 0 && !allowed.includes(recognizedSize)
+    ? fallbackSize
+    : recognizedSize;
+  const lockedSingleAllowed = Boolean(sub.enforcementEnabled && allowed.length === 1 && currentSize === allowed[0]);
+  return { canConfigure, isBlockedFree, currentSize, lockedSingleAllowed };
+}
+
+/**
  * @param {{
  *   ui: CloudSettingsUi,
  *   sub: CloudSubscriptionSummary,
@@ -269,18 +307,11 @@ export function renderSandboxSpecBlock({
   const block = document.createElement('div');
   block.className = 'cloud-billing-wrap';
 
-  const role = String(activeSpace?.role || '').trim().toLowerCase();
-  const isAdminOrOwner = role === 'owner' || role === 'admin';
-  const canConfigure =
-    typeof activeSpace?.sandboxConfigAllowed === 'boolean'
-      ? activeSpace.sandboxConfigAllowed
-      : isAdminOrOwner;
-  const isEnforcedFree = Boolean(sub.enforcementEnabled && sub.planId === 'free');
-  const currentSize = activeSpace?.sandboxMachineSize === 'm_2c4g' ? 'm_2c4g' : 's_1c2g';
-  const disabled = busy || machineSizeBusy || !activeSpace?.id || isEnforcedFree || !canConfigure;
+  const { canConfigure, isBlockedFree, currentSize, lockedSingleAllowed } = resolveSandboxSpecState(sub, activeSpace);
+  const disabled = busy || machineSizeBusy || !activeSpace?.id || isBlockedFree || !canConfigure || lockedSingleAllowed;
 
   const select = buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChange });
-  const hint = resolveMachineSpecHint(isEnforcedFree, activeSpace, canConfigure, sub.enforcementEnabled);
+  const hint = resolveMachineSpecHint(isBlockedFree, activeSpace, canConfigure, sub);
   block.append(groupNode(hairRow('当前空间算力规格', hint, select)));
   if (machineSizeMessage) block.append(descNode(machineSizeMessage, 'cloud-info'));
   if (machineSizeError) block.append(descNode(machineSizeError, 'cloud-error'));
@@ -296,6 +327,7 @@ export function renderSandboxSpecBlock({
  *   activeSpace: CloudSpaceSummary | null,
  *   currentUserId?: string,
  *   busy: boolean,
+ *   paidBilling?: boolean,
  *   redeemCode?: string,
  *   redeemBusy?: boolean,
  *   redeemMessage?: string,
@@ -314,6 +346,7 @@ export function appendSubscriptionControls({
   sub,
   activeSpace,
   currentUserId = '',
+  paidBilling: paidBillingProp = true,
   busy,
   redeemCode = '',
   redeemBusy = false,
@@ -326,22 +359,32 @@ export function appendSubscriptionControls({
   machineSizeError = '',
   onMachineSizeChange,
 }) {
-  if (sub.planId === 'free' && sub.enforcementEnabled) {
-    wrap.append(ui.descNode('免费版仅支持本地电脑与自建服务器，激活 Pro / Max 兑换码开启云端沙箱。', 'cloud-info'));
+  const paidBilling = paidBillingProp !== false && sub.paidBillingEnabled !== false;
+  if (!sub.allowCloudSandbox && sub.enforcementEnabled) {
+    wrap.append(ui.descNode('当前方案仅支持本地电脑与自建服务器，升级或激活 Pro / Max 兑换码开启云端沙箱。', 'cloud-info'));
+  } else if (!paidBilling && sub.allowCloudSandbox) {
+    wrap.append(ui.descNode(
+      '测试阶段暂不开启收费与兑换码：免费提供等效 $5/月 规格（2C/2G 云端沙箱，每 30 天 600 分钟额度），用完将在下个周期自动恢复。',
+      'cloud-info',
+    ));
+  }
+  if (paidBilling) {
+    wrap.append(
+      renderRedeemCodeBlock({
+        ui,
+        activeSpace,
+        currentUserId,
+        busy,
+        redeemCode,
+        redeemBusy,
+        redeemMessage,
+        redeemError,
+        onRedeemCodeInput,
+        onRedeemSubmit,
+      }),
+    );
   }
   wrap.append(
-    renderRedeemCodeBlock({
-      ui,
-      activeSpace,
-      currentUserId,
-      busy,
-      redeemCode,
-      redeemBusy,
-      redeemMessage,
-      redeemError,
-      onRedeemCodeInput,
-      onRedeemSubmit,
-    }),
     renderSandboxSpecBlock({
       ui,
       sub,

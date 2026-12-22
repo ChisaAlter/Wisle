@@ -619,7 +619,9 @@ export async function runSpaceSandboxConfigUpdate({
         item.id === updated.id ? { ...item, ...updated } : item
       ));
     }
-    const specLabel = updated.sandboxMachineSize === 'm_2c4g' ? '2C/4G（2x）' : '1C/2G（1x）';
+    const specLabel = updated.sandboxMachineSize === 'm_2c4g'
+      ? '2C/4G（2x）'
+      : (updated.sandboxMachineSize === 's_2c2g' ? '2C/2G（1x）' : '1C/2G（1x）');
     form.machineSizeMessage = `当前空间算力规格已切换为 ${specLabel}`;
     onToast?.(`算力规格已切换为 ${specLabel}`, { tone: 'success' });
   } catch (error) {

@@ -660,7 +660,7 @@ export function createCloudStore(options = {}) {
         const nextSpace = res?.space && typeof res.space === 'object' ? normalizeSpaceEntry(res.space) : null;
         const targetId = res?.spaceId || nextSpace?.id || nextSpace?.spaceId || payload?.spaceId;
         const nextSize = res?.sandboxMachineSize || nextSpace?.sandboxMachineSize || payload?.machineSize;
-        if (targetId && (nextSize === 's_1c2g' || nextSize === 'm_2c4g')) {
+        if (targetId && (nextSize === 's_1c2g' || nextSize === 's_2c2g' || nextSize === 'm_2c4g')) {
           setState((prev) => ({
             ...prev,
             spaces: (prev.spaces || []).map((sp) => {

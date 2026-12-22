@@ -314,7 +314,7 @@ function createPhase2CloudOps(deps) {
     };
   }
 
-  /** @param {{ spaceId?: string, machineSize: 's_1c2g' | 'm_2c4g' }} payload */
+  /** @param {{ spaceId?: string, machineSize: 's_1c2g' | 's_2c2g' | 'm_2c4g' }} payload */
   async function setSpaceSandboxConfig(payload) {
     if (!isPlainObject(payload)) {
       throw createCloudError('VALIDATION_ERROR', 'setSpaceSandboxConfig payload must be an object');
@@ -323,8 +323,8 @@ function createPhase2CloudOps(deps) {
     const captured = captureSessionIdentity(session);
     const spaceId = normalizeNonEmptyId(payload.spaceId || deps.getActiveSpaceId(), 'spaceId', 128);
     const machineSize = typeof payload.machineSize === 'string' ? payload.machineSize.trim() : '';
-    if (machineSize !== 's_1c2g' && machineSize !== 'm_2c4g') {
-      throw createCloudError('VALIDATION_ERROR', "machineSize must be 's_1c2g' or 'm_2c4g'");
+    if (machineSize !== 's_1c2g' && machineSize !== 's_2c2g' && machineSize !== 'm_2c4g') {
+      throw createCloudError('VALIDATION_ERROR', "machineSize must be 's_1c2g', 's_2c2g', or 'm_2c4g'");
     }
     const res = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.setSpaceSandboxConfig(serverOrigin, accessToken, spaceId, {
       machineSize,

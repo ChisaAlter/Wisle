@@ -45,6 +45,9 @@ function sandboxUnavailable(state) {
   if (state.serverInfo?.capabilities?.cloudSandbox === false) return 'machine.nodeNoSandbox';
   if (!plan?.enforcementEnabled) return '';
   if (!plan.allowCloudSandbox) return 'machine.noSandbox';
+  if (plan.paidBillingEnabled === false || state.serverInfo?.capabilities?.paidBilling === false) {
+    return plan.remainingComputeMinutes <= 0 ? 'machine.noQuota' : '';
+  }
   if (summary.balanceCents < 0 || (summary.quotaLimitCents != null && summary.usedThisPeriodCents > summary.quotaLimitCents)) return 'machine.noQuota';
   if (summary.status === 'frozen') return 'account.walletStatusFrozen';
   if (summary.status === 'suspended') return 'account.walletStatusSuspended';

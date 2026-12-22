@@ -893,7 +893,7 @@ internal fun formatBillingCents(cents: Long?, currency: String = "USD"): String 
 }
 
 internal fun formatSubscriptionPlanTier(sub: CloudSubscriptionSummary): String = when (sub.planId.trim().lowercase()) {
-    "free" -> "免费版"
+    "free" -> if (sub.allowCloudSandbox) "免费公测版" else "免费版"
     "pro" -> "Pro"
     "max" -> "Max"
     else -> sub.planName.ifBlank { sub.planId }.ifBlank { "免费版" }
@@ -926,6 +926,7 @@ private fun subscriptionStatusLabel(status: String): String = when (status.trim(
 
 internal fun localizedMachineSpec(machineSize: String): String = when (machineSize.trim()) {
     "m_2c4g" -> "2C/4G · 2x"
+    "s_2c2g" -> "2C/2G · 1x"
     else -> "1C/2G · 1x"
 }
 
@@ -936,7 +937,7 @@ internal fun cloudPlanBadge(sub: CloudSubscriptionSummary): String {
     val plan = formatSubscriptionPlanTier(sub)
     return when {
         !sub.hasPlanLimits() -> "算力由节点管理"
-        sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled -> "$plan · 云沙箱 0 分钟"
+        !sub.allowCloudSandbox && sub.enforcementEnabled -> "$plan · 云沙箱 0 分钟"
         sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0 -> "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟"
         else -> plan
     }
@@ -957,24 +958,41 @@ internal fun formatBillingSummaryLine(billing: CloudBillingSummary, includePlan:
         else -> ""
     }
     if (sub == null || !includePlan || !sub.hasPlanLimits()) {
+        if (sub?.paidBillingEnabled == false) {
+            return "测试阶段免费提供（每 30 天重置 ${sub.includedComputeMinutes} 分钟）$suffix"
+        }
         return "余额 $balance · 本期已用 $used / 配额 $quota$suffix"
     }
     val plan = formatSubscriptionPlanTier(sub)
-    if (sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled) {
+    if (!sub.allowCloudSandbox && sub.enforcementEnabled) {
         return "$plan · 云沙箱 0 分钟（本地/自建免费） · 余额 $balance$suffix"
     }
     if (sub.includedComputeMinutes > 0L || sub.remainingComputeMinutes > 0L) {
         val h1 = formatComputeHours(sub.remainingComputeMinutes, 60.0)
         val h2 = formatComputeHours(sub.remainingComputeMinutes, 120.0)
-        return "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟（1C/2G ${h1}h · 2C/4G ${h2}h） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 $balance$suffix"
+        val specHours = if (sub.allowedMachineSizes == listOf("s_2c2g")) {
+            "2C/2G ${h1}h"
+        } else {
+            "1C/2G ${h1}h · 2C/4G ${h2}h"
+        }
+        return if (!sub.paidBillingEnabled) {
+            "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟（$specHours） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes}$suffix"
+        } else {
+            "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟（$specHours） · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 $balance$suffix"
+        }
     }
-    return "$plan · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 $balance · 本期已用 $used$suffix"
+    return if (!sub.paidBillingEnabled) {
+        "$plan · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes}$suffix"
+    } else {
+        "$plan · 并发 ${sub.activeSandboxes}/${sub.maxConcurrentSandboxes} · 余额 $balance · 本期已用 $used$suffix"
+    }
 }
 
 @Composable
 private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
     val colors = dsh()
     val billing = vm.cloudBillingSummary
+    val paidBilling = billing?.account?.subscription?.paidBillingEnabled != false
     if (vm.cloudBillingError.isNotBlank()) {
         Text(
             text = vm.cloudBillingError,
@@ -985,7 +1003,7 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
         )
     } else if (vm.cloudBillingBusy && billing == null) {
         Text(
-            text = "正在查询云端余额与配额…",
+            text = "正在查询云端配额…",
             color = colors.labelTertiary,
             fontSize = 12.sp,
             lineHeight = 18.sp,
@@ -999,20 +1017,27 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             owner == vm.cloudSession?.user?.id -> "我的账户"
             else -> "空间所有者账户"
         }
-        Text("账单归属：$ownerLabel", Modifier.padding(horizontal = 8.dp), color = colors.labelSecondary, fontSize = 13.sp)
+        if (paidBilling) {
+            Text("账单归属：$ownerLabel", Modifier.padding(horizontal = 8.dp), color = colors.labelSecondary, fontSize = 13.sp)
+        }
         if (sub != null && !sub.hasPlanLimits()) {
             Text("未启用套餐限制，算力和并发由节点管理。", Modifier.padding(horizontal = 8.dp), color = colors.labelPrimary, fontSize = 13.sp)
         } else if (sub != null) {
             val planLabel = formatSubscriptionPlanTier(sub)
             val statusLabel = subscriptionStatusLabel(sub.status)
+            val h1 = formatComputeHours(sub.remainingComputeMinutes, 60.0)
+            val h2 = formatComputeHours(sub.remainingComputeMinutes, 120.0)
+            val specSummary = if (sub.allowedMachineSizes == listOf("s_2c2g")) {
+                "2C/2G ${h1}h"
+            } else {
+                "1C/2G ${h1}h · 2C/4G ${h2}h"
+            }
             val computeDetail = when {
-                sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled ->
+                !sub.allowCloudSandbox && sub.enforcementEnabled ->
                     "0 分钟（免费版仅限本地电脑与自建服务器）"
                 sub.includedComputeMinutes > 0L || sub.remainingComputeMinutes > 0L -> {
-                    val h1 = formatComputeHours(sub.remainingComputeMinutes, 60.0)
-                    val h2 = formatComputeHours(sub.remainingComputeMinutes, 120.0)
                     val total = if (sub.includedComputeMinutes > 0L) "${sub.remainingComputeMinutes} / ${sub.includedComputeMinutes}" else sub.remainingComputeMinutes.toString()
-                    "$total 分钟（1C/2G ${h1}h · 2C/4G ${h2}h）"
+                    "$total 分钟（$specSummary）"
                 }
                 sub.enforcementEnabled -> "0 分钟"
                 else -> "自建模式不限时长"
@@ -1035,7 +1060,7 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             val expiry = formatSubscriptionExpiry(sub.currentPeriodEndMs)
             if (expiry.isNotBlank()) {
                 Text(
-                    text = "到期时间：$expiry",
+                    text = if (sub.paidBillingEnabled) "到期时间：$expiry" else "下次重置：$expiry",
                     color = colors.labelTertiary,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -1050,20 +1075,22 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             lineHeight = 18.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
-        for (item in billing.items.take(2)) {
-            val sign = if ((item.amountCents ?: 0) > 0) "+" else ""
-            val label = item.description.ifBlank { item.kind }
-            Text(
-                text = "账单明细：$label（$sign${formatBillingCents(item.amountCents, item.currency)}）",
-                color = colors.labelTertiary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+        if (paidBilling) {
+            for (item in billing.items.take(2)) {
+                val sign = if ((item.amountCents ?: 0) > 0) "+" else ""
+                val label = item.description.ifBlank { item.kind }
+                Text(
+                    text = "账单明细：$label（$sign${formatBillingCents(item.amountCents, item.currency)}）",
+                    color = colors.labelTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
         }
     }
     NativeChoiceRow(
-        label = if (vm.cloudBillingBusy) "正在刷新余额与配额…" else "刷新余额与配额",
+        label = if (vm.cloudBillingBusy) (if (paidBilling) "正在刷新余额与配额…" else "正在刷新额度…") else (if (paidBilling) "刷新余额与配额" else "刷新沙箱额度"),
         enabled = !vm.cloudBillingBusy,
         onClick = { vm.refreshCloudBilling(spaceId) },
     )
@@ -1092,89 +1119,107 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (session.activeSpaceId.isNotBlank() && !vm.isOwnedCloudSpace(session, session.activeSpaceId)) {
+        if (!sub.paidBillingEnabled) {
             Text(
-                text = "共享空间：兑换码将激活到个人账号，不影响此空间配额。",
-                color = colors.labelTertiary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                text = "当前为云端沙箱测试阶段，暂不开启收费与兑换码：每 30 天免费提供 600 分钟 2C/2G 云端算力（等效 $5/月 体验规格），用完将在下个周期自动恢复。",
+                color = colors.labelSecondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
             )
-        }
-        NativeField(
-            value = redeemCode,
-            onValueChange = {
-                redeemCode = it
-                vm.clearCloudRedeemFeedback()
-            },
-            label = "订阅兑换码（激活 Pro / Max）",
-            enabled = !vm.cloudRedeemBusy,
-        )
-        val canRedeem = !vm.cloudRedeemBusy && redeemCode.isNotBlank()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (canRedeem) colors.buttonPrimaryFill else colors.bgModule)
-                .clickable(enabled = canRedeem, role = Role.Button) {
-                    redeemSubmitted = true
-                    vm.redeemCloudSubscriptionCode(redeemCode, session.activeSpaceId)
-                }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (vm.cloudRedeemBusy) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.labelPrimary,
-                    )
+        } else {
+            if (session.activeSpaceId.isNotBlank() && !vm.isOwnedCloudSpace(session, session.activeSpaceId)) {
+                Text(
+                    text = "共享空间：兑换码将激活到个人账号，不影响此空间配额。",
+                    color = colors.labelTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            NativeField(
+                value = redeemCode,
+                onValueChange = {
+                    redeemCode = it
+                    vm.clearCloudRedeemFeedback()
+                },
+                label = "订阅兑换码（激活 Pro / Max）",
+                enabled = !vm.cloudRedeemBusy,
+            )
+            val canRedeem = !vm.cloudRedeemBusy && redeemCode.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (canRedeem) colors.buttonPrimaryFill else colors.bgModule)
+                    .clickable(enabled = canRedeem, role = Role.Button) {
+                        redeemSubmitted = true
+                        vm.redeemCloudSubscriptionCode(redeemCode, session.activeSpaceId)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (vm.cloudRedeemBusy) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.labelPrimary,
+                        )
+                        Text(
+                            text = "兑换激活中…",
+                            color = colors.labelPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                } else {
                     Text(
-                        text = "兑换激活中…",
-                        color = colors.labelPrimary,
+                        text = "兑换激活",
+                        color = if (canRedeem) colors.labelPrimaryForeground else colors.labelCaption,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
-            } else {
+            }
+            if (vm.cloudRedeemMessage.isNotBlank()) {
                 Text(
-                    text = "兑换激活",
-                    color = if (canRedeem) colors.labelPrimaryForeground else colors.labelCaption,
-                    fontSize = 13.sp,
+                    text = vm.cloudRedeemMessage,
+                    color = colors.buttonInfoFill,
+                    fontSize = 12.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (vm.cloudRedeemError.isNotBlank()) {
+                Text(
+                    text = vm.cloudRedeemError,
+                    color = colors.error,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
                 )
             }
         }
-        if (vm.cloudRedeemMessage.isNotBlank()) {
-            Text(
-                text = vm.cloudRedeemMessage,
-                color = colors.buttonInfoFill,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
-        }
-        if (vm.cloudRedeemError.isNotBlank()) {
-            Text(
-                text = vm.cloudRedeemError,
-                color = colors.error,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
-        }
 
         val activeSpace = session.spaces.find { it.id == session.activeSpaceId }
-        val currentSize = activeSpace?.sandboxMachineSize?.ifBlank { "s_1c2g" } ?: "s_1c2g"
+        val fallbackSize = sub.defaultMachineSize?.takeIf { it.isNotBlank() }
+            ?: sub.allowedMachineSizes.singleOrNull()
+            ?: "s_1c2g"
+        val rawSize = activeSpace?.sandboxMachineSize?.ifBlank { fallbackSize } ?: fallbackSize
+        val currentSize = if (sub.enforcementEnabled && sub.allowedMachineSizes.isNotEmpty() && rawSize !in sub.allowedMachineSizes) {
+            fallbackSize
+        } else {
+            rawSize
+        }
         val role = activeSpace?.role.orEmpty().trim().lowercase()
         val isAdminOrOwner = role == "owner" || role == "admin"
         val canConfigure = activeSpace?.sandboxConfigAllowed ?: isAdminOrOwner
-        val isEnforcedFree = sub.enforcementEnabled && sub.planId.equals("free", ignoreCase = true)
-        val selectorEnabled = !vm.cloudSandboxConfigBusy && activeSpace != null && !isEnforcedFree && canConfigure
+        val isBlockedFree = sub.enforcementEnabled && !sub.allowCloudSandbox
+        val lockedSingleSpec = sub.enforcementEnabled && sub.allowedMachineSizes.size == 1 && currentSize == sub.allowedMachineSizes.first()
+        val selectorEnabled = !vm.cloudSandboxConfigBusy && activeSpace != null && !isBlockedFree && canConfigure && !lockedSingleSpec
 
         Spacer(Modifier.height(2.dp))
         Text(
@@ -1184,7 +1229,7 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
             lineHeight = 18.sp,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("s_1c2g" to "1C/2G · 1x", "m_2c4g" to "2C/4G · 2x").forEach { (sizeKey, sizeLabel) ->
+            listOf("s_1c2g" to "1C/2G · 1x", "s_2c2g" to "2C/2G · 1x", "m_2c4g" to "2C/4G · 2x").forEach { (sizeKey, sizeLabel) ->
                 val sizeAllowed = !sub.enforcementEnabled ||
                     sub.allowedMachineSizes.isEmpty() ||
                     sizeKey in sub.allowedMachineSizes
@@ -1202,11 +1247,12 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
             }
         }
         val specHint = when {
-            isEnforcedFree -> "免费版仅支持本地与自建，激活兑换码后可调整。"
+            isBlockedFree -> "当前方案仅支持本地与自建，激活兑换码后可调整。"
             activeSpace == null -> "请先选择云端空间"
             !canConfigure -> "无权修改此空间算力规格"
             vm.cloudSandboxConfigBusy -> "正在更新算力规格…"
             !sub.enforcementEnabled -> "未启用方案限制"
+            sub.allowedMachineSizes == listOf("s_2c2g") -> "当前公测方案免费提供 2C/2G（1x）云端算力，按每分钟 1 分钟扣减额度"
             else -> "2C/4G 按 2 倍消耗算力时长"
         }
         Text(

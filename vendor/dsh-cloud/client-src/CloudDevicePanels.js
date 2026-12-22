@@ -304,9 +304,10 @@ export function SpacesPanel({ state, cloudStore, t }) {
         const id = typeof sp === 'string' ? sp : (sp?.spaceId || sp?.id || String(index));
         const title = (typeof sp === 'object' && sp?.name) ? sp.name : id;
         const active = id === state.activeSpaceId;
-        const machineSize = typeof sp === 'object' && sp?.sandboxMachineSize === 'm_2c4g'
+        const rawMachineSize = typeof sp === 'object' ? sp?.sandboxMachineSize : '';
+        const machineSize = rawMachineSize === 'm_2c4g'
           ? t('account.subMachineM2c4g')
-          : t('account.subMachineS1c2g');
+          : (rawMachineSize === 's_2c2g' ? t('account.subMachineS2c2g') : t('account.subMachineS1c2g'));
         return h(
           'div',
           { key: id, className: 'dshc-listItem' },

@@ -204,7 +204,32 @@ test('normalizeSubscriptionSummary enforces allowlists, non-negative clamps, nul
     allowBundleSync: false,
     maxSyncedCredentials: 0,
     enforcementEnabled: false,
+    paidBillingEnabled: true,
   });
+
+  const freeBeta = normalizeSubscriptionSummary({
+    subscriptionId: 'sub_free_beta',
+    ownerUserId: 'usr_1',
+    planId: 'free',
+    planName: 'Free Beta',
+    includedComputeMinutes: 600,
+    usedComputeMinutes: 0,
+    remainingComputeMinutes: 600,
+    allowedMachineSizes: ['s_2c2g'],
+    defaultMachineSize: 's_2c2g',
+    allowCloudSandbox: true,
+    allowHandoff: true,
+    allowBundleSync: true,
+    paidBillingEnabled: false,
+    enforcementEnabled: true,
+  });
+  assert.equal(freeBeta?.planId, 'free');
+  assert.equal(freeBeta?.planName, 'Free Beta');
+  assert.deepEqual(freeBeta?.allowedMachineSizes, ['s_2c2g']);
+  assert.equal(freeBeta?.defaultMachineSize, 's_2c2g');
+  assert.equal(freeBeta?.allowCloudSandbox, true);
+  assert.equal(freeBeta?.paidBillingEnabled, false);
+  assert.equal(freeBeta?.remainingComputeMinutes, 600);
 
   const proDefaults = normalizeSubscriptionSummary({
     subscriptionId: 'sub_pro',

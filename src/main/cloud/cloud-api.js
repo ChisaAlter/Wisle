@@ -150,7 +150,7 @@ function validateRedeemSubscriptionReceipt(data) {
  * Validate strict HTTP 2xx space sandbox config payload receipt.
  * @param {unknown} data
  * @param {string} spaceId
- * @returns {{ space: Record<string, any>, sandboxMachineSize: 's_1c2g' | 'm_2c4g' }}
+ * @returns {{ space: Record<string, any>, sandboxMachineSize: 's_1c2g' | 's_2c2g' | 'm_2c4g' }}
  */
 function validateSpaceSandboxReceipt(data, spaceId) {
   if (!isPlainObject(data)) {
@@ -164,7 +164,7 @@ function validateSpaceSandboxReceipt(data, spaceId) {
     throw createCloudError('INVALID_RESPONSE', 'Space sandbox config response is missing matching space id');
   }
   const rawSize = space.sandboxMachineSize;
-  if (rawSize !== 's_1c2g' && rawSize !== 'm_2c4g') {
+  if (rawSize !== 's_1c2g' && rawSize !== 's_2c2g' && rawSize !== 'm_2c4g') {
     throw createCloudError('INVALID_RESPONSE', 'Space sandbox config response is missing valid sandboxMachineSize');
   }
   assertRequiredStrictBooleans(
@@ -529,7 +529,7 @@ function createCloudApiClient(options = {}) {
     return data;
   }
 
-  /** @param {string} s @param {string} t @param {string} sp @param {{ machineSize: 's_1c2g' | 'm_2c4g' }} body */
+  /** @param {string} s @param {string} t @param {string} sp @param {{ machineSize: 's_1c2g' | 's_2c2g' | 'm_2c4g' }} body */
   async function setSpaceSandboxConfig(s, t, sp, body) {
     const data = await requestJson(s, `/api/v1/spaces/${encodeURIComponent(sp)}/sandbox-config`, { method: 'PATCH', accessToken: t, body, fallbackCode: 'SPACE_SANDBOX_CONFIG_FAILED' });
     validateSpaceSandboxReceipt(data, sp);

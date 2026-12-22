@@ -1455,7 +1455,11 @@ class DshViewModel(
                         sandboxConfigAllowed = updatedSpace.sandboxConfigAllowed,
                     )
                     persistCloudSession(latest.copy(spaces = mergedSpaces))
-                    val specLabel = if (resolvedSize == "m_2c4g") "2C/4G · 2x" else "1C/2G · 1x"
+                    val specLabel = when (resolvedSize) {
+                        "m_2c4g" -> "2C/4G · 2x"
+                        "s_2c2g" -> "2C/2G · 1x"
+                        else -> "1C/2G · 1x"
+                    }
                     cloudSandboxConfigMessage = "当前空间算力规格已切换为 $specLabel"
                 }
             } catch (failure: Throwable) {

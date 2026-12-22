@@ -210,6 +210,10 @@ class CloudGatewayClientTest {
             assertEquals("spc_personal", updatedSpace.id)
             assertEquals("m_2c4g", updatedSpace.sandboxMachineSize)
 
+            val betaSpace = api.updateSpaceSandboxConfig(server.baseUrl, "jwt_valid_123", "spc_personal", "s_2c2g")
+            assertEquals("spc_personal", betaSpace.id)
+            assertEquals("s_2c2g", betaSpace.sandboxMachineSize)
+
             listOf(
                 "spc_invalid",
                 "spc_mismatch",
