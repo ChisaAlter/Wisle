@@ -248,30 +248,21 @@ export class FileSystemSkillProvider implements SkillProvider {
     const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
     let hostRoots: SkillRoot[] = []
     if (!onlyMachine) hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
-    let complete = true
-    try {
-      await this.watchManager.observeRoots(hostRoots)
-    } catch (error) {
-      if (this.disposal !== undefined) throw error
-      complete = false
-    }
+    let complete = !this.watchManager.hasFailedWatch(hostRoots)
+    this.watchManager.observeRootsInBackground(hostRoots)
     const candidates: SkillCandidate[] = []
     if (execHostProject) {
       const discovered = await this.discoverExecHostRoots(options.cwd, host, onlyMachine, options.signal)
       if (!discovered.complete) complete = false
       candidates.push(...discovered.candidates)
     }
-    const hostStandard = hostRoots.filter(root => root.trustedHost !== true)
-    const hostTrusted = hostRoots.filter(root => root.trustedHost === true)
-    for (const [group, trustedHost] of [[hostStandard, false], [hostTrusted, true]] as const) {
-      if (group.length === 0) continue
-      options.signal?.throwIfAborted()
-      const scanned = await scanSkillRoots({ roots: group }, this.hostDiscoveryHost(trustedHost, options.signal))
-      options.signal?.throwIfAborted()
-      const collected = collectDiscoveredCandidates(scanned.roots, undefined, this.ctx, this.name)
-      if (!collected.complete) complete = false
-      candidates.push(...collected.candidates)
-    }
+    const scanned = await Promise.all(hostRoots.map(root => scanSkillRoots(
+      { roots: [root] }, this.hostDiscoveryHost(root.trustedHost === true, options.signal),
+    )))
+    options.signal?.throwIfAborted()
+    const local = collectDiscoveredCandidates(scanned.flatMap(result => result.roots), undefined, this.ctx, this.name)
+    if (!local.complete) complete = false
+    candidates.push(...local.candidates)
     return complete ? candidates : { candidates, complete }
   }
 
@@ -428,6 +419,7 @@ interface RootWatchState {
   watcher: WatchHandle | undefined
   opening: Promise<void> | undefined
   unhealthy: boolean
+  failed: boolean
 }
 
 interface WatchHandle {
@@ -439,6 +431,7 @@ interface WatchHandle {
 class SkillWatchManager {
   private readonly roots = new Map<string, RootWatchState>()
   private readonly projects = new Map<string, Set<string>>()
+  private readonly pendingObservations = new Set<Promise<void>>()
   private readonly lifecycle = new AbortController()
   private closing = false
   private invalidationQueued = false
@@ -449,7 +442,12 @@ class SkillWatchManager {
     private readonly config: ResolvedWatchConfig,
   ) {}
 
-  async observeRoots(roots: readonly SkillRoot[]): Promise<void> {
+  hasFailedWatch(roots: readonly SkillRoot[]): boolean {
+    if (!this.config.enabled) return false
+    return roots.some(root => this.roots.get(root.path)?.failed === true)
+  }
+
+  observeRootsInBackground(roots: readonly SkillRoot[]): void {
     if (this.closing) return
     const projectRoots = new Map<string, SkillRoot[]>()
     const pending: Promise<void>[] = []
@@ -480,8 +478,14 @@ class SkillWatchManager {
       for (const path of paths) pending.push(this.releaseRoot(path, owner))
       evictedProject = true
     }
-    await Promise.all(pending)
     if (evictedProject) this.invalidate()
+    const task = Promise.all(pending).then(() => undefined, () => {
+      if (!this.closing) this.queueInvalidation()
+    })
+    this.pendingObservations.add(task)
+    void task.finally(() => {
+      this.pendingObservations.delete(task)
+    })
   }
 
   observeHostMutation(path: string): void {
@@ -494,6 +498,7 @@ class SkillWatchManager {
   async dispose(): Promise<void> {
     this.closing = true
     this.lifecycle.abort(new Error('skill-filesystem watcher disposed'))
+    await Promise.allSettled([...this.pendingObservations])
     const states = [...this.roots.values()]
     this.roots.clear()
     this.projects.clear()
@@ -508,7 +513,7 @@ class SkillWatchManager {
   private async retainRoot(root: SkillRoot, owner: string): Promise<void> {
     let state = this.roots.get(root.path)
     if (state === undefined) {
-      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true }
+      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true, failed: false }
       this.roots.set(root.path, state)
     }
     state.owners.add(owner)
@@ -576,10 +581,12 @@ class SkillWatchManager {
       /* v8 ignore stop */
       state.watcher = watcher
       state.unhealthy = false
+      state.failed = false
     } catch (error) {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- teardown can race awaited watcher startup
       if (!this.closing) {
         state.unhealthy = true
+        state.failed = true
         this.ctx.logger.warn(`skill-filesystem: failed to watch ${state.root.path}: ${errorMessage(error)}`)
       }
       throw error

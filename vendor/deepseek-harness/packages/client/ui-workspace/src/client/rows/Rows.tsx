@@ -743,6 +743,9 @@ export function SearchResultItem({
   )
 }
 
+/** Fallback hook when a row receives a direct `currentId` prop instead of a per-row selector. */
+const NOOP_IS_CURRENT = (_id: SessionNode['id']): boolean => false
+
 /**
  * One top-level 32px session row: leading 16px cell (status dot, or the
  * leading seat while the row's primary state is idle), title, relative time or
@@ -775,7 +778,7 @@ export function SessionNodeItem(props: ComponentProps<typeof SessionRow>) {
   // Keep the event wiring current without re-running every row's slot tree.
   const latest = useRef(props)
   useLayoutEffect(() => { latest.current = props })
-  const { currentId, node, drag, selection } = props
+  const { currentId, useIsCurrent, node, drag, selection } = props
   const handlers = useMemo(() => ({
     onOpen: (id: SessionNode['id']) => { latest.current.onOpen(id) },
     start: () => { latest.current.drag?.start() },
@@ -791,19 +794,21 @@ export function SessionNodeItem(props: ComponentProps<typeof SessionRow>) {
     enabled: selection.enabled, selected: selection.selected, busy: selection.busy,
     register: selection.register, toggle: selection.toggle,
   }, [selection?.enabled, selection?.selected, selection?.busy, selection?.register, selection?.toggle])
-  return <SessionRow {...props} currentId={currentId === node.id ? currentId : undefined}
+  return <SessionRow {...props} currentId={useIsCurrent !== undefined ? undefined : (currentId === node.id ? currentId : undefined)}
     onOpen={handlers.onOpen} drag={rowDrag} selection={rowSelection} />
 }
 
 const SessionRow = memo(function SessionRow({
-  node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
+  node, currentId, useIsCurrent, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
   useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
   useContextMenuOpener: WorkspaceBrowserProps['useContextMenuOpener']
   node: SessionNode
-  currentId: string | undefined
+  currentId?: string | undefined
+  /** Per-row selection subscription so switches re-render only the two affected rows. */
+  useIsCurrent?: ((id: SessionNode['id']) => boolean) | undefined
   now: number
   onOpen: (id: SessionNode['id']) => void
   /** Open the rename dialog from a title double-click (id + current title); see the function JSDoc for the press precondition. */
@@ -844,7 +849,9 @@ const SessionRow = memo(function SessionRow({
   const dragPreview = useRowDragPreview(css.dragPreview as string, DRAG_PREVIEW_PROPERTIES)
   const rowRef = useRef<HTMLDivElement>(null)
   useRowSelection(node.id, title, row.blank, rowRef, selection)
-  const selected = selection?.enabled ? selection.selected.has(node.id) : node.id === currentId
+  const subscribedCurrent = (useIsCurrent ?? NOOP_IS_CURRENT)(node.id)
+  const isCurrent = useIsCurrent !== undefined ? subscribedCurrent : node.id === currentId
+  const selected = selection?.enabled ? selection.selected.has(node.id) : isCurrent
   const draggable = !selection?.enabled && !row.blank && !row.archived && row.owner === undefined
   const reorderDraggable = draggable && drag !== undefined && reorderable
   const titleRef = useRef<HTMLSpanElement>(null)
@@ -872,6 +879,7 @@ const SessionRow = memo(function SessionRow({
     onRenameRequest(node.id, row.title)
   }, [node.id, onRenameRequest, row.title])
   const monogram = cardLayout ? workspaceMonogram(node.workspaceLabel, row.cwd, t('section.sessions')) : undefined
+  const usesLeadingSlot = !selection?.enabled && !row.archived && !row.blank && !showStatus
   const leadingContent = selection?.enabled && !row.blank
     ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
     : !row.archived && !row.blank && (showStatus
@@ -953,7 +961,7 @@ const SessionRow = memo(function SessionRow({
       {cardLayout ? (
         <>
           <div className={css.cardHeader}>
-            <span className={clsx(css.slot, css.cardSlot)}>{leadingContent}</span>
+            <span className={clsx(css.slot, css.cardSlot)} data-leading-slot={usesLeadingSlot ? 'true' : undefined}>{leadingContent}</span>
             {titleNode}
             {!row.blank && (
               <span className={css.rowResting}>
@@ -1080,9 +1088,10 @@ export function ArchivedSectionHeader({ expanded, onToggle, t }: {
  * @param props.t - the browser root's locale seat.
  * @returns the archived session row.
  */
-export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
+export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ node, currentId, useIsCurrent, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
   node: SessionNode
-  currentId: string | undefined
+  currentId?: string | undefined
+  useIsCurrent?: ((id: SessionNode['id']) => boolean) | undefined
   now: number
   onOpen?: ((id: SessionNode['id']) => void) | undefined
   onUnarchive: (id: SessionNode['id']) => void
@@ -1100,7 +1109,9 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
   const title = displayTitle(node, t)
   const rowRef = useRef<HTMLDivElement>(null)
   useRowSelection(node.id, title, row.blank, rowRef, selection)
-  const selected = selection?.enabled ? selection.selected.has(node.id) : node.id === currentId
+  const subscribedCurrent = (useIsCurrent ?? NOOP_IS_CURRENT)(node.id)
+  const isCurrent = useIsCurrent !== undefined ? subscribedCurrent : node.id === currentId
+  const selected = selection?.enabled ? selection.selected.has(node.id) : isCurrent
   const statuses = sessionStatuses(node, t)
   const primaryStatus = statuses[0]
   const showStatus = primaryStatus.state !== 'done' || row.completed

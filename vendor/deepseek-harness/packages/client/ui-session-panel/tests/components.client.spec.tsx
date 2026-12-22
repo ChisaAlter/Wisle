@@ -520,6 +520,22 @@ describe('SessionPanel', () => {
     expect(attached.mock.calls.at(-1)?.[0]).toBeNull()
   })
 
+  it('hands off the same probe and withdraws the previous Session reserve when rebinding', () => {
+    const first = panelProps(true, DOCKED)
+    const view = render(<div data-conversation-content=""><SessionPanel {...first.props} /></div>)
+    const body = view.container.firstElementChild!
+    const probe = body.querySelector('[data-session-panel-probe]')
+    expect(body.hasAttribute('data-session-panel-reserve')).toBe(true)
+    const next = panelProps(true, { pinned: [], overlay: null })
+    const nextId = 'session-2' as SessionId
+    view.rerender(<div data-conversation-content=""><SessionPanel {...next.props} sessionId={nextId} /></div>)
+    expect(first.attached.mock.calls.at(-1)?.[0]).toBeNull()
+    expect(next.createProbeRef).toHaveBeenCalledWith(nextId, expect.any(String))
+    expect(next.attached).toHaveBeenCalledWith(probe)
+    expect(body.hasAttribute('data-session-panel-reserve')).toBe(false)
+    expect(screen.queryByRole('complementary')).toBeNull()
+  })
+
   it('renders again only when its dock probe flips', () => {
     const observed: { readonly element: Element; readonly callback: ResizeObserverCallback }[] = []
     vi.stubGlobal('ResizeObserver', class {

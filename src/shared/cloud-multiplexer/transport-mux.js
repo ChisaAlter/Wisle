@@ -52,7 +52,7 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
 
 /**
  * @typedef {Object} TargetResolverContext
- * @property {'session/create' | 'workspace/create'} endpoint
+ * @property {'session/create' | 'session/ensureBlank' | 'workspace/create'} endpoint
  * @property {unknown} payload
  * @property {Record<string, unknown>} args
  * @property {import('./id-routing.js').IdRouter} router
@@ -274,7 +274,7 @@ function createDualBackendTransport(options) {
   };
 
   /**
-   * @param {'session/create' | 'workspace/create'} normalized
+   * @param {'session/create' | 'session/ensureBlank' | 'workspace/create'} normalized
    * @param {unknown} payload
    * @param {AbortSignal | undefined} signal
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
@@ -282,7 +282,7 @@ function createDualBackendTransport(options) {
   async function dispatchLocalCreate(normalized, payload, signal) {
     const res = await local.rpc.call('/api', normalized, payload, signal);
     if (!res.ok || !isPlainRecord(res.value)) return res;
-    if (normalized === 'session/create' && typeof res.value.sessionId === 'string') {
+    if (normalized !== 'workspace/create' && typeof res.value.sessionId === 'string') {
       router.registerLocal('session', res.value.sessionId);
       return res;
     }
@@ -293,7 +293,7 @@ function createDualBackendTransport(options) {
   }
 
   /**
-   * @param {'session/create' | 'workspace/create'} normalized
+   * @param {'session/create' | 'session/ensureBlank' | 'workspace/create'} normalized
    * @param {unknown} payload
    * @param {TargetResolverChoice} choice
    * @param {AbortSignal | undefined} signal
@@ -323,7 +323,7 @@ function createDualBackendTransport(options) {
 
   /**
    * Handle `session/create` and `workspace/create` via explicit `targetResolver`.
-   * @param {'session/create' | 'workspace/create'} normalized
+   * @param {'session/create' | 'session/ensureBlank' | 'workspace/create'} normalized
    * @param {unknown} payload
    * @param {AbortSignal} [signal]
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
@@ -453,7 +453,7 @@ function createDualBackendTransport(options) {
     if (normalized === 'session/list') return aggregators.callSessionList(payload, signal);
     if (normalized === 'session/search') return aggregators.callSessionSearch(payload, signal);
     if (normalized === 'session/projections') return aggregators.callSessionProjections(payload, signal);
-    if (normalized === 'session/create' || normalized === 'workspace/create') return handleCreateCall(normalized, payload, signal);
+    if (normalized === 'session/create' || normalized === 'session/ensureBlank' || normalized === 'workspace/create') return handleCreateCall(normalized, payload, signal);
     if (isHostGlobalEndpoint(normalized)) return local.rpc.call(channel, endpoint, payload, signal);
 
     const target = extractTargetFromCall(normalized, payload, router);

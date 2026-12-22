@@ -11,6 +11,7 @@ import type {
 import type {
   ChildrenDecl, FactoryComponentPropsOf, FactoryLocalComponentPropsOf,
   HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
+  SessionMaybeStandardProps,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
 import type {
@@ -27,6 +28,7 @@ import type { BusyEnterBehavior } from './composer-submission.ts'
 import type { ConversationSnapshot } from './snapshot.ts'
 import type { ConversationFocus, ConversationViewRequest, ViewTab } from './views.ts'
 import type { UserTextDocumentInput, UserTextEvaluator, UserTextId, UserTextNode } from './user-text.ts'
+import type { SurfaceSessionResolver } from '../skeleton/surface-session.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   interface ContextMenuTargetMap {
@@ -228,18 +230,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: UserTextNodeOwnerProps
       keyProps: { [Id in UserTextId]: { node: UserTextNode<Id> } }
     }
-    /** Conversation shell beneath its root-scoped main-panel entry. */
-    'main.conversation': { kind: 'single'; scope: 'session-maybe'; inject: ConversationShellInjected }
-    /** Strict per-Session Conversation body. */
+    /** Resident root-scoped Conversation shell beneath its root-scoped main-panel entry. */
+    'main.conversation': { kind: 'single'; scope: 'root'; inject: ConversationShellInjected }
+    /** Resident root-scoped Conversation view host. */
     'conversation.session': {
       kind: 'single'
-      scope: 'session'
-      owner: { view?: string }
+      scope: 'root'
+      owner: { view?: string; sessionId?: SessionId | undefined }
     }
     /** Desktop presentation takeover for the active Session body. */
     'conversation.session.body': { kind: 'chain'; scope: 'session'; owner: ConversationBodyChainProps }
     /** Resident navigation container, including when no Session is selected. */
-    'conversation.header': { kind: 'single'; scope: 'session-maybe' }
+    'conversation.header': { kind: 'single'; scope: 'root'; owner: ConversationHeaderOwnerProps }
+    /** Internal zero-DOM scope bridge allowing embedded root Conversation surfaces to observe enclosing SessionProvider bindings. */
+    'conversation.surface.scope': { kind: 'single'; scope: 'session-maybe'; owner: SurfaceScopeOwnerProps }
     /** Strict per-Session title, actions, and View navigation. */
     'conversation.session.header': {
       kind: 'single'
@@ -298,6 +302,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * header, sets `isolation: isolate` on its root so the bar stays visible.
      */
     'conversation.view': { kind: 'list'; scope: 'session'; owner: ConvViewOwnerProps }
+    /** Resident root-scoped Conversation Views (e.g. ChatView), kept mounted across Session switches. */
+    'conversation.view.resident': { kind: 'list'; scope: 'root'; owner: ResidentConvViewOwnerProps }
     /**
      * Selector-routed replacements for the current Session's resident composer; fixed overlays must
      * portal to the document body because the docked composer contains them.
@@ -361,7 +367,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * Resident composer body, including the no-Session inert state; fixed overlays must portal to
      * the document body because the docked composer contains them.
      */
-    'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe'; owner: ComposerBarOwnerProps }
+    'conversation.composer.bar': { kind: 'single'; scope: 'root'; owner: ComposerBarOwnerProps }
     /**
      * Select by Session id to show noninteractive inline guidance in the built-in empty editor.
      * Its text names the textbox. When every selector declines, the editor shows its built-in prompt.
@@ -403,14 +409,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 
   interface SlotFactoryMap {
-    /** Reusable Conversation content instantiated by presentation hosts. */
+    /** Reusable resident Conversation content instantiated by presentation hosts. */
     'conversation.content': {
-      scope: 'session-maybe'
+      scope: 'root'
       props: ConversationContentInputProps
       children: {
-        'conversation.session': { kind: 'single'; scope: 'session' }
+        'conversation.session': { kind: 'single'; scope: 'root' }
         'conversation.composer': { kind: 'chain'; scope: 'session' }
-        'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
+        'conversation.composer.bar': { kind: 'single'; scope: 'root' }
+        'conversation.surface.scope': { kind: 'single'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }
@@ -421,7 +428,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       inject: ConversationInjected
       locale: 'conversation'
       slots: {
-        views: { scope: 'session' }
+        views: { scope: 'root' }
         widthControls: { scope: 'root'; props: ConversationWidthControlsInputProps }
       }
     }
@@ -508,6 +515,17 @@ export interface ConvViewOwnerProps {
 /** Base props of one target-owned Conversation View entry. */
 export type ConvViewProps = PropsRuntime<'conversation.view'>
 
+/** Owner share of a root-scoped resident Conversation View (such as ChatView). */
+export interface ResidentConvViewOwnerProps extends ConvViewOwnerProps {
+  /** Active Session bound to this resident Conversation surface, or undefined when none is selected. */
+  readonly sessionId: SessionId | undefined
+  /** Whether this resident view is currently active and visible (false during blank Hero, other views, or body takeover). */
+  readonly active: boolean
+}
+
+/** Base props of one root-scoped resident Conversation View entry. */
+export type ResidentConvViewProps = PropsRuntime<'conversation.view.resident'>
+
 /**
  * Moves the draft of the Session a Hero shows to the Session that replaces it. The occurrence owner calls it at most
  * once per pick, synchronously with the step that shows the new Session, while it still retains both Sessions.
@@ -525,6 +543,20 @@ export type WorkspaceSelectedHandler = (workspaceId: WorkspaceId, adopt: Workspa
 export interface ConversationShellInjected {
   /** Open the Workspace's blank Session as the main Session. */
   openWorkspace: WorkspaceSelectedHandler
+  /** Root-surface session binding resolver supplied by apply.ts. */
+  surfaceSession?: SurfaceSessionResolver | undefined
+}
+
+/** Owner share of the resident navigation header. */
+export interface ConversationHeaderOwnerProps {
+  /** Target Session identity bound to this surface, when known by the parent shell. */
+  sessionId?: SessionId | undefined
+}
+
+/** Owner share of the internal scope bridge for embedded Conversation surfaces. */
+export interface SurfaceScopeOwnerProps {
+  /** Report enclosing SessionProvider binding changes to the resident embedded surface. */
+  onSession: (sessionId: SessionId | undefined) => void
 }
 
 /** Business callbacks injected into the shared Conversation content. */
@@ -535,18 +567,24 @@ export interface ConversationInjected {
    */
   moveDraft: WorkspaceSessionAdopter
   /** Connect and open a blank Session that belongs to no Workspace (Host scratch cwd). */
-  selectNoDirectory: () => Promise<void>
+  selectNoDirectory: (fromSessionId?: SessionId) => Promise<void>
   /** Open an existing Session, carrying the Hero's typed draft and staged images into it. */
-  openWithDraft: (sessionId: SessionId) => void
+  openWithDraft: (sessionId: SessionId, fromSessionId?: SessionId) => void
   /** Session-addressed composer block source, or the stable absent source. */
   hooks: { composerBlock: ObservableSnapshot<ComposerBlock | undefined> }
+  /** Root-surface session binding resolver supplied by apply.ts. */
+  surfaceSession?: SurfaceSessionResolver | undefined
 }
 
-/** Business callbacks injected into the strict Session body. */
+/** Business callbacks injected into the resident Conversation view host. */
 export interface ConversationSessionInjected {
+  /** Root-surface session binding resolver supplied by apply.ts. */
+  readonly surfaceSession?: SurfaceSessionResolver | undefined
   /** Package-owned View roster source bound only for the Conversation body. */
   readonly hooks: {
     readonly conversationViews: ObservableSnapshot<readonly ViewTab[]>
+    /** View ids registered on the root-scoped `conversation.view.resident` slot. */
+    readonly residentViewIds?: ObservableSnapshot<readonly string[]>
     readonly inspectCall: ObservableSnapshot<ConvViewOwnerProps['inspectCall']>
     readonly inspectRequest: ObservableSnapshot<ConvViewOwnerProps['inspectRequest']>
   }
@@ -593,6 +631,8 @@ export interface ConversationHeaderInjected {
     /** Desktop shell layout mode (`tabs` | `classic`) and derived `desktopTabs`. */
     readonly shellMode: HostObservable<ShellModeSnapshot>
   }
+  /** Root-surface session binding resolver supplied by apply.ts. */
+  readonly surfaceSession?: SurfaceSessionResolver | undefined
 }
 
 /** Business callbacks injected into the strict Session header. */
@@ -600,6 +640,7 @@ export interface ConversationSessionHeaderInjected {
   /** Open the clicked title's actions. */
   /** Package-owned View roster source bound only for the Conversation header. */
   readonly hooks: {
+    readonly store?: ObservableSnapshot<import('./views.ts').ConversationStoreState>
     readonly conversationViews: ObservableSnapshot<readonly ViewTab[]>
     /** Whether the header paints the Chat/Trajectory tablist. */
     readonly viewTabs: ObservableSnapshot<boolean>
@@ -628,6 +669,8 @@ export interface ConversationSessionHeaderInjected {
 
 /** Owner share of the resident composer bar. */
 export interface ComposerBarOwnerProps {
+  /** Target Session identity bound to this surface; absent while no Session is selected. */
+  sessionId?: SessionId | undefined
   /** Hero uses centered placement; composer uses the active bottom placement. */
   variant: 'hero' | 'composer'
   /** Conversation content occurrence rendering this composer; an unaddressed document paste reaches the main one. */
@@ -686,6 +729,8 @@ export interface NextPromptRequestOptions {
 
 /** Package-private operations injected into the resident composer bar. */
 export interface ComposerBarInjected {
+  /** Root-surface session binding resolver supplied by apply.ts. */
+  surfaceSession?: SurfaceSessionResolver | undefined
   /** Document paste routing across mounted composers. */
   registerFileIntake: ComposerFileIntake
   keyboard: ComposerKeyboard | undefined
@@ -785,6 +830,7 @@ export type ComposerBarProps<
   K extends keyof ChildrenDecl = keyof typeof baseComposerChildren | 'conversation.composer.dock',
 > =
   PropsRuntime<'conversation.composer.bar'>
+  & Partial<SessionMaybeStandardProps>
   & PropsRenderSlots<K>
   & InjectFace<ComposerBarInjected>
   & PropsLocale<'conversation'>
@@ -827,14 +873,17 @@ export interface HeroBrandMarkOwnerProps {
   size: number
 }
 
-/** Full props of the resident optional-Session Conversation shell. */
+/** Full props of the resident root-scoped Conversation shell. */
 export type ConversationSlotProps =
   PropsRuntime<'main.conversation'>
+  & Partial<SessionMaybeStandardProps>
   & PropsRenderSlots<'conversation.header'>
   & PropsRenderFactories
 
 /** Inputs shared by main and embedded Conversation content occurrences. */
 export interface ConversationContentInputProps {
+  /** Explicit Session identity supplied by a resident parent shell, or omitted for embedded SessionProvider hosts. */
+  sessionId?: SessionId | undefined
   variant: 'main' | 'embedded'
   phase: 'settling' | 'hero' | 'active'
   hero: boolean
@@ -853,7 +902,9 @@ export interface ConversationWidthControlsInputProps {
 }
 
 /** Full props of the reusable Conversation Factory definition. */
-export type ConversationContentProps = FactoryComponentPropsOf<'conversation.content'>
+export type ConversationContentProps =
+  FactoryComponentPropsOf<'conversation.content'>
+  & Partial<SessionMaybeStandardProps>
 
 /** Shared target-neutral Conversation store handle. */
 export type ConversationStore = ReturnType<typeof createConversationStore>
@@ -865,16 +916,21 @@ export type ConversationViewsProps = FactoryLocalComponentPropsOf<'conversation.
 export type ConversationWidthControlsProps =
   FactoryLocalComponentPropsOf<'conversation.content', 'widthControls'>
 
-/** Full props of the strict Session body. */
+/** Full props of the resident Conversation view host. */
 export type ConversationSessionSlotProps =
   PropsRuntime<'conversation.session'>
-  & PropsRenderSlots<'conversation.session.body' | 'conversation.view'>
-  & PropsStore<ConversationStore>
-  & InjectFace<ConversationSessionInjected>
+  & Partial<SessionMaybeStandardProps>
+  & Partial<PropsStore<ConversationStore>>
+  & PropsRenderSlots<'conversation.session.body' | 'conversation.view' | 'conversation.view.resident'>
+  & Omit<InjectFace<ConversationSessionInjected>, 'useResidentViewIds'>
+  & {
+    useResidentViewIds?: SnapshotSelectorHook<readonly string[]> | undefined
+  }
 
 /** Full props of the resident navigation header. */
 export type ConversationHeaderProps =
   PropsRuntime<'conversation.header'>
+  & Partial<SessionMaybeStandardProps>
   & PropsRenderSlots<'conversation.header.leading' | 'conversation.session.header'>
   & Partial<InjectFace<ConversationHeaderInjected>>
 
@@ -890,8 +946,9 @@ export type ConversationSessionHeaderSlotProps =
     | 'conversation.session.header.corner'
     | 'conversation.session.header.views.actions'
   >
-  & PropsStore<ConversationStore>
-  & Omit<InjectFace<ConversationSessionHeaderInjected>, 'useShellMode' | 'useLayoutChrome'>
+  & Pick<PropsStore<ConversationStore>, 'useStore'>
+  & Partial<Pick<PropsStore<ConversationStore>, 'actions'>>
+  & Omit<InjectFace<ConversationSessionHeaderInjected>, 'useShellMode' | 'useLayoutChrome' | 'useStore'>
   & {
     useShellMode?: UseShellMode | undefined
     useLayoutChrome?: UseLayoutChrome | undefined

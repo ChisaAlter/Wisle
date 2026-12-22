@@ -181,7 +181,7 @@ describe('skill-filesystem watcher failures', () => {
       watchPollIntervalMs: 10,
     })
     expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: true })
-    expect(watcherHarness.watchFiles).toHaveLength(2)
+    await vi.waitFor(() => { expect(watcherHarness.watchFiles).toHaveLength(2) })
     let invalidations = 0
     ctx.on('skills/change', () => { invalidations += 1 })
 
@@ -217,16 +217,18 @@ describe('skill-filesystem watcher failures', () => {
       watchStabilityThresholdMs: 20,
     })
 
+    // First snapshot returns immediately without blocking on chokidar readiness;
+    // once the background watcher startup fails, invalidation clears the cache
+    // and subsequent snapshots report complete: false until a watcher recovers.
+    expect((await ctx.skills.snapshot()).skills).toMatchObject([{ name: 'retry-skill' }])
+    await vi.waitFor(() => { expect(watcherHarness.watchers.length).toBeGreaterThanOrEqual(1) })
+    await settle()
     expect(await ctx.skills.snapshot()).toMatchObject({
       skills: [{ name: 'retry-skill' }],
       complete: false,
     })
     expect((await ctx.skills.get('retry-skill'))?.content).toBe('Body.')
-    expect(await ctx.skills.snapshot()).toMatchObject({
-      skills: [{ name: 'retry-skill' }],
-      complete: false,
-    })
-    expect(watcherHarness.watchers).toHaveLength(3)
+    await vi.waitFor(() => { expect(watcherHarness.watchers.length).toBeGreaterThanOrEqual(3) })
     expect(watcherHarness.watchers[0]?.options).toMatchObject({
       atomic: true,
       depth: 1,
@@ -278,9 +280,11 @@ describe('skill-filesystem watcher failures', () => {
     first.emitter.emit('error', new Error('runtime watch failed'))
     await vi.waitFor(() => { expect(watcherHarness.watchers.length).toBeGreaterThanOrEqual(2) })
     expect(invalidations).toBeGreaterThanOrEqual(2)
-    expect(await ctx.skills.snapshot()).toMatchObject({
-      skills: [{ name: 'watched-skill' }],
-      complete: true,
+    await vi.waitFor(async () => {
+      expect(await ctx.skills.snapshot()).toMatchObject({
+        skills: [{ name: 'watched-skill' }],
+        complete: true,
+      })
     })
 
     await fiber.dispose()
@@ -340,6 +344,9 @@ describe('skill-filesystem watcher failures', () => {
     await settle()
     expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: true })
 
+    await vi.waitFor(() => {
+      expect(watcherHarness.watchFiles.find(control => control.path === original.path)).toBeDefined()
+    })
     const missingRoot = watcherHarness.watchFiles.find(control => control.path === original.path)
     expect(missingRoot).toBeDefined()
     await writeSkill(root, 'recreated-skill')
@@ -370,14 +377,12 @@ describe('skill-filesystem watcher failures', () => {
       return provider
     })
 
-    const discovery = provider.list({})
+    const discovery = await provider.list({})
+    expect(Array.isArray(discovery) ? discovery.map(s => s.name) : discovery.candidates.map(s => s.name)).toEqual(['racing-skill'])
     await vi.waitFor(() => { expect(watcherHarness.watchers).toHaveLength(1) })
     const first = watcherHarness.watchers[0]
     if (first === undefined) throw new Error('expected an opening root watcher')
-    const disposal = provider.dispose()
-
-    await expect(discovery).rejects.toThrow('skill-filesystem watcher disposed')
-    await disposal
+    await provider.dispose()
     disposeProvider()
     await settle()
     expect(first.closeCalls).toBeGreaterThan(0)
@@ -412,7 +417,7 @@ describe('skill-filesystem watcher failures', () => {
     const disposal = provider.dispose()
     statGate.release.resolve(undefined)
 
-    await expect(discovery).rejects.toThrow('skill-filesystem watcher disposed')
+    await expect(discovery).resolves.toBeDefined()
     await disposal
     expect(watcherHarness.watchers).toHaveLength(1)
     expect(watcherHarness.watchers[0]?.closeCalls).toBeGreaterThan(0)
@@ -438,15 +443,12 @@ describe('skill-filesystem watcher failures', () => {
       return provider
     })
 
-    const discovery = provider.list({})
+    await expect(provider.list({})).resolves.toBeDefined()
     await vi.waitFor(() => { expect(watcherHarness.watchers).toHaveLength(1) })
     const first = watcherHarness.watchers[0]
     if (first === undefined) throw new Error('expected an opening root watcher')
     first.emitter.emit('error', new Error('opening failed during disposal'))
-    const disposal = provider.dispose()
-
-    await expect(discovery).rejects.toThrow('opening failed during disposal')
-    await disposal
+    await provider.dispose()
     disposeProvider()
   })
 

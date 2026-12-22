@@ -457,6 +457,7 @@ var require_id_routing = __commonJS({
     ]);
     var CREATE_ENDPOINTS = /* @__PURE__ */ new Set([
       "session/create",
+      "session/ensureBlank",
       "workspace/create"
     ]);
     function isPlainRecord(value) {
@@ -502,7 +503,7 @@ var require_id_routing = __commonJS({
       if (SPACE_ID_INVALID_RE.test(spaceId) || rawEventId.length === 0) return null;
       return { backend: "cloud", spaceId, rawEventId };
     }
-    function normalizeEndpoint(endpoint) {
+    function normalizeEndpoint2(endpoint) {
       let clean = typeof endpoint === "string" ? endpoint.trim() : "";
       if (clean.startsWith("/api/")) clean = clean.slice(5);
       else if (clean.startsWith("api/")) clean = clean.slice(4);
@@ -510,12 +511,12 @@ var require_id_routing = __commonJS({
       return clean;
     }
     function namespaceOf(endpoint) {
-      const normalized = normalizeEndpoint(endpoint);
+      const normalized = normalizeEndpoint2(endpoint);
       const slash = normalized.indexOf("/");
       return slash === -1 ? normalized : normalized.slice(0, slash);
     }
     function isHostGlobalEndpoint(endpoint) {
-      const normalized = normalizeEndpoint(endpoint);
+      const normalized = normalizeEndpoint2(endpoint);
       const ns = namespaceOf(normalized);
       return HOST_GLOBAL_NAMESPACES.has(ns) || HOST_GLOBAL_METHODS.has(normalized);
     }
@@ -724,6 +725,7 @@ var require_id_routing = __commonJS({
         push("workspace", "workspaceId", obj.workspaceId);
         push("workspace", "beforeWorkspaceId", obj.beforeWorkspaceId);
         push("session", "sessionId", obj.sessionId);
+        if (endpoint === "session/ensureBlank") push("session", "preferredSessionId", obj.preferredSessionId);
         push("session", "agentId", obj.agentId);
         push("session", "workspaceFileScopeId", obj.workspaceFileScopeId);
         push("session", "childSessionId", obj.childSessionId);
@@ -775,7 +777,7 @@ var require_id_routing = __commonJS({
     }
     function extractTargetFromCall(endpoint, payload, router) {
       const activeRouter = router || createIdRouter();
-      const normalized = normalizeEndpoint(endpoint);
+      const normalized = normalizeEndpoint2(endpoint);
       if (isHostGlobalEndpoint(normalized)) {
         return { kind: "global", backend: "local", spaceId: null, reason: "host-global" };
       }
@@ -820,7 +822,7 @@ var require_id_routing = __commonJS({
       isLivePeerSelfEcho,
       isPeerVirtualId: isPeerVirtualId4,
       isPlainRecord,
-      normalizeEndpoint,
+      normalizeEndpoint: normalizeEndpoint2,
       parsePeerRawId,
       parsePeerVirtualId: parsePeerVirtualId2,
       HOST_GLOBAL_NAMESPACES
@@ -834,10 +836,11 @@ var require_wire_rewriter = __commonJS({
     "use strict";
     var {
       isPlainRecord,
-      normalizeEndpoint
+      normalizeEndpoint: normalizeEndpoint2
     } = require_id_routing();
     var SESSION_ID_FIELDS = /* @__PURE__ */ new Set([
       "sessionId",
+      "preferredSessionId",
       "agentId",
       "workspaceFileScopeId",
       "childSessionId",
@@ -876,7 +879,7 @@ var require_wire_rewriter = __commonJS({
     }
     function rewritePayloadToRaw(endpoint, payload, backend, spaceId, router) {
       if (backend === "local") return payload;
-      const normalized = normalizeEndpoint(endpoint);
+      const normalized = normalizeEndpoint2(endpoint);
       if (isPlainRecord(payload) && Object.hasOwn(payload, "args")) {
         const args = payload.args;
         if (Array.isArray(args)) {
@@ -912,17 +915,21 @@ var require_wire_rewriter = __commonJS({
       "scratchCwd",
       "hostPathHint"
     ]);
-    function preservePlacementAndPresentation(source, target) {
+    function preservePlacementAndPresentation(source, target, { onlyMissing = false } = {}) {
       if (!isPlainRecord(source)) return target;
-      if (isPlainRecord(source.presentation)) {
+      if (isPlainRecord(source.presentation) && (!onlyMissing || target.presentation === void 0)) {
         target.presentation = { ...source.presentation };
       }
-      if (isPlainRecord(source.executionTarget)) {
-        target.executionTarget = { ...source.executionTarget };
+      const inheritTargetGroup = !onlyMissing || target.executionTarget === void 0 && target.targetMode === void 0 && target.targetDeviceId === void 0;
+      if (inheritTargetGroup) {
+        if (isPlainRecord(source.executionTarget)) {
+          target.executionTarget = { ...source.executionTarget };
+        }
+        for (const field of ["targetMode", "targetDeviceId"]) {
+          if (source[field] !== void 0) target[field] = source[field];
+        }
       }
       for (const field of [
-        "targetMode",
-        "targetDeviceId",
         "placementEpoch",
         "rootDigest",
         "ownerTag",
@@ -933,7 +940,9 @@ var require_wire_rewriter = __commonJS({
         "materialized",
         ...PEER_PROVENANCE_FIELDS
       ]) {
-        if (source[field] !== void 0) target[field] = source[field];
+        if (source[field] !== void 0 && (!onlyMissing || target[field] === void 0)) {
+          target[field] = source[field];
+        }
       }
       return target;
     }
@@ -1004,7 +1013,7 @@ var require_wire_rewriter = __commonJS({
       return { ...value, values, backend: "cloud", spaceId, cloudState };
     }
     function rewriteSessionFollowFrameToVirtual(frame, spaceId, router) {
-      if (frame.type !== "snapshot" || !isPlainRecord(frame.header)) return frame;
+      if (frame.type !== "snapshot" && frame.type !== "baseline" || !isPlainRecord(frame.header)) return frame;
       const header = { ...frame.header };
       if (typeof header.id === "string") {
         header.id = router.toVirtualId("session", "cloud", spaceId, header.id);
@@ -1061,7 +1070,23 @@ var require_wire_rewriter = __commonJS({
     }
     function rewriteValueToVirtual(endpoint, value, spaceId, router, cloudState = "connected") {
       if (!isPlainRecord(value)) return value;
-      const normalized = normalizeEndpoint(endpoint);
+      const normalized = normalizeEndpoint2(endpoint);
+      if (normalized === "session/ensureBlank") {
+        if (typeof value.sessionId !== "string") return value;
+        const rewrittenSession = isPlainRecord(value.session) ? rewriteCloudSessionSummary(value.session, spaceId, router, cloudState) : null;
+        const out = preservePlacementAndPresentation(value, {
+          ...value,
+          sessionId: router.toVirtualId("session", "cloud", spaceId, value.sessionId),
+          backend: "cloud",
+          spaceId,
+          ...rewrittenSession ? { session: rewrittenSession } : {},
+          ...isPlainRecord(value.baseline) ? { baseline: rewriteSessionFollowFrameToVirtual(value.baseline, spaceId, router) } : {}
+        });
+        if (rewrittenSession) {
+          preservePlacementAndPresentation(rewrittenSession, out, { onlyMissing: true });
+        }
+        return out;
+      }
       if (normalized === "session/create" || normalized === "session/fork") {
         if (typeof value.sessionId !== "string") return value;
         return preservePlacementAndPresentation(value, {
@@ -1508,7 +1533,7 @@ var require_events_mux = __commonJS({
       decodeCloudEventId,
       encodeCloudEventId,
       isPlainRecord,
-      normalizeEndpoint
+      normalizeEndpoint: normalizeEndpoint2
     } = require_id_routing();
     var { rewriteCloudSessionSummary } = require_wire_rewriter();
     var { createVisibilityTracker } = require_visibility();
@@ -1909,7 +1934,7 @@ var require_events_mux = __commonJS({
           eventId: decoded.rawEventId
         };
         const forwardedPayload = extracted.hasArgsWrapper ? { args: rewrittenArgs } : rewrittenArgs;
-        const targetEndpoint = normalizeEndpoint(endpoint);
+        const targetEndpoint = normalizeEndpoint2(endpoint);
         try {
           return await cloudBackend.rpc.call("/api", targetEndpoint, forwardedPayload, signal);
         } catch (error) {
@@ -2987,7 +3012,7 @@ var require_transport_mux = __commonJS({
       extractTargetFromCall,
       isHostGlobalEndpoint,
       isPlainRecord,
-      normalizeEndpoint
+      normalizeEndpoint: normalizeEndpoint2
     } = require_id_routing();
     var {
       rewritePayloadToRaw,
@@ -3152,7 +3177,7 @@ var require_transport_mux = __commonJS({
       async function dispatchLocalCreate(normalized, payload, signal) {
         const res = await local.rpc.call("/api", normalized, payload, signal);
         if (!res.ok || !isPlainRecord(res.value)) return res;
-        if (normalized === "session/create" && typeof res.value.sessionId === "string") {
+        if (normalized !== "workspace/create" && typeof res.value.sessionId === "string") {
           router.registerLocal("session", res.value.sessionId);
           return res;
         }
@@ -3270,12 +3295,12 @@ var require_transport_mux = __commonJS({
       }
       async function call(channel, endpoint, payload, signal) {
         if (channel !== "/api") return local.rpc.call(channel, endpoint, payload, signal);
-        const normalized = normalizeEndpoint(endpoint);
+        const normalized = normalizeEndpoint2(endpoint);
         if (normalized === "$events/result") return eventsMux.routeEventResult(endpoint, payload, signal);
         if (normalized === "session/list") return aggregators.callSessionList(payload, signal);
         if (normalized === "session/search") return aggregators.callSessionSearch(payload, signal);
         if (normalized === "session/projections") return aggregators.callSessionProjections(payload, signal);
-        if (normalized === "session/create" || normalized === "workspace/create") return handleCreateCall(normalized, payload, signal);
+        if (normalized === "session/create" || normalized === "session/ensureBlank" || normalized === "workspace/create") return handleCreateCall(normalized, payload, signal);
         if (isHostGlobalEndpoint(normalized)) return local.rpc.call(channel, endpoint, payload, signal);
         const target = extractTargetFromCall(normalized, payload, router);
         if (target.kind === "conflict" || target.kind === "missing-target") {
@@ -3309,7 +3334,7 @@ var require_transport_mux = __commonJS({
           }
           return local.rpc.open(channel, endpoint, payload, signal, uplink);
         }
-        const normalized = normalizeEndpoint(endpoint);
+        const normalized = normalizeEndpoint2(endpoint);
         if (normalized === "$events") return eventsMux.openVirtualEventsStream(payload, signal);
         if (normalized === "workspace/follow") return aggregators.openWorkspaceFollow(payload, signal);
         if (normalized === "session/control") return aggregators.openSessionControl(payload, signal);
@@ -9303,6 +9328,13 @@ function createHarnessRpcBackend({
 
 // vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId: decodeCloudId2, isPeerVirtualId } = import_cloud_multiplexer2.default;
+function normalizeEndpoint(endpoint) {
+  let clean = typeof endpoint === "string" ? endpoint.trim() : "";
+  if (clean.startsWith("/api/")) clean = clean.slice(5);
+  else if (clean.startsWith("api/")) clean = clean.slice(4);
+  else if (clean.startsWith("/")) clean = clean.slice(1);
+  return clean;
+}
 function canMountMux(state, alreadyMounted) {
   if (!state?.signedIn || typeof state.proxyBaseUrl !== "string" || state.proxyBaseUrl.trim() === "") {
     return false;
@@ -9534,10 +9566,13 @@ function settleSessionCreateCall({ context, response, getEffectiveState, store }
   if (!sameAuthContext(context, authContextOf(currentState), { checkSpace: !isHubSession })) {
     return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud context changed during session creation" } };
   }
-  const { mode, deviceId } = reportedTarget(response.value);
-  store.recordSessionTarget(response.value.sessionId, mode, {
+  let reported = reportedTarget(response.value);
+  if (reported.mode === "cloud-unconfirmed" && response.value.session && typeof response.value.session === "object" && !Array.isArray(response.value.session)) {
+    reported = reportedTarget(response.value.session);
+  }
+  store.recordSessionTarget(response.value.sessionId, reported.mode, {
     spaceId: parsed.spaceId,
-    deviceId
+    deviceId: reported.deviceId
   });
   return response;
 }
@@ -9655,18 +9690,18 @@ function bootstrapCloudMultiplexer(options = {}) {
                 }
               };
             }
-            if (endpoint === "session/list") {
+            const normalizedEndpoint = normalizeEndpoint(endpoint);
+            if (normalizedEndpoint === "session/list") {
               return settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store });
             }
-            if (endpoint === "session/create") {
+            if (normalizedEndpoint === "session/create" || normalizedEndpoint === "session/ensureBlank") {
               return settleSessionCreateCall({ context, response, getEffectiveState, store });
             }
             return response;
           },
           open: (channel, endpoint, payload, signal, uplink) => {
             const stream = muxRpc.open(channel, endpoint, payload, signal, uplink);
-            const cleanEp = String(endpoint || "").replace(/^\/+/, "");
-            if (store && (cleanEp === "$events" || cleanEp === "api/$events")) {
+            if (store && normalizeEndpoint(endpoint) === "$events") {
               return tapCloudEventTargets(stream, store);
             }
             return stream;
@@ -15971,6 +16006,15 @@ function createHeroTargetSelector({
     const [open, setOpen] = React14.useState(false);
     const [sshError, setSshError] = React14.useState("");
     const selectionSeqRef = React14.useRef(0);
+    const [boundSession, setBoundSession] = React14.useState(sessionId);
+    if (boundSession !== sessionId) {
+      setBoundSession(sessionId);
+      setOpen(false);
+      setSshError("");
+    }
+    React14.useEffect(() => {
+      selectionSeqRef.current += 1;
+    }, [sessionId]);
     const sessionsSvc = typeof getSessions === "function" ? getSessions() : null;
     const sessionMeta = useSessionMetaSlice(sessionsSvc, sessionId);
     const peerState = usePeerOfflineState(sessionsSvc, sessionId, useSession, sessionMeta);
@@ -16746,7 +16790,8 @@ function apply(ctx) {
     name: "conversation.composer.dock.leading",
     id: "dsh-cloud-target",
     order: 10,
-    locale: NS
+    locale: NS,
+    residency: "rebind"
   }, HeroTargetSelector)), "dsh-cloud: composer dock leading target");
   ctx.effect(() => ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
     name: "conversation.session.header.actions",

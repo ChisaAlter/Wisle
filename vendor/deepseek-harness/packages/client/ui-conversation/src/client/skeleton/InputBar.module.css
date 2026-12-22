@@ -107,7 +107,7 @@
     padding-inline-start: 8px;
   }
 
-  .dock:has(> .dockTrailing > :not(:global([data-slot])), > .dockTrailing > :global([data-slot]):not(:empty)) .dockLeading {
+  .dock[data-has-trailing] .dockLeading {
     max-width: min(176px, 48cqi);
   }
 
@@ -123,9 +123,10 @@
 }
 
 .dockLeading:empty,
-.dockLeading:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))),
+.dockLeading:not([data-has-content]),
+.dockTrailing[hidden],
 .dockTrailing:empty,
-.dockTrailing:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))) {
+.dockTrailing:not([data-has-content]) {
   display: none;
 }
 
@@ -134,11 +135,8 @@
   order: 0;
 }
 
-.dock:empty {
-  display: none;
-}
-
-.dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
+.dock:empty,
+.dock:not([data-has-content]) {
   display: none;
 }
 
@@ -147,11 +145,8 @@
   margin-top: 8px;
 }
 
-.hero .dock:empty {
-  display: none;
-}
-
-.hero .dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
+.hero .dock:empty,
+.hero .dock:not([data-has-content]) {
   display: none;
 }
 
@@ -425,12 +420,12 @@
    renders the seat beside that scrollport, so take the state from this
    composer's own extension slot. Other tabs and collapsed seats keep their
    normal size, even when a background transcript still has that class. */
-.card:not([data-composer-collapsed]):has(:global([data-slot='conversation.input.right'] .cpex-btn[aria-pressed='true'])) .scroll:not([data-composer-resized]) {
+.card:not([data-composer-collapsed])[data-composer-expanded] .scroll:not([data-composer-resized]) {
   --dsh-composer-text-max-height: var(--dsh-composer-expand-height, 70vh);
   min-height: min(300px, var(--dsh-composer-text-max-height));
 }
 
-.card:not([data-composer-collapsed]):has(:global([data-slot='conversation.input.right'] .cpex-btn[aria-pressed='true'])) .scroll:not([data-composer-resized]) .input {
+.card:not([data-composer-collapsed])[data-composer-expanded] .scroll:not([data-composer-resized]) .input {
   min-height: min(260px, var(--dsh-composer-text-max-height));
 }
 

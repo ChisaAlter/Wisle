@@ -112,6 +112,27 @@ describe('CommandRuntime', () => {
     expect((await ctx.commands.execute(agent, '/shared', [], new AbortController().signal))?.result.text).toBe('global')
   })
 
+  it('serves remoteExportList read-only for cold sessions via readScopeResolver without activating an Agent', async () => {
+    const ctx = await mount()
+    ctx.commands.register(command('global-cmd'))
+    const presetKey = {}
+    let presetScope!: Scope
+    await ctx.plugin(Object.assign((inner: Context) => { presetScope = createScope(inner, presetKey) }, { inject: ['commands'] }))
+    presetScope.ctx.commands.register(command('preset-cmd'))
+    const disposed = vi.fn(async () => {})
+    const unregister = ctx.commands.registerReadScopeResolver(async () => ({
+      scope: presetKey,
+      [Symbol.asyncDispose]: disposed,
+    }))
+
+    const listed = await ctx.commands.remoteExportList(brandString<SessionId>('cold-session'))
+    expect(listed.map(item => item.name)).toEqual(['global-cmd', 'preset-cmd'])
+    expect(disposed).toHaveBeenCalledOnce()
+
+    unregister()
+    await presetScope.dispose()
+  })
+
   it('removes a registration when its contributing plugin fiber is disposed', async () => {
     const ctx = await mount()
     const { agent } = await mintAgentScope(ctx, 'a')
@@ -676,5 +697,56 @@ describe('command attachments', () => {
       type: 'command/done',
       data: { kind: 'error', text: 'disk gone' },
     })
+  })
+
+  it('inspectCatalog splits shared WorkspaceCapabilityBase from per-agent SessionCapabilityDelta and bumps CapabilityStamp on changes', async () => {
+    const ctx = await mount()
+    ctx.commands.register(command('global-a'))
+    const presetKey = {}
+    let presetScope!: Scope
+    await ctx.plugin(Object.assign((inner: Context) => { presetScope = createScope(inner, presetKey) }, { inject: ['commands'] }))
+    presetScope.ctx.commands.register(command('preset-b'))
+
+    const sessionA = await createLiveSession(ctx, { id: brandString<SessionId>('cap-a') })
+    const sessionB = await createLiveSession(ctx, { id: brandString<SessionId>('cap-b') })
+    const agentA = { id: sessionA.id, session: sessionA } as Agent
+    const agentB = { id: sessionB.id, session: sessionB } as Agent
+    let scopeA!: Scope
+    let scopeB!: Scope
+    await ctx.plugin(Object.assign((inner: Context) => {
+      scopeA = createScope(inner, agentA, { parent: presetKey })
+      scopeB = createScope(inner, agentB, { parent: presetKey })
+    }, { inject: ['commands'] }))
+
+    // Neither agent registered an own shadow → both share the exact same cached WorkspaceCapabilityBase items.
+    const viewA1 = ctx.commands.inspectCatalog(agentA, { workspaceRevision: '/repo', presetRevision: 'default' })
+    const viewB1 = ctx.commands.inspectCatalog(agentB, { workspaceRevision: '/repo', presetRevision: 'default' })
+    expect(viewA1.delta.added).toEqual([])
+    expect(viewB1.delta.added).toEqual([])
+    expect(viewA1.effective.map(c => c.name)).toEqual(['global-a', 'preset-b'])
+    expect(viewB1.effective).toEqual(viewA1.effective)
+    expect(viewA1.stamp.toolRevision).toBe(viewB1.stamp.toolRevision)
+
+    // Register a per-agent shadow only on agentA: agentA gains a SessionCapabilityDelta,
+    // while agentB keeps the untouched base and the bumped toolRevision invalidates old stamps.
+    const disposeShadow = scopeA.ctx.commands.register(command('agent-only'))
+    const viewA2 = ctx.commands.inspectCatalog(agentA, { workspaceRevision: '/repo', presetRevision: 'default' })
+    const viewB2 = ctx.commands.inspectCatalog(agentB, { workspaceRevision: '/repo', presetRevision: 'default' })
+    expect(viewA2.base.items.map(c => c.name)).toEqual(['global-a', 'preset-b'])
+    expect(viewA2.delta.added.map(c => c.name)).toEqual(['agent-only'])
+    expect(viewA2.effective.map(c => c.name)).toEqual(['agent-only', 'global-a', 'preset-b'])
+    expect(viewA2.stamp.sessionRevision).toBeDefined()
+    expect(viewB2.delta.added).toEqual([])
+    expect(viewB2.effective.map(c => c.name)).toEqual(['global-a', 'preset-b'])
+    expect(viewB2.stamp.toolRevision).not.toBe(viewA1.stamp.toolRevision)
+
+    disposeShadow()
+    const viewA3 = ctx.commands.inspectCatalog(agentA, { workspaceRevision: '/repo', presetRevision: 'default' })
+    expect(viewA3.delta.added).toEqual([])
+    expect(viewA3.effective.map(c => c.name)).toEqual(['global-a', 'preset-b'])
+
+    await scopeA.dispose()
+    await scopeB.dispose()
+    await presetScope.dispose()
   })
 })

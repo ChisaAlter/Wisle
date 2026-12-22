@@ -223,14 +223,28 @@ describe('registration', () => {
     expect(registered.size).toBe(0)
   })
 
-  it('the warm hook prewarms the session key: one pull per session, no duplicate over pending', async () => {
-    const { source, listCalls } = await bench()
+  it('the warm hook avoids cold HTTP on session switch, reuses warm workspace bases in O(1), and deduplicates on-demand pulls', async () => {
+    const { source, sessions, listCalls } = await bench()
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/workspace-a'
+      draft.byId[sid('s2')]!.cwd = '/workspace-a'
+    })
+    // Cold scope switch: warm() does not fire a synchronous commands/list HTTP request.
     source.warm!(proj('s1'))
-    await vi.waitFor(() => { expect(listCalls).toEqual([{ sessionId: sid('s1') }]) })
     source.warm!(proj('s2'))
-    await vi.waitFor(() => { expect(listCalls).toEqual([{ sessionId: sid('s1') }, { sessionId: sid('s2') }]) })
-    source.warm!(proj('s1')) // s1 already pending → no duplicate pull
-    expect(listCalls).toHaveLength(2)
+    expect(listCalls).toEqual([])
+
+    // First user interaction pulls the WorkspaceCapabilityBase once; concurrent calls deduplicate.
+    await Promise.all([
+      source.candidates(proj('s1'), req('')),
+      source.candidates(proj('s2'), req('')),
+    ])
+    expect(listCalls).toEqual([{ sessionId: sid('s1') }])
+
+    // Subsequent warm() on the same scope reuses the warm base synchronously with 0 RPCs.
+    source.warm!(proj('s2'))
+    expect(source.matchSpace!(proj('s2'), '/goal')).toBeDefined()
+    expect(listCalls).toHaveLength(1)
   })
 })
 
@@ -1272,5 +1286,111 @@ describe('directory invalidation events', () => {
     release({ commands: S2_CMDS })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(source.matchSpace!(proj('s2'), '/attach')).not.toBeUndefined()
+  })
+})
+
+describe('WorkspaceCapabilityBase + SessionCapabilityDelta + CapabilityStamp', () => {
+  it('reuses WorkspaceCapabilityBase with 0 commands/list RPCs across cold/warm/new sessions in the same workspace and preset', async () => {
+    const { source, sessions, listCalls, mint } = await bench({
+      commands: () => Promise.resolve({ commands: S1_CMDS }),
+    })
+    mint('other')
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = 'C:\\Repo\\App\\'
+      draft.byId[sid('s2')]!.cwd = 'c:/Repo/App'
+      draft.byId[sid('other')]!.cwd = 'c:/Repo/App'
+    })
+
+    // First session warms the WorkspaceCapabilityBase (1 RPC).
+    await source.candidates(proj('s1'), req(''))
+    expect(listCalls).toEqual([{ sessionId: sid('s1') }])
+
+    // Cold switch to s2 and new blank session 'other' in the same workspace: 0 extra RPCs.
+    source.warm!(proj('s2'))
+    source.warm!(proj('other'))
+    const s2Candidates = await source.candidates(proj('s2'), req(''))
+    const otherCandidates = await source.candidates(proj('other'), req(''))
+    expect(listCalls).toHaveLength(1)
+    expect(s2Candidates.map(c => c.name)).toEqual(['goal', 'plan'])
+    expect(otherCandidates.map(c => c.name)).toEqual(['goal', 'plan'])
+    expect(source.matchSpace!(proj('s2'), '/goal')).toBeDefined()
+  })
+
+  it('isolates catalogs across different workspaces, presets, presentation owners, and restricted viewer permissions', async () => {
+    const { ctx, source, sessions, listCalls, mint } = await bench({
+      commands: ({ sessionId }) => Promise.resolve({
+        commands: sessionId === sid('s2') ? S2_CMDS : S1_CMDS,
+      }),
+    })
+    mint('other')
+    mint('ghost')
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/repo-a'
+      draft.byId[sid('s2')]!.cwd = '/repo-b'
+      draft.byId[sid('other')]!.cwd = '/repo-a'
+      draft.byId[sid('other')]!.projectionValues = { agentPreset: 'architect' }
+      draft.byId[sid('ghost')]!.cwd = '/repo-a'
+      draft.byId[sid('ghost')]!.presentation = { owner: 'dsh-whale:bot-1', title: 'Bot', composer: 'managed' }
+    })
+
+    await source.candidates(proj('s1'), req(''))
+    await source.candidates(proj('s2'), req(''))
+    await source.candidates(proj('other'), req(''))
+    await source.candidates(proj('ghost'), req(''))
+    expect(listCalls.map(c => c.sessionId)).toEqual([sid('s1'), sid('s2'), sid('other'), sid('ghost')])
+
+    // Restricted (non-owner) remoteAccess forces session-level isolation even within the same cwd.
+    ctx.provide('remoteAccess' as never, {
+      whenAccess: () => () => {},
+      source: () => ({ getSnapshot: () => true }),
+    } as never)
+    sessions.list.update((draft) => {
+      draft.byId[sid('s2')]!.cwd = '/repo-a'
+    })
+    await source.candidates(proj('s2'), req(''))
+    expect(listCalls.at(-1)).toEqual({ sessionId: sid('s2') })
+  })
+
+  it('isolates an agent-preset/selected session into its own SessionCapabilityDelta without poisoning peers', async () => {
+    let call = 0
+    const { source, sessions, remote, listCalls } = await bench({
+      commands: () => {
+        call += 1
+        return Promise.resolve({
+          commands: call === 1 ? S1_CMDS : S2_CMDS,
+        })
+      },
+    })
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/shared-repo'
+      draft.byId[sid('s2')]!.cwd = '/shared-repo'
+    })
+
+    await source.candidates(proj('s1'), req(''))
+    await source.candidates(proj('s2'), req(''))
+    expect(listCalls).toHaveLength(1)
+
+    // s1 switches preset; s2 stays served by the original base without extra RPCs.
+    remote.emit('agent-preset/selected', [sid('s1'), 'custom-preset'])
+    expect(source.matchSpace!(proj('s2'), '/goal')).toBeDefined()
+    expect(source.matchSpace!(proj('s2'), '/attach')).toBeUndefined()
+    await vi.waitFor(() => { expect(source.matchSpace!(proj('s1'), '/attach')).toBeDefined() })
+    expect(source.matchSpace!(proj('s2'), '/attach')).toBeUndefined()
+  })
+
+  it('repulls once per unique active WorkspaceCapabilityBase on commands/change instead of once per session', async () => {
+    const { source, sessions, remote, listCalls } = await bench({
+      commands: () => Promise.resolve({ commands: S1_CMDS }),
+    })
+    sessions.list.update((draft) => {
+      draft.byId[sid('s1')]!.cwd = '/shared-repo'
+      draft.byId[sid('s2')]!.cwd = '/shared-repo'
+    })
+    await source.candidates(proj('s1'), req(''))
+    await source.candidates(proj('s2'), req(''))
+    expect(listCalls).toHaveLength(1)
+
+    remote.emit('commands/change', [])
+    await vi.waitFor(() => { expect(listCalls).toHaveLength(2) })
   })
 })

@@ -36,10 +36,11 @@ export function useSearchableHidden(
     else transition(element, hidden, commit)
   }, [hidden, reveal, transition])
   useEffect(() => {
+    if (!hidden) return
     const element = ref.current
     if (element === null) return
     element.addEventListener('beforematch', reveal)
     return () => { element.removeEventListener('beforematch', reveal) }
-  }, [reveal])
+  }, [hidden, reveal])
   return ref
 }

@@ -15,7 +15,7 @@ import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   createSnapshotStore, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
-import type { LexicalEditor } from 'lexical'
+import type { LexicalEditor, SerializedEditorState } from 'lexical'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   CommandClaim, ConsumeTokenRequest, DraftAttachmentId, DraftInitializationOptions, DraftInitializationResult,
@@ -32,6 +32,10 @@ import { SubmitMachine } from './machine.ts'
 import { resolveDraftInput, snapshotDraft } from '../draft.ts'
 import { DraftEditorRuntime } from './editor/runtime.ts'
 import type { EditorProjection } from './editor/projection.ts'
+import type { QuoteNodeLabels } from './editor/QuoteNode.tsx'
+import type {
+  ResidentComposerEditor, ResidentEditorSessionDelegate, ResidentSessionSnapshot,
+} from './editor/resident-editor.ts'
 
 /** Popup face the shell needs (dismissal only; typed structurally to avoid a value import). */
 export interface PopupDismissFace {
@@ -170,7 +174,7 @@ const EMPTY_LEXICON: ReadonlyMap<'/' | '@', readonly string[]> = new Map()
  * setDraft/submit + the published InputState store, over a shell-owned
  * Lexical editor.
  */
-export class SessionInputShell implements SessionInput {
+export class SessionInputShell implements SessionInput, ResidentEditorSessionDelegate {
   /** Published editor projection + submit-plane state + queue overlay (the InputZone currency source). */
   readonly state: SnapshotStore<InputState>
   /** Latest surfaced notice (null after clear); the bar renders errors as banners and information inline. */
@@ -197,7 +201,12 @@ export class SessionInputShell implements SessionInput {
   }
 
   private readonly core = new SubmitMachine()
-  private readonly draftEditor: DraftEditorRuntime
+  private readonly headlessEditor: DraftEditorRuntime
+  private activeResident: ResidentComposerEditor | undefined
+  private importingDetached = false
+  private get draftEditor(): DraftEditorRuntime {
+    return this.activeResident?.runtime ?? this.headlessEditor
+  }
   private get projection(): EditorProjection {
     return this.draftEditor.projection
   }
@@ -236,18 +245,71 @@ export class SessionInputShell implements SessionInput {
   private recallPosition: { readonly seq: SessionSeq; readonly rev: number } | undefined
 
   constructor(private readonly deps: SessionInputDeps) {
-    this.draftEditor = new DraftEditorRuntime({
-      onUpdate: () => { this.onEditorUpdate() },
-      quoteLabels: () => ({ remove: this.deps.quoteRemoveLabel?.() ?? '' }),
-      openReference: (source, reference) =>
-        this.deps.inputTriggers?.()?.openReference(source, reference) ?? false,
-      lexicon: () => this.lexicon.getSnapshot(),
-      resolveLexicon: () => this.deps.inputTriggers?.()?.lexicon,
-      commandsAllowed: () => this.edit === undefined,
+    this.headlessEditor = new DraftEditorRuntime({
+      onUpdate: () => {
+        if (this.activeResident === undefined && !this.importingDetached) this.onEditorUpdate()
+      },
+      quoteLabels: () => this.quoteLabels(),
+      openReference: (source, reference) => this.openReference(source, reference),
+      lexicon: () => this.lexiconSnapshot(),
+      resolveLexicon: () => this.resolveLexiconSource(),
+      commandsAllowed: () => this.commandsAllowed(),
     })
-    this.unregister = this.draftEditor.register()
+    this.unregister = this.headlessEditor.register()
     this.state = createSnapshotStore<InputState>(this.compose())
     this.unsubscribeInbox = deps.inbox?.subscribe(() => { this.publish() })
+  }
+
+  // ---- ResidentComposerEditor delegation ----
+
+  get contentRevision(): number {
+    return this.rev
+  }
+
+  onResidentUpdate(): void {
+    if (!this.disposed) this.onEditorUpdate()
+  }
+
+  quoteLabels(): QuoteNodeLabels {
+    return { remove: this.deps.quoteRemoveLabel?.() ?? '' }
+  }
+
+  openReference(source: string | undefined, reference: Pick<ReferenceInsert, 'ref' | 'appearance'>): boolean {
+    return this.deps.inputTriggers?.()?.openReference(source, reference) ?? false
+  }
+
+  lexiconSnapshot(): ReadonlyMap<'/' | '@', readonly string[]> {
+    return this.lexicon.getSnapshot()
+  }
+
+  resolveLexiconSource(): ObservableSnapshot<ReadonlyMap<'/' | '@', readonly string[]>> | undefined {
+    return this.deps.inputTriggers?.()?.lexicon
+  }
+
+  commandsAllowed(): boolean {
+    return this.edit === undefined
+  }
+
+  exportSerializedState(): SerializedEditorState {
+    return this.headlessEditor.exportSerializedState()
+  }
+
+  importDetachedSnapshot(snapshot: ResidentSessionSnapshot): void {
+    this.importingDetached = true
+    try {
+      this.headlessEditor.importSerializedState(snapshot.serialized)
+      this.headlessEditor.restoreOccurrenceMap(snapshot.occurrenceIds, snapshot.occurrenceSeq)
+    } finally {
+      this.importingDetached = false
+    }
+  }
+
+  revokeResidentBinding(host: ResidentComposerEditor): void {
+    if (this.activeResident === host) this.activeResident = undefined
+  }
+
+  activateResidentBinding(host: ResidentComposerEditor): void {
+    this.activeResident = host
   }
 
   // ---- editor plumbing ----
@@ -782,6 +844,10 @@ export class SessionInputShell implements SessionInput {
   dispose(): readonly DraftAttachmentId[] {
     if (this.disposed) return []
     const retained = [...this.attachmentIds]
+    if (this.activeResident?.currentDelegate === this) {
+      this.activeResident.bind(undefined)
+    }
+    this.activeResident = undefined
     this.disposed = true
     this.edit = undefined
     this.cancelCommandRestore()

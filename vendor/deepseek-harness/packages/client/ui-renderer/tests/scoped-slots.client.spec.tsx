@@ -24,6 +24,7 @@ import type {
   StandardSourceBinding, StoreInstanceLike,
 } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createSlotRenderer } from '../src/client/scoped-slots.tsx'
+import { FreezeScopeBinding } from '../src/client/bindings.tsx'
 
 type AnyProps = Record<string, unknown>
 type RenderSlotFn = (key: string, owner: object, opts?: RenderOpts) => ReactNode
@@ -1200,5 +1201,195 @@ describe('session-maybe adoption identity', () => {
       })
     })
     expect(view.container.textContent).toBe('replacement#1')
+  })
+})
+
+describe('session residency (rebind opt-in)', () => {
+  const SINGLE_MAYBE: DeclaredSpec = { kind: 'single', scope: 'session-maybe' }
+
+  /** Mount a strict-session single entry that records mounts, its sessionId seat, and its useSession read. */
+  function mountSessionCounter(h: Fake, residency?: 'rebind') {
+    let mounts = 0
+    const renders: string[] = []
+    h.declare('k.s', SINGLE_SESSION)
+    h.add('k.s', {
+      ...(residency === undefined ? {} : { residency }),
+      component: ({ sessionId, useSession }: {
+        sessionId: string
+        useSession: (selector: (session: { sid: string }) => string) => string
+      }) => {
+        const [mount] = useState(() => ++mounts)
+        const sid = useSession(session => session.sid)
+        renders.push(sessionId)
+        return <b>{`${sessionId}:${sid}#${mount}`}</b>
+      },
+    })
+    const { view } = mountRoot(h, { 'k.s': SINGLE_SESSION }, renderSlot => renderSlot('k.s', {}))
+    return { view, renders }
+  }
+
+  it('isolates by default: a Session switch remounts the strict entry', () => {
+    const h = makeHost()
+    h.addSession('a')
+    h.addSession('b')
+    h.current.set('a')
+    const { view } = mountSessionCounter(h)
+    const node = view.container.querySelector('b')
+    expect(node?.textContent).toBe('a:a#1')
+    act(() => { h.current.set('b') })
+    expect(view.container.textContent).toBe('b:b#2')
+    expect(view.container.querySelector('b')).not.toBe(node)
+  })
+
+  it('keeps one mount across switches and resubscribes the framework hooks to the new binding', () => {
+    const h = makeHost()
+    h.addSession('a')
+    h.addSession('b')
+    h.current.set('a')
+    const { view, renders } = mountSessionCounter(h, 'rebind')
+    const node = view.container.querySelector('b')
+    expect(node?.textContent).toBe('a:a#1')
+    act(() => { h.current.set('b') })
+    // Same instance (#1), same DOM node, new sessionId seat and new useSession source.
+    expect(view.container.textContent).toBe('b:b#1')
+    expect(view.container.querySelector('b')).toBe(node)
+    // The previous Session's source no longer drives this mount; the current one does.
+    const before = renders.length
+    act(() => { h.setSession('a', { sid: 'a2' }) })
+    expect(renders.length).toBe(before)
+    act(() => { h.setSession('b', { sid: 'b2' }) })
+    expect(view.container.textContent).toBe('b:b2#1')
+    act(() => { h.current.set('a') })
+    expect(view.container.textContent).toBe('a:a2#1')
+    expect(view.container.querySelector('b')).toBe(node)
+  })
+
+  it('keeps store instances per Session while the mount is shared', () => {
+    const h = makeHost()
+    h.addSession('a')
+    h.addSession('b')
+    h.current.set('a')
+    const counter = miniStore(() => ({ n: 0 }), { inc: s => ({ n: s.n + 1 }) })
+    h.declare('k.s', SINGLE_SESSION)
+    h.add('k.s', {
+      residency: 'rebind',
+      store: counter,
+      component: ({ sessionId, useStore, actions }: {
+        sessionId: string
+        useStore: (selector: (state: { n: number }) => number) => number
+        actions: { inc: () => void }
+      }) => <button type="button" onClick={actions.inc}>{`${sessionId}=${useStore(state => state.n)}`}</button>,
+    })
+    const { view } = mountRoot(h, { 'k.s': SINGLE_SESSION }, renderSlot => renderSlot('k.s', {}))
+    const button = view.container.querySelector('button')!
+    fireEvent.click(button)
+    expect(button.textContent).toBe('a=1')
+    act(() => { h.current.set('b') })
+    expect(view.container.querySelector('button')).toBe(button)
+    expect(button.textContent).toBe('b=0')
+    fireEvent.click(button)
+    fireEvent.click(button)
+    act(() => { h.current.set('a') })
+    expect(button.textContent).toBe('a=1')
+  })
+
+  it('clears a rebinding crash face when the Session generation moves on', () => {
+    const h = makeHost()
+    h.addSession('broken')
+    h.addSession('healthy')
+    h.current.set('broken')
+    h.declare('k.chain', CHAIN_SESSION)
+    h.add('k.chain', {
+      residency: 'rebind',
+      select: () => true,
+      component: ({ sessionId }: { sessionId: string }) => {
+        if (sessionId === 'broken') throw new Error('broken session')
+        return <i>{sessionId}</i>
+      },
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { view } = mountChainRoot(h, { 'k.chain': CHAIN_SESSION }, renderSlotChain => renderSlotChain('k.chain', {}))
+    expect(view.container.querySelector('[data-slot-error="k.chain"]')).not.toBeNull()
+    act(() => { h.current.set('healthy') })
+    expect(view.container.querySelector('[data-slot-error="k.chain"]')).toBeNull()
+    expect(view.container.querySelector('i')?.textContent).toBe('healthy')
+    spy.mockRestore()
+  })
+
+  it('isolates non-opted siblings while a rebinding sibling keeps its mount', () => {
+    const h = makeHost()
+    h.addSession('a')
+    h.addSession('b')
+    h.current.set('a')
+    const LIST_SESSION: DeclaredSpec = { kind: 'list', scope: 'session' }
+    h.declare('k.list', LIST_SESSION)
+    const mounts: Record<string, number> = { kept: 0, fresh: 0 }
+    const Row = ({ id }: { id: string }) => {
+      const [mount] = useState(() => ++mounts[id]!)
+      return <u data-row={id}>{mount}</u>
+    }
+    h.add('k.list', { residency: 'rebind', options: { id: 'kept' }, component: () => <Row id="kept" /> })
+    h.add('k.list', { options: { id: 'fresh', order: 1 }, component: () => <Row id="fresh" /> })
+    const { view } = mountRoot(h, { 'k.list': LIST_SESSION }, renderSlot => renderSlot('k.list', {}))
+    act(() => { h.current.set('b') })
+    expect(view.container.querySelector('[data-row="kept"]')?.textContent).toBe('1')
+    expect(view.container.querySelector('[data-row="fresh"]')?.textContent).toBe('2')
+  })
+
+  it('keeps a rebinding session-maybe entry mounted across switches and session loss', () => {
+    const h = makeHost()
+    h.addSession('s1')
+    h.addSession('s2')
+    let mounts = 0
+    h.declare('k.maybe', SINGLE_MAYBE)
+    h.add('k.maybe', {
+      residency: 'rebind',
+      component: ({ sessionId }: { sessionId?: string }) => {
+        const [mount] = useState(() => ++mounts)
+        return <b>{`${sessionId ?? 'blank'}#${mount}`}</b>
+      },
+    })
+    const { view } = mountRoot(h, { 'k.maybe': SINGLE_MAYBE }, renderSlot => renderSlot('k.maybe', {}))
+    act(() => { h.current.set('s1') })
+    act(() => { h.current.set('s2') })
+    expect(view.container.textContent).toBe('s2#1')
+    act(() => { h.current.set(undefined) })
+    expect(view.container.textContent).toBe('blank#1')
+  })
+
+  it('FreezeScopeBinding latches the last active binding while frozen so strict-session descendants stay mounted', () => {
+    const h = makeHost()
+    h.addSession('a')
+    h.addSession('b')
+    h.current.set('a')
+    let mounts = 0
+    h.declare('k.s', SINGLE_SESSION)
+    h.add('k.s', {
+      component: ({ sessionId }: { sessionId: string }) => {
+        const [mount] = useState(() => ++mounts)
+        return <b data-frozen>{`${sessionId}#${mount}`}</b>
+      },
+    })
+    let setFrozen!: (next: boolean) => void
+    const { view } = mountRoot(h, { 'k.s': SINGLE_SESSION }, (renderSlot) => {
+      const [frozen, updateFrozen] = useState(false)
+      setFrozen = updateFrozen
+      return <FreezeScopeBinding frozen={frozen} matchKey="a">{renderSlot('k.s', {})}</FreezeScopeBinding>
+    })
+    const node = view.container.querySelector('[data-frozen]')
+    expect(node?.textContent).toBe('a#1')
+    // Even when ScopeProvider updates on SyncLane before frozen flips, matchKey keeps 'a' latched.
+    act(() => {
+      setFrozen(true)
+      h.current.set('b')
+    })
+    expect(view.container.querySelector('[data-frozen]')).toBe(node)
+    expect(node?.textContent).toBe('a#1')
+    act(() => {
+      h.current.set('a')
+      setFrozen(false)
+    })
+    expect(view.container.querySelector('[data-frozen]')).toBe(node)
+    expect(node?.textContent).toBe('a#1')
   })
 })

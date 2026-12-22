@@ -86,4 +86,36 @@ describe('streamJobRows', () => {
     const refused = streamJobRows(ctx.jobs, { sessionId: 'nobody' as never }, ROWS, aborted.signal)[Symbol.asyncIterator]()
     await expect(refused.next()).rejects.toThrow()
   })
+
+  it('streams connection-wide jobs across all sessions when request.sessionId is omitted', async () => {
+    const ctx = await harness()
+    const alice = await registerAgent(ctx, 'alice')
+    const bob = await registerAgent(ctx, 'bob')
+    const shared = startJob(ctx, { label: 'shared' })
+    const aliceJob = startJob(ctx, { label: 'alice-task', owner: alice.id })
+    const all = new Map<string, ReturnType<typeof ctx.jobs.list>[number]>()
+    for (const j of [...ctx.jobs.list(), ...ctx.jobs.list(alice.id), ...ctx.jobs.list(bob.id)]) all.set(j.id, j)
+    const unsub = ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {
+      if (event.type === 'output') return
+      if (event.type === 'removed') all.delete(event.job.id)
+      else all.set(event.job.id, event.job)
+    })
+
+    const abort = new AbortController()
+    const iterator = streamJobRows(ctx.jobs, {}, ROWS, abort.signal, () => [...all.values()])[Symbol.asyncIterator]()
+    const first = await next(iterator)
+    expect(first?.jobs.map(j => j.label)).toEqual(['shared', 'alice-task'])
+
+    // Starting a job in another session wakes the single global stream without reopening streams.
+    startJob(ctx, { label: 'bob-task', owner: bob.id })
+    const second = await next(iterator)
+    expect(second?.jobs.map(j => j.label)).toEqual(['shared', 'alice-task', 'bob-task'])
+    expect(second?.jobs.find(j => j.label === 'bob-task')?.owner).toBe(bob.id)
+
+    abort.abort()
+    expect(await next(iterator)).toBeUndefined()
+    unsub()
+    await shared.settle({ status: 'completed' })
+    await aliceJob.settle({ status: 'completed' })
+  })
 })

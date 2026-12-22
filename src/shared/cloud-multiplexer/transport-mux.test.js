@@ -6,6 +6,7 @@ const {
   AsyncQueue,
   createDualBackendTransport,
   createIdRouter,
+  rewriteValueToVirtual,
 } = require('./index.js');
 
 /**
@@ -155,6 +156,10 @@ test('transport-mux routes session/create and workspace/create across local, clo
     },
   });
 
+  local.onCall('session/ensureBlank', () => ({ ok: true, value: { sessionId: 'loc-blank' } }));
+  const blank = await transport.rpc.call('/api', 'session/ensureBlank', { args: { noDirectory: true } });
+  assert.equal(blank.value.sessionId, 'loc-blank');
+
   // 1) Local create
   const locCreate = await transport.rpc.call('/api', 'session/create', { args: { request: { cwd: 'C:\\proj' } } });
   assert.equal(locCreate.ok, true);
@@ -167,6 +172,21 @@ test('transport-mux routes session/create and workspace/create across local, clo
   assert.equal(wsCreate.value.workspace.workspaceId, 'cloud:sp1:cld-ws-1');
   assert.equal(wsCreate.value.workspace.backend, 'cloud');
   assert.equal(wsCreate.value.targetMode, undefined);
+
+  cloud.onCall('session/ensureBlank', ({ args }) => {
+    assert.equal(args.request.workspaceId, 'cld-ws-1');
+    assert.equal(args.request.preferredSessionId, 'empty');
+    return { ok: true, value: {
+      sessionId: 'empty', reused: true, session: { sessionId: 'empty' },
+      baseline: { type: 'baseline', header: { id: 'empty' } },
+    } };
+  });
+  const reused = await transport.rpc.call('/api', 'session/ensureBlank', { args: { request: {
+    workspaceId: wsCreate.value.workspace.workspaceId, preferredSessionId: 'cloud:sp1:empty',
+  } } });
+  assert.equal(reused.value.sessionId, 'cloud:sp1:empty');
+  assert.equal(reused.value.session.sessionId, 'cloud:sp1:empty');
+  assert.equal(reused.value.baseline.header.id, 'cloud:sp1:empty');
 
   // 3) Cloud brain + local execution target
   mode = 'local-target';
@@ -438,4 +458,139 @@ test('transport-mux aggregates sessionStatus/follow and rejects mismatched creat
     await statusIter.return?.();
     transport.$mux.dispose();
   }
+});
+
+test('wire-rewriter and transport-mux virtualize minimal/partial session/ensureBlank responses and preserve or inherit target metadata', async () => {
+  const router = createIdRouter();
+
+  // 1) Minimal `{ sessionId }` response without `session` or `baseline` must still be virtualized
+  const minimal = rewriteValueToVirtual('session/ensureBlank', { sessionId: 'raw-blank-only', reused: false }, 'sp1', router, 'connected');
+  assert.equal(minimal.sessionId, 'cloud:sp1:raw-blank-only');
+  assert.equal(minimal.backend, 'cloud');
+  assert.equal(minimal.spaceId, 'sp1');
+  assert.equal(minimal.reused, false);
+  assert.equal(Object.hasOwn(minimal, 'session'), false);
+  assert.equal(Object.hasOwn(minimal, 'baseline'), false);
+
+  // 2) Partial `{ sessionId, baseline }` without `session` rewrites both top-level sessionId and baseline header
+  const withBaselineOnly = rewriteValueToVirtual('session/ensureBlank', {
+    sessionId: 'raw-blank-base',
+    baseline: { type: 'baseline', header: { id: 'raw-blank-base', parentSession: 'raw-parent' } },
+  }, 'sp1', router, 'connected');
+  assert.equal(withBaselineOnly.sessionId, 'cloud:sp1:raw-blank-base');
+  assert.equal(withBaselineOnly.backend, 'cloud');
+  assert.equal(withBaselineOnly.spaceId, 'sp1');
+  assert.equal(withBaselineOnly.baseline.header.id, 'cloud:sp1:raw-blank-base');
+  assert.equal(withBaselineOnly.baseline.header.parentSession, 'cloud:sp1:raw-parent');
+  assert.equal(Object.hasOwn(withBaselineOnly, 'session'), false);
+
+  // 3) Target metadata inside `value.session` is inherited when omitted at top-level, while explicit top-level wins
+  const nestedTarget = rewriteValueToVirtual('session/ensureBlank', {
+    sessionId: 'raw-blank-nested',
+    session: {
+      sessionId: 'raw-blank-nested',
+      targetMode: 'cloud-local-target',
+      targetDeviceId: 'dev-nested-1',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-nested-1' },
+      presentation: { owner: 'dsh-bots:home', title: 'Bot Blank' },
+    },
+  }, 'sp1', router, 'connected');
+  assert.equal(nestedTarget.sessionId, 'cloud:sp1:raw-blank-nested');
+  assert.equal(nestedTarget.backend, 'cloud');
+  assert.equal(nestedTarget.spaceId, 'sp1');
+  assert.equal(nestedTarget.targetMode, 'cloud-local-target');
+  assert.equal(nestedTarget.targetDeviceId, 'dev-nested-1');
+  assert.deepEqual(nestedTarget.executionTarget, { kind: 'local-daemon', deviceId: 'dev-nested-1' });
+  assert.deepEqual(nestedTarget.presentation, { owner: 'dsh-bots:home', title: 'Bot Blank' });
+  assert.equal(nestedTarget.session.sessionId, 'cloud:sp1:raw-blank-nested');
+  assert.notEqual(nestedTarget.executionTarget, nestedTarget.session.executionTarget);
+  assert.notEqual(nestedTarget.presentation, nestedTarget.session.presentation);
+  assert.equal(Object.hasOwn(nestedTarget, 'baseline'), false);
+
+  const topWins = rewriteValueToVirtual('session/ensureBlank', {
+    sessionId: 'raw-blank-top',
+    targetMode: 'cloud-sandbox',
+    executionTarget: { kind: 'sandbox' },
+    session: {
+      sessionId: 'raw-blank-top',
+      targetMode: 'cloud-local-target',
+      presentation: { title: 'From Session' },
+    },
+  }, 'sp1', router, 'connected');
+  assert.equal(topWins.targetMode, 'cloud-sandbox');
+  assert.deepEqual(topWins.executionTarget, { kind: 'sandbox' });
+  assert.deepEqual(topWins.presentation, { title: 'From Session' });
+
+  // 3b) Atomic target group: top-level executionTarget alone blocks inheriting conflicting session targetMode/targetDeviceId
+  const topExecOnly = rewriteValueToVirtual('session/ensureBlank', {
+    sessionId: 'raw-blank-top-exec',
+    executionTarget: { kind: 'sandbox' },
+    session: {
+      sessionId: 'raw-blank-top-exec',
+      targetMode: 'local-target',
+      targetDeviceId: 'dev-nested-leak',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-nested-leak' },
+      presentation: { title: 'Inherited Presentation' },
+    },
+  }, 'sp1', router, 'connected');
+  assert.deepEqual(topExecOnly.executionTarget, { kind: 'sandbox' });
+  assert.equal(topExecOnly.targetMode, undefined);
+  assert.equal(topExecOnly.targetDeviceId, undefined);
+  assert.deepEqual(topExecOnly.presentation, { title: 'Inherited Presentation' });
+
+  const topDeviceOnly = rewriteValueToVirtual('session/ensureBlank', {
+    sessionId: 'raw-blank-top-dev',
+    targetDeviceId: 'dev-top-only',
+    session: {
+      sessionId: 'raw-blank-top-dev',
+      targetMode: 'local-target',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-other' },
+      botId: 'bot-1',
+    },
+  }, 'sp1', router, 'connected');
+  assert.equal(topDeviceOnly.targetDeviceId, 'dev-top-only');
+  assert.equal(topDeviceOnly.targetMode, undefined);
+  assert.equal(topDeviceOnly.executionTarget, undefined);
+  assert.equal(topDeviceOnly.botId, 'bot-1');
+
+  // 4) Through transport-mux: minimal `{ sessionId }` and nested/top-level target metadata never leak raw IDs
+  const local = createMockBackend('local');
+  const cloud = createMockBackend('sp1');
+  const transport = createDualBackendTransport({
+    local,
+    cloud,
+    targetResolver: () => ({ backend: 'cloud', spaceId: 'sp1', mode: 'sandbox' }),
+  });
+
+  cloud.onCall('session/ensureBlank', () => ({ ok: true, value: { sessionId: 'raw-mux-bare' } }));
+  const bareRes = await transport.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(bareRes.ok, true);
+  assert.equal(bareRes.value.sessionId, 'cloud:sp1:raw-mux-bare');
+  assert.equal(bareRes.value.backend, 'cloud');
+  assert.equal(bareRes.value.spaceId, 'sp1');
+
+  cloud.onCall('session/ensureBlank', () => ({
+    ok: true,
+    value: {
+      sessionId: 'raw-mux-hybrid',
+      reused: true,
+      session: {
+        sessionId: 'raw-mux-hybrid',
+        targetMode: 'local-target',
+        targetDeviceId: 'dev-mux-9',
+        executionTarget: { kind: 'local-daemon', deviceId: 'dev-mux-9' },
+      },
+      baseline: { type: 'baseline', header: { id: 'raw-mux-hybrid' } },
+    },
+  }));
+  const hybridRes = await transport.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(hybridRes.ok, true);
+  assert.equal(hybridRes.value.sessionId, 'cloud:sp1:raw-mux-hybrid');
+  assert.equal(hybridRes.value.session.sessionId, 'cloud:sp1:raw-mux-hybrid');
+  assert.equal(hybridRes.value.baseline.header.id, 'cloud:sp1:raw-mux-hybrid');
+  assert.equal(hybridRes.value.targetMode, 'local-target');
+  assert.equal(hybridRes.value.targetDeviceId, 'dev-mux-9');
+  assert.deepEqual(hybridRes.value.executionTarget, { kind: 'local-daemon', deviceId: 'dev-mux-9' });
+
+  transport.$mux.dispose();
 });

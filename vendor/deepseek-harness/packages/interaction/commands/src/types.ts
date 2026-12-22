@@ -66,6 +66,39 @@ export interface CommandDescriptor {
 }
 
 /**
+ * Version stamp identifying the effective capability scope across workspace,
+ * preset, registered tools/commands, permissions, and optional session overrides.
+ */
+export interface CapabilityStamp {
+  readonly workspaceRevision: string
+  readonly presetRevision: string
+  readonly toolRevision: string
+  readonly permissionRevision: string
+  readonly sessionRevision?: string
+}
+
+/** Shared base capability catalog reusable by all sessions sharing the same stamp. */
+export interface WorkspaceCapabilityBase<T> {
+  readonly stamp: CapabilityStamp
+  readonly items: readonly T[]
+}
+
+/** Per-session overrides layered on top of a shared {@link WorkspaceCapabilityBase}. */
+export interface SessionCapabilityDelta<T> {
+  readonly sessionRevision?: string
+  readonly added: readonly T[]
+  readonly removed?: readonly string[]
+}
+
+/** Effective capability set composed from a shared base plus any session-scoped delta. */
+export interface EffectiveCapabilitySet<T> {
+  readonly stamp: CapabilityStamp
+  readonly base: WorkspaceCapabilityBase<T>
+  readonly delta: SessionCapabilityDelta<T>
+  readonly effective: readonly T[]
+}
+
+/**
  * Producer record for one command invocation (the `command/run` event's
  * source slot). Merge-extensible sum type mirroring `MessageSourceMap`'s
  * shape; minimal because every executor caller is a human-facing UI

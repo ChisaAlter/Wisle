@@ -12,6 +12,7 @@ const {
 
 const SESSION_ID_FIELDS = new Set([
   'sessionId',
+  'preferredSessionId',
   'agentId',
   'workspaceFileScopeId',
   'childSessionId',
@@ -133,19 +134,28 @@ const PEER_PROVENANCE_FIELDS = Object.freeze([
 /**
  * @param {Record<string, unknown>} source
  * @param {Record<string, unknown>} target
+ * @param {{ onlyMissing?: boolean }} [options]
  * @returns {Record<string, unknown>}
  */
-function preservePlacementAndPresentation(source, target) {
+function preservePlacementAndPresentation(source, target, { onlyMissing = false } = {}) {
   if (!isPlainRecord(source)) return target;
-  if (isPlainRecord(source.presentation)) {
+  if (isPlainRecord(source.presentation) && (!onlyMissing || target.presentation === undefined)) {
     target.presentation = { ...source.presentation };
   }
-  if (isPlainRecord(source.executionTarget)) {
-    target.executionTarget = { ...source.executionTarget };
+  const inheritTargetGroup = !onlyMissing || (
+    target.executionTarget === undefined
+    && target.targetMode === undefined
+    && target.targetDeviceId === undefined
+  );
+  if (inheritTargetGroup) {
+    if (isPlainRecord(source.executionTarget)) {
+      target.executionTarget = { ...source.executionTarget };
+    }
+    for (const field of ['targetMode', 'targetDeviceId']) {
+      if (source[field] !== undefined) target[field] = source[field];
+    }
   }
   for (const field of [
-    'targetMode',
-    'targetDeviceId',
     'placementEpoch',
     'rootDigest',
     'ownerTag',
@@ -156,7 +166,9 @@ function preservePlacementAndPresentation(source, target) {
     'materialized',
     ...PEER_PROVENANCE_FIELDS,
   ]) {
-    if (source[field] !== undefined) target[field] = source[field];
+    if (source[field] !== undefined && (!onlyMissing || target[field] === undefined)) {
+      target[field] = source[field];
+    }
   }
   return target;
 }
@@ -306,7 +318,7 @@ function rewriteSessionProjectionsToVirtual(value, spaceId, router, cloudState) 
  * @returns {Record<string, unknown>}
  */
 function rewriteSessionFollowFrameToVirtual(frame, spaceId, router) {
-  if (frame.type !== 'snapshot' || !isPlainRecord(frame.header)) return frame;
+  if ((frame.type !== 'snapshot' && frame.type !== 'baseline') || !isPlainRecord(frame.header)) return frame;
   const header = { ...frame.header };
   if (typeof header.id === 'string') {
     header.id = router.toVirtualId('session', 'cloud', spaceId, header.id);
@@ -398,6 +410,26 @@ function rewriteWorkspaceValueToVirtual(normalized, value, spaceId, router, clou
 function rewriteValueToVirtual(endpoint, value, spaceId, router, cloudState = 'connected') {
   if (!isPlainRecord(value)) return value;
   const normalized = normalizeEndpoint(endpoint);
+  if (normalized === 'session/ensureBlank') {
+    if (typeof value.sessionId !== 'string') return value;
+    const rewrittenSession = isPlainRecord(value.session)
+      ? rewriteCloudSessionSummary(value.session, spaceId, router, cloudState)
+      : null;
+    const out = preservePlacementAndPresentation(value, {
+      ...value,
+      sessionId: router.toVirtualId('session', 'cloud', spaceId, value.sessionId),
+      backend: 'cloud',
+      spaceId,
+      ...(rewrittenSession ? { session: rewrittenSession } : {}),
+      ...(isPlainRecord(value.baseline)
+        ? { baseline: rewriteSessionFollowFrameToVirtual(value.baseline, spaceId, router) }
+        : {}),
+    });
+    if (rewrittenSession) {
+      preservePlacementAndPresentation(rewrittenSession, out, { onlyMissing: true });
+    }
+    return out;
+  }
   if (normalized === 'session/create' || normalized === 'session/fork') {
     if (typeof value.sessionId !== 'string') return value;
     return preservePlacementAndPresentation(value, {

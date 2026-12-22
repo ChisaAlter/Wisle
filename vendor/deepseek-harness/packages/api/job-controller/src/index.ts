@@ -10,7 +10,8 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-jobs'
+import type { JobId, JobView } from '@deepseek-ai/dsh-jobs'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { observeJobOutput } from './observe.ts'
 import { streamJobRows } from './rows.ts'
@@ -50,6 +51,8 @@ export class JobController extends TypertRemoteService {
 
   private readonly observeFlushMs: number
   private readonly observeMaxFrameBytes: number
+  /** Live mirror of every job across all sessions for the owner-only global activity feed. */
+  private readonly allJobs = new Map<JobId, JobView>()
 
   /**
    * @param ctx - Host context carrying the live Agent registry and the job registry.
@@ -62,6 +65,32 @@ export class JobController extends TypertRemoteService {
     const resolved = config as Required<Config>
     this.observeFlushMs = resolved.observeFlushMs
     this.observeMaxFrameBytes = resolved.observeMaxFrameBytes
+    // Subscribe before seeding so no lifecycle event between seed and subscribe is missed.
+    ctx.effect(() => {
+      const unsubscribe = ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {
+        if (event.type === 'output') return
+        if (event.type === 'removed') {
+          this.allJobs.delete(event.job.id)
+          return
+        }
+        this.allJobs.set(event.job.id, event.job)
+      })
+      this.seedAllJobs()
+      return () => {
+        unsubscribe()
+        this.allJobs.clear()
+      }
+    }, 'job-controller.global-mirror')
+  }
+
+  /** Populate {@link allJobs} from jobs already registered before this controller mounted. */
+  private seedAllJobs(): void {
+    for (const job of this.ctx.jobs.list()) this.allJobs.set(job.id, job)
+    const agents = this.ctx.get('agents' as never) as { list?(): readonly Agent[] } | undefined
+    if (agents === undefined || typeof agents.list !== 'function') return
+    for (const agent of agents.list()) {
+      for (const job of this.ctx.jobs.list(agent.id)) this.allJobs.set(job.id, job)
+    }
   }
 
   /**
@@ -77,7 +106,13 @@ export class JobController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame> {
-    return streamJobRows(this.ctx.jobs, request, { flushMs: this.observeFlushMs }, signal)
+    return streamJobRows(
+      this.ctx.jobs,
+      request,
+      { flushMs: this.observeFlushMs },
+      signal,
+      () => [...this.allJobs.values()],
+    )
   }
 
   /**

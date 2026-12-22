@@ -1023,6 +1023,35 @@ describe('Agent terminals', () => {
     abort.abort()
     expect(await roster.next()).toEqual({ done: true, value: undefined })
   })
+
+  it('streams a connection-wide global activity feed when watch() omits sessionId and tags every terminal with its sessionId', async () => {
+    const { ctx, controller, agent } = fixture()
+    withSandbox(ctx)
+    const otherAgent = owner(ctx, 'session-2')
+    const abort = new AbortController()
+    const feed = controller.watch(undefined, abort.signal)[Symbol.asyncIterator]()
+    expect((await feed.next()).value).toEqual([])
+
+    const t1 = await controller.openForAgent(agent, agentRequest, signal())
+    expect((await feed.next()).value).toEqual([
+      expect.objectContaining({ id: t1.id, sessionId: agent.id, origin: 'agent', state: 'running' }),
+    ])
+
+    const t2 = await controller.openForAgent(otherAgent, { ...agentRequest, title: 'second' }, signal())
+    expect((await feed.next()).value).toEqual([
+      expect.objectContaining({ id: t1.id, sessionId: agent.id }),
+      expect.objectContaining({ id: t2.id, sessionId: otherAgent.id, title: 'second' }),
+    ])
+
+    await t1.close()
+    expect((await feed.next()).value).toEqual([
+      expect.objectContaining({ id: t2.id, sessionId: otherAgent.id }),
+    ])
+    await t2.close()
+    expect((await feed.next()).value).toEqual([])
+    abort.abort()
+    expect(await feed.next()).toEqual({ done: true, value: undefined })
+  })
 })
 
 it('wakes a waiting roster consumer and keeps other watchers when one stops', async () => {

@@ -631,6 +631,7 @@ export function apply(ctx) {
     id: 'dsh-cloud-target',
     order: 10,
     locale: NS,
+    residency: 'rebind',
   }, HeroTargetSelector)), 'dsh-cloud: composer dock leading target');
 
   ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({

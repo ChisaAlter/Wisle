@@ -1632,20 +1632,18 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
     expect(readTally.bySuffix.get(path)).toBe(1)
   })
 
-  it('the cold-log memo keeps only the handoff window and evicts the oldest id', async () => {
-    const first = meta('memo-evict-a', '/work')
-    const second = meta('memo-evict-b', '/work')
-    const third = meta('memo-evict-c', '/work')
-    for (const m of [first, second, third]) await writeLog(ctx.sessionPersistence, m, oneTurnLog())
+  it('the cold-log memo keeps a bounded LRU window and evicts the oldest id', async () => {
+    const entries = Array.from({ length: 17 }, (_, index) => meta(`memo-evict-${index}`, '/work'))
+    for (const m of entries) await writeLog(ctx.sessionPersistence, m, oneTurnLog())
     readTally.enabled = true
 
-    await readAll(ctx.sessionPersistence, first.id)
-    await readAll(ctx.sessionPersistence, second.id)
-    await readAll(ctx.sessionPersistence, third.id) // evicts the first id
-    await readAll(ctx.sessionPersistence, third.id) // still memoized
+    for (const m of entries) await readAll(ctx.sessionPersistence, m.id)
+    const first = entries[0]!
+    const last = entries[entries.length - 1]!
+    await readAll(ctx.sessionPersistence, last.id) // still memoized
     await readAll(ctx.sessionPersistence, first.id) // re-parses after eviction
     expect(readTally.bySuffix.get(rawLogPath(root, '/work', first.id))).toBe(2)
-    expect(readTally.bySuffix.get(rawLogPath(root, '/work', third.id))).toBe(1)
+    expect(readTally.bySuffix.get(rawLogPath(root, '/work', last.id))).toBe(1)
   })
 
   it('a handle read retries once when the file revision changes during the read', async () => {
@@ -1653,6 +1651,8 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
     await writeLog(ctx.sessionPersistence, m, oneTurnLog())
     const handle = await ctx.sessionPersistence.open(m.id, 'read')
     try {
+      // First read consumes the open-time primed snapshot with zero disk re-reads.
+      expect((await handle.read()).events).toEqual(oneTurnLog())
       const internals = ctx.sessionPersistence as unknown as { coldLogMemo: Map<SessionId, unknown> }
       internals.coldLogMemo.clear()
       statRace.path = rawLogPath(root, '/work', m.id)
@@ -1672,6 +1672,8 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
     await writeLog(ctx.sessionPersistence, m, oneTurnLog())
     const handle = await ctx.sessionPersistence.open(m.id, 'read')
     try {
+      // First read consumes the open-time primed snapshot with zero disk re-reads.
+      expect((await handle.read()).events).toEqual(oneTurnLog())
       const internals = ctx.sessionPersistence as unknown as { coldLogMemo: Map<SessionId, unknown> }
       internals.coldLogMemo.clear()
       statRace.mode = 'churn'
@@ -2978,11 +2980,26 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     for (const listing of listings) expect(listing.map(s => s.header.id).sort()).toEqual(expected)
   })
 
+  it('serves an indexed point lookup via SessionCatalogIndex with zero project directory scans', async () => {
+    await seed('/work-a', ['point-indexed'])
+    await seed('/work-b', ['point-other-b'])
+    await seed('/work-c', ['point-other-c'])
+    await listingCtx.sessionPersistence.list()
+    listingProbe.delayMs = 5
+    listingProbe.active = true
+    const snapshot = await listingCtx.sessionPersistence.stat(brandString<SessionId>('point-indexed'))
+    listingProbe.active = false
+    expect(snapshot?.header.id).toBe('point-indexed')
+    expect(listingProbe.maxInFlight).toBe(1)
+  })
+
   it('bounds the project checks within a point lookup', async () => {
     await seed('/work-a', ['point-a'])
     await seed('/work-b', ['point-b'])
     await seed('/work-c', ['point-c'])
     await listingCtx.sessionPersistence.list()
+    const internals = listingCtx.sessionPersistence as unknown as { catalogIndex: { delete(id: SessionId): void } }
+    internals.catalogIndex.delete(brandString<SessionId>('point-a'))
     listingProbe.delayMs = 5
     listingProbe.active = true
     const snapshot = await listingCtx.sessionPersistence.stat(brandString<SessionId>('point-a'))
@@ -2995,6 +3012,8 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     await seed('/work-a', ['point-failure'])
     await seed('/work-b', ['another-point'])
     await listingCtx.sessionPersistence.list()
+    const internals = listingCtx.sessionPersistence as unknown as { catalogIndex: { delete(id: SessionId): void } }
+    internals.catalogIndex.delete(brandString<SessionId>('point-failure'))
     const [earlierProject, laterProject] = await directoriesOf(listingRoot) as [string, string]
     const firstPath = join(earlierProject, encodeSegment(brandString<SessionId>('point-failure')))
     const secondPath = join(laterProject, encodeSegment(brandString<SessionId>('point-failure')))

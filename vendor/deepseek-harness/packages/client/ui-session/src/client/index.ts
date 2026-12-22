@@ -267,6 +267,8 @@ const BUILTIN_SOURCE = {
   readonly ['sessionId']
 >
 
+const OPENING_HANDOFF_TIMEOUT_MS = 120
+
 /** Session-scoped source roster and renderer adapter. */
 export class UiSession extends Service {
   private readonly descriptors: RuntimeSessionSourceDescriptor[] = [
@@ -280,6 +282,8 @@ export class UiSession extends Service {
   private readonly pendingListeners = new Set<() => void>()
   private mainRetainId: SessionId | undefined
   private disposeMainRetain = (): void => {}
+  private pendingOpenOwner: SessionBinding | undefined
+  private cancelPendingOpen = (): void => {}
   private active = true
   /**
    * Read-only view of every Session's highest-precedence pending interaction. The snapshot keeps its
@@ -313,11 +317,15 @@ export class UiSession extends Service {
     }
 
     ctx.effect(() => {
-      const disposeList = sessions.list.subscribe(() => { this.publishMain() })
+      const mainSource = sessions.mainSessionId
+      const disposeMain = mainSource !== undefined
+        ? mainSource.subscribe(() => { this.publishMain() })
+        : sessions.list.subscribe(() => { this.publishMain() })
       this.publishMain()
       return () => {
         this.active = false
-        disposeList()
+        this.clearPendingOpen()
+        disposeMain()
         this.disposeMainRetain()
         const records = [...this.bindings.values]
         this.bindings.clear()
@@ -441,15 +449,84 @@ export class UiSession extends Service {
 
   private publishMain(): void {
     if (!this.active) return
-    const byId = this.sessions.list.getSnapshot().byId
-    const currentId = this.current.value.key as SessionId | undefined
-    const currentIsMain = currentId !== undefined
-      && (this.sessions.retainInfo(currentId).getSnapshot().retainedBy.mainView ?? 0) > 0
-    const nextId = currentIsMain
-      ? currentId
-      : Object.values(byId).find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id
-    this.watchMainRetention(nextId)
+    let nextId: SessionId | undefined
+    if (this.sessions.mainSessionId !== undefined) {
+      nextId = this.sessions.mainSessionId.getSnapshot()
+    } else {
+      const byId = this.sessions.list.getSnapshot().byId
+      const currentId = this.current.value.key as SessionId | undefined
+      const currentIsMain = currentId !== undefined
+        && (this.sessions.retainInfo(currentId).getSnapshot().retainedBy.mainView ?? 0) > 0
+      nextId = currentIsMain
+        ? currentId
+        : Object.values(byId).find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id
+      this.watchMainRetention(nextId)
+    }
     const owner = nextId === undefined ? undefined : this.sessions.binding(nextId)
+    if (owner !== undefined && this.shouldDeferColdOpen(owner)) {
+      this.deferColdOpen(owner)
+      return
+    }
+    this.clearPendingOpen()
+    this.commitMain(owner)
+  }
+
+  private shouldDeferColdOpen(owner: SessionBinding): boolean {
+    if (this.current.value.key === undefined || this.current.value.key === owner.sessionId) return false
+    const openState = owner.session.getSnapshot().openState
+    return openState === 'cold' || openState === 'loading'
+  }
+
+  private deferColdOpen(owner: SessionBinding): void {
+    if (this.pendingOpenOwner === owner) return
+    this.clearPendingOpen()
+    this.pendingOpenOwner = owner
+    let finished = false
+    let cancelled = false
+    let cancelPublishTask = (): void => {}
+    const unsubscribe = owner.session.subscribe(() => {
+      const openState = owner.session.getSnapshot().openState
+      if (openState === 'open' || openState === 'error') finish()
+    })
+    const timer = setTimeout(() => { finish() }, OPENING_HANDOFF_TIMEOUT_MS)
+    const finish = (): void => {
+      if (finished || cancelled) return
+      finished = true
+      unsubscribe()
+      clearTimeout(timer)
+      if (!this.active || this.pendingOpenOwner !== owner || this.sessions.binding(owner.sessionId) !== owner) {
+        this.clearPendingOpen()
+        return
+      }
+      // Split cold-open work across two macrotasks: materialize binding + fold window now,
+      // then publish `adapter.current` (React render) in the next MessageChannel task.
+      this.sourceFor(owner)
+      cancelPublishTask = scheduleMacrotask(() => {
+        if (cancelled || !this.active || this.pendingOpenOwner !== owner) return
+        this.clearPendingOpen()
+        if (this.sessions.binding(owner.sessionId) !== owner) return
+        this.commitMain(owner)
+      })
+    }
+    this.cancelPendingOpen = () => {
+      cancelled = true
+      unsubscribe()
+      clearTimeout(timer)
+      cancelPublishTask()
+    }
+    // Guard against a session that finished opening between the check and subscribe.
+    const latestState = owner.session.getSnapshot().openState
+    if (latestState === 'open' || latestState === 'error') finish()
+  }
+
+  private clearPendingOpen(): void {
+    this.pendingOpenOwner = undefined
+    const cancel = this.cancelPendingOpen
+    this.cancelPendingOpen = () => {}
+    cancel()
+  }
+
+  private commitMain(owner: SessionBinding | undefined): void {
     const value = owner === undefined ? this.absent.value : this.sourceFor(owner).value
     if (this.current.value === value) return
     this.current.value = value
@@ -637,6 +714,32 @@ export function apply(ctx: Context): void {
       keyedHooks: { access: action => ctx.remoteAccess.source('session', binding.sessionId, action) },
     }),
   })
+}
+
+function scheduleMacrotask(fn: () => void): () => void {
+  let cancelled = false
+  if (typeof MessageChannel === 'function') {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.onmessage = null
+      channel.port1.close()
+      if (!cancelled) fn()
+    }
+    channel.port2.postMessage(undefined)
+    return () => {
+      cancelled = true
+      channel.port1.onmessage = null
+      channel.port1.close()
+      channel.port2.close()
+    }
+  }
+  const timer = setTimeout(() => {
+    if (!cancelled) fn()
+  }, 0)
+  return () => {
+    cancelled = true
+    clearTimeout(timer)
+  }
 }
 
 function samePendingInteractions(

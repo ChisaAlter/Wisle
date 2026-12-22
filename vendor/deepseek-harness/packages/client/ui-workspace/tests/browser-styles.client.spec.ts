@@ -82,7 +82,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(expanded?.get('flex')).toBe('none')
     expect(expanded?.get('max-height')).toBe('100cqh')
     expect(expanded?.get('height')).toBeUndefined()
-    expect(declarations('.root:not(.rail):has(.searchExpanded)')?.get('height')).toBe('100cqh')
+    expect(declarations(".root:not(.rail)[data-search-expanded='true']")?.get('height')).toBe('100cqh')
     expect(declarations('.sectionHeader')?.get('background')).toBeUndefined()
     expect(root?.get('--workspace-toolbar-height')).toBe('36px')
     expect(root?.get('--workspace-toolbar-gap')).toBe('0px')
@@ -185,12 +185,12 @@ describe('WorkspaceBrowser.module.css list', () => {
   })
 
   it('aligns the expanded search field without changing list scroll ownership', () => {
-    const header = declarations('.root:not(.rail) .sectionHeader:has(.searchExpanded)')
+    const header = declarations(".root:not(.rail) .sectionHeader[data-search-expanded='true']")
     expect(header?.get('margin-right')).toBe('0')
     expect(header?.get('padding-inline')).toBe('calc(var(--dsh-sidebar-paint-inset) + 1px)')
     expect(header?.get('gap')).toBe('0')
-    expect(declarations('.root:not(.rail) .sectionHeader:not(:has(.searchExpanded))')?.get('padding-right')).toBe('1px')
-    expect(declarations('.root:not(.rail) .sectionHeader:not(:has(.searchExpanded))')?.get('margin-right')).toBe('-4px')
+    expect(declarations(".root:not(.rail) .sectionHeader:not([data-search-expanded='true'])")?.get('padding-right')).toBe('1px')
+    expect(declarations(".root:not(.rail) .sectionHeader:not([data-search-expanded='true'])")?.get('margin-right')).toBe('-4px')
     expect(declarations('.searchExpanded')?.get('width')).toBe('100%')
     expect(declarations('.searchExpanded')?.get('margin-inline')).toBe('0')
     expect(declarations('.searchExpanded .searchButton')?.get('height')).toBe('32px')
@@ -229,10 +229,14 @@ describe('WorkspaceBrowser.module.css list', () => {
   })
 
   it('keeps flat selected sidebar rows while aligning active tabs with the workspace surface and inset keyboard focus', () => {
+    const [rowsOrdinary = ''] = rowsCss.split('@media (prefers-reduced-motion: reduce)')
     expect(rowDeclarations('.sessionRow')?.get('box-shadow')).toBeUndefined()
-    expect(rowDeclarations('.sessionRow')?.get('transition')).not.toContain('box-shadow')
+    expect(declarationsFrom(rowsOrdinary, '.sessionRow')?.get('transition')).toBeUndefined()
+    expect(declarationsFrom(rowsOrdinary, '.sessionRow.sessionCard .title')?.get('transition')).toBeUndefined()
     expect(rowDeclarations('.searchResultRow')?.get('box-shadow')).toBeUndefined()
-    expect(rowDeclarations('.searchResultRow')?.get('transition')).not.toContain('box-shadow')
+    expect(declarationsFrom(rowsOrdinary, '.searchResultRow')?.get('transition')).toBeUndefined()
+    expect(rowsCss).not.toContain(':has(')
+    expect(css).not.toContain(':has(')
 
     const selected = rowDeclarations(':global([data-dsh-sidebar]) .sessionRow.sessionCard.selected')
     expect(selected?.get('background-color')).toBe('var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover))')
@@ -254,16 +258,13 @@ describe('WorkspaceBrowser.module.css list', () => {
 
   it('collapses empty session card leading and meta-trailing slots even with null list wrappers', () => {
     expect(rowDeclarations('.cardSlot:empty')?.get('display')).toBe('none')
-    expect(
-      rowDeclarations(
-        ".cardSlot:has(> [data-slot='sidebar.session.row.leading']:only-child):not(:has(> [data-slot='sidebar.session.row.leading'] > :not([data-slot-item]:empty)))",
-      )?.get('display'),
-    ).toBe('none')
+    expect(rowDeclarations(".cardSlot[data-leading-slot='true']")?.get('display')).toBe('contents')
     expect(rowDeclarations('.cardMetaTrailing:empty')?.get('display')).toBe('none')
-    expect(
-      rowDeclarations(
-        '.cardMetaTrailing:not(:has(> :not([data-slot]))):not(:has(> [data-slot] > :not([data-slot-item]:empty)))',
-      )?.get('display'),
-    ).toBe('none')
+    expect(rowDeclarations('.cardMetaTrailing')?.get('display')).toBe('contents')
+    // Only actual plugin content takes a flex slot; every anchor is boxless even when a list entry returns null.
+    for (const slot of [".cardSlot[data-leading-slot='true']", '.cardMetaTrailing']) {
+      expect(rowDeclarations(slot + ' > [data-slot]')?.get('display')).toBe('contents')
+      expect(rowDeclarations(slot + ' > [data-slot] > [data-slot-item]')?.get('display')).toBe('contents')
+    }
   })
 })

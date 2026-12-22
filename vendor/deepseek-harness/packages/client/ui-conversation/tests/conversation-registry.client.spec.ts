@@ -512,7 +512,7 @@ describe('Conversation registries', () => {
     await binding.ctx.fiber.dispose()
   })
 
-  it('drops the fold when the conversation facet is released and folds the received window once on resume', async () => {
+  it('pauses the feed while retaining the assembled document on facet release and syncs the delta on resume', async () => {
     const { uiConversation, binding, retained, events, views } = await bootRegistries()
     const match = vi.fn((event: SessionEventLike) => event.type === 'turn/start'
       ? { id: String(event.data.turn), role: 'start' as const }
@@ -547,9 +547,10 @@ describe('Conversation registries', () => {
     const listener = vi.fn()
     const unsubscribe = conversation.snapshot.subscribe(listener)
     retained.set(false)
-    // Releasing the facet drops the fold and publishes the empty result once.
-    expect(listener).toHaveBeenCalledOnce()
-    expect(conversation.openTurn.getSnapshot()).toBeUndefined()
+    // Releasing the facet pauses feed subscription while keeping the pure-data
+    // ConversationDocument cached in the 32 MiB pool (no empty reset broadcast).
+    expect(listener).not.toHaveBeenCalled()
+    expect(conversation.openTurn.getSnapshot()).toBe(1)
     const released = conversation.snapshot.getSnapshot()
     listener.mockClear()
     match.mockClear()

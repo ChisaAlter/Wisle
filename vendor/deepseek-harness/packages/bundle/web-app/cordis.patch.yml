@@ -28,6 +28,7 @@
   config:
     path: ':memory:'
     openAt: never
+    preparedSessionCacheSize: 16
 
 - id: typert-loader
   config:

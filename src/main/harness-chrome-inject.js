@@ -686,18 +686,29 @@
       let observedHead = null;
       /** @type {Element | null} */
       let observedBody = null;
+      const MANAGED_CHROME_IDS = new Set([STYLE_ID, CONTROLS_ID, FRAME_CANVAS_ID, FRAME_RING_ID]);
+      /** @param {MutationRecord[]} records */
+      const hasManagedNodeRemoval = (records) => {
+        if (!Array.isArray(records) || records.length === 0) return true;
+        for (let i = 0; i < records.length; i += 1) {
+          const removed = records[i]?.removedNodes;
+          if (!removed || removed.length === 0) continue;
+          for (let j = 0; j < removed.length; j += 1) {
+            const node = /** @type {Element | null} */ (removed[j]);
+            if (node && typeof node.id === 'string' && MANAGED_CHROME_IDS.has(node.id)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
       const healer = new MutationObserver((records) => {
         const structureChanged = (document.head || null) !== observedHead || (document.body || null) !== observedBody;
         if (structureChanged) {
           rebindHealer();
           rebindThemeObserver();
         }
-        if (
-          !structureChanged
-          && Array.isArray(records)
-          && records.length > 0
-          && !records.some((record) => record.removedNodes && record.removedNodes.length > 0)
-        ) {
+        if (!structureChanged && !hasManagedNodeRemoval(records)) {
           return;
         }
         if (

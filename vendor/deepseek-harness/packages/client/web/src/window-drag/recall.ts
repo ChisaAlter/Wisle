@@ -34,6 +34,25 @@ const IGNORED_SUBTREE_SELECTOR = '[data-chat-flow], [data-conversation-scroll], 
 /** Attributes whose write can turn an element into or out of a marked drag row. */
 const ROW_MARK_ATTRIBUTES = new Set([DRAG_MARK, 'data-dshd-caption', 'data-window-drag-controls'])
 
+/** State-only attributes that never move window drag boxes. */
+const IGNORED_STATE_ATTRIBUTES = new Set([
+  'data-conversation-session',
+  'data-selected',
+  'aria-selected',
+  'aria-current',
+  'aria-expanded',
+  'aria-pressed',
+  'aria-disabled',
+  'aria-label',
+  'title',
+  'data-active',
+  'data-composer-composing',
+  'data-rightbar-shown',
+  'data-terminal-open',
+  'data-entering',
+  'data-has-chat-flow',
+])
+
 /**
  * Quiet frames a report tolerates before the loop stops again. A CSS transition's
  * first frame still reports the box's from-value, so a report that arrives before
@@ -86,6 +105,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   let cancelPending: (() => void) | undefined
   /** Quiet frames left before the loop may stop; refreshed by every report. */
   let grace = 0
+  let recallMarked = doc.body.hasAttribute(RECALL_MARK)
 
   /**
    * Measure every marked row and pulse when any box differs from the last frame's.
@@ -96,7 +116,10 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     // measurement below reads it: one style pass between the two writes is what makes
     // Electron observe a computed app-region value that changed back. Reordering these
     // two statements silently drops the pulse.
-    doc.body.removeAttribute(RECALL_MARK)
+    if (recallMarked) {
+      doc.body.removeAttribute(RECALL_MARK)
+      recallMarked = false
+    }
     if (membershipChanged) {
       membershipChanged = false
       rows = Array.from(doc.querySelectorAll(ROW_SELECTOR))
@@ -108,6 +131,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     geometry = next
     if (moved) {
       doc.body.setAttribute(RECALL_MARK, '')
+      recallMarked = true
       grace = 0
       schedule()
       return
@@ -120,6 +144,11 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   /** Report that the surface may be moving, opening the grace window again. */
   const arm = (): void => {
     grace = GRACE_FRAMES
+    schedule()
+  }
+
+  /** Schedule a single quiet verification frame for text-only updates inside a chrome row. */
+  const armOnce = (): void => {
     schedule()
   }
 
@@ -181,7 +210,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   // Only watch characterData inside live marked chrome rows (typically 1-4 nodes),
   // never across doc.body, so streamed tokens and editor keystrokes generate no records.
   const rowTextObserver = new MutationObserver(() => {
-    arm()
+    armOnce()
   })
 
   const observer = new MutationObserver((records) => {
@@ -239,6 +268,7 @@ function touchesRows(record: MutationRecord, rows: Iterable<Element>): boolean {
   // The pulse writes its own mark on the body; that write is not a movement, and
   // treating it as one would re-arm the watcher from its own output every frame.
   if (record.attributeName === RECALL_MARK) return false
+  if (record.attributeName !== null && IGNORED_STATE_ATTRIBUTES.has(record.attributeName)) return false
   const target = record.target instanceof Element ? record.target : record.target.parentElement
   /* v8 ignore next -- the observer watches body's subtree, so a text target always has a parent element. */
   if (target === null) return false
@@ -268,10 +298,30 @@ function touchesRows(record: MutationRecord, rows: Iterable<Element>): boolean {
   return false
 }
 
-/** Schedule one frame through the browser's animation frame queue. */
+/** Delay after rAF before measuring drag boxes, clearing multi-frame switch/settle windows. */
+const DEFAULT_MEASURE_DELAY_MS = 250
+
+/**
+ * Schedule one measurement after the next animation frame commits, deferred
+ * past the switch/settle window so `getBoundingClientRect` never forces
+ * synchronous layout during session switches while still refreshing drag rects
+ * promptly after window or sidebar resizes.
+ */
 function defaultScheduleFrame(frame: () => void): () => void {
-  const handle = requestAnimationFrame(frame)
-  return () => { cancelAnimationFrame(handle) }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const handle = requestAnimationFrame(() => {
+    timer = setTimeout(() => {
+      timer = undefined
+      frame()
+    }, DEFAULT_MEASURE_DELAY_MS)
+  })
+  return () => {
+    cancelAnimationFrame(handle)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
 }
 
 /** Watch one row's border box where the document has a `ResizeObserver`. */

@@ -588,7 +588,7 @@ export function createSessionRuntime(deps) {
     })
     : null;
 
-  const staleInboxPruner = installStaleInboxMailPruner({ ctx, botsStore, itemsStore });
+  const staleInboxPruner = installStaleInboxMailPruner({ ctx, botsStore, itemsStore, eventBus });
   const pruneStaleInboxMail = () => staleInboxPruner.pruneAll();
 
   const {

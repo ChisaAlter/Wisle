@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCloudStore } from '../client-src/cloud-store.js';
-import { bootstrapCloudMultiplexer, createHttpBackendDescriptor } from '../client-src/multiplexer-boot.js';
+import { bootstrapCloudMultiplexer, createHttpBackendDescriptor, settleSessionCreateCall } from '../client-src/multiplexer-boot.js';
 
 function createMockCloudApi(initialState) {
   let state = { ...initialState };
@@ -1283,6 +1283,205 @@ test('multiplexer-boot routes session/create inside a cloud workspace parent eve
   assert.equal(viewerRes.ok, false);
   assert.equal(viewerRes.error.code, 'gateway/carrier-lost');
   assert.doesNotMatch(viewerRes.error.message, /Target mismatch/i);
+
+  boot.dispose();
+  store.dispose();
+});
+
+test('settleSessionCreateCall falls back to response.value.session target metadata and session/ensureBlank records virtualized targets', async () => {
+  const recorded = [];
+  const state = {
+    signedIn: true,
+    serverOrigin: 'https://wisle.test',
+    user: { id: 'u-blank' },
+    activeSpaceId: 'sp-alpha',
+    spaces: [{ spaceId: 'sp-alpha', name: 'Alpha', role: 'owner' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-local', reason: null },
+    serverDevices: [
+      { deviceId: 'dev-local', isCurrent: true, online: true },
+      { deviceId: 'dev-remote', isCurrent: false, online: true },
+    ],
+    tunnelConnected: true,
+    proxyBaseUrl: 'http://127.0.0.1:43120/cloud-proxy',
+  };
+  const mock = createMockCloudApi(state);
+  const store = createCloudStore({ cloudApi: mock.api });
+  await store.start();
+  const context = { signedIn: true, serverOrigin: 'https://wisle.test', userId: 'u-blank', activeSpaceId: 'sp-alpha' };
+  const fakeStore = {
+    recordSessionTarget(sessionId, mode, meta) {
+      recorded.push({ sessionId, mode, meta });
+    },
+  };
+
+  // 1) Direct unit tests on settleSessionCreateCall: top-level missing -> falls back to response.value.session
+  settleSessionCreateCall({
+    context,
+    response: {
+      ok: true,
+      value: {
+        sessionId: 'cloud:sp-alpha:ses-nested-local',
+        session: {
+          sessionId: 'cloud:sp-alpha:ses-nested-local',
+          targetMode: 'local-target',
+          targetDeviceId: 'dev-remote',
+          executionTarget: { kind: 'local-daemon', deviceId: 'dev-remote' },
+        },
+      },
+    },
+    getEffectiveState: () => store.getSnapshot(),
+    store: fakeStore,
+  });
+  settleSessionCreateCall({
+    context,
+    response: {
+      ok: true,
+      value: {
+        sessionId: 'cloud:sp-alpha:ses-nested-sandbox',
+        session: { executionTarget: { kind: 'sandbox' } },
+      },
+    },
+    getEffectiveState: () => store.getSnapshot(),
+    store: fakeStore,
+  });
+  settleSessionCreateCall({
+    context,
+    response: {
+      ok: true,
+      value: {
+        sessionId: 'cloud:sp-alpha:ses-top-wins',
+        targetMode: 'cloud-sandbox',
+        session: { targetMode: 'local-target', targetDeviceId: 'dev-remote' },
+      },
+    },
+    getEffectiveState: () => store.getSnapshot(),
+    store: fakeStore,
+  });
+  settleSessionCreateCall({
+    context,
+    response: {
+      ok: true,
+      value: {
+        sessionId: 'cloud:sp-alpha:ses-bare',
+        session: null,
+      },
+    },
+    getEffectiveState: () => store.getSnapshot(),
+    store: fakeStore,
+  });
+  assert.deepEqual(recorded, [
+    { sessionId: 'cloud:sp-alpha:ses-nested-local', mode: 'cloud-local-target', meta: { spaceId: 'sp-alpha', deviceId: 'dev-remote' } },
+    { sessionId: 'cloud:sp-alpha:ses-nested-sandbox', mode: 'cloud-sandbox', meta: { spaceId: 'sp-alpha', deviceId: '' } },
+    { sessionId: 'cloud:sp-alpha:ses-top-wins', mode: 'cloud-sandbox', meta: { spaceId: 'sp-alpha', deviceId: '' } },
+    { sessionId: 'cloud:sp-alpha:ses-bare', mode: 'cloud-unconfirmed', meta: { spaceId: 'sp-alpha', deviceId: '' } },
+  ]);
+
+  // 2) End-to-end session/ensureBlank through bootstrapCloudMultiplexer wrappedRpc
+  let nextResponse = null;
+  const fakeWin = {
+    __DSH_TRANSPORT__: { loadBundle: () => {}, rpc: { call: async () => ({ ok: true }), open: () => (async function* () {})() } },
+  };
+  const boot = bootstrapCloudMultiplexer({
+    cloudApi: mock.api,
+    cloudStore: store,
+    windowObj: fakeWin,
+    createLocalBackend: () => createFakeStreamBackend(null, () => ({ ok: true, value: { sessionId: 'loc-blank' } })),
+    createCloudBackend: (spaceId) => createFakeStreamBackend(spaceId, () => ({ ok: true, value: nextResponse })),
+  });
+  await boot.sync();
+
+  // 2a) Bare `{ sessionId }` without `session` or `baseline` still virtualizes ID and never leaks raw ID
+  store.setExecutionTarget('cloud-sandbox');
+  nextResponse = { sessionId: 'raw-blank-bare' };
+  const bareRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(bareRes.ok, true);
+  assert.equal(bareRes.value.sessionId, 'cloud:sp-alpha:raw-blank-bare');
+  assert.equal(bareRes.value.backend, 'cloud');
+  assert.equal(bareRes.value.spaceId, 'sp-alpha');
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-bare'], 'cloud-unconfirmed');
+
+  // 2b) Top-level target metadata on `session/ensureBlank`
+  store.setExecutionTarget('cloud-local-target', { targetDeviceId: 'dev-remote' });
+  nextResponse = {
+    sessionId: 'raw-blank-top',
+    targetMode: 'local-target',
+    targetDeviceId: 'dev-remote',
+    executionTarget: { kind: 'local-daemon', deviceId: 'dev-remote' },
+  };
+  const topRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(topRes.ok, true);
+  assert.equal(topRes.value.sessionId, 'cloud:sp-alpha:raw-blank-top');
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-top'], 'cloud-local-target');
+  assert.equal(store.getSnapshot().sessionTargetMeta['cloud:sp-alpha:raw-blank-top']?.deviceId, 'dev-remote');
+
+  // 2c) Nested target metadata inside `value.session` on `session/ensureBlank`
+  nextResponse = {
+    sessionId: 'raw-blank-nested',
+    reused: true,
+    session: {
+      sessionId: 'raw-blank-nested',
+      targetMode: 'cloud-local-target',
+      targetDeviceId: 'dev-remote',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-remote' },
+    },
+    baseline: { type: 'baseline', header: { id: 'raw-blank-nested' } },
+  };
+  const nestedRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(nestedRes.ok, true);
+  assert.equal(nestedRes.value.sessionId, 'cloud:sp-alpha:raw-blank-nested');
+  assert.equal(nestedRes.value.session.sessionId, 'cloud:sp-alpha:raw-blank-nested');
+  assert.equal(nestedRes.value.baseline.header.id, 'cloud:sp-alpha:raw-blank-nested');
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-nested'], 'cloud-local-target');
+  assert.equal(store.getSnapshot().sessionTargetMeta['cloud:sp-alpha:raw-blank-nested']?.deviceId, 'dev-remote');
+
+  // 2d) Top-level executionTarget: sandbox is NOT overridden by conflicting session.targetMode
+  nextResponse = {
+    sessionId: 'raw-blank-top-sandbox',
+    executionTarget: { kind: 'sandbox' },
+    session: {
+      sessionId: 'raw-blank-top-sandbox',
+      targetMode: 'local-target',
+      targetDeviceId: 'dev-remote',
+      executionTarget: { kind: 'local-daemon', deviceId: 'dev-remote' },
+    },
+  };
+  const topSandboxRes = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(topSandboxRes.ok, true);
+  assert.equal(topSandboxRes.value.targetMode, undefined);
+  assert.equal(topSandboxRes.value.targetDeviceId, undefined);
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-top-sandbox'], 'cloud-sandbox');
+
+  // 2e) Normalized endpoints (`/session/ensureBlank`, `api/session/ensureBlank`, `/api/session/create`, `/session/list`) still trigger settlement
+  nextResponse = {
+    sessionId: 'raw-blank-slash',
+    session: { sessionId: 'raw-blank-slash', targetMode: 'cloud-local-target', targetDeviceId: 'dev-remote' },
+  };
+  await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', '/session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-slash'], 'cloud-local-target');
+  assert.equal(store.getSnapshot().sessionTargetMeta['cloud:sp-alpha:raw-blank-slash']?.deviceId, 'dev-remote');
+
+  nextResponse = {
+    sessionId: 'raw-blank-api',
+    executionTarget: { kind: 'sandbox' },
+  };
+  await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'api/session/ensureBlank', { args: { request: { noDirectory: true } } });
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-blank-api'], 'cloud-sandbox');
+
+  nextResponse = {
+    sessionId: 'raw-create-api',
+    targetMode: 'local-target',
+    targetDeviceId: 'dev-remote',
+  };
+  await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', '/api/session/create', { args: { request: {} } });
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-create-api'], 'cloud-local-target');
+
+  nextResponse = {
+    items: [
+      { sessionId: 'raw-listed-slash', updatedAt: 100, running: false, blank: false, targetMode: 'cloud-sandbox', executionTarget: { kind: 'sandbox' } },
+    ],
+  };
+  await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', '/session/list', { args: {} });
+  assert.equal(store.getSnapshot().sessionTargets['cloud:sp-alpha:raw-listed-slash'], 'cloud-sandbox');
 
   boot.dispose();
   store.dispose();

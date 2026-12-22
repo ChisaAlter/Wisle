@@ -1,8 +1,8 @@
 // An enclosing `[data-conversation-scroll]` owns scrolling when present;
-// otherwise this view owns it. Each row subscribes to one stable node key.
+// otherwise this view owns it. Fenwick-tree virtualization bounds mounted rows
+// before creation while preserving semantic reading anchors, Ctrl+F, and Ctrl+A.
 
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   NodeKey, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -15,18 +15,22 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownPreviewImage } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isAtOrOutside } from '../contract/group-tree.ts'
-import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions, ReleasedPage } from '../contract/slots.ts'
-import type { ChatSnapshot, TurnNavigationItem } from '../contract/snapshot.ts'
+import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
+import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
+import { ChatProgressiveMountContext } from './ChatFlow.tsx'
+import { TranscriptFindBar, TranscriptSelectAllBar } from './TranscriptOverlays.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
-import { revealHistoryTurn } from './chat-cold-rows.ts'
+import { useTranscriptVirtualizer } from './use-transcript-virtualizer.ts'
+import { useTranscriptCommands } from './use-transcript-commands.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import css from './ChatView.module.css'
+import overlayCss from './TranscriptOverlays.module.css'
 
 /** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
 function openFailureMessage(error: unknown, fallback: string): string {
@@ -62,149 +66,22 @@ type PendingInput = PendingSubmission | InboxState['next-step'][number]
 /** How long fold transitions stay enabled after a Turn stops running. */
 const MOTION_TAIL_MS = 800
 
-// A loaded page can span dozens of screens. Mount the newest whole turns first;
-// prepend older seats between paints without changing the Session's page, slot
-// ownership, or the keys of mounted rows. Only the opening page is staged.
-const OPENING_TURNS = 2
-const PREPEND_TURNS = 4
-
-interface OpeningAnchor {
-  readonly row: HTMLElement | null
-  readonly top: number
-  readonly fromBottom: number
-}
-
-function captureOpeningAnchor(scroller: HTMLElement | null, column: HTMLElement | null): OpeningAnchor | null {
-  if (scroller === null) return null
-  const viewportTop = scroller.getBoundingClientRect().top
-  let row: HTMLElement | null = null
-  let top = 0
-  if (column !== null) {
-    for (const candidate of column.querySelectorAll<HTMLElement>('[data-chat-flow-key]:not([hidden]):not([hidden] *)')) {
-      const rect = candidate.getBoundingClientRect()
-      if (rect.height > 0 && rect.bottom > viewportTop) {
-        row = candidate
-        top = rect.top
-        break
-      }
-    }
-  }
-  return { row, top, fromBottom: scroller.scrollHeight - scroller.scrollTop }
-}
-
-function compensateOpeningPrepend(scroller: HTMLElement | null, anchor: OpeningAnchor | null): void {
-  if (scroller === null || anchor === null) return
-  if (anchor.row !== null && anchor.row.isConnected) {
-    const shift = anchor.row.getBoundingClientRect().top - anchor.top
-    if (Math.abs(shift) > 0.5) scroller.scrollTop = Math.max(0, scroller.scrollTop + shift)
-    return
-  }
-  const target = Math.max(0, scroller.scrollHeight - anchor.fromBottom)
-  if (Math.abs(target - scroller.scrollTop) > 0.5) scroller.scrollTop = target
-}
-
-function useOpeningRows(entries: readonly RenderEntry[], turns: readonly TurnNavigationItem[],
-  open: boolean, atTail: boolean, scroll: ReturnType<typeof useChatScroll>) {
-  const complete = useRef(false)
-  const [count, setCount] = useState(OPENING_TURNS)
-  const first = turns.at(-count)?.anchorKey
-  const start = !complete.current && atTail && turns.length > Math.max(count, PREPEND_TURNS) && first !== undefined
-    ? entries.findIndex(entry => entry.kind === 'node' && entry.key === first) : 0
-  const staged = start > 0
-  const rows = useMemo(() => staged ? entries.slice(start) : entries, [entries, staged, start])
-  const { listRef, columnRef, isReaderActive } = scroll
-  const pendingAnchorRef = useRef<OpeningAnchor | null>(null)
-  const previousStartRef = useRef(start)
-
-  // When a staged prepend commits while the reader is inside the 500 ms scroll
-  // sample window (where onResize skips), keep the visual anchor still.
-  useLayoutEffect(() => {
-    const previousStart = previousStartRef.current
-    previousStartRef.current = start
-    const pending = pendingAnchorRef.current
-    pendingAnchorRef.current = null
-    if (pending === null || start >= previousStart) return
-    const scroller = listRef.current?.closest<HTMLElement>('[data-conversation-scroll]') ?? listRef.current
-    if (isReaderActive()) compensateOpeningPrepend(scroller, pending)
-  }, [start, listRef, isReaderActive])
-
-  useLayoutEffect(() => {
-    if (!open || entries.length === 0 || complete.current) return
-    if (!staged) {
-      complete.current = true
-      return
-    }
-    // Yield the first paint and the first keystroke to the active session.
-    // A transition started in rAF itself can otherwise run before that paint.
-    let task: number | undefined
-    const frame = requestAnimationFrame(() => {
-      task = window.setTimeout(() => {
-        const scroller = listRef.current?.closest<HTMLElement>('[data-conversation-scroll]') ?? listRef.current
-        pendingAnchorRef.current = captureOpeningAnchor(scroller, columnRef.current)
-        startTransition(() => { setCount(current => current < PREPEND_TURNS ? PREPEND_TURNS : current + PREPEND_TURNS) })
-      }, 0)
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-      if (task !== undefined) window.clearTimeout(task)
-    }
-  }, [open, count, staged, entries.length, listRef, columnRef])
-
-  // An explicit jump, find or history request needs every loaded anchor now.
-  const reveal = useCallback(() => {
-    if (staged) flushSync(() => { setCount(Infinity) })
-  }, [staged])
-
-  const revealPreservingAnchor = useCallback(() => {
-    if (!staged) return
-    const scroller = listRef.current?.closest<HTMLElement>('[data-conversation-scroll]') ?? listRef.current
-    const anchor = captureOpeningAnchor(scroller, columnRef.current)
-    pendingAnchorRef.current = null
-    flushSync(() => { setCount(Infinity) })
-    compensateOpeningPrepend(scroller, anchor)
-  }, [staged, listRef, columnRef])
-
-  useLayoutEffect(() => {
-    if (!staged) return
-    // Reveal the full range on upward scroll / find / select-all while keeping
-    // the reader's current visual anchor instead of snapping back to the floor.
-    const scroller = listRef.current?.closest<HTMLElement>('[data-conversation-scroll]') ?? listRef.current
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) revealPreservingAnchor()
-    }
-    const onTouchMove = () => { revealPreservingAnchor() }
-    const key = (event: KeyboardEvent) => {
-      const command = (event.ctrlKey || event.metaKey) && !event.altKey
-      if (command && event.key.toLowerCase() === 'f') { revealPreservingAnchor(); return }
-      if (!(event.target instanceof Element) || event.target.closest('input,textarea,[contenteditable="true"]')) return
-      if (event.target !== document.body && !scroller?.contains(event.target)) return
-      if (event.key === 'Home') { reveal(); return }
-      if ((command && event.key.toLowerCase() === 'a') || event.key === 'PageUp' || event.key === 'ArrowUp') {
-        revealPreservingAnchor()
-      }
-    }
-    document.addEventListener('keydown', key, true)
-    scroller?.addEventListener('wheel', onWheel, { passive: true })
-    scroller?.addEventListener('touchmove', onTouchMove, { passive: true })
-    return () => {
-      document.removeEventListener('keydown', key, true)
-      scroller?.removeEventListener('wheel', onWheel)
-      scroller?.removeEventListener('touchmove', onTouchMove)
-    }
-  }, [staged, reveal, revealPreservingAnchor, listRef])
-  return { rows, reveal }
-}
-
 /**
  * The chat view slot entry: pure component over the composed props; each
- * ordered business Node crosses the keyed renderer seat.
+ * visible business Node in the Fenwick-bounded range crosses the keyed renderer seat.
  */
 export function ChatView({
-  useSession, useChat, useConversation, useSessions, renderSlot,
-  sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
+  useSession, useChat, useConversation, useSessions, renderSlot, actions,
+  sessionId, active = true, openFile, openExternalLink, resolveFilePath, useContextMenu,
   loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
-}: ChatViewSlotProps) {
+}: Pick<ChatViewSlotProps,
+  | 'useSession' | 'useChat' | 'useConversation' | 'useSessions' | 'renderSlot' | 'actions'
+  | 'sessionId' | 'openFile' | 'openExternalLink' | 'resolveFilePath' | 'useContextMenu'
+  | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt'
+  | 'usePresentation' | 'useProjection' | 'useInteractionIds' | 'dispatchInteraction' | 't' | 'fileDrag'
+> & { readonly active?: boolean }) {
+  const frameRef = useRef<HTMLDivElement>(null)
   const { getTriggerProps } = useContextMenu()
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
     switch (target.kind) {
@@ -219,6 +96,7 @@ export function ChatView({
   }), [getTriggerProps, resolveFilePath, sessionId])
   const order = useChat(s => s.order)
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
+  const groupedView = useConversation(snapshot => snapshot.views.grouped('chat'))
   const entries = useMemo<readonly RenderEntry[]>(() => groupedEntries
     ?? order.map(key => ({ kind: 'node', key: key as NodeKey })), [groupedEntries, order])
   const nodeStore = useChat(s => s.nodes)
@@ -376,23 +254,10 @@ export function ChatView({
   const latestSteering = pendingInputs.findLast(item => 'source' in item)
   const steeringId = latestSteering?.source.kind === 'user' && 'rpcId' in latestSteering.source
     ? latestSteering.source.rpcId : latestSteering?.id ?? null
-  // Reuse only measurements from the same reading position and layout mode.
-  const [pageMemory] = useState(() => {
-    const saved = chatScroll.read()
-    const recent = chatScroll.pages?.get(sessionId)
-    const reusable = recent !== undefined && recent.position === saved
-      && (recent.mode === undefined || recent.mode === layoutMode)
-    return {
-      turn: saved === null ? Infinity : saved.history?.turn,
-      signature: reusable ? recent.signature : undefined,
-      pages: new Map<number, ReleasedPage>(reusable ? recent.pages : undefined),
-    }
-  })
-  const onColdLayoutInvalidated = useCallback((nextSignature: string) => {
-    pageMemory.pages.clear()
-    pageMemory.signature = nextSignature
-  }, [pageMemory])
+
   const scroll = useChatScroll({
+    sessionId,
+    active,
     isOpen: openState === 'open',
     order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
@@ -402,96 +267,154 @@ export function ChatView({
     submissionSteers: visibleSubmissions.at(-1)?.placement === 'steering',
     loadedTurns: turnNavigationItems,
     transcriptView,
-    layoutMode,
-    coldLayoutSignature: pageMemory.signature,
-    onColdLayoutInvalidated,
   })
-  const { rows, reveal } = useOpeningRows(entries, turnNavigationItems, openState === 'open',
-    scroll.followingTail && !running && pendingInputs.length === 0 && !loadingOlder, scroll)
-  useLayoutEffect(() => {
-    const currentSignature = scroll.layoutSignature()
-    if (currentSignature !== null) {
-      if (pageMemory.signature !== undefined && pageMemory.signature !== currentSignature) {
-        pageMemory.pages.clear()
-        pageMemory.signature = currentSignature
-        scroll.invalidateColdLayout()
-      } else {
-        pageMemory.signature = currentSignature
+
+  const virtualizer = useTranscriptVirtualizer({
+    sessionId,
+    entries,
+    nodeStore,
+    groupedView,
+    layoutMode,
+    followingTail: scroll.followingTail,
+    initialAnchorKey: active ? (chatScroll.read()?.anchorKey ?? null) : null,
+    viewport: scroll.viewport,
+  })
+
+  // Bind virtualizer bridge synchronously before useChatScroll's mount/switch useLayoutEffect
+  // so saved-anchor restoration can reveal unmounted blocks on the very first layout pass.
+  const virtualizerRef = useRef(virtualizer)
+  virtualizerRef.current = virtualizer
+  const virtualBridgeRef = useRef<ReturnType<typeof scroll.viewport.bindVirtualizer> | null>(null)
+  if (virtualBridgeRef.current === null) {
+    virtualBridgeRef.current = scroll.viewport.bindVirtualizer({
+      onScrollTop: (top, fromReader) => { virtualizerRef.current.onScrollTop(top, fromReader) },
+      onViewportResize: (vh, cw) => { virtualizerRef.current.onViewportResize(vh, cw) },
+      onBlocksResize: measurements => { virtualizerRef.current.onBlocksResize(measurements) },
+      revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
+      revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),
+      turnAtOffset: offset => virtualizerRef.current.turnAtOffset(offset),
+    })
+  }
+  useLayoutEffect(() => () => {
+    virtualBridgeRef.current?.()
+    virtualBridgeRef.current = null
+  }, [scroll.viewport])
+
+  const revealTurnProcessForSearch = useCallback((turn: number) => {
+    const turnKeys = nodeStore.values()
+    for (const node of turnKeys) {
+      if (node.kind === 'turn-process' && node.location.kind === 'turn' && node.location.turn.turn === turn) {
+        const proc = nodeStore.processSource(node.key).getSnapshot()
+        if (proc !== undefined) {
+          actions.setTurnProcessOpen(proc.spec.turn, proc.spec.answerStep ?? 0, true)
+          return
+        }
       }
     }
-    const cache = chatScroll.pages
-    if (cache === undefined) return
-    cache.delete(sessionId)
-    return () => {
-      const saved = chatScroll.read()
-      if ((saved !== null && saved.history === undefined) || pageMemory.pages.size === 0) return
-      if (cache.size >= 2) cache.delete(cache.keys().next().value!)
-      cache.set(sessionId, {
-        position: saved,
-        ...(pageMemory.signature === undefined ? {} : { signature: pageMemory.signature }),
-        mode: layoutMode,
-        pages: pageMemory.pages,
-      })
-    }
-  }, [chatScroll, pageMemory, sessionId, layoutMode, scroll.layoutSignature, scroll.invalidateColdLayout])
+    actions.setTurnProcessOpen(turn, 0, true)
+  }, [actions, nodeStore])
+
+  const commands = useTranscriptCommands({
+    sessionId,
+    enabled: active,
+    entries,
+    nodeStore,
+    groupedView,
+    frameRef,
+    viewport: scroll.viewport,
+    virtualizer,
+    onRevealTurnProcess: revealTurnProcessForSearch,
+  })
+
   const navigate = useCallback<typeof scroll.navigateToTurn>(item => {
-    reveal()
-    if (item.anchor.kind === 'loaded') revealHistoryTurn(scroll.columnRef.current, item.turn)
     scroll.navigateToTurn(item)
-  }, [reveal, scroll.columnRef, scroll.navigateToTurn])
+  }, [scroll.navigateToTurn])
   const { listRef } = scroll
   const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
   const flowContext = useMemo<ChatFlowHookContext>(() => ({ motion: scroll.motion }), [scroll.motion])
-  useLayoutEffect(() => {
-    const list = scroll.listRef.current
-    const scroller = list?.closest<HTMLElement>('[data-conversation-scroll]') ?? null
-    if (list === null || scroller === null) return
-    const syncReserve = (): void => {
-      const value = scroller.style.getPropertyValue('--dsh-composer-reserve')
-      if (value === list.style.getPropertyValue('--dsh-chat-composer-reserve')) return
-      if (value === '') list.style.removeProperty('--dsh-chat-composer-reserve')
-      else list.style.setProperty('--dsh-chat-composer-reserve', value)
-    }
-    syncReserve()
-    if (typeof MutationObserver === 'undefined') {
-      return () => { list.style.removeProperty('--dsh-chat-composer-reserve') }
-    }
-    const observer = new MutationObserver(syncReserve)
-    observer.observe(scroller, { attributes: true, attributeFilter: ['style'] })
-    return () => {
-      observer.disconnect()
-      list.style.removeProperty('--dsh-chat-composer-reserve')
-    }
-  }, [scroll.listRef])
+  const virtualWindow = useMemo(() => ({
+    start: virtualizer.window.start,
+    end: virtualizer.window.end,
+    topSpacer: virtualizer.window.topSpacer,
+    bottomSpacer: virtualizer.window.bottomSpacer,
+  }), [
+    virtualizer.window.start,
+    virtualizer.window.end,
+    virtualizer.window.topSpacer,
+    virtualizer.window.bottomSpacer,
+  ])
+
+  // Once a resident session slot has rendered its flow, keep its ChatFlow and
+  // TurnNavigator subtrees mounted while hidden under `content-visibility: hidden`
+  // so warm switches do 0 unmount / 0 mount and reuse laid-out DOM.
+  const hasBeenActiveRef = useRef(active)
+  if (active) hasBeenActiveRef.current = true
+  const flowMounted = hasBeenActiveRef.current
+  const progressiveMount = useContext(ChatProgressiveMountContext)
+  const [chromeHydrated, setChromeHydrated] = useState(() => !progressiveMount || typeof requestAnimationFrame !== 'function')
+  useEffect(() => {
+    if (chromeHydrated || !flowMounted) return
+    const frame = requestAnimationFrame(() => {
+      startTransition(() => { setChromeHydrated(true) })
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [chromeHydrated, flowMounted])
 
   return (
-    <div className={css.frame}>
-      {openState === 'loading' && <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}><StateDot state="ongoing" size={28} /></div>}
-      {historyError !== null && <Toast key={historyError} tone="error" text={historyError} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
-      {scroll.initialized && (
+    <div ref={frameRef} className={css.frame}>
+      {active && openState === 'loading' && <div className={css.historyPending} role="status" aria-label={t('chat.loadingHistory')}><StateDot state="ongoing" size={28} /></div>}
+      {active && historyError !== null && <Toast key={historyError} tone="error" text={historyError} holdMs={null} dismissLabel={t('close')} onDone={() => { setHistoryError(null) }} />}
+      {active && (commands.findOpen || commands.selectAllOpen) && (
+        <div className={overlayCss.overlayAnchor}>
+          <TranscriptFindBar
+            open={commands.findOpen}
+            query={commands.findQuery}
+            matchCount={commands.findMatchCount}
+            activeIndex={commands.findActiveIndex}
+            truncated={commands.findTruncated}
+            focusTrigger={commands.findFocusTrigger}
+            onQueryChange={commands.onFindQueryChange}
+            onNext={commands.onFindNext}
+            onPrevious={commands.onFindPrevious}
+            onClose={commands.onFindClose}
+            t={t}
+          />
+          <TranscriptSelectAllBar
+            open={commands.selectAllOpen}
+            itemCount={commands.selectAllItemCount}
+            copied={commands.selectAllCopied}
+            onCopy={commands.onSelectAllCopy}
+            onCancel={commands.onSelectAllCancel}
+            t={t}
+          />
+        </div>
+      )}
+      {flowMounted && chromeHydrated && scroll.initialized && (
         <TurnNavigator
           items={railItems}
           activeTurn={scroll.activeTurn}
           busyTurn={scroll.busyTurn}
+          active={active}
           onNavigate={navigate}
           onHiddenBlur={focusTranscript}
           t={t}
         />
       )}
-      <ChatAside renderSlot={renderSlot} />
+      {flowMounted && chromeHydrated && <ChatAside renderSlot={renderSlot} />}
       <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
-        data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
+        data-conversation-overscroll={active ? 'none' : undefined} data-conversation-scroll-anchor={active && scroll.followingTail ? 'none' : undefined}>
         <div ref={listRef} className={css.scroll} tabIndex={-1}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
+            data-chat-document-selected={commands.selectAllOpen ? 'true' : undefined}
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
-            {!inheritedFolded && (hasMore || historyWasPartial) && (
+            {flowMounted && !inheritedFolded && (hasMore || historyWasPartial) && (
               <div className={css.older} ref={scroll.historyEdgeRef} data-chat-history={historyLoadStatus}>
                 <button type="button" disabled={!hasMore || loadingOlder} aria-busy={loadingOlder || undefined}
-                  onClick={() => { reveal(); scroll.loadEarlier() }}>
+                  onClick={() => { scroll.loadEarlier() }}>
                   {([
                     ['more', t('chat.loadOlder')],
                     ['loading', t('chat.loadingOlder')],
@@ -517,8 +440,8 @@ export function ChatView({
               fileImages={fileImages}
               renderCode={renderCode}
             >
-              {renderSlot('conversation.chat.flow', {
-                entries: rows, pendingInputs, lastInputTurn, deferCollapse, pageMemory,
+              {flowMounted && renderSlot('conversation.chat.flow', {
+                entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
                 cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
@@ -537,7 +460,7 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
-      {!scroll.followingTail && (
+      {active && !scroll.followingTail && (
         <div className={css.toBottomSlot}>
           <button
             type="button"
@@ -549,11 +472,11 @@ export function ChatView({
           </button>
         </div>
       )}
-      {imagePreview !== null && renderSlot('conversation.image.preview', {
+      {active && imagePreview !== null && renderSlot('conversation.image.preview', {
         ...imagePreview,
         onClose: closeImagePreview,
       })}
-      {fileOpenError !== null && (
+      {active && fileOpenError !== null && (
         <FileOpenErrorDialog
           message={fileOpenError.message}
           busy={fileOpenBusy}

@@ -1,5 +1,5 @@
 /** Internal React bindings for renderer hosts and standard-source scopes. */
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useRef, type ReactNode } from 'react'
 import type {
   HostObservable,
   KeyedStandardSource,
@@ -62,6 +62,29 @@ export function ScopeBindingProvider({ binding, children }: {
   children: ReactNode
 }): ReactNode {
   return <ScopeBindingContext.Provider value={binding}>{children}</ScopeBindingContext.Provider>
+}
+
+/**
+ * Hold the last active scope binding steady for a hidden resident subtree
+ * (such as an inactive LRU view) so outer Session switches do not propagate
+ * through `ScopeBindingContext` and remount strict-session descendants.
+ * Passing `matchKey` (the subtree's own `sessionId`) also guards against
+ * cross-lane tearing where `ScopeProvider` updates synchronously before a
+ * deferred `frozen` prop flips.
+ * @param props - freeze flag, optional scope key, and resident subtree.
+ * @returns a scope-binding provider carrying the latched binding.
+ */
+export function FreezeScopeBinding({ frozen, matchKey, children }: {
+  frozen: boolean
+  matchKey?: string | undefined
+  children: ReactNode
+}): ReactNode {
+  const inherited = useContext(ScopeBindingContext)
+  const latched = useRef<StandardSourceBinding | null>(inherited)
+  const matches = matchKey === undefined || inherited?.key === matchKey
+  if ((!frozen && matches) || latched.current === null) latched.current = inherited
+  if (latched.current === null) return children
+  return <ScopeBindingContext.Provider value={latched.current}>{children}</ScopeBindingContext.Provider>
 }
 
 /**

@@ -127,4 +127,18 @@ describe('Session notifier', () => {
     notifier.notifyNow()
     expect(calls).toBe(1)
   })
+
+  it('markTaskDirty defers notification to a fresh macrotask and coalesces subsequent markDirty calls', async () => {
+    const order: string[] = []
+    const notifier = new Notifier(() => order.push('rebuild'))
+    notifier.subscribe(() => order.push('notify'))
+
+    notifier.markTaskDirty()
+    notifier.markDirty()
+    await microtask()
+    expect(order).toEqual([])
+
+    await new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+    expect(order).toEqual(['rebuild', 'notify'])
+  })
 })

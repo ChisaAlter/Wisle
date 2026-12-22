@@ -152,12 +152,17 @@ export function apply(ctx: Context): void {
     scope.effect(() => {
       const syncActiveCwd = (): void => {
         const list = scope.sessions.list.getSnapshot()
-        const mainView = Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
+        const mainId = scope.sessions.mainSessionId !== undefined
+          ? scope.sessions.mainSessionId.getSnapshot()
+          : list.ids.find(id => (list.byId[id]?.retainedBy.mainView ?? 0) > 0)
+        const mainView = mainId === undefined ? undefined : list.byId[mainId]
         statusStore.setActiveCwd(sessionTitlebarWorkingDirectory(mainView, list.byId))
       }
       const offSessions = scope.sessions.list.subscribe(syncActiveCwd)
+      const offMain = scope.sessions.mainSessionId?.subscribe(syncActiveCwd)
       syncActiveCwd()
       return () => {
+        offMain?.()
         offSessions()
         statusStore.setActiveCwd(undefined)
       }

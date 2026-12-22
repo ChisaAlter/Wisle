@@ -530,12 +530,19 @@ export function lineSpans(line: ThemedToken[]): HighlightSpan[] {
  * @param lang - the language hint (a file-extension-derived language id).
  * @returns one entry per source line (each an array of runs), or `undefined` for unknown or unregistered languages.
  */
-export function tokenizeLines(code: string, lang: string | undefined): HighlightSpan[][] | undefined {
+export function tokenizeLines(
+  code: string,
+  lang: string | undefined,
+  preserveTrailingEmptyLine = false,
+): HighlightSpan[][] | undefined {
   const resolved = grammarForHint(lang)
   if (resolved === undefined || !grammarRegistered(resolved)) return undefined
   const { tokens } = highlighter().codeToTokens(code, {
     lang: resolved, theme: 'css-variables', tokenizeMaxLineLength: 1000,
   })
+  if (preserveTrailingEmptyLine) {
+    return tokens.map(lineSpans)
+  }
   // shiki tokenizes `a\nb` into two lines; a trailing newline (`a\n`) adds a
   // third, empty line the caller's own line array does not carry. Drop that
   // one terminator line so the two structures stay in step.

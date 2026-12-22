@@ -133,14 +133,21 @@ export function owningGroupKey(
 export type SessionPendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 type SessionStatuses = SessionStatusSnapshot
 
+/** An explicit selection also represents the absence of a main view. */
+interface MainSelection {
+  readonly id: SessionId | undefined
+}
+
 /**
  * Resolve the browser row that represents the main view's Session.
  * @param list - sessions list snapshot; `mainView` retention marks the viewed Session.
  * @returns the viewed Session, or, for a subagent or side Session, the first ancestor of neither origin reached
  *   through `list`; a missing parent or a lineage cycle stops at the last such Session reached.
  */
-export function currentRowSessionId(list: SessionListState): SessionId | undefined {
-  let session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
+export function currentRowSessionId(list: SessionListState, main?: MainSelection): SessionId | undefined {
+  const id = main === undefined ? Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id : main.id
+  let session = id === undefined ? undefined : list.byId[id]
+  if (session?.origin !== 'subagent' && session?.origin !== 'side') return session?.id
   const seen = new Set<SessionId>()
   while ((session?.origin === 'subagent' || session?.origin === 'side') && session.parentId !== undefined && !seen.has(session.id)) {
     seen.add(session.id)
@@ -462,9 +469,9 @@ function groupByWorkspace(
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
   scratchCwd: string | undefined,
-  remoteScratchCwds?: readonly string[],
+  remoteScratchCwds: readonly string[] | undefined,
+  current: SessionId | undefined,
 ): Group[] {
-  const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = accountedIds(workspaces)
   for (const workspace of workspaces) {
@@ -523,8 +530,9 @@ export function currentGroupKey(
   workspaces: readonly WorkspaceView[],
   scratchCwd: string | undefined,
   remoteScratchCwds?: readonly string[],
+  main?: MainSelection,
 ): string | undefined {
-  const current = currentRowSessionId(list)
+  const current = currentRowSessionId(list, main)
   if (current === undefined) return undefined
   if (list.byId[current]?.presentation !== undefined && !navigationOwned(list.byId[current])) return undefined
   const owner = workspaces.find(w => w.sessionIds.includes(current))
@@ -634,17 +642,21 @@ export function deriveGroups(
   statuses: SessionStatuses,
   view: TreeView,
   scratchCwd: string | undefined,
-  options: { hoistPinned?: boolean; remoteScratchCwds?: readonly string[] | undefined } = {},
+  options: {
+    hoistPinned?: boolean
+    remoteScratchCwds?: readonly string[] | undefined
+    selection?: { readonly blank: SessionId | undefined; readonly group: string | undefined }
+  } = {},
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const expandedGroups = new Set(view.expandedGroups)
-  const current = currentRowSessionId(list)
-  const currentGroup = current === undefined
-    ? undefined
-    : owningGroupKey(workspaces, current)
+  const current = options.selection === undefined ? currentRowSessionId(list) : options.selection.blank
+  const currentGroup = options.selection === undefined
+    ? (current === undefined ? undefined : owningGroupKey(workspaces, current))
+    : options.selection.group
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd, options.remoteScratchCwds)) {
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd, options.remoteScratchCwds, current)) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -703,7 +715,6 @@ export function derivePinned(
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const accounted = accountedIds(workspaces)
-  const current = currentRowSessionId(list)
   const owners = new Map<SessionId, string>()
   for (const workspace of workspaces) {
     for (const id of workspace.sessionIds) owners.set(id, workspace.title)
@@ -713,7 +724,7 @@ export function derivePinned(
     const session = list.byId[id]
     if (session === undefined || !hoisted(session, pinned, archived)) continue
     if (!listed(session, accounted, scratchCwd, remoteScratchCwds)) continue
-    if (!sessionVisible(session, current, archived, rowState.archivedFilter)) continue
+    if (!sessionVisible(session, undefined, archived, rowState.archivedFilter)) continue
     rows.push({ ...sessionNode(session, list, statuses, pinned, archived), context: owners.get(id) ?? ungroupedLabel })
   }
   return rows
@@ -726,8 +737,9 @@ export function derivePinned(
  */
 export function sessionMemberIds(
   list: SessionListState, workspaces: readonly WorkspaceView[] = [], scratchCwd?: string, remoteScratchCwds?: readonly string[],
+  main?: MainSelection,
 ): SessionId[] {
-  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd, remoteScratchCwds)
+  return visibleSessionIds(list, workspaces, [], 'show', scratchCwd, remoteScratchCwds, main)
 }
 
 /**
@@ -745,10 +757,11 @@ export function visibleSessionIds(
   archivedFilter: ArchivedFilter,
   scratchCwd?: string,
   remoteScratchCwds?: readonly string[],
+  main?: MainSelection,
 ): SessionId[] {
   const archived = new Set(archivedSessionIds)
   const accounted = accountedIds(workspaces)
-  const current = currentRowSessionId(list)
+  const current = currentRowSessionId(list, main)
   return list.ids.filter((id) => {
     const s = list.byId[id]
     return s !== undefined && listed(s, accounted, scratchCwd, remoteScratchCwds)
@@ -771,10 +784,11 @@ export function deriveFlat(
   rowState: SessionRowState,
   statuses: SessionStatuses,
   workspaces: readonly WorkspaceView[] = [],
+  main?: MainSelection,
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
-  const current = currentRowSessionId(list)
+  const current = currentRowSessionId(list, main)
   const labelOf = workspaces.length > 0 ? workspaceLabels(workspaces) : undefined
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
@@ -825,14 +839,13 @@ export function sessionSearchIndex(
   remoteScratchCwds?: readonly string[],
 ): TextSearchIndex<SessionSummary> {
   const archived = new Set(archivedSessionIds)
-  const current = currentRowSessionId(list)
   const accounted = accountedIds(workspaces)
   const labelOf = workspaceLabels(workspaces)
   const visible = list.ids.filter((id) => {
     const summary = list.byId[id]
     return summary !== undefined && !summary.blank
       && listed(summary, accounted, scratchCwd, remoteScratchCwds)
-      && sessionVisible(summary, current, archived, archivedFilter)
+      && sessionVisible(summary, undefined, archived, archivedFilter)
   })
   const sessions = orderByRecency(visible, list.byId).map(id => list.byId[id] as SessionSummary)
   const keys = (summary: SessionSummary): SearchKeys => ({ fuzzy: [sessionTitle(summary), labelOf(summary)], substring: [summary.id] })
@@ -871,7 +884,6 @@ export function deriveSearchResults(
 ): SearchResultSet {
   if (query.trim() === '') return { items: [], hasMore: false }
   const archived = new Set(archivedSessionIds)
-  const current = currentRowSessionId(list)
   const accounted = accountedIds(workspaces)
   const labelOf = workspaceLabels(workspaces)
   const contentBySession = new Map<SessionId, SessionSearchResultItem>()
@@ -883,7 +895,7 @@ export function deriveSearchResults(
     // localized, so matching it would tie search to one language).
     summary !== undefined && !summary.blank
     && listed(summary, accounted, scratchCwd, remoteScratchCwds)
-    && sessionVisible(summary, current, archived, archivedFilter)
+    && sessionVisible(summary, undefined, archived, archivedFilter)
 
   const orderedLocal = index.search(query)
 

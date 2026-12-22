@@ -16,6 +16,7 @@ import {
   botWorkerPresetDefinition,
 } from '../preset.js';
 import { ensureBuiltinEndTurnTool, installSubagentBriefListener } from './runtime-live-wiring.js';
+import { getOrCreateBotAgentLifecycleGate } from './agent-lifecycle-gate.js';
 
 const FAST_MASCOT_PREFIX = '/dsh-bots/assets/mascots/';
 const FAST_MASCOT_FILE_RE = /^(?:[A-Z][0-9](?:-rim)?\.(?:svg|webp)|manifest\.json)$/;
@@ -127,12 +128,15 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     return null;
   };
 
+  const lifecycleGate = getOrCreateBotAgentLifecycleGate(ctx);
+
   /** @param {any} mod */
   const installHooksOnce = (mod) => {
     if (hooksInstalled || disposed || !mod) return;
     hooksInstalled = true;
     const dispose = mod.attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime: ensureRuntimeSync, dshHome: home });
     if (typeof dispose === 'function') hookDisposers.push(dispose);
+    lifecycleGate?.markRuntimeHooksReady();
   };
 
   const loadRuntimeMod = () => {
@@ -168,19 +172,39 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
 
   // Preload runtime hooks asynchronously ONLY when persistent Bots state already
   // exists on disk; fresh non-Bot sessions keep zero Bots/SQLite imports.
-  if (fs.existsSync(dbFile)) {
+  const hasPersistedDb = fs.existsSync(dbFile);
+  if (hasPersistedDb) {
     void loadRuntimeMod();
   }
 
   // Trigger lazy runtime load if a Bot session activates before `/dsh-bots/*` runs.
-  if (typeof ctx?.on === 'function') {
-    const offCreated = ctx.on('agent/created', (/** @type {any} */ payload) => {
+  // Routed through BotAgentLifecycleGate so non-Bot sessions short-circuit in O(1) with 0 fs.existsSync.
+  if (lifecycleGate) {
+    if (hasPersistedDb) {
+      lifecycleGate.setPendingStoreHydrator(() => {
+        if (disposed) return null;
+        if (runtimeMod) {
+          try {
+            return ensureRuntimeSync();
+          } catch {
+            return null;
+          }
+        }
+        return ensureRuntimeAsync().catch(() => null);
+      });
+      hookDisposers.push(() => lifecycleGate.setPendingStoreHydrator(null));
+    }
+    if (!hooksInstalled) {
+      lifecycleGate.setRuntimeHooksPending(true);
+      hookDisposers.push(() => lifecycleGate.setRuntimeHooksPending(false));
+    }
+    const offCreated = lifecycleGate.registerHandler('host-mount:lazy-load', () => {
       if (hooksInstalled || disposed) return;
-      if (isBotExecution(payload) || fs.existsSync(dbFile)) {
-        void loadRuntimeMod();
-      }
+      void loadRuntimeMod();
     });
-    if (typeof offCreated === 'function') hookDisposers.push(offCreated);
+    hookDisposers.push(offCreated);
+  }
+  if (typeof ctx?.on === 'function') {
     const offBrief = installSubagentBriefListener(ctx, () => getRuntimeIfReady(), {
       loadRuntimeMod,
       shouldLazyLoad: (parent) => !disposed && isBotExecution(parent),

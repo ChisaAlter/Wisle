@@ -11,6 +11,7 @@ import { createSlotRenderer } from './scoped-slots.tsx'
 import { SlotRegistry } from './registry.ts'
 import { UiRenderer } from './renderer.ts'
 
+export { FreezeScopeBinding } from './bindings.tsx'
 export { SlotRegistry } from './registry.ts'
 export type { RootOwnerProps } from './registry.ts'
 

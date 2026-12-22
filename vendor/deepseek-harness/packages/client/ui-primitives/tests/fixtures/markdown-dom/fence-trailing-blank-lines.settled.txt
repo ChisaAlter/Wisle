@@ -19,21 +19,8 @@
           <button class="_copyButton_3f7d3d" type="button">
             #text "复制"
     <div class="_content_3f7d3d" data-code-block-content="true">
-      <div>
-        <pre class="shiki css-variables" style="background-color:var(--shiki-background);color:var(--shiki-foreground)" tabindex="0">
-          <code>
-            <span class="line">
-              <span style="color:var(--shiki-token-keyword)">
-                #text "const"
-              <span style="color:var(--shiki-token-constant)">
-                #text " doubled"
-              <span style="color:var(--shiki-token-keyword)">
-                #text " ="
-              <span style="color:var(--shiki-token-constant)">
-                #text " true"
-            #text "\n"
-            <span class="line">
-            #text "\n"
-            <span class="line">
+      <pre class="_plain_3f7d3d">
+        <code>
+          #text "const doubled = true\n\n"
   <p>
     #text "after"

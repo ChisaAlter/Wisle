@@ -257,7 +257,10 @@ export class GoalService extends TypertRemoteService {
     const ctx = this.ctx
     this.goalProjectionHandle = await ctx.sessionProjections.register(goalProjectionDefinition)
     ctx.on('agent/created', ({ agent }) => {
-      this.setActivation(agent.session, 'disarmed')
+      // Lazy WeakMap init: only touch sessions that already have an armed runtime state.
+      if (this.runtimeStates.get(agent.session)?.activation === 'armed') {
+        this.setActivation(agent.session, 'disarmed')
+      }
     })
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'goal/change') return

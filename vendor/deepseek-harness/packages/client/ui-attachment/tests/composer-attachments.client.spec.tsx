@@ -6,7 +6,9 @@ import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/cl
 import type {
   ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { FILE_DRAG_TOKEN_TYPE } from '@deepseek-ai/dsh-util-file-drag'
 import { ComposerAttachments } from '../src/client/ComposerAttachments.tsx'
+import { installDocumentDropEvents } from '../src/client/drop-events.ts'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class {
@@ -492,4 +494,255 @@ it('accepts internal file tokens only inside the composer without the full-page 
   data.set('application/x-dsh-file', 'foreign')
   fireEvent.drop(target, { dataTransfer: transfer })
   expect(onAddFiles).toHaveBeenCalledOnce()
+})
+
+describe('drop-events edge cases', () => {
+  it('handles null or non-Element event.target safely without throwing TypeError', () => {
+    const onAddFiles = vi.fn()
+    const view = render(<ComposerAttachments {...props({ onAddFiles })} />)
+    const file = attachment('null-target').file
+    const tokenTransfer = {
+      types: [FILE_DRAG_TOKEN_TYPE],
+      items: [],
+      files: [file],
+      dropEffect: 'none',
+      getData: () => '',
+    }
+
+    for (const type of ['dragenter', 'dragover', 'dragleave', 'drop'] as const) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, {
+        target: { get: () => null, configurable: true },
+        dataTransfer: { value: tokenTransfer },
+      })
+      expect(() => document.dispatchEvent(event)).not.toThrow()
+      expect(event.target).toBeNull()
+    }
+    expect(view.queryByRole('status')).toBeNull()
+    expect(onAddFiles).not.toHaveBeenCalled()
+
+    // Non-Element document target with internal token also does not throw or deliver
+    expect(() => fireEvent.drop(document, { dataTransfer: tokenTransfer })).not.toThrow()
+    expect(onAddFiles).not.toHaveBeenCalled()
+
+    // External Files drag with null target also never throws
+    const filesTransfer = { types: ['Files'], items: [], files: [file], dropEffect: 'none' }
+    for (const type of ['dragenter', 'dragover', 'dragleave', 'drop'] as const) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, {
+        target: { get: () => null, configurable: true },
+        dataTransfer: { value: filesTransfer },
+      })
+      expect(() => document.dispatchEvent(event)).not.toThrow()
+    }
+    expect(onAddFiles).toHaveBeenCalledExactlyOnceWith([file], new Set())
+  })
+
+  it('intercepts modal drags without preventing default or spuriously resetting idle dragleave', () => {
+    const setDragActive = vi.fn()
+    const onAddFiles = vi.fn()
+    const dragDepth = { current: 0 }
+    const dispose = installDocumentDropEvents(true, onAddFiles, dragDepth, setDragActive, () => undefined)
+    const modal = document.createElement('div')
+    modal.setAttribute('role', 'dialog')
+    modal.setAttribute('aria-modal', 'true')
+    document.body.appendChild(modal)
+
+    try {
+      const transfer = { types: ['Files'], items: [], files: [attachment('modal-guard').file], dropEffect: 'copy' }
+      const leaveEvent = new Event('dragleave', { bubbles: true, cancelable: true })
+      Object.defineProperty(leaveEvent, 'dataTransfer', { value: transfer })
+      expect(document.dispatchEvent(leaveEvent)).toBe(true)
+      expect(leaveEvent.defaultPrevented).toBe(false)
+      expect(setDragActive).not.toHaveBeenCalled()
+
+      const overEvent = new Event('dragover', { bubbles: true, cancelable: true })
+      Object.defineProperty(overEvent, 'dataTransfer', { value: transfer })
+      expect(document.dispatchEvent(overEvent)).toBe(false)
+      expect(overEvent.defaultPrevented).toBe(true)
+      expect(transfer.dropEffect).toBe('none')
+
+      // When an active drag predates the modal, dragleave resets dragActive without preventDefault
+      dragDepth.current = 2
+      const activeLeave = new Event('dragleave', { bubbles: true, cancelable: true })
+      Object.defineProperty(activeLeave, 'dataTransfer', { value: transfer })
+      expect(document.dispatchEvent(activeLeave)).toBe(true)
+      expect(activeLeave.defaultPrevented).toBe(false)
+      expect(dragDepth.current).toBe(0)
+      expect(setDragActive).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onAddFiles).not.toHaveBeenCalled()
+    } finally {
+      modal.remove()
+      dispose()
+    }
+  })
+
+  it('delivers dropped files only once to the most recently registered accepting binding', () => {
+    const onAddFilesFirst = vi.fn()
+    const onAddFilesSecond = vi.fn()
+    const view = render(<>
+      <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFilesFirst })} />
+      <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFilesSecond })} />
+    </>)
+
+    const file = attachment('multi').file
+    const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(0)
+    expect(onAddFilesFirst).not.toHaveBeenCalled()
+    expect(onAddFilesSecond).toHaveBeenCalledExactlyOnceWith([file], new Set())
+
+    // If the most recently registered binding cannot accept drops, do not fall through to earlier bindings
+    view.rerender(<>
+      <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFilesFirst })} />
+      <ComposerAttachments {...props({ canAcceptDrop: false, onAddFiles: onAddFilesSecond })} />
+    </>)
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('none')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(0)
+    expect(onAddFilesFirst).not.toHaveBeenCalled()
+    expect(onAddFilesSecond).toHaveBeenCalledOnce()
+
+    // Unmounting the second binding hands delivery back to the first
+    view.rerender(<ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFilesFirst })} />)
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddFilesFirst).toHaveBeenCalledExactlyOnceWith([file], new Set())
+  })
+
+  it('ignores hidden or inert bindings and preserves binding order when primary canAcceptDrop toggles', () => {
+    const onAddPrimary = vi.fn()
+    const onAddHidden = vi.fn()
+    const onAddInert = vi.fn()
+    const onAddAriaHidden = vi.fn()
+    const view = render(<>
+      <div data-composer-card data-testid="primary-card">
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddPrimary })} />
+      </div>
+      <div data-composer-card hidden>
+        <ComposerAttachments {...props({ canAcceptDrop: false, onAddFiles: onAddHidden })} />
+      </div>
+      <div data-composer-card inert>
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddInert })} />
+      </div>
+      <div data-composer-card aria-hidden="true">
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddAriaHidden })} />
+      </div>
+    </>)
+
+    const file = attachment('visible-primary').file
+    const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddPrimary).toHaveBeenCalledExactlyOnceWith([file], new Set())
+    expect(onAddHidden).not.toHaveBeenCalled()
+    expect(onAddInert).not.toHaveBeenCalled()
+    expect(onAddAriaHidden).not.toHaveBeenCalled()
+
+    // Toggling hidden binding's canAcceptDrop or toggling primary canAcceptDrop never hijacks or drops stale state
+    view.rerender(<>
+      <div data-composer-card data-testid="primary-card">
+        <ComposerAttachments {...props({ canAcceptDrop: false, onAddFiles: onAddPrimary })} />
+      </div>
+      <div data-composer-card hidden>
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddHidden })} />
+      </div>
+    </>)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('none')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddPrimary).toHaveBeenCalledOnce()
+    expect(onAddHidden).not.toHaveBeenCalled()
+
+    view.rerender(<>
+      <div data-composer-card data-testid="primary-card">
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddPrimary })} />
+      </div>
+      <div data-composer-card hidden>
+        <ComposerAttachments {...props({ canAcceptDrop: false, onAddFiles: onAddHidden })} />
+      </div>
+    </>)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddPrimary).toHaveBeenCalledTimes(2)
+    expect(onAddHidden).not.toHaveBeenCalled()
+  })
+
+  it('routes drag enter/over/drop to the matching visible card by target or focus without reordering bindings', () => {
+    const onAddFirst = vi.fn()
+    const onAddSecond = vi.fn()
+    const view = render(<>
+      <div data-composer-card data-testid="card-1">
+        <textarea data-testid="input-1" />
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFirst })} />
+      </div>
+      <div data-composer-card data-testid="card-2">
+        <textarea data-testid="input-2" />
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddSecond })} />
+      </div>
+    </>)
+
+    const file = attachment('targeted').file
+    const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
+
+    // 1. Dragging directly over card-1 routes to first instance even though card-2 is later
+    const input1 = view.getByTestId('input-1')
+    fireEvent.dragEnter(input1, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+    fireEvent.dragOver(input1, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(input1, { dataTransfer })
+    expect(onAddFirst).toHaveBeenCalledExactlyOnceWith([file], new Set())
+    expect(onAddSecond).not.toHaveBeenCalled()
+
+    // 2. When primary toggles canAcceptDrop and card-1 is focused while dropping on document.body,
+    //    focus resolution hits card-1, and unfocusing falls back to card-2 (order was NOT reordered!)
+    view.rerender(<>
+      <div data-composer-card data-testid="card-1">
+        <textarea data-testid="input-1" />
+        <ComposerAttachments {...props({ canAcceptDrop: false, onAddFiles: onAddFirst })} />
+      </div>
+      <div data-composer-card data-testid="card-2">
+        <textarea data-testid="input-2" />
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddSecond })} />
+      </div>
+    </>)
+    input1.focus()
+    expect(document.activeElement).toBe(input1)
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('none')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddFirst).toHaveBeenCalledOnce()
+    expect(onAddSecond).not.toHaveBeenCalled()
+
+    // Blur focus back to body -> fallback still picks card-2 (even though card-1 rerendered canAcceptDrop!)
+    input1.blur()
+    view.rerender(<>
+      <div data-composer-card data-testid="card-1">
+        <textarea data-testid="input-1" />
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddFirst })} />
+      </div>
+      <div data-composer-card data-testid="card-2">
+        <textarea data-testid="input-2" />
+        <ComposerAttachments {...props({ canAcceptDrop: true, onAddFiles: onAddSecond })} />
+      </div>
+    </>)
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.queryAllByRole('status')).toHaveLength(1)
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddSecond).toHaveBeenCalledExactlyOnceWith([file], new Set())
+  })
 })

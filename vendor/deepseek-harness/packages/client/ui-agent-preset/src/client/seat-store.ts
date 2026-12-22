@@ -23,8 +23,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { presetOptions, readRoster } from './settings-store.ts'
-import type { AgentPresetOption } from './settings-store.ts'
+import { presetOptions, readRoster, type AgentPresetOption, type AgentPresetSettingsController } from './settings-store.ts'
 
 /** Hero-chip snapshot. */
 export interface AgentPresetSeatState {
@@ -96,7 +95,15 @@ export class AgentPresetSeatController {
     /** The session the hero is about to hand over to, when there is one. */
     private readonly currentSession: () => SeatSession | undefined,
     private readonly staged: AgentPresetStage = { id: undefined, introduce: false },
-  ) {}
+    private readonly roster?: AgentPresetSettingsController,
+  ) {
+    if (roster !== undefined) {
+      const snapshot = roster.store.getSnapshot()
+      if (snapshot.status === 'ready' || snapshot.status === 'unavailable') {
+        this.applyRosterSnapshot()
+      }
+    }
+  }
 
   private set(patch: Partial<AgentPresetSeatState>): void {
     this.store.set({ ...this.store.getSnapshot(), ...patch })
@@ -107,11 +114,44 @@ export class AgentPresetSeatController {
     this.staged.introduce = false
   }
 
+  /** Project the shared root roster snapshot into this seat without issuing an RPC. */
+  private applyRosterSnapshot(): void {
+    if (this.roster === undefined) return
+    const snapshot = this.roster.store.getSnapshot()
+    const error = this.store.getSnapshot().error
+    if (snapshot.status === 'error') {
+      if (typeof error !== 'object' || error === null) this.set({ error: snapshot.error })
+      return
+    }
+    if (snapshot.status !== 'ready' && snapshot.status !== 'unavailable') return
+    this.fallback = this.roster.defaultPresetId
+    const session = this.currentSession()
+    this.set({
+      options: snapshot.options,
+      current: this.staged.id ?? (session === undefined ? this.fallback : presetOf(session) ?? ''),
+      error: typeof error === 'object' ? error : null,
+      introduce: this.staged.introduce,
+    })
+  }
+
+  /** Sync from the shared root roster snapshot and apply any staged pick. */
+  async syncFromRoster(): Promise<void> {
+    this.applyRosterSnapshot()
+    await this.apply()
+  }
+
   /**
    * Read the roster and open the chip on the Host-effective default.
-  * @returns once the snapshot reflects the host.
-  */
+   * When bound to a shared root {@link AgentPresetSettingsController}, reuses its
+   * cached snapshot instead of issuing a per-session `agentPresets.list()` RPC.
+   * @returns once the snapshot reflects the host.
+   */
   async load(): Promise<void> {
+    if (this.roster !== undefined) {
+      await this.roster.ensureLoaded()
+      await this.syncFromRoster()
+      return
+    }
     const generation = ++this.loadGeneration
     const roster = await readRoster(this.ctx)
     if (generation !== this.loadGeneration) return

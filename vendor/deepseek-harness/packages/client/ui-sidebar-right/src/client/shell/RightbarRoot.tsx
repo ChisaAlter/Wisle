@@ -46,5 +46,5 @@ export function RightbarRoot({ usePanelInfo, useViews, useSessions, syncPresenta
   useLayoutEffect(() => {
     if (visible && selectedDisabled) syncPresentation?.({ shown: false, track: false, fullscreen: false })
   }, [visible, selectedDisabled, syncPresentation])
-  return <>{views.map(view => <SessionView key={view.sessionId} {...props} useSessions={useSessions} view={view} visible={visible} />)}</>
+  return <>{views.map(view => <SessionView key={view.slotKey} {...props} useSessions={useSessions} view={view} visible={visible} />)}</>
 }

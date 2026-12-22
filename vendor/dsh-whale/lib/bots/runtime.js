@@ -1,10 +1,7 @@
 /**
- * Top-level Bots Runtime assembly (`createBotsRuntime`).
- * Wires SQLite stores, legacy Whale read-only migration, Capy five-way FTS5 memory service,
- * Tool WAL, Worktree runner, Per-Bot MCP manager, Budget service, Mail reconciler,
- * IM Outbound bridge, event bus, session runtime, Look Around, Groups,
- * Automations, Connectors, Share/Import, Legacy compat, safe desktop bridges,
- * and the `/dsh-bots` HTTP router.
+ * Top-level Bots Runtime assembly (`createBotsRuntime`): SQLite stores, FTS5 memory,
+ * Tool WAL, worktrees, MCP, budgets, mail, IM bridges, sessions, Look Around, groups,
+ * automations, connectors, share/import, legacy compat, and `/dsh-bots` HTTP router.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +34,7 @@ import { deliverExecutionWake, ensureBuiltinEndTurnTool, installBriefAggregatorW
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
+import { bindBotAgentLifecycleStore } from './agent-lifecycle-gate.js';
 import {
   ConnectionRevocationRegistry, activateBotPlacement, assertBotLeaseActive, claimFencedCronSlot,
   exportWakeScheduleIndex, freezeBotForSwitch, getBotPlacementFence, getBotPlacementMeta,
@@ -263,6 +261,7 @@ export function createBotsRuntime(options) {
 
   const migration = migrateLegacyWhaleIfNeeded({ dshHome, db, botsStore, allowMigration: options.allowLegacyMigration !== false });
   const eventBus = createBotsEventBus({ botsStore, workStore, getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()) });
+  bindBotAgentLifecycleStore(ctx, botsStore, eventBus);
   const toolWal = createToolWalManager({ workStore });
   const toolWalRecovery = toolWal.recoverStaleIntents();
   const worktreeRunner = createWorktreeRunner({ metaRoot, workStore });

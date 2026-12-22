@@ -1284,4 +1284,45 @@ describe('coverage tails (branch duals)', () => {
       executionTarget: { kind: 'local-daemon', deviceId: 'dev-1' },
     })
   })
+
+  it('batches retain/release inside transactRetention into one list publish and atomic mainSessionId transition', async ({ bench }) => {
+    const b = bench()
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    const observedMainCounts: number[] = []
+    const observedMainIds: Array<SessionId | undefined> = []
+    let listPublishes = 0
+    const offList = b.svc.list.subscribe(() => {
+      listPublishes += 1
+      const snap = b.svc.list.getSnapshot()
+      const mainCount = snap.ids.filter(id => ((snap.byId[id]?.retainedBy as Record<string, number | undefined>)?.mainView ?? 0) > 0).length
+      observedMainCounts.push(mainCount)
+    })
+    const offMain = b.svc.mainSessionId.subscribe(() => {
+      observedMainIds.push(b.svc.mainSessionId.getSnapshot())
+    })
+    try {
+      const ref1 = b.svc.retain(sid('s1'), { source: 'mainView' as never })
+      expect(b.svc.mainSessionId.getSnapshot()).toBe(sid('s1'))
+      listPublishes = 0
+      observedMainCounts.length = 0
+      observedMainIds.length = 0
+
+      let ref2!: SessionReference
+      b.svc.transactRetention(() => {
+        ref2 = b.svc.retain(sid('s2'), { source: 'mainView' as never })
+        const recent = b.svc.retain(sid('s1'), { source: 'controllerOperation' })
+        ref1.release()
+        recent.release()
+      })
+      expect(listPublishes).toBe(1)
+      expect(observedMainCounts).toEqual([1])
+      expect(observedMainIds).toEqual([sid('s2')])
+      expect(b.svc.mainSessionId.getSnapshot()).toBe(sid('s2'))
+      ref2.release()
+      expect(b.svc.mainSessionId.getSnapshot()).toBeUndefined()
+    } finally {
+      offList()
+      offMain()
+    }
+  })
 })

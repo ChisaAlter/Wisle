@@ -9,10 +9,18 @@ import type {
   SessionControlBaseline,
   SessionControlFrame,
   SessionDeleteValue,
+  SessionEnsureBlankRequest,
+  SessionEnsureBlankValue,
   SessionProjectionHints,
   SessionRenameValue,
   SessionSummary,
 } from '../../types.ts'
+import {
+  buildClientNavTraceEntry,
+  isClientNavTraceEnabled,
+  mintNavigationId,
+  recordClientNavTrace,
+} from '../nav-trace.ts'
 import { mergeOrderedBaseline } from '../ordered-baseline.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -26,6 +34,7 @@ import type {} from '@deepseek-ai/dsh-session-title/client'
 import { Notifier } from './notifier.ts'
 import { ProjectionValueStore } from './projection-store.ts'
 import { Session } from './session.ts'
+import { hasOwnRemoteMethod } from '../transport.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionTarget } from '../contract/sessions.ts'
 
@@ -498,6 +507,80 @@ export class SessionManager {
     signal?: AbortSignal,
   ): Promise<RemoteResult<SessionBlankReuseValue>> {
     return this.remote.session.blankReuse({ sessionId }, signal)
+  }
+
+  /**
+   * Single authoritative blank-session resolution (`BlankSessionPort.ensureBlank`).
+   * Merges the authoritative summary and hydrates the returned {@link SessionReadBaseline}
+   * into the Session instance before resolving, eliminating any duplicate opening follow.
+   */
+  async ensureBlank(
+    opts: Omit<SessionEnsureBlankRequest, 'navigationId' | 'trace'> = {},
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<{ readonly sessionId: SessionId; readonly reused: boolean; readonly agentPreset?: string }>> {
+    if (!hasOwnRemoteMethod(this.remote.session, 'ensureBlank')) {
+      const fallback = await this.create({
+        ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
+        ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+        ...(opts.preferredSessionId === undefined ? {} : { sessionId: opts.preferredSessionId }),
+        ...(opts.agentPreset === undefined ? {} : { agentPreset: opts.agentPreset }),
+      })
+      if (!fallback.ok) return fallback
+      return {
+        ok: true,
+        value: {
+          sessionId: fallback.value.sessionId,
+          reused: opts.preferredSessionId !== undefined && fallback.value.sessionId === opts.preferredSessionId,
+        },
+      }
+    }
+    const traceEnabled = isClientNavTraceEnabled()
+    const navigationId = traceEnabled ? mintNavigationId('blank') : undefined
+    const clientRequestSentAt = traceEnabled ? Date.now() : 0
+    const clientPerfStartMs = traceEnabled ? performance.now() : 0
+    const result: RemoteResult<SessionEnsureBlankValue> = await this.remote.session.ensureBlank({
+      ...opts,
+      ...(navigationId === undefined ? {} : { navigationId, trace: true }),
+    }, signal)
+    if (result.ok) {
+      const { sessionId, session: summary, reused, agentPreset, baseline } = result.value
+      if (traceEnabled && navigationId !== undefined) {
+        recordClientNavTrace(buildClientNavTraceEntry({
+          navigationId,
+          sessionId,
+          endpoint: 'session/ensureBlank',
+          clientRequestSentAt,
+          clientPerfStartMs,
+          ...(baseline.trace === undefined ? {} : { host: baseline.trace }),
+        }))
+      }
+      this.recordMutation({ kind: 'upsert', summary })
+      if (summary.projections !== undefined) this.applyListBlock(sessionId, summary.projections)
+      const sessionInstance = this.get(sessionId)
+      sessionInstance.hydrateBaseline(baseline)
+      return {
+        ok: true,
+        value: {
+          sessionId,
+          reused,
+          ...(agentPreset === undefined ? {} : { agentPreset }),
+        },
+      }
+    }
+    const publishedSessionId = workspaceAttachSessionId(result.error)
+    if (publishedSessionId !== undefined) {
+      this.recordMutation({
+        kind: 'placeholder',
+        summary: {
+          agentAvailable: true,
+          sessionId: publishedSessionId,
+          updatedAt: Date.now(),
+          running: false,
+          blank: true,
+        },
+      })
+    }
+    return result
   }
 
   /**

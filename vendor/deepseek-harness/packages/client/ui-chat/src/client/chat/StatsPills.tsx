@@ -4,7 +4,7 @@
 // token totals, and click-open dialogs. Settled-node identity prevents
 // stream-delta updates from rerendering the pills.
 
-import { memo, useMemo, type ReactNode } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -124,6 +124,8 @@ type Translate = ChatViewSlotProps['t']
 /** Props shared by every composer stats pill: the conversation-snapshot selector plus the projection read seat. */
 export interface StatPillProps extends InjectFace<PerformanceUsageInjected>,
   Pick<PropsRuntime<'conversation.composer.dock'>, 'useStatsLine'> {
+  /** Bound Session identity (present at runtime; optional for direct unit tests). */
+  sessionId?: string | undefined
   useChat: SnapshotSelectorHook<ChatSnapshot>
   useProjection: UseProjection
   /** The owning dock's locale seat. */
@@ -201,12 +203,18 @@ function PlainPill({ stat, icon, label, text }: PillContent) {
  * state; useStatDialog closes it on Escape or an outside pointerdown or click,
  * so at most one dialog is open across the dock.
  */
-function DialogPill({ stat, icon, label, text, title, titleValue, children }: PillContent & {
+function DialogPill({ sessionId, stat, icon, label, text, title, titleValue, children }: PillContent & {
+  sessionId?: string | undefined
   title: string
   titleValue?: string
   children: ReactNode
 }) {
   const { open, setOpen, rootRef, panelRef, anchorName } = useStatDialog()
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setOpen(false)
+  }
   return (
     <span ref={rootRef} style={{ anchorName }} className={css.anchor} data-composer-stats data-composer-stat={stat} data-stats-line="active">
       {/* The open dialog already shows every figure; a tooltip would cover it. */}
@@ -251,7 +259,7 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
  * Turn and step counts with whole-session speed, opening the time and speed
  * dialog; Compact keeps only the speed reading.
  */
-export const ActivityPill = memo(function ActivityPill({ useChat, useProjection, usePerformanceUsage, useStatsLine, t }: StatPillProps) {
+export const ActivityPill = memo(function ActivityPill({ sessionId, useChat, useProjection, usePerformanceUsage, useStatsLine, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
   const stats = useSessionStats(useChat, useProjection)
   const statsLine = useStatsLine(value => value)
@@ -266,7 +274,7 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
   if (stats.llmMs <= 0 && stats.toolMs <= 0 && stats.ttftSteps <= 0 && speed === null) return <PlainPill {...content} />
   return (
     // The counts head the dialog, so a cut-off reading stays complete once the dialog opens.
-    <DialogPill {...content} title={t('stats.dialog.title')} titleValue={counts}>
+    <DialogPill sessionId={sessionId} {...content} title={t('stats.dialog.title')} titleValue={counts}>
       <dl className={dialogCss.details} data-session-stats-details>
         {stats.llmMs > 0 && (
           <>
@@ -298,7 +306,7 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
 })
 
 /** Whole-log token total and cache hit; Compact keeps only the cache hit. */
-export const UsagePill = memo(function UsagePill({ useProjection, usePerformanceUsage, useStatsLine, t }: StatPillProps) {
+export const UsagePill = memo(function UsagePill({ sessionId, useProjection, usePerformanceUsage, useStatsLine, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
   const usage = useProjection('tokenUsage')
   const statsLine = useStatsLine(value => value)
@@ -317,6 +325,7 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
   const totalText = t('message.turnUsage.count', { count: formatTokens(total, t) })
   return (
     <DialogPill
+      sessionId={sessionId}
       stat="usage"
       icon={icon}
       {...reading(totalText, cacheHitText)}

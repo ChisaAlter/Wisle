@@ -159,6 +159,8 @@ const VIEWER_SESSION_READ_ROLE: RemoteAccessRole<'session'> = {
     'session/observeState',
     'session/page',
     'session/projections',
+    'session/readOpen',
+    'session/readPage',
     'session/state',
     'sessionReferenceResolver/candidates',
     'userQuestions/answer',

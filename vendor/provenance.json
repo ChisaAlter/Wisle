@@ -73,7 +73,7 @@
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "12caec0a413d8ca13e187327c37839cd4f4b1f77fa910bdeca7381e59da06e16"
+        "artifactHash": "f0e7e4d5dbd71103e5558dc91a0e83290ec5be66a6f89195e707de5104ebba4c"
       }
     },
     "dsh-platform-session": {
@@ -179,8 +179,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "fdde910e3e32d518c324fb6b136947a0d2cca86454a09d54b91507fb3b0df986",
-        "artifactHash": "ad4a647894869bfa4a05b5a8a28d3e9ef513d98854af42d2675a231fa666e378"
+        "sourceHash": "5451da2752a0c02550a6a8356716bb5eed676a714d2bf1df66ff90877e69cefd",
+        "artifactHash": "d84e499e525b75b3e78e3a1b20efdd1d83b0b4b49cd8161411306e9647b9b71a"
       },
       "recordCommands": [
         [

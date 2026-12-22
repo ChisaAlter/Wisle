@@ -72,14 +72,16 @@ export function useVirtualWindow({
   disabled = false,
 }: VirtualWindowOptions): VirtualWindowSlice {
   const active = !disabled && count > threshold && itemSize > 0
-  const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
+  const [viewport, setViewport] = useState({ scrollTop: 0, height: 0, collapsed: false })
   const [prevCount, setPrevCount] = useState(count)
   const effectiveHeight = viewport.height > 0 ? viewport.height : itemSize * Math.max(1, threshold - overscan)
   const maxScrollTop = Math.max(0, count * itemSize - effectiveHeight)
-  const collapsed = scrollElement !== null && scrollElement.clientHeight <= 0
+  const collapsed = viewport.collapsed
   // Before DOM commit, `scrollElement.scrollHeight` still reflects the pre-shrink list.
   // Detect trailing-region scrolling (e.g. archived rows below the active list) from the
   // pre-shrink list bound so an expanded-state bulk shrink still clamps on the same render.
+  // Geometry is never read synchronously from the DOM during render; `viewport` is updated
+  // exclusively from `ResizeObserver` / rAF scroll callbacks.
   const inTrailingRegion = !collapsed && viewport.scrollTop >= prevCount * itemSize
   const countShrank = count < prevCount
   let effectiveScrollTop = viewport.scrollTop
@@ -87,9 +89,7 @@ export function useVirtualWindow({
   if (count !== prevCount) {
     setPrevCount(count)
     if (countShrank && !inTrailingRegion && viewport.scrollTop > maxScrollTop) {
-      const clamped = collapsed || scrollElement === null
-        ? maxScrollTop
-        : Math.min(scrollElement.scrollTop, maxScrollTop)
+      const clamped = maxScrollTop
       effectiveScrollTop = clamped
       if (clamped !== viewport.scrollTop) {
         setViewport(prev => (prev.scrollTop === clamped ? prev : { ...prev, scrollTop: clamped }))
@@ -105,9 +105,16 @@ export function useVirtualWindow({
     const read = (height: number): void => {
       // A hidden rail reports zero for *both* metrics. Keep the last real
       // slice instead of mounting the whole workspace during collapse.
-      if (height <= 0) return
+      if (height <= 0) {
+        setViewport(prev => (prev.collapsed ? prev : { ...prev, collapsed: true }))
+        return
+      }
       const scrollTop = scrollElement.scrollTop
-      setViewport(prev => (prev.scrollTop === scrollTop && prev.height === height ? prev : { scrollTop, height }))
+      setViewport(prev => (
+        prev.scrollTop === scrollTop && prev.height === height && !prev.collapsed
+          ? prev
+          : { scrollTop, height, collapsed: false }
+      ))
     }
     const schedule = (): void => {
       if (rafId !== null) return

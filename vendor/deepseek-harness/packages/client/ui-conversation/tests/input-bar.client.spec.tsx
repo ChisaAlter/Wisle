@@ -408,10 +408,27 @@ function writeDraft(shell: SessionInputShell, text: string): void {
 
 describe('built-in next-prompt suggestions', () => {
   function readySession(session: ReturnType<typeof createSnapshotStore<SessionSnapshot>>): void {
-    act(() => { session.set({ ...session.getSnapshot(), blank: false, openState: 'open' }) })
+    const initial = session.getSnapshot()
+    if (initial.running) {
+      act(() => { session.set({ ...initial, blank: false, openState: 'open' }) })
+      return
+    }
+    act(() => { session.set({ ...initial, blank: false, openState: 'open', running: true }) })
+    act(() => { session.set({ ...session.getSnapshot(), running: false }) })
   }
 
   const suggestion = { turn: 1, seq: 12, text: '请补充一个具体例子' }
+
+  it('never auto-requests next-prompt when opening a historical idle session', () => {
+    vi.useFakeTimers()
+    try {
+      const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))
+      const { session } = bench({ requestNextPrompt })
+      act(() => { session.set({ ...session.getSnapshot(), blank: false, openState: 'open', running: false }) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(requestNextPrompt).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
 
   it.each(['', '  \n'])('offers the completed-turn suggestion for an empty draft and Tab only adopts it (%j)', async (draft) => {
     const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))

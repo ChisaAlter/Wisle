@@ -265,6 +265,7 @@ export function apply(ctx: ClientContext): void {
       yield ctx.slots.register({
         name: 'rightbar.session',
         locale: NS,
+        residency: 'rebind',
         children: {
           'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: tabInfoFactory } } },
           'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: tabInfoFactory } } },
@@ -292,6 +293,7 @@ export function apply(ctx: ClientContext): void {
     const disposeExpand = ctx.slots.inject('conversation.session.header.corner', () => ctx.slots.register({
       name: 'conversation.session.header.corner',
       locale: NS,
+      residency: 'rebind',
       store,
       inject: () => ({ hooks: { shortcuts: ctx.shortcuts.catalog } }),
     }, ExpandButton))

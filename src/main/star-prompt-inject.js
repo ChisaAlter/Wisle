@@ -733,16 +733,22 @@
     let observedHead = null;
     /** @type {Element | null} */
     let observedBody = null;
-    const healer = new MutationObserver(() => {
-      if ((document.head || null) !== observedHead || (document.body || null) !== observedBody) {
-        rebindHealer();
-      }
+    const MANAGED_STAR_IDS = new Set([STYLE_ID, CARD_ID]);
+    /** @param {MutationRecord[]} records */
+    const hasManagedNodeRemoval = (records) => (
+      !Array.isArray(records) || records.length === 0
+      || records.some((r) => r?.removedNodes && Array.prototype.some.call(
+        r.removedNodes,
+        (/** @type {any} */ n) => Boolean(n && typeof n.id === 'string' && MANAGED_STAR_IDS.has(n.id)),
+      ))
+    );
+    const healer = new MutationObserver((records) => {
+      const structureChanged = (document.head || null) !== observedHead || (document.body || null) !== observedBody;
+      if (structureChanged) rebindHealer();
+      if (!structureChanged && !hasManagedNodeRemoval(records)) return;
       const existingCard = currentView.visible ? document.getElementById(CARD_ID) : null;
       const cardContainer = document.body || document.documentElement;
-      if (
-        !document.getElementById(STYLE_ID)
-        || (currentView.visible && (!existingCard || existingCard.parentNode !== cardContainer))
-      ) {
+      if (!document.getElementById(STYLE_ID) || (currentView.visible && (!existingCard || existingCard.parentNode !== cardContainer))) {
         ensureActive();
       }
     });

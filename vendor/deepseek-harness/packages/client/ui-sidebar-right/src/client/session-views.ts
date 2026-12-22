@@ -7,6 +7,8 @@ import { SidebarSessionView } from './session-view.ts'
 /** The reference is exclusively a framework SessionProvider target, not a business-component service. */
 export interface SidebarSessionViewSnapshot {
   readonly sessionId: SessionId
+  /** Stable React slot key handed over across non-retained foreground switches. */
+  readonly slotKey: number
   readonly reference: SessionReference
   readonly selected: boolean
   /** Stable for this View's lifetime, independently of Session injection bindings. */
@@ -19,6 +21,8 @@ export class SidebarSessionViews {
   readonly source = createSnapshotStore<readonly SidebarSessionViewSnapshot[]>([])
   private readonly views = new Map<SessionId, SidebarSessionView>()
   private readonly viewsByReference = new Map<SessionReference, SidebarSessionView>()
+  private readonly slotKeys = new Map<SidebarSessionView, number>()
+  private nextSlotKey = 0
   private selected: SessionId | undefined
   private closed = false
 
@@ -31,15 +35,26 @@ export class SidebarSessionViews {
   select(sessionId: SessionId | undefined): void {
     if (this.closed || this.selected === sessionId) return
     this.selected = sessionId
+    let reusableSlotKey: number | undefined
+    const toRetire: SidebarSessionView[] = []
+    for (const view of this.views.values()) {
+      if (view.sessionId === this.selected || view.hasRetainedTabs) continue
+      this.views.delete(view.sessionId)
+      if (reusableSlotKey === undefined) reusableSlotKey = this.slotKeys.get(view)
+      this.slotKeys.delete(view)
+      toRetire.push(view)
+    }
     if (sessionId !== undefined && !this.views.has(sessionId)) {
       const view = new SidebarSessionView(sessionId, this.sessions, (disposed) => {
         this.viewsByReference.delete(disposed.reference)
       }, (released) => { this.prune(released) })
       this.views.set(sessionId, view)
       this.viewsByReference.set(view.reference, view)
+      this.slotKeys.set(view, reusableSlotKey ?? this.nextSlotKey++)
     }
-    for (const view of this.views.values()) this.prune(view)
+    // Render targets must be withdrawn before an unmounted view can release its reference.
     this.publish()
+    for (const view of toRetire) view.retire()
   }
 
   /**
@@ -60,6 +75,7 @@ export class SidebarSessionViews {
   dispose(): void {
     this.closed = true
     this.views.clear()
+    this.slotKeys.clear()
     this.source.set([])
     for (const view of this.viewsByReference.values()) view.dispose()
   }
@@ -67,6 +83,7 @@ export class SidebarSessionViews {
   private prune(view: SidebarSessionView): void {
     if (view.sessionId === this.selected || view.hasRetainedTabs || this.views.get(view.sessionId) !== view) return
     this.views.delete(view.sessionId)
+    this.slotKeys.delete(view)
     // Render targets must be withdrawn before an unmounted view can release its reference.
     this.publish()
     view.retire()
@@ -74,7 +91,11 @@ export class SidebarSessionViews {
 
   private publish(): void {
     this.source.set([...this.views.values()].sort((a, b) => a.sessionId.localeCompare(b.sessionId)).map(view => ({
-      sessionId: view.sessionId, reference: view.reference, selected: view.sessionId === this.selected, retainTab: view.retainTab,
+      sessionId: view.sessionId,
+      slotKey: this.slotKeys.get(view) ?? 0,
+      reference: view.reference,
+      selected: view.sessionId === this.selected,
+      retainTab: view.retainTab,
     })))
   }
 }

@@ -7,7 +7,7 @@ it('accepts props supplied by existing composer bar registrations', () => {
   const slots = new SlotCore()
   slots.register({
     name: 'root',
-    children: { 'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' } },
+    children: { 'conversation.composer.bar': { kind: 'single', scope: 'root' } },
   }, (_props: PropsRenderSlots<'conversation.composer.bar'>) => null)
 
   const children = {

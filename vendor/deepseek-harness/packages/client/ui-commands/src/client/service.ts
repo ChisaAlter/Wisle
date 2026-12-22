@@ -31,7 +31,7 @@ import type {
   SubmitAttachment, SubmitEnvelope, SubmitOutcome,
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { CommandContribution, CommandDecoration, CommandUiContract } from './contract.ts'
-import type { CommandDescriptor } from './directory.ts'
+import type { CommandDescriptor, CommandScopeDescriptor } from './directory.ts'
 import { CommandDirectory } from './directory.ts'
 import { PopupSelectController } from './popup.ts'
 import { builtinRowFace, extensionRowIcon, sectionRows } from './presentation.ts'
@@ -58,6 +58,44 @@ declare module '@deepseek-ai/cordis' {
      */
     'command/executed'(sessionId: SessionId, name: string, result: CommandResult): void
   }
+}
+
+/** Minimal structural face of the optional Client `remoteAccess` service. */
+interface OptionalRemoteAccess {
+  whenAccess?(action: string, callback: () => () => void): () => void
+  source?(kind: string, id: string, action: string): { getSnapshot(): boolean }
+}
+
+/** Normalize a workspace path so equivalent spellings share one WorkspaceCapabilityBase. */
+function canonicalizeCwd(raw: string): string {
+  const normalized = raw.trim().replaceAll('\\', '/')
+  const withoutTrailing = normalized.length > 1 && normalized.endsWith('/') && !/^[A-Za-z]:\/$/u.test(normalized)
+    ? normalized.replace(/\/+$/u, '')
+    : normalized
+  return /^[A-Za-z]:/u.test(withoutTrailing)
+    ? `${withoutTrailing[0]!.toLowerCase()}${withoutTrailing.slice(1)}`
+    : withoutTrailing
+}
+
+/** Whether the current Peer has full owner-tier authority (safe to share workspace capability bases). */
+function hasOwnerCapabilityAccess(ctx: Context): boolean {
+  const access = ctx.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
+  if (access === undefined || typeof access.whenAccess !== 'function') return true
+  let ownerAllowed = false
+  // `skills/list` is session-read-only for LiveShare viewers and global for owners.
+  const stop = access.whenAccess('skills/list', () => {
+    ownerAllowed = true
+    return () => {}
+  })
+  stop()
+  return ownerAllowed
+}
+
+/** Read the optional per-session permission flag for `commands/list`. */
+function sessionCommandAccessAllowed(ctx: Context, sessionId: SessionId): boolean {
+  const access = ctx.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
+  if (access === undefined || typeof access.source !== 'function') return true
+  return access.source('session', String(sessionId), 'commands/list').getSnapshot()
 }
 
 /** Recover the command name from a line the Host confirmed as executed. */
@@ -111,6 +149,9 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
         if (!result.ok) throw new Error(`command.list failed: ${result.error.code}: ${result.error.message}`)
         return result.value
       })
+    }, {
+      resolveScope: sessionId => this.resolveScopeFor(sessionId),
+      isRetained: sessionId => this.sessions().binding(sessionId) !== undefined,
     })
     const inputTriggers = ctx.get('inputTriggers')
     if (inputTriggers === undefined) throw new Error('ui-commands: slash service unavailable')
@@ -122,7 +163,10 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       matchSpace: (session, token) => this.matchSpace(session, token),
       matchClaim: (session, token, signal) => this.matchClaim(session, token, signal),
       matchEnter: (session, line, signal, envelope) => this.matchEnter(session, line, signal, envelope),
-      warm: (session) => { this.directory.warm(session.sessionId) },
+      // Reuse any already-warm WorkspaceCapabilityBase in O(1); never issue a cold
+      // `commands/list` HTTP pull on the session-switch hot path. Cold scopes load on
+      // demand when the user opens `/` candidates or executes a slash command.
+      warm: (session) => { this.directory.attachIfWarm(session.sessionId) },
     }), 'command: slash source')
     ctx.remote.$on('commands/change', () => { this.directory.invalidateAll() })
     // A preset switch changes which commands one session's agent resolves and
@@ -224,7 +268,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
    * shared search filter for a typed one.
    */
   private async candidates(session: ClientSessionContext, req: CandidateRequest): Promise<readonly InputTriggerCandidate[]> {
-    const list = await this.directory.ensureReady(session.sessionId, req.signal)
+    const list = await this.ensureCatalogReady(session.sessionId, req.signal)
     const rows: InputTriggerCandidate[] = []
     const seen = new Set<string>()
     for (const c of list) {
@@ -299,7 +343,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
    * executed.
    */
   private async matchClaim(session: ClientSessionContext, token: string, signal: AbortSignal): Promise<CommandClaim | undefined> {
-    await this.directory.ensureReady(session.sessionId, signal)
+    await this.ensureCatalogReady(session.sessionId, signal)
     return this.claimOf(session, token)
   }
 
@@ -358,7 +402,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       this.invoke(typedName, contribution.ui, session, { via: 'enter', token })
       return 'handled'
     }
-    await this.directory.ensureReady(session.sessionId, signal)
+    await this.ensureCatalogReady(session.sessionId, signal)
     const desc = this.directory.resolve(session.sessionId, typedName)
     if (desc === undefined) return undefined
     const name = desc.name
@@ -535,6 +579,95 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   /** id → actx interchange (registered exchange point: this service coordinates for projection-only sources). */
   private scopeFor(id: SessionId): ClientContext | undefined {
     return this.sessions().scope(id)
+  }
+
+  /**
+   * Verify retained/open error invariants before serving either a shared
+   * WorkspaceCapabilityBase hit or launching an on-demand catalog pull.
+   */
+  private async ensureCatalogReady(sessionId: SessionId, signal: AbortSignal): Promise<readonly CommandDescriptor[]> {
+    const sessions = this.sessions()
+    if (sessions.subagentAddress(sessionId) !== undefined) return []
+    const binding = sessions.binding(sessionId)
+    if (binding === undefined) {
+      throw new Error(`command catalog requires a retained session "${sessionId}"`)
+    }
+    const state = binding.session.getSnapshot()
+    if (state.openState === 'error') {
+      throw state.openError ?? new Error(`session "${sessionId}" is not open`)
+    }
+    return this.directory.ensureReady(sessionId, signal)
+  }
+
+  /**
+   * Resolve the real capability scope for `sessionId` so sessions sharing the same
+   * canonical workspace, preset, execution target, and owner permission boundary
+   * share one WorkspaceCapabilityBase while failing closed when any axis is absent
+   * or restricted.
+   */
+  private resolveScopeFor(sessionId: SessionId): CommandScopeDescriptor {
+    const sessions = this.sessions()
+    const isolatedKey = `session:${String(sessionId)}`
+    if (sessions.subagentAddress(sessionId) !== undefined) {
+      return {
+        scopeKey: `subagent:${String(sessionId)}`,
+        shared: false,
+        workspaceRevision: `subagent:${String(sessionId)}`,
+        presetRevision: 'subagent',
+        permissionRevision: 'subagent',
+      }
+    }
+    if (!hasOwnerCapabilityAccess(this.ctx) || !sessionCommandAccessAllowed(this.ctx, sessionId)) {
+      return {
+        scopeKey: isolatedKey,
+        shared: false,
+        workspaceRevision: isolatedKey,
+        presetRevision: 'restricted',
+        permissionRevision: 'restricted',
+      }
+    }
+    const listState = sessions.list.getSnapshot()
+    const row = listState.byId[sessionId]
+    const projected = listState.projectionsBySession?.[sessionId]?.values as Readonly<Record<string, unknown>> | undefined
+    const rowProjected = row?.projectionValues as Readonly<Record<string, unknown>> | undefined
+    const rawCwd = (typeof projected?.workingDirectory === 'string' ? projected.workingDirectory : undefined)
+      ?? (typeof rowProjected?.workingDirectory === 'string' ? rowProjected.workingDirectory : undefined)
+      ?? row?.cwd
+    if (typeof rawCwd !== 'string' || rawCwd.trim().length === 0) {
+      return {
+        scopeKey: isolatedKey,
+        shared: false,
+        workspaceRevision: isolatedKey,
+        presetRevision: 'unknown',
+        permissionRevision: 'owner',
+      }
+    }
+    const canonicalCwd = canonicalizeCwd(rawCwd)
+    const rawPreset = projected?.agentPreset ?? row?.projectionValues?.agentPreset
+    const presetRevision = typeof rawPreset === 'string' && rawPreset.length > 0 ? rawPreset : 'default'
+    const backend = row?.backend ?? 'local'
+    const spaceId = row?.spaceId ?? ''
+    const targetDeviceId = row?.targetDeviceId ?? ''
+    const targetMode = row?.targetMode ?? ''
+    const presentationOwner = row?.presentation?.owner ?? ''
+    const composerMode = row?.presentation?.composer ?? ''
+    const workspaceRevision = JSON.stringify([
+      canonicalCwd,
+      backend,
+      spaceId,
+      targetDeviceId,
+      targetMode,
+      presentationOwner,
+      composerMode,
+    ])
+    const permissionRevision = 'owner'
+    return {
+      scopeKey: JSON.stringify(['commands-base', workspaceRevision, presetRevision, permissionRevision]),
+      shared: true,
+      workspaceRevision,
+      presetRevision,
+      permissionRevision,
+    }
   }
 
   private sessions(): ISessions {

@@ -29,7 +29,14 @@ import {
 
 /** Messages the main thread posts in. */
 type WorkerRequest =
-  | { readonly op: 'job'; readonly run: number; readonly job: number; readonly code: string; readonly lang?: string }
+  | {
+    readonly op: 'job'
+    readonly run: number
+    readonly job: number
+    readonly code: string
+    readonly lang?: string
+    readonly preserveTrailingEmptyLine?: boolean
+  }
   | { readonly op: 'langs'; readonly registrations: LangModule['default'] }
 
 /** Messages posted back out; `ready` arrives once, at script evaluation end. */
@@ -53,7 +60,7 @@ globalThis.onmessage = (event: MessageEvent<WorkerRequest>) => {
         return
       }
       const started = performance.now()
-      const spans = tokenizeLines(message.code, message.lang)
+      const spans = tokenizeLines(message.code, message.lang, message.preserveTrailingEmptyLine === true)
       reply({ op: 'done', run: message.run, job: message.job, spans, workMs: performance.now() - started })
       return
     }

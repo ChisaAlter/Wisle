@@ -143,6 +143,9 @@ const INITIAL: AgentPresetSettingsState = {
 export class AgentPresetSettingsController {
   /** Roster snapshot the renderer subscribes to. */
   readonly store: SnapshotStore<AgentPresetSettingsState> = createSnapshotStore(INITIAL)
+  /** Host-effective default preset id from the latest roster read. */
+  defaultPresetId = ''
+  private inFlight: Promise<void> | undefined
 
   /**
    * @param ctx - the browser plugin context (the roster read).
@@ -156,24 +159,52 @@ export class AgentPresetSettingsController {
   }
 
   /**
+   * Project already-fetched Host roster rows (e.g. from the settings section)
+   * into the shared root store without issuing an extra `agentPresets.list()` RPC.
+   * @param presets - latest Host roster rows.
+   */
+  applyRosterRows(presets: readonly RosterPreset[]): void {
+    if (presets.length === 0) {
+      this.defaultPresetId = ''
+      this.set({ status: 'unavailable', error: null, options: [] })
+      return
+    }
+    this.defaultPresetId = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
+    this.set({
+      status: 'ready',
+      error: null,
+      options: presetOptions(presets),
+    })
+  }
+
+  /**
+   * Ensure the shared root roster has been fetched at least once without
+   * repeating `agentPresets.list()` across per-session mounts.
+   * @returns once the shared snapshot reflects the host.
+   */
+  async ensureLoaded(): Promise<void> {
+    const status = this.store.getSnapshot().status
+    if (status === 'ready' || status === 'unavailable') return
+    await this.load()
+  }
+
+  /**
    * Load the roster. An empty roster means the deployment composes no
    * presets, which is a valid deployment rather than a failure — the
    * surfaces report `unavailable` and render nothing.
    * @returns once the snapshot reflects the host.
    */
   async load(): Promise<void> {
-    const roster = await beginRosterRead(this.ctx, this.store)
-    if (roster === undefined) return
-    const { presets } = roster
-    if (presets.length === 0) {
-      this.set({ status: 'unavailable', options: [] })
-      return
-    }
-    this.set({
-      status: 'ready',
-      error: null,
-      options: presetOptions(presets),
+    if (this.inFlight !== undefined) return this.inFlight
+    const task = (async () => {
+      const roster = await beginRosterRead(this.ctx, this.store)
+      if (roster === undefined) return
+      this.applyRosterRows(roster.presets)
+    })().finally(() => {
+      if (this.inFlight === task) this.inFlight = undefined
     })
+    this.inFlight = task
+    return task
   }
 
 }

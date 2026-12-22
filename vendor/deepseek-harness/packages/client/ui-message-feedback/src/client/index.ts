@@ -117,6 +117,7 @@ export function apply(ctx: ClientContext): void {
     id: 'feedback-dialog',
     order: 2,
     locale: NS,
+    residency: 'rebind',
     inject: (sessionId): FeedbackDialogInjected => {
       const { dialog } = surfaceFor(sessionId)
       return {

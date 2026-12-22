@@ -411,7 +411,7 @@ export function BeamSettingsModal({ open, value, presets, onClose, onSave, t }: 
       {error !== undefined && <Toast tone="error" text={error} holdMs={null} dismissLabel={t('settings.beam.panel.close')} onDone={() => { setError(undefined) }} />}
       <div className={css.body}>
         <div className={css.previewStage} aria-label={t('settings.beam.panel.preview')}>
-          <div className={css.previewCard}>
+          <div className={css.previewCard} data-dsh-elevation-surface="">
             <ComposerBeam active appearance={draft} />
             <span className={css.previewText}>{t('settings.beam.panel.previewStatus')}</span>
           </div>

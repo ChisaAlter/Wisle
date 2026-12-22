@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-session-title/client'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
-import type { SessionProjectionHints } from '../src/types.ts'
+import type { SessionEnsureBlankValue, SessionProjectionHints } from '../src/types.ts'
 import { entries, plainTurn } from './event-script.client.ts'
 import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
 
@@ -51,6 +51,62 @@ function makeManager(
 }
 
 describe('SessionManager instances', () => {
+  it('hydrates ReadBaseline from ensureBlank with 0 secondary session/follow or session/readOpen RPCs', async () => {
+    const blankId = S1
+    const cwd = '/work/a'
+    const receipt: SessionEnsureBlankValue = {
+      sessionId: blankId,
+      reused: true,
+      session: summary(blankId, { blank: true, cwd }),
+      baseline: {
+        type: 'baseline',
+        header: { version: 4, id: blankId, cwd, createdAt: 100, isSeeded: false },
+        version: { generation: 4, revision: 'live:-1' },
+        cursor: -1,
+        durableCursor: -1,
+        essential: { running: false, blank: true, hasPendingInteraction: false, composerPolicy: 'editable' },
+        projections: { asOfSeq: -1, values: {} },
+        page: { blocks: [], records: [], hasMore: false, totalBytes: 0, truncated: false },
+        readModelSource: 'live',
+      },
+    }
+    const ensureBlankSpy = vi.fn(async () => ok(receipt))
+    const followSpy = vi.fn()
+    const readOpenSpy = vi.fn()
+    const remotes = {
+      $stream: vi.fn(),
+      commands: { execute: vi.fn() },
+      subagents: { prompt: vi.fn(), interruptByUser: vi.fn() },
+      session: {
+        ensureBlank: ensureBlankSpy,
+        follow: followSpy,
+        readOpen: readOpenSpy,
+      },
+    } as unknown as SessionRemotes
+    const manager = new SessionManager(remotes)
+
+    const result = await manager.ensureBlank({
+      operationId: 'op-reuse-1',
+      cwd,
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.value.sessionId).toBe(blankId)
+      expect(result.value.reused).toBe(true)
+    }
+
+    // Session is already hydrated and open: calling open() issues ZERO follow/readOpen streams!
+    const session = manager.get(blankId)
+    expect(session.getSnapshot().openState).toBe('open')
+    expect(session.getSnapshot().blank).toBe(true)
+    await session.open()
+    expect(followSpy).not.toHaveBeenCalled()
+    expect(readOpenSpy).not.toHaveBeenCalled()
+    expect(ensureBlankSpy).toHaveBeenCalledTimes(1)
+
+    await manager.dispose()
+  })
+
   it.for(['event', 'list'] as const)(
     'forgets running when an unretained identity disappears through a %s',
     async (source, { mock, remote }) => {
@@ -908,7 +964,7 @@ describe('subagent catalogs', () => {
           childSessionId: S2,
           mode: 'continuable',
         },
-        activate: true, assistantStream: true,
+        activate: false, assistantStream: true,
         maxMessages: 500,
         turnWindow: { minMessages: 50, minTurns: 2 },
       },

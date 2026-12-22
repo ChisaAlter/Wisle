@@ -1092,6 +1092,26 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('child')).toBeNull()
   })
 
+  it('selects the parent and then the remote scratch row on atomic main-view changes without a new catalog', () => {
+    const child = summary('side', 0, { origin: 'side', parentId: sid('parent') })
+    const remote = summary('scratch', 1, { cwd: '/remote/scratch' })
+    const main = createSnapshotStore<SessionId | undefined>(child.id)
+    const b = mount({
+      useSessions: hook(sessionState([summary('parent', 2), remote, child])),
+      useMainSessionId: bindSnapshotSelector(main),
+      useWorkspaces: hook({ ...workspaceState([workspace('alpha', ['parent'])]), remoteScratchCwds: ['/remote/scratch'] }),
+    })
+    act(() => { b.store.actions.setGroupBy('flat') })
+    const selected = (name: string) => screen.getByText(name).closest('[role="treeitem"]')?.getAttribute('aria-selected')
+    expect(selected('parent')).toBe('true')
+    expect(selected('scratch')).toBe('false')
+    act(() => { main.set(remote.id) })
+    expect(selected('parent')).toBe('false')
+    expect(selected('scratch')).toBe('true')
+    act(() => { main.set(undefined) })
+    expect(selected('scratch')).toBe('false')
+  })
+
   it('covers the current session and a parent with a running child', () => {
     const items = Array.from({ length: 9 }, (_, index) => summary(`session-${index + 1}`, 9 - index))
     const child = summary('child', 0, { origin: 'subagent', running: true })
