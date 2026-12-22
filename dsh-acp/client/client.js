@@ -5254,9 +5254,18 @@ function renderPickerTriggerButton({
   state,
   effortLabel,
   reasoning,
+  currentCategory,
+  currentChoice,
+  renderHostLabel,
   onToggle,
   t
 }) {
+  const hostLabelNode = state?.current && typeof renderHostLabel === "function" ? renderHostLabel({
+    provider: { id: currentCategory.id, name: currentCategory.label },
+    model: currentChoice?.model ?? { id: state.current.model, name: labels.modelLabel },
+    placement: "trigger",
+    selected: true
+  }) : null;
   return h(
     "button",
     {
@@ -5281,7 +5290,7 @@ function renderPickerTriggerButton({
       h("span", { className: "dsh-acp-ms-initial-reserve", "aria-hidden": true }, t("trigger.fallback")),
       h("span", { className: "dsh-acp-ms-initial-reserve", "aria-hidden": true }, t("trigger.loading")),
       h(FlipText2, { className: "dsh-acp-ms-initial-caption", text: labels.modelLabel })
-    ) : h(FlipText2, { className: "dsh-acp-ms-trigger-label", text: labels.modelLabel }),
+    ) : hostLabelNode ? h("span", { className: "dsh-acp-ms-trigger-label" }, hostLabelNode) : h(FlipText2, { className: "dsh-acp-ms-trigger-label", text: labels.modelLabel }),
     effortLabel !== void 0 ? h(
       "span",
       { className: "dsh-acp-ms-trigger-effort" },
@@ -5520,7 +5529,7 @@ function buildToastElement({ toast, failedAction, setFailedAction, setToast, act
   });
 }
 function AgentModelSelect(props) {
-  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostOptions, renderHostPane } = props;
+  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostLabel, renderHostOptions, renderHostPane } = props;
   const state = useSyncExternalStore((fn) => directory.subscribe(fn), () => directory.getSnapshot());
   const [open, setOpen] = useState(false);
   const { mounted, state: motionState } = usePresence2(open);
@@ -5703,6 +5712,9 @@ function AgentModelSelect(props) {
       state,
       effortLabel,
       reasoning,
+      currentCategory,
+      currentChoice,
+      renderHostLabel,
       onToggle: () => {
         if (open) actions.close(true);
         else actions.show();
@@ -6144,6 +6156,7 @@ function apply(ctx) {
   ctx.inject(["slots", "modelDirectories", "sessions"], (scope) => {
     const optionSlot = "conversation.input.model.options";
     const paneSlot = "conversation.input.model.pane";
+    const labelSlot = "conversation.input.model.label";
     function PickerWithTeam(props) {
       useSyncExternalStore(
         (fn) => scope.slots.subscribe(optionSlot, fn),
@@ -6153,17 +6166,29 @@ function apply(ctx) {
         (fn) => scope.slots.subscribe(paneSlot, fn),
         () => scope.slots.getVersion(paneSlot)
       );
+      useSyncExternalStore(
+        (fn) => scope.slots.subscribe(labelSlot, fn),
+        () => scope.slots.getVersion(labelSlot)
+      );
       const entries = scope.slots.entriesOfSlot(optionSlot);
       const paneEntries = scope.slots.entriesOfSlot(paneSlot) || [];
+      const labelEntries = scope.slots.entriesOfSlot(labelSlot) || [];
+      const continuousLabelEntry = labelEntries.find((entry) => entry.options.id === "dsh-continuous-mode");
       return h(AgentModelSelect, {
         ...props,
-        renderHostOptions: (owner) => entries.filter((entry) => entry.options.id === "agent-team").map(
+        renderHostLabel: continuousLabelEntry ? (owner) => h(continuousLabelEntry.component, {
+          ...props,
+          ...continuousLabelEntry.inject?.(props.sessionId),
+          ...owner,
+          key: continuousLabelEntry.options.id
+        }) : void 0,
+        renderHostOptions: (owner) => entries.filter((entry) => entry.options.id === "agent-team" || entry.options.id === "dsh-continuous-mode").map(
           (entry) => h(entry.component, {
             ...props,
             ...entry.inject?.(props.sessionId),
             ...owner,
             key: entry.options.id,
-            t: ctx.locale.bind(entry.locale)
+            t: entry.locale ? ctx.locale.bind(entry.locale) : void 0
           })
         ),
         renderHostPane: (paneKey, owner) => paneEntries.filter((entry) => entry.options.key === paneKey).map(
@@ -6172,7 +6197,7 @@ function apply(ctx) {
             ...entry.inject?.(props.sessionId),
             ...owner,
             key: entry.options.key || paneKey,
-            t: ctx.locale.bind(entry.locale)
+            t: entry.locale ? ctx.locale.bind(entry.locale) : void 0
           })
         )
       });

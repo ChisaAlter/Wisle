@@ -53,6 +53,10 @@ export const PURE_NODE_PLUGIN_SUITES = [
     globs: ['vendor/dsh-engineering-policy/tests/*.test.mjs'],
   },
   {
+    dir: 'vendor/dsh-continuous-mode',
+    globs: ['vendor/dsh-continuous-mode/tests/*.test.mjs'],
+  },
+  {
     dir: 'dsh-acp',
     globs: ['dsh-acp/tests/*.test.mjs'],
   },

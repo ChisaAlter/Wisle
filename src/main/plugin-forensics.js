@@ -31,7 +31,7 @@ const WEB_BOOT_AUDIT_ENTRY = /^\s*(?:\[(?:app|error|dsh)\]\s*)?(@?[\w.-]+(?:\/[\
 // desktop built-in modules, but the `preset` marker
 // only gates removal; disable is blocked separately via IPC and config
 // alias-stripping.
-const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_WHALE_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools']);
+const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_WHALE_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools', 'dsh-continuous-mode']);
 const EVIDENCE_LINE_MAX = 240;
 
 // In-box names cover the harness fork packages plus the desktop built-in

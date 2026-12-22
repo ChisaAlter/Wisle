@@ -1187,3 +1187,9 @@ test('picker preserves non-default reasoningEffort on Enter/Ctrl+1, marks data-h
   assert.match(PICKER_CSS, /@media \(max-width: 560px\)[\s\S]*?\bheight:\s*auto;/);
   assert.doesNotMatch(PICKER_CSS, /@media \(max-width: 560px\)[\s\S]*?(?<!-)\bheight:\s*min\(620px/);
 });
+
+test('PickerWithTeam passes through dsh-continuous-mode options and trigger label slots', () => {
+  assert.match(bundleSource, /entry\.options\.id === "agent-team" \|\| entry\.options\.id === "dsh-continuous-mode"/);
+  assert.match(bundleSource, /conversation\.input\.model\.label/);
+  assert.match(bundleSource, /renderHostLabel/);
+});

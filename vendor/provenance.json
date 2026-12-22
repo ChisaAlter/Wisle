@@ -16,6 +16,14 @@
       "kind": "source",
       "origin": "desktop-owned"
     },
+    "dsh-continuous-mode": {
+      "kind": "source",
+      "origin": "https://github.com/KaFuuChino2006/dsh-continuous-mode v1.13.2 (MIT; desktop fork deltas in DESKTOP-FORK.md)",
+      "source": {
+        "repo": "https://github.com/KaFuuChino2006/dsh-continuous-mode",
+        "version": "1.13.2"
+      }
+    },
     "dsh-deepseek-tools": {
       "kind": "source",
       "origin": "desktop-owned"
@@ -179,8 +187,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "5451da2752a0c02550a6a8356716bb5eed676a714d2bf1df66ff90877e69cefd",
-        "artifactHash": "d84e499e525b75b3e78e3a1b20efdd1d83b0b4b49cd8161411306e9647b9b71a"
+        "sourceHash": "81ccfe68237ed2066f4fa7e4f6a06f0d67b7b1809c88b67f5313e662a701f4fd",
+        "artifactHash": "0f41ad188d3476b5ab353e103ac0bf6e924d782927b148e94d927ddb3b224eed"
       },
       "recordCommands": [
         [

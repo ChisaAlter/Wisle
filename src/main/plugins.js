@@ -37,6 +37,9 @@ const DROPPED = [
   // Unified into dsh-acp / internal tools; reject duplicate marketplace installs.
   'dsh-acp-agents',
   'dsh-deepseek-tools',
+  // Persistent quality mode ships first-party from vendor/dsh-continuous-mode.
+  // Reject marketplace/sideload installs of the same package to avoid a second mount.
+  'dsh-continuous-mode',
 ];
 // Exact unscoped basenames of the dropped families. A rename that only moves
 // the package to a new scope (e.g. `@another-scope/dsh-im`) or a new
@@ -56,6 +59,7 @@ const DROPPED_BASENAMES = [
   'dsh-antigravity',
   'dsh-acp-agents',
   'dsh-deepseek-tools',
+  'dsh-continuous-mode',
 ];
 
 /** The npm name without its scope (`@scope/name` → `name`). */

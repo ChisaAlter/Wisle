@@ -64,6 +64,7 @@ class HarnessController extends EventEmitter {
     this.stripDroppedPlugins = options.stripDroppedPlugins;
     this.ensureDesktopInstallPlugin = options.ensureDesktopInstallPlugin || (() => {});
     this.ensureTaskControlPlugin = ensureFn(options.ensureTaskControlPlugin);
+    this.ensureContinuousModePlugin = ensureFn(options.ensureContinuousModePlugin);
     this.ensureEngineeringPolicyPlugin = ensureFn(options.ensureEngineeringPolicyPlugin);
     this.ensureDesktopPlatformSession = ensureFn(options.ensureDesktopPlatformSession);
     this.ensureDesktopSidebarBrowser = options.ensureDesktopSidebarBrowser;

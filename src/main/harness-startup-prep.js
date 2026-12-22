@@ -1,6 +1,7 @@
 'use strict';
 
 const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
+const { continuousModeImplicated } = require('./dsh-continuous-mode-desktop');
 const { dshImImplicated } = require('./dsh-im-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
 
@@ -227,9 +228,9 @@ function unwrapTaskControl(outcome) {
  */
 async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugins, checkCurrent, desktopInstall) {
   const imEnabledByConfig = startConfig.dshImEnabled !== false;
-  const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(
-    [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n'),
-  );
+  const recoveryEvidence = [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n');
+  const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(recoveryEvidence);
+  const continuousModeRecoverySkip = skipUserPlugins && continuousModeImplicated(recoveryEvidence);
 
   /** @type {Array<{ key: string, run: () => Promise<any> }>} */
   const tasks = [
@@ -263,6 +264,14 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
       run: () => runOptionalStep(
         '桌面工程规范（dsh-engineering-policy）',
         () => controller.ensureEngineeringPolicyPlugin(),
+        checkCurrent,
+      ),
+    },
+    {
+      key: 'continuousMode',
+      run: () => runOptionalStep(
+        '持续模式（dsh-continuous-mode）',
+        () => controller.ensureContinuousModePlugin({ enabled: !continuousModeRecoverySkip }),
         checkCurrent,
       ),
     },
@@ -345,12 +354,24 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
   return assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, {
     desktopInstall,
     imRecoverySkip,
+    continuousModeRecoverySkip,
     out,
   });
 }
 
-/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {any} desktopInstall */
-function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
+/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {boolean} continuousModeRecoverySkip */
+function commitContinuousModeBuiltin(controller, patchFiles, out, continuousModeRecoverySkip) {
+  const continuousMode = commitOptional(controller, out.continuousMode);
+  if (continuousMode?.overlayFile) patchFiles.push(continuousMode.overlayFile);
+  if (continuousModeRecoverySkip) {
+    controller.skipBuiltin('持续模式（dsh-continuous-mode）', '启动失败证据指向 dsh-continuous-mode');
+  } else if (continuousMode?.ok && continuousMode.overlayFile) {
+    controller.dsh.log(continuousMode.added ? '已接入桌面内置持续模式（dsh-continuous-mode）' : '桌面内置持续模式已就绪', 'app');
+  }
+}
+
+/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {any} desktopInstall @param {boolean} continuousModeRecoverySkip */
+function commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip) {
   const taskControl = unwrapTaskControl(out.taskControl);
   if (taskControl?.overlayFile) patchFiles.push(taskControl.overlayFile);
   if (taskControl?.ok) controller.dsh.log(taskControl.added ? '已接入桌面任务保护' : '桌面任务保护已就绪', 'app');
@@ -358,6 +379,8 @@ function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
   const eng = commitOptional(controller, out.engineeringPolicy);
   if (eng?.overlayFile) patchFiles.push(eng.overlayFile);
   if (eng?.ok && eng.overlayFile) controller.dsh.log(eng.added ? '已接入桌面工程规范' : '桌面工程规范已就绪', 'app');
+
+  commitContinuousModeBuiltin(controller, patchFiles, out, continuousModeRecoverySkip);
 
   const platformSession = commitLogged(controller, out.platformSession);
   const sidebarBrowser = commitLogged(controller, out.sidebarBrowser);
@@ -445,12 +468,12 @@ function commitPadBuiltin(controller, out) {
  * @param {Record<string, any>} startConfig
  * @param {boolean} skipUserPlugins
  * @param {() => void} checkCurrent
- * @param {{ desktopInstall: any, imRecoverySkip: boolean, out: Record<string, any> }} ctx
+ * @param {{ desktopInstall: any, imRecoverySkip: boolean, continuousModeRecoverySkip: boolean, out: Record<string, any> }} ctx
  */
-function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, out }) {
+function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, continuousModeRecoverySkip, out }) {
   /** @type {string[]} */
   const patchFiles = [];
-  commitCoreBuiltins(controller, patchFiles, out, desktopInstall);
+  commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip);
   commitServiceBuiltins(controller, patchFiles, out, skipUserPlugins, imRecoverySkip);
   const { whale } = commitFeatureBuiltins(controller, patchFiles, out);
   const defaultPatchFile = commitPadBuiltin(controller, out);

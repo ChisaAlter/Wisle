@@ -173,9 +173,20 @@ function renderPickerTriggerButton({
   state,
   effortLabel,
   reasoning,
+  currentCategory,
+  currentChoice,
+  renderHostLabel,
   onToggle,
   t,
 }) {
+  const hostLabelNode = state?.current && typeof renderHostLabel === 'function'
+    ? renderHostLabel({
+        provider: { id: currentCategory.id, name: currentCategory.label },
+        model: currentChoice?.model ?? { id: state.current.model, name: labels.modelLabel },
+        placement: 'trigger',
+        selected: true,
+      })
+    : null;
   return h(
     'button',
     {
@@ -202,7 +213,9 @@ function renderPickerTriggerButton({
           h('span', { className: 'dsh-acp-ms-initial-reserve', 'aria-hidden': true }, t('trigger.loading')),
           h(FlipText, { className: 'dsh-acp-ms-initial-caption', text: labels.modelLabel }),
         )
-      : h(FlipText, { className: 'dsh-acp-ms-trigger-label', text: labels.modelLabel }),
+      : hostLabelNode
+        ? h('span', { className: 'dsh-acp-ms-trigger-label' }, hostLabelNode)
+        : h(FlipText, { className: 'dsh-acp-ms-trigger-label', text: labels.modelLabel }),
     effortLabel !== undefined
       ? h(
           'span',
@@ -462,7 +475,7 @@ function buildToastElement({ toast, failedAction, setFailedAction, setToast, act
  * Shadows `conversation.input.model` at priority -10.
  */
 export function AgentModelSelect(props) {
-  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostOptions, renderHostPane } = props;
+  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostLabel, renderHostOptions, renderHostPane } = props;
   const state = useSyncExternalStore((fn) => directory.subscribe(fn), () => directory.getSnapshot());
   const [open, setOpen] = useState(false);
   const { mounted, state: motionState } = usePresence(open);
@@ -611,6 +624,7 @@ export function AgentModelSelect(props) {
     },
     renderPickerTriggerButton({
       triggerRef, id, open, busy, waiting, selectionFocus, setSelectionFocus, locked, labels, state, effortLabel, reasoning,
+      currentCategory, currentChoice, renderHostLabel,
       onToggle: () => { if (open) actions.close(true); else actions.show(); }, t,
     }),
     mounted

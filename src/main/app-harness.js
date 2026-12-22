@@ -67,6 +67,7 @@ function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesk
     ensureSessionSearchOverlay: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./session-search-overlay')).ensureSessionSearchOverlay(...args),
     ensureDesktopDshIm: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-im-desktop')).ensureDesktopDshIm(...args),
     ensureTaskControlPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./task-control-overlay')).ensureDesktopTaskControlAsync(...args),
+    ensureContinuousModePlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-continuous-mode-desktop')).ensureDesktopContinuousModeAsync(...args),
     ensureEngineeringPolicyPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-engineering-policy-desktop')).ensureDesktopEngineeringPolicy(...args),
     ensureDesktopPlatformSession: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./platform-session-overlay')).ensureDesktopPlatformSession(...args),
     ensureDesktopSidebarBrowser: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./sidebar-browser-overlay')).ensureDesktopSidebarBrowser(...args),

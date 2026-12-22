@@ -1,0 +1,53 @@
+{
+  "name": "dsh-continuous-mode",
+  "version": "1.13.2",
+  "description": "First-party persistent quality mode for Wisle / DeepSeek Harness: native model-menu switch, AI-authored goals, multi-round continuation, and an isolated read-only reviewer that verifies real evidence and separates blocking defects from advisory ideas.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KaFuuChino2006/dsh-continuous-mode.git"
+  },
+  "homepage": "https://github.com/KaFuuChino2006/dsh-continuous-mode#readme",
+  "bugs": {
+    "url": "https://github.com/KaFuuChino2006/dsh-continuous-mode/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "DESKTOP-FORK.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "continuous-mode",
+    "goal"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
