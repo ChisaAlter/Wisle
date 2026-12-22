@@ -185,12 +185,14 @@ function resolveSubStatus(sub, t) {
   return { subStatusLabel, subStatusTone };
 }
 
+/** @param {any} activeSpace @param {any} sub @returns {string} */
 function resolveCurrentMachineSize(activeSpace, sub) {
   const spaceSize = activeSpace?.sandboxMachineSize;
   if (spaceSize === 'm_2c4g' || spaceSize === 's_2c2g' || spaceSize === 's_1c2g') return spaceSize;
   return sub?.defaultMachineSize || 's_1c2g';
 }
 
+/** @param {any} sub @returns {number} */
 function resolveComputeProgressPct(sub) {
   if (!sub || sub.includedComputeMinutes <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((sub.remainingComputeMinutes / sub.includedComputeMinutes) * 100)));
@@ -279,7 +281,7 @@ function SubscriptionRedeemRow({
 
 function SubscriptionMachineSizeRow({
   sub,
-  paidBilling,
+  paidBilling = true,
   activeSpaceName,
   currentMachineSize,
   machineDisabledReason,
@@ -382,7 +384,7 @@ function ComputeStats({ sub, paidBilling, display, t }) {
 
 function SubscriptionSummaryBox({
   sub,
-  paidBilling,
+  paidBilling = true,
   display,
   busy,
   redeemCode,

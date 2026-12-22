@@ -12093,7 +12093,7 @@ function SubscriptionRedeemRow({
 }
 function SubscriptionMachineSizeRow({
   sub,
-  paidBilling,
+  paidBilling = true,
   activeSpaceName,
   currentMachineSize,
   machineDisabledReason,
@@ -12180,7 +12180,7 @@ function ComputeStats({ sub, paidBilling, display, t }) {
 }
 function SubscriptionSummaryBox({
   sub,
-  paidBilling,
+  paidBilling = true,
   display,
   busy,
   redeemCode,

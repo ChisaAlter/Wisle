@@ -205,6 +205,7 @@ export function renderExternalAuthProvidersBlock({
  * @param {CloudBillingSummary} billing
  * @param {CloudSubscriptionSummary | null} sub
  * @param {CloudSettingsUi} ui
+ * @param {boolean} [paidBilling]
  * @returns {HTMLElement}
  */
 function buildBillingSummaryCard(billing, sub, ui, paidBilling = true) {
@@ -269,46 +270,23 @@ function billingOwnerLabel(owner, currentUser) {
   return owner === currentUser ? '我的账户' : '空间所有者账户';
 }
 
-/**
- * Render account balance, subscription quota, redemption input, space machine spec selector,
- * and recent ledger rows inside Settings -> 连接详情.
- * @param {{
- *   options: HTMLElement,
- *   ui: CloudSettingsUi,
- *   billing: CloudBillingSummary | null,
- *   billingDisabled?: boolean,
- *   cloudSandboxPaused?: boolean,
- *   paidBilling?: boolean,
- *   loading?: boolean,
- *   error?: string,
- *   busy?: boolean,
- *   onRefresh: () => void,
- *   activeSpace?: CloudSpaceSummary | null,
- *   currentUserId?: string,
- *   redeemCode?: string,
- *   redeemBusy?: boolean,
- *   redeemMessage?: string,
- *   redeemError?: string,
- *   onRedeemCodeInput?: (code: string) => void,
- *   onRedeemSubmit?: () => void,
- *   machineSizeBusy?: boolean,
- *   machineSizeMessage?: string,
- *   machineSizeError?: string,
- *   onMachineSizeChange?: (machineSize: string) => void,
- * }} params
- */
+/** @typedef {{ options: HTMLElement, ui: CloudSettingsUi, billing: CloudBillingSummary | null, billingDisabled?: boolean, cloudSandboxPaused?: boolean, paidBilling?: boolean, loading?: boolean, error?: string, busy?: boolean, onRefresh: () => void, activeSpace?: CloudSpaceSummary | null, currentUserId?: string, redeemCode?: string, redeemBusy?: boolean, redeemMessage?: string, redeemError?: string, onRedeemCodeInput?: (code: string) => void, onRedeemSubmit?: () => void, machineSizeBusy?: boolean, machineSizeMessage?: string, machineSizeError?: string, onMachineSizeChange?: (machineSize: string) => void }} CloudBillingSectionParams */
+
+/** @param {boolean} paidBilling @param {boolean} loading @returns {string} */
 function billingRefreshButtonLabel(paidBilling, loading) {
   if (loading) return paidBilling ? '正在刷新余额…' : '正在刷新额度…';
   return paidBilling ? '刷新余额与配额' : '刷新沙箱额度';
 }
 
+/** @param {boolean} paidBilling @param {string | undefined} ownerUserId @param {string | undefined} currentUserId @returns {[string, string]} */
 function billingSectionTitleDesc(paidBilling, ownerUserId, currentUserId) {
   if (!paidBilling) return ['云端沙箱公测额度', '测试阶段免费提供（每 30 天重置 600 分钟）'];
-  return ['账户余额与周期配额', `账单归属：${billingOwnerLabel(ownerUserId, currentUserId)}`];
+  return ['账户余额与周期配额', `账单归属：${billingOwnerLabel(ownerUserId || '', currentUserId)}`];
 }
 
-function buildBillingSectionWrap(params, sub, paidBilling, refreshBtn) {
-  const { ui, billing, error = '', busy = false, currentUserId = '' } = params;
+/** @param {CloudBillingSectionParams} params @param {CloudBillingSummary} billing @param {CloudSubscriptionSummary | null} sub @param {boolean} paidBilling @param {HTMLButtonElement} refreshBtn @returns {HTMLElement} */
+function buildBillingSectionWrap(params, billing, sub, paidBilling, refreshBtn) {
+  const { ui, error = '', busy = false, currentUserId = '' } = params;
   const wrap = document.createElement('div');
   wrap.className = 'cloud-billing-wrap';
   wrap.append(buildBillingSummaryCard(billing, sub, ui, paidBilling));
@@ -321,6 +299,11 @@ function buildBillingSectionWrap(params, sub, paidBilling, refreshBtn) {
   return wrap;
 }
 
+/**
+ * Render account balance, subscription quota, redemption input, space machine spec selector,
+ * and recent ledger rows inside Settings -> 连接详情.
+ * @param {CloudBillingSectionParams} params
+ */
 export function renderBillingSummarySection(params) {
   const { options, ui, billing, billingDisabled = false, cloudSandboxPaused = false, paidBilling: paidBillingProp = true, loading = false, error = '', busy = false, onRefresh } = params;
   if (billingDisabled) {
@@ -335,7 +318,7 @@ export function renderBillingSummarySection(params) {
     renderEmptyBillingSection(options, ui, loading, error, refreshBtn);
     return;
   }
-  const wrap = buildBillingSectionWrap(params, sub, paidBilling, refreshBtn);
+  const wrap = buildBillingSectionWrap(params, billing, sub, paidBilling, refreshBtn);
   const [title, desc] = billingSectionTitleDesc(paidBilling, billing.account?.ownerUserId, params.currentUserId);
   options.append(ui.sectionNode(title, desc, wrap));
 }
@@ -756,6 +739,7 @@ export function renderCloudCredentialInputs({
   }
   formWrap.append(authTabs);
 
+  /** @param {{ prefix: string, type: string, autocomplete: AutoFill, label: string, placeholder: string, value: string, onInput: (val: string) => void }} spec */
   const appendInput = ({ prefix, type, autocomplete, label, placeholder, value, onInput }) => {
     const id = nextCloudFieldId(prefix);
     const lbl = document.createElement('label');

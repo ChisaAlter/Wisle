@@ -208,9 +208,10 @@ function renderRedeemCodeBlock({
 }
 
 /**
- * @param {boolean} isEnforcedFree
+ * @param {boolean} isBlockedFree
  * @param {CloudSpaceSummary | null} activeSpace
  * @param {boolean} isAdminOrOwner
+ * @param {CloudSubscriptionSummary} sub
  * @returns {string}
  */
 function resolveMachineSpecHint(isBlockedFree, activeSpace, isAdminOrOwner, sub) {
@@ -255,6 +256,31 @@ function buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChang
 }
 
 /**
+ * @param {CloudSubscriptionSummary} sub
+ * @param {CloudSpaceSummary | null} activeSpace
+ * @returns {{ canConfigure: boolean, isBlockedFree: boolean, currentSize: string, lockedSingleAllowed: boolean }}
+ */
+function resolveSandboxSpecState(sub, activeSpace) {
+  const role = String(activeSpace?.role || '').trim().toLowerCase();
+  const canConfigure = typeof activeSpace?.sandboxConfigAllowed === 'boolean'
+    ? activeSpace.sandboxConfigAllowed
+    : (role === 'owner' || role === 'admin');
+  const isBlockedFree = Boolean(sub.enforcementEnabled && !sub.allowCloudSandbox);
+  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
+  const rawSize = String(activeSpace?.sandboxMachineSize || '').trim();
+  const defaultSize = typeof sub.defaultMachineSize === 'string' ? sub.defaultMachineSize : '';
+  const fallbackSize = defaultSize && allowed.includes(defaultSize)
+    ? defaultSize
+    : (allowed.length === 1 ? allowed[0] : 's_1c2g');
+  const recognizedSize = MACHINE_SPEC_OPTIONS.some(([k]) => k === rawSize) ? rawSize : fallbackSize;
+  const currentSize = sub.enforcementEnabled && allowed.length > 0 && !allowed.includes(recognizedSize)
+    ? fallbackSize
+    : recognizedSize;
+  const lockedSingleAllowed = Boolean(sub.enforcementEnabled && allowed.length === 1 && currentSize === allowed[0]);
+  return { canConfigure, isBlockedFree, currentSize, lockedSingleAllowed };
+}
+
+/**
  * @param {{
  *   ui: CloudSettingsUi,
  *   sub: CloudSubscriptionSummary,
@@ -267,25 +293,6 @@ function buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChang
  * }} params
  * @returns {HTMLElement}
  */
-function resolveSandboxSpecState(sub, activeSpace) {
-  const role = String(activeSpace?.role || '').trim().toLowerCase();
-  const canConfigure = typeof activeSpace?.sandboxConfigAllowed === 'boolean'
-    ? activeSpace.sandboxConfigAllowed
-    : (role === 'owner' || role === 'admin');
-  const isBlockedFree = Boolean(sub.enforcementEnabled && !sub.allowCloudSandbox);
-  const allowed = Array.isArray(sub.allowedMachineSizes) ? sub.allowedMachineSizes : [];
-  const rawSize = String(activeSpace?.sandboxMachineSize || '').trim();
-  const fallbackSize = allowed.includes(sub.defaultMachineSize)
-    ? sub.defaultMachineSize
-    : (allowed.length === 1 ? allowed[0] : 's_1c2g');
-  const recognizedSize = MACHINE_SPEC_OPTIONS.some(([k]) => k === rawSize) ? rawSize : fallbackSize;
-  const currentSize = sub.enforcementEnabled && allowed.length > 0 && !allowed.includes(recognizedSize)
-    ? fallbackSize
-    : recognizedSize;
-  const lockedSingleAllowed = Boolean(sub.enforcementEnabled && allowed.length === 1 && currentSize === allowed[0]);
-  return { canConfigure, isBlockedFree, currentSize, lockedSingleAllowed };
-}
-
 export function renderSandboxSpecBlock({
   ui,
   sub,
