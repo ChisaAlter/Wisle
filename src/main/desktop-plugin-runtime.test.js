@@ -406,13 +406,17 @@ test('dev mode stage stamp verifies runtimeTreeDigest and detects missing, tampe
   assert.equal(fs.readFileSync(syncEntry, 'utf8'), 'export const v = "v1";\n');
 });
 
-test('applyPreparedPluginOverlays runs whale preparer and appends overlayFile without duplicates', async () => {
+test('applyPreparedPluginOverlays runs whale and continuous-mode preparers and appends overlayFiles without duplicates', async () => {
   const seen = [];
   const next = await applyPreparedPluginOverlays({
     patchFiles: ['C:/existing.yml'],
     prepareWhalePlugin: async ({ harnessRoot }) => {
-      seen.push(harnessRoot);
+      seen.push(['whale', harnessRoot]);
       return { overlayFile: 'C:/whale.yml' };
+    },
+    prepareContinuousModePlugin: async ({ harnessRoot }) => {
+      seen.push(['continuous-mode', harnessRoot]);
+      return { overlayFile: 'C:/continuous-mode.yml' };
     },
   }, {
     harnessRoot: '/tmp/harness',
@@ -420,18 +424,19 @@ test('applyPreparedPluginOverlays runs whale preparer and appends overlayFile wi
     cancelledError: () => new Error('cancelled'),
   });
 
-  assert.deepEqual(seen, ['/tmp/harness']);
-  assert.deepEqual(next.patchFiles, ['C:/existing.yml', 'C:/whale.yml']);
+  assert.deepEqual(seen, [['whale', '/tmp/harness'], ['continuous-mode', '/tmp/harness']]);
+  assert.deepEqual(next.patchFiles, ['C:/existing.yml', 'C:/whale.yml', 'C:/continuous-mode.yml']);
 
   const deduped = await applyPreparedPluginOverlays({
-    patchFiles: ['C:/existing.yml', 'C:/whale.yml'],
+    patchFiles: ['C:/existing.yml', 'C:/whale.yml', 'C:/continuous-mode.yml'],
     prepareWhalePlugin: async () => ({ overlayFile: 'C:/whale.yml' }),
+    prepareContinuousModePlugin: async () => ({ overlayFile: 'C:/continuous-mode.yml' }),
   }, {
     harnessRoot: '/tmp/harness',
     isCurrent: () => true,
     cancelledError: () => new Error('cancelled'),
   });
-  assert.deepEqual(deduped.patchFiles, ['C:/existing.yml', 'C:/whale.yml']);
+  assert.deepEqual(deduped.patchFiles, ['C:/existing.yml', 'C:/whale.yml', 'C:/continuous-mode.yml']);
 });
 
 test('isHarnessRootReady rejects stale/incomplete extracts missing node_modules', (t) => {

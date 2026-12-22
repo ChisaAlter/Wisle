@@ -39,6 +39,22 @@ function recordReviewAttemptFailure(service, sessionId, rec, attempt, maxAttempt
   };
 }
 
+function isAdmissionLockedError(error) {
+  return error?.code === 'dshd/admission-locked'
+    || /dshd\/admission-locked/i.test(errorText(error));
+}
+
+async function stopBlindReviewForMaintenance(service, agent, rec, run) {
+  if (!isRecordActive(service, agent.id, rec, run)) return;
+  if (service.reviewRuns.get(agent.id) === run) service.reviewRuns.delete(agent.id);
+  run.settled = true;
+  rec.reviewing = false;
+  rec.reviewDirty = false;
+  if (service.stopRecord(agent, agent.id, 'desktop-maintenance', '桌面端正在退出或维护，已停止启动独立复核。')) {
+    await service.persistBestEffort('save admission-locked review stop state');
+  }
+}
+
 async function finishBlindReviewFailure(service, agent, rec, run, reason, detail) {
   if (!isRecordActive(service, agent.id, rec, run)) return;
   if (service.reviewRuns.get(agent.id) === run) service.reviewRuns.delete(agent.id);
@@ -84,7 +100,11 @@ export async function runBlindReviewLoop(service, agent, rec, goal, run) {
       `独立复核连续 ${maxAttempts} 次不可用或未给出有效裁决：${lastError}`,
     );
   } catch (error) {
-    await finishBlindReviewFailure(service, agent, rec, run, 'review-error', errorText(error));
+    if (isAdmissionLockedError(error)) {
+      await stopBlindReviewForMaintenance(service, agent, rec, run);
+    } else {
+      await finishBlindReviewFailure(service, agent, rec, run, 'review-error', errorText(error));
+    }
   } finally {
     if (service.reviewRuns.get(sessionId) === run) service.reviewRuns.delete(sessionId);
     await service.releaseReviewer(run);

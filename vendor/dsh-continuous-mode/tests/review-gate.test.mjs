@@ -591,6 +591,21 @@ test('desktopTaskAdmission lock prevents launching a new blind review during qui
   assert.equal((await h.service.status('s1')).enabled, false);
 });
 
+test('desktopTaskAdmission dshd/admission-locked race stops silently without steering the agent', async (t) => {
+  const h = await enabledWithGoal(t, (rec) => rec.verdict(PASS));
+  const admission = h.service.getDesktopAdmission();
+  admission.registerTask = () => {
+    const err = new Error('desktop admission locked');
+    err.code = 'dshd/admission-locked';
+    throw err;
+  };
+  await h.goals.complete(h.agent);
+  await waitFor(async () => (await h.service.status('s1')).lastStop?.reason === 'desktop-maintenance', { label: 'admission-locked silent stop' });
+  assert.equal(h.reviewers.length, 0);
+  assert.equal(h.delivered.length, 0);
+  assert.equal((await h.service.status('s1')).enabled, false);
+});
+
 test('PASS carries normalized non-blocking improvements and innovations without opening rework', async (t) => {
   const advisoryPass = {
     ...PASS,

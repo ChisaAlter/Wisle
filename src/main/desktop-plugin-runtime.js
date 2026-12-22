@@ -747,15 +747,16 @@ async function stageDesktopPluginRuntimeAsync({
 }
 
 /**
- * Run optional start-time desktop plugin preparers (`prepareWhalePlugin`)
- * against `harnessRoot` concurrently and append any returned `overlayFile`
- * entries to `options.patchFiles` in fixed order without duplicates.
+ * Run optional start-time desktop plugin preparers (`prepareWhalePlugin`,
+ * `prepareContinuousModePlugin`) against `harnessRoot` concurrently and append
+ * any returned `overlayFile` entries to `options.patchFiles` in fixed order
+ * without duplicates.
  * @param {Record<string, any>} options
  * @param {{ harnessRoot: string | undefined, isCurrent: () => boolean, cancelledError: () => Error }} context
  * @returns {Promise<Record<string, any>>}
  */
 async function applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }) {
-  const keys = ['prepareWhalePlugin'];
+  const keys = ['prepareWhalePlugin', 'prepareContinuousModePlugin'];
   const results = await Promise.all(keys.map((key) => {
     const prepare = options?.[key];
     return typeof prepare === 'function' ? prepare({ harnessRoot }) : null;
