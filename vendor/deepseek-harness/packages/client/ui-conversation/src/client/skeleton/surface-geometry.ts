@@ -209,7 +209,7 @@ export class SurfaceGeometryController {
   /** Attach the resident `[data-conversation-content]` container. */
   attachBody(el: HTMLDivElement | null): void {
     if (this.bodyEl === el) return
-    if (this.bodyEl !== null) this.observer?.unobserve(this.bodyEl)
+    if (this.bodyEl !== null) this.observer?.unobserve?.(this.bodyEl)
     this.bodyEl = el
     if (el !== null) this.ensureObserver()?.observe(el, { box: 'border-box' })
   }
@@ -217,7 +217,7 @@ export class SurfaceGeometryController {
   /** Attach the resident `[data-conversation-scroll]` container. */
   attachScroller(el: HTMLDivElement | null): void {
     if (this.scrollerEl === el) return
-    if (this.scrollerEl !== null) this.observer?.unobserve(this.scrollerEl)
+    if (this.scrollerEl !== null) this.observer?.unobserve?.(this.scrollerEl)
     this.scrollerEl = el
     if (el !== null) this.ensureObserver()?.observe(el, { box: 'content-box' })
     this.syncCollapseObserver()
@@ -226,7 +226,7 @@ export class SurfaceGeometryController {
   /** Attach the resident `[data-composer-seat]` container. */
   attachSeat(el: HTMLDivElement | null): void {
     if (this.seatEl === el) return
-    if (this.seatEl !== null) this.observer?.unobserve(this.seatEl)
+    if (this.seatEl !== null) this.observer?.unobserve?.(this.seatEl)
     this.seatEl = el
     if (el !== null) this.ensureObserver()?.observe(el, { box: 'border-box' })
     this.syncCollapseObserver()

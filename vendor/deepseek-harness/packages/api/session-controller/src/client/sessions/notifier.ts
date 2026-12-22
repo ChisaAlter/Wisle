@@ -55,6 +55,7 @@ export class Notifier {
    */
   markDirty(): void {
     this.dirty = true
+    if (this.listeners.size === 0) return
     this.notifyPending = true
     if (this.scheduled === 'microtask' || this.scheduled === 'task') return
     this.schedule('microtask')
@@ -68,6 +69,7 @@ export class Notifier {
    */
   markTaskDirty(): void {
     this.dirty = true
+    if (this.listeners.size === 0) return
     this.notifyPending = true
     if (this.scheduled === 'task') return
     this.schedule('task')
@@ -76,6 +78,7 @@ export class Notifier {
   /** Mark the snapshot dirty and publish cumulative state at most once per frame. */
   markFrameDirty(): void {
     this.dirty = true
+    if (this.listeners.size === 0) return
     this.notifyPending = true
     if (this.scheduled !== 'none') return
     this.schedule(typeof globalThis.requestAnimationFrame === 'function' ? 'frame' : 'microtask')
@@ -87,6 +90,11 @@ export class Notifier {
    */
   notifyNow(): void {
     this.dirty = true
+    if (this.listeners.size === 0) {
+      this.notifyPending = false
+      this.invalidateSchedule()
+      return
+    }
     this.notifyPending = true
     this.invalidateSchedule()
     this.flush()
@@ -126,7 +134,10 @@ export class Notifier {
 
   private flush(): void {
     if (!this.notifyPending) return
-    if (this.listeners.size === 0) return // lazy: dirty (if still set) rebuilds on next getSnapshot
+    if (this.listeners.size === 0) {
+      this.notifyPending = false
+      return // lazy: dirty (if still set) rebuilds on next getSnapshot
+    }
     this.notifyPending = false
     if (this.dirty) {
       this.dirty = false

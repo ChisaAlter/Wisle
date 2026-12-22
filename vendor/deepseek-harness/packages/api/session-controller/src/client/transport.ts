@@ -60,7 +60,7 @@ export {
 export type ClientSessionPageRequest = Omit<SessionPageRequest, 'address' | 'throughSeq'>
 
 /** Complete generated `ctx.remote.session` namespace plus bounded read / ensureBlank ports. */
-export type SessionRemote = ClientRemote['session'] & {
+export type SessionRemote = Omit<ClientRemote['session'], 'readOpen' | 'readPage' | 'ensureBlank'> & {
   readonly readOpen?: (
     request: SessionReadOpenRequest,
     signal?: AbortSignal,

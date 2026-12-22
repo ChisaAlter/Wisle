@@ -292,6 +292,7 @@ const FORK_FILES = [
   'packages/subprocess/subprocess-local/src/output.ts',
   'packages/subprocess/subprocess-local/src/runner-launch.ts',
   'packages/subprocess/subprocess-local/src/spawn-runner.ts',
+  'packages/test-support/client-runtime/src/assembly/test-client.ts',
   'packages/test-support/client-runtime/src/index.ts',
   'packages/test-support/client-runtime/src/theme.ts',
   'packages/test-support/client-runtime/src/workspaces.ts',

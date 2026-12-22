@@ -205,16 +205,25 @@ describe('LocalFileReferenceService', () => {
     expect(list).toHaveBeenCalledTimes(2)
   })
 
-  it('registers the prompt section once globally without creating per-agent fibers on agent/created', async () => {
+  it('logs rejected prompt cleanup without failing service teardown', async () => {
     const ctx = await harness()
     const fiber = ctx.plugin(LocalFileReferenceService)
     await fiber
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const inject = vi.spyOn(ctx, 'inject')
+      .mockReturnValueOnce({ dispose: () => Promise.reject(new Error('error cleanup')) } as never)
+      // Deliberately proves cleanup tolerates JavaScript callers rejecting non-Error values.
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors
+      .mockReturnValueOnce({ dispose: () => Promise.reject('string cleanup') } as never)
     const first = await stubAgent(ctx, 'cleanup-one')
     const second = await stubAgent(ctx, 'cleanup-two')
-    expect(inject).not.toHaveBeenCalled()
+    expect(inject).toHaveBeenCalledTimes(2)
     await first.dispose()
     await second.dispose()
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('file-reference-local: prompt cleanup failed: error cleanup')
+      expect(warn).toHaveBeenCalledWith('file-reference-local: prompt cleanup failed: string cleanup')
+    })
     await expect(fiber.dispose()).resolves.toBeUndefined()
   })
 })

@@ -88,6 +88,11 @@ export interface IJobs {
    * @param sessionId - target session.
    */
   activitySummary?(sessionId: SessionId): SessionJobActivitySummary
+  /**
+   * Eagerly open the single connection-wide global job activity stream so the
+   * first session switch incurs zero extra stream opens or cancels.
+   */
+  prewarmGlobalFeed?(): void
 }
 
 /** One reference-counted stream. */
@@ -162,14 +167,6 @@ export class ClientJobs extends Service implements IJobs {
     super(ctx, 'jobs')
     this.state = model
     this.canWatchGlobal = options.canWatchGlobal ?? (() => hasGlobalJobListAccess(ctx))
-    ctx.inject(['remoteAccess' as never], (scope: Context) => {
-      const access = scope.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
-      if (access === undefined || typeof access.whenAccess !== 'function') return
-      scope.effect(() => access.whenAccess!('job/list', () => {
-        this.prewarmGlobalFeed()
-        return () => {}
-      }), 'job-controller.global-feed-prewarm')
-    })
     ctx.effect(() => async () => {
       this.disposed = true
       const open = [

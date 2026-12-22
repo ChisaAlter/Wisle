@@ -18,7 +18,10 @@ import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
+import { installHighlightWorkerStub } from '../../ui-primitives/tests/highlight-worker-stub.client.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
+
+vi.mock('../../ui-primitives/src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 import { SourceBody } from '../src/client/source/SourceBody.tsx'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
@@ -638,6 +641,7 @@ describe('TextPreview — navigation and view', () => {
   })
 
   it('lands on code lines before and after syntax highlighting is ready', async () => {
+    onTestFinished(installHighlightWorkerStub())
     PendingIntersectionObserver.instances = []
     vi.stubGlobal('IntersectionObserver', PendingIntersectionObserver)
     const h = harness({ 1: page(1, ['const a = 1', 'const b = 2', 'const c = 3'], true) })

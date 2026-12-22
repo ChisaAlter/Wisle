@@ -311,7 +311,7 @@ describe('SessionSkillCatalog', () => {
     const s3 = brandString<SessionId>('concurrent-other-cwd')
     ctx.provide('sessionQuery', {
       observeSession: (id: SessionId) => Promise.resolve(observation(id, {
-        cwd: id === s1 ? 'C:\\Repo\\Project\\' : id === s2 ? 'c:/Repo/Project' : 'c:/Other/Project',
+        cwd: id === s1 ? '/repo/project/' : id === s2 ? '/repo/project' : '/other/project',
       })),
     } as never)
     const gate = Promise.withResolvers<Array<{ name: string; description: string; invocation: { modelInvocable: boolean; userInvocable: boolean } }>>()
@@ -325,6 +325,7 @@ describe('SessionSkillCatalog', () => {
 
     const stampBefore = catalog.capabilityStampFor('C:\\Repo\\Project\\', undefined)
     expect(stampBefore.workspaceRevision).toBe('c:/Repo/Project')
+    expect(catalog.capabilityStampFor('/repo/project/', undefined).workspaceRevision).toBe('/repo/project')
 
     const p1 = catalog.list({ sessionId: s1 }, new AbortController().signal)
     const p2 = catalog.list({ sessionId: s2 }, new AbortController().signal)
@@ -337,7 +338,7 @@ describe('SessionSkillCatalog', () => {
     expect(r3.skills.map(s => s.name)).toEqual(['other-skill'])
 
     ctx.emit('plugin-manager/changed' as never)
-    const stampAfter = catalog.capabilityStampFor('c:/Repo/Project', undefined)
+    const stampAfter = catalog.capabilityStampFor('/repo/project', undefined)
     expect(stampAfter.toolRevision).not.toBe(stampBefore.toolRevision)
     await ctx.fiber.dispose()
   })

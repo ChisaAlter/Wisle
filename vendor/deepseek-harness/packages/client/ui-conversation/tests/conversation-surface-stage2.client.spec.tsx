@@ -71,7 +71,7 @@ function makeInputBarProps(
   shell: SessionInputShell | undefined,
   overrides: Partial<InputBarProps> = {},
 ): InputBarProps {
-  const sessionStore = createSnapshotStore(sessionFixture(sessionId ?? SA, { blank: false }))
+  const sessionStore = createSnapshotStore(sessionFixture(sessionId ?? SA))
   const sessionsStore = createSnapshotStore({
     ids: sessionId === undefined ? [] : [sessionId],
     byId: sessionId === undefined ? {} : {
@@ -464,16 +464,15 @@ describe('Stage 2 · Resident ConversationSurface, Resident Lexical Editor, Draf
     ))
     try {
       const refMain = runtime.sessions.retain(SA, { source: 'mainView', facets: { conversation: true } })
-      const embeddedRef = runtime.sessions.retain(SE, { facets: { conversation: true } })
+      const embeddedRef = runtime.sessions.retain(SE, { source: 'controllerOperation', facets: { conversation: true } })
       refEmbedded = embeddedRef
 
       // Register a takeover chain entry on conversation.composer controlled by a toggle.
       let takeoverActive = false
       const disposeTakeover = runtime.slots.register({
         name: 'conversation.composer',
-        id: 'test-approval-takeover',
         priority: 100,
-        select: (owner: { sessionId?: SessionId }) => (takeoverActive && owner.sessionId === SA ? { ok: true } : null),
+        select: (owner: { sessionId?: SessionId | undefined }) => (takeoverActive && owner.sessionId === SA ? { ok: true } : null),
       }, () => <div data-testid="approval-takeover">Approval Takeover</div>)
 
       const view = runtime.renderRoot()
@@ -852,7 +851,7 @@ describe('Stage 2 · Resident ConversationSurface, Resident Lexical Editor, Draf
         )
       }) as never)
 
-      const sessionInject = runtime.slots.entries('conversation.session')[0]!.inject!(SA) as {
+      const sessionInject = Reflect.apply(runtime.slots.entries('conversation.session')[0]!.inject!, undefined, [SA]) as {
         surfaceSession: {
           resolve(id: SessionId): {
             conversationStore: {
@@ -931,7 +930,6 @@ describe('Stage 2 · Resident ConversationSurface, Resident Lexical Editor, Draf
       let takeoverActive = true
       const disposeBodyTakeover = runtime.slots.register({
         name: 'conversation.session.body',
-        id: 'test-body-takeover',
         priority: 100,
         select: () => (takeoverActive ? { ok: true } : null),
       }, () => <div data-testid="body-takeover-probe" />)

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionEventLikeEntry, SessionEventSource, SessionEventWindow } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   DEFAULT_INACTIVE_DOCUMENT_BUDGET_BYTES, UiConversation,
@@ -33,12 +35,15 @@ function makeUserMessage(seq: number, text: string): SessionEventLikeEntry {
       type: 'user/message',
       seq: SessionSeq(seq),
       time: seq * 1000,
+      surfaceOp: 'append',
       data: {
+        role: 'user',
+        id: brandString<MessageId>(`u-${seq}`),
         source: { kind: 'user' },
         content: [{ type: 'text', text }],
       },
     },
-  } as SessionEventLikeEntry
+  }
 }
 
 function createFakeFeed(initialEntries: readonly SessionEventLikeEntry[] = []): {
@@ -54,7 +59,7 @@ function createFakeFeed(initialEntries: readonly SessionEventLikeEntry[] = []): 
     revision,
     entries,
     hasMore,
-    change: { kind: 'replace' },
+    change: { kind: 'replace', entries },
   })
   return {
     source: store,
@@ -73,7 +78,7 @@ function createFakeFeed(initialEntries: readonly SessionEventLikeEntry[] = []): 
       revision += 1
       hasMore = nextHasMore
       entries = [...next]
-      store.set({ revision, entries, hasMore, change: { kind: 'replace' } })
+      store.set({ revision, entries, hasMore, change: { kind: 'replace', entries: next } })
     },
   }
 }
@@ -140,7 +145,7 @@ describe('ConversationDocument 32 MiB pure-data pool', () => {
 
       const doc = uiConversation.binding(binding)
       doc.activate('test-view')
-      const firstView = doc.target('test-view' as never).getSnapshot() as Array<{ key: string; data: string }>
+      const firstView = doc.target('test-view' as never).getSnapshot() as unknown as Array<{ key: string; data: string }>
       expect(firstView).toHaveLength(1)
       expect(firstView[0]?.data).toBe('hello warm document')
       expect(startSpy).toHaveBeenCalledTimes(1)

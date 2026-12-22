@@ -1120,3 +1120,48 @@ test('P1-1: Nightly Gate (--verify-gate --platform nightly) enforces all 10 Nigh
     rmSync(tmpDir, { recursive: true, force: true })
   }
 })
+
+test('I-03 + wisle-shipped scope: PR harness edits preserve subset monotonicity against fallbackFull and exclude upstream-only suites', () => {
+  const realGraph = buildUnifiedGraph({ rootDir: process.cwd(), scanSource: true })
+  const inventory = discoverTestInventory({ rootDir: process.cwd() })
+
+  const prPlan = createPlan(
+    { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' },
+    {
+      paths: [
+        'vendor/deepseek-harness/packages/client/ui-primitives/src/client/markdown/CodeBlock.tsx',
+        'vendor/deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts',
+      ],
+      graph: realGraph,
+      inventory,
+    },
+  )
+  const fallbackPlan = createPlan(
+    { intent: 'pull_request', baseSha: 'abc1234', headSha: 'def5678' },
+    {
+      paths: [
+        'vendor/deepseek-harness/packages/client/ui-primitives/src/client/markdown/CodeBlock.tsx',
+        'vendor/deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts',
+        'package-lock.json',
+      ],
+      graph: realGraph,
+      inventory,
+    },
+  )
+
+  const prLinux = new Set([...prPlan.shards['linux-source'], ...prPlan.shards['linux-built']].flatMap((s) => s.testIds))
+  const fbLinux = new Set([...fallbackPlan.shards['linux-source'], ...fallbackPlan.shards['linux-built']].flatMap((s) => s.testIds))
+  const prWin = new Set([...prPlan.shards['windows-source'], ...prPlan.shards['windows-native']].flatMap((s) => s.testIds))
+  const fbWin = new Set([...fallbackPlan.shards['windows-source'], ...fallbackPlan.shards['windows-native']].flatMap((s) => s.testIds))
+
+  for (const id of prLinux) {
+    assert.ok(fbLinux.has(id), `Linux monotonicity violated for ${id}`)
+    assert.equal(classifyTestFile(id).scope, 'wisle-shipped', `upstream-only leaked into Linux shard: ${id}`)
+  }
+  for (const id of prWin) {
+    assert.ok(fbWin.has(id), `Windows monotonicity violated for ${id}`)
+    assert.equal(classifyTestFile(id).scope, 'wisle-shipped', `upstream-only leaked into Windows shard: ${id}`)
+  }
+  assert.equal(prLinux.has('packages/session/session-persistence-sqlite/tests/persistence.spec.ts'), false)
+  assert.equal(prWin.has('packages/session/session-persistence-sqlite/tests/persistence.spec.ts'), false)
+})

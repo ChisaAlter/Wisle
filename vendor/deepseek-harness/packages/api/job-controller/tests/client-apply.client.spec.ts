@@ -165,7 +165,11 @@ describe('Job Controller Client apply', () => {
     ctx.reflect.provide('remote.job', job)
     await ctx.plugin(JobClient)
     await flush()
-    // Global feed is already open at boot before any session watches.
+    // Mounting the service does not eagerly issue job/list RPCs until explicitly prewarmed or watched.
+    expect(rowsCalls).toEqual([])
+    ctx.jobs.prewarmGlobalFeed?.()
+    await flush()
+    // Global feed opens once when prewarmed.
     expect(rowsCalls).toEqual([{}])
     // Switching across sessions opens 0 additional job/list streams.
     const stop1 = ctx.jobs.watchRows('session-1' as SessionId)

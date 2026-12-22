@@ -1,13 +1,27 @@
 // @vitest-environment jsdom
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
 import { en, zh } from '../src/client/markdown/locales.ts'
 import type { DocumentContent } from '../src/client/document/contract.ts'
+import { installHighlightWorkerStub } from '../../ui-primitives/tests/highlight-worker-stub.client.ts'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+vi.mock('../../ui-primitives/src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
+
+let restoreWorker: (() => void) | undefined
+
+beforeEach(() => {
+  restoreWorker = installHighlightWorkerStub()
+})
+
+afterEach(() => {
+  cleanup()
+  restoreWorker?.()
+  restoreWorker = undefined
+  vi.restoreAllMocks()
+})
 
 function content(pageTexts: readonly string[], eof: boolean): DocumentContent {
   let offset = 1
@@ -81,12 +95,15 @@ describe('MarkdownBody', () => {
     expect(view.container.querySelector('pre')?.textContent).toBe('const answer = 42')
   })
 
-  it('retains the Markdown and highlighted fence elements as pages extend and close a fence', () => {
+  it('retains the Markdown and highlighted fence elements as pages extend and close a fence', async () => {
     const first = '# Notes\n\nIntroduction.\n\n```ts\nconst first = 1'
     const second = 'const second = 2\n```\n\nFollowing paragraph.'
     const view = render(<MarkdownBody {...props(content([first], false))} />)
     const document = view.container.querySelector('[data-document-markdown]')
     const heading = view.getByRole('heading', { name: 'Notes' })
+    await waitFor(() => {
+      expect(view.container.querySelector('pre.shiki .line')?.textContent).toBe('const first = 1')
+    })
     const code = view.container.querySelector('pre.shiki')
     const firstLine = code?.querySelector('.line')
     expect(firstLine?.textContent).toBe('const first = 1')
@@ -97,7 +114,9 @@ describe('MarkdownBody', () => {
     expect(view.container.querySelectorAll('pre')).toHaveLength(1)
     expect(view.container.querySelector('pre.shiki')).toBe(code)
     expect(code?.querySelector('.line')).toBe(firstLine)
-    expect(code?.textContent).toBe('const first = 1\nconst second = 2')
+    await waitFor(() => { expect(code?.textContent).toBe('const first = 1\nconst second = 2') })
+    expect(view.container.querySelector('pre.shiki')).toBe(code)
+    expect(code?.querySelector('.line')).toBe(firstLine)
     expect(view.getByText('Following paragraph.')).toBeDefined()
 
     view.rerender(<MarkdownBody {...props(content([first, second], true))} />)

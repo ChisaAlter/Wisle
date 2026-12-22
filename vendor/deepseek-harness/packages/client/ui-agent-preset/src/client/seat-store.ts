@@ -128,7 +128,7 @@ export class AgentPresetSeatController {
     const session = this.currentSession()
     this.set({
       options: snapshot.options,
-      current: this.staged.id ?? (session === undefined ? this.fallback : presetOf(session) ?? ''),
+      current: this.shown(session),
       error: typeof error === 'object' ? error : null,
       introduce: this.staged.introduce,
     })
@@ -148,7 +148,15 @@ export class AgentPresetSeatController {
    */
   async load(): Promise<void> {
     if (this.roster !== undefined) {
+      const generation = ++this.loadGeneration
       await this.roster.ensureLoaded()
+      if (generation !== this.loadGeneration) return
+      const session = this.currentSession()
+      if (session !== undefined && presetOf(session) === undefined && this.composed?.sessionId !== session.id) {
+        const preset = await this.readComposed(session.id)
+        if (generation !== this.loadGeneration) return
+        this.composed = preset === undefined ? undefined : { sessionId: session.id, preset }
+      }
       await this.syncFromRoster()
       return
     }

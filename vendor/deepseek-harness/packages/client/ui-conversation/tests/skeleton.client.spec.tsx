@@ -1,7 +1,7 @@
 import { createComposerFileIntake } from '../src/client/input/file-intake.ts'
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
-import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { GlobalStandardProps, PropsRuntime, SessionMaybeStandardProps, SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -323,8 +323,6 @@ function mount(
           SessionProvider={({ children }) => children}
           useSession={useSession}
           useConversation={useConversation}
-          useChat={unusedView}
-          useTrajectory={unusedView}
           useConversationViews={useConversationViews}
           useInspectCall={selector => selector(undefined)}
           useInspectRequest={selector => selector(undefined)}
@@ -422,19 +420,16 @@ function mount(
       )
       : (opts?.fallback ?? null)
   )) as ConversationContentProps['renderSlotChain']
-  const SessionProvider: ConversationContentProps['SessionProvider'] = ({ children }) => children
+  const SessionProvider: SessionProviderComponent = ({ children }) => children
   const moveDraft = vi.fn<WorkspaceSessionAdopter>()
   const renderFactorySlot = ((_name: string, input: ConversationContentInputProps, factoryOptions?: {
     slots?: Record<string, (props: never) => ReactNode>
   }) => {
     if (options.headerOnly) return null
-    const common: ConversationViewsProps = {
-      sessionId: activeId,
+    const common: Omit<ConversationContentProps, keyof ConversationContentInputProps | 'useFactorySlot'> = {
       SessionProvider,
       useSession,
       useConversation,
-      useChat: unusedView,
-      useTrajectory: unusedView,
       useSessions: bindSnapshotSelector(sessions),
       usePanelInfo: selector => selector({ activePanelId: null }),
       useContextMenu: contextMenuHook(),
@@ -460,12 +455,14 @@ function mount(
       name === 'views' ? StableConversationViews : factoryOptions?.slots?.[name] ?? fallback
     )) as ConversationContentProps['useFactorySlot']
     return (
-      <FactoryViewsTestContext.Provider value={common}>
+      <FactoryViewsTestContext.Provider value={common as unknown as ConversationViewsProps}>
         <ConversationContent {...({ ...common, ...runtimeProps, ...input, useFactorySlot })} />
       </FactoryViewsTestContext.Provider>
     )
   }) as ConversationSlotProps['renderFactorySlot']
-  const runtimeProps: PropsRuntime<'main.conversation'> & Pick<ConversationSlotProps, 'SessionProvider'> = {
+  const runtimeProps: PropsRuntime<'main.conversation'> & Partial<SessionMaybeStandardProps> & {
+    SessionProvider: SessionProviderComponent
+  } = {
     usePanelInfo: selector => selector({ activePanelId: null }),
     sessionId,
     SessionProvider,
@@ -499,10 +496,10 @@ function mount(
     },
     rerender: (next?: Partial<ConversationSlotProps>) => {
       if (next && 'useInput' in next && next.useInput !== undefined) {
-        (runtimeProps as { useInput: ConversationSlotProps['useInput'] }).useInput = next.useInput
+        runtimeProps.useInput = next.useInput
       }
       if (next && 'sessionId' in next) {
-        (runtimeProps as { sessionId: ConversationSlotProps['sessionId'] }).sessionId = next.sessionId
+        runtimeProps.sessionId = next.sessionId
       }
       view.rerender(<ConversationMainPanel {...props} {...next} />)
     },

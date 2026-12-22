@@ -1094,7 +1094,7 @@ describe('WorkspaceBrowser', () => {
 
   it('selects the parent and then the remote scratch row on atomic main-view changes without a new catalog', () => {
     const child = summary('side', 0, { origin: 'side', parentId: sid('parent') })
-    const remote = summary('scratch', 1, { cwd: '/remote/scratch' })
+    const remote = summary('remote-scratch', 1, { cwd: '/remote/scratch' })
     const main = createSnapshotStore<SessionId | undefined>(child.id)
     const b = mount({
       useSessions: hook(sessionState([summary('parent', 2), remote, child])),
@@ -1104,12 +1104,12 @@ describe('WorkspaceBrowser', () => {
     act(() => { b.store.actions.setGroupBy('flat') })
     const selected = (name: string) => screen.getByText(name).closest('[role="treeitem"]')?.getAttribute('aria-selected')
     expect(selected('parent')).toBe('true')
-    expect(selected('scratch')).toBe('false')
+    expect(selected('remote-scratch')).toBe('false')
     act(() => { main.set(remote.id) })
     expect(selected('parent')).toBe('false')
-    expect(selected('scratch')).toBe('true')
+    expect(selected('remote-scratch')).toBe('true')
     act(() => { main.set(undefined) })
-    expect(selected('scratch')).toBe('false')
+    expect(selected('remote-scratch')).toBe('false')
   })
 
   it('covers the current session and a parent with a running child', () => {

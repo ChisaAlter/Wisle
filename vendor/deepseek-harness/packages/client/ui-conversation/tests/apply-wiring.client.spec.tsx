@@ -51,7 +51,7 @@ function entry(
   runtime: SlotTestRuntime,
   key: 'main.conversation' | 'conversation.session' | 'conversation.session.header',
 ) {
-  return runtime.slots.entries(key)[0] as { store?: unknown } | undefined
+  return runtime.slots.entries(key)[0] as { store?: unknown; inject?: (...args: never[]) => unknown } | undefined
 }
 
 describe('target-neutral Conversation apply wiring', () => {
