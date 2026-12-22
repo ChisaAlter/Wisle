@@ -1,6 +1,6 @@
 /** Floating Session panel in the Chat View's aside: unified roster of custom environment/context sections and live activity sections. */
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState, type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
 import {
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconDragHandleOutlineRegular,
@@ -68,11 +68,16 @@ function useOverlayDismissal(panel: { readonly current: HTMLElement | null }, op
  * @param toggleId - id of the Session's toggle.
  * @returns focus handlers for the panel element.
  */
-function useFocusReturn(hidden: boolean, toggleId: string): {
+function useFocusReturn(hidden: boolean, toggleId: string, sessionId: string): {
   readonly onFocus: () => void
   readonly onBlur: (event: FocusEvent<HTMLElement>) => void
 } {
   const inside = useRef(false)
+  const seenSession = useRef(sessionId)
+  if (seenSession.current !== sessionId) {
+    seenSession.current = sessionId
+    inside.current = false
+  }
   useEffect(() => {
     if (!hidden || !inside.current) return
     inside.current = false
@@ -162,10 +167,19 @@ function motionAfter(
  * @param moveSection - moves a section beside another.
  * @returns the section being dragged, where it would land, and the handlers for a section and its drag handle.
  */
-function useSectionReorder(moveSection: (id: string, target: string, placement: DropTarget['placement']) => void) {
+function useSectionReorder(
+  moveSection: (id: string, target: string, placement: DropTarget['placement']) => void,
+  sessionId: string,
+) {
   const preview = useRowDragPreview(css.dragPreview as string)
   const [dragged, setDragged] = useState<string>()
   const [target, setTarget] = useState<DropTarget>()
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setDragged(undefined)
+    setTarget(undefined)
+  }
   const end = (): void => {
     setDragged(undefined)
     setTarget(undefined)
@@ -249,11 +263,49 @@ function ActiveSessionPanel({
   createProbeRef, closeOverlay, moveSection, renderSlot, useContextMenu, useMediaQuery, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
-  // One ref lifecycle for this mounted panel: the entry remounts with its Session, so the Session is fixed.
-  const [probeRef] = useState(() => createProbeRef(sessionId, probe))
+  // Rebinding panel: keep one probe ref per bound Session (so same-Session
+  // rerenders never churn ResizeObserver), and mint a fresh ref when the
+  // Session changes so React detaches the previous Session's probe ownership
+  // and attaches the next one on the same DOM span without remounting.
+  const [probeSeat, setProbeSeat] = useState(() => ({
+    sessionId,
+    ref: createProbeRef(sessionId, probe),
+  }))
+  if (probeSeat.sessionId !== sessionId) {
+    setProbeSeat({ sessionId, ref: createProbeRef(sessionId, probe) })
+  }
+  const probeElementRef = useRef<HTMLSpanElement | null>(null)
+  const probeRef = useCallback((element: HTMLSpanElement | null): void => {
+    probeElementRef.current = element
+    probeSeat.ref(element)
+  }, [probeSeat])
   const fits = useProbes(probes => probes.get(probe) === true)
   const presentation = useVisibility(visibility => presentationOf(fits, visibility, sessionId))
   const docks = useVisibility(visibility => visibility.pinned.includes(sessionId))
+  // Mirror reserve state directly onto the enclosing Conversation body instead
+  // of using a `:has(.dockProbe[data-session-panel-reserve])` CSS rule, which
+  // otherwise forces Blink to track `:has()` invalidations across every body
+  // mutation.
+  useLayoutEffect(() => {
+    const probeEl = probeElementRef.current
+    const host = probeEl?.closest<HTMLElement>('[data-conversation-content]') ?? null
+    if (host === null) return
+    const hasOtherReserve = (): boolean => {
+      for (const node of host.querySelectorAll('[data-session-panel-probe][data-session-panel-reserve]')) {
+        if (node !== probeEl) return true
+      }
+      return false
+    }
+    if (docks) {
+      if (!host.hasAttribute('data-session-panel-reserve')) host.setAttribute('data-session-panel-reserve', '')
+      return () => {
+        if (!hasOtherReserve()) host.removeAttribute('data-session-panel-reserve')
+      }
+    }
+    if (host.hasAttribute('data-session-panel-reserve') && !hasOtherReserve()) {
+      host.removeAttribute('data-session-panel-reserve')
+    }
+  }, [docks])
   const sections = useSections(entries => entries)
   const itemsByActivity = useActivityItems(bySession => bySession.get(sessionId))
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -278,7 +330,15 @@ function ActiveSessionPanel({
   const autoCollapsed = selectAutoCollapsedSections(activityEntries, ACTIVITY_PANEL_FOLD_THRESHOLD)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
   const [motion, setMotion] = useState<PanelMotion>({ presentation, fits })
-  if (motion.presentation !== presentation || motion.fits !== fits) setMotion(motionAfter(motion, presentation, fits, reducedMotion))
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setExpandedSections({})
+    setCollapsedSections({})
+    setMotion({ presentation, fits })
+  } else if (motion.presentation !== presentation || motion.fits !== fits) {
+    setMotion(motionAfter(motion, presentation, fits, reducedMotion))
+  }
   const rendered = presentation === 'hidden' && motion.leaving !== undefined ? motion.leaving : presentation
   const owner = useMemo((): SessionPanelSectionOwnerProps | undefined => rendered === 'hidden'
     ? undefined
@@ -286,8 +346,8 @@ function ActiveSessionPanel({
   [rendered, dismissOverlay])
   useEffect(() => watchActivityItems(sessionId), [sessionId, watchActivityItems])
   useOverlayDismissal(panel, presentation === 'overlay', toggleElementId(sessionId), dismissOverlay)
-  const focus = useFocusReturn(presentation === 'hidden', toggleElementId(sessionId))
-  const reorder = useSectionReorder(moveSection)
+  const focus = useFocusReturn(presentation === 'hidden', toggleElementId(sessionId), sessionId)
+  const reorder = useSectionReorder(moveSection, sessionId)
   const endMotion = useCallback((event: AnimationEvent<HTMLElement>): void => {
     // Rows animate too, and their events bubble; only the panel's own animation ends its entrance or exit.
     if (event.target === event.currentTarget) setMotion(current => ({ presentation: current.presentation, fits: current.fits }))
@@ -321,7 +381,7 @@ function ActiveSessionPanel({
             const sectionCollapsed = collapsedSections[section.id] === true
             return (
               <section
-                key={section.id}
+                key={titleId}
                 className={css.section}
                 aria-labelledby={titleId}
                 data-session-panel-section={section.id}

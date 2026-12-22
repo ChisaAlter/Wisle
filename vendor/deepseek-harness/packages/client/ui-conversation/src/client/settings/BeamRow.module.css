@@ -38,6 +38,27 @@
   gap: 8px;
 }
 
+.modelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 0 0 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.modelRow .rowText {
+  flex: 1 1 200px;
+  padding-right: 0;
+}
+
+.modelSelect {
+  min-width: 0;
+  max-width: min(240px, 100%);
+  margin-left: auto;
+}
+
 .settingsButton {
   display: inline-flex;
   align-items: center;

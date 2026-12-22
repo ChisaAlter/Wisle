@@ -7,6 +7,7 @@
 
 const { PLATFORM_IPC, platformBounds } = require('./platform-view');
 const { createRegisterIpc } = require('./ipc-register');
+const { hostViewBounds } = require('./host-view-bounds');
 
 function matchesOrigin(/** @type {unknown} */ frameUrl, /** @type {unknown} */ expectedOrigin) {
   if (typeof expectedOrigin !== 'string' || expectedOrigin.trim() === '') return false;
@@ -37,6 +38,8 @@ function registerPlatformIpc({ ipcMain, platformView, refreshSession, getHarness
     return getMainWindow();
   };
   const registerChannel = createRegisterIpc(ipcMain);
+  /** @type {{ bounds: Electron.Rectangle } | undefined} */
+  let pendingOpen;
   registerChannel({
     channel: PLATFORM_IPC.bootstrap,
     // bootstrap() owns the sender contract internally (it resolves
@@ -50,24 +53,34 @@ function registerPlatformIpc({ ipcMain, platformView, refreshSession, getHarness
   registerChannel({
     channel: PLATFORM_IPC.open,
     authorize: assertProductDoc,
-    handler: async (_event, owner, page, bounds) => {
+    handler: async (/** @type {Electron.IpcMainInvokeEvent} */ event, owner, page, bounds) => {
       if (page !== 'usage' && page !== 'top-up') throw new Error('dshd platform: invalid page');
-      await refreshSession?.();
-      const view = getHarnessView();
-      return platformView.open(owner, page, platformBounds(bounds), {
-        ownerContents: view?.webContents,
-      });
+      const request = { bounds: platformBounds(bounds) };
+      pendingOpen = request;
+      try {
+        await refreshSession?.();
+        if (pendingOpen !== request || event.sender !== getHarnessView()?.webContents) return;
+        return platformView.open(owner, page, hostViewBounds(event.sender, request.bounds), {
+          ownerContents: event.sender,
+        });
+      } finally {
+        if (pendingOpen === request) pendingOpen = undefined;
+      }
     },
   });
   registerChannel({
     channel: PLATFORM_IPC.bounds,
     authorize: assertProductDoc,
-    handler: (_event, bounds) => { platformView.setBounds(platformBounds(bounds)); },
+    handler: (/** @type {Electron.IpcMainInvokeEvent} */ event, bounds) => {
+      const rect = platformBounds(bounds);
+      if (pendingOpen) pendingOpen.bounds = rect;
+      else platformView.setBounds(hostViewBounds(event.sender, rect));
+    },
   });
   registerChannel({
     channel: PLATFORM_IPC.close,
     authorize: assertProductDoc,
-    handler: () => { platformView.close(); },
+    handler: () => { pendingOpen = undefined; platformView.close(); },
   });
 
   // html[data-ds-theme-source] → nativeTheme.themeSource, so native chrome

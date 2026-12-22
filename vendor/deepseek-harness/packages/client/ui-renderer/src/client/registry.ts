@@ -23,6 +23,7 @@ import type {
   StandardSourceBinding, StoredFactory,
   StoreDecl, StoreFactory, StoredEntry, StoreInstanceLike,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { FreezeScopeBinding } from './bindings.tsx'
 import { SlotAssemblyError } from './errors.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -137,6 +138,8 @@ interface EntryFiber {
 
 /** cordis Service layer of the slot system; see the module doc for the split with SlotCore. */
 export class SlotRegistry extends Service {
+  /** Hold the active scope binding steady for hidden resident subtrees (e.g. LRU views). */
+  readonly FreezeScopeBinding = FreezeScopeBinding
   private readonly _core = new SlotCore()
   /** Store-instance axis: handle -> mounted scope, refcount, resolved instances. */
   private readonly _stores = new Map<EngineStoreHandle, StoreAxisRecord>()

@@ -89,7 +89,7 @@ function applyViewBounds(win, view, nativeMotion) {
   const [w, h] = win.getContentSize();
   const maximized = Boolean(nativeMotion?.isNativeWindowMaximized(win) ?? win.isMaximized?.());
   const fullscreen = Boolean(win.isFullScreen?.());
-  if (maximized || fullscreen || process.platform === 'darwin' || process.platform === 'win32') {
+  if (maximized || fullscreen || process.platform === 'darwin') {
     view.setBounds({ x: 0, y: TOPBAR_HEIGHT, width: Math.max(0, w), height: Math.max(0, h - TOPBAR_HEIGHT) });
     view.setBorderRadius?.(0);
     return;
@@ -307,10 +307,8 @@ function openMagpieWindow(options) {
   const win = new BrowserWindow(chromeOptions);
   activeWindow = win;
   bindThemeSubscription();
-  if (process.platform !== 'win32') {
-    chrome.markWindowTransparent?.(win);
-    nativeMotion.enableNativeWindowMotion(win);
-  }
+  chrome.markWindowTransparent?.(win);
+  nativeMotion.enableNativeWindowMotion(win);
   if (process.platform === 'darwin') {
     win.setWindowButtonPosition?.({ x: 16, y: 11 });
     win.setWindowButtonVisibility?.(true);

@@ -26,6 +26,10 @@
  * selection is unsettled, the trigger shows a spinner in place of its
  * chevron, and each row whose value that selection carries shows one in place
  * of its check mark.
+ * The seat registers with `residency: 'rebind'`: one mount follows Session
+ * switches, so the menu, query, focus marks, and notices reset when the
+ * `sessionId` seat changes, and a selection settling for a Session the seat
+ * has left neither closes nor announces anything here.
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
@@ -80,8 +84,9 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, setSessionOnly, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
-  ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'useMobile' | 'useDocumentPortal'> & PropsLocale<'model'>
+  { sessionId, locked, available, directory, load, select, setSessionOnly, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
+  ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'useMobile' | 'useDocumentPortal'>
+    & Partial<Pick<PropsRuntime<'conversation.input.model'>, 'sessionId'>> & PropsLocale<'model'>
     & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
 ) {
   const state = useSyncExternalStore(
@@ -101,6 +106,24 @@ export function ModelSelect(
   const lastActionRef = useRef<'load' | 'select'>('load')
   const [toast, setToast] = useState<{ seq: number; text: string; catalog?: boolean } | null>(null)
   const toastSeq = useRef(0)
+  // Rebinding seat: everything local belongs to the Session it was opened
+  // for, so a switch resets it during render (no frame shows the previous
+  // Session's menu or notice over the next Session's values).
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setOpen(false)
+    setPane(ROOT_PANE)
+    setQuery('')
+    setHighlightedIndex(null)
+    setSelectionFocus(false)
+    setToast(null)
+  }
+  const liveSession = useRef(sessionId)
+  useLayoutEffect(() => {
+    liveSession.current = sessionId
+    lastActionRef.current = 'load'
+  }, [sessionId])
   useEffect(() => {
     if (!open || lastActionRef.current !== 'load') return
     const text = [
@@ -515,7 +538,13 @@ export function ModelSelect(
     setSelectionFocus(true)
     triggerRef.current?.focus()
     closeAfterSelection()
-    void select(selection).then(settleSelection, rejectSelection)
+    // The outcome belongs to the Session it was submitted for; after a switch
+    // that Session's own store already carries it.
+    const origin = sessionId
+    void select(selection).then(
+      (result) => { if (liveSession.current === origin) settleSelection(result) },
+      () => { if (liveSession.current === origin) rejectSelection() },
+    )
   }
 
   const choose = (selection: ModelSelection): void => {

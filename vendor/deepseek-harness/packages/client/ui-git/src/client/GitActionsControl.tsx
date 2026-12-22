@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
@@ -52,6 +52,76 @@ const GIT_INIT_EVENT = 'dshd-git-init'
 /** Must match ui-layout's TITLEBAR_PENDING_ROOM_ATTR; client packages cannot share a value export. */
 const TITLEBAR_PENDING_ROOM_ATTR = 'data-titlebar-pending-room'
 
+/** Active git toolbars watching capsule label transitions via one shared document listener. */
+const watchedToolbars = new Set<HTMLElement>()
+const toolbarAnimating = new WeakMap<HTMLElement, Map<Element, boolean>>()
+let labelRoomDoc: Document | undefined
+
+function labelRoom(label: Element, expanding: boolean): number | null {
+  const clip = label.firstElementChild
+  const text = clip === null ? null : clip.firstElementChild
+  if (clip === null || text === null) return null
+  const clipWidth = clip.getBoundingClientRect().width
+  return expanding ? Math.max(0, text.getBoundingClientRect().width - clipWidth) : -clipWidth
+}
+
+function refreshToolbarRoom(toolbar: HTMLElement): void {
+  const animating = toolbarAnimating.get(toolbar)
+  if (animating === undefined) return
+  let room = 0
+  for (const [label, expanding] of animating) {
+    if (!toolbar.contains(label)) {
+      animating.delete(label)
+      continue
+    }
+    room += labelRoom(label, expanding) ?? 0
+  }
+  if (room !== 0) toolbar.setAttribute(TITLEBAR_PENDING_ROOM_ATTR, String(room))
+  else toolbar.removeAttribute(TITLEBAR_PENDING_ROOM_ATTR)
+}
+
+function labelTransitionTarget(event: Event): Element | null {
+  return event instanceof TransitionEvent
+    && event.propertyName === 'grid-template-columns'
+    && event.target instanceof Element
+    ? event.target
+    : null
+}
+
+function onToolbarTransitionRun(event: Event): void {
+  if (watchedToolbars.size === 0) return
+  const label = labelTransitionTarget(event)
+  for (const toolbar of watchedToolbars) {
+    if (event.target instanceof Node && !toolbar.contains(event.target)) continue
+    if (label !== null) {
+      const room = labelRoom(label, true)
+      if (room !== null) toolbarAnimating.get(toolbar)?.set(label, room > 0)
+    }
+    refreshToolbarRoom(toolbar)
+  }
+}
+
+function onToolbarTransitionSettle(event: Event): void {
+  if (watchedToolbars.size === 0) return
+  const label = labelTransitionTarget(event)
+  for (const toolbar of watchedToolbars) {
+    if (event.target instanceof Node && !toolbar.contains(event.target)) continue
+    if (label !== null) toolbarAnimating.get(toolbar)?.delete(label)
+    refreshToolbarRoom(toolbar)
+  }
+}
+
+function ensureLabelRoomListeners(doc: Document): void {
+  if (labelRoomDoc === doc) return
+  labelRoomDoc?.removeEventListener('transitionrun', onToolbarTransitionRun)
+  labelRoomDoc?.removeEventListener('transitionend', onToolbarTransitionSettle)
+  labelRoomDoc?.removeEventListener('transitioncancel', onToolbarTransitionSettle)
+  doc.addEventListener('transitionrun', onToolbarTransitionRun)
+  doc.addEventListener('transitionend', onToolbarTransitionSettle)
+  doc.addEventListener('transitioncancel', onToolbarTransitionSettle)
+  labelRoomDoc = doc
+}
+
 /**
  * While a capsule label animates its clip open or closed (GitLabel.module.css
  * grid-template-columns), announce on the toolbar how many px the cluster
@@ -59,62 +129,18 @@ const TITLEBAR_PENDING_ROOM_ATTR = 'data-titlebar-pending-room'
  * while expanding, negative while collapsing. ui-layout concedes that room up
  * front and holds it until the transitions settle instead of republishing
  * the conversation reserve every animation frame.
+ * Listeners live once on the owner document so toolbar remounts across session
+ * switches add and remove zero DOM listeners.
  * @param toolbar - the split-button toolbar owning the capsule labels.
- * @returns a disposer removing the listeners and the attribute.
+ * @returns a disposer unregistering the toolbar and clearing the attribute.
  */
 function watchLabelRoom(toolbar: HTMLElement): () => void {
-  // Animating labels → true while the transition grows them. Direction is
-  // sampled at transitionrun: an expanding label's text is wider than its
-  // clip, a collapsing one's clip still covers it.
-  const animating = new Map<Element, boolean>()
-  // .label > .clip > .text (GitLabel.module.css): the text keeps its
-  // max-content width while the grid track animates the clip open or closed.
-  const labelRoom = (label: Element, expanding: boolean): number | null => {
-    const clip = label.firstElementChild
-    const text = clip === null ? null : clip.firstElementChild
-    if (clip === null || text === null) return null
-    const clipWidth = clip.getBoundingClientRect().width
-    return expanding ? Math.max(0, text.getBoundingClientRect().width - clipWidth) : -clipWidth
-  }
-  const refresh = (): void => {
-    let room = 0
-    for (const [label, expanding] of animating) {
-      if (!toolbar.contains(label)) {
-        animating.delete(label)
-        continue
-      }
-      room += labelRoom(label, expanding) ?? 0
-    }
-    if (room !== 0) toolbar.setAttribute(TITLEBAR_PENDING_ROOM_ATTR, String(room))
-    else toolbar.removeAttribute(TITLEBAR_PENDING_ROOM_ATTR)
-  }
-  const labelTransition = (event: Event): Element | null => (
-    event instanceof TransitionEvent
-      && event.propertyName === 'grid-template-columns'
-      && event.target instanceof Element
-      ? event.target
-      : null
-  )
-  const onRun = (event: Event): void => {
-    const label = labelTransition(event)
-    if (label !== null) {
-      const room = labelRoom(label, true)
-      if (room !== null) animating.set(label, room > 0)
-    }
-    refresh()
-  }
-  const onSettle = (event: Event): void => {
-    const label = labelTransition(event)
-    if (label !== null) animating.delete(label)
-    refresh()
-  }
-  toolbar.addEventListener('transitionrun', onRun)
-  toolbar.addEventListener('transitionend', onSettle)
-  toolbar.addEventListener('transitioncancel', onSettle)
+  ensureLabelRoomListeners(toolbar.ownerDocument)
+  toolbarAnimating.set(toolbar, new Map())
+  watchedToolbars.add(toolbar)
   return () => {
-    toolbar.removeEventListener('transitionrun', onRun)
-    toolbar.removeEventListener('transitionend', onSettle)
-    toolbar.removeEventListener('transitioncancel', onSettle)
+    watchedToolbars.delete(toolbar)
+    toolbarAnimating.delete(toolbar)
     toolbar.removeAttribute(TITLEBAR_PENDING_ROOM_ATTR)
   }
 }
@@ -303,7 +329,7 @@ export function GitActionsControl(props: GitActionsProps): ReactNode {
   return <GitActions {...props} />
 }
 
-function GitActions({
+const GitActions = memo(function GitActions({
   density = 'full',
   managedSession,
   usePanelInfo,
@@ -335,7 +361,14 @@ function GitActions({
     // A presented working directory (a Project's repository) outranks the
     // Session's own cwd, matching the terminal and open-in-app targets;
     // multi-project Whale/Bot sessions expose no titlebar Git target.
-    const mainView = Object.values(s.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
+    let mainView
+    for (const id of s.ids) {
+      const candidate = s.byId[id]
+      if ((candidate?.retainedBy.mainView ?? 0) > 0) {
+        mainView = candidate
+        break
+      }
+    }
     return sessionTitlebarWorkingDirectory(mainView, s.byId)
   })
   const showChrome = useTitlebarGit(value => value)
@@ -1188,4 +1221,4 @@ function GitActions({
       />
     </>
   )
-}
+})

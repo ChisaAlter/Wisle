@@ -125,25 +125,14 @@ export function NextPromptRow({
         />
       </div>
       {enabled && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            marginTop: 12,
-            paddingTop: 12,
-            paddingLeft: 12,
-            borderTop: '0.5px solid var(--dsw-alias-border-l1)',
-          }}
-        >
+        <div className={css.modelRow}>
           <div className={css.rowText}>
             <div className={css.title} id={modelTitleId} style={{ fontSize: 13 }}>
               {t('settings.nextPrompt.model.label')}
             </div>
             <div className={css.desc} id={modelHintId}>{t('settings.nextPrompt.model.hint')}</div>
           </div>
-          <div style={{ flex: 'none', maxWidth: 240 }}>
+          <div className={css.modelSelect}>
             <SettingsSelect
               variant="inline"
               size="sm"

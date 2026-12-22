@@ -16,6 +16,14 @@
       "kind": "source",
       "origin": "desktop-owned"
     },
+    "dsh-continuous-mode": {
+      "kind": "source",
+      "origin": "https://github.com/KaFuuChino2006/dsh-continuous-mode v1.13.2 (MIT; desktop fork deltas in DESKTOP-FORK.md)",
+      "source": {
+        "repo": "https://github.com/KaFuuChino2006/dsh-continuous-mode",
+        "version": "1.13.2"
+      }
+    },
     "dsh-deepseek-tools": {
       "kind": "source",
       "origin": "desktop-owned"
@@ -73,7 +81,7 @@
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "12caec0a413d8ca13e187327c37839cd4f4b1f77fa910bdeca7381e59da06e16"
+        "artifactHash": "f0e7e4d5dbd71103e5558dc91a0e83290ec5be66a6f89195e707de5104ebba4c"
       }
     },
     "dsh-platform-session": {
@@ -179,8 +187,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "fdde910e3e32d518c324fb6b136947a0d2cca86454a09d54b91507fb3b0df986",
-        "artifactHash": "ad4a647894869bfa4a05b5a8a28d3e9ef513d98854af42d2675a231fa666e378"
+        "sourceHash": "81ccfe68237ed2066f4fa7e4f6a06f0d67b7b1809c88b67f5313e662a701f4fd",
+        "artifactHash": "0f41ad188d3476b5ab353e103ac0bf6e924d782927b148e94d927ddb3b224eed"
       },
       "recordCommands": [
         [

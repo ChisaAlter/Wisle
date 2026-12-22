@@ -153,6 +153,7 @@ const AGGREGATED_ENDPOINTS = new Set([
 
 const CREATE_ENDPOINTS = new Set([
   'session/create',
+  'session/ensureBlank',
   'workspace/create',
 ]);
 
@@ -567,6 +568,7 @@ function extractIdRefs(endpoint, payload) {
     push('workspace', 'workspaceId', obj.workspaceId);
     push('workspace', 'beforeWorkspaceId', obj.beforeWorkspaceId);
     push('session', 'sessionId', obj.sessionId);
+    if (endpoint === 'session/ensureBlank') push('session', 'preferredSessionId', obj.preferredSessionId);
     push('session', 'agentId', obj.agentId);
     push('session', 'workspaceFileScopeId', obj.workspaceFileScopeId);
     push('session', 'childSessionId', obj.childSessionId);

@@ -27,6 +27,8 @@ interface ChatNodeSeatProps extends ChatNodeOwnerProps {
   readonly useChatNodeBottom: ChatFlowSlotProps['useChatNodeBottom']
   readonly deferCollapse: boolean
   readonly useGroupAction: ChatFlowSlotProps['useGroupAction']
+  /** Whether a later user or steering message exists in the transcript flow. */
+  readonly hasLaterUser?: boolean | undefined
 }
 
 type RoutedChatNodeOwner = {
@@ -52,6 +54,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, inspectRequest, forkAt,
   loadImage, useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
+  hasLaterUser = false,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
   const node = useChatNode(nodeKey)
@@ -160,6 +163,14 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   // distribute an object containing a union into a union of objects itself.
   const routedOwner = { ...owner, node: routedNode } as RoutedChatNodeOwner
   const flowKey = groupPart === undefined || groupPart === 'response' ? routedNode.key : JSON.stringify([routedNode.key, groupPart])
+  const isTurnProcessEmpty = routedNode.kind === 'turn-process'
+    && ((routedNode.location.kind !== 'turn' && routedNode.location.kind !== 'step')
+      || routedNode.location.turn.status !== 'closed')
+  const isAssistantEmpty = routedNode.kind === 'assistant-step'
+    && routedNode.data.status === 'settled'
+    && !routedNode.data.blocks.some(block => block.kind !== 'tool-call')
+  const isSeatEmpty = isTurnProcessEmpty || isAssistantEmpty
+  const isSteeringBatchStart = routedNode.kind === 'steering' && routedNode.data.batchStart === true
   return (
     <div
       ref={wrapperRef}
@@ -171,6 +182,9 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       data-chat-group-part={groupPart}
       data-chat-flow-kind={routedNode.kind}
       data-chat-turn={turn}
+      data-chat-empty={isSeatEmpty ? '' : undefined}
+      data-chat-steering-batch-start={isSteeringBatchStart ? '' : undefined}
+      data-has-later-user={hasLaterUser ? '' : undefined}
       data-turn-process-member={processMember || undefined}
       data-turn-process-hidden={processHidden || undefined}
     >

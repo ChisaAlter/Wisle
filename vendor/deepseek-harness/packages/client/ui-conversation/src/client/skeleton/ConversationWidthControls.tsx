@@ -1,24 +1,20 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import type { ConversationWidthControlsProps } from '../contract/slots.ts'
+import {
+  CONVERSATION_WIDTH_PREF_KEY, readConversationWidthPreference, resolveConversationContentWidth,
+  useSurfaceGeometry,
+} from './surface-geometry.ts'
 import css from './ConversationRoot.module.css'
 
 /** localStorage key for the dragged transcript width preference (px). */
-const WIDTH_PREF_KEY = 'dsh.conversation.contentWidth'
-/** Floor for a dragged content width; matches the layout center-column minimum. */
-const CONTENT_MIN = 640
-/** Horizontal room reserved for both handles and their safe edge zones. */
-const CONTENT_EDGE_BUDGET = 176
+const WIDTH_PREF_KEY = CONVERSATION_WIDTH_PREF_KEY
 const WHEEL_DELTA_LINE = 1
 const WHEEL_DELTA_PAGE = 2
 const FALLBACK_WHEEL_LINE_PX = 16
 
 /** Read a valid persisted width preference, or null when absent or corrupt. */
 export function readWidthPreference(): number | null {
-  if (typeof localStorage === 'undefined') return null
-  const raw = localStorage.getItem(WIDTH_PREF_KEY)
-  if (raw === null) return null
-  const value = Number(raw)
-  return Number.isFinite(value) && value > 0 ? value : null
+  return readConversationWidthPreference()
 }
 
 /** Read a width set by ComposerResizeHandles on the same Conversation body. */
@@ -31,9 +27,7 @@ function readComposerUserWidth(container: HTMLElement): number | null {
 
 /** Resolve the width displayed for one measured Conversation column. */
 export function resolveContentWidth(columnWidth: number, preference: number | null): number {
-  const max = Math.max(CONTENT_MIN, columnWidth - CONTENT_EDGE_BUDGET)
-  if (preference !== null) return Math.min(Math.max(preference, CONTENT_MIN), max)
-  return Math.max(680, Math.min(columnWidth * 0.64, 880))
+  return resolveConversationContentWidth(columnWidth, preference)
 }
 
 /**
@@ -189,36 +183,41 @@ function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
  * @returns two active-phase width handles, or no controls outside the active phase.
  */
 export function ConversationWidthControls({ container, phase }: ConversationWidthControlsProps) {
-  const publishWidths = useCallback((container: HTMLDivElement, column: number): void => {
-    // The axis registers these inputs without inheritance, so they belong on the body that derives from them.
-    const nextCol = `${column}px`
-    if (container.style.getPropertyValue('--dsh-conversation-column-width') !== nextCol) {
-      container.style.setProperty('--dsh-conversation-column-width', nextCol)
+  const surfaceGeometry = useSurfaceGeometry()
+  const publishWidths = useCallback((target: HTMLDivElement, column: number): void => {
+    if (surfaceGeometry !== null) {
+      surfaceGeometry.publishColumnWidths(column)
+      return
     }
-    const composerWidth = readComposerUserWidth(container)
+    const nextCol = `${column}px`
+    if (target.style.getPropertyValue('--dsh-conversation-column-width') !== nextCol) {
+      target.style.setProperty('--dsh-conversation-column-width', nextCol)
+    }
+    const composerWidth = readComposerUserWidth(target)
     if (composerWidth !== null) {
       const clamped = column > 0 ? Math.min(composerWidth, Math.max(248, column - 32)) : composerWidth
       const nextUser = `${clamped}px`
-      if (container.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
-        container.style.setProperty('--dsh-chat-user-width', nextUser)
+      if (target.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
+        target.style.setProperty('--dsh-chat-user-width', nextUser)
       }
       return
     }
     const preference = readWidthPreference()
     if (preference === null) {
-      if (container.style.getPropertyValue('--dsh-chat-user-width') !== '') {
-        container.style.removeProperty('--dsh-chat-user-width')
+      if (target.style.getPropertyValue('--dsh-chat-user-width') !== '') {
+        target.style.removeProperty('--dsh-chat-user-width')
       }
     } else {
       const nextUser = `${resolveContentWidth(column, preference)}px`
-      if (container.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
-        container.style.setProperty('--dsh-chat-user-width', nextUser)
+      if (target.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
+        target.style.setProperty('--dsh-chat-user-width', nextUser)
       }
     }
-  }, [])
+  }, [surfaceGeometry])
 
   useLayoutEffect(() => {
-    if (container === null) return
+    // Inside ConversationSurface, SurfaceGeometryController is the single ResizeObserver owner.
+    if (container === null || surfaceGeometry !== null) return
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         for (const size of entry.borderBoxSize) {
@@ -229,7 +228,7 @@ export function ConversationWidthControls({ container, phase }: ConversationWidt
     })
     observer.observe(container, { box: 'border-box' })
     return () => { observer.disconnect() }
-  }, [container, publishWidths])
+  }, [container, surfaceGeometry, publishWidths])
 
   const onStart = useCallback((): number => {
     if (container === null) return 680

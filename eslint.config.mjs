@@ -16,6 +16,7 @@ const CHECKED_FILES = [
   'vendor/dsh-remote/**/*.{js,mjs,cjs}',
   'vendor/dsh-shared/**/*.{js,mjs,cjs}',
   'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
+  'vendor/dsh-continuous-mode/**/*.{js,mjs}',
   'dsh-acp/**/*.{js,mjs,cjs}',
 ];
 
@@ -51,6 +52,9 @@ const NODE_ESM_FILES = [
   'vendor/dsh-cloud/lib/**/*.{js,mjs}',
   'vendor/dsh-cloud/scripts/**/*.mjs',
   'vendor/dsh-cloud/tests/**/*.{js,mjs}',
+  'vendor/dsh-continuous-mode/index.js',
+  'vendor/dsh-continuous-mode/lib/**/*.{js,mjs}',
+  'vendor/dsh-continuous-mode/tests/**/*.{js,mjs}',
   'dsh-acp/lib/**/*.{js,mjs}',
   'dsh-acp/tests/**/*.{js,mjs}',
   'dsh-acp/tools/**/*.{js,mjs}',
@@ -60,6 +64,7 @@ const NODE_ESM_FILES = [
 // client injected into the harness page through __ModuleLoader__.
 const BROWSER_SCRIPT_FILES = [
   'src/renderer/**/*.js',
+  'vendor/dsh-continuous-mode/client.js',
   'dsh-acp/client/**/*.js',
 ];
 
@@ -281,6 +286,7 @@ export default [
       'vendor/dsh-shared/**/*.{js,mjs,cjs}',
       'vendor/dsh-remote/**/*.{js,mjs,cjs}',
       'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
+      'vendor/dsh-continuous-mode/**/*.{js,mjs}',
       'dsh-acp/**/*.{js,mjs,cjs}',
     ],
     rules: {

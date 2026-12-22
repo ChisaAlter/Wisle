@@ -139,14 +139,31 @@ export function ComposerAttachments({
   const [preview, setPreview] = useState<ComposerImageAttachment | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  const canAcceptDropRef = useRef(canAcceptDrop)
+  canAcceptDropRef.current = canAcceptDrop
+  const onAddFilesRef = useRef(onAddFiles)
+  onAddFilesRef.current = onAddFiles
+  const readFileDragRef = useRef(readFileDrag)
+  readFileDragRef.current = readFileDrag
   const closePreview = useCallback(() => { setPreview(null) }, [])
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
   }, [attachments, preview])
 
   useEffect(() => {
-    return installDocumentDropEvents(canAcceptDrop, onAddFiles, dragDepth, setDragActive, readFileDrag)
-  }, [canAcceptDrop, onAddFiles, readFileDrag])
+    return installDocumentDropEvents(
+      canAcceptDropRef.current,
+      (files, directories) => { onAddFilesRef.current(files, directories) },
+      dragDepth,
+      setDragActive,
+      transfer => readFileDragRef.current(transfer),
+      {
+        getHostElement: () => anchorRef.current?.parentElement ?? null,
+        getCanAcceptDrop: () => canAcceptDropRef.current,
+      },
+    )
+  }, [])
 
   const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
     id: attachment.id,
@@ -166,6 +183,7 @@ export function ComposerAttachments({
 
   return (
     <>
+      <span ref={anchorRef} hidden />
       {dragActive && (
         <DropOverlay
           Portal={Portal}

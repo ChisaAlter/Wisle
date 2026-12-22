@@ -117,7 +117,7 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(workspaceSurface?.body).toMatch(/border-radius:\s*var\(--dsh-workspace-radius,[^;]+\);\s*corner-shape:\s*round;/)
   })
 
-  it('defines platform-concentric corner and SSOT topbar tokens in base.css without skin radius overrides', () => {
+  it('defines unified concentric corner and SSOT topbar tokens in base.css without platform or skin radius overrides', () => {
     const baseBlocks = parseRuleBlocks(baseThemeCss)
     const rootBlock = baseBlocks.find(block => block.selector === ':root')
     expect(rootBlock?.body).toMatch(/--dsh-desktop-topbar-height:\s*40px;/)
@@ -130,24 +130,15 @@ describe('AppFrame.module.css macOS desktopTabs parity', () => {
     expect(rootBlock?.body).toMatch(/--dsh-tab-radius:\s*var\(--dsw-radius-compact\);/)
 
     const winRule = baseBlocks.find(block =>
-      block.selector.includes("html[data-platform='win32']") && block.selector.includes('html[data-native-window-frame]'),
+      block.selector.includes("html[data-platform='win32']") || block.selector.includes('html[data-native-window-frame]'),
     )
-    expect(winRule?.body).toMatch(/--dsh-window-corner-radius:\s*8px;/)
-    expect(winRule?.body).toMatch(/--dsh-workspace-inset:\s*4px;/)
-    expect(winRule?.body).toMatch(/--dsh-workspace-radius:\s*8px;/)
+    expect(winRule).toBeUndefined()
 
     const maxRule = baseBlocks.find(block =>
-      block.selector.includes('html[data-window-maximized]') && block.selector.includes('html[data-fullscreen]')
-      && !block.selector.includes('win32') && !block.selector.includes('data-native-window-frame'),
+      block.selector.includes('html[data-window-maximized]') && block.selector.includes('html[data-fullscreen]'),
     )
     expect(maxRule?.body).toMatch(/--dsh-window-corner-radius:\s*0px;/)
     expect(maxRule?.body).toMatch(/--dsh-workspace-radius:\s*8px;/)
-
-    const winMaxRule = baseBlocks.find(block =>
-      block.selector.includes("html[data-platform='win32'][data-window-maximized]")
-      && block.selector.includes('html[data-native-window-frame][data-fullscreen]'),
-    )
-    expect(winMaxRule?.body).toMatch(/--dsh-workspace-radius:\s*8px;/)
 
     expect(skinsThemeCss).not.toMatch(/--dsh-workspace-radius\s*:/)
     expect(skinsThemeCss).not.toMatch(/--dsh-workspace-inset\s*:/)

@@ -1,25 +1,34 @@
 /**
- * The `ctx.jobs` client service: reference-counted streams over the `job`
- * namespace — one `job.list` roster stream per watched session and one
- * `job.follow` stream per observed job — so overlapping viewers share a
- * stream, rosters resume whole after a reconnect, and observations resume
- * from the model's cursor, plus the human kill passthrough over `job.kill`.
+ * The `ctx.jobs` client service: shares one connection-wide `job.list({})`
+ * global activity feed for owner sessions (eliminating per-session WS stream
+ * open/cancel churn on session switches), automatically falls back to
+ * per-session `job.list({ sessionId })` for session-scoped readers (such as
+ * LiveShare viewers), opens on-demand `job.follow` streams only when a user
+ * expands a job's output panel, and passes human kills through `job.kill`.
  * @module @deepseek-ai/dsh-api-job-controller/client/service
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { RemoteStreamCarrierError, type ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
-import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { remoteErrorOf, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from '../types.ts'
+import type {
+  JobKillRequest,
+  JobKillValue,
+  JobFollowFrame,
+  JobFollowRequest,
+  JobListFrame,
+  JobListRequest,
+  SessionJobActivitySummary,
+} from '../types.ts'
 import type { ClientJobsModel, JobsSource } from './model.ts'
 
 /** The generated `job` namespace face the stream runners drive. */
 export interface JobRemote {
   /**
    * Open one roster generation.
-   * @param request - the session whose visible set to mirror.
+   * @param request - the session whose visible set to mirror, or `{}` for the global feed.
    * @param signal - generation cancellation.
    * @returns the whole-set frame sequence of one generation.
    */
@@ -50,8 +59,9 @@ export interface IJobs {
   /** Rosters and per-job observation state. */
   readonly state: JobsSource
   /**
-   * Keep one session's roster current; reference-counted, so two watchers of
-   * the same session share one stream and the rows leave with the last.
+   * Keep one session's roster current; for owner clients, multiplexed over a
+   * single connection-wide global feed (0 WS open/cancel on session switch);
+   * for session-scoped readers (LiveShare viewers), reference-counted per session.
    * @param sessionId - the session whose visible jobs to mirror.
    * @returns stop function releasing this watcher's reference.
    */
@@ -73,6 +83,16 @@ export interface IJobs {
    * @returns the registry's admission, or the business/transport failure.
    */
   kill(sessionId: SessionId, id: JobId): Promise<RemoteResult<JobKillValue>>
+  /**
+   * Read the lightweight job activity summary for one session from the feed.
+   * @param sessionId - target session.
+   */
+  activitySummary?(sessionId: SessionId): SessionJobActivitySummary
+  /**
+   * Eagerly open the single connection-wide global job activity stream so the
+   * first session switch incurs zero extra stream opens or cancels.
+   */
+  prewarmGlobalFeed?(): void
 }
 
 /** One reference-counted stream. */
@@ -82,6 +102,32 @@ interface StreamEntry {
   dispose: () => Promise<void>
 }
 
+interface OptionalRemoteAccess {
+  whenAccess?(action: string, callback: () => () => void): () => void
+}
+
+function hasGlobalJobListAccess(ctx: Context): boolean {
+  const access = ctx.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
+  if (access === undefined || typeof access.whenAccess !== 'function') return true
+  let allowed = false
+  const stop = access.whenAccess('job/list', () => {
+    allowed = true
+    return () => {}
+  })
+  stop()
+  return allowed
+}
+
+function isAccessDeniedError(error: unknown): boolean {
+  const remoteErr = remoteErrorOf(error)
+  if (remoteErr !== undefined) {
+    const code = String(remoteErr.code).toLowerCase()
+    if (code.includes('access') || code.includes('denied') || code.includes('forbidden')) return true
+  }
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
+  return message.includes('access denied') || message.includes('liveshare') || message.includes('forbidden')
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** React-free client job rosters and observation control. */
@@ -89,28 +135,49 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Owns the bare jobs snapshot and the per-session and per-job streams. */
+/** Optional transport mode override for tests. */
+export interface ClientJobsOptions {
+  /** Override whether global `job/list({})` streaming is permitted. */
+  readonly canWatchGlobal?: () => boolean
+}
+
+/** Owns the bare jobs snapshot, the global or per-session roster streams, and per-job observation streams. */
 export class ClientJobs extends Service implements IJobs {
   readonly state: JobsSource
   private readonly rowsEntries = new Map<string, StreamEntry>()
   private readonly observations = new Map<string, StreamEntry>()
+  private readonly globalWatchRefs = new Map<string, { readonly sessionId: SessionId; refs: number }>()
+  private readonly canWatchGlobal: () => boolean
+  private globalFeed: { stopped: boolean; accepted: boolean; dispose: () => Promise<void> } | undefined
+  private sessionOnlyFallback = false
+  private disposed = false
 
   /**
    * @param ctx - client root Context.
    * @param remote - the Gateway stream factory plus the generated `job` namespace, both resolved by the caller.
    * @param model - shared client jobs model.
+   * @param options - optional global-feed policy.
    */
   constructor(
     ctx: Context,
     private readonly remote: JobsRemote,
     private readonly model: ClientJobsModel,
+    options: ClientJobsOptions = {},
   ) {
     super(ctx, 'jobs')
     this.state = model
+    this.canWatchGlobal = options.canWatchGlobal ?? (() => hasGlobalJobListAccess(ctx))
     ctx.effect(() => async () => {
-      const open = [...this.rowsEntries.values(), ...this.observations.values()]
+      this.disposed = true
+      const open = [
+        ...this.rowsEntries.values(),
+        ...this.observations.values(),
+        ...(this.globalFeed === undefined ? [] : [this.globalFeed]),
+      ]
       this.rowsEntries.clear()
       this.observations.clear()
+      this.globalWatchRefs.clear()
+      this.globalFeed = undefined
       for (const entry of open) entry.stopped = true
       // Cordis awaits an async disposer, so the fiber stays unloading until
       // every carrier iterator has closed and a successor plugin instance
@@ -124,13 +191,28 @@ export class ClientJobs extends Service implements IJobs {
     return this.remote.job.kill({ sessionId, jobId: id })
   }
 
+  activitySummary(sessionId: SessionId): SessionJobActivitySummary {
+    return this.model.activitySummary(sessionId)
+  }
+
+  /**
+   * Eagerly open the single connection-wide global job activity stream once
+   * owner access is ready (at workbench boot) so the first session switch
+   * incurs 0 WebSocket stream opens or cancels.
+   */
+  prewarmGlobalFeed(): void {
+    if (this.disposed || this.sessionOnlyFallback || !this.canWatchGlobal()) return
+    if (this.globalFeed === undefined || this.globalFeed.stopped) {
+      this.startGlobalRows()
+    }
+  }
+
   watchRows(sessionId: SessionId): () => void {
-    return this.acquire(
-      this.rowsEntries,
-      String(sessionId),
-      () => this.startRows(sessionId),
-      () => { this.model.rowsDropped(sessionId) },
-    )
+    if (this.disposed) return () => {}
+    if (this.sessionOnlyFallback || !this.canWatchGlobal()) {
+      return this.watchSessionRowsDirect(sessionId)
+    }
+    return this.watchRowsGlobal(sessionId)
   }
 
   observe(sessionId: SessionId | undefined, id: JobId): () => void {
@@ -139,6 +221,58 @@ export class ClientJobs extends Service implements IJobs {
       String(id),
       () => this.startObservation(sessionId, id),
       () => { this.model.observeStopped(id) },
+    )
+  }
+
+  private watchRowsGlobal(sessionId: SessionId): () => void {
+    const key = String(sessionId)
+    let tracked = this.globalWatchRefs.get(key)
+    if (tracked === undefined) {
+      tracked = { sessionId, refs: 1 }
+      this.globalWatchRefs.set(key, tracked)
+      this.model.watchSession(sessionId)
+    } else {
+      tracked.refs += 1
+    }
+    if (this.globalFeed === undefined || this.globalFeed.stopped) {
+      this.startGlobalRows()
+    }
+    let released = false
+    let fallbackRelease: (() => void) | undefined
+    const upgrader = (): void => {
+      if (released) return
+      fallbackRelease = this.watchSessionRowsDirect(sessionId)
+    }
+    this.fallbackUpgraders.add(upgrader)
+    const release = (): void => {
+      if (released) return
+      released = true
+      this.fallbackUpgraders.delete(upgrader)
+      if (fallbackRelease !== undefined) {
+        fallbackRelease()
+        fallbackRelease = undefined
+        return
+      }
+      const current = this.globalWatchRefs.get(key)
+      if (current === undefined) return
+      current.refs -= 1
+      if (current.refs > 0) return
+      this.globalWatchRefs.delete(key)
+      this.model.unwatchSession(sessionId)
+    }
+    return () => {
+      release()
+    }
+  }
+
+  private readonly fallbackUpgraders = new Set<() => void>()
+
+  private watchSessionRowsDirect(sessionId: SessionId): () => void {
+    return this.acquire(
+      this.rowsEntries,
+      String(sessionId),
+      () => this.startRows(sessionId),
+      () => { this.model.rowsDropped(sessionId) },
     )
   }
 
@@ -182,6 +316,55 @@ export class ClientJobs extends Service implements IJobs {
         cleared()
       })
     }
+  }
+
+  private startGlobalRows(): void {
+    const name = 'job global activity feed'
+    const stream = this.remote.$stream<JobListFrame>({
+      name,
+      open: signal => this.remote.job.list({}, signal),
+      ended: accepted => accepted
+        ? new RemoteStreamCarrierError(`${name} ended before release`)
+        : new Error(`${name} ended before its first frame`),
+    })
+    const feed = {
+      stopped: false,
+      accepted: false,
+      dispose: () => stream.dispose(),
+    }
+    this.globalFeed = feed
+    void (async () => {
+      try {
+        for await (const item of stream) {
+          feed.accepted = true
+          this.model.globalRowsReplaced(item.value.jobs)
+          item.accept()
+        }
+      } catch (error) {
+        if (!feed.stopped && !this.disposed) {
+          this.model.globalRowsDropped()
+          if (!feed.accepted && isAccessDeniedError(error)) {
+            this.activateSessionOnlyFallback()
+          }
+        }
+      } finally {
+        feed.stopped = true
+        if (this.globalFeed === feed) this.globalFeed = undefined
+        void feed.dispose()
+      }
+    })()
+  }
+
+  private activateSessionOnlyFallback(): void {
+    if (this.sessionOnlyFallback || this.disposed) return
+    this.sessionOnlyFallback = true
+    for (const tracked of this.globalWatchRefs.values()) {
+      this.model.unwatchSession(tracked.sessionId)
+    }
+    this.globalWatchRefs.clear()
+    const upgraders = [...this.fallbackUpgraders]
+    this.fallbackUpgraders.clear()
+    for (const upgrade of upgraders) upgrade()
   }
 
   private startRows(sessionId: SessionId): StreamEntry {

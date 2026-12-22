@@ -47,18 +47,18 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
   useLayoutEffect(() => {
     const root = rootRef.current
     const card = root?.closest('[data-composer-seat]')?.querySelector<HTMLElement>(
-      '[data-chain-overlay-fallback="conversation.composer"] [data-composer-card]',
+      '[data-composer-resident] [data-composer-card], [data-chain-overlay-fallback="conversation.composer"] [data-composer-card]',
     )
     if (root === null || card == null) return
     // The hidden composer keeps its layout under the takeover, so its card's
     // insets inside the composer box place the approval card on the same rect.
-    const frame = card.closest<HTMLElement>('[data-chain-overlay-fallback="conversation.composer"]')
+    const frame = card.closest<HTMLElement>('[data-composer-resident], [data-chain-overlay-fallback="conversation.composer"]')
     const syncSize = () => {
       const box = card.getBoundingClientRect()
       const cardHeight = Math.max(box.height, MIN_APPROVAL_CARD_HEIGHT_PX)
       root.style.setProperty('--dsh-approval-card-width', `${box.width}px`)
       root.style.setProperty('--dsh-approval-card-height', `${cardHeight}px`)
-      if (frame === null) return
+      if (frame === null || frame.offsetHeight === 0) return
       // Layout offsets, not client rects: the card may still be gliding under a
       // transform, and the observer does not fire again when that motion ends.
       const top = layoutTop(card) - layoutTop(frame)

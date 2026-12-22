@@ -27,11 +27,12 @@ import type {
   ChatFlowInjected, ChatNodeHookContext, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData,
   UseDisclosure, UsePresentation,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { ResidentChatViewInjected, ChatStore } from '../src/client/contract/slots.ts'
 import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { PerformanceUsageRowInjected } from '../src/client/settings/PerformanceUsageRow.tsx'
 import type { SlotMap } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { StatsLineRowInjected } from '../../ui-conversation/src/client/settings/StatsLineRow.tsx'
-import type { ConversationSettings } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ConversationSettings, ConversationSessionInjected, ConversationSessionHeaderInjected } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
 import { ActivityPill, UsagePill } from '../src/client/chat/StatsPills.tsx'
 import { createFlowMotion, type InputFoldDriver } from '../src/client/chat/flow-motion.ts'
@@ -112,10 +113,6 @@ async function bench() {
   const sourceDescriptor = provide.mock.calls[0]?.[0]
   if (sourceDescriptor === undefined) throw new Error('ui-chat did not provide its standard source')
   return { runtime, conversation, chat, chatSettings, conversationSettings, sourceDescriptor }
-}
-
-function storeOf(runtime: SlotTestRuntime, key: 'conversation.session' | 'conversation.session.header' | 'conversation.view') {
-  return (runtime.slots.entries(key)[0] as { store?: unknown } | undefined)?.store
 }
 
 describe('Chat apply wiring', () => {
@@ -214,7 +211,11 @@ describe('Chat apply wiring', () => {
     expect(assistant?.children?.['conversation.chat.message.images']).toMatchObject({ kind: 'single', scope: 'session' })
     expect(userContent.store).toBeUndefined()
     expect(userContent.inject).toBeUndefined()
-    expect(view?.children?.['conversation.chat.flow']).toBeDefined()
+    const surface = b.runtime.factoryOf('conversation.chat.surface')
+    expect(surface.children?.['conversation.chat.flow']).toBeDefined()
+    expect(surface.children?.['conversation.chat.node']).toBeUndefined()
+    expect(surface.children?.['conversation.chat.message.images']).toBeUndefined()
+    expect(surface.children?.['conversation.chat.user.images']).toBeUndefined()
     expect(view?.children?.['conversation.chat.node']).toBeUndefined()
     expect(view?.children?.['conversation.chat.message.images']).toBeUndefined()
     expect(view?.children?.['conversation.chat.user.images']).toBeUndefined()
@@ -342,10 +343,22 @@ describe('Chat apply wiring', () => {
 
   it('shares one Chat store while keeping it distinct from Conversation state', async () => {
     const b = await bench()
-    const conversationStore = storeOf(b.runtime, 'conversation.session')
-    const chatStore = storeOf(b.runtime, 'conversation.view')
-    expect(storeOf(b.runtime, 'conversation.session.header')).toBe(conversationStore)
-    expect(chatStore).toBeDefined()
+    b.runtime.renderRoot()
+    await b.runtime.sessions.add({ id: SID })
+    using _reference = b.runtime.sessions.retain(SID)
+    const header = b.runtime.slots.entries('conversation.session.header')[0]!
+    const session = b.runtime.slots.entries('conversation.session')[0]!
+    const headerHooks = Reflect.apply(header.inject!, undefined, [SID]).hooks as ConversationSessionHeaderInjected['hooks']
+    const resolver = session.inject!().surfaceSession as ConversationSessionInjected['surfaceSession']
+    const conversationStore = resolver?.resolve(SID)?.conversationStore
+    expect(conversationStore).toBeDefined()
+    expect(headerHooks.store).toBe(conversationStore)
+    const chatHandle = b.runtime.slots.entries('conversation.view')[0]!.store as ChatStore
+    const resolve = b.runtime.factoryOf('conversation.chat.surface').inject!().resolveChatSession as ResidentChatViewInjected['resolveChatSession']
+    const chatStore = chatHandle.create(SID)
+    expect(b.runtime.slots.entries('conversation.view.resident').some(e => e.options.id === 'chat')).toBe(true)
+    expect(resolve(SID)?.store).toBe(chatStore.store)
+    expect(resolve(SID)?.actions).toBe(chatStore.actions)
     expect(chatStore).not.toBe(conversationStore)
     await b.runtime.dispose()
   })

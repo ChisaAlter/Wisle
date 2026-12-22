@@ -166,9 +166,8 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 - **Color Tokens**：静态原色与 Light / Dark 语义变量唯一源为 [design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)；无法直接引入 `ui-theme` 的宿主壳层通过 `npm run generate:tokens` 生成镜像 [dsh-webui-tokens.css](src/shared/dsh-webui-tokens.css)，禁止手写散落色值。
 - **Typography**：正文默认系统无衬线栈（`-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif`），代码使用等宽栈（`'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, ...`），品牌字标使用 `Montserrat`。字重按角色区分，不在常规内容滥用粗体；中间字重（如 Figma `510`）统一归整为 `500`。
-- **Radii & Shell Geometry**：遵守按平台分流的壳层几何与圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：
-  - **macOS / Linux** 窗口圆角 `20px`、工作区 inset `6px`、工作区圆角 `14px`。最大化或全屏时窗口圆角 `0px`，工作区圆角 `8px`。
-  - **Windows（原生 DWM 边框）** 窗口圆角 `8px`、工作区 inset `4px`、工作区圆角 `8px`。
+- **Radii & Shell Geometry**：遵守统一的同心圆壳层几何与圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：
+  - **Windows / macOS / Linux** 常态窗口统一使用外框圆角 `20px`、工作区 inset `6px`、工作区圆角 `14px`（Windows 与 macOS/Linux 一致采用透明窗 + CSS 自绘 `20px` 外轮廓）。最大化或全屏时窗口外框圆角 `0px`，工作区 inset `6px`，工作区圆角收敛为 `8px`。
   - **顶部会话标签** 各平台统一使用 `6px` 圆角（`--dsh-tab-radius: var(--dsw-radius-compact)`）。标签与工作区均采用 `corner-shape: round`，激活标签与下方工作区共用同一背景色事实源（`--dsh-chrome-tab-active-bg` 始终对齐 `--dsh-workspace-surface-bg`，并搭配与工作区一致的 `0.5px` 内描边与渐变磨砂），侧栏选中会话保持独立平面底色。未选中与悬停态按工作区底色单调插值（透明壁纸模式悬停保留柔和交互底色），确保任意主题与材质下均满足 `顶栏 < 未选中 < 悬停 < 激活 === 工作区`。普通会话在标签标题前和侧栏卡片第二行显示运行位置，队友在头像右下角显示位置角标。
   - **组件尺度**：输入框 `--dsh-composer-radius: 20px` / `--dsw-radius-composer: 22px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
 

@@ -1566,6 +1566,92 @@ test('prepareWhalePlugin recovers from stale pre-extraction peer errors but keep
   assert.equal(broken.controller.skippedBuiltins.length, 1);
 });
 
+test('prepareContinuousModePlugin reuses matching peersHarnessRoot and restages on cold-start or harnessRoot switch', async () => {
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-cm-peer-'));
+  try {
+    const canonical = fs.realpathSync.native(dir);
+    const cmCalls = [];
+    const f = fixture({
+      ensureContinuousModePlugin: async (opts) => {
+        cmCalls.push(opts);
+        return {
+          ok: true,
+          overlayFile: path.join(dir, 'continuous-mode.yml'),
+          peersHarnessRoot: opts?.harnessRoot ? opts.harnessRoot : canonical,
+        };
+      },
+    });
+    await f.controller.start();
+    assert.equal(cmCalls.length, 1);
+
+    const reused = await f.dsh.startOptions[0].prepareContinuousModePlugin({ harnessRoot: dir });
+    assert.equal(cmCalls.length, 1, 'matching harnessRoot must not restage dsh-continuous-mode');
+    assert.equal(reused.peersHarnessRoot, canonical);
+
+    const otherDir = path.join(dir, 'other-harness');
+    await f.dsh.startOptions[0].prepareContinuousModePlugin({ harnessRoot: otherDir });
+    assert.equal(cmCalls.length, 2, 'different harnessRoot must restage with explicit harnessRoot');
+    assert.equal(cmCalls[1].harnessRoot, otherDir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Cold-start case: Phase B ran before runtime tar extraction (peersHarnessRoot === null)
+  const coldCalls = [];
+  const cold = fixture({
+    ensureContinuousModePlugin: async (opts) => {
+      coldCalls.push(opts);
+      return {
+        ok: true,
+        overlayFile: 'C:/cold/continuous-mode.yml',
+        peersHarnessRoot: opts?.harnessRoot || null,
+      };
+    },
+  });
+  await cold.controller.start();
+  assert.equal(coldCalls.length, 1);
+  const linked = await cold.dsh.startOptions[0].prepareContinuousModePlugin({ harnessRoot: 'C:/extracted/runtime' });
+  assert.equal(coldCalls.length, 2, 'cold-start null peersHarnessRoot must link peers after extraction');
+  assert.equal(coldCalls[1].harnessRoot, 'C:/extracted/runtime');
+  assert.equal(linked?.peersHarnessRoot, 'C:/extracted/runtime');
+});
+
+test('prepareContinuousModePlugin recovers from pre-extract peer errors but keeps non-peer failures skipped', async () => {
+  const calls = [];
+  const f = fixture({
+    ensureContinuousModePlugin: async (opts) => {
+      calls.push(opts);
+      if (!opts?.harnessRoot) throw new Error('ContinuousMode peers unavailable: @deepseek-ai/schemastery');
+      return { ok: true, added: true, overlayFile: 'C:/recovered/continuous-mode.yml', peersHarnessRoot: opts.harnessRoot };
+    },
+  });
+  await f.controller.start();
+  assert.equal(calls.length, 1);
+  assert.equal(f.controller.skippedBuiltins.length, 1);
+
+  const recovered = await f.dsh.startOptions[0].prepareContinuousModePlugin({ harnessRoot: 'C:/extracted/runtime' });
+  assert.equal(calls.length, 2);
+  assert.equal(recovered?.ok, true);
+  assert.equal(recovered?.overlayFile, 'C:/recovered/continuous-mode.yml');
+  assert.deepEqual(f.controller.skippedBuiltins, []);
+
+  let nonPeerCalls = 0;
+  const broken = fixture({
+    ensureContinuousModePlugin: async () => {
+      nonPeerCalls += 1;
+      return { ok: false, error: 'missing-source:package.json' };
+    },
+  });
+  await broken.controller.start();
+  const skipped = await broken.dsh.startOptions[0].prepareContinuousModePlugin({ harnessRoot: 'C:/extracted/runtime' });
+  assert.equal(skipped, null);
+  assert.equal(nonPeerCalls, 1, 'non-peer failure must not retry post-extract');
+  assert.equal(broken.controller.skippedBuiltins.length, 1);
+});
+
 test('showHarness starts concurrently with ensureWorkspace and start still awaits workspace registration', async () => {
   let releaseWorkspace;
   const workspaceGate = new Promise((resolve) => { releaseWorkspace = resolve; });

@@ -7,7 +7,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import { TerminalView, type TerminalRemote } from './model.ts'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
-import type { TerminalShell, WebTerminalId, WebTerminalInfo } from '../types.ts'
+import type { SessionTerminalActivitySummary, TerminalShell, WebTerminalId, WebTerminalInfo } from '../types.ts'
 import { preferredShell, rememberShell } from './shell-preference.ts'
 import { TerminalCloseRequests, type TerminalCloseRequest } from './close-requests.ts'
 import { TerminalWindowHold } from './retention.ts'
@@ -16,7 +16,24 @@ import { TerminalInventory } from './inventory.ts'
 import { TerminalRosters, type TerminalRosterListener } from './roster.ts'
 
 export type { TerminalView, TerminalViewState, TerminalViewIssue, TerminalRenderFrame, TerminalRemote } from './model.ts'
-export type { TerminalRosterListener } from './roster.ts'
+export type { TerminalRosterListener, TerminalRostersOptions } from './roster.ts'
+export type { SessionTerminalActivitySummary } from '../types.ts'
+
+interface OptionalRemoteAccess {
+  whenAccess?(action: string, callback: () => () => void): () => void
+}
+
+function hasGlobalTerminalWatchAccess(ctx: Context): boolean {
+  const access = ctx.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
+  if (access === undefined || typeof access.whenAccess !== 'function') return true
+  let allowed = false
+  const stop = access.whenAccess('terminal/watch', () => {
+    allowed = true
+    return () => {}
+  })
+  stop()
+  return allowed
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -64,7 +81,17 @@ export class ClientTerminals extends Service {
     super(ctx, 'webTerminals')
     this.rosters = new TerminalRosters(ctx.remote, remote, (sessionId, terminals) => {
       this.inventories.get(sessionId)?.reconcile(terminals)
-    }, (error) => { this.ctx.logger.warn('Terminal roster failed', error) })
+    }, (error) => { this.ctx.logger.warn('Terminal roster failed', error) }, {
+      canWatch: () => hasGlobalTerminalWatchAccess(ctx),
+    })
+    ctx.inject(['remoteAccess' as never], (scope: Context) => {
+      const access = scope.get('remoteAccess' as never) as OptionalRemoteAccess | undefined
+      if (access === undefined || typeof access.whenAccess !== 'function') return
+      scope.effect(() => access.whenAccess!('terminal/watch', () => {
+        this.rosters.prewarm()
+        return () => {}
+      }), 'terminal-controller.global-feed-prewarm')
+    })
     const connection = ctx.get('connection') as ConnectionHandle
     let connected = connection.generation.getSnapshot() !== undefined
     ctx.on('connection/reset', () => {
@@ -119,13 +146,21 @@ export class ClientTerminals extends Service {
   }
 
   /**
-   * Watch one Session's retained terminals; every watcher in this window shares one Host stream.
+   * Watch one Session's retained terminals over this window's shared global activity stream.
    * @param sessionId - watched Session.
    * @param listener - receives each whole roster after the shared terminal list adopts it, dropping unlisted terminals.
    * @returns the release.
    */
   watch(sessionId: SessionId, listener: TerminalRosterListener): () => void {
     return this.rosters.watch(sessionId, listener)
+  }
+
+  /**
+   * Read the lightweight terminal activity summary for one Session from the global activity stream.
+   * @param sessionId - Session identity.
+   */
+  activitySummary(sessionId: SessionId): SessionTerminalActivitySummary {
+    return this.rosters.activitySummary(sessionId)
   }
 
   /**

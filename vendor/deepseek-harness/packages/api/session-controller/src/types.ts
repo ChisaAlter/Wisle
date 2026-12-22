@@ -506,6 +506,39 @@ export interface SessionWireEvent {
   readonly surfaceOp?: JsonValue
 }
 
+/** Default protocol upper bound for business blocks in one `session/readOpen` / `session/readPage` response. */
+export const SESSION_READ_DEFAULT_MAX_BLOCKS = 32
+
+/** Default protocol upper bound for uncompressed payload bytes in one bounded read response (128 KiB). */
+export const SESSION_READ_DEFAULT_MAX_BYTES = 128 * 1024
+
+/** Default protocol upper bound for one inline text preview segment before on-demand expansion (16 KiB). */
+export const SESSION_READ_DEFAULT_MAX_INLINE_TEXT_BYTES = 16 * 1024
+
+/** End-to-end Host read-path timing breakdown emitted when navigation tracing is enabled. */
+export interface SessionReadTrace {
+  readonly navigationId?: string
+  readonly sessionId: SessionId
+  readonly source: 'live' | 'read-model' | 'read-model-catchup' | 'prepared' | 'full-fallback'
+  readonly fallbackReason?: string
+  readonly hostRequestReceivedAt: number
+  readonly hostPersistenceStatMs: number
+  readonly hostLogReadMs: number
+  readonly hostDecodeMs: number
+  readonly hostPrepareMs: number
+  readonly hostProjectionsMs: number
+  readonly hostPageBuildMs: number
+  readonly hostSnapshotSentAt: number
+  readonly hostTotalMs: number
+  readonly framesRead: number
+  readonly totalFrames: number
+  readonly bytesRead: number
+  readonly usedTailCache: boolean
+  readonly payloadBytes: number
+  readonly blockCount: number
+  readonly recordCount: number
+}
+
 /** One message-aligned backwards-history request. */
 export interface SessionPageRequest {
   readonly address: SessionAddress
@@ -523,10 +556,14 @@ export interface SessionPageRequest {
     /** Minimum Turn starts crossed, including the partial Turn at beforeSeq. */
     readonly minTurns: number
   }
+  /** Optional navigation correlation id for end-to-end latency tracing. */
+  readonly navigationId?: string
+  /** Opt-in detailed Host timing trace attached to the response. */
+  readonly trace?: boolean
 }
 
 /** One live event request for a durable Session address. */
-export interface SessionFollowRequest extends Pick<SessionPageRequest, 'maxMessages' | 'turnWindow'> {
+export interface SessionFollowRequest extends Pick<SessionPageRequest, 'maxMessages' | 'turnWindow' | 'navigationId' | 'trace'> {
   readonly address: SessionAddress
   /** Request background activation; omission leaves the read passive. */
   readonly activate?: boolean
@@ -602,9 +639,156 @@ export type SessionFollowFrame =
     readonly hasMore: boolean
     readonly projections: SessionProjectionBaseline
     readonly assistantStream?: SessionAssistantStreamBaseline
+    readonly trace?: SessionReadTrace
   }
   | SessionEventEntry
   | { readonly type: 'assistant-stream'; readonly frame: SessionAssistantStreamFrame }
+
+/** Anchor selecting which region of a Session log `session/readOpen` returns. */
+export type SessionReadAnchor =
+  | { readonly kind: 'tail' }
+  | { readonly kind: 'turn'; readonly turn: number }
+  | { readonly kind: 'event'; readonly seq: number }
+
+/** Explicit payload budget for one bounded read request. */
+export interface SessionReadBudget {
+  readonly maxBlocks?: number
+  readonly maxBytes?: number
+  readonly maxInlineTextBytes?: number
+}
+
+/** One bounded reading block in a `SessionReadPage` or `SessionReadBaseline`. */
+export interface SessionReadBlock {
+  readonly seq: number
+  readonly type: string
+  readonly turn?: number
+  readonly time: number
+  readonly bytes: number
+  readonly truncated?: boolean
+  readonly segmentRef?: string
+  readonly previewText?: string
+}
+
+/** Minimal essential view facts delivered with every `SessionReadBaseline`. */
+export interface SessionReadEssential {
+  readonly running: boolean
+  readonly blank: boolean
+  readonly title?: string
+  readonly presentation?: SessionPresentation
+  readonly agentPreset?: string
+  readonly hasPendingInteraction: boolean
+  readonly composerPolicy: 'editable' | 'managed' | 'readonly'
+}
+
+/** Version stamp identifying one exact Session read baseline cut. */
+export interface SessionReadVersion {
+  readonly generation: number
+  readonly revision: string
+}
+
+/** Bounded read-only stream open request (`session/readOpen`); never activates an Agent. */
+export interface SessionReadOpenRequest {
+  readonly address: SessionAddress
+  readonly anchor?: SessionReadAnchor
+  readonly maxMessages?: number
+  readonly turnWindow?: SessionPageRequest['turnWindow']
+  readonly budget?: SessionReadBudget
+  readonly assistantStream?: true
+  /** Optional already-applied baseline cursor for zero-snapshot incremental attachment. */
+  readonly fromCursor?: number
+  readonly navigationId?: string
+  readonly trace?: boolean
+}
+
+/** Bounded first-screen baseline delivered by `session/readOpen` and `session/ensureBlank`. */
+export interface SessionReadBaseline {
+  readonly type: 'baseline'
+  readonly header: SessionWireHeader
+  readonly version: SessionReadVersion
+  /** Logical cursor inclusive of any in-memory interrupted-turn closers. */
+  readonly cursor: number
+  /** Durable persisted cursor (-1 when empty); never includes synthetic closers. */
+  readonly durableCursor: number
+  readonly essential: SessionReadEssential
+  readonly projections: SessionProjectionBaseline
+  readonly page: {
+    readonly blocks: readonly SessionReadBlock[]
+    readonly records: readonly SessionHistoryRecord[]
+    readonly hasMore: boolean
+    readonly beforeCursor?: number
+    readonly afterCursor?: number
+    readonly totalBytes: number
+    readonly truncated: boolean
+  }
+  readonly assistantStream?: SessionAssistantStreamBaseline
+  readonly readModelSource: 'live' | 'read-model' | 'read-model-catchup' | 'prepared' | 'full-fallback'
+  readonly trace?: SessionReadTrace
+}
+
+/** Stream frame emitted by `session/readOpen`: one `baseline` followed by ordered incremental frames. */
+export type SessionReadFrame =
+  | SessionReadBaseline
+  | SessionEventEntry
+  | { readonly type: 'assistant-stream'; readonly frame: SessionAssistantStreamFrame }
+
+/** Bounded backward pagination or large-block expansion request (`session/readPage`). */
+export interface SessionReadPageRequest {
+  readonly address: SessionAddress
+  readonly throughSeq?: number
+  readonly beforeSeq?: number
+  /** Request full unclipped event at this exact seq (for expanding a truncated ReadBlock). */
+  readonly expandSeq?: number
+  readonly maxMessages?: number
+  readonly turnWindow?: SessionPageRequest['turnWindow']
+  readonly budget?: SessionReadBudget
+  readonly navigationId?: string
+  readonly trace?: boolean
+}
+
+/** Bounded history page returned by `session/readPage`. */
+export interface SessionReadPage {
+  readonly cursor: number
+  readonly durableCursor: number
+  readonly blocks: readonly SessionReadBlock[]
+  readonly records: readonly SessionHistoryRecord[]
+  readonly hasMore: boolean
+  readonly beforeCursor?: number
+  readonly afterCursor?: number
+  readonly totalBytes: number
+  readonly truncated: boolean
+  readonly readModelSource: 'live' | 'read-model' | 'read-model-catchup' | 'prepared' | 'full-fallback'
+  readonly trace?: SessionReadTrace
+}
+
+/** Single authoritative blank-session resolution request (`session/ensureBlank`). */
+export interface SessionEnsureBlankRequest {
+  /** Caller-minted idempotency key; retries with the same key and target return the same receipt. */
+  readonly operationId?: string
+  /** Target Workspace id; mutually exclusive with `cwd` and `noDirectory`. */
+  readonly workspaceId?: WorkspaceId
+  /** Explicit working directory; mutually exclusive with `workspaceId` and `noDirectory`. */
+  readonly cwd?: string
+  /** Resolve against the Host's scratch no-directory location. */
+  readonly noDirectory?: boolean
+  /** Advisory client hint; Host validates eligibility authoritatively. */
+  readonly preferredSessionId?: SessionId
+  /** Requested Agent preset; Host default when omitted. */
+  readonly agentPreset?: string
+  readonly placementEpoch?: number
+  readonly executionTarget?: SessionExecutionTarget
+  readonly budget?: SessionReadBudget
+  readonly navigationId?: string
+  readonly trace?: boolean
+}
+
+/** Single authoritative blank-session receipt carrying an immediate {@link SessionReadBaseline}. */
+export interface SessionEnsureBlankValue {
+  readonly sessionId: SessionId
+  readonly session: SessionSummary
+  readonly reused: boolean
+  readonly agentPreset?: string
+  readonly baseline: SessionReadBaseline
+}
 
 /** Complete live control baseline emitted once per control stream generation. */
 export interface SessionControlBaseline {
@@ -694,6 +878,7 @@ export interface SessionWaitValue {
  */
 export interface SessionEventsPage extends SessionPage {
   readonly cursor: number
+  readonly trace?: SessionReadTrace
 }
 
 /** Address for a passive event subscription. */

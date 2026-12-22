@@ -126,29 +126,15 @@ function windowChrome(overrides = {}) {
   };
 }
 
-// Windows uses opaque native DWM framing (roundedCorners: true + titleBarStyle: 'hidden'
-// with titleBarOverlay: false) so DirectFlip, native 8px anti-aliased corners, native shadows,
-// and lightweight Win11 setBackgroundMaterial('acrylic' | 'mica') all work natively without
-// transparent-window hacks. macOS keeps transparent: true + #00000000 for its CSS 20px rounded
-// silhouette (no native AppKit vibrancy) and native traffic lights.
+// Transparent-window silhouette: every shell window (Windows, macOS, Linux) paints its own
+// CSS 20px rounded silhouette and hairline ring. Windows attaches enableNativeWindowMotion
+// on transparent windows for native animations/zoom, while macOS keeps transparent: true +
+// #00000000 + native traffic lights.
 /**
  * @param {Electron.BrowserWindowConstructorOptions & { trafficLightPosition?: Electron.Point }} [overrides]
  * @returns {Electron.BrowserWindowConstructorOptions}
  */
 function shellWindowChrome(overrides = {}) {
-  if (process.platform === 'win32') {
-    const theme = currentTheme();
-    return {
-      autoHideMenuBar: true,
-      ...overrides,
-      transparent: false,
-      thickFrame: true,
-      roundedCorners: true,
-      titleBarStyle: 'hidden',
-      titleBarOverlay: false,
-      backgroundColor: theme.bg,
-    };
-  }
   return windowChrome({
     ...overrides,
     transparent: true,

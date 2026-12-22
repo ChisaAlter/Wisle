@@ -13,6 +13,9 @@
   -webkit-user-select: none;
   user-select: none;
   color: var(--dsw-alias-label-primary);
+}
+
+.projectRow {
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
@@ -37,7 +40,6 @@
   :global([data-desktop-tabs]) .sessionRow:not(.selected):hover,
   :global([data-dsh-sidebar]) .searchResultRow:not(.selected):hover {
     background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
-    transition-duration: var(--ds-duration-micro, 140ms);
   }
 }
 
@@ -45,6 +47,9 @@
 .sessionRow:not(.selected):active,
 .searchResultRow:not(.selected):active {
   background-color: var(--dsw-alias-interactive-bg-active);
+}
+
+.projectRow:active {
   transition-duration: var(--ds-duration-instant, 80ms);
 }
 
@@ -84,9 +89,6 @@
   cursor: pointer;
   text-align: left;
   color: var(--dsw-alias-label-primary);
-  transition:
-    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
@@ -470,7 +472,7 @@
 
   /* Only update timestamps disappear; pending-interaction labels remain visible. */
   .sessionRow .timestamp,
-  .sessionRow:has(.pinnedAction) .pinIndicator,
+  .sessionRow[data-has-pinned-action='true'] .pinIndicator,
   .projectRow[aria-expanded='false'] .rowActions {
     display: none;
   }
@@ -659,10 +661,19 @@
   min-height: 20px;
 }
 
-/* List entries that return null still keep an empty [data-slot-item] wrapper. */
-.cardSlot:empty,
-.cardSlot:has(> [data-slot='sidebar.session.row.leading']:only-child):not(:has(> [data-slot='sidebar.session.row.leading'] > :not([data-slot-item]:empty))) {
+.cardSlot:empty {
   display: none;
+}
+
+.cardSlot[data-leading-slot='true'] {
+  display: contents;
+}
+
+.cardSlot[data-leading-slot='true'] > [data-slot],
+.cardSlot[data-leading-slot='true'] > [data-slot] > [data-slot-item],
+.cardMetaTrailing > [data-slot],
+.cardMetaTrailing > [data-slot] > [data-slot-item] {
+  display: contents;
 }
 
 .sessionRow.sessionCard .title {
@@ -671,7 +682,6 @@
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
-  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .sessionRow.sessionCard:not(.archived):not(.selected) .title {
@@ -729,17 +739,15 @@
 
 .cardMetaTrailing {
   --dsh-session-badge-label: inline;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  /* The slot and its item anchors render as contents. Let only actual
+     decorations participate in flex layout, never empty list wrappers. */
+  display: contents;
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cardMetaTrailing:empty,
-.cardMetaTrailing:not(:has(> :not([data-slot]))):not(:has(> [data-slot] > :not([data-slot-item]:empty))) {
+.cardMetaTrailing:empty {
   display: none;
 }
 

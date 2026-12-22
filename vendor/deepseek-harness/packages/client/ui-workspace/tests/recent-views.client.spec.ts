@@ -263,4 +263,32 @@ describe('recent view configuration', () => {
     b2.stop()
     expect(b2.retained()).toEqual([])
   })
+
+  it('protects previous session immediately and defers LRU eviction when deferSync is enabled', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      frames.push(cb)
+      return frames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    try {
+      const b = bench([sid('a'), sid('b'), sid('c')], 1)
+      b.recent.show(sid('a'))
+      b.recent.show(sid('b'))
+      expect(b.retained()).toEqual([sid('a')])
+
+      b.recent.show(sid('c'), { deferSync: true })
+      // Previous session 'b' is protected immediately while 'a' eviction is deferred past the navigation frame.
+      expect(b.retained()).toContain(sid('b'))
+      expect(b.retained()).toContain(sid('a'))
+      expect(frames).toHaveLength(1)
+
+      frames.shift()!(0)
+      await new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+      expect(b.retained()).toEqual([sid('b')])
+      b.stop()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

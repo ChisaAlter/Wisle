@@ -80,11 +80,11 @@
   display: none;
 }
 
-.header:where(:not(:has(.tabs))) {
+.header:where(:not([data-has-tabs])) {
   padding-bottom: 8px;
 }
 
-.header:where(:not(:has(.tabs)))::after {
+.header:where(:not([data-has-tabs]))::after {
   display: none;
 }
 
@@ -161,7 +161,7 @@
 }
 
 /* Without utilities the corner's 8px margin is the gap the fade spans. */
-.titleCluster:has(+ .headerUtilities:empty) {
+.titleCluster[data-utilities-empty] {
   --title-cluster-fade: 8px;
 }
 
@@ -423,7 +423,7 @@
   display: none;
 }
 
-.header[data-desktop-single-header='true']:where(:not(:has(.tabs))) {
+.header[data-desktop-single-header='true']:where(:not([data-has-tabs])) {
   padding-bottom: 0;
 }
 
@@ -453,6 +453,11 @@
   overflow: clip;
 }
 
+.singleRowLeft[hidden],
+.singleRowTrailing[hidden] {
+  display: none;
+}
+
 .singleRowTrailing {
   display: inline-flex;
   flex: none;
@@ -477,7 +482,7 @@
 }
 
 /* A slot can remain mounted while all its contributors return null. */
-.headerUtilities[data-workspace-tools]:not(:has(button, a, [role='button'])) {
+.headerUtilities[data-workspace-tools][data-tools-empty] {
   margin: 0;
 }
 
@@ -577,7 +582,7 @@
 }
 
 /* Normalize "Open Externally" split opener into a full-width 32px borderless vertical command row with text label. */
-.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > span:has([data-open-target]) {
+.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > span[data-has-open-target] {
   display: flex;
   align-self: stretch;
   width: 100%;
@@ -890,6 +895,22 @@
   min-height: 0;
 }
 
+.viewArea[data-conversation-view-blank] {
+  display: none;
+}
+
+.residentView {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.residentView[hidden],
+.viewArea[data-has-session-body] > .residentView {
+  display: none;
+}
+
 /* Width handles: 10px col-resize strips beside the transcript, absolute in
    .body (NOT the scrollport: an absolute strip there would extend the
    scrollable range; NOT .root: a strip from the column top would paint its
@@ -980,13 +1001,14 @@
 
 /* Views that elect a composer overlay (trajectory etc.) own their full-bleed
    scrollers; the strips would sit over their content and steal clicks. */
-.root:has([data-conversation-composer-overlay]) .widthHandle {
+.root[data-has-composer-overlay] .widthHandle {
   display: none;
 }
 
 /* Composer context stack (Figma 9:937): standalone dock cards share one
    rhythm above the input card. */
 .composerStack {
+  min-height: 0;
   /* Horizontal geometry (card width, clearance, dock inset) rides the shared
      .root variables above so takeover siblings match the stack. */
   --dsh-composer-stack-gap: 6px;
@@ -1026,8 +1048,8 @@
    side would restyle the whole transcript on any DOM change beneath .root. The
    header's direct children are the leading cluster, .titleRow, .tabs, and a
    display:contents slot anchor that has no box to animate. */
-.root:has([data-composer-entering]) .header > :is(.titleRow, .tabs),
-.root:has([data-composer-entering]) [data-chat-flow] {
+.root[data-has-composer-entering] .header > :is(.titleRow, .tabs),
+.root[data-has-composer-entering] [data-chat-flow] {
   animation: conversation-enter-swap var(--ds-motion-duration-swap) var(--ds-ease-spring-smooth);
 }
 
@@ -1057,14 +1079,24 @@
   --dsh-chat-end-inset: initial;
 }
 
+/* Resident composer wrapper stays permanently mounted outside the session-scoped
+   `conversation.composer` chain; CSS hides it while a takeover is elected. */
+.composerResident {
+  display: contents;
+}
+
+.composerSeat[data-has-composer-takeover] > .composerResident {
+  display: none;
+}
+
 /* Keep the resident input measurable during approval, including a restored
    pending request and column resizes. It cannot paint, focus or reserve space. */
-.composerSeat:has([data-approval-key]) {
+.composerSeat[data-has-approval] {
   position: relative;
 }
 
-.composerSeat:has([data-approval-key]) [data-chain-overlay-fallback='conversation.composer'] {
-  display: block !important; /* Overrides the chain's inline display:none. */
+.composerSeat[data-has-approval] > .composerResident {
+  display: block;
   position: absolute;
   inset: 0 0 auto;
   visibility: hidden;
@@ -1324,10 +1356,10 @@
   min-height: auto;
 }
 
-/* The scroll mask and the expanded footer reserve stay local. */
+/* The transcript inherits the expanded reserve; the live mask stays on the scrollport. */
 @property --dsh-composer-reserve {
   syntax: '<length>';
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
 }
 
@@ -1337,8 +1369,8 @@
   initial-value: 0px;
 }
 
-.root[data-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])),
-.embeddedBody[data-content-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])) {
+.root[data-phase='active'] .scrollBody:not([data-has-composer-overlay]),
+.embeddedBody[data-content-phase='active'] .scrollBody:not([data-has-composer-overlay]) {
   mask-image: linear-gradient(
     to bottom,
     #000 0,
@@ -1348,8 +1380,8 @@
   );
 }
 
-.root[data-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])):not(:has([data-chat-flow])),
-.embeddedBody[data-content-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])):not(:has([data-chat-flow])) {
+.root[data-phase='active'] .scrollBody:not([data-has-composer-overlay]):not([data-has-chat-flow]),
+.embeddedBody[data-content-phase='active'] .scrollBody:not([data-has-composer-overlay]):not([data-has-chat-flow]) {
   /* ChatView places the composer reserve inside its own .scroll so its sticky
      .toBottomSlot reaches the scrollport bottom; non-chat views without an
      overlay keep the expanded seat reserve on .scrollBody. */
@@ -1360,6 +1392,8 @@
 .embeddedBody[data-content-phase='active'] :where(:scope, *) .composerSeat {
   box-sizing: border-box;
   position: absolute;
+  /* Leave the session header and at least one transcript row reachable. */
+  max-height: max(150px, calc(100% - 48px));
   right: calc(2px + var(--dsh-scrollbar-width));
   bottom: 0;
   left: 0;
@@ -1377,21 +1411,21 @@
   pointer-events: none;
 }
 
-/* The slot wrapper, overlay fallback wrapper, and composer stack span the full
+/* The slot wrapper, resident wrapper, and composer stack span the full
    column width; keep them click-through so blank margins beside the card/pill
    pass pointer events to the transcript, while elected takeover panels restore
    pointer events on themselves. */
 .root[data-phase='active'] .composerSeat :global([data-slot='conversation.composer']),
 .embeddedBody[data-content-phase='active'] .composerSeat :global([data-slot='conversation.composer']),
-.root[data-phase='active'] .composerSeat :global([data-chain-overlay-fallback='conversation.composer']),
-.embeddedBody[data-content-phase='active'] .composerSeat :global([data-chain-overlay-fallback='conversation.composer']) {
+.root[data-phase='active'] .composerSeat .composerResident,
+.embeddedBody[data-content-phase='active'] .composerSeat .composerResident {
   pointer-events: none;
 }
 
-.root[data-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > :not([data-chain-overlay-fallback]),
-.embeddedBody[data-content-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > :not([data-chain-overlay-fallback]),
-.root[data-phase='active'] .composerSeat > :not([data-chain-overlay-fallback]):not(:global([data-slot='conversation.composer'])),
-.embeddedBody[data-content-phase='active'] .composerSeat > :not([data-chain-overlay-fallback]):not(:global([data-slot='conversation.composer'])) {
+.root[data-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > *,
+.embeddedBody[data-content-phase='active'] .composerSeat :global([data-slot='conversation.composer']) > *,
+.root[data-phase='active'] .composerSeat > :not(.composerResident):not(:global([data-slot='conversation.composer'])),
+.embeddedBody[data-content-phase='active'] .composerSeat > :not(.composerResident):not(:global([data-slot='conversation.composer'])) {
   pointer-events: auto;
 }
 
@@ -1432,14 +1466,14 @@
    seat above the back-to-bottom control (z-index 8, ui-chat ChatView) while
    the menu is open. The steady state stays 7 so the control keeps painting
    over the card. */
-.root[data-phase='active'] .composerSeat:has([data-trigger-menu]),
-.embeddedBody[data-content-phase='active'] .composerSeat:has([data-trigger-menu]) {
+.root[data-phase='active'] .composerSeat[data-has-trigger-menu],
+.embeddedBody[data-content-phase='active'] .composerSeat[data-has-trigger-menu] {
   z-index: 9;
 }
 
 /* Views may opt into a composer overlay while ConversationRoot retains
    ownership of the seat geometry and its active-phase precedence. */
-.scrollBody:has([data-conversation-composer-overlay]) {
+.scrollBody[data-has-composer-overlay] {
   /* The elected view owns its scrolling. Keep the body, rather than this
      scroll element, as the composer's viewport positioning context. */
   overflow-x: hidden;
@@ -1455,16 +1489,24 @@
 /* A presentation-owned blank Session carries an ordinary empty canvas until
    its body chain is elected. An overlay body is that elected canvas; keeping
    both flex children would split the conversation height in half. */
-.scrollBody:has([data-conversation-composer-overlay]) > :global([data-plugin-session-canvas]) {
+.scrollBody[data-has-composer-overlay] > :global([data-plugin-session-canvas]) {
   display: none;
 }
 
-.scrollBody:has([data-conversation-composer-overlay]) > :global([data-slot='conversation.session']) > .viewArea,
+.scrollBody[data-has-composer-overlay] > :global([data-slot='conversation.session']) > .viewArea,
 .scrollBody > :where([data-slot-factory-children='conversation.content:views']) > :global([data-slot='conversation.session']):where(:scope, *) > .viewArea:has([data-conversation-composer-overlay]) {
   flex: 1 1 0;
   min-height: 0;
   padding-bottom: 0;
   overflow: hidden;
+}
+
+.heroChrome {
+  display: contents;
+}
+
+.heroChrome[hidden] {
+  display: none;
 }
 
 /* Hero phase: the composer stack (hero chrome + workspace row + card) is
@@ -1485,6 +1527,7 @@
 
 .heroWorkspaceRow {
   box-sizing: border-box;
+  flex: none;
   display: flex;
   align-items: center;
   align-self: center;
@@ -1539,11 +1582,18 @@
 
 .root[data-phase='hero'] .composerSeat,
 .embeddedBody[data-content-phase='hero'] .composerSeat {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  container-type: size;
   min-height: 0;
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+
+@container (max-height: 320px) {
+  .composerHero {
+    padding-bottom: 6px;
+  }
 }
 
 /* Settling (session replaying, hero/docked unknown): keep the composer seat

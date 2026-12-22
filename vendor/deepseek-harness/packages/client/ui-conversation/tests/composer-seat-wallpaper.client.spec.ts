@@ -39,10 +39,10 @@ describe('ConversationRoot.module.css composer seat transparency', () => {
     expect(base?.get('background')).not.toContain('--dsw-alias-bg-base')
 
     const slot = declarations('.root[data-phase=\'active\'] .composerSeat :global([data-slot=\'conversation.composer\'])')
-    const fallback = declarations('.root[data-phase=\'active\'] .composerSeat :global([data-chain-overlay-fallback=\'conversation.composer\'])')
+    const resident = declarations('.root[data-phase=\'active\'] .composerSeat .composerResident')
     const stack = declarations('.root[data-phase=\'active\'] .composerSeat .composerStack')
     expect(slot?.get('pointer-events')).toBe('none')
-    expect(fallback?.get('pointer-events')).toBe('none')
+    expect(resident?.get('pointer-events')).toBe('none')
     expect(stack?.get('pointer-events')).toBe('none')
   })
 })

@@ -42,6 +42,7 @@ export class RecentSessionViews {
   private syncing = false
   /** Incremented by every sync request, so a running pass repeats while requests arrive during it. */
   private requests = 0
+  private cancelDeferredSync: (() => void) | undefined
 
   /**
    * @param sessions - Session Controller that owns the references.
@@ -66,8 +67,10 @@ export class RecentSessionViews {
    * Record the Session the main view shows now and sync; call after retaining its main-view reference and before
    * releasing the previous one, so the previous Session is retained here first.
    * @param sessionId - Session the main view shows, or undefined when it shows none.
+   * @param options - when `deferSync` is true in a frame-scheduled environment, protect `previous` in O(1) now and
+   * defer full LRU classification and eviction until after the next frame.
    */
-  show(sessionId: SessionId | undefined): void {
+  show(sessionId: SessionId | undefined, options?: { readonly deferSync?: boolean }): void {
     const previous = this.current
     if (previous !== undefined && previous !== sessionId) {
       this.lru.delete(previous)
@@ -75,6 +78,18 @@ export class RecentSessionViews {
     }
     if (sessionId !== undefined) this.lru.delete(sessionId)
     this.current = sessionId
+    if (options?.deferSync === true && typeof globalThis.requestAnimationFrame === 'function') {
+      if (previous !== undefined && previous !== sessionId && !this.held.has(previous)) {
+        const { byId } = this.sessions.list.getSnapshot()
+        const archived = this.workspaces.list.getSnapshot().archivedSessionIds
+        const row = byId[previous]
+        if (row !== undefined && !row.blank && !archived.includes(previous)) {
+          this.acquire(previous)
+        }
+      }
+      this.scheduleDeferredSync()
+      return
+    }
     this.sync()
   }
 
@@ -103,7 +118,10 @@ export class RecentSessionViews {
    * @returns disposer that stops syncing and releases every held Session.
    */
   start(): () => void {
-    const sync = (): void => { this.sync() }
+    const sync = (): void => {
+      if (this.cancelDeferredSync !== undefined) return
+      this.sync()
+    }
     const stops = [
       this.sessions.list.subscribe(sync),
       this.workspaces.list.subscribe(sync),
@@ -111,6 +129,7 @@ export class RecentSessionViews {
       this.limit.subscribe(sync),
     ]
     return () => {
+      this.clearDeferredSync()
       for (const stop of stops) stop()
       this.lru.clear()
       this.current = undefined
@@ -118,11 +137,38 @@ export class RecentSessionViews {
     }
   }
 
+  private scheduleDeferredSync(): void {
+    if (this.cancelDeferredSync !== undefined) return
+    let cancelled = false
+    let timerId: ReturnType<typeof setTimeout> | undefined
+    const rafId = globalThis.requestAnimationFrame(() => {
+      if (cancelled) return
+      // Run after the frame paints so LRU classification and eviction stay off the navigation frame.
+      timerId = setTimeout(() => {
+        if (cancelled) return
+        this.cancelDeferredSync = undefined
+        this.sync()
+      }, 0)
+    })
+    this.cancelDeferredSync = () => {
+      cancelled = true
+      if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(rafId)
+      if (timerId !== undefined) clearTimeout(timerId)
+    }
+  }
+
+  private clearDeferredSync(): void {
+    const cancel = this.cancelDeferredSync
+    this.cancelDeferredSync = undefined
+    cancel?.()
+  }
+
   /**
    * Hold exactly the Sessions the current state selects, retaining before releasing. Retaining publishes the
    * Session list synchronously, so a re-entrant call only records its request and the running sync repeats.
    */
   sync(): void {
+    this.clearDeferredSync()
     this.requests++
     if (this.syncing) return
     this.syncing = true

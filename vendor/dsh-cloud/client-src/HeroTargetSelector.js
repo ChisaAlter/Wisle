@@ -570,6 +570,13 @@ export function createHeroTargetSelector({
     const [open, setOpen] = React.useState(false);
     const [sshError, setSshError] = React.useState('');
     const selectionSeqRef = React.useRef(0);
+    const [boundSession, setBoundSession] = React.useState(sessionId);
+    if (boundSession !== sessionId) {
+      setBoundSession(sessionId);
+      setOpen(false);
+      setSshError('');
+    }
+    React.useEffect(() => { selectionSeqRef.current += 1; }, [sessionId]);
 
     const sessionsSvc = typeof getSessions === 'function' ? getSessions() : null;
     const sessionMeta = useSessionMetaSlice(sessionsSvc, sessionId);

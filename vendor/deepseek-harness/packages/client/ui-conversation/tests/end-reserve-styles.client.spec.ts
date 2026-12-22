@@ -60,7 +60,7 @@ describe('Conversation body end reserve', () => {
       '--dsh-composer-height': "syntax: '<length>'; inherits: true; initial-value: 152px;",
       // No initial value: a viewport-relative one would become every element's inherited value.
       '--dsh-conversation-viewport-height': "syntax: '*'; inherits: true;",
-      '--dsh-composer-reserve': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-composer-reserve': "syntax: '<length>'; inherits: true; initial-value: 0px;",
       '--dsh-composer-live-height': "syntax: '<length>'; inherits: false; initial-value: 0px;",
     })
     // The inherited public names repeat a computed length, whose text changes only with the resolved width.
@@ -128,12 +128,12 @@ describe('Conversation body end reserve', () => {
     const rawCss = readFileSync(fileURLToPath(new URL('../src/client/skeleton/ConversationRoot.module.css', import.meta.url)), 'utf8')
     expect(rawCss).not.toContain('--dsh-chat-end-reserve-transition')
 
-    const contentSource = readFileSync(fileURLToPath(new URL('../src/client/skeleton/ConversationContent.tsx', import.meta.url)), 'utf8')
-    expect(contentSource).toContain("observer.observe(scroller, { box: 'content-box' })")
-    expect(contentSource).toContain('animateEndReserveFlip')
-    expect(contentSource).toContain("querySelector<HTMLElement>('[data-chat-flow]')")
-    expect(contentSource).toContain('translateX(${shiftX}px)')
-    expect(contentSource).toContain('prefers-reduced-motion: reduce')
-    expect(contentSource).toContain('data-dsh-minimal')
+    const geometrySource = readFileSync(fileURLToPath(new URL('../src/client/skeleton/surface-geometry.ts', import.meta.url)), 'utf8')
+    expect(geometrySource).toContain("observe(el, { box: 'content-box' })")
+    expect(geometrySource).toContain('animateEndReserveFlip')
+    expect(geometrySource).toContain("querySelector<HTMLElement>('[data-chat-flow]')")
+    expect(geometrySource).toContain('translateX(${shiftX}px)')
+    expect(geometrySource).toContain('prefers-reduced-motion: reduce')
+    expect(geometrySource).toContain('data-dsh-minimal')
   })
 })

@@ -97,6 +97,7 @@ const JSDOM_SHIMS: Readonly<Record<string, unknown>> = {
   }),
   ResizeObserver: class {
     observe(): void {}
+    unobserve(): void {}
     disconnect(): void {}
   },
 }

@@ -59,6 +59,8 @@ export interface JsonlHandleStorage {
   acquireWriteLease(header: SessionHeader): Promise<SessionWriteLease>
   /** Drop the handle's bookkeeping on close. */
   releaseHandle(handle: JsonlSessionHandle, materialized: boolean): void
+  /** Monotonic per-session local write counter for validating one-shot primed read handles. */
+  localWriteVersionOf?(id: SessionId): number
 }
 
 /** Mutable per-handle log state; a write handle is its session's single mutator. */
@@ -73,8 +75,12 @@ export interface StorageHandleState {
   recoveredTail?: SessionEvent[] | undefined
   /** Exact fork-inherited prefix length stored with the log; `0` when unseeded. */
   inheritedEventCount: SessionLogOffset
-  /** The validated stored prefix from a write open, served to reads until the first append. */
+  /** The validated stored prefix from open, served to reads until invalidated or consumed. */
   primed?: SessionHandleReadResult | undefined
+  /** Whether `primed` came from a durable current log (one-shot on first read) or prepared historical log. */
+  primedStatus?: 'current' | 'prepared' | undefined
+  /** Local write counter observed when a current read handle captured `primed`. */
+  primedWriteVersion?: number | undefined
 }
 
 /**
@@ -135,12 +141,31 @@ export class JsonlSessionHandle implements SessionHandle {
     if (primed !== undefined) {
       if (this.access === 'write') {
         result = this.readPrimed(primed, offset, length)
+      } else if (this.state.primedStatus === 'current') {
+        const expectedWriteVersion = this.state.primedWriteVersion
+        this.state.primed = undefined
+        this.state.primedStatus = undefined
+        this.state.primedWriteVersion = undefined
+        const currentWriteVersion = this.storage.localWriteVersionOf?.(this.id)
+        if (expectedWriteVersion !== undefined && currentWriteVersion === expectedWriteVersion) {
+          result = this.readPrimed(primed, offset, length)
+        } else {
+          const currentPath = await this.storage.resolveCurrentLog(this.id, options?.signal)
+          if (currentPath !== undefined) {
+            result = await this.readCurrent(currentPath, offset, length, options?.signal)
+          } else if (this.storage.hasPendingSession(this.id)) {
+            result = { eventState: 'detached', events: [] }
+          } else {
+            throw new SessionPersistenceNotFoundError(this.id)
+          }
+        }
       } else {
         const currentPath = await this.storage.resolveCurrentLog(this.id, options?.signal)
         if (currentPath === undefined) {
           result = this.readPrimed(primed, offset, length)
         } else {
           this.state.primed = undefined
+          this.state.primedStatus = undefined
           result = await this.readCurrent(currentPath, offset, length, options?.signal)
         }
       }

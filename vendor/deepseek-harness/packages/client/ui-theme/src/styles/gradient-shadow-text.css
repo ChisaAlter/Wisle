@@ -63,7 +63,9 @@ body[data-ds-dark-theme] [data-menu-material] {
 /* 派生 elevation 值仅声明在 body 与重绑 --dsw-elevation-stroke-color 的浮层/
    卡片/控件容器上，避免全树 `body *` 为消息流与代码块中大量节点重复声明
    自定义属性；这些容器仍按自身看到的描边色重新替换 var(--dsw-elevation-*)，
-   其余元素直接从 body 继承默认值。 */
+   其余元素直接从 body 继承默认值。容器一律用显式属性标记（如重绑描边色的
+   设置预览卡 `data-dsh-elevation-surface`），不用 `[class*=…]` 子串匹配：
+   子串属性选择器无法被规则桶快速排除，每次样式重算都要扫遍全树 class。 */
 body,
 [data-menu-material],
 [data-composer-card],
@@ -82,7 +84,7 @@ body,
 [role='listbox'],
 [role='region'],
 ul[aria-label],
-[class*='previewCard'],
+[data-dsh-elevation-surface],
 .timeline-dock-bar,
 .timeline-annotation-editor,
 .pj-exec-overlay,

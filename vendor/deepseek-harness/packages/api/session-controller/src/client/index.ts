@@ -16,6 +16,12 @@ export {
   SESSION_SEARCH_RESULT_LIMIT,
   SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
 } from './transport.ts'
+export {
+  isClientNavTraceEnabled,
+  mintNavigationId,
+  recordClientNavTrace,
+} from './nav-trace.ts'
+export type { ClientNavTraceEntry } from './nav-trace.ts'
 export type {
   ClientSessionPageRequest,
   SessionControlStream,

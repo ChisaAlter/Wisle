@@ -253,6 +253,16 @@ describe('AppearanceSection', () => {
     expect(b.setThemeHalf).toHaveBeenCalledWith('dark', 'celadon')
   })
 
+  it('starts on the visible family and brings the new name into keyboard reach', () => {
+    mount('light', { activeLightThemeId: 'celadon', activeDarkThemeId: 'deepseek' })
+    const create = screen.getByRole('button', { name: '创建主题' })
+    create.focus()
+    fireEvent.click(create)
+    expect(document.activeElement).toBe(screen.getByDisplayValue(/青瓷/))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(document.activeElement).toBe(create)
+  })
+
   it('creates from the light half when the dark id is unknown', () => {
     const b = mount('system', { activeDarkThemeId: 'missing', activeLightThemeId: 'celadon' })
     fireEvent.click(screen.getByRole('button', { name: '创建主题' }))

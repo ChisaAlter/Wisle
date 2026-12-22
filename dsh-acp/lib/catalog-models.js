@@ -251,7 +251,54 @@ export function createCatalogManager({
     }));
   }
 
+  const BINARY_CACHE_TTL_MS = 60_000;
+  const STORE_ISSUES_CACHE_TTL_MS = 30_000;
+  const binaryCache = new Map();
+  let cachedStoreIssues = null;
+  let cachedStoreIssuesKey = '';
+  let cachedStoreIssuesAt = 0;
+
+  function invalidateCatalogCaches() {
+    binaryCache.clear();
+    cachedStoreIssues = null;
+    cachedStoreIssuesKey = '';
+    cachedStoreIssuesAt = 0;
+  }
+
+  function resolveCachedBinary(command, env, { bypassCache = false } = {}) {
+    if (!command) return '';
+    const envPath = String(env?.PATH ?? env?.Path ?? '');
+    const envPathext = String(env?.PATHEXT ?? '');
+    const key = `${command}\0${process.env.PATH || ''}\0${process.env.PATHEXT || ''}\0${envPath}\0${envPathext}`;
+    const now = Date.now();
+    if (!bypassCache) {
+      const hit = binaryCache.get(key);
+      if (hit && now - hit.at < BINARY_CACHE_TTL_MS) {
+        return hit.value;
+      }
+    }
+    const resolved = resolveCommandBinary(command, env) || '';
+    binaryCache.set(key, { value: resolved, at: now });
+    return resolved;
+  }
+
+  function getCachedStoreIssues({ bypassCache = false } = {}) {
+    const key = Array.isArray(ownedStoreFiles) ? ownedStoreFiles.join('\0') : '';
+    const now = Date.now();
+    if (!bypassCache && cachedStoreIssues !== null && cachedStoreIssuesKey === key && now - cachedStoreIssuesAt < STORE_ISSUES_CACHE_TTL_MS) {
+      return cachedStoreIssues;
+    }
+    const issues = listStoreIssues(ownedStoreFiles);
+    cachedStoreIssues = issues;
+    cachedStoreIssuesKey = key;
+    cachedStoreIssuesAt = now;
+    return issues;
+  }
+
   async function buildCatalog({ refreshAccounts = false } = {}) {
+    if (refreshAccounts) {
+      invalidateCatalogCaches();
+    }
     const agentList = agentStore.getAgents();
     const activeByAgent = new Map();
     const commandsByAgent = new Map();
@@ -287,7 +334,7 @@ export function createCatalogManager({
     );
 
     const agents = agentList.map((agent, idx) => {
-      const binaryPath = agent.command ? resolveCommandBinary(agent.command, agent.env) : '';
+      const binaryPath = agent.command ? resolveCachedBinary(agent.command, agent.env, { bypassCache: refreshAccounts }) : '';
       const account = accountStatuses[idx] || null;
       const authFlow = authManager.getFlowState(agent.id);
       return {
@@ -318,7 +365,7 @@ export function createCatalogManager({
       storeFile,
       profilesBaseDir: resolveProfilesBaseDir(storeFile),
       // Unreadable stores were preserved aside; the settings page reports them.
-      storeIssues: listStoreIssues(ownedStoreFiles),
+      storeIssues: getCachedStoreIssues({ bypassCache: refreshAccounts }),
     };
   }
 
@@ -358,6 +405,7 @@ export function createCatalogManager({
     );
     // Mutate in-memory state only after the write succeeds (AC-030).
     agentStore.saveAgents(nextAgents);
+    invalidateCatalogCaches();
     syncAdapterRoutes();
     return additions.length;
   }
@@ -384,5 +432,6 @@ export function createCatalogManager({
     buildCatalog,
     mergeDiscoveredModels,
     markAcpAuthed,
+    invalidateCatalogCaches,
   };
 }

@@ -5,6 +5,7 @@
 // all 12 drill-down subpages, and destructive delete.
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
+import { isImeComposing } from './bot-ui-helpers';
 import {
   DEFAULT_BOT_AVATAR_COLOR,
   TRANSPARENT_BOT_AVATAR_COLOR,
@@ -265,7 +266,7 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
   // Step back on Escape: subpage -> overview (guarded) -> close panel/page
   useEffect(() => {
     const handleEsc = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || isImeComposing(event)) {
         return;
       }
       const tag = (event.target as HTMLElement | null)?.tagName;
@@ -467,6 +468,7 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
                   onChange={(e) => setNameDraft(e.target.value)}
                   onBlur={() => void commitRename()}
                   onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
                     if (e.key === 'Enter') {
                       void commitRename();
                     } else if (e.key === 'Escape') {

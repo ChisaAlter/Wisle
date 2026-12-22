@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installHighlightWorkerStub } from './highlight-worker-stub.client.ts'
 import { MarkdownText } from './markdown-test-components.tsx'
+
+vi.mock('../src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 
 afterEach(cleanup)
 
@@ -41,13 +44,15 @@ describe('compact MarkdownText', () => {
     expect(compactRoot.querySelectorAll('.katex')).toHaveLength(2)
   })
 
-  it('keeps frozen blocks and highlighted lines mounted across growth and variant changes', () => {
+  it('keeps frozen blocks and highlighted lines mounted across growth and variant changes', async ({ onTestFinished }) => {
+    onTestFinished(installHighlightWorkerStub())
     const prefix = '# Heading\n\n**Completed** paragraph.\n\n- First\n\n'
     const initial = `${prefix}\`\`\`ts\nconst first = 1\nlet tail`
     const grown = `${initial} = 2\n\`\`\``
     const live = render(<MarkdownText text={initial} streaming variant="compact" />)
     const heading = live.container.querySelector('h1')
     const paragraph = live.container.querySelector('p')
+    await waitFor(() => expect(live.container.querySelector('pre .line')).not.toBeNull())
     const firstLine = live.container.querySelector('pre .line')
 
     expect(heading?.textContent).toBe('Heading')
@@ -60,6 +65,7 @@ describe('compact MarkdownText', () => {
     expect(live.container.querySelector('pre .line')).toBe(firstLine)
     expect(live.container.querySelector('pre code')?.textContent).toBe('const first = 1\nlet tail = 2')
 
+    await waitFor(() => expect(live.container.querySelector('pre .line:last-child')?.textContent).toBe('let tail = 2'))
     live.rerender(<MarkdownText text={grown} streaming variant="body" />)
     expect(live.container.firstElementChild?.hasAttribute('data-markdown-variant')).toBe(false)
     expect(live.container.querySelector('h1')).toBe(heading)

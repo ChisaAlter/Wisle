@@ -30,6 +30,8 @@
 
 /* Dialogs use the prominent elevation on the calibrated panel surface. */
 .dialog {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   box-sizing: border-box;
   position: relative;
@@ -65,10 +67,22 @@
   outline: none;
 }
 
+/* The overlay already reserves the native caption and outer margins. */
+:where(.dialog:has(> .content)) {
+  max-height: 100%;
+}
+
 .content {
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.content > * {
+  flex-shrink: 0;
 }
 
 /* Header controls and footer actions share the content column's trailing edge. */
@@ -170,7 +184,9 @@
 }
 
 .footer {
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;

@@ -48,6 +48,11 @@ describe('elevation tokens', () => {
     // without forcing full-tree `body *` variable redeclaration on every text
     // and code token node.
     expect(rules.some(rule => rule.selectors.includes('body *'))).toBe(false)
+    // Containers opt in through explicit marks; a `[class*=…]` substring
+    // selector cannot be bucketed and is tested against every element.
+    expect(rules.flatMap(rule => rule.selectors).filter(selector => /\[class[*^$|~]?=/.test(selector))).toEqual([])
+    expect(rules.some(rule => rule.selectors.includes('[data-dsh-elevation-surface]')
+      && rule.selectors.includes('[data-menu-material]'))).toBe(true)
     expect(scopedElevation.get('--dsw-elevation-stroke')).toBe(`0 0 0 0.5px var(${STROKE_COLOR})`)
     for (const name of ['--dsw-elevation-panel', '--dsw-elevation-prominent', '--dsw-elevation-soft']) {
       expect(scopedElevation.get(name), name).toMatch(/^var\(--dsw-elevation-stroke\), 0 /)

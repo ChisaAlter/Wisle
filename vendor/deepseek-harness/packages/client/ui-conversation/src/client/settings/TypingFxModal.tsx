@@ -309,7 +309,7 @@ export function TypingFxModal({ open, value, presets, onClose, onSave, t }: {
       {error !== undefined && <Toast tone="error" text={error} holdMs={null} dismissLabel={t('settings.typingFx.panel.close')} onDone={() => { setError(undefined) }} />}
       <div className={css.body}>
         <div className={css.previewStage} aria-label={t('settings.typingFx.panel.preview')}>
-          <div className={css.previewCard}>
+          <div className={css.previewCard} data-dsh-elevation-surface="">
             <TypingFxPreview draft={draft} text={t('settings.typingFx.panel.previewText')} />
           </div>
         </div>

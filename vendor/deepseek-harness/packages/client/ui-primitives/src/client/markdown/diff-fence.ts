@@ -1,8 +1,8 @@
 /** Unified-diff row parsing and per-file body tokenization for markdown fences. @module dsh-client-ui-primitives/markdown/diff-fence */
 
 import { languageForPath } from '../code-highlighting.ts'
-import { highlightLines } from './highlight.ts'
-import type { HighlightSpan } from './highlight.ts'
+import { grammarForHint } from './highlight-engine.ts'
+import type { HighlightSpan } from './highlight-engine.ts'
 
 /** Fence info strings rendered as a unified diff instead of grammar-highlighted code. */
 export const DIFF_FENCE_LANGUAGES = new Set(['diff', 'patch'])
@@ -165,16 +165,22 @@ export function isDiffContent(row: DiffRow): boolean {
   return row.kind === 'add' || row.kind === 'del' || row.kind === 'context'
 }
 
+/** One per-file side job prepared for the shared highlight Worker. */
+export interface DiffFenceHighlightPlan {
+  readonly code: string
+  readonly lang: string
+  readonly side: 'old' | 'new'
+  readonly entries: readonly { readonly row: number; readonly kind: DiffRow['kind'] }[]
+}
+
 /**
- * Tokenize each file's old side (context and deletions) and new side (context
- * and additions) separately, so an unterminated comment or string in a removed
- * line cannot color the added lines and one file's grammar never applies to the
- * next. Context rows keep the old-side runs.
+ * Partition diff content rows into per-file old (context + deletions) and new
+ * (context + additions) Worker highlight jobs so an unterminated comment or
+ * string on one side cannot leak across sides or files.
  * @param diff - parsed fence rows and per-file languages.
- * @returns token runs per content-row index, or `undefined` when no body has a
- * loaded grammar and the caller should render plain text.
+ * @returns Worker jobs for every file side with a supported grammar.
  */
-export function diffFenceTokens(diff: DiffFence): Map<number, readonly HighlightSpan[]> | undefined {
+export function planDiffFenceJobs(diff: DiffFence): DiffFenceHighlightPlan[] {
   const groups = new Map<string, Array<{ row: number; body: string; kind: DiffRow['kind'] }>>()
   for (const [index, row] of diff.rows.entries()) {
     if (!isDiffContent(row)) continue
@@ -189,23 +195,44 @@ export function diffFenceTokens(diff: DiffFence): Map<number, readonly Highlight
       else list.push(entry)
     }
   }
-  if (groups.size === 0) return undefined
-
-  const tokens = new Map<number, readonly HighlightSpan[]>()
-  let highlighted = false
+  const plans: DiffFenceHighlightPlan[] = []
   for (const [key, entries] of groups) {
     const separator = key.lastIndexOf(':')
     const language = diff.languages.get(Number(key.slice(0, separator)))
-    const side = key.slice(separator + 1)
-    const lines = highlightLines(entries.map(entry => entry.body).join('\n'), language)
-    if (lines === undefined) continue
+    const resolved = grammarForHint(language)
+    if (resolved === undefined) continue
+    const side = key.slice(separator + 1) as 'old' | 'new'
+    plans.push({
+      code: entries.map(entry => entry.body).join('\n'),
+      lang: resolved,
+      side,
+      entries: entries.map(({ row, kind }) => ({ row, kind })),
+    })
+  }
+  return plans
+}
+
+/**
+ * Map Worker-tokenized per-side span arrays back onto diff row indices.
+ * Context rows take old-side spans; added rows take new-side spans.
+ * @param plans - job plans produced by {@link planDiffFenceJobs}.
+ * @param results - per-job span arrays returned by the Worker.
+ * @returns row-indexed token map, or `undefined` when no job produced tokens.
+ */
+export function assembleDiffFenceTokens(
+  plans: readonly DiffFenceHighlightPlan[],
+  results: readonly (readonly HighlightSpan[][] | undefined)[],
+): Map<number, readonly HighlightSpan[]> | undefined {
+  const tokens = new Map<number, readonly HighlightSpan[]>()
+  let highlighted = false
+  for (let i = 0; i < plans.length; i += 1) {
+    const plan = plans[i]
+    const lines = results[i]
+    if (plan === undefined || lines === undefined) continue
     highlighted = true
-    entries.forEach((entry, lineIndex) => {
-      // A group ending in an empty body line loses shiki's terminal empty row;
-      // that row stays plain while its siblings keep their tokens.
+    plan.entries.forEach((entry, lineIndex) => {
       const line = lines[lineIndex] ?? []
-      // Context runs come from the old side; added rows only exist on the new side.
-      if (side === 'old' || entry.kind === 'add') tokens.set(entry.row, line)
+      if (plan.side === 'old' || entry.kind === 'add') tokens.set(entry.row, line)
     })
   }
   return highlighted ? tokens : undefined

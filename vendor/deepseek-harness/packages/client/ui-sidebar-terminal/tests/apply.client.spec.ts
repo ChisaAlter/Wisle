@@ -273,3 +273,26 @@ it('closes the tabs of a terminal that leaves the roster in Agent control and ke
     await h.dispose()
   }
 })
+
+it('preserves event-driven agent terminal auto-open across session switches without leaking tabs between sessions', async () => {
+  const h = await mountPlugin()
+  try {
+    const s1 = 'session-1' as SessionId
+    const s2 = 'session-2' as SessionId
+    const entry = h.entries.find(item => item.name === 'conversation.session.header.actions')!
+    const release1 = (entry.inject(s1) as AgentTerminalOpenerInjected).watchAgentTerminals()
+    release1()
+    const release2 = (entry.inject(s2) as AgentTerminalOpenerInjected).watchAgentTerminals()
+    const listener2 = h.rosterListeners.get(s2)!
+    const agentInS2: WebTerminalInfo = {
+      id: 'agent-s2' as WebTerminalId, sessionId: s2, title: 'build',
+      shell: { path: '/bin/zsh', name: 'zsh', args: ['-i'] }, cwd: '/workspace',
+      cols: 80, rows: 24, state: 'running', exitCode: null, origin: 'agent', control: 'agent', sandboxMode: 'workspace-write',
+    }
+    listener2([agentInS2])
+    expect(h.openTabIn).toHaveBeenCalledExactlyOnceWith(s2, 'terminal', { params: { terminalId: 'agent-s2' } })
+    release2()
+  } finally {
+    await h.dispose()
+  }
+})

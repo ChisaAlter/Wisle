@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { bindHistoryPage } from '../src/client/chat/chat-cold-rows.ts'
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import { ScrollFollow, scrollMetrics } from '../src/client/chat/use-scroll-follow.ts'
 
@@ -175,24 +174,30 @@ it.each([
   expect(measurements).toBeLessThanOrEqual(Math.ceil(Math.log2(count)) + 1)
 })
 
-it('searches inside only the history page at the reading line, preserving the last turn across a gap', () => {
+it('skips virtual spacers at the reading line and locates the visible turn logarithmically', () => {
   const h = fixture()
-  const pages = Array.from({ length: 16 }, (_, index) => {
-    const page = document.createElement('div')
-    page.dataset.chatPage = ''
-    h.column.append(page)
-    const top = index * 200
-    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top - h.column.scrollTop, 500, 200))
-    const rows = [h.row(page, `${index}-a`, top + 10), h.row(page, `${index}-b`, top + 100)]
-    rows.forEach((row, n) => { row.dataset.chatTurn = String(index * 2 + n + 1) })
-    return rows
+  const topSpacer = document.createElement('div')
+  topSpacer.dataset.chatVirtualSpacer = 'top'
+  h.column.append(topSpacer)
+  vi.spyOn(topSpacer, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -h.column.scrollTop, 500, 2000))
+  const rows = Array.from({ length: 12 }, (_, index) => {
+    const top = 2000 + index * 100
+    const row = h.row(h.column, `row-${index}`, top + 10)
+    row.dataset.chatTurn = String(21 + index)
+    return row
   })
+  const bottomSpacer = document.createElement('div')
+  bottomSpacer.dataset.chatVirtualSpacer = 'bottom'
+  h.column.append(bottomSpacer)
+  vi.spyOn(bottomSpacer, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 3200 - h.column.scrollTop, 500, 1000))
   h.viewport.updateTurns([{ turn: 1, anchorKey: '0-a', prompt: '', response: '' }])
   h.column.scrollTop = 2010
   expect(h.viewport.readVisibleTurn()).toBe(21)
   h.column.scrollTop = 2145
   expect(h.viewport.readVisibleTurn()).toBe(22)
-  for (const row of pages.slice(0, 10).flat()) expect(row.getBoundingClientRect).not.toHaveBeenCalled()
+  expect(topSpacer.getBoundingClientRect).not.toHaveBeenCalled()
+  expect(bottomSpacer.getBoundingClientRect).not.toHaveBeenCalled()
+  expect(rows[11]!.getBoundingClientRect).not.toHaveBeenCalled()
 })
 
 it('uses outer group geometry and keeps the preceding Turn in a gap', () => {
@@ -344,73 +349,67 @@ it('captures a grouped member and preserves its reading position after history g
   expect(landing?.position).toEqual({ anchorKey: 'second', anchorTurn: 1, anchorTop: 30, scrollTop: 300 })
 })
 
-it('preserves anchorTurn across align/scrollToTurn and reads parked page turns without falling back to turn 1', () => {
+it('preserves anchorTurn across align/scrollToTurn and delegates unmounted reads/reveals to the virtualizer bridge', () => {
   const h = fixture()
-  const parked = document.createElement('div')
-  parked.dataset.chatPage = '21'
-  parked.dataset.chatEnd = '25'
-  parked.dataset.chatParked = '[]'
-  const proxy = document.createElement('div')
-  proxy.dataset.chatSearchText = ''
-  parked.append(proxy)
-  h.column.append(parked)
-  vi.spyOn(parked, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 200 - h.column.scrollTop, 500, 400))
+  const topSpacer = document.createElement('div')
+  topSpacer.dataset.chatVirtualSpacer = 'top'
+  h.column.append(topSpacer)
+  vi.spyOn(topSpacer, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -h.column.scrollTop, 500, 600))
 
-  let woke = false
-  const release = bindHistoryPage(parked, {
-    sleep: vi.fn(),
-    wake: () => {
-      woke = true
-      delete parked.dataset.chatParked
-      parked.replaceChildren()
-      const target = h.row(parked, 'group:t23', 420)
+  let revealed = false
+  const disconnect = h.viewport.bindVirtualizer({
+    turnAtOffset: () => 23,
+    revealKey: (key) => {
+      if (key !== 'group:t23') return null
+      revealed = true
+      const target = h.row(h.column, 'group:t23', 420)
       target.dataset.chatTurn = '23'
+      return 400
+    },
+    revealTurn: (turn) => {
+      if (turn !== 23) return null
+      revealed = true
+      if (h.column.querySelector('[data-chat-anchor-key="group:t23"]') === null) {
+        const target = h.row(h.column, 'group:t23', 420)
+        target.dataset.chatTurn = '23'
+      }
+      return 400
     },
   })
-  onTestFinished(release)
+  onTestFinished(disconnect)
 
   h.viewport.updateTurns([
     { turn: 1, anchorKey: 't1', prompt: '', response: '' },
     { turn: 23, anchorKey: 't23', prompt: '', response: '' },
   ])
 
-  // Reading line inside the parked page resolves within [21, 24] instead of falling back to turn 1.
+  // Reading line inside the unmounted spacer resolves via O(log M) virtualizer bridge instead of falling back to turn 1.
   h.column.scrollTop = 360
   expect(h.viewport.readVisibleTurn()).toBe(23)
 
-  // restore() and scrollToTurn() synchronously wake the parked page and preserve anchorTurn in landing.position.
+  // restore() and scrollToTurn() synchronously mount the target bounded window and preserve anchorTurn.
   const restored = h.viewport.restore({ anchorKey: 'group:t23', anchorTurn: 23, anchorTop: 20, scrollTop: 400 })
-  expect(woke).toBe(true)
+  expect(revealed).toBe(true)
   expect(restored?.position).toEqual(expect.objectContaining({ anchorKey: 'group:t23', anchorTurn: 23 }))
 
   const jumped = h.viewport.scrollToTurn(23, { anchorKey: 'group:t23', anchorTurn: 23, anchorTop: 24, scrollTop: 400 })
   expect(jumped?.position).toEqual(expect.objectContaining({ anchorKey: 'group:t23', anchorTurn: 23 }))
 })
 
-it('wakes a parked top page before selecting a paging anchor or scrollToTurnAtOrAfter fallback', () => {
+it('reveals an unmounted turn via the virtualizer bridge during scrollToTurnAtOrAfter fallback', () => {
   const h = fixture()
-  const parked = document.createElement('div')
-  parked.dataset.chatPage = '5'
-  parked.dataset.chatEnd = '9'
-  parked.dataset.chatParked = '[]'
-  h.column.append(parked)
-  const wake = vi.fn(() => {
-    delete parked.dataset.chatParked
-    const anchor = h.row(parked, 't6-anchor', 80)
+  const revealTurn = vi.fn((turn: number) => {
+    if (turn > 6) return null
+    const anchor = h.row(h.column, 't6-anchor', 80)
     anchor.dataset.chatTurn = '6'
     anchor.dataset.chatPagingAnchor = ''
+    return 56
   })
-  const release = bindHistoryPage(parked, { sleep: vi.fn(), wake })
-  onTestFinished(release)
+  const disconnect = h.viewport.bindVirtualizer({ revealTurn })
+  onTestFinished(disconnect)
 
-  expect(h.viewport.beginHistoryPrepend()).toBe(true)
-  expect(wake).toHaveBeenCalledTimes(1)
-
-  // Re-park and verify scrollToTurnAtOrAfter wakes the parked page instead of skipping it.
-  parked.dataset.chatParked = '[]'
-  parked.replaceChildren()
   const fallback = h.viewport.scrollToTurnAtOrAfter(6)
-  expect(wake).toHaveBeenCalledTimes(2)
+  expect(revealTurn).toHaveBeenCalledTimes(1)
   expect(fallback?.turn).toBe(6)
 })
 

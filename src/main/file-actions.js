@@ -10,6 +10,7 @@ const { closeSync, openSync } = require('node:fs');
 const { extname, join } = require('node:path');
 const { safeRemoveSync } = require('../shared/fs-safe');
 const { createRegisterIpc } = require('./ipc-register');
+const { downloadsDirectory } = require('./download-path');
 const {
   resolveDragFileName,
   resolveDurationMs,
@@ -108,7 +109,7 @@ function configureDownloadTarget({ item, entry, downloadsDir }) {
     mediaType: itemMime || entry.request.mediaType || '',
   });
   const destination = join(downloadsDir, name);
-  if (entry.request.mode === 'saveAs') {
+  if (!downloadsDir || entry.request.mode === 'saveAs') {
     item.setSaveDialogOptions({
       defaultPath: destination,
       properties: ['showOverwriteConfirmation', 'createDirectory'],
@@ -237,7 +238,7 @@ function installFileActions({
     let reserved;
     try {
       assertOwner(entry.event);
-      reserved = configureDownloadTarget({ item, entry, downloadsDir: app.getPath('downloads') });
+      reserved = configureDownloadTarget({ item, entry, downloadsDir: downloadsDirectory(app) });
       item.once('done', (/** @type {unknown} */ _doneEvent, /** @type {string} */ state) => {
         try {
           if (state !== 'completed') {

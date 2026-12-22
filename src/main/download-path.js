@@ -130,6 +130,19 @@ function isManagedFileActionDownload(item) {
 }
 
 /**
+ * Windows can have no registered Downloads folder. Let Electron ask for a
+ * destination in that case rather than crashing the will-download dispatch.
+ * @param {{ getPath: (name: 'downloads') => string }} app
+ */
+function downloadsDirectory(app) {
+  try {
+    return app.getPath('downloads');
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Create a `will-download` listener that reserves unique paths in `Downloads`
  * so concurrent or repeated downloads never silently overwrite existing files.
  * @param {{ getPath: (name: 'downloads') => string }} electronApp
@@ -140,7 +153,15 @@ function createDownloadCollisionHandler(electronApp) {
   const activeDownloadPaths = new Set();
   return (_event, item) => {
     if (isManagedFileActionDownload(item)) return;
-    const dest = downloadSavePath(electronApp.getPath('downloads'), item.getFilename(), {
+    const directory = downloadsDirectory(electronApp);
+    if (!directory) {
+      item.setSaveDialogOptions({
+        defaultPath: sanitizeDownloadFilename(item.getFilename()),
+        properties: ['showOverwriteConfirmation', 'createDirectory'],
+      });
+      return;
+    }
+    const dest = downloadSavePath(directory, item.getFilename(), {
       reserved: activeDownloadPaths,
     });
     activeDownloadPaths.add(dest);
@@ -165,5 +186,6 @@ module.exports = {
   WINDOWS_DEVICE_NAME,
   sanitizeDownloadFilename,
   downloadSavePath,
+  downloadsDirectory,
   createDownloadCollisionHandler,
 };

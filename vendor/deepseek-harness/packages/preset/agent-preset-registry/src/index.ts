@@ -71,6 +71,10 @@ export class AgentPresetRegistry extends TypertRemoteService {
   private readonly generations = new Map<ScopeKey, Generation>()
   private readonly bindings = new WeakMap<ScopeKey, Binding>()
   private readonly switches = new Map<string, Promise<unknown>>()
+  /** Settled `auditRows` diagnostics cached per definition until registration/service changes. */
+  private readonly diagnosticCache = new Map<Definition, string | undefined>()
+  /** Cached sorted `list()` snapshot, cleared whenever definitions or services change. */
+  private cachedList: AgentPreset[] | undefined
 
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'agentPresets')
@@ -87,6 +91,14 @@ export class AgentPresetRegistry extends TypertRemoteService {
     })
     // `running` is entered before the driver appends `turn/start`, so the record precedes the turn it covers.
     ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') this.recordComposition(agent) })
+    ctx.on('internal/service', () => {
+      this.invalidateAuditCache()
+    })
+  }
+
+  private invalidateAuditCache(): void {
+    this.diagnosticCache.clear()
+    this.cachedList = undefined
   }
 
   /**
@@ -134,11 +146,13 @@ export class AgentPresetRegistry extends TypertRemoteService {
     if (this.definitions.has(definition.id)) throw new Error(`Duplicate agent preset: ${definition.id}`)
     const record: Definition = { config: definition, context, ready: Promise.resolve() }
     this.definitions.set(definition.id, record)
+    this.invalidateAuditCache()
     let disposed = false
     const unregister = async (): Promise<void> => {
       if (disposed) return
       disposed = true
       this.definitions.delete(definition.id)
+      this.invalidateAuditCache()
       await record.ready
       if (record.generation !== undefined) {
         record.generation.retired = true
@@ -147,6 +161,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     }
     record.ready = this.activate(record)
     await record.ready
+    this.invalidateAuditCache()
     return unregister
   }
 
@@ -185,6 +200,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   private async diagnostic(record: Definition): Promise<string | undefined> {
     await record.ready
     if (record.generation === undefined) return record.broken
+    if (this.diagnosticCache.has(record)) return this.diagnosticCache.get(record)
     const tree = record.generation.mount.tree
     let audit = await auditRows(tree)
     if (audit.pending.length > 0) {
@@ -192,7 +208,11 @@ export class AgentPresetRegistry extends TypertRemoteService {
       audit = await auditRows(tree)
     }
     const lines = [...audit.failed, ...audit.pending]
-    return lines.length === 0 ? undefined : lines.join('\n')
+    const result = lines.length === 0 ? undefined : lines.join('\n')
+    if (audit.pending.length === 0 && this.definitions.get(record.config.id) === record) {
+      this.diagnosticCache.set(record, result)
+    }
+    return result
   }
 
   private async collect(generation: Generation): Promise<void> {
@@ -225,7 +245,11 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * @returns Display metadata and loading diagnostics.
    */
   async list(): Promise<AgentPreset[]> {
-    const rows = await Promise.all([...this.definitions.values()].map(async (record) => {
+    if (this.cachedList !== undefined) {
+      return this.cachedList.map(row => ({ ...row }))
+    }
+    const entries = [...this.definitions.values()]
+    const rows = await Promise.all(entries.map(async (record) => {
       const broken = await this.diagnostic(record)
       return {
         id: record.config.id,
@@ -236,7 +260,13 @@ export class AgentPresetRegistry extends TypertRemoteService {
         ...(broken === undefined ? {} : { broken }),
       }
     }))
-    return rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id))
+    const sorted = rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id))
+    const allSettled = entries.every(record => record.generation === undefined || this.diagnosticCache.has(record))
+    if (allSettled && entries.length === this.definitions.size
+      && entries.every(record => this.definitions.get(record.config.id) === record)) {
+      this.cachedList = sorted.map(row => ({ ...row }))
+    }
+    return sorted
   }
 
   /** Read the selection roster.

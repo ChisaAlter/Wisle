@@ -189,14 +189,16 @@ async function probeShortcutToggle(win, wc, dismiss, opts) {
  * @param {QaRecorder} rec
  */
 async function runShortcutChecks(win, wc, dismiss, rec) {
-  const settingsClicked = clickMenuItem(['文件', '设置…']);
+  const { messages } = require('../../../../src/main/desktop-locale-state').getActiveDesktopLocale();
+  const parent = process.platform === 'darwin' ? require('electron').app.name : messages.fileMenu;
+  const settingsClicked = clickMenuItem([parent, messages.settingsMenu]);
   const settingsOpened = settingsClicked
     ? await waitUntil(() => settingsOpen(wc).then((open) => (open ? true : null)), 8_000)
     : false;
   rec(
     'shell.shortcut.settings',
     Boolean(settingsOpened),
-    settingsClicked ? (settingsOpened ? 'Ctrl+, menu path opened settings' : 'menu click did not open settings') : '菜单「设置…」缺失',
+    settingsClicked ? (settingsOpened ? 'Ctrl+, menu path opened settings' : 'menu click did not open settings') : `Missing menu: ${parent} > ${messages.settingsMenu}`,
   );
   await dismiss();
 

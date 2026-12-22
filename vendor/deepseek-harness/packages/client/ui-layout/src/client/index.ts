@@ -215,6 +215,8 @@ export interface SurfacesOwnerProps {}
 export interface TerminalDrawerOwnerProps {
   /** Absent for hosts that render the drawer directly. */
   readonly collapsed?: boolean
+  /** Maximum track height after reserving space for the conversation. */
+  readonly drawerLimit?: number | undefined
 }
 
 /**

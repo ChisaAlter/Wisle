@@ -396,15 +396,20 @@ export function closeTopModal(document: Document): void {
 export function isBehindModal(anchor: HTMLElement | null): boolean {
   if (anchor === null) return false
   const top = layers.get(anchor.ownerDocument)?.at(-1)
-  return top !== undefined && !top.element.contains(anchor)
+  if (top === undefined || top.element.contains(anchor)) return false
+  // Extension dialogs can sit above a registered layer without using this hook.
+  const owner = anchor.closest(dialogSelector)
+  return owner === null || foregroundModalSurfaces(anchor.ownerDocument)
+    .filter(surface => surface.matches(dialogSelector)).at(-1) !== owner
 }
 
-const focusable = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+const focusable = 'button, input:not([type="hidden"]), textarea, select, a[href], summary, [tabindex="0"]'
 
 /** Eligible Tab stops in document order, excluding roving inactive tabs. */
 function tabStops(element: HTMLElement): HTMLElement[] {
   return [...element.querySelectorAll<HTMLElement>(focusable)]
-    .filter(item => item.tabIndex >= 0 && item.closest(inactiveSelector) === null)
+    .filter(item => item.tabIndex >= 0 && !item.matches(':disabled') && item.closest(inactiveSelector) === null
+      && item.checkVisibility?.({ visibilityProperty: true }) !== false)
     .sort((left, right) => left === right ? 0
       : left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
 }

@@ -878,18 +878,19 @@ it('applies each whole roster to a loaded Session list before watchers run, addi
   vi.mocked(h.remote.list).mockResolvedValue(success([info]))
   expect(await service.recover(sessionId)).toEqual([info])
   const agentTerminal: WebTerminalInfo = { ...info, id: 'agent-terminal' as WebTerminalId, origin: 'agent', control: 'agent', sandboxMode: 'workspace-write' }
-  h.rosterFrames.push([info, agentTerminal])
+  h.rosterFrames.push([info, agentTerminal], [info])
   const seen = vi.fn()
   const release = service.watch(sessionId, seen)
-  await expect.poll(() => seen.mock.calls.length).toBe(1)
-  expect(seen).toHaveBeenCalledWith([info, agentTerminal])
-  expect(await service.recover(sessionId)).toEqual([info, agentTerminal])
+  await expect.poll(() => seen.mock.calls.length).toBe(2)
+  expect(seen).toHaveBeenNthCalledWith(1, [info, agentTerminal])
+  expect(seen).toHaveBeenNthCalledWith(2, [info])
+  expect(await service.recover(sessionId)).toEqual([info])
   expect(h.remote.list).toHaveBeenCalledOnce()
   release()
-  h.rosterFrames.splice(0, 1, [info])
+  // Re-watching reuses the live global stream with 0 extra remote.watch calls.
   const released = service.watch(sessionId, seen)
-  await expect.poll(() => seen.mock.calls.length).toBe(2)
-  expect(await service.recover(sessionId)).toEqual([info])
+  expect(seen).toHaveBeenCalledTimes(3)
+  expect(h.remote.watch).toHaveBeenCalledOnce()
   released()
 })
 
@@ -943,4 +944,25 @@ it('reopens a failed roster stream when the connection resets', async () => {
   await expect.poll(() => seen.mock.calls.length).toBe(1)
   expect(seen).toHaveBeenCalledWith([agentTerminal])
   expect(h.remote.watch).toHaveBeenCalledTimes(2)
+})
+
+it('prewarms the single global terminal feed at boot when owner remoteAccess is ready so the first session switch opens 0 streams', async () => {
+  storage()
+  const h = fixture()
+  h.rosterFrames.push([])
+  const { service, ctx } = await h.service(true)
+  expect(h.remote.watch).not.toHaveBeenCalled()
+  // Providing owner remoteAccess prewarms the global stream immediately at boot.
+  ctx.provide('remoteAccess' as never, {
+    whenAccess: (_action: string, cb: () => () => void) => cb(),
+  } as never)
+  await expect.poll(() => vi.mocked(h.remote.watch).mock.calls.length).toBe(1)
+  expect(h.remote.watch).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(AbortSignal))
+  // First cold session switch attaches to the already-open global feed with 0 new streams.
+  const seen = vi.fn()
+  const release = service.watch(sessionId, seen)
+  await expect.poll(() => seen.mock.calls.length).toBe(1)
+  expect(seen).toHaveBeenCalledWith([])
+  expect(h.remote.watch).toHaveBeenCalledOnce()
+  release()
 })

@@ -43,7 +43,7 @@ function formatRemoteIdentity(remote: TerminalRemoteIdentity): string {
 }
 
 export type TerminalWorkspaceProps =
-  & Pick<PropsRuntime<'shell.terminalDrawer'>, 'useSessions'>
+  & Pick<PropsRuntime<'shell.terminalDrawer'>, 'useSessions' | 'drawerLimit'>
   & PropsStore<ReturnType<typeof createTerminalSessionStore>>
   & PropsLocale<typeof NS>
   & Omit<TerminalShellInjected, 'onPtyData' | 'onPtyCommand' | 'onPtyExit'>
@@ -196,6 +196,7 @@ function ActionBar({
  */
 export function TerminalWorkspace({
   mode,
+  drawerLimit,
   sessionId,
   useSessions,
   useStore,
@@ -286,8 +287,8 @@ export function TerminalWorkspace({
     return () => { window.removeEventListener('resize', handleWindowResize) }
   }, [])
 
-  const maxHeight = maxDrawerHeight(viewportHeight)
-  const clampedDrawerHeight = clampDrawerHeight(drawerHeight, viewportHeight)
+  const maxHeight = Math.min(drawerLimit ?? Infinity, maxDrawerHeight(viewportHeight))
+  const clampedDrawerHeight = Math.min(maxHeight, clampDrawerHeight(drawerHeight, viewportHeight))
 
   const activeGroup = groups.find(group => group.terminalIds.includes(activeId)) ?? groups[0]
   const visibleIds = activeGroup?.terminalIds ?? (activeId ? [activeId] : [])
@@ -358,14 +359,12 @@ export function TerminalWorkspace({
   }, [actions, available, create, createFailed, cwd])
 
   const applyDrawerHeight = useCallback((next: number) => {
-    const vh = typeof window === 'undefined' ? viewportHeight : window.innerHeight
-    const max = maxDrawerHeight(vh)
-    const clamped = clampDrawerHeight(next, vh)
-    lastHeight.current = clamped
+    const clamped = Math.min(maxHeight, clampDrawerHeight(next, viewportHeight))
+    if (clamped < maxHeight) lastHeight.current = clamped
     setDrawerHeight(clamped)
-    setMaximized(clamped >= max)
+    setMaximized(clamped >= maxHeight)
     setTerminalDrawer(clamped)
-  }, [setTerminalDrawer, viewportHeight])
+  }, [setTerminalDrawer, viewportHeight, maxHeight])
 
   const onResizePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -424,10 +423,10 @@ export function TerminalWorkspace({
       canDecreaseHeight={clampedDrawerHeight > TERMINAL_DRAWER_MIN}
       maximizeLabel={maximized ? t('action.restore') : t('action.maximize')}
       onMaximize={() => {
-        const max = maxDrawerHeight(window.innerHeight)
+        const max = maxHeight
         const current = rootRef.current?.clientHeight ?? 0
         if (maximized) {
-          const restored = clampDrawerHeight(lastHeight.current, window.innerHeight)
+          const restored = Math.min(max, clampDrawerHeight(lastHeight.current, viewportHeight))
           setDrawerHeight(restored)
           setTerminalDrawer(restored)
           setMaximized(false)

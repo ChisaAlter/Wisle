@@ -4,7 +4,7 @@
   /* The overlay anchor is a zero-height strip on the composer card's top
      edge; entries float themselves above it (same rule as MenuView). */
   position: absolute;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 4px - var(--dsh-composer-menu-offset, 0px));
   left: 0;
   right: 0;
   box-sizing: border-box;

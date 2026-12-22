@@ -6,6 +6,7 @@ const { createFilePreviewWindowController } = require('./preview-file-window');
 const { createRegisterIpc, unauthorizedError, ipcFailure } = require('./ipc-register');
 const { discoverLocalServers } = require('./preview-common');
 const { createPreviewController } = require('./preview-controller');
+const { hostViewBounds } = require('./host-view-bounds');
 
 function createDynamicWorkspaceAuthority() {
   const cached = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
@@ -201,8 +202,8 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
   register({
     channel: 'shell:preview-open',
     authorize: remember,
-    handler: async (_event, generation, input) => {
-      const result = await live.open(input);
+    handler: async (/** @type {Electron.IpcMainInvokeEvent} */ event, generation, input) => {
+      const result = await live.open(input.bounds ? { ...input, bounds: hostViewBounds(event.sender, input.bounds) } : input);
       if (generation !== hostGeneration || !host) {
         if (result && typeof result.id === 'string') {
           await Promise.resolve()
@@ -291,13 +292,13 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
   register({
     channel: 'shell:preview-resize',
     authorize: remember,
-    handler: (_event, id, bounds) => live.resize(id, bounds),
+    handler: (/** @type {Electron.IpcMainInvokeEvent} */ event, id, bounds) => live.resize(id, hostViewBounds(event.sender, bounds)),
   });
   register({ channel: 'shell:preview-hide', authorize: remember, handler: (_event, id) => live.hide(id) });
   register({
     channel: 'shell:preview-show',
     authorize: remember,
-    handler: (_event, id, bounds) => live.show(id, bounds),
+    handler: (/** @type {Electron.IpcMainInvokeEvent} */ event, id, bounds) => live.show(id, hostViewBounds(event.sender, bounds)),
   });
   register({
     channel: 'shell:preview-close',

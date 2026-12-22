@@ -21,7 +21,10 @@ import { apply as applyChat, inject as injectChat } from '@deepseek-ai/dsh-clien
 import type { ChatSettings, TranscriptViewMode } from '@deepseek-ai/dsh-client-ui-chat/src/chat-settings.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { apply as applyTool, inject as injectTool } from '../src/client/apply.ts'
+import { installHighlightWorkerStub } from '../../ui-primitives/tests/highlight-worker-stub.client.ts'
 import { toolChatSnapshot } from './tool-fixtures.client.ts'
+
+vi.mock('../../ui-primitives/src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
 
 const SID = 's1' as SessionId
 
@@ -33,14 +36,18 @@ class ResizeObserverStub {
 }
 
 const runtimes: SlotTestRuntime[] = []
+let restoreWorker: (() => void) | undefined
 
 afterEach(async () => {
   cleanup()
+  restoreWorker?.()
+  restoreWorker = undefined
   vi.unstubAllGlobals()
   for (const runtime of runtimes.splice(0)) await runtime.dispose()
 })
 beforeEach(() => {
   localStorage.clear()
+  restoreWorker = installHighlightWorkerStub()
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
 })
 
@@ -360,7 +367,9 @@ describe('program sub-calls through the real chat machinery', () => {
     openProgramCall(view.container)
     expect(view.container.querySelector('[data-subcalls] [data-tool="cua"]')).not.toBeNull()
     fireEvent.click(view.getByText('Source code'))
-    expect(view.container.querySelector('pre.shiki')?.textContent).toBe(program)
+    await waitFor(() => {
+      expect(view.container.querySelector('pre.shiki')?.textContent).toBe(program)
+    })
   })
 
   it('renders the code-variant source row and the sub-call rows under the header row', async () => {
@@ -427,10 +436,13 @@ describe('program sub-calls through the real chat machinery', () => {
     fireEvent.click(toggle!)
     // Shiki splits the program into token spans inside one <pre class="shiki">:
     // assert the whole text and the highlighted tree rather than one node.
-    const pre = view.container.querySelector('pre.shiki')
-    expect(pre).not.toBeNull()
-    expect(pre!.textContent).toContain('const listing = await tools.bash')
-    expect(pre!.querySelectorAll('span[style]').length).toBeGreaterThan(3)
+    const pre = await waitFor(() => {
+      const found = view.container.querySelector('pre.shiki')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(pre.textContent).toContain('const listing = await tools.bash')
+    expect(pre.querySelectorAll('span[style]').length).toBeGreaterThan(3)
   })
 
   it('an isError sub-call renders the same error row state as a failed native row', async () => {

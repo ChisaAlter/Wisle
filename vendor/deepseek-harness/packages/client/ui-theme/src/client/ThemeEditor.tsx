@@ -56,6 +56,7 @@ export function ThemeEditor({
 }) {
   const [advanced, setAdvanced] = useState(false)
   const editorRef = useRef<HTMLDivElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const onCancelRef = useRef(onCancel)
   onCancelRef.current = onCancel
@@ -70,6 +71,7 @@ export function ThemeEditor({
     previousFocusRef.current = doc.activeElement instanceof HTMLElement && !element.contains(doc.activeElement)
       ? doc.activeElement
       : null
+    if (nameRef.current !== null) focusWithoutRing(nameRef.current)
     const composition = observeComposition(doc)
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return
@@ -104,6 +106,7 @@ export function ThemeEditor({
       <label className={css.field}>
         <span>{t('editor.name')}</span>
         <Input
+          ref={nameRef}
           value={family.name}
           onChange={(event) => { onChange({ ...family, name: event.currentTarget.value }) }}
         />

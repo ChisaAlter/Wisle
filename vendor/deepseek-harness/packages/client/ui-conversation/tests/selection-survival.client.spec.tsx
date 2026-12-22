@@ -8,6 +8,12 @@ import { createConversationStore } from '../src/client/stores.ts'
 
 const sid = (value: string): SessionId => value as SessionId
 
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    'test.conversation.session': { kind: 'single'; scope: 'session' }
+  }
+}
+
 type ConversationInstance = ReturnType<ReturnType<typeof createConversationStore>['create']>
 
 async function createBench() {
@@ -15,10 +21,10 @@ async function createBench() {
   onTestFinished(() => runtime.dispose())
   const conversation = createConversationStore()
   await runtime.root.declare({
-    'conversation.session': { kind: 'single', scope: 'session' },
+    'test.conversation.session': { kind: 'single', scope: 'session' },
     'conversation.session.header': { kind: 'single', scope: 'session' },
-  }, (_props: PropsRenderSlots<'conversation.session' | 'conversation.session.header'>) => null)
-  runtime.slots.register({ name: 'conversation.session', store: conversation }, () => null)
+  }, (_props: PropsRenderSlots<'test.conversation.session' | 'conversation.session.header'>) => null)
+  runtime.slots.register({ name: 'test.conversation.session', store: conversation }, () => null)
   runtime.slots.register({ name: 'conversation.session.header', store: conversation }, () => null)
   runtime.renderRoot()
   return { runtime }
@@ -26,7 +32,7 @@ async function createBench() {
 
 function storeFor(
   current: Awaited<ReturnType<typeof createBench>>,
-  slot: 'conversation.session' | 'conversation.session.header',
+  slot: 'test.conversation.session' | 'conversation.session.header',
   reference: ReturnType<typeof current.runtime.sessions.retain>,
 ): ConversationInstance {
   return current.runtime.storeOf(slot, reference) as ConversationInstance
@@ -43,7 +49,7 @@ describe('Conversation state survives on its store seat', () => {
     using reference = b.runtime.sessions.retain(sid('s1'))
     await reference.ready
     expect(reference.sessionId).toBe(sid('s1'))
-    const body = storeFor(b, 'conversation.session', reference)
+    const body = storeFor(b, 'test.conversation.session', reference)
     const header = storeFor(b, 'conversation.session.header', reference)
 
     body.actions.setDraft('half-typed')
@@ -63,14 +69,14 @@ describe('Conversation state survives on its store seat', () => {
     await b.runtime.sessions.add({ id: 's2' })
     using second = b.runtime.sessions.retain(sid('s2'))
     await second.ready
-    const one = storeFor(b, 'conversation.session', retained)
-    const two = storeFor(b, 'conversation.session', second)
+    const one = storeFor(b, 'test.conversation.session', retained)
+    const two = storeFor(b, 'test.conversation.session', second)
     one.actions.setDraft('only one')
     two.actions.setDraft('only two')
 
     await b.runtime.sessions.updateSummary(oneId, { displayTitle: 'projected' })
 
-    expect(storeFor(b, 'conversation.session', retained)).toBe(one)
+    expect(storeFor(b, 'test.conversation.session', retained)).toBe(one)
     expect(one.store.getSnapshot().draft).toBe('only one')
     expect(two.store.getSnapshot().draft).toBe('only two')
     await b.runtime.dispose()
@@ -81,7 +87,7 @@ describe('Conversation state survives on its store seat', () => {
     await b.runtime.sessions.add({ id: 's1' })
     using reference = b.runtime.sessions.retain(sid('s1'))
     await reference.ready
-    const doomed = storeFor(b, 'conversation.session', reference)
+    const doomed = storeFor(b, 'test.conversation.session', reference)
     doomed.actions.setDraft('to be buried')
     doomed.actions.setView('chat')
     expect(localStorage.getItem('dsh.conversation.s1')).not.toBeNull()
@@ -95,7 +101,7 @@ describe('Conversation state survives on its store seat', () => {
     using replacement = b.runtime.sessions.retain(sid('s1'))
     await replacement.ready
     expect(replacement.binding).toBe(b.runtime.sessions.binding(sid('s1')))
-    const reborn = storeFor(b, 'conversation.session', replacement)
+    const reborn = storeFor(b, 'test.conversation.session', replacement)
     expect(reborn).not.toBe(doomed)
     expect(reborn.store.getSnapshot()).toEqual({ draft: 'to be buried', view: 'chat', viewRequest: null })
     await b.runtime.dispose()

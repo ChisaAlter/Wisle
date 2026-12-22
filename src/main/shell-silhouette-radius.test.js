@@ -42,13 +42,14 @@ test('the injected chrome exposes one shared silhouette radius', () => {
   }
 });
 
-test('boot page silhouette layers use the shared radius and zero out maximized', () => {
+test('boot page silhouette layers use the shared radius and zero out maximized without win32 overrides', () => {
   assert.match(boot, /body\s*\{[^}]*border-radius:\s*20px/);
   assert.match(boot, /\.scene\s*\{[^}]*border-radius:\s*20px/);
   assert.match(boot, /html\[data-window-maximized\][^}]*\.scene[^}]*border-radius:\s*0/);
+  assert.doesNotMatch(boot, /html\[data-platform=["']win32["']\][^{]*\{[^}]*border-radius:\s*0/);
 });
 
-test('launcher shell uses the shared radius, the l2 edge ring, and zeroes out maximized', () => {
+test('launcher shell uses the shared radius, the l2 edge ring, and zeroes out maximized without win32 overrides', () => {
   const shell = launcher.match(/\.shell\s*\{([^}]*)\}/)?.[1];
   const ring = launcher.match(/\.shell::after\s*\{([^}]*)\}/)?.[1];
   assert.ok(shell, 'shell rule');
@@ -62,15 +63,16 @@ test('launcher shell uses the shared radius, the l2 edge ring, and zeroes out ma
   assert.match(ring, /pointer-events:\s*none/);
   assert.match(launcher, /html\[data-window-maximized\]\s*\.shell[\s\S]*?border-radius:\s*0/);
   assert.match(launcher, /html\[data-window-maximized\]\s*\.shell::after[\s\S]*?border:\s*0/);
-  assert.match(launcher, /html\[data-platform="win32"\]\s*\.shell[\s\S]*?border-radius:\s*0/);
+  assert.doesNotMatch(launcher, /html\[data-platform=["']win32["']\][^{]*\.shell/);
 });
 
-// Transparent non-shell overlays (pet/live2d) opt out of the OS corner mask,
-// while Windows shell windows use opaque native DWM rounding (roundedCorners: true).
-test('transparent silhouette windows opt out of the OS corner mask while Windows shells use native DWM corners', () => {
+// Transparent shell and overlay windows opt out of the OS corner mask so the
+// CSS 20px alpha silhouette renders consistently across platforms.
+test('transparent silhouette windows opt out of the OS corner mask across platforms', () => {
   assert.match(chrome, /roundedCorners:\s*!overrides\.transparent/);
+  assert.match(chrome, /roundedCorners:\s*false/);
   assert.match(chrome, /roundedCorners:\s*true/);
-  assert.match(updateOverlay, /roundedCorners:\s*process\.platform === 'win32'/);
+  assert.match(updateOverlay, /roundedCorners:\s*false/);
   assert.match(live2d, /roundedCorners:\s*false/);
 });
 
@@ -87,16 +89,16 @@ test('native Windows frames bypass CSS 20px clipping while transparent windows r
   assert.match(chrome, /if\s*\(transparentWindows\.has\(win\)\)\s*\{\s*enableNativeWindowMotion\(win\);/);
 });
 
-test('desktopTabs uses a 40px topbar, 6px tabs and platform-specific workspace corners', () => {
+test('desktopTabs uses a 40px topbar, 6px tabs and unified concentric 20/6/14 workspace corners', () => {
   assert.match(themeTokens, /--dsh-desktop-topbar-height:\s*40px;/);
   assert.match(themeTokens, /--dsh-window-corner-radius:\s*20px;/);
   assert.match(themeTokens, /--dsh-workspace-inset:\s*6px;/);
   assert.match(themeTokens, /--dsh-workspace-radius:\s*14px;/);
   assert.match(themeTokens, /--dsw-radius-compact:\s*6px;/);
   assert.match(themeTokens, /--dsh-tab-radius:\s*var\(--dsw-radius-compact\);/);
-  assert.match(themeTokens, /html\[data-platform='win32'\],\s*html\[data-native-window-frame\]\s*\{[^}]*--dsh-window-corner-radius:\s*8px;[^}]*--dsh-workspace-inset:\s*4px;[^}]*--dsh-workspace-radius:\s*8px;/s);
+  assert.doesNotMatch(themeTokens, /html\[data-platform='win32'\]/);
+  assert.doesNotMatch(themeTokens, /html\[data-native-window-frame\]/);
   assert.match(themeTokens, /html\[data-window-maximized\],\s*html\[data-fullscreen\]\s*\{[^}]*--dsh-window-corner-radius:\s*0px;[^}]*--dsh-workspace-radius:\s*8px;/s);
-  assert.match(themeTokens, /html\[data-platform='win32'\]\[data-window-maximized\][\s\S]*?html\[data-native-window-frame\]\[data-fullscreen\]\s*\{[^}]*--dsh-workspace-radius:\s*8px;/s);
   assert.doesNotMatch(skinTokens, /--dsh-(?:workspace-(?:radius|inset)|tab-radius)\s*:/);
 
   assert.match(frameModule, /\.desktopTopbar\s*\{[^}]*height:\s*var\(--dsh-desktop-topbar-height,\s*40px\);/s);

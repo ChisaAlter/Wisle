@@ -27,13 +27,14 @@ import {
   handlePickerKeyDown,
 } from './picker-data.js';
 import { buildModelSelection, renderPickerPopoverMenu } from './picker-aside.js';
+import { acpCatalogStore } from './catalog-store.js';
 
 function usePickerEffects({ refs, state, actions, host }) {
   const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
   const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
   const { setToast, setFailedAction, setOpen, setOptionState, setMenuPos } = actions;
-  const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
+  const { available, directory, sessionId, rpc, loadRef } = host;
   const editableOptionsCount = editableOptions.length;
 
   useEffect(() => {
@@ -48,9 +49,8 @@ function usePickerEffects({ refs, state, actions, host }) {
   useEffect(() => {
     if (available) {
       loadRef.current();
-      refreshAcpCatalog();
     }
-  }, [available, directory, refreshAcpCatalog]);
+  }, [available, directory]);
 
   useEffect(() => {
     let active = true;
@@ -173,9 +173,20 @@ function renderPickerTriggerButton({
   state,
   effortLabel,
   reasoning,
+  currentCategory,
+  currentChoice,
+  renderHostLabel,
   onToggle,
   t,
 }) {
+  const hostLabelNode = state?.current && typeof renderHostLabel === 'function'
+    ? renderHostLabel({
+        provider: { id: currentCategory.id, name: currentCategory.label },
+        model: currentChoice?.model ?? { id: state.current.model, name: labels.modelLabel },
+        placement: 'trigger',
+        selected: true,
+      })
+    : null;
   return h(
     'button',
     {
@@ -202,7 +213,9 @@ function renderPickerTriggerButton({
           h('span', { className: 'dsh-acp-ms-initial-reserve', 'aria-hidden': true }, t('trigger.loading')),
           h(FlipText, { className: 'dsh-acp-ms-initial-caption', text: labels.modelLabel }),
         )
-      : h(FlipText, { className: 'dsh-acp-ms-trigger-label', text: labels.modelLabel }),
+      : hostLabelNode
+        ? h('span', { className: 'dsh-acp-ms-trigger-label' }, hostLabelNode)
+        : h(FlipText, { className: 'dsh-acp-ms-trigger-label', text: labels.modelLabel }),
     effortLabel !== undefined
       ? h(
           'span',
@@ -302,7 +315,7 @@ function createPickerActions({ refs, state, actions, host }) {
     lastActionRef.current = 'load';
     setToast((current) => (current?.catalog === true ? null : current));
     load();
-    refreshAcpCatalog();
+    refreshAcpCatalog({ force: true });
   };
   const close = (restoreFocus = false) => {
     setOpen(false);
@@ -325,7 +338,10 @@ function createPickerActions({ refs, state, actions, host }) {
     setDetailPane(null);
     setActiveTab(filterTabs.some((tab) => tab.id === currentProviderId) ? currentProviderId : filterTabs[0]?.id ?? 'builtin');
     setOpen(true);
-    reload();
+    lastActionRef.current = 'load';
+    setToast((current) => (current?.catalog === true ? null : current));
+    load();
+    refreshAcpCatalog({ force: false });
     queueMicrotask(() => searchRef.current?.focus());
   };
   const announceFailure = (error) => {
@@ -459,12 +475,12 @@ function buildToastElement({ toast, failedAction, setFailedAction, setToast, act
  * Shadows `conversation.input.model` at priority -10.
  */
 export function AgentModelSelect(props) {
-  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostOptions, renderHostPane } = props;
+  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostLabel, renderHostOptions, renderHostPane } = props;
   const state = useSyncExternalStore((fn) => directory.subscribe(fn), () => directory.getSnapshot());
   const [open, setOpen] = useState(false);
   const { mounted, state: motionState } = usePresence(open);
   const [activeTab, setActiveTab] = useState('builtin');
-  const [acpCatalog, setAcpCatalog] = useState([]);
+  const [acpCatalog, setAcpCatalog] = useState(() => acpCatalogStore.getSnapshot().agents);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(null);
   const [selectionFocus, setSelectionFocus] = useState(false);
@@ -492,22 +508,26 @@ export function AgentModelSelect(props) {
 
   useEffect(() => {
     mountedRef.current = true;
+    const syncFromStore = () => {
+      if (mountedRef.current) {
+        setAcpCatalog(acpCatalogStore.getSnapshot().agents);
+      }
+    };
+    const unsub = acpCatalogStore.subscribe(syncFromStore);
     return () => {
       mountedRef.current = false;
+      unsub();
     };
   }, []);
 
-  const refreshAcpCatalog = useCallback(() => {
+  const refreshAcpCatalog = useCallback(({ force = false } = {}) => {
     if (typeof rpc !== 'function') return;
     const seq = ++catalogSeqRef.current;
-    rpc('catalog')
-      .then((res) => {
-        if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(res?.agents)) {
-          setAcpCatalog(res.agents);
+    void acpCatalogStore.refreshIfStale(rpc, { force })
+      .then((snap) => {
+        if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(snap?.agents)) {
+          setAcpCatalog(snap.agents);
         }
-      })
-      .catch((error) => {
-        console.warn('[dsh-acp-agents] background operation failed', error);
       });
   }, [rpc]);
 
@@ -604,6 +624,7 @@ export function AgentModelSelect(props) {
     },
     renderPickerTriggerButton({
       triggerRef, id, open, busy, waiting, selectionFocus, setSelectionFocus, locked, labels, state, effortLabel, reasoning,
+      currentCategory, currentChoice, renderHostLabel,
       onToggle: () => { if (open) actions.close(true); else actions.show(); }, t,
     }),
     mounted

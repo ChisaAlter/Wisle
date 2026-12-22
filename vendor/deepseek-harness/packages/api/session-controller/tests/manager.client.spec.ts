@@ -6,6 +6,7 @@
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { RemoteStream, type RemoteStreamOptions } from '@deepseek-ai/dsh-api-gateway/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -17,7 +18,9 @@ import type {} from '@deepseek-ai/dsh-session-title/client'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
-import type { SessionProjectionHints } from '../src/types.ts'
+import type {
+  SessionEnsureBlankValue, SessionProjectionHints, SessionReadFrame, SessionReadOpenRequest,
+} from '../src/types.ts'
 import { entries, plainTurn } from './event-script.client.ts'
 import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
 
@@ -51,6 +54,170 @@ function makeManager(
 }
 
 describe('SessionManager instances', () => {
+  it('hydrates ReadBaseline from ensureBlank with 0 secondary session/follow or session/readOpen RPCs', async () => {
+    const blankId = S1
+    const cwd = '/work/a'
+    const receipt: SessionEnsureBlankValue = {
+      sessionId: blankId,
+      reused: true,
+      session: summary(blankId, { blank: true, cwd }),
+      baseline: {
+        type: 'baseline',
+        header: { version: 4, id: blankId, cwd, createdAt: 100, isSeeded: false },
+        version: { generation: 4, revision: 'live:-1' },
+        cursor: -1,
+        durableCursor: -1,
+        essential: { running: false, blank: true, hasPendingInteraction: false, composerPolicy: 'editable' },
+        projections: { asOfSeq: -1, values: {} },
+        page: { blocks: [], records: [], hasMore: false, totalBytes: 0, truncated: false },
+        readModelSource: 'live',
+      },
+    }
+    const ensureBlankSpy = vi.fn(async () => ok(receipt))
+    const followSpy = vi.fn()
+    const readOpenSpy = vi.fn()
+    const remotes = {
+      $stream: vi.fn(),
+      commands: { execute: vi.fn() },
+      subagents: { prompt: vi.fn(), interruptByUser: vi.fn() },
+      session: {
+        ensureBlank: ensureBlankSpy,
+        follow: followSpy,
+        readOpen: readOpenSpy,
+      },
+    } as unknown as SessionRemotes
+    const manager = new SessionManager(remotes)
+
+    const result = await manager.ensureBlank({
+      operationId: 'op-reuse-1',
+      cwd,
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.value.sessionId).toBe(blankId)
+      expect(result.value.reused).toBe(true)
+    }
+
+    // Session is already hydrated and open: calling open() issues ZERO follow/readOpen streams!
+    const session = manager.get(blankId)
+    expect(session.getSnapshot().openState).toBe('open')
+    expect(session.getSnapshot().blank).toBe(true)
+    await session.open()
+    expect(followSpy).not.toHaveBeenCalled()
+    expect(readOpenSpy).not.toHaveBeenCalled()
+    expect(ensureBlankSpy).toHaveBeenCalledTimes(1)
+
+    await manager.dispose()
+  })
+
+  it('lazily attaches readOpen when external activity or control advances past a baseline-hydrated cursor', async () => {
+    const S3 = 'fk-m3' as SessionId
+    const makeReceipt = (sessionId: SessionId): SessionEnsureBlankValue => ({
+      sessionId,
+      reused: true,
+      session: summary(sessionId, { blank: true, cwd: '/work/a' }),
+      baseline: {
+        type: 'baseline',
+        header: { version: 4, id: sessionId, cwd: '/work/a', createdAt: 100, isSeeded: false },
+        version: { generation: 4, revision: 'live:0' },
+        cursor: 0,
+        durableCursor: 0,
+        essential: { running: false, blank: true, hasPendingInteraction: false, composerPolicy: 'editable' },
+        projections: { asOfSeq: 0, values: {} },
+        page: { blocks: [], records: [], hasMore: false, totalBytes: 0, truncated: false },
+        assistantStream: { revision: 0 },
+        readModelSource: 'live',
+      },
+    })
+    const AVAILABLE_STREAM_CONNECTION = {
+      generation: {
+        getSnapshot: () => ({ id: 1, host: { home: '/h' } }),
+        subscribe: () => () => {},
+      },
+    }
+    const turnEntries = entries(plainTurn(SessionSeq(1), 1, 'external ask', 'external reply'))
+    const readOpenCalls: SessionReadOpenRequest[] = []
+    const followSpy = vi.fn()
+    const readOpenSpy = vi.fn((req: SessionReadOpenRequest, signal: AbortSignal): AsyncIterable<SessionReadFrame> => {
+      readOpenCalls.push(req)
+      const sessionId = req.address.kind === 'session' ? req.address.sessionId : S1
+      const receipt = makeReceipt(sessionId)
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            ...receipt.baseline,
+            cursor: 6,
+            durableCursor: 6,
+            essential: { ...receipt.baseline.essential, blank: false },
+            page: { blocks: [], records: turnEntries, hasMore: false, totalBytes: 0, truncated: false },
+          }
+          await new Promise<void>((resolve) => {
+            if (signal.aborted) { resolve(); return }
+            signal.addEventListener('abort', () => resolve(), { once: true })
+          })
+        },
+      }
+    })
+    const ensureBlankSpy = vi.fn(async (opts: { preferredSessionId?: SessionId }) =>
+      ok(makeReceipt(opts.preferredSessionId ?? S1)))
+    const remotes = {
+      $stream: <Item>(options: RemoteStreamOptions<Item>) => (
+        new RemoteStream(AVAILABLE_STREAM_CONNECTION as never, options)
+      ),
+      commands: { execute: vi.fn() },
+      subagents: { prompt: vi.fn(), interruptByUser: vi.fn() },
+      session: {
+        ensureBlank: ensureBlankSpy,
+        follow: followSpy,
+        readOpen: readOpenSpy,
+      },
+    } as unknown as SessionRemotes
+    const manager = new SessionManager(remotes)
+
+    await manager.ensureBlank({ preferredSessionId: S1, cwd: '/work/a' })
+    await manager.ensureBlank({ preferredSessionId: S2, cwd: '/work/a' })
+    await manager.ensureBlank({ preferredSessionId: S3, cwd: '/work/a' })
+    expect(readOpenSpy).not.toHaveBeenCalled()
+
+    // Control frames at or below hydratedCursor (0) do not trigger eager attachment.
+    manager.handleControlFrame({
+      type: 'projection',
+      sessionId: S1,
+      changes: [{ key: 'title', val: 'Still idle' }],
+      seq: 0,
+    })
+    expect(readOpenSpy).not.toHaveBeenCalled()
+
+    // Control frame advancing past hydratedCursor attaches readOpen fromCursor: 0 and delivers events.
+    manager.handleControlFrame({
+      type: 'projection',
+      sessionId: S1,
+      changes: [{ key: 'title', val: 'External prompt' }],
+      seq: 1,
+    })
+    expect(readOpenSpy).toHaveBeenCalledTimes(1)
+    expect(readOpenCalls[0]?.fromCursor).toBe(0)
+    await vi.waitFor(() => {
+      expect(manager.get(S1).eventSource.getSnapshot().entries).toHaveLength(turnEntries.length)
+    })
+
+    // External activity on S2 lazily attaches readOpen fromCursor: 0 and delivers events.
+    manager.handleSessionActivity(S2, 500)
+    expect(readOpenSpy).toHaveBeenCalledTimes(2)
+    expect(readOpenCalls[1]?.fromCursor).toBe(0)
+    await vi.waitFor(() => {
+      expect(manager.get(S2).eventSource.getSnapshot().entries).toHaveLength(turnEntries.length)
+    })
+
+    // Blank transition on S3 lazily attaches readOpen fromCursor: 0.
+    manager.get(S3).handleBlank(false)
+    expect(readOpenSpy).toHaveBeenCalledTimes(3)
+    expect(readOpenCalls[2]?.fromCursor).toBe(0)
+    expect(followSpy).not.toHaveBeenCalled()
+
+    await manager.dispose()
+  })
+
   it.for(['event', 'list'] as const)(
     'forgets running when an unretained identity disappears through a %s',
     async (source, { mock, remote }) => {
@@ -908,7 +1075,7 @@ describe('subagent catalogs', () => {
           childSessionId: S2,
           mode: 'continuable',
         },
-        activate: true, assistantStream: true,
+        activate: false, assistantStream: true,
         maxMessages: 500,
         turnWindow: { minMessages: 50, minTurns: 2 },
       },

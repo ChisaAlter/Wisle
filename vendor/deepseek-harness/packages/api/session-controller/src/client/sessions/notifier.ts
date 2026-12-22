@@ -1,5 +1,26 @@
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 
+type Scheduled = 'none' | 'microtask' | 'frame' | 'task'
+
+/**
+ * Run one callback as a fresh macrotask. A MessageChannel post queues behind
+ * already-pending input and network tasks without the timer clamp, so the
+ * task that delivered a large payload ends before subscribers render it.
+ */
+export function scheduleTask(fn: () => void): void {
+  if (typeof MessageChannel === 'function') {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.onmessage = null
+      channel.port1.close()
+      fn()
+    }
+    channel.port2.postMessage(undefined)
+    return
+  }
+  setTimeout(fn, 0)
+}
+
 /**
  * Batches structural updates in microtasks and stream updates by animation
  * frame. Reads may rebuild a dirty snapshot without consuming the pending
@@ -9,7 +30,7 @@ export class Notifier {
   private listeners = new Set<() => void>()
   private dirty = false
   private notifyPending = false
-  private scheduled: 'none' | 'microtask' | 'frame' = 'none'
+  private scheduled: Scheduled = 'none'
   private scheduleGeneration = 0
 
   /** @param rebuild - snapshot rebuild function injected by the owner (writes the owner's snapshotCache). */
@@ -27,17 +48,37 @@ export class Notifier {
     }
   }
 
-  /** Mark the snapshot dirty and notify in a microtask. */
+  /**
+   * Mark the snapshot dirty and notify in a microtask. A pending task
+   * publication already covers this change, so it joins that one
+   * notification instead of rendering early in the current task.
+   */
   markDirty(): void {
     this.dirty = true
+    if (this.listeners.size === 0) return
     this.notifyPending = true
-    if (this.scheduled === 'microtask') return
+    if (this.scheduled === 'microtask' || this.scheduled === 'task') return
     this.schedule('microtask')
+  }
+
+  /**
+   * Mark the snapshot dirty and publish in a fresh macrotask: used for a
+   * payload that arrives in a network task (an opening page), so that task
+   * finishes before subscribers render, and every structural change made
+   * before the task runs reaches subscribers as one notification.
+   */
+  markTaskDirty(): void {
+    this.dirty = true
+    if (this.listeners.size === 0) return
+    this.notifyPending = true
+    if (this.scheduled === 'task') return
+    this.schedule('task')
   }
 
   /** Mark the snapshot dirty and publish cumulative state at most once per frame. */
   markFrameDirty(): void {
     this.dirty = true
+    if (this.listeners.size === 0) return
     this.notifyPending = true
     if (this.scheduled !== 'none') return
     this.schedule(typeof globalThis.requestAnimationFrame === 'function' ? 'frame' : 'microtask')
@@ -49,6 +90,11 @@ export class Notifier {
    */
   notifyNow(): void {
     this.dirty = true
+    if (this.listeners.size === 0) {
+      this.notifyPending = false
+      this.invalidateSchedule()
+      return
+    }
     this.notifyPending = true
     this.invalidateSchedule()
     this.flush()
@@ -64,7 +110,7 @@ export class Notifier {
     this.rebuild()
   }
 
-  private schedule(kind: 'microtask' | 'frame'): void {
+  private schedule(kind: Exclude<Scheduled, 'none'>): void {
     const generation = ++this.scheduleGeneration
     this.scheduled = kind
     const publish = () => {
@@ -74,6 +120,8 @@ export class Notifier {
     }
     if (kind === 'frame') {
       globalThis.requestAnimationFrame(publish)
+    } else if (kind === 'task') {
+      scheduleTask(publish)
     } else {
       queueMicrotask(publish)
     }
@@ -86,7 +134,10 @@ export class Notifier {
 
   private flush(): void {
     if (!this.notifyPending) return
-    if (this.listeners.size === 0) return // lazy: dirty (if still set) rebuilds on next getSnapshot
+    if (this.listeners.size === 0) {
+      this.notifyPending = false
+      return // lazy: dirty (if still set) rebuilds on next getSnapshot
+    }
     this.notifyPending = false
     if (this.dirty) {
       this.dirty = false

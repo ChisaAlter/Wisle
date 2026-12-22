@@ -481,6 +481,17 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
         run: () => { archiveAllSessions(workspaceId) } }]
     },
   }), 'workspace: archive sessions menu action')
+  const mainSessionIdSource: HostObservable<SessionId | undefined> = sessions.mainSessionId ?? {
+    getSnapshot: () => {
+      const state = sessions.list.getSnapshot()
+      for (const key in state.byId) {
+        const row = state.byId[key as SessionId]
+        if ((row?.retainedBy.mainView ?? 0) > 0) return row?.id
+      }
+      return undefined
+    },
+    subscribe: listener => sessions.list.subscribe(listener),
+  }
   const browserInjected = (): WorkspaceBrowserInjected => ({
     settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
     requestSessionDelete: (sessionId, title) => { sessionDeleteRequest.set({ sessionId, title }) },
@@ -523,7 +534,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, sessionDeleteRequest, directoryActionFailure, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
       workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog,
-      sessionNavigation: uiWorkspace.sessionNavigation, directoryActions: uiWorkspace.directoryActions },
+      sessionNavigation: uiWorkspace.sessionNavigation, directoryActions: uiWorkspace.directoryActions,
+      mainSessionId: mainSessionIdSource },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),
@@ -604,6 +616,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     }, RowActionToast)
   })
   const sessionTabBarInjected = (): SessionTabBarInjected => ({
+    hooks: { mainSessionId: mainSessionIdSource },
     openSession: (sessionId) => { uiWorkspace.openSession(sessionId) },
     startSession: () => { uiWorkspace.startSession() },
     focusConversation: () => { ctx.layout.selectPanel(null) },

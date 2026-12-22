@@ -757,4 +757,88 @@ describe('Factory rendering', () => {
     collisionSpy.mockRestore()
     await collisionRuntime.dispose()
   })
+
+  it('rebinds a session Factory in place when residency is rebind while keeping per-session stores and error reset', async () => {
+    const runtime = await SlotTestRuntime.create()
+    await runtime.sessions.add({ id: 's1' })
+    await runtime.sessions.add({ id: 's2' })
+    const first = runtime.sessions.retainFor(runtime.ctx, sid('s1'))
+    const second = runtime.sessions.retainFor(runtime.ctx, sid('s2'))
+    let mounts = 0
+    const handles: CounterStore[] = []
+    runtime.slots.registerFactory({
+      name: 'renderer.session-store-factory',
+      scope: 'session',
+      residency: 'rebind',
+      store: () => {
+        const handle = counterHandle()
+        handles.push(handle)
+        return handle
+      },
+    }, ({ useStore, actions, sessionId }) => {
+      const [mount] = useState(() => ++mounts)
+      return (
+        <button type="button" onClick={actions.increment}>
+          {`${sessionId}:${useStore(state => state.count)}#${mount}`}
+        </button>
+      )
+    })
+    let selectReference: ((reference: SessionReference) => void) | undefined
+    await runtime.root.declare(SESSION_AREA, ({ renderFactorySlot, SessionProvider }) => {
+      const [reference, select] = useState(first)
+      selectReference = select
+      return (
+        <SessionProvider session={reference}>
+          {renderFactorySlot('renderer.session-store-factory', {})}
+        </SessionProvider>
+      )
+    })
+    const view = runtime.renderRoot()
+    const button = view.container.querySelector('button')!
+    expect(button.textContent).toBe('s1:0#1')
+    fireEvent.click(button)
+    expect(button.textContent).toBe('s1:1#1')
+
+    await act(async () => { selectReference?.(second) })
+    expect(view.container.querySelector('button')).toBe(button)
+    expect(button.textContent).toBe('s2:0#1')
+    expect(handles).toHaveLength(1)
+
+    await act(async () => { selectReference?.(first) })
+    expect(button.textContent).toBe('s1:1#1')
+    await runtime.dispose()
+  })
+
+  it('clears a rebinding session Factory crash face when the Session changes', async () => {
+    const runtime = await SlotTestRuntime.create()
+    await runtime.sessions.add({ id: 'broken' })
+    await runtime.sessions.add({ id: 'healthy' })
+    const broken = runtime.sessions.retainFor(runtime.ctx, sid('broken'))
+    const healthy = runtime.sessions.retainFor(runtime.ctx, sid('healthy'))
+    runtime.slots.registerFactory({
+      name: 'renderer.session-error-factory', scope: 'session', residency: 'rebind',
+    }, ({ crashIn, sessionId }) => {
+      if (sessionId === crashIn) throw new Error(`crash:${sessionId}`)
+      return <span>{sessionId}</span>
+    })
+    let selectReference: ((reference: SessionReference) => void) | undefined
+    await runtime.root.declare(SESSION_AREA, ({ renderFactorySlot, SessionProvider }) => {
+      const [reference, select] = useState(broken)
+      selectReference = select
+      return (
+        <SessionProvider session={reference}>
+          {renderFactorySlot('renderer.session-error-factory', { crashIn: 'broken' })}
+        </SessionProvider>
+      )
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const view = runtime.renderRoot()
+    expect(view.container.querySelector('[data-factory-error="renderer.session-error-factory"]')).not.toBeNull()
+
+    await act(async () => { selectReference?.(healthy) })
+    expect(view.container.querySelector('[data-factory-error="renderer.session-error-factory"]')).toBeNull()
+    expect(view.container.textContent).toBe('healthy')
+    spy.mockRestore()
+    await runtime.dispose()
+  })
 })

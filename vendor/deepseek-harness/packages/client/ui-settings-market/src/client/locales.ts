@@ -201,6 +201,7 @@ export const zh = {
   bundleIdeImportBtn: '导入所选（{count}）',
   bundleIdeEmpty: '未检测到可导入项',
   bundleIdeSecretsMasked: '密钥已遮罩',
+  bundleIdeConflict: '已存在',
   bundleIdeOverwrite: '覆盖同名项',
   bundleIdeDone: '已从外部 IDE 导入所选配置。',
 } satisfies Record<string, string>
@@ -409,6 +410,7 @@ export const en = {
   bundleIdeImportBtn: 'Import selected ({count})',
   bundleIdeEmpty: 'No importable items found',
   bundleIdeSecretsMasked: 'Secrets masked',
+  bundleIdeConflict: 'Already exists',
   bundleIdeOverwrite: 'Overwrite existing',
   bundleIdeDone: 'Imported selected items from IDE.',
 } satisfies Record<MarketLocaleKey, string>

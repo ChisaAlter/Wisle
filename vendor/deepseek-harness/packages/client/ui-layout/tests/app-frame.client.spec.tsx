@@ -46,6 +46,7 @@ class ResizeObserverStub {
 }
 
 let frameWidth: number
+let frameHeight: number
 let initialWindowWidth: number | undefined
 let trailingClusterWidth = 0
 let landscape = false
@@ -198,6 +199,7 @@ beforeEach(() => {
   localStorage.clear()
   originalTitle = document.title
   frameWidth = 1920
+  frameHeight = 1080
   initialWindowWidth = undefined
   trailingClusterWidth = 0
   landscape = false
@@ -244,7 +246,7 @@ beforeEach(() => {
         right: trailingClusterWidth, bottom: 39, x: 0, y: 12, toJSON: () => ({}),
       }
     }
-    return { width: frameWidth, height: 1080, top: 0, left: 0, right: frameWidth, bottom: 1080, x: 0, y: 0, toJSON: () => ({}) }
+    return { width: frameWidth, height: frameHeight, top: 0, left: 0, right: frameWidth, bottom: frameHeight, x: 0, y: 0, toJSON: () => ({}) }
   })
   // jsdom has no pointer capture. Each element retains the actual pointer id,
   // and teardown restores absent methods as well as existing descriptors.
@@ -932,6 +934,18 @@ describe('AppFrame — surfaces column and terminal drawer', () => {
     expect(trailingOwner()).toEqual({
       surfaces: 0, rightbarShown: false, terminalDrawer: 0, managedSession: true, density: 'full',
     })
+  })
+
+  it('fits a tall drawer without destroying its preference on a height-only resize', () => {
+    const { frame, instance } = mountFrame()
+    act(() => { instance.actions.setTerminalDrawer(600) })
+    frameHeight = 512
+    resize(frameWidth)
+    expect(drawerTrack(frame)).toBe(224)
+    expect(instance.getSnapshot().layoutInfo.terminalDrawer).toBe(600)
+    frameHeight = 1080
+    resize(frameWidth)
+    expect(drawerTrack(frame)).toBe(600)
   })
 
   it('open surfaces and terminal drawer write their contract default tracks', () => {

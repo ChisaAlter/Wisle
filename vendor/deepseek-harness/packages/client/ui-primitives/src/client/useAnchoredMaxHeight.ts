@@ -30,8 +30,21 @@ export function useAnchoredMaxHeight(ref: RefObject<HTMLElement | null>, cap: nu
   useLayoutEffect(() => {
     const el = ref.current
     if (el === null) return
+    const anchor = el.closest('[data-composer-overlay]')
+    const content = anchor?.closest('[data-conversation-content]')
+    const draft = anchor?.closest('[data-composer-card]')?.querySelector('[data-input-scroll]')
     const fit = () => {
-      setMaxHeight(Math.min(cap, Math.max(0, el.getBoundingClientRect().bottom - overlayTopMargin(margin))))
+      let space = el.getBoundingClientRect().bottom - overlayTopMargin(margin)
+      if (anchor && content && draft) {
+        // A split pane can leave no space above the card. Borrow only the
+        // top of the draft, keeping its last line and toolbar reachable.
+        const top = Math.max(overlayTopMargin(MARGIN), content.getBoundingClientRect().top + 8)
+        const bottom = anchor.getBoundingClientRect().top - 4
+        const shift = Math.max(0, Math.min(top + 144, draft.getBoundingClientRect().bottom - 28) - bottom)
+        el.style.setProperty('--dsh-composer-menu-offset', `${shift}px`)
+        space = bottom + shift - top
+      }
+      setMaxHeight(Math.min(cap, Math.max(0, space)))
     }
     fit()
     window.addEventListener('resize', fit)
@@ -44,6 +57,8 @@ export function useAnchoredMaxHeight(ref: RefObject<HTMLElement | null>, cap: nu
       if (el.offsetParent !== null) targets.add(el.offsetParent)
       const composerCard = el.closest('[data-composer-card]')
       if (composerCard !== null) targets.add(composerCard)
+      if (content) targets.add(content)
+      if (draft) targets.add(draft)
       for (const target of targets) ro.observe(target)
     }
     return () => {

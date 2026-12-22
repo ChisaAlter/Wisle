@@ -46,6 +46,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
   let visible = true
   let frame = 0
   let layoutFrame = 0
+  let layoutTimer: ReturnType<typeof setTimeout> | undefined
   let last = -Infinity
   let width = 0
   let height = 0
@@ -130,9 +131,22 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     if (started !== undefined) frame = requestAnimationFrame(tick)
   }
 
+  let sized = false
+
+  const RESIZE_DEFER_MS = 120
+
   function resize(): void {
-    width = canvas.clientWidth
-    height = canvas.clientHeight
+    sized = true
+    const nextWidth = canvas.clientWidth
+    const nextHeight = canvas.clientHeight
+    if (nextWidth === 0 || nextHeight === 0) {
+      width = 0
+      height = 0
+      stop()
+      return
+    }
+    width = nextWidth
+    height = nextHeight
     const dpr = Math.min(devicePixelRatio, 2)
     canvas.width = Math.round(width * dpr)
     canvas.height = Math.round(height * dpr)
@@ -146,12 +160,17 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     resume()
   }
 
-  // Layout redraws all code lettering, so bursts of size or theme changes collapse into one frame.
+  // Layout redraws all code lettering, so bursts of size or theme changes collapse
+  // into one deferred macrotask after rAF, keeping session-switch paint frames clean.
   function scheduleResize(): void {
-    if (disposed || layoutFrame !== 0) return
+    if (disposed || layoutFrame !== 0 || layoutTimer !== undefined) return
     layoutFrame = requestAnimationFrame(() => {
       layoutFrame = 0
-      resize()
+      if (disposed) return
+      layoutTimer = setTimeout(() => {
+        layoutTimer = undefined
+        if (!disposed) resize()
+      }, RESIZE_DEFER_MS)
     })
   }
 
@@ -193,6 +212,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
   image.onerror = () => { fail(new Error('Home whale atlas could not be decoded')) }
 
   function play(): void {
+    if (!sized) resize()
     if (failed || !moving() || !drawable() || started !== undefined) return
     if (pixels !== undefined) { begin(); return }
     if (loading) return
@@ -200,7 +220,9 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     image.src = atlasUrl
   }
 
-  const sizeObserver = new ResizeObserver(scheduleResize)
+  const sizeObserver = new ResizeObserver(() => {
+    if (sized || started !== undefined || loading || pixels !== undefined) scheduleResize()
+  })
   const visibilityObserver = new IntersectionObserver(([entry]) => {
     visible = entry?.isIntersecting ?? false
     resume()
@@ -209,12 +231,15 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
   visibilityObserver.observe(canvas)
   document.addEventListener('visibilitychange', resume)
   media.addEventListener('change', resume)
-  resize()
   const dispose = (): void => {
     disposed = true
     stop()
     cancelAnimationFrame(layoutFrame)
     layoutFrame = 0
+    if (layoutTimer !== undefined) {
+      clearTimeout(layoutTimer)
+      layoutTimer = undefined
+    }
     image.onload = image.onerror = null
     image.removeAttribute('src')
     pixels = undefined

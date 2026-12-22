@@ -5,11 +5,14 @@ import type { ChatSnapshot } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { useChatNavigation, type ChatNavigation, type ChatNavigationInput } from './use-chat-navigation.ts'
 import { useChatReading, type ChatReadingState } from './use-chat-reading.ts'
-import { useChatViewport } from './use-chat-viewport.ts'
+import { useChatViewport, type ChatViewport } from './use-chat-viewport.ts'
 import type { FlowMotionRows } from './flow-motion.ts'
 
 /** Committed content and Session operations used to reconcile scroll ownership. */
 export interface ChatScrollInput extends ChatNavigationInput {
+  readonly sessionId?: string | undefined
+  /** False while parked inside a hidden resident LRU slot. */
+  readonly active?: boolean | undefined
   readonly chatScroll: ChatViewSlotProps['chatScroll']
   readonly order: readonly string[]
   readonly lastKey: string | null
@@ -23,16 +26,11 @@ export interface ChatScrollInput extends ChatNavigationInput {
   readonly deferCompletedTurns: boolean
   /** A changed work-details preference resets fold reservations after the layout settles. */
   readonly transcriptView: TranscriptViewMode
-  /** Presentation key (mode + reply folding) that invalidates cached cold-page heights. */
-  readonly layoutMode?: string
-  /** Cached cold-page layout signature to validate before restoring the reading anchor. */
-  readonly coldLayoutSignature?: string | undefined
-  /** Invoked when column width, font, zoom or presentation mode invalidates cached cold-page heights. */
-  readonly onColdLayoutInvalidated?: (signature: string) => void
   readonly loadedTurns: ReturnType<ChatSnapshot['navigation']['items']>
 }
 
 interface ChatScrollState extends ChatReadingState {
+  readonly viewport: ChatViewport
   readonly listRef: RefObject<HTMLDivElement | null>
   readonly columnRef: RefObject<HTMLDivElement | null>
   readonly busyTurn: number | null
@@ -44,8 +42,6 @@ interface ChatScrollState extends ChatReadingState {
   readonly historyEdgeRef: (element: HTMLDivElement | null) => void
   readonly returnToBottom: () => void
   readonly isReaderActive: () => boolean
-  readonly layoutSignature: () => string | null
-  readonly invalidateColdLayout: () => void
   readonly motion: FlowMotionRows
 }
 
@@ -58,21 +54,25 @@ interface ChatScrollState extends ChatReadingState {
  */
 export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const {
-    isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
+    sessionId, active = true, isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
     deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus,
-    loadOlder, consumeOlder, loadThrough, transcriptView, layoutMode, coldLayoutSignature, onColdLayoutInvalidated,
+    loadOlder, consumeOlder, loadThrough, transcriptView,
   } = input
   const { viewport, listRef, columnRef } = useChatViewport()
   const [historyInputHeld, setHistoryInputHeld] = useState(false)
-  const [coldLayoutSettled, setColdLayoutSettled] = useState(0)
-  const invalidatedColdSignature = useRef<string | null>(null)
   const { reading, state } = useChatReading(viewport, chatScroll, loadedTurns.at(-1)?.turn ?? null, isOpen)
   const navigationInput = useMemo(() => ({
     firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough,
   }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough])
   const { navigation, busyTurn, historyPending, historyProcessing } = useChatNavigation(viewport, reading, navigationInput)
-  const content = useRef<{ input: ChatScrollInput; applied: ChatScrollInput | null; opened: boolean }>({
-    input, applied: null, opened: false,
+  const content = useRef<{
+    input: ChatScrollInput
+    applied: ChatScrollInput | null
+    opened: boolean
+    sessionId: string | undefined
+    switchedSession: boolean
+  }>({
+    input, applied: null, opened: false, sessionId, switchedSession: false,
   })
   // A fold batch owns layout and scrolling until it lands: at the tail for own input or a following
   // reader, otherwise with the reader's content still. Growth consumes any room the landing installed.
@@ -91,6 +91,8 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     content.current.applied = current
     if (current.isOpen && !content.current.opened) {
       content.current.opened = true
+      const wasSessionSwitch = content.current.switchedSession
+      content.current.switchedSession = false
       navigation.reset()
       // A cold reopen can contain only the last 24 turns. Applying an old
       // pixel offset there would clamp it to the floor and erase the anchor.
@@ -100,10 +102,16 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
         navigation.restoreHistory(saved)
         return
       }
-      // The first resize delivery lands a fresh tail before paint. Restoring a
-      // saved reading anchor still needs the synchronous semantic lookup.
-      if (reading.followingTail && viewport.awaitingFirstSize) reading.refreshActiveTurn()
-      else reading.restore()
+      // On a shared host scrollport, defer layout-dependent scroll writes to the post-layout
+      // ResizeObserver (or single pre-paint rAF fallback) so opening a cold session or switching
+      // sessions on ResidentChatView never forces synchronous reflow inside useLayoutEffect.
+      if (viewport.isSharedHost && (reading.followingTail || wasSessionSwitch)) {
+        viewport.deferInitialLayout()
+        if (saved !== null) reading.scheduleRestore(saved)
+        reading.refreshActiveTurn()
+        return
+      }
+      reading.restore()
       return
     }
     if (ownInput) {
@@ -125,6 +133,10 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       || current.steeringId !== previous.steeringId || current.submissionId !== previous.submissionId
     if (tipChanged && reading.followingTail) {
       navigation.cancel()
+      if (viewport.awaitingFirstSize) {
+        reading.refreshActiveTurn()
+        return
+      }
       if (current.deferCompletedTurns && reading.followInputFold(false)) return
       reading.followTail()
     } else navigation.reconcile()
@@ -177,50 +189,56 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [viewport, reading, navigation, processContent, cancelPendingFollow])
 
   useLayoutEffect(() => {
-    viewport.configureColdLayout(layoutMode ?? transcriptView, onColdLayoutInvalidated)
-  }, [viewport, layoutMode, transcriptView, onColdLayoutInvalidated])
+    if (!active && content.current.opened && !navigation.awaitingRestore) {
+      reading.rememberPositionFromMemory()
+    }
+    viewport.setActive(active, reading.followingTail)
+  }, [active, viewport, reading, navigation])
 
   useLayoutEffect(() => {
     const previous = content.current.input
+    const sessionChanged = content.current.sessionId !== sessionId
+    if (sessionChanged) {
+      // Resident ChatView has already committed the incoming session's DOM; save outgoing
+      // memory purely from cached reading state with zero DOM layout reads.
+      if (content.current.opened && !navigation.awaitingRestore) reading.rememberPositionFromMemory()
+      content.current.sessionId = sessionId
+      content.current.opened = false
+      content.current.applied = null
+      content.current.switchedSession = true
+      viewport.resetForSession()
+      navigation.reset()
+      reading.switchSession(chatScroll, loadedTurns.at(-1)?.turn ?? null, isOpen)
+    }
     content.current.input = {
-      order, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running, loadedTurns,
+      sessionId, active, order, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running, loadedTurns,
       chatScroll, deferCompletedTurns, transcriptView, ...navigationInput,
+    }
+    if (!active) {
+      viewport.updateTurns(loadedTurns)
+      return
     }
     if (!deferCompletedTurns) {
       cancelPendingFollow()
       reading.interruptFollow()
     }
     viewport.updateTurns(loadedTurns)
-    const layoutChanged = previous.order !== order || previous.isOpen !== isOpen
-    const historyConsumed = previous.historyLoadStatus === 'pendingConsumption' && historyLoadStatus === 'idle'
+    const layoutChanged = sessionChanged || previous.order !== order || previous.isOpen !== isOpen
+    const historyConsumed = !sessionChanged && previous.historyLoadStatus === 'pendingConsumption' && historyLoadStatus === 'idle'
     if (!isOpen || historyLoadStatus === 'error') viewport.cancelHistoryPrepend()
     else if (layoutChanged || historyConsumed) {
       const landing = viewport.finishHistoryPrepend()
       if (landing !== null) reading.preservePosition(landing)
     }
     if (layoutChanged) viewport.invalidate()
-    viewport.reclaimBelow()
-    if (!content.current.opened && coldLayoutSignature !== undefined) {
-      const currentSignature = viewport.layoutSignature()
-      if (currentSignature !== null && coldLayoutSignature !== currentSignature
-        && invalidatedColdSignature.current !== currentSignature) {
-        invalidatedColdSignature.current = currentSignature
-        onColdLayoutInvalidated?.(currentSignature)
-        // Parked pages wake asynchronously via React state; defer reading.restore()
-        // until the woken real seats commit so anchorTop aligns against real heights.
-        if (viewport.invalidateColdLayout() && isOpen) {
-          setColdLayoutSettled(epoch => epoch + 1)
-          return
-        }
-      }
-    }
+    if (!viewport.awaitingFirstSize) viewport.reclaimBelow()
     processContent()
     if (layoutChanged && content.current.opened) reading.refreshActiveTurn()
-    if (content.current.opened) navigation.requestHistoryCheck()
+    if (content.current.opened && !sessionChanged && !viewport.awaitingFirstSize) navigation.requestHistoryCheck()
   }, [
-    viewport, reading, processContent, navigationInput, isOpen, order, lastKey, lastIsUser,
+    viewport, reading, navigation, processContent, navigationInput, sessionId, active, isOpen, order, lastKey, lastIsUser,
     steeringId, submissionId, submissionSteers, running, loadedTurns, chatScroll, deferCompletedTurns, transcriptView,
-    coldLayoutSettled, cancelPendingFollow,
+    cancelPendingFollow,
   ])
 
   const previousView = useRef(transcriptView)
@@ -242,11 +260,9 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   }, [navigation, reading, cancelPendingFollow])
 
   const isReaderActive = useCallback(() => reading.pending || viewport.hasReaderIntent, [reading, viewport])
-  const layoutSignature = useCallback(() => viewport.layoutSignature(), [viewport])
-  const invalidateColdLayout = useCallback(() => { viewport.invalidateColdLayout() }, [viewport])
 
   return {
-    listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
+    viewport, listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
     navigateToTurn: navigation.navigateToTurn,
     loadEarlier: navigation.loadEarlier,
     historyPending,
@@ -255,7 +271,5 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     historyEdgeRef: viewport.setHistoryEdge,
     returnToBottom,
     isReaderActive,
-    layoutSignature,
-    invalidateColdLayout,
   }
 }

@@ -216,16 +216,17 @@ function normalizePluginRecovery(config) {
 /** @param {unknown} list */
 function normalizeDisabledPlugins(list) {
   const { withoutAcpAgentsAliases } = require('./dsh-acp-agents-desktop');
+  const { withoutContinuousModeAliases } = require('./dsh-continuous-mode-desktop');
   const { withoutDshImAliases } = require('./dsh-im-desktop');
   const { withoutDshWhaleAliases } = require('./dsh-whale-desktop');
   const { withoutDshRemoteAliases } = require('./dsh-remote-desktop');
   const { withoutUsagePanelAliases } = require('./usage-panel-preset');
   const { withoutTaskControlAliases } = require('./task-control-overlay');
-  return [...new Set(withoutTaskControlAliases(withoutDshWhaleAliases(withoutDshRemoteAliases(withoutUsagePanelAliases(withoutDshImAliases(withoutAcpAgentsAliases(
+  return [...new Set(withoutContinuousModeAliases(withoutTaskControlAliases(withoutDshWhaleAliases(withoutDshRemoteAliases(withoutUsagePanelAliases(withoutDshImAliases(withoutAcpAgentsAliases(
     (Array.isArray(list) ? list : [])
       .map((name) => String(name || '').trim())
       .filter(Boolean),
-  )))))))];
+  ))))))))];
 }
 
 /** A stored proxy that no longer parses is dropped rather than breaking every update check.

@@ -148,6 +148,7 @@ export function apply(ctx) {
   ctx.inject(['slots', 'modelDirectories', 'sessions'], (scope) => {
     const optionSlot = 'conversation.input.model.options';
     const paneSlot = 'conversation.input.model.pane';
+    const labelSlot = 'conversation.input.model.label';
     function PickerWithTeam(props) {
       useSyncExternalStore(
         (fn) => scope.slots.subscribe(optionSlot, fn),
@@ -157,20 +158,35 @@ export function apply(ctx) {
         (fn) => scope.slots.subscribe(paneSlot, fn),
         () => scope.slots.getVersion(paneSlot),
       );
+      useSyncExternalStore(
+        (fn) => scope.slots.subscribe(labelSlot, fn),
+        () => scope.slots.getVersion(labelSlot),
+      );
       const entries = scope.slots.entriesOfSlot(optionSlot);
       const paneEntries = scope.slots.entriesOfSlot(paneSlot) || [];
+      const labelEntries = scope.slots.entriesOfSlot(labelSlot) || [];
+      const continuousLabelEntry = labelEntries.find((entry) => entry.options.id === 'dsh-continuous-mode');
       return h(AgentModelSelect, {
         ...props,
+        renderHostLabel: continuousLabelEntry
+          ? (owner) =>
+              h(continuousLabelEntry.component, {
+                ...props,
+                ...continuousLabelEntry.inject?.(props.sessionId),
+                ...owner,
+                key: continuousLabelEntry.options.id,
+              })
+          : undefined,
         renderHostOptions: (owner) =>
           entries
-            .filter((entry) => entry.options.id === 'agent-team')
+            .filter((entry) => entry.options.id === 'agent-team' || entry.options.id === 'dsh-continuous-mode')
             .map((entry) =>
               h(entry.component, {
                 ...props,
                 ...entry.inject?.(props.sessionId),
                 ...owner,
                 key: entry.options.id,
-                t: ctx.locale.bind(entry.locale),
+                t: entry.locale ? ctx.locale.bind(entry.locale) : undefined,
               }),
             ),
         renderHostPane: (paneKey, owner) =>
@@ -182,7 +198,7 @@ export function apply(ctx) {
                 ...entry.inject?.(props.sessionId),
                 ...owner,
                 key: entry.options.key || paneKey,
-                t: ctx.locale.bind(entry.locale),
+                t: entry.locale ? ctx.locale.bind(entry.locale) : undefined,
               }),
             ),
       });

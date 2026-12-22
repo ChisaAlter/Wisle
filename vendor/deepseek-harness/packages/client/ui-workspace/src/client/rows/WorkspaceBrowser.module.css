@@ -21,7 +21,7 @@
 
 /* Search keeps the full viewport height, so few or no results do not shorten the
    section and pull the navigation back under a toolbar already at the top. */
-.root:not(.rail):has(.searchExpanded) {
+.root:not(.rail)[data-search-expanded='true'] {
   height: 100cqh;
 }
 
@@ -91,7 +91,7 @@
   transition: none;
 }
 
-.root:not(.rail) .sectionHeader:not(:has(.searchExpanded)) {
+.root:not(.rail) .sectionHeader:not([data-search-expanded='true']) {
   margin-right: -4px;
   padding-right: 1px;
 }
@@ -195,7 +195,7 @@
     background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.root:not(.rail) .sectionHeader:has(.searchExpanded) {
+.root:not(.rail) .sectionHeader[data-search-expanded='true'] {
   margin-right: 0;
   padding-inline: calc(var(--dsh-sidebar-paint-inset) + 1px);
   gap: 0;

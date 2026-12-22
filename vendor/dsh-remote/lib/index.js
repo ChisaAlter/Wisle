@@ -31,7 +31,7 @@ import {
 } from './paths.js'
 import { createTransferTools } from './transfer-tools.js'
 import { createAuditLog } from './audit.js'
-import { createHostKeyGuard, isHostKeyKnown as _isHostKeyKnown } from './hostkey.js'
+import { createHostKeyGuard, invalidateKnownHostsCache, isHostKeyKnown as _isHostKeyKnown } from './hostkey.js'
 import { compileIgnore, DEFAULT_IGNORE } from './ignore.js'
 import { friendlyMessage } from './errors.js'
 import { getSecret, deleteSecret, platformBackend, persistPassword } from './credential.js'
@@ -201,8 +201,34 @@ const forwardsFile = () => path.join(remoteWorkspacesRoot(), 'forwards.json')
 const auditFile = () => path.join(remoteWorkspacesRoot(), 'audit.log')
 const ignoreFile = () => path.join(remoteWorkspacesRoot(), '.dsh-remote-ignore')
 
-const loadMachines = () => _loadMachines(machinesFile())
-const saveMachines = (list, currentId, keepCurrentKey) => _saveMachines(machinesFile(), list, currentId, keepCurrentKey)
+const machinesCache = new Map()
+const loadMachines = () => {
+  const file = machinesFile()
+  if (machinesCache.has(file)) {
+    const cached = machinesCache.get(file)
+    return { ...cached, list: cached.list.map((m) => (m && m.proxy ? { ...m, proxy: { ...m.proxy } } : { ...m })) }
+  }
+  const loaded = _loadMachines(file)
+  machinesCache.set(file, {
+    ...loaded,
+    list: loaded.list.map((m) => (m && m.proxy ? { ...m, proxy: { ...m.proxy } } : { ...m })),
+  })
+  return loaded
+}
+const saveMachines = (list, currentId, keepCurrentKey) => {
+  const file = machinesFile()
+  machinesCache.delete(file)
+  const result = _saveMachines(file, list, currentId, keepCurrentKey)
+  const resolvedCurrentId = keepCurrentKey === false ? undefined : currentId
+  if (resolvedCurrentId !== undefined) {
+    machinesCache.set(file, {
+      list: list.map((m) => (m && m.proxy ? { ...m, proxy: { ...m.proxy } } : { ...m })),
+      currentId: resolvedCurrentId && list.some((m) => m.id === resolvedCurrentId) ? resolvedCurrentId : null,
+      explicitNone: resolvedCurrentId === null,
+    })
+  }
+  return result
+}
 const sanitizeMachine = _sanitizeMachine
 const applyMachine = _applyMachine
 const machineId = _machineId
@@ -799,30 +825,33 @@ export async function apply(ctx, config, deps) {
     if (!b.host) throw new Error(`${tool}: no remote host for this session — run rw_connect first`)
     return b
   }
-  const status = () => ({
-    host: config.host,
-    port: config.port,
-    username: config.username,
-    connected: !!pool.client,
-    workspace: toDisplayPath(wsPath(), pool.platform),
-    localMirror: wsPath() ? mirrorDirFor(wsPath(), config.host, config.username, config.port) : '',
-    currentId: store.currentId || null,
-    activeSource: ephemeral ? 'ephemeral' : (store.currentId ? 'machine' : (config.host ? 'config' : 'none')),
-    // Issue #13: whether THIS session is in remote mode (cwd inside a mirror).
-    // `none`/`local` means the plugin is present but no remote context is
-    // active — saved machines stay standby-only.
-    sessionMode: sessionRemotePath() ? 'remote' : (store.currentId ? 'standby' : 'local'),
-    sessionRemotePath: sessionRemotePath(),
-    machines: machines.map(sanitizeMachine),
-    hostKeyMode: config.hostKeyMode === 'verify' || config.hostKeyMode === 'off' ? config.hostKeyMode : 'accept-new',
-    hostKeyKnown: config.host ? isHostKeyKnown(config.host, config.port) : false,
-    forwards: forwards.list(),
-    auditEnabled: !!config.auditLog,
-    backend: resolvePlatformBackend(),
-    platform: pool.platform,
-    shell: pool.shellMode,
-    gitBash: pool.gitBashPath || '',
-  })
+  const status = (opts = {}) => {
+    const currentSessionRemotePath = opts.skipSessionRemotePath ? '' : sessionRemotePath()
+    return {
+      host: config.host,
+      port: config.port,
+      username: config.username,
+      connected: !!pool.client,
+      workspace: toDisplayPath(wsPath(), pool.platform),
+      localMirror: wsPath() ? mirrorDirFor(wsPath(), config.host, config.username, config.port) : '',
+      currentId: store.currentId || null,
+      activeSource: ephemeral ? 'ephemeral' : (store.currentId ? 'machine' : (config.host ? 'config' : 'none')),
+      // Issue #13: whether THIS session is in remote mode (cwd inside a mirror).
+      // `none`/`local` means the plugin is present but no remote context is
+      // active — saved machines stay standby-only.
+      sessionMode: currentSessionRemotePath ? 'remote' : (store.currentId ? 'standby' : 'local'),
+      sessionRemotePath: currentSessionRemotePath,
+      machines: machines.map(sanitizeMachine),
+      hostKeyMode: config.hostKeyMode === 'verify' || config.hostKeyMode === 'off' ? config.hostKeyMode : 'accept-new',
+      hostKeyKnown: config.host ? isHostKeyKnown(config.host, config.port) : false,
+      forwards: forwards.list(),
+      auditEnabled: !!config.auditLog,
+      backend: resolvePlatformBackend(),
+      platform: pool.platform,
+      shell: pool.shellMode,
+      gitBash: pool.gitBashPath || '',
+    }
+  }
 
   // ── tools ─────────────────────────────────────────────────────────────────
 
@@ -1620,6 +1649,7 @@ export async function apply(ctx, config, deps) {
       description: '清除当前主机的受信任指纹记录',
       handler: () => {
         createHostKeyGuard(config, knownHostsFile()).forgetHost()
+        invalidateKnownHostsCache(knownHostsFile())
         return { kind: 'success', text: `已移除 ${config.host || '未配置'}:${config.port} 的主机指纹，下次连接时将重新确认。` }
       },
     })
@@ -1795,7 +1825,7 @@ export async function apply(ctx, config, deps) {
             // not yet opened a socket — /ls connects on demand.
             extra.connected = true
           }
-          return sendJson(res, 200, { ...status(), ...extra })
+          return sendJson(res, 200, { ...status({ skipSessionRemotePath: true }), ...extra })
         }
         sendJson(res, 405, { error: 'method not allowed' })
       },
@@ -2166,6 +2196,7 @@ export async function apply(ctx, config, deps) {
       handler: async (req, res) => {
         if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method not allowed' })
         createHostKeyGuard(config, knownHostsFile()).forgetHost()
+        invalidateKnownHostsCache(knownHostsFile())
         return sendJson(res, 200, { ok: true, ...status() })
       },
     },

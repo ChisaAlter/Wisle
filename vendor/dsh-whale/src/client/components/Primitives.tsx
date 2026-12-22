@@ -26,7 +26,7 @@ import {
 import { createPortal } from 'react-dom';
 import * as UiPrimitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
-import { BOT_CLOSE_POPOVERS_EVENT, dispatchCloseAllBotPopovers } from './bot-ui-helpers';
+import { BOT_CLOSE_POPOVERS_EVENT, dispatchCloseAllBotPopovers, isImeComposing } from './bot-ui-helpers';
 
 function resolvePrimitive<P>(name: string): ComponentType<P> | null {
   const candidate = (UiPrimitives as Record<string, unknown>)[name];
@@ -516,7 +516,7 @@ function isElementFocusable(el: HTMLElement): boolean {
   return typeof el.focus === 'function';
 }
 
-function getFocusableDescendants(container: HTMLElement | null): HTMLElement[] {
+export function getFocusableDescendants(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isElementFocusable);
 }
@@ -958,9 +958,9 @@ export function ModalDialog({
     }
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isImeComposing(event) || [...activeModalBackdrops].at(-1) !== backdrop) return;
       if (event.key === 'Escape') {
-        if (!closeDisabledRef.current) {
+        if (!event.repeat && !closeDisabledRef.current) {
           event.preventDefault();
           event.stopPropagation();
           onCloseRef.current();
@@ -1000,17 +1000,13 @@ export function ModalDialog({
       }
       syncModalBackgroundInert();
 
-      const anotherModalOpen = Boolean(document.querySelector('[aria-modal="true"]'));
-      if (!anotherModalOpen) {
-        const target = previousActiveRef.current;
-        if (target && target.isConnected && isElementFocusable(target)) {
-          target.focus();
-        } else {
-          const fallback = document.querySelector<HTMLElement>('.dsh-bots-header-toggle, button:not([disabled])');
-          if (fallback && isElementFocusable(fallback)) {
-            fallback.focus();
-          }
-        }
+      const parent = [...document.querySelectorAll('[aria-modal="true"]')].at(-1);
+      const target = previousActiveRef.current;
+      if (target && target.isConnected && (!parent || parent.contains(target)) && isElementFocusable(target)) {
+        target.focus();
+      } else if (!parent) {
+        const fallback = document.querySelector<HTMLElement>('.dsh-bots-header-toggle, button:not([disabled])');
+        if (fallback && isElementFocusable(fallback)) fallback.focus();
       }
     };
   }, [initialFocusRef, open]);

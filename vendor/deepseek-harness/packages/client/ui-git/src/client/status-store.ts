@@ -72,6 +72,22 @@ export interface GitStatusStoreController extends GitStatusStoreHandle {
   dispose: () => void
 }
 
+/** Deduplication TTL for `setActiveCwd` so same-workspace session switches skip redundant git IPC. */
+export const ACTIVE_CWD_REFRESH_TTL_MS = 15_000
+
+/** Normalize a working directory path for deduplication across slashes, trailing separators, and Windows drive case. */
+export function canonicalizeCwd(cwd: string): string {
+  const normalized = cwd.trim().replaceAll('\\', '/')
+  if (/^[A-Za-z]:\/?$/.test(normalized)) {
+    return `${normalized[0]!.toLowerCase()}:/`
+  }
+  const stripped = normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
+  if (/^[A-Za-z]:\//.test(stripped)) {
+    return `${stripped[0]!.toLowerCase()}${stripped.slice(1)}`
+  }
+  return stripped
+}
+
 /** Merge a new status snapshot with an existing one, keeping PR info on the same ref. */
 function mergeStatusKeepingPr(
   prev: VcsStatus | null,
@@ -95,6 +111,7 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
   const entries = createSnapshotStore<Readonly<Record<string, GitStatusCacheEntry>>>({})
   const seqByCwd = new Map<string, number>()
   const inFlight = new Map<string, Promise<VcsStatus | null>>()
+  const lastRefreshAtByCanonical = new Map<string, number>()
   let activeCwd: string | undefined
   let busy = false
   let disposed = false
@@ -127,6 +144,8 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
     const pending = options.force === true ? undefined : inFlight.get(cwd)
     if (pending !== undefined) return pending
 
+    const canonical = canonicalizeCwd(cwd)
+    lastRefreshAtByCanonical.set(canonical, Date.now())
     const token = nextToken(cwd)
     const run = (async (): Promise<VcsStatus | null> => {
       const next = await statusOrNull(cwd)
@@ -161,6 +180,7 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
 
   const settle = async (cwd: string): Promise<VcsStatus | null> => {
     if (disposed) return null
+    lastRefreshAtByCanonical.set(canonicalizeCwd(cwd), Date.now())
     const token = nextToken(cwd)
     const local = await statusOrNull(cwd)
     if (!isCurrent(cwd, token)) return local
@@ -182,6 +202,7 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
 
   const applyLive = (cwd: string, next: VcsStatus | null): void => {
     if (disposed) return
+    lastRefreshAtByCanonical.set(canonicalizeCwd(cwd), Date.now())
     commit(cwd, prev => ({
       loaded: prev?.loaded ?? next !== null,
       status: mergeStatusKeepingPr(prev?.status ?? null, next, false),
@@ -196,8 +217,14 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
     setBusy: (value) => { busy = value },
     isBusy: () => busy,
     setActiveCwd: (cwd) => {
+      const nextCanonical = cwd === undefined ? undefined : canonicalizeCwd(cwd)
       activeCwd = cwd
-      if (cwd !== undefined) void refresh(cwd)
+      if (cwd === undefined || nextCanonical === undefined) return
+      const lastRefreshAt = lastRefreshAtByCanonical.get(nextCanonical)
+      if (lastRefreshAt !== undefined && Date.now() - lastRefreshAt < ACTIVE_CWD_REFRESH_TTL_MS) {
+        return
+      }
+      void refresh(cwd)
     },
     refreshActive: () => {
       if (busy || activeCwd === undefined) return
@@ -207,6 +234,7 @@ export function createGitStatusStore(source: GitStatusSource): GitStatusStoreCon
       disposed = true
       inFlight.clear()
       seqByCwd.clear()
+      lastRefreshAtByCanonical.clear()
       activeCwd = undefined
     },
   }

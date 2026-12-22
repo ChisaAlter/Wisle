@@ -83,13 +83,18 @@ it('resets inherited app-regions before clipped descendants subtract header pixe
   expect(await computedRegion(page.locator('#initial'))).toBe('none')
   expect(await headerPoint(page)).toEqual({ hit: 'header', draggable: true })
 
+  // Windows titlebar shells revert the reset layer: native inheritance returns.
+  await page.evaluate(() => { document.documentElement.setAttribute('data-windows-titlebar', '') })
+  expect(await computedRegion(page.locator('#child'))).toBe('no-drag')
+  await page.evaluate(() => { document.documentElement.removeAttribute('data-windows-titlebar') })
+  expect(await computedRegion(page.locator('#child'))).toBe('none')
+
   // Remove only the production reset: the still-clipped child must erase the same header point.
   await stylesheet.evaluate((element) => {
     if (!(element instanceof HTMLStyleElement) || element.sheet === null) throw new Error('The test stylesheet is unavailable')
-    const rules = Array.from(element.sheet.cssRules)
-    const reset = rules.find(rule => rule instanceof CSSStyleRule
-      && (rule.selectorText === ':where(html:not([data-windows-titlebar]) *)'
-        || rule.selectorText === ':where(html[data-platform="darwin"] *)'))
+    const rules = Array.from(element.sheet.cssRules).flatMap(rule =>
+      rule instanceof CSSLayerBlockRule && rule.name === 'dsh-app-region-reset' ? Array.from(rule.cssRules) : [])
+    const reset = rules.find(rule => rule instanceof CSSStyleRule && rule.selectorText === '*')
     if (!(reset instanceof CSSStyleRule)) throw new Error('The app-region inheritance reset is missing')
     reset.style.removeProperty('-webkit-app-region')
   })

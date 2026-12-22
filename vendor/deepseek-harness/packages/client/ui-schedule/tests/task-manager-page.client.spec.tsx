@@ -2596,6 +2596,7 @@ describe('timing pickers', () => {
     expect(document.activeElement).toBe(dayCell(2))
     fireEvent.keyDown(dayCell(2), { key: 'Enter' })
     expect(dateButton().textContent).toBe('2026/10/02')
+    expect(document.activeElement).toBe(dateButton())
   })
 
   it('closes the calendar with Escape, keeping the detail and returning focus', () => {

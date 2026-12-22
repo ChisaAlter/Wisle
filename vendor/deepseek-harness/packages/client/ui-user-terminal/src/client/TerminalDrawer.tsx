@@ -28,6 +28,7 @@ export function TerminalDrawer(props: TerminalDrawerProps): ReactNode {
   return (
     <TerminalWorkspace
       mode="drawer"
+      drawerLimit={props.drawerLimit}
       sessionId={props.sessionId}
       useSessions={props.useSessions}
       useStore={props.useStore}

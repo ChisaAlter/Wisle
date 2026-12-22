@@ -1,6 +1,6 @@
 /** The Composer model's private Lexical editor, projections, and node operations. */
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { LexicalEditor, NodeKey } from 'lexical'
+import type { LexicalEditor, NodeKey, SerializedEditorState } from 'lexical'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   $addUpdateTag, $createParagraphNode, $createTextNode, $getAdjacentNode, $isTextNode, $nodesOfType, $setSelection,
@@ -77,6 +77,7 @@ const HISTORY_MERGE_DELAY_MS = 1000
 function keepCaretInDraft(root: HTMLElement): void {
   const doc = root.ownerDocument
   if (!root.contains(doc.activeElement)) return
+  if (root.textContent === '') return
   const selection = doc.getSelection()
   if (selection === null || selection.rangeCount === 0 || !selection.isCollapsed) return
   const range = selection.getRangeAt(0)
@@ -114,6 +115,10 @@ export class DraftEditorRuntime {
   private lexiconSource: ObservableSnapshot<Lexicon> | undefined
   /** Undo and redo state owned by the registered history listener. */
   private readonly history: HistoryState = createEmptyHistoryState()
+  /** Suppresses DOM selection sync and scrollIntoView during resident session swaps. */
+  private suppressDomSelection = false
+  /** Marks retained selection as pending restore on the next focus after a skipped DOM sync. */
+  private markSelectionRestore: (() => void) | undefined
 
   /** @param deps - model callbacks used by editor listeners and transforms. */
   constructor(private readonly deps: DraftEditorRuntimeDeps) {
@@ -131,6 +136,11 @@ export class DraftEditorRuntime {
   register(): () => void {
     // A retained draft selection must not move keyboard focus back from another control.
     const preserveExternalSelection = (): false => {
+      if (this.suppressDomSelection) {
+        $addUpdateTag(SKIP_DOM_SELECTION_TAG)
+        $addUpdateTag(SKIP_SCROLL_INTO_VIEW_TAG)
+        return false
+      }
       const root = this.editor.getRootElement()
       if (root !== null && !root.contains(root.ownerDocument.activeElement)) {
         $addUpdateTag(SKIP_DOM_SELECTION_TAG)
@@ -153,6 +163,7 @@ export class DraftEditorRuntime {
     // selection (including reverse ranges) before offset 0 overwrites it.
     let pendingSelectionRestore = false
     let pointerInRoot = false
+    this.markSelectionRestore = () => { pendingSelectionRestore = true }
     const unregister = mergeRegister(
       this.editor.registerRootListener(root => {
         sizeObserver?.disconnect()
@@ -227,7 +238,7 @@ export class DraftEditorRuntime {
       this.editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, prevEditorState, editorState, tags }) => {
         const root = this.editor.getRootElement()
         if (tags.has('focus')) pendingSelectionRestore = false
-        if (root === null || !overflowing) return
+        if (root === null || !overflowing || this.suppressDomSelection || tags.has(SKIP_DOM_SELECTION_TAG)) return
         if (editorState.read(() => $getRoot().getTextContentSize() === 0 && $getRoot().getChildrenSize() <= 1)) return
         if (dirtyElements.size === 0 && dirtyLeaves.size === 0
           && prevEditorState._selection?.is(editorState._selection ?? null) === true) return
@@ -268,6 +279,7 @@ export class DraftEditorRuntime {
       registerCommandChipSelection(this.editor),
       registerTextRefDecoration(this.editor, () => this.deps.lexicon()),
       () => {
+        this.markSelectionRestore = undefined
         this.lexiconOff?.()
         this.lexiconOff = undefined
         this.lexiconSource = undefined
@@ -688,5 +700,82 @@ export class DraftEditorRuntime {
   /** Cut the editor's undo history after a committed clear or restoration. */
   clearHistory(): void {
     this.editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
+  }
+
+  /** Capture a shallow copy of the current Lexical undo/redo history stacks. */
+  snapshotHistoryState(): HistoryState {
+    return {
+      current: this.history.current,
+      undoStack: [...this.history.undoStack],
+      redoStack: [...this.history.redoStack],
+    }
+  }
+
+  /** Replace the history stacks in-place so Lexical's registered history listener keeps its reference. */
+  replaceHistoryState(next: HistoryState): void {
+    this.history.current = next.current
+    this.history.undoStack.splice(0, this.history.undoStack.length, ...next.undoStack)
+    this.history.redoStack.splice(0, this.history.redoStack.length, ...next.redoStack)
+  }
+
+  /** Capture chip occurrence ids so detach/attach preserves stable occurrence numbering. */
+  snapshotOccurrenceMap(): { readonly ids: Map<NodeKey, number>; readonly seq: number } {
+    return {
+      ids: new Map(this.occurrenceIds),
+      seq: this.occurrenceSeq,
+    }
+  }
+
+  /** Restore previously captured chip occurrence ids. */
+  restoreOccurrenceMap(ids: ReadonlyMap<NodeKey, number>, seq: number): void {
+    this.occurrenceIds.clear()
+    for (const [key, value] of ids) this.occurrenceIds.set(key, value)
+    this.occurrenceSeq = seq
+  }
+
+  /** Suppress synchronous DOM selection sync and scrollIntoView during session switches. */
+  setSuppressDomSelection(suppress: boolean): void {
+    this.suppressDomSelection = suppress
+  }
+
+  /** Arm retained-selection restore for the next focus after skipping DOM selection sync. */
+  markSelectionRestorePending(): void {
+    this.markSelectionRestore?.()
+  }
+
+  /** Export the committed EditorState as portable JSON. */
+  exportSerializedState(): SerializedEditorState {
+    return this.editor.getEditorState().toJSON()
+  }
+
+  /** Install a portable JSON EditorState into a detached headless runtime without scrolling or DOM focus. */
+  importSerializedState(serialized: SerializedEditorState): void {
+    const hasChildren = Array.isArray(serialized.root?.children) && serialized.root.children.length > 0
+    if (!hasChildren) {
+      this.editor.update(() => {
+        const root = $getRoot()
+        root.clear()
+        root.append($createParagraphNode())
+      }, { discrete: true, tag: [HISTORY_MERGE_TAG, SKIP_DOM_SELECTION_TAG, SKIP_SCROLL_INTO_VIEW_TAG] })
+      this.refreshProjection()
+      return
+    }
+    const parsed = this.editor.parseEditorState(serialized)
+    if (parsed.isEmpty()) {
+      this.editor.update(() => {
+        const root = $getRoot()
+        root.clear()
+        root.append($createParagraphNode())
+      }, { discrete: true, tag: [HISTORY_MERGE_TAG, SKIP_DOM_SELECTION_TAG, SKIP_SCROLL_INTO_VIEW_TAG] })
+    } else {
+      const prevSuppress = this.suppressDomSelection
+      this.suppressDomSelection = true
+      try {
+        this.editor.setEditorState(parsed, { tag: SKIP_DOM_SELECTION_TAG })
+      } finally {
+        this.suppressDomSelection = prevSuppress
+      }
+    }
+    this.refreshProjection()
   }
 }

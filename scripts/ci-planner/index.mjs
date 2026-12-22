@@ -29,8 +29,9 @@ const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)
  */
 function shouldRunOnWindows(test, tier, inAffected) {
   if (!test.platforms.includes('windows')) return false
+  if (test.scope !== 'wisle-shipped') return false
   if (tier === 'W2') {
-    const inW2Native = test.scope === 'wisle-shipped' && (test.windowsTier === 'W0' || test.windowsTier === 'W1')
+    const inW2Native = test.windowsTier === 'W0' || test.windowsTier === 'W1'
     return inW2Native || (test.windowsTier === 'W1' && inAffected)
   }
   if (tier === 'W1') return test.windowsTier === 'W0' || (test.windowsTier === 'W1' && inAffected)
@@ -69,7 +70,8 @@ function selectPlannedTests(inventory, impact, changeSet) {
 
     const inAffected = affectedPkgSet.has(test.owner)
     const runOnLinux = test.platforms.includes('linux')
-      && ((isFullLinux && test.scope === 'wisle-shipped') || (impact.domains.harness && inAffected))
+      && test.scope === 'wisle-shipped'
+      && (isFullLinux || (impact.domains.harness && inAffected))
     if (runOnLinux) linuxTests.push(test)
     if (shouldRunOnWindows(test, impact.windowsHarnessTier, inAffected)) windowsTests.push(test)
   }

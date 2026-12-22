@@ -2123,6 +2123,96 @@ function injectCss() {
   };
 }
 
+// client-src/catalog-store.js
+var ACP_CATALOG_TTL_MS = 6e4;
+var INITIAL_SNAPSHOT = Object.freeze({
+  agents: Object.freeze([]),
+  catalog: null,
+  fetchedAt: 0
+});
+function createAcpCatalogStore(options = {}) {
+  const ttlMs = Number.isFinite(options.ttlMs) && Number(options.ttlMs) >= 0 ? Number(options.ttlMs) : ACP_CATALOG_TTL_MS;
+  const now = typeof options.now === "function" ? options.now : () => Date.now();
+  let snapshot = INITIAL_SNAPSHOT;
+  const listeners = /* @__PURE__ */ new Set();
+  let inFlight = null;
+  const emit = () => {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  };
+  const commit = (next) => {
+    snapshot = next;
+    emit();
+  };
+  const getSnapshot = () => snapshot;
+  const subscribe = (listener) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const setCatalog = (nextCatalog) => {
+    if (!nextCatalog || !Array.isArray(nextCatalog.agents)) return;
+    commit({
+      agents: nextCatalog.agents,
+      catalog: nextCatalog,
+      fetchedAt: now()
+    });
+  };
+  const refreshIfStale = async (rpc, { force = false, refreshAccounts = false } = {}) => {
+    if (typeof rpc !== "function") return snapshot;
+    const age = snapshot.fetchedAt > 0 ? now() - snapshot.fetchedAt : Infinity;
+    if (!force && age >= 0 && age < ttlMs) {
+      return snapshot;
+    }
+    if (inFlight && !force) {
+      return inFlight;
+    }
+    const request = (async () => {
+      try {
+        const res = refreshAccounts ? await rpc("catalog", { refreshAccounts: true }) : await rpc("catalog");
+        if (res && Array.isArray(res.agents)) {
+          commit({
+            agents: res.agents,
+            catalog: res,
+            fetchedAt: now()
+          });
+        }
+      } catch (error) {
+        console.warn("[dsh-acp-agents] background operation failed", error);
+      } finally {
+        if (inFlight === request) inFlight = null;
+      }
+      return snapshot;
+    })();
+    inFlight = request;
+    return request;
+  };
+  const invalidate = () => {
+    if (snapshot.fetchedAt !== 0) {
+      snapshot = { ...snapshot, fetchedAt: 0 };
+    }
+  };
+  const reset = () => {
+    snapshot = INITIAL_SNAPSHOT;
+    inFlight = null;
+    emit();
+  };
+  return {
+    getSnapshot,
+    subscribe,
+    setCatalog,
+    refreshIfStale,
+    invalidate,
+    reset
+  };
+}
+var acpCatalogStore = createAcpCatalogStore();
+
 // client-src/settings-actions.js
 var envRowSeq = 0;
 function createEnvRow(key = "", value = "") {
@@ -3835,6 +3925,7 @@ function AgentsSettingsSection({ rpc, t }) {
     if (expectedSeq !== void 0 && catalogSeqRef.current !== expectedSeq) return catalogSeqRef.current;
     catalogSeqRef.current += 1;
     setCatalog(next);
+    acpCatalogStore.setCatalog(next);
     return catalogSeqRef.current;
   }, []);
   const loadCatalog = useCallback(async (refreshAccounts = false) => {
@@ -3844,6 +3935,7 @@ function AgentsSettingsSection({ rpc, t }) {
       const next = await rpc("catalog", { refreshAccounts });
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {
         setCatalog(next);
+        acpCatalogStore.setCatalog(next);
       }
     } catch (err) {
       if (mountedRef.current && reqSeq === catalogSeqRef.current) {
@@ -5041,7 +5133,7 @@ function usePickerEffects({ refs, state, actions, host }) {
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
   const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
   const { setToast, setFailedAction, setOpen, setOptionState, setMenuPos } = actions;
-  const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
+  const { available, directory, sessionId, rpc, loadRef } = host;
   const editableOptionsCount = editableOptions.length;
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
@@ -5054,9 +5146,8 @@ function usePickerEffects({ refs, state, actions, host }) {
   useEffect(() => {
     if (available) {
       loadRef.current();
-      refreshAcpCatalog();
     }
-  }, [available, directory, refreshAcpCatalog]);
+  }, [available, directory]);
   useEffect(() => {
     let active = true;
     if (open && sessionId && previewCategory?.acpAgentId && editableOptionsCount > 0) {
@@ -5163,9 +5254,18 @@ function renderPickerTriggerButton({
   state,
   effortLabel,
   reasoning,
+  currentCategory,
+  currentChoice,
+  renderHostLabel,
   onToggle,
   t
 }) {
+  const hostLabelNode = state?.current && typeof renderHostLabel === "function" ? renderHostLabel({
+    provider: { id: currentCategory.id, name: currentCategory.label },
+    model: currentChoice?.model ?? { id: state.current.model, name: labels.modelLabel },
+    placement: "trigger",
+    selected: true
+  }) : null;
   return h(
     "button",
     {
@@ -5190,7 +5290,7 @@ function renderPickerTriggerButton({
       h("span", { className: "dsh-acp-ms-initial-reserve", "aria-hidden": true }, t("trigger.fallback")),
       h("span", { className: "dsh-acp-ms-initial-reserve", "aria-hidden": true }, t("trigger.loading")),
       h(FlipText2, { className: "dsh-acp-ms-initial-caption", text: labels.modelLabel })
-    ) : h(FlipText2, { className: "dsh-acp-ms-trigger-label", text: labels.modelLabel }),
+    ) : hostLabelNode ? h("span", { className: "dsh-acp-ms-trigger-label" }, hostLabelNode) : h(FlipText2, { className: "dsh-acp-ms-trigger-label", text: labels.modelLabel }),
     effortLabel !== void 0 ? h(
       "span",
       { className: "dsh-acp-ms-trigger-effort" },
@@ -5281,7 +5381,7 @@ function createPickerActions({ refs, state, actions, host }) {
     lastActionRef.current = "load";
     setToast((current) => current?.catalog === true ? null : current);
     load();
-    refreshAcpCatalog();
+    refreshAcpCatalog({ force: true });
   };
   const close = (restoreFocus = false) => {
     setOpen(false);
@@ -5304,7 +5404,10 @@ function createPickerActions({ refs, state, actions, host }) {
     setDetailPane(null);
     setActiveTab(filterTabs.some((tab) => tab.id === currentProviderId) ? currentProviderId : filterTabs[0]?.id ?? "builtin");
     setOpen(true);
-    reload();
+    lastActionRef.current = "load";
+    setToast((current) => current?.catalog === true ? null : current);
+    load();
+    refreshAcpCatalog({ force: false });
     queueMicrotask(() => searchRef.current?.focus());
   };
   const announceFailure = (error) => {
@@ -5426,12 +5529,12 @@ function buildToastElement({ toast, failedAction, setFailedAction, setToast, act
   });
 }
 function AgentModelSelect(props) {
-  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostOptions, renderHostPane } = props;
+  const { locked, available, directory, load, select, rpc, openAgentSettings, t, sessionId, renderHostLabel, renderHostOptions, renderHostPane } = props;
   const state = useSyncExternalStore((fn) => directory.subscribe(fn), () => directory.getSnapshot());
   const [open, setOpen] = useState(false);
   const { mounted, state: motionState } = usePresence2(open);
   const [activeTab, setActiveTab] = useState("builtin");
-  const [acpCatalog, setAcpCatalog] = useState([]);
+  const [acpCatalog, setAcpCatalog] = useState(() => acpCatalogStore.getSnapshot().agents);
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(null);
   const [selectionFocus, setSelectionFocus] = useState(false);
@@ -5457,19 +5560,24 @@ function AgentModelSelect(props) {
   loadRef.current = load;
   useEffect(() => {
     mountedRef.current = true;
+    const syncFromStore = () => {
+      if (mountedRef.current) {
+        setAcpCatalog(acpCatalogStore.getSnapshot().agents);
+      }
+    };
+    const unsub = acpCatalogStore.subscribe(syncFromStore);
     return () => {
       mountedRef.current = false;
+      unsub();
     };
   }, []);
-  const refreshAcpCatalog = useCallback(() => {
+  const refreshAcpCatalog = useCallback(({ force = false } = {}) => {
     if (typeof rpc !== "function") return;
     const seq = ++catalogSeqRef.current;
-    rpc("catalog").then((res) => {
-      if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(res?.agents)) {
-        setAcpCatalog(res.agents);
+    void acpCatalogStore.refreshIfStale(rpc, { force }).then((snap) => {
+      if (mountedRef.current && seq === catalogSeqRef.current && Array.isArray(snap?.agents)) {
+        setAcpCatalog(snap.agents);
       }
-    }).catch((error) => {
-      console.warn("[dsh-acp-agents] background operation failed", error);
     });
   }, [rpc]);
   useEffect(() => {
@@ -5604,6 +5712,9 @@ function AgentModelSelect(props) {
       state,
       effortLabel,
       reasoning,
+      currentCategory,
+      currentChoice,
+      renderHostLabel,
       onToggle: () => {
         if (open) actions.close(true);
         else actions.show();
@@ -6045,6 +6156,7 @@ function apply(ctx) {
   ctx.inject(["slots", "modelDirectories", "sessions"], (scope) => {
     const optionSlot = "conversation.input.model.options";
     const paneSlot = "conversation.input.model.pane";
+    const labelSlot = "conversation.input.model.label";
     function PickerWithTeam(props) {
       useSyncExternalStore(
         (fn) => scope.slots.subscribe(optionSlot, fn),
@@ -6054,17 +6166,29 @@ function apply(ctx) {
         (fn) => scope.slots.subscribe(paneSlot, fn),
         () => scope.slots.getVersion(paneSlot)
       );
+      useSyncExternalStore(
+        (fn) => scope.slots.subscribe(labelSlot, fn),
+        () => scope.slots.getVersion(labelSlot)
+      );
       const entries = scope.slots.entriesOfSlot(optionSlot);
       const paneEntries = scope.slots.entriesOfSlot(paneSlot) || [];
+      const labelEntries = scope.slots.entriesOfSlot(labelSlot) || [];
+      const continuousLabelEntry = labelEntries.find((entry) => entry.options.id === "dsh-continuous-mode");
       return h(AgentModelSelect, {
         ...props,
-        renderHostOptions: (owner) => entries.filter((entry) => entry.options.id === "agent-team").map(
+        renderHostLabel: continuousLabelEntry ? (owner) => h(continuousLabelEntry.component, {
+          ...props,
+          ...continuousLabelEntry.inject?.(props.sessionId),
+          ...owner,
+          key: continuousLabelEntry.options.id
+        }) : void 0,
+        renderHostOptions: (owner) => entries.filter((entry) => entry.options.id === "agent-team" || entry.options.id === "dsh-continuous-mode").map(
           (entry) => h(entry.component, {
             ...props,
             ...entry.inject?.(props.sessionId),
             ...owner,
             key: entry.options.id,
-            t: ctx.locale.bind(entry.locale)
+            t: entry.locale ? ctx.locale.bind(entry.locale) : void 0
           })
         ),
         renderHostPane: (paneKey, owner) => paneEntries.filter((entry) => entry.options.key === paneKey).map(
@@ -6073,7 +6197,7 @@ function apply(ctx) {
             ...entry.inject?.(props.sessionId),
             ...owner,
             key: entry.options.key || paneKey,
-            t: ctx.locale.bind(entry.locale)
+            t: entry.locale ? ctx.locale.bind(entry.locale) : void 0
           })
         )
       });

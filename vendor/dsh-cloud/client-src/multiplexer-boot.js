@@ -30,6 +30,19 @@ import {
 const { createWisleCloudMultiplexer, decodeCloudId, isPeerVirtualId } = muxPkg;
 
 /**
+ * Strip leading `/` and `api/` prefix identically to `id-routing.js` `normalizeEndpoint`.
+ * @param {unknown} endpoint
+ * @returns {string}
+ */
+function normalizeEndpoint(endpoint) {
+  let clean = typeof endpoint === 'string' ? endpoint.trim() : '';
+  if (clean.startsWith('/api/')) clean = clean.slice(5);
+  else if (clean.startsWith('api/')) clean = clean.slice(4);
+  else if (clean.startsWith('/')) clean = clean.slice(1);
+  return clean;
+}
+
+/**
  * While the newly selected Space pairs, keep the local WS but no non-hub cloud backends.
  * Allows read-only Account Hub consumption on `broken` / `unpaired` / `orphaned` via
  * `canConsumeCloudShare`, while keeping `tombstone`, `foreign`, and `stopped` strictly fail-closed.
@@ -369,7 +382,7 @@ async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callO
 }
 
 /** @param {{ context: ReturnType<typeof authContextOf>, response: any, getEffectiveState: () => Record<string, any>, store: any }} opts */
-function settleSessionCreateCall({ context, response, getEffectiveState, store }) {
+export function settleSessionCreateCall({ context, response, getEffectiveState, store }) {
   if (!response?.ok || !response?.value?.sessionId || !store) return response;
   const parsed = decodeCloudId(response.value.sessionId);
   if (!parsed) return response;
@@ -378,10 +391,18 @@ function settleSessionCreateCall({ context, response, getEffectiveState, store }
   if (!sameAuthContext(context, authContextOf(currentState), { checkSpace: !isHubSession })) {
     return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
   }
-  const { mode, deviceId } = reportedTarget(response.value);
-  store.recordSessionTarget(response.value.sessionId, mode, {
+  let reported = reportedTarget(response.value);
+  if (
+    reported.mode === 'cloud-unconfirmed'
+    && response.value.session
+    && typeof response.value.session === 'object'
+    && !Array.isArray(response.value.session)
+  ) {
+    reported = reportedTarget(response.value.session);
+  }
+  store.recordSessionTarget(response.value.sessionId, reported.mode, {
     spaceId: parsed.spaceId,
-    deviceId,
+    deviceId: reported.deviceId,
   });
   return response;
 }
@@ -535,18 +556,18 @@ export function bootstrapCloudMultiplexer(options = {}) {
                 },
               };
             }
-            if (endpoint === 'session/list') {
+            const normalizedEndpoint = normalizeEndpoint(endpoint);
+            if (normalizedEndpoint === 'session/list') {
               return settleSessionListCall({ muxRpc, channel, endpoint, payload, callOpts, context, response, getEffectiveState, store });
             }
-            if (endpoint === 'session/create') {
+            if (normalizedEndpoint === 'session/create' || normalizedEndpoint === 'session/ensureBlank') {
               return settleSessionCreateCall({ context, response, getEffectiveState, store });
             }
             return response;
           },
           open: (channel, endpoint, payload, signal, uplink) => {
             const stream = muxRpc.open(channel, endpoint, payload, signal, uplink);
-            const cleanEp = String(endpoint || '').replace(/^\/+/, '');
-            if (store && (cleanEp === '$events' || cleanEp === 'api/$events')) {
+            if (store && normalizeEndpoint(endpoint) === '$events') {
               return tapCloudEventTargets(stream, store);
             }
             return stream;

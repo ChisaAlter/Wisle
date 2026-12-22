@@ -1,6 +1,7 @@
 'use strict';
 
 const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
+const { continuousModeImplicated } = require('./dsh-continuous-mode-desktop');
 const { dshImImplicated } = require('./dsh-im-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
 
@@ -227,9 +228,9 @@ function unwrapTaskControl(outcome) {
  */
 async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugins, checkCurrent, desktopInstall) {
   const imEnabledByConfig = startConfig.dshImEnabled !== false;
-  const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(
-    [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n'),
-  );
+  const recoveryEvidence = [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n');
+  const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(recoveryEvidence);
+  const continuousModeRecoverySkip = skipUserPlugins && continuousModeImplicated(recoveryEvidence);
 
   /** @type {Array<{ key: string, run: () => Promise<any> }>} */
   const tasks = [
@@ -263,6 +264,14 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
       run: () => runOptionalStep(
         '桌面工程规范（dsh-engineering-policy）',
         () => controller.ensureEngineeringPolicyPlugin(),
+        checkCurrent,
+      ),
+    },
+    {
+      key: 'continuousMode',
+      run: () => runOptionalStep(
+        '持续模式（dsh-continuous-mode）',
+        () => controller.ensureContinuousModePlugin({ enabled: !continuousModeRecoverySkip }),
         checkCurrent,
       ),
     },
@@ -345,12 +354,25 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
   return assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, {
     desktopInstall,
     imRecoverySkip,
+    continuousModeRecoverySkip,
     out,
   });
 }
 
-/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {any} desktopInstall */
-function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
+/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {boolean} continuousModeRecoverySkip */
+function commitContinuousModeBuiltin(controller, patchFiles, out, continuousModeRecoverySkip) {
+  const continuousMode = commitOptional(controller, out.continuousMode);
+  if (continuousMode?.overlayFile) patchFiles.push(continuousMode.overlayFile);
+  if (continuousModeRecoverySkip) {
+    controller.skipBuiltin('持续模式（dsh-continuous-mode）', '启动失败证据指向 dsh-continuous-mode');
+  } else if (continuousMode?.ok && continuousMode.overlayFile) {
+    controller.dsh.log(continuousMode.added ? '已接入桌面内置持续模式（dsh-continuous-mode）' : '桌面内置持续模式已就绪', 'app');
+  }
+  return continuousMode;
+}
+
+/** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out @param {any} desktopInstall @param {boolean} continuousModeRecoverySkip */
+function commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip) {
   const taskControl = unwrapTaskControl(out.taskControl);
   if (taskControl?.overlayFile) patchFiles.push(taskControl.overlayFile);
   if (taskControl?.ok) controller.dsh.log(taskControl.added ? '已接入桌面任务保护' : '桌面任务保护已就绪', 'app');
@@ -359,6 +381,8 @@ function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
   if (eng?.overlayFile) patchFiles.push(eng.overlayFile);
   if (eng?.ok && eng.overlayFile) controller.dsh.log(eng.added ? '已接入桌面工程规范' : '桌面工程规范已就绪', 'app');
 
+  const continuousMode = commitContinuousModeBuiltin(controller, patchFiles, out, continuousModeRecoverySkip);
+
   const platformSession = commitLogged(controller, out.platformSession);
   const sidebarBrowser = commitLogged(controller, out.sidebarBrowser);
   const acpAgents = commitLogged(controller, out.acpAgents);
@@ -366,6 +390,7 @@ function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
   if (sidebarBrowser?.overlayFile) patchFiles.push(sidebarBrowser.overlayFile);
   recordAcpAgentsResult(controller, acpAgents, patchFiles);
   if (desktopInstall?.overlayFile) patchFiles.push(desktopInstall.overlayFile);
+  return { continuousMode };
 }
 
 /** @param {any} controller @param {string[]} patchFiles @param {Record<string, any>} out */
@@ -439,18 +464,50 @@ function commitPadBuiltin(controller, out) {
 }
 
 /**
+ * Build post-extract peer relinker for `dsh-continuous-mode` (mirrors `prepareWhalePlugin`).
+ * @param {any} controller
+ * @param {any} continuousMode
+ * @param {boolean} continuousModeRecoverySkip
+ * @param {Record<string, any>} out
+ * @param {() => void} checkCurrent
+ */
+function createContinuousModePreparer(controller, continuousMode, continuousModeRecoverySkip, out, checkCurrent) {
+  const peerPreExtractFailure = !continuousMode?.ok
+    && /^ContinuousMode peers unavailable:/i.test(String(out.continuousMode?.skipped?.reason || ''));
+  /** @param {{ harnessRoot?: string }} [opts] */
+  return async ({ harnessRoot } = {}) => {
+    if (continuousModeRecoverySkip || !harnessRoot) return null;
+    if (!continuousMode?.ok && !peerPreExtractFailure) return null;
+    if (continuousMode?.ok && continuousMode.peersHarnessRoot && continuousMode.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) {
+      return continuousMode;
+    }
+    const next = await controller.prepareOptionalBuiltin('持续模式（dsh-continuous-mode）', () => controller.ensureContinuousModePlugin({
+      enabled: true,
+      harnessRoot,
+    }), checkCurrent);
+    if (peerPreExtractFailure && next?.ok) {
+      controller.skippedBuiltins = controller.skippedBuiltins.filter(
+        /** @param {{ label: string }} row */ (row) => row.label !== '持续模式（dsh-continuous-mode）',
+      );
+      controller.dsh.log(next.added ? '已接入桌面内置持续模式（dsh-continuous-mode）' : '桌面内置持续模式已就绪', 'app');
+    }
+    return next;
+  };
+}
+
+/**
  * Commit Phase B results into `patchFiles`, `skippedBuiltins`, and `dsh.log`
  * in the exact canonical startup order.
  * @param {any} controller
  * @param {Record<string, any>} startConfig
  * @param {boolean} skipUserPlugins
  * @param {() => void} checkCurrent
- * @param {{ desktopInstall: any, imRecoverySkip: boolean, out: Record<string, any> }} ctx
+ * @param {{ desktopInstall: any, imRecoverySkip: boolean, continuousModeRecoverySkip: boolean, out: Record<string, any> }} ctx
  */
-function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, out }) {
+function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, continuousModeRecoverySkip, out }) {
   /** @type {string[]} */
   const patchFiles = [];
-  commitCoreBuiltins(controller, patchFiles, out, desktopInstall);
+  const { continuousMode } = commitCoreBuiltins(controller, patchFiles, out, desktopInstall, continuousModeRecoverySkip);
   commitServiceBuiltins(controller, patchFiles, out, skipUserPlugins, imRecoverySkip);
   const { whale } = commitFeatureBuiltins(controller, patchFiles, out);
   const defaultPatchFile = commitPadBuiltin(controller, out);
@@ -475,7 +532,15 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
     return next;
   };
 
-  return { patchFiles, defaultPatchFile, prepareWhalePlugin };
+  const prepareContinuousModePlugin = createContinuousModePreparer(
+    controller,
+    continuousMode,
+    continuousModeRecoverySkip,
+    out,
+    checkCurrent,
+  );
+
+  return { patchFiles, defaultPatchFile, prepareWhalePlugin, prepareContinuousModePlugin };
 }
 
 /**

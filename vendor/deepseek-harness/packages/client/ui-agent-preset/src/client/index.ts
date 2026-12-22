@@ -92,7 +92,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => async () => {
     await Promise.all([...boundSeatDisposers].map(dispose => dispose()))
   }, 'ui-agent-preset: bound selections')
-  const unboundSeat = new AgentPresetSeatController(ctx, () => undefined, staged)
+  const unboundSeat = new AgentPresetSeatController(ctx, () => undefined, staged, controller)
   const seatFor = (binding: SessionBinding): AgentPresetSeatController => {
     const existing = seats.get(binding)
     if (existing !== undefined) return existing
@@ -103,7 +103,7 @@ export function apply(ctx: ClientContext): void {
         && (ctx.sessions.retainInfo(binding.sessionId).getSnapshot().retainedBy.mainView ?? 0) > 0
         ? summary
         : undefined
-    }, staged)
+    }, staged, controller)
     seats.set(binding, seat)
     const dispose = binding.ctx.effect(() => {
       const stop = ctx.sessions.list.subscribe(() => { void seat.apply() })
@@ -149,16 +149,29 @@ export function apply(ctx: ClientContext): void {
     }
     // The roster reflects live declarations and the default is a settings field, so
     // both an external settings edit and a reconnect can move this row.
+    // Reuse the single root `controller.load()` so seats sync from `controller.store`
+    // instead of firing per-session `agentPresets.list()` RPCs.
+    const syncSeatsFromRoster = (): void => {
+      void unboundSeat.syncFromRoster()
+      for (const seat of seats.values) void seat.syncFromRoster()
+    }
+    let lastSyncedSectionRows: readonly unknown[] | undefined
+    const syncControllerFromSection = (): void => {
+      const state = section.store.getSnapshot()
+      if (state.status !== 'ready' || state.rows === lastSyncedSectionRows) return
+      lastSyncedSectionRows = state.rows
+      controller.applyRosterRows(state.rows)
+    }
     const refresh = (): void => {
       void controller.load()
       // The section reads the same roster and marks the same default, so a
       // change made from either surface converges both.
       if (section.store.getSnapshot().status !== 'idle') void section.load()
-      void unboundSeat.load()
-      for (const seat of seats.values) void seat.load()
       reconcile()
     }
     const disposers = [
+      controller.store.subscribe(syncSeatsFromRoster),
+      section.store.subscribe(syncControllerFromSection),
       toolsSettings.subscribe(reconcile),
       presetSettings.subscribe(reconcile),
       ctx.remote.$on('settings/document-updated', (ns) => {
@@ -223,7 +236,7 @@ export function apply(ctx: ClientContext): void {
 
     const labelInjected = (): AgentPresetLabelInjected => ({
       hooks: { agentPresets: controller.store },
-      load: () => controller.load(),
+      load: () => controller.ensureLoaded(),
     })
 
     const startCreatorDraft = () => {
@@ -274,7 +287,7 @@ export function apply(ctx: ClientContext): void {
       locale: 'settings.agentPreset',
       inject: () => ({
         hooks: { agentPresets: controller.store },
-        load: () => controller.load(),
+        load: () => controller.ensureLoaded(),
         startCreatorDraft,
       }),
     }, CreatePluginMenuItem))
@@ -282,8 +295,16 @@ export function apply(ctx: ClientContext): void {
 
   /** Capture the exact blank Session one Settings action may update. */
   const captureBlankSessionSync = (): ((id: string) => Promise<string | undefined>) => {
-    const summary = Object.values(ctx.sessions.list.getSnapshot().byId)
-      .find(session => session.blank && !session.presentation?.owner && (session.retainedBy.mainView ?? 0) > 0)
+    const list = ctx.sessions.list.getSnapshot()
+    const mainId = ctx.sessions.mainSessionId !== undefined
+      ? ctx.sessions.mainSessionId.getSnapshot()
+      : (Array.isArray(list.ids)
+        ? list.ids.find(id => (list.byId[id]?.retainedBy.mainView ?? 0) > 0)
+        : Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)?.id)
+    const candidate = mainId === undefined ? undefined : list.byId[mainId]
+    const summary = candidate !== undefined && candidate.blank && !candidate.presentation?.owner
+      ? candidate
+      : undefined
     const binding = summary === undefined ? undefined : ctx.sessions.binding(summary.id)
     const seat = binding === undefined ? undefined : seatFor(binding)
     const sessionId = seat?.blankSessionId()

@@ -298,6 +298,7 @@ function registerIpc({
 
   handle('shell:save-boot-log', async () => {
     const { formatBootLogDump, saveBootLog } = require('./boot-log-dump');
+    const { downloadsDirectory } = require('./download-path');
     const snapshot = harness ? harness.snapshot() : dsh.snapshot();
     const dump = formatBootLogDump({
       version: currentVersion(),
@@ -310,7 +311,7 @@ function registerIpc({
       browserWindow: getMainWindow(),
       dump,
       writeFile: fs.promises.writeFile,
-      defaultDirectory: app.getPath('downloads'),
+      defaultDirectory: downloadsDirectory(app),
     });
   });
 

@@ -1758,6 +1758,8 @@ module.exports = async function afterPack(context) {
   // the closure assert still proves the packaged copy ships its lib/.
   assertVendoredPluginRuntimeDeps(resources, 'dsh-task-control');
   assertVendoredPluginRuntimeDeps(resources, 'dsh-engineering-policy');
+  assertVendoredPluginRuntimeDeps(resources, 'dsh-continuous-mode');
+  assertVendoredDirHasNoTests(resources, 'dsh-continuous-mode');
   assertVendoredPluginRuntimeDeps(resources, 'dsh-shared');
   assertVendoredDirHasNoTests(resources, 'dsh-shared');
   assertVendoredPluginRuntimeDeps(resources, 'dsh-platform-session');
@@ -1807,6 +1809,7 @@ module.exports = async function afterPack(context) {
   assertDesktopHostElectronLoad(harnessDest, productExe, target);
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
   require('../src/main/dsh-whale-desktop').assertPackagedDshWhale({ resources, projectDir, harnessDest });
+  require('../src/main/dsh-continuous-mode-desktop').assertPackagedContinuousMode({ resources, harnessDest });
   // Office payload, Windows native CUA helpers, and the acrylic bridge are Windows deliverables.
   if (context.electronPlatformName === 'win32') {
     pruneOfficeRuntime(path.join(resources, 'runtime', 'primary-runtime'), target);

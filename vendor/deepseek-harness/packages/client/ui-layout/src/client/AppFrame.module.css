@@ -1027,6 +1027,21 @@
   backdrop-filter: var(--dsh-workspace-surface-blur, none);
 }
 
+/* Keep frost off the fixed-position floats' containing block. */
+.frame[data-desktop-tabs] .workspaceSurface:has([data-dockkit-float]),
+:global(html[data-dsh-theme][data-dsh-backdrop='gradient']) .frame:not([data-desktop-tabs]) .detailsCol:has([data-dockkit-float]) {
+  backdrop-filter: none;
+}
+
+.frame[data-desktop-tabs] .workspaceSurface:has([data-dockkit-float])::before,
+:global(html[data-dsh-theme][data-dsh-backdrop='gradient']) .frame:not([data-desktop-tabs]) .detailsCol:has([data-dockkit-float])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backdrop-filter: var(--dsh-workspace-surface-blur, none);
+}
+
 /* Preserve the continuous canvas for image and native backdrops. */
 :global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .centerCol,
 :global(html:is([data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-transparent])) .frame:not([data-desktop-tabs]) .titlebarBand,

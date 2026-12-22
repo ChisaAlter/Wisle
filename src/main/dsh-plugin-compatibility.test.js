@@ -39,7 +39,7 @@ test('SSH declares pinned DSH support while retaining verified earlier runtimes'
   assert.equal(getDshRuntimeVersion(), pinnedVersion);
   const manifest = JSON.parse(readFileSync(join(root, 'vendor', ssh.id, 'package.json'), 'utf8'));
   assert.equal(evaluatePluginCompatibility(manifest), undefined, 'SSH is admitted without exemptions');
-  for (const version of ['0.2.1-alpha.1', '0.2.1-alpha.3', '0.2.1-rc.2', '0.2.1-rc.4', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.3-alpha.2']) {
+  for (const version of ['0.2.1-alpha.1', '0.2.1-alpha.3', '0.2.1-rc.2', '0.2.1-rc.4', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.3-alpha.2', '0.3.0-rc.3']) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, `SSH keeps support for ${version}`);
   }
   for (const version of ['0.2.1-alpha.4', '0.2.1-rc.3', '0.2.1-rc.5', '0.2.1', '0.2.2-rc.3', '0.2.2', '0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3', '0.3.0-rc.2', '0.3.0']) {

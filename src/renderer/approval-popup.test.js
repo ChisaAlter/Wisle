@@ -70,7 +70,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   const byId = new Map();
   for (const id of ['card', 'kind-label', 'pager', 'pager-count', 'prev-btn', 'next-btn', 'dismiss-btn',
     'meta-row', 'session-name', 'requester-tag', 'subject-row', 'subject-icon', 'subject-name',
-    'card-title', 'card-description', 'card-preview', 'open-session-btn', 'actions', 'toast']) {
+    'body', 'card-title', 'card-description', 'card-preview', 'open-session-btn', 'actions', 'toast']) {
     byId.set(id, new Node('div', id));
   }
   const bodyNode = new Node('body');
@@ -143,6 +143,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(doc.activeElement, byId.get('card'), 'opening popup moves initial focus into #card');
 
   const firstAllow = byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-1:allow-once');
+  byId.get('body').scrollTop = 72;
   firstAllow.focus();
   onStateCb({ ...viewBase, error: { eventId: 'evt-1', message: '错误1', at: 1 } });
   const firstShowTimer = [...timers.values()][0];
@@ -157,6 +158,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(byId.get('toast').hidden, false);
   assert.equal(byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-1:allow-once'), firstAllow, 'reuses action buttons for same eventId');
   assert.equal(doc.activeElement, firstAllow, 'preserves focus on active action button');
+  assert.equal(byId.get('body').scrollTop, 72, 'status updates keep the reading position');
 
   assert.equal(announced.length, 1);
   assert.equal(announced[0].msg, '工具审批 · Run command');
@@ -174,6 +176,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   });
   assert.equal(announced.length, 2);
   assert.equal(announced[1].msg, '权限审批 · Write file · 2 / 2');
+  assert.equal(byId.get('body').scrollTop, 0, 'next approval starts with its title');
   assert.equal(announced[1].opts.politeness, 'assertive');
   const secondAllow = byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-2:allow-once');
   assert.ok(secondAllow && secondAllow !== firstAllow, 'renders new buttons for next queue item');

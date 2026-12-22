@@ -14,7 +14,9 @@ import clsx from 'clsx'
 import {
   IconAgentPresetOutlineMedium, IconChevronDownOutlineMedium, IconCloseOutlineMedium, IconPlusOutlineMedium, Menu, minimalModeActive, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {
+  HostObservable, PropsLocale, PropsRenderSlots, PropsRuntime, SnapshotSelectorHook,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -31,6 +33,9 @@ const AUTO_SCROLL_EDGE_PX = 28
 const AUTO_SCROLL_MAX_STEP_PX = 10
 
 export interface SessionTabBarInjected {
+  hooks: {
+    mainSessionId: HostObservable<SessionId | undefined>
+  }
   openSession: (sessionId: SessionId) => void
   startSession: () => void
   focusConversation: () => void
@@ -39,8 +44,11 @@ export interface SessionTabBarInjected {
 export type SessionTabBarProps =
   & PropsRuntime<'shell.titlebar.tabs'>
   & Partial<PropsRenderSlots<'shell.titlebar.tabs.leading'>>
-  & InjectFace<SessionTabBarInjected>
+  & Omit<SessionTabBarInjected, 'hooks'>
+  & { readonly useMainSessionId?: SnapshotSelectorHook<SessionId | undefined> | undefined }
   & PropsLocale<'workspace'>
+
+const NOOP_MAIN_SESSION_HOOK: SnapshotSelectorHook<SessionId | undefined> = selector => selector(undefined)
 
 function readStoredTabs(): SessionId[] {
   try {
@@ -245,7 +253,6 @@ interface SessionTabItemProps {
   readonly index: number
   readonly active: boolean
   readonly focusable: boolean
-  readonly entering: boolean
   readonly dragging: boolean
   readonly dropBefore: boolean
   readonly dropAfter: boolean
@@ -275,7 +282,6 @@ interface ExitingTabGhost {
   readonly active: boolean
 }
 
-const TAB_ENTER_MS = 200
 const TAB_EXIT_MS = 120
 
 function motionDisabled(): boolean {
@@ -288,7 +294,6 @@ const SessionTabItem = memo(function SessionTabItem({
   index,
   active,
   focusable,
-  entering,
   dragging,
   dropBefore,
   dropAfter,
@@ -326,7 +331,6 @@ const SessionTabItem = memo(function SessionTabItem({
       aria-selected={active}
       data-dsh-session-tab={id}
       data-active={active ? 'true' : undefined}
-      data-entering={entering ? 'true' : undefined}
       data-dragging={dragging ? 'true' : undefined}
       data-drop-before={dropBefore ? 'true' : undefined}
       data-drop-after={dropAfter ? 'true' : undefined}
@@ -416,12 +420,13 @@ interface SessionTabOverflowMenuProps {
 function SessionTabOverflowMenu({
   open, tabIds, activeId, useSessions, onSelect, onClose, onToggle, t,
 }: SessionTabOverflowMenuProps) {
-  const byId = useSessions(s => s.byId)
-  const items = useMemo(() => (open ? tabIds.map((id) => {
+  // Keep the trigger mounted for keyboard focus, but skip list updates while the menu is closed.
+  const byId = useSessions(s => open ? s.byId : undefined)
+  const items = useMemo(() => (byId !== undefined ? tabIds.map((id) => {
     const summary = byId[id]
     const label = summary?.displayTitle.trim() || (summary?.blank ? t('session.new') : t('session.untitled'))
     return { id, label }
-  }) : []), [open, tabIds, byId, t])
+  }) : []), [tabIds, byId, t])
   const label = t('section.sessions')
 
   return (
@@ -463,6 +468,7 @@ function SessionTabOverflowMenu({
  */
 export function SessionTabBar({
   useSessions,
+  useMainSessionId,
   useWorkspaces,
   useSessionStatus,
   usePanelInfo,
@@ -475,12 +481,15 @@ export function SessionTabBar({
 }: SessionTabBarProps) {
   const sessionIds = useSessions(s => s.ids, sameSessionIds)
   const sessionsPhase = useSessions(s => s.phase)
-  const currentId = useSessions((s) => {
+  const injectedMainId = (useMainSessionId ?? NOOP_MAIN_SESSION_HOOK)(id => id)
+  const fallbackMainId = useSessions((s) => {
+    if (useMainSessionId !== undefined) return undefined
     for (const id of s.ids) {
       if ((s.byId[id]?.retainedBy.mainView ?? 0) > 0) return id
     }
     return undefined
   })
+  const currentId = useMainSessionId !== undefined ? injectedMainId : fallbackMainId
   const currentIsBlank = useSessions(s =>
     currentId === undefined ? true : s.byId[currentId]?.blank === true)
 
@@ -506,6 +515,19 @@ export function SessionTabBar({
   }, [workspaces])
 
   const [tabIds, setTabIds] = useState<SessionId[]>(() => readStoredTabs())
+  // Stable React slot keys so in-place active-tab replacement (sidebar click)
+  // rebinds SessionTabItem in place without unmounting/remounting 11 DOM nodes.
+  const slotKeySeqRef = useRef(0)
+  const slotKeyBySessionRef = useRef<Map<SessionId, string>>(new Map())
+  const persistedTabIdsRef = useRef<readonly SessionId[]>(tabIds)
+  useEffect(() => {
+    if (persistedTabIdsRef.current === tabIds) return
+    persistedTabIdsRef.current = tabIds
+    for (const id of slotKeyBySessionRef.current.keys()) {
+      if (!tabIds.includes(id)) slotKeyBySessionRef.current.delete(id)
+    }
+    persistTabs(tabIds)
+  }, [tabIds])
   const closingIdRef = useRef<SessionId | null>(null)
   const emptyDraftRef = useRef<{ active: boolean; closedId: SessionId | undefined; draftId: SessionId | undefined }>({
     active: false,
@@ -517,10 +539,22 @@ export function SessionTabBar({
     fromId: undefined,
   })
   const lastActiveTabIdRef = useRef<SessionId | undefined>(undefined)
+  const currentIdRef = useRef<SessionId | undefined>(currentId)
+  currentIdRef.current = currentId
+  const activePanelIdRef = useRef(activePanelId)
+  activePanelIdRef.current = activePanelId
+  const replacedInPlaceRef = useRef(false)
+  const slotKeyFor = (id: SessionId): string => {
+    let key = slotKeyBySessionRef.current.get(id)
+    if (key === undefined) {
+      key = `tab-slot-${++slotKeySeqRef.current}`
+      slotKeyBySessionRef.current.set(id, key)
+    }
+    return key
+  }
   const [dragOverStrip, setDragOverStrip] = useState(false)
   const [draggingTabId, setDraggingTabId] = useState<SessionId | null>(null)
   const [dropSlotIndex, setDropSlotIndex] = useState<number | null>(null)
-  const [enteringIds, setEnteringIds] = useState<ReadonlySet<SessionId>>(() => new Set())
   const [exitingTabs, setExitingTabs] = useState<readonly ExitingTabGhost[]>([])
   const [overflowing, setOverflowing] = useState(false)
   const overflowingRef = useRef(false)
@@ -531,10 +565,7 @@ export function SessionTabBar({
   const tabNodesRef = useRef<Map<SessionId, HTMLDivElement>>(new Map())
   const pendingFocusRef = useRef<SessionId | 'newBtn' | null>(null)
   const visibleTabIdsRef = useRef<readonly SessionId[]>([])
-  const mountedRef = useRef(false)
-  const prevVisibleIdsRef = useRef<Set<SessionId>>(new Set())
   const prevLeftsRef = useRef<Map<SessionId, number>>(new Map())
-  const enterTimersRef = useRef<Map<SessionId, number>>(new Map())
   const exitTimersRef = useRef<Map<string, number>>(new Map())
   const pointerDragRef = useRef<PointerTabDrag | null>(null)
   const autoScrollRafRef = useRef<number | null>(null)
@@ -569,9 +600,7 @@ export function SessionTabBar({
     }
     for (const node of transitionRestoreNodesRef.current) node.style.transition = ''
     transitionRestoreNodesRef.current = []
-    for (const timer of enterTimersRef.current.values()) window.clearTimeout(timer)
     for (const timer of exitTimersRef.current.values()) window.clearTimeout(timer)
-    enterTimersRef.current.clear()
     exitTimersRef.current.clear()
   }, [clearClickSuppression])
 
@@ -600,7 +629,6 @@ export function SessionTabBar({
       setTabIds((prev) => {
         const next = prev.filter(id => !match(id))
         if (next.length === prev.length) return prev
-        persistTabs(next)
         return next
       })
     }
@@ -655,7 +683,6 @@ export function SessionTabBar({
       if (currentId !== undefined && closingIdRef.current !== currentId) {
         if (stayEmptyDraft) {
           if (prev.length === 0) return prev
-          persistTabs([])
           return []
         }
         if (appendCurrentAsNewTab) {
@@ -674,11 +701,19 @@ export function SessionTabBar({
             ? next.indexOf(lastActiveTabIdRef.current)
             : -1
           const targetIndex = replaceAt >= 0 ? replaceAt : 0
+          const replacedId = next[targetIndex]
+          if (replacedId !== undefined && replacedId !== currentId) {
+            const existingKey = slotKeyBySessionRef.current.get(replacedId)
+            if (existingKey !== undefined) {
+              slotKeyBySessionRef.current.delete(replacedId)
+              slotKeyBySessionRef.current.set(currentId, existingKey)
+            }
+            replacedInPlaceRef.current = true
+          }
           next = next.map((id, index) => (index === targetIndex ? currentId : id))
         }
       }
       if (next.length === prev.length && next.every((id, index) => id === prev[index])) return prev
-      persistTabs(next)
       return next
     })
     if (currentId !== undefined && !emptyDraftRef.current.active) {
@@ -730,7 +765,9 @@ export function SessionTabBar({
     newBtnRef.current?.focus()
   }, [visibleTabIds])
 
-  useLayoutEffect(() => {
+  const pendingFlipRef = useRef(false)
+  const stripObserver = useRef<ResizeObserver | null>(null)
+  const measureStrip = useCallback((animateFlip: boolean) => {
     const el = scrollStripRef.current
     if (el === null) {
       if (overflowingRef.current) {
@@ -740,101 +777,81 @@ export function SessionTabBar({
       }
       return
     }
-    // A new observation reports even when a reorder or replacement kept the
-    // strip's width. Read all geometry together after layout, before any FLIP
-    // animation or menu update can invalidate the next tab's measurement.
-    let firstReport = true
-    const measure = () => {
-      const next = el.scrollWidth > el.clientWidth + 2
-      const lefts = new Map<SessionId, number>()
-      for (const id of visibleTabIds) {
+    const visible = visibleTabIdsRef.current
+    const width = el.clientWidth
+    const next = el.scrollWidth > width + 2
+    const lefts = new Map<SessionId, number>()
+    const active = activePanelIdRef.current === null ? currentIdRef.current : undefined
+    let activeWidth = 0
+    for (const id of visible) {
+      const node = tabNodesRef.current.get(id)
+      if (node === undefined) continue
+      const tabWidth = node.offsetWidth
+      if (tabWidth > 0) lefts.set(id, node.offsetLeft)
+      if (id === active) activeWidth = tabWidth
+    }
+    // Sidebar and overflow selections reveal the tab without scrolling the whole application.
+    const left = active === undefined ? undefined : lefts.get(active)
+    if (next && width > 0 && left !== undefined) {
+      const right = left + activeWidth
+      if (left < el.scrollLeft) el.scrollLeft = left
+      else if (right > el.scrollLeft + width) el.scrollLeft = right - width
+    }
+    if (animateFlip && !motionDisabled()) {
+      for (const [id, left] of lefts) {
+        const previous = prevLeftsRef.current.get(id)
         const node = tabNodesRef.current.get(id)
-        if (node !== undefined && node.offsetWidth > 0) lefts.set(id, node.offsetLeft)
-      }
-      if (firstReport && !motionDisabled()) {
-        for (const [id, left] of lefts) {
-          const previous = prevLeftsRef.current.get(id)
-          const node = tabNodesRef.current.get(id)
-          if (previous === undefined || typeof node?.animate !== 'function') continue
-          const dx = previous - left
-          if (Math.abs(dx) >= 1 && Math.abs(dx) < 400) {
-            node.animate(
-              [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
-              { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-            )
-          }
+        if (previous === undefined || typeof node?.animate !== 'function') continue
+        const dx = previous - left
+        if (Math.abs(dx) >= 1 && Math.abs(dx) < 400) {
+          node.animate(
+            [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
+            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          )
         }
       }
-      firstReport = false
-      prevLeftsRef.current = lefts
-      if (overflowingRef.current !== next) {
-        overflowingRef.current = next
-        setOverflowing(next)
-        if (!next) setOverflowOpen(false)
-      }
     }
-    if (typeof ResizeObserver === 'undefined') {
-      measure()
-      window.addEventListener('resize', measure)
-      return () => { window.removeEventListener('resize', measure) }
+    prevLeftsRef.current = lefts
+    if (overflowingRef.current !== next) {
+      overflowingRef.current = next
+      setOverflowing(next)
+      if (!next) setOverflowOpen(false)
     }
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => { observer.disconnect() }
-  }, [visibleTabIds])
+  }, [])
+  const onResize = useCallback(() => {
+    const animate = pendingFlipRef.current
+    pendingFlipRef.current = false
+    measureStrip(animate)
+  }, [measureStrip])
 
   useLayoutEffect(() => {
-    const nextIds = new Set(visibleTabIds)
-    if (!mountedRef.current) {
-      mountedRef.current = true
-      prevVisibleIdsRef.current = nextIds
-      return
+    const el = scrollStripRef.current
+    if (el === null) return
+    pendingFlipRef.current = !replacedInPlaceRef.current
+    replacedInPlaceRef.current = false
+    if (typeof ResizeObserver === 'undefined') {
+      onResize()
+      window.addEventListener('resize', onResize)
+      return () => { window.removeEventListener('resize', onResize) }
     }
-
-    const added: SessionId[] = []
-    if (!motionDisabled()) {
-      for (const id of visibleTabIds) {
-        if (!prevVisibleIdsRef.current.has(id)) added.push(id)
-      }
-    }
-    if (added.length > 0) {
-      setEnteringIds((prev) => {
-        const updated = new Set(prev)
-        for (const id of added) updated.add(id)
-        return updated
-      })
-      for (const id of added) {
-        const prevTimer = enterTimersRef.current.get(id)
-        if (prevTimer !== undefined) window.clearTimeout(prevTimer)
-        enterTimersRef.current.set(id, window.setTimeout(() => {
-          enterTimersRef.current.delete(id)
-          setEnteringIds((prev) => {
-            if (!prev.has(id)) return prev
-            const updated = new Set(prev)
-            updated.delete(id)
-            return updated
-          })
-        }, TAB_ENTER_MS))
-      }
-    }
-
-    prevVisibleIdsRef.current = nextIds
-  }, [visibleTabIds])
+    // Re-arm the same observer to get a post-layout report even if the strip
+    // width didn't change, e.g. when selecting a tab from the overflow menu.
+    stripObserver.current ??= new ResizeObserver(onResize)
+    const observer = stripObserver.current
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [visibleTabIds, activePanelId, currentId, onResize])
 
   const handleSelect = useCallback((id: SessionId) => {
     emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
     pendingNewTabRef.current = { active: false, fromId: undefined }
     lastActiveTabIdRef.current = id
     setFocusedTabId(undefined)
-    const node = tabNodesRef.current.get(id)
-    if (node !== undefined && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ behavior: motionDisabled() ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
-    }
     startTransition(() => {
-      if (activePanelId !== null) focusConversation()
-      if (id !== currentId) openSession(id)
+      if (activePanelIdRef.current !== null) focusConversation()
+      if (id !== currentIdRef.current) openSession(id)
     })
-  }, [activePanelId, currentId, focusConversation, openSession])
+  }, [focusConversation, openSession])
 
   const handleClose = useCallback((id: SessionId) => {
     if (pointerDragRef.current !== null) {
@@ -879,19 +896,18 @@ export function SessionTabBar({
       const idx = prev.indexOf(id)
       if (idx === -1) return prev
       const next = prev.filter(item => item !== id)
-      persistTabs(next)
       if (next.length === 0) {
         emptyDraftRef.current = { active: true, closedId: id, draftId: undefined }
         pendingNewTabRef.current = { active: false, fromId: undefined }
         lastActiveTabIdRef.current = undefined
         closingIdRef.current = id
         queueMicrotask(() => {
-          if (activePanelId !== null) focusConversation()
+          if (activePanelIdRef.current !== null) focusConversation()
           startSession()
         })
         return next
       }
-      if (id === currentId) {
+      if (id === currentIdRef.current) {
         closingIdRef.current = id
         const fallback = next[Math.max(0, idx - 1)] ?? next[0]
         if (fallback !== undefined) {
@@ -901,14 +917,14 @@ export function SessionTabBar({
       }
       return next
     })
-  }, [activePanelId, currentId, focusConversation, openSession, startSession])
+  }, [focusConversation, openSession, startSession])
 
   const handleNewTab = useCallback(() => {
     emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
-    pendingNewTabRef.current = { active: true, fromId: currentId }
-    if (activePanelId !== null) focusConversation()
+    pendingNewTabRef.current = { active: true, fromId: currentIdRef.current }
+    if (activePanelIdRef.current !== null) focusConversation()
     startSession()
-  }, [activePanelId, currentId, focusConversation, startSession])
+  }, [focusConversation, startSession])
 
   const acceptDraggedSession = useCallback((rawId: string, insertIndex: number | null) => {
     const draggedId = rawId.trim() as SessionId
@@ -938,13 +954,12 @@ export function SessionTabBar({
       }
       const next = [...without.slice(0, pos), draggedId, ...without.slice(pos)].slice(0, MAX_TABS)
       if (sameSessionIds(prev, next)) return prev
-      persistTabs(next)
       return next
     })
     lastActiveTabIdRef.current = draggedId
-    if (activePanelId !== null) focusConversation()
-    if (draggedId !== currentId) openSession(draggedId)
-  }, [activePanelId, currentId, focusConversation, openSession, sessionIdSet])
+    if (activePanelIdRef.current !== null) focusConversation()
+    if (draggedId !== currentIdRef.current) openSession(draggedId)
+  }, [focusConversation, openSession, sessionIdSet])
 
   const handleDragOverTab = useCallback((slotIndex: number) => {
     setDragOverStrip(true)
@@ -1255,7 +1270,6 @@ export function SessionTabBar({
         setTabIds((prev) => {
           const next = reorderTabIds(prev, visibleTabIdsRef.current, id, finalTarget)
           if (next === null) return prev
-          persistTabs(next)
           return next
         })
       } else if (finalDx !== 0 && !motionDisabled() && typeof element.animate === 'function') {
@@ -1373,12 +1387,11 @@ export function SessionTabBar({
       >
         {visibleTabIds.map((id, index) => (
           <SessionTabItem
-            key={id}
+            key={slotKeyFor(id)}
             id={id}
             index={index}
             active={activePanelId === null && id === currentId}
             focusable={id === focusableTabId}
-            entering={enteringIds.has(id)}
             dragging={draggingTabId === id}
             dropBefore={dropSlotIndex === index}
             dropAfter={index === visibleTabIds.length - 1 && dropSlotIndex === visibleTabIds.length}

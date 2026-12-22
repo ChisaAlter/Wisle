@@ -69,6 +69,11 @@ const {
   ENGINEERING_POLICY_PACKAGE,
   ENGINEERING_POLICY_INSERT_ID,
 } = require('../src/main/dsh-engineering-policy-desktop');
+const {
+  ensureDesktopContinuousMode,
+  CONTINUOUS_MODE_PACKAGE,
+  CONTINUOUS_MODE_INSERT_ID,
+} = require('../src/main/dsh-continuous-mode-desktop');
 
 /**
  * Skip compose contract against the REAL dsh CLI (`dsh web --dump-config`):
@@ -92,6 +97,7 @@ const {
 const CANARY_ID = 'dshd-contract-canary-user-plugin';
 const TASK_CONTROL_ID = TASK_CONTROL_INSERT_ID;
 const ENGINEERING_POLICY_ID = ENGINEERING_POLICY_INSERT_ID;
+const CONTINUOUS_MODE_ID = CONTINUOUS_MODE_INSERT_ID;
 const INSTALL_ID = 'dshd-desktop-plugin-install';
 const IM_ID = DSH_IM_INSERT_ID;
 const USAGE_ID = 'usage-stats';
@@ -369,6 +375,32 @@ function writeEngineeringPolicyFixture(home) {
 }
 
 /**
+ * Minimal first-party dsh-continuous-mode fixture staged via real ensureDesktopContinuousMode.
+ * @param {string} home
+ * @returns {string}
+ */
+function writeContinuousModeFixture(home) {
+  const dir = path.join(home, 'fixtures', 'dsh-continuous-mode');
+  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    name: CONTINUOUS_MODE_PACKAGE,
+    version: '0.0.0-contract',
+    type: 'module',
+    exports: {
+      '.': './index.js',
+      './client': './client.js',
+      './package.json': './package.json',
+    },
+    dependencies: {},
+  }, null, 2), 'utf8');
+  fs.writeFileSync(path.join(dir, 'index.js'), 'export function apply() {}\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'client.js'), 'window.__ModuleLoader__.load({ id: "dsh-continuous-mode", factory() { return {}; } });\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'lib', 'policies.js'), 'export const API_PREFIX = "/continuous-mode/api-v2";\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${CONTINUOUS_MODE_ID}\n      name: ${JSON.stringify(CONTINUOUS_MODE_PACKAGE)}\n`, 'utf8');
+  return dir;
+}
+
+/**
  * Minimal bundled Office payload fixture so the REAL
  * ensureDesktopOfficeRuntime writes its overlay in the contract run: a
  * runtime.json matching the host, a stub standalone Node binary, and the
@@ -415,6 +447,7 @@ function composeContractProblems(round, stdout) {
   const requiredRows = [
     [TASK_CONTROL_ID, '桌面内置任务保护'],
     [ENGINEERING_POLICY_ID, '桌面内置编码工程规范'],
+    [CONTINUOUS_MODE_ID, '桌面内置持续模式'],
     [INSTALL_ID, '桌面安装插件'],
     [USAGE_ID, '桌面内置用量统计'],
     [IM_ID, '桌面内置 dsh-im'],
@@ -559,6 +592,8 @@ async function stageContractProfile(home, harnessRoot) {
   assertEnsureOk('ensureDesktopTaskControl', taskControlEnsure);
   const engineeringPolicyEnsure = ensureDesktopEngineeringPolicy({ sourceDir: writeEngineeringPolicyFixture(home), profileDir });
   assertEnsureOk('ensureDesktopEngineeringPolicy', engineeringPolicyEnsure);
+  const continuousModeEnsure = ensureDesktopContinuousMode({ sourceDir: writeContinuousModeFixture(home), profileDir });
+  assertEnsureOk('ensureDesktopContinuousMode', continuousModeEnsure);
   const ensure = ensureDesktopInstallPlugin({ profileDir });
   assertEnsureOk('ensureDesktopInstallPlugin', ensure);
   const officeEnsure = ensureDesktopOfficeRuntime({
@@ -595,6 +630,7 @@ async function stageContractProfile(home, harnessRoot) {
   const baseOverlays = [
     taskControlEnsure.overlayFile,
     engineeringPolicyEnsure.overlayFile,
+    continuousModeEnsure.overlayFile,
     ensure.overlayFile,
     officeEnsure.overlayFile,
     usageEnsure.overlayFile,
@@ -689,6 +725,7 @@ module.exports = {
   CANARY_ID,
   TASK_CONTROL_ID,
   ENGINEERING_POLICY_ID,
+  CONTINUOUS_MODE_ID,
   INSTALL_ID,
   IM_ID,
   USAGE_ID,

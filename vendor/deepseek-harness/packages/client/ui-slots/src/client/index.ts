@@ -103,6 +103,24 @@ export type SlotKind = 'single' | 'list' | 'keyed' | 'chain' | 'hoc'
 /** Slot data context: global, current-session-optional, or strict session-bound. */
 export type SlotScope = 'root' | 'session-maybe' | 'session'
 
+/**
+ * Mount identity of a session-scoped registration across Session switches.
+ *
+ * - `'isolate'` (default): every Session generation mounts a fresh component
+ *   instance, so component-local state can never leak between Sessions.
+ * - `'rebind'`: the mounted instance stays and receives the next Session's
+ *   binding in place. Framework seats (`use<Name>` hooks, `useStore`, inject
+ *   results, `sessionId`) follow the new binding and resubscribe on their own;
+ *   store instances stay per Session. The registrant asserts its component is
+ *   binding-safe: local state, refs, and effects reset or re-run when the
+ *   `sessionId` standard prop changes, and its inject face returns the same
+ *   hook names for every Session.
+ *
+ * Only meaningful for `session` and `session-maybe` scopes; declaring it on a
+ * root-scoped registration fails loud.
+ */
+export type SlotResidency = 'isolate' | 'rebind'
+
 /** Declaration-merged explicit target types for non-root scope Providers. */
 export interface SlotScopeTargetMap {}
 
@@ -754,6 +772,8 @@ type FactoryChildrenCheck<F extends keyof SlotFactoryMap & string> =
 /** Registration options checked against the complete declaration-merged Factory definition. */
 export type RegisterFactoryOptions<F extends keyof SlotFactoryMap & string> = {
   name: F
+  /** Session-switch mount identity of each occurrence body (see {@link SlotResidency}). */
+  residency?: SlotResidency
 } & FactoryOutletSpec<FactoryDefOf<F>['scope']>
   & FactoryField<F, 'children', FactoryChildrenOf<F>>
   & FactoryField<F, 'store', FactoryStoreOf<F> | (() => FactoryStoreOf<F>)>
@@ -791,6 +811,8 @@ export interface StoredFactory {
   readonly registrant?: string | undefined
   /** Owning Loader package, absent for a definition registered outside a Loader entry. */
   readonly module?: string | undefined
+  /** `'rebind'` when occurrences keep their mount across Session switches; absent means isolate. */
+  readonly residency?: SlotResidency | undefined
 }
 
 /**
@@ -890,6 +912,8 @@ type BaseOptions<
   locale?: N
   /** Registrant identity label for diagnostics (the runtime Service wrapper stamps the caller's fiber name). */
   registrant?: string
+  /** Session-switch mount identity (see {@link SlotResidency}); defaults to `'isolate'`. */
+  residency?: SlotResidency
 } & KindOptions<K, EntryKey, M>
 
 /**
@@ -914,6 +938,8 @@ export interface StoredEntry {
   registrant?: string | undefined
   /** Package name of the Loader entry that registered, absent outside a Loader entry. */
   module?: string | undefined
+  /** `'rebind'` when the registration opted into in-place Session rebinding; absent means isolate. */
+  residency?: SlotResidency | undefined
 }
 
 /**
@@ -951,6 +977,17 @@ interface ErasedOptions {
   inject?: ((...args: any) => Record<string, unknown>) | undefined
   registrant?: string | undefined
   module?: string | undefined
+  residency?: SlotResidency | undefined
+}
+
+/**
+ * Rebinding is a Session-scope mount policy; a root registration has no
+ * binding to swap, so declaring it there is a composition mistake.
+ */
+function checkResidency(owner: string, scope: SlotScope, residency: SlotResidency | undefined): void {
+  if (residency === 'rebind' && scope === 'root') {
+    throw new Error(`${owner} declares residency 'rebind' but is root-scoped (rebinding applies to session scopes only)`)
+  }
 }
 
 /**
@@ -1088,6 +1125,7 @@ export class SlotCore {
   /** Register one reusable Factory definition. */
   readonly registerFactory: RegisterFactory = ((rawOptions: object, component: unknown): (() => void) => {
     const options = rawOptions as Omit<StoredFactory, 'component'>
+    checkResidency(`slot factory "${options.name}"`, options.scope, options.residency)
     const record = this.factoryRecord(options.name)
     if (record.definition !== undefined) {
       throw new Error(`slot factory "${options.name}" already has a definition`)
@@ -1119,6 +1157,7 @@ export class SlotCore {
       ...(options.slots === undefined ? {} : { slots: options.slots }),
       ...(options.registrant === undefined ? {} : { registrant: options.registrant }),
       ...(options.module === undefined ? {} : { module: options.module }),
+      ...(options.residency === 'rebind' ? { residency: 'rebind' as const } : {}),
     }
     record.definition = definition
     this.markFactoryDirty(record)
@@ -1271,6 +1310,7 @@ export class SlotCore {
       throw new Error(`slot "${options.name}" is not declared (a parent entry's children table must declare it)`)
     }
     const spec = rec.spec
+    checkResidency(`registration into "${options.name}"`, spec.scope, options.residency)
     // Kind constraints stay runtime checks for dynamically-composed callers;
     // typed callers already satisfied KindOptions statically. Cell occupancy
     // clashes only at the exact priority: a different priority shadows.
@@ -1349,6 +1389,7 @@ export class SlotCore {
       ...(options.locale !== undefined ? { locale: options.locale } : {}),
       ...(options.registrant !== undefined ? { registrant: options.registrant } : {}),
       ...(options.module !== undefined ? { module: options.module } : {}),
+      ...(options.residency === 'rebind' ? { residency: 'rebind' as const } : {}),
     }
     const next = [...rec.entries, entry]
     // Stable sorts: priority ascending for every kind, ties keep registration

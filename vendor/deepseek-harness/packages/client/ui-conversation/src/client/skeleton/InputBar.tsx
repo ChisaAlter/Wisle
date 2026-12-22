@@ -13,7 +13,7 @@
  * trigger instead of a parallel tree.
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import clsx from 'clsx'
 import { shallowEqual } from '@deepseek-ai/dsh-client-store'
@@ -34,14 +34,20 @@ import type {} from '@deepseek-ai/dsh-goal/client'
 // api-remotes import already places it in every client program.
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
-import type { NextPromptResult } from '../../next-prompt-contract.ts'
 import { ComposerBeam } from '../ComposerBeam.tsx'
 import { TypingFxLayer } from '../TypingFxLayer.tsx'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
+import { ResidentComposerEditor } from '../input/editor/resident-editor.ts'
+import { SessionInputShell } from '../input/facade.ts'
+import { NextPromptModel } from '../input/next-prompt-model.ts'
 import {
   focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftWheel,
   keepDraftFocus, revealDraftSelection,
 } from '../input/editor/view-binding.ts'
+import {
+  useDynamicMaybeHook, useDynamicProjection, useOptionalObservable, useResolvedSessionAccess,
+  useResolvedSurfaceSessionId, useResolvedSurfaceSources,
+} from './surface-session.ts'
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { resolveTypingFxColors } from '../../submission-settings.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
@@ -60,19 +66,45 @@ export type InputBarProps = ComposerBarProps<
 >
 
 export const InputBar = memo(function InputBar({
-  useSession, useSessions, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
-  retryFileUpload, registerFileIntake,
-  toggleCommandMenu, stop, retry, t,
-  renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
+  useSession: legacyUseSession, useSessions, useInput: legacyUseInput, inputActions: legacyInputActions,
+  keyboard: legacyKeyboard, addFiles: legacyAddFiles, removeAttachment: legacyRemoveAttachment,
+  resolveDraftAttachments: legacyResolveDraftAttachments, retryFileUpload: legacyRetryFileUpload,
+  registerFileIntake, toggleCommandMenu: legacyToggleCommandMenu, stop: legacyStop, retry: legacyRetry, t,
+  renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices: legacyUseNotices,
+  useLexicon: legacyUseLexicon, useMenuLauncher: legacyUseMenuLauncher, useStopShortcut,
   useComposerBeam, useComposerBeamStyle, useComposerResize, useComposerResizeHeight, useComposerResizeWidth,
-  useTypingFx, useTypingFxStyle, useNextPrompt, requestNextPrompt,
+  useTypingFx, useTypingFxStyle, useNextPrompt, requestNextPrompt: legacyRequestNextPrompt,
   setComposerResizeSize,
-  useAccess, useMobile, useDocumentPortal,
-  useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
+  useAccess: legacyUseAccess, useMobile, useDocumentPortal,
+  useProjection: legacyUseProjection, sessionId: explicitSessionId, surfaceSession, variant, occurrence,
+  disabled: inert = false, blocked,
   workspacePickerOpen = false, onRequestWorkspace,
   openWithDraft, onOpenWorkspacePicker,
   placeholder, accessory, collapsed = false,
 }: InputBarProps) {
+  const sessionId = useResolvedSurfaceSessionId(
+    surfaceSession,
+    explicitSessionId,
+    occurrence === 'main' && legacyUseSession === undefined && legacyUseInput === undefined,
+  )
+  const resolvedSources = useResolvedSurfaceSources(surfaceSession, sessionId)
+  const sessionFace = resolvedSources?.composerBar
+
+  const useSession = useDynamicMaybeHook(resolvedSources?.session, legacyUseSession)
+  const useInput = useDynamicMaybeHook(resolvedSources?.input, legacyUseInput)
+  const inputActions = resolvedSources?.inputActions ?? legacyInputActions
+  const keyboard = sessionFace?.keyboard ?? legacyKeyboard
+  const addFiles = sessionFace?.addFiles ?? legacyAddFiles
+  const removeAttachment = sessionFace?.removeAttachment ?? legacyRemoveAttachment
+  const resolveDraftAttachments = sessionFace?.resolveDraftAttachments ?? legacyResolveDraftAttachments
+  const retryFileUpload = sessionFace?.retryFileUpload ?? legacyRetryFileUpload
+  const toggleCommandMenu = sessionFace !== undefined ? sessionFace.toggleCommandMenu : legacyToggleCommandMenu
+  const stop = sessionFace?.stop ?? legacyStop
+  const retry = sessionFace?.retry ?? legacyRetry
+  const requestNextPrompt = sessionFace?.requestNextPrompt ?? legacyRequestNextPrompt
+  const useProjection = useDynamicProjection(resolvedSources?.projection, legacyUseProjection)
+  const useAccess = useResolvedSessionAccess(resolvedSources?.access, legacyUseAccess)
+
   // One subscription for all bar controls. The document and caret belong to
   // the editor; typing within the same presentation must not rebuild the dock.
   const input = useInput(s => {
@@ -93,7 +125,9 @@ export const InputBar = memo(function InputBar({
     draftEmpty = true, draftBlank = true, draftStartsWithSlash = false, claimActive = false,
     rawHint = null, claimCommandName = '',
   } = input ?? {}
-  const notice = useNotices(s => s)
+  const dynamicNotice = useOptionalObservable(sessionFace?.notices, s => s)
+  const legacyNotice = legacyUseNotices(s => s)
+  const notice = surfaceSession !== undefined ? (dynamicNotice ?? null) : legacyNotice
   const busyEnter = useBusyEnter(s => s)
   const stopKeys = useStopShortcut(keys => keys)
   const mobile = useMobile()
@@ -105,8 +139,10 @@ export const InputBar = memo(function InputBar({
   const cancelDenied = useAccess('session/cancel') === false
   const uploadDenied = useAccess('fileUploads/upload') === false
   const stopAction = cancelDenied ? undefined : stop
-  void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
-  const commandMenuOpen = useMenuLauncher(source => source === 'command')
+  void legacyUseLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
+  const dynamicCommandMenuOpen = useOptionalObservable(sessionFace?.menuLauncher, source => source === 'command')
+  const legacyCommandMenuOpen = legacyUseMenuLauncher(source => source === 'command')
+  const commandMenuOpen = surfaceSession !== undefined ? dynamicCommandMenuOpen === true : legacyCommandMenuOpen
   const composerBeam = useComposerBeam(value => value)
   const composerBeamStyle = useComposerBeamStyle(value => value)
   const composerResize = useComposerResize(value => value)
@@ -137,10 +173,18 @@ export const InputBar = memo(function InputBar({
   const planActive = useProjection('plan', plan => plan !== undefined && (plan.pending ? !plan.active : plan.active))
   // Absent (undefined: no frame yet) and cleared (null) both mean no goal.
   const hasGoal = useProjection('goal', goal => goal != null)
-  // Session-maybe: the machine faces are absent together while no session is
-  // current; the bar renders the same DOM inert instead of a parallel tree.
+  // Root-resident composer: one ResidentComposerEditor lives for the surface's
+  // entire lifetime and swaps session documents atomically without touching
+  // Lexical's contenteditable root binding.
+  const [residentEditor] = useState(() => new ResidentComposerEditor())
+  useEffect(() => () => { residentEditor.dispose() }, [residentEditor])
   const live = hasInput && keyboard !== undefined && inputActions !== undefined
-  const editor = keyboard?.editor ?? null
+  const residentDelegate = keyboard instanceof SessionInputShell ? keyboard : undefined
+  const editor = residentDelegate !== undefined
+    ? residentEditor.editor
+    : (keyboard?.editor ?? residentEditor.editor)
+  const keyboardRef = useRef(keyboard)
+  keyboardRef.current = keyboard
   const attachments = useMemo(
     () => attachmentIds === undefined || resolveDraftAttachments === undefined ? [] : resolveDraftAttachments(attachmentIds),
     [resolveDraftAttachments, attachmentIds],
@@ -182,6 +226,11 @@ export const InputBar = memo(function InputBar({
   // rejections show product copy keyed by the wire reason — whichever domain
   // refused them. Writer contention has localized recovery guidance; other
   // failures retain the diagnostic message and code.
+  // Clear transient toasts from a previous session before evaluating the new
+  // session's promptError or notice.
+  useEffect(() => {
+    setToast(null)
+  }, [sessionId])
   useEffect(() => {
     if (promptError === null) return
     const { error } = promptError
@@ -192,14 +241,69 @@ export const InputBar = memo(function InputBar({
     showToast(error.code === 'session/attachment-invalid' || error.code === 'subagent/attachment-invalid'
       ? attachmentErrorText(t, error.details.reason, imageLimits)
       : `${error.message} (${error.code})`)
-  }, [promptError, showToast, t, imageLimits])
+  }, [promptError, showToast, t, imageLimits, sessionId])
   useEffect(() => {
     if (notice !== null) showToast(notice.text, notice.level)
     else setToast(current => current?.level === 'info' ? null : current)
-  }, [notice, showToast])
+  }, [notice, showToast, sessionId])
   const cardRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const dockShellRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLDivElement | null>(null)
+  const dockLeadingRef = useRef<HTMLDivElement | null>(null)
+  const dockTrailingRef = useRef<HTMLDivElement | null>(null)
+
+  // Mirror dock occupancy and composer-expand press state into data attributes
+  // so InputBar.module.css uses zero :has() rules.
+  useLayoutEffect(() => {
+    const dock = dockRef.current
+    const card = cardRef.current
+    const setFlag = (el: Element | null, attr: string, present: boolean): void => {
+      if (el === null) return
+      if (present) {
+        if (!el.hasAttribute(attr)) el.setAttribute(attr, '')
+      } else if (el.hasAttribute(attr)) {
+        el.removeAttribute(attr)
+      }
+    }
+    const clusterHasContent = (cluster: HTMLDivElement | null): boolean => {
+      if (cluster === null || cluster.hidden) return false
+      for (let child = cluster.firstElementChild; child !== null; child = child.nextElementSibling) {
+        if (!child.hasAttribute('data-slot') || child.childNodes.length > 0) return true
+      }
+      return false
+    }
+    const syncDock = (): void => {
+      const leading = dockLeadingRef.current
+      const trailing = dockTrailingRef.current
+      const hasLeading = clusterHasContent(leading)
+      const hasTrailing = clusterHasContent(trailing)
+      setFlag(leading, 'data-has-content', hasLeading)
+      setFlag(trailing, 'data-has-content', hasTrailing)
+      setFlag(dock, 'data-has-trailing', hasTrailing)
+      setFlag(dock, 'data-has-content', hasLeading || hasTrailing)
+    }
+    const syncExpand = (): void => {
+      if (card === null) return
+      const rightSlot = card.querySelector('[data-slot="conversation.input.right"]')
+      const expanded = rightSlot !== null && rightSlot.querySelector('.cpex-btn[aria-pressed="true"]') !== null
+      setFlag(card, 'data-composer-expanded', expanded)
+    }
+    syncDock()
+    syncExpand()
+    if (typeof MutationObserver !== 'function') return
+    const dockObserver = new MutationObserver(syncDock)
+    if (dock !== null) dockObserver.observe(dock, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
+    const rightSlot = card?.querySelector('[data-slot="conversation.input.right"]') ?? null
+    const expandObserver = new MutationObserver(syncExpand)
+    if (rightSlot !== null) {
+      expandObserver.observe(rightSlot, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'class'] })
+    }
+    return () => {
+      dockObserver.disconnect()
+      expandObserver.disconnect()
+    }
+  }, [managed, variant, hasInput])
 
   const continuable = subagent?.address.mode === 'continuable'
   const disabled = removed || inert || !live || blocked !== undefined
@@ -220,6 +324,11 @@ export const InputBar = memo(function InputBar({
   const isCollapsed = collapsed && variant === 'composer' && !workspaceTrigger && edit === null && !restoreMessage
   const editorDisabled = removed || (locked && !workspaceTrigger)
   const editable = live && !locked && !machineBusy
+  // Bind the active session's draft atomically onto the resident Lexical editor
+  // after ComposerContentEditable has bound its root element (0 setRootElement churn).
+  useLayoutEffect(() => {
+    residentEditor.bind(workspaceTrigger ? undefined : residentDelegate)
+  }, [residentEditor, residentDelegate, workspaceTrigger])
   const { onResizePointerDown, onResizePointerMove, onResizePointerUp }
     = useComposerResizeDrag(
       composerResize,
@@ -267,6 +376,9 @@ export const InputBar = memo(function InputBar({
   // keyboard position without reopening the mobile keyboard or taking focus
   // from a control the user selected meanwhile.
   const busyPhaseSeen = useRef(false)
+  useEffect(() => {
+    busyPhaseSeen.current = false
+  }, [sessionId])
   useEffect(() => {
     if (machineBusy) {
       busyPhaseSeen.current = true
@@ -355,167 +467,83 @@ export const InputBar = memo(function InputBar({
 
   const canAcceptDrop = !uploadDenied && (subagent === null || continuable) && !locked && !machineBusy && addFiles !== undefined
 
-  const [nextPrompt, setNextPrompt] = useState<NextPromptResult | null>(null)
-  const [regeneratingNextPrompt, setRegeneratingNextPrompt] = useState(false)
-  const cachedPrompt = useRef<{ sessionId: string; result: NextPromptResult } | null>(null)
-  const acceptedPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
-  const dismissedPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
-  const idleSettledPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
-  const seenPrompts = useRef<{ sessionId: string; seq: number; texts: string[] } | null>(null)
-  const regenerateController = useRef<AbortController | null>(null)
+  const [nextPromptModel] = useState(() => new NextPromptModel())
+  useEffect(() => () => { nextPromptModel.dispose() }, [nextPromptModel])
+  const { suggestion: nextPrompt, regenerating: regeneratingNextPrompt } = useSyncExternalStore(
+    useCallback((listener: () => void) => nextPromptModel.state.subscribe(listener), [nextPromptModel]),
+    () => nextPromptModel.state.getSnapshot(),
+    () => nextPromptModel.state.getSnapshot(),
+  )
   const canSuggest = nextPromptEnabled && variant === 'composer' && open && !blank
     && !running && !locked && !machineBusy && !managed && subagent === null
     && draftBlank && !restoringImages && attachments.length === 0 && edit === null && inputPhase === 'plain'
 
-  const recordSeenPrompt = useCallback((sid: string, seq: number, text: string): readonly string[] => {
-    const current = seenPrompts.current
-    if (current === null || current.sessionId !== sid || current.seq !== seq) {
-      const next = { sessionId: sid, seq, texts: [text] }
-      seenPrompts.current = next
-      return next.texts
-    }
-    if (!current.texts.includes(text)) {
-      current.texts.push(text)
-      if (current.texts.length > 5) current.texts.splice(0, current.texts.length - 5)
-    }
-    return current.texts
-  }, [])
-
-  useEffect(() => () => {
-    cachedPrompt.current = null
-    idleSettledPrompt.current = null
-    seenPrompts.current = null
-    regenerateController.current?.abort()
-    regenerateController.current = null
-    setRegeneratingNextPrompt(false)
-  }, [sessionId])
-
   useEffect(() => {
-    if (!running && nextPromptEnabled) return
-    cachedPrompt.current = null
-    idleSettledPrompt.current = null
-    seenPrompts.current = null
-    if (!nextPromptEnabled) dismissedPrompt.current = null
-    regenerateController.current?.abort()
-    regenerateController.current = null
-    setRegeneratingNextPrompt(false)
-    setNextPrompt(null)
-  }, [running, nextPromptEnabled])
-
-  useEffect(() => {
-    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined) {
-      regenerateController.current?.abort()
-      regenerateController.current = null
-      setRegeneratingNextPrompt(false)
-      setNextPrompt(null)
-      return
-    }
-    const cached = cachedPrompt.current
-    if (cached !== null && cached.sessionId === sessionId
-      && cached.result.text !== null && cached.result.seq !== null) {
-      const isAccepted = acceptedPrompt.current?.sessionId === sessionId
-        && acceptedPrompt.current.seq === cached.result.seq
-      const isDismissed = dismissedPrompt.current?.sessionId === sessionId
-        && dismissedPrompt.current.seq === cached.result.seq
-      if (!isAccepted && !isDismissed) {
-        setNextPrompt(cached.result)
-        return
-      }
-    }
-    if (idleSettledPrompt.current?.sessionId === sessionId) {
-      setNextPrompt(null)
-      return
-    }
-    setNextPrompt(null)
-    // A switch straight into typing (or on to another session) never needs
-    // an auxiliary model request. Only dispatch for a settled empty draft.
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      void requestNextPrompt(controller.signal).then((result) => {
-        if (controller.signal.aborted || result.text === null || result.seq === null) return
-        if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) {
-          idleSettledPrompt.current = { sessionId, seq: result.seq }
-          return
-        }
-        if (dismissedPrompt.current?.sessionId === sessionId && dismissedPrompt.current.seq === result.seq) {
-          idleSettledPrompt.current = { sessionId, seq: result.seq }
-          return
-        }
-        cachedPrompt.current = { sessionId, result }
-        recordSeenPrompt(sessionId, result.seq, result.text)
-        setNextPrompt(result)
-      }).catch((error: unknown) => {
-        if (!controller.signal.aborted) console.warn('Next-prompt suggestion failed:', error)
-      })
-    }, 180)
-    return () => { window.clearTimeout(timer); controller.abort() }
-  }, [canSuggest, sessionId, running, requestNextPrompt, recordSeenPrompt])
+    nextPromptModel.sync({
+      sessionId,
+      canSuggest,
+      running,
+      enabled: nextPromptEnabled,
+      request: requestNextPrompt,
+    })
+  }, [nextPromptModel, sessionId, canSuggest, running, nextPromptEnabled, requestNextPrompt])
 
   const acceptNextPrompt = useCallback((): boolean => {
-    if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null
-      || sessionId === undefined || keyboard.snapshot.draft.trim() !== '' || keyboard.snapshot.attachmentIds.length !== 0) return false
-    regenerateController.current?.abort()
-    regenerateController.current = null
-    setRegeneratingNextPrompt(false)
-    acceptedPrompt.current = { sessionId, seq: nextPrompt.seq }
-    idleSettledPrompt.current = { sessionId, seq: nextPrompt.seq }
-    cachedPrompt.current = null
-    inputActions.setDraft(nextPrompt.text)
-    setNextPrompt(null)
+    const activeKeyboard = keyboardRef.current
+    if (!canSuggest || sessionId === undefined || activeKeyboard === undefined || inputActions === undefined
+      || activeKeyboard.snapshot.draft.trim() !== '' || activeKeyboard.snapshot.attachmentIds.length !== 0) {
+      return false
+    }
+    const text = nextPromptModel.accept(sessionId)
+    if (text === null) return false
+    inputActions.setDraft(text)
     return true
-  }, [canSuggest, nextPrompt, sessionId, inputActions, keyboard])
+  }, [canSuggest, sessionId, inputActions, nextPromptModel])
 
   const dismissNextPrompt = useCallback((): boolean => {
-    if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null || sessionId === undefined) return false
-    regenerateController.current?.abort()
-    regenerateController.current = null
-    setRegeneratingNextPrompt(false)
-    dismissedPrompt.current = { sessionId, seq: nextPrompt.seq }
-    idleSettledPrompt.current = { sessionId, seq: nextPrompt.seq }
-    cachedPrompt.current = null
-    setNextPrompt(null)
-    return true
-  }, [canSuggest, nextPrompt, sessionId])
+    if (!canSuggest || sessionId === undefined) return false
+    return nextPromptModel.dismiss(sessionId)
+  }, [canSuggest, sessionId, nextPromptModel])
 
   const regenerateNextPrompt = useCallback((): void => {
-    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined
-      || nextPrompt?.text == null || nextPrompt.seq === null || regeneratingNextPrompt) return
-    const skipped = [...recordSeenPrompt(sessionId, nextPrompt.seq, nextPrompt.text)]
-    regenerateController.current?.abort()
-    const controller = new AbortController()
-    regenerateController.current = controller
-    setRegeneratingNextPrompt(true)
-    void requestNextPrompt(controller.signal, { force: true, skipped }).then((result) => {
-      if (controller.signal.aborted) return
-      if (result.text === null || result.seq === null) return
-      cachedPrompt.current = { sessionId, result }
-      recordSeenPrompt(sessionId, result.seq, result.text)
-      setNextPrompt(result)
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) console.warn('Next-prompt regeneration failed:', error)
-    }).finally(() => {
-      if (regenerateController.current === controller) {
-        regenerateController.current = null
-        setRegeneratingNextPrompt(false)
-      }
-    })
-  }, [canSuggest, sessionId, requestNextPrompt, nextPrompt, regeneratingNextPrompt, recordSeenPrompt])
+    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined) return
+    nextPromptModel.regenerate(sessionId, requestNextPrompt)
+  }, [canSuggest, sessionId, requestNextPrompt, nextPromptModel])
+
+  const nextPromptGate = useRef({
+    active: false,
+    commandMenuOpen: false,
+    acceptNextPrompt,
+    dismissNextPrompt,
+  })
+  nextPromptGate.current = {
+    active: nextPrompt !== null && canSuggest,
+    commandMenuOpen,
+    acceptNextPrompt,
+    dismissNextPrompt,
+  }
 
   useEffect(() => {
-    if (editor === null || nextPrompt === null || !canSuggest) return
+    if (editor === null) return
     const isComposing = (event: globalThis.KeyboardEvent): boolean =>
       event.isComposing || editor.isComposing()
       || Boolean(editor.getRootElement()?.hasAttribute('data-composer-composing'))
     const unregisterTab = editor.registerCommand(KEY_TAB_COMMAND, (event) => {
-      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || isComposing(event)) return false
-      if (!acceptNextPrompt()) return false
+      const current = nextPromptGate.current
+      if (!current.active || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || isComposing(event)) {
+        return false
+      }
+      if (!current.acceptNextPrompt()) return false
       event.preventDefault()
       return true
     }, COMMAND_PRIORITY_HIGH)
     const unregisterEscape = editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => {
-      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
-        || commandMenuOpen || isComposing(event)) return false
-      if (!dismissNextPrompt()) return false
+      const current = nextPromptGate.current
+      if (!current.active || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+        || current.commandMenuOpen || isComposing(event)) {
+        return false
+      }
+      if (!current.dismissNextPrompt()) return false
       event.preventDefault()
       return true
     }, COMMAND_PRIORITY_HIGH)
@@ -523,7 +551,7 @@ export const InputBar = memo(function InputBar({
       unregisterTab()
       unregisterEscape()
     }
-  }, [editor, nextPrompt, canSuggest, commandMenuOpen, acceptNextPrompt, dismissNextPrompt])
+  }, [editor])
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const onPickFiles = (e: ChangeEvent<HTMLInputElement>): void => {
@@ -534,8 +562,8 @@ export const InputBar = memo(function InputBar({
   }
 
   // File-image drops live on `conversation.input.attachments`. Mention payloads
-  // (`application/x-dshd-composer-mention`) are claimed here so a file-tree
-  // drag inserts into the draft instead of falling through as native text.
+  // (`application/x-dshd-composer-mention`) are claimed here once for the
+  // resident surface lifetime and dispatched to the active session's keyboard.
   useEffect(() => {
     const hasMention = (event: globalThis.DragEvent): boolean =>
       event.dataTransfer?.types.includes(COMPOSER_MENTION_DRAG_TYPE) ?? false
@@ -547,9 +575,10 @@ export const InputBar = memo(function InputBar({
       if (!hasMention(event)) return
       event.preventDefault()
       const mention = event.dataTransfer?.getData(COMPOSER_MENTION_DRAG_TYPE) ?? ''
-      if (mention.length === 0 || keyboard === undefined) return
-      const current = keyboard.snapshot.draft
-      keyboard.paste(current.length === 0 ? mention : ` ${mention}`)
+      const activeKeyboard = keyboardRef.current
+      if (mention.length === 0 || activeKeyboard === undefined) return
+      const current = activeKeyboard.snapshot.draft
+      activeKeyboard.paste(current.length === 0 ? mention : ` ${mention}`)
     }
     document.addEventListener('dragover', onDragOver)
     document.addEventListener('drop', onDrop)
@@ -557,10 +586,10 @@ export const InputBar = memo(function InputBar({
       document.removeEventListener('dragover', onDragOver)
       document.removeEventListener('drop', onDrop)
     }
-  }, [keyboard])
+  }, [])
 
   // The keymap handlers read live bar state through this ref so the editor
-  // registration survives re-renders without re-arming per keystroke.
+  // registration survives re-renders and session switches without re-arming.
   const gate = useRef({
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
     intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
@@ -576,9 +605,9 @@ export const InputBar = memo(function InputBar({
   }, [keyboard])
 
   useEffect(() => {
-    if (editor === null || keyboard === undefined) return
-    return installDraftKeymap(editor, keyboard, gate)
-  }, [editor, keyboard])
+    if (editor === null) return
+    return installDraftKeymap(editor, () => keyboardRef.current, gate)
+  }, [editor])
 
   useEffect(() => {
     if (editor === null) return
@@ -1031,14 +1060,14 @@ export const InputBar = memo(function InputBar({
         aria-hidden={isCollapsed ? true : undefined}
         inert={isCollapsed || undefined}
       >
-        <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
+        <div ref={dockRef} className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
           {!managed && (
-            <div className={css.dockLeading}>
+            <div ref={dockLeadingRef} className={css.dockLeading}>
               {renderSlot('conversation.composer.dock.leading', { variant, openWithDraft, onOpenWorkspacePicker })}
             </div>
           )}
-          {variant === 'composer' && hasInput && sessionId !== undefined && !managed && (
-            <div className={css.dockTrailing}>
+          {hasInput && sessionId !== undefined && !managed && (
+            <div ref={dockTrailingRef} className={css.dockTrailing} hidden={variant !== 'composer'}>
               {renderSlot('conversation.composer.dock', {})}
             </div>
           )}

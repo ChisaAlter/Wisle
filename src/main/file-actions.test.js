@@ -30,7 +30,7 @@ function setupFileActions(t, extra = {}) {
 
   const dispose = installFileActions({
     ipcMain,
-    app: { getPath: () => downloadsDir },
+    app: { getPath: extra.getPath || (() => downloadsDir) },
     session,
     getView: () => ({ webContents }),
     getOrigin: () => 'http://127.0.0.1:3080',
@@ -82,6 +82,27 @@ test('shell:file-save supports saveAs dialog options and defers cleanly from dow
   assert.deepEqual(result, { status: 'saved', path: path.join(fixture.downloadsDir, 'chosen.pdf') });
   assert.equal(collisionSetSavePathCalled, false, 'download-path collision handler must ignore #dsh-download=');
   assert.ok(saveDialogOpts && saveDialogOpts.defaultPath.endsWith('report.pdf'));
+});
+
+test('shell:file-save asks where to save when Windows cannot resolve Downloads', async (t) => {
+  let proposed;
+  const fixture = setupFileActions(t, {
+    getPath() { throw new Error('Downloads unavailable'); },
+    onDownloadURL(url, wc) {
+      const item = Object.assign(new EventEmitter(), {
+        getURLChain: () => [url],
+        getFilename: () => 'notes.txt',
+        setSaveDialogOptions: ({ defaultPath }) => { proposed = defaultPath; },
+      });
+      fixture.session.emit('will-download', {}, item, wc);
+      item.emit('done', {}, 'cancelled');
+    },
+  });
+  const result = await fixture.handles.get('shell:file-save')(fixture.event, {
+    url: 'https://example.com/notes.txt', mode: 'download',
+  });
+  assert.equal(proposed, 'notes.txt');
+  assert.deepEqual(result, { status: 'cancelled' });
 });
 
 test('shell:file-save reserves unique path in download mode and removes reserved file on cancel', async (t) => {

@@ -162,6 +162,7 @@ describe('SessionTabBar', () => {
     ])
     expect(h.tabIds()).toEqual(['s1'])
 
+    const tab = screen.getByRole('tab')
     // Switching to an unopened session s2 from the sidebar replaces s1 in place instead of growing the strip.
     h.updateSessions([
       makeSession('s1', '闲聊确认能力', false),
@@ -169,6 +170,7 @@ describe('SessionTabBar', () => {
     ])
     expect(h.tabIds()).toEqual(['s2'])
     expect(screen.getAllByRole('tab')).toHaveLength(1)
+    expect(screen.getByRole('tab')).toBe(tab)
   })
 
   it('waits for layout before reading overflow or FLIP positions when replacing the active tab', () => {
@@ -262,7 +264,11 @@ describe('SessionTabBar', () => {
 
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 })
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 360 })
+    const active = strip.querySelector<HTMLElement>('[data-dsh-session-tab="s2"]')!
+    Object.defineProperty(active, 'offsetLeft', { configurable: true, value: 180 })
+    Object.defineProperty(active, 'offsetWidth', { configurable: true, value: 180 })
     act(() => { resize() })
+    expect(strip.scrollLeft).toBe(180)
 
     const overflowBtn = document.querySelector<HTMLButtonElement>('[data-dsh-session-tabs-overflow]')
     expect(overflowBtn).not.toBeNull()

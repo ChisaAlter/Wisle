@@ -31,6 +31,7 @@ import type {
   DraftAttachmentId, DraftAttachmentSerializationResult, SessionInputResolver, SubmitAttachment, SubmitOutcome,
 } from './contract/input.ts'
 import type { ComposerModelCatalog, ComposerModelFacts } from './input/model-facts.ts'
+import type { Drafts } from './input/drafts.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
 /**
@@ -119,6 +120,11 @@ export interface IConversation {
    * bounded context snippets appended to outgoing prompts.
    */
   readonly promptContext: ConversationPromptContext
+  /**
+   * Single-writer per-session draft transaction face (observe/apply/move).
+   * Optional on test fakes that do not exercise Drafts directly.
+   */
+  readonly drafts?: Drafts | undefined
   /**
    * Send a prompt into the caller scope's session (queued turn).
    * @param text - prompt text, sent verbatim as one text block.
@@ -248,6 +254,8 @@ export class ConversationController extends Service implements IConversation {
   private readonly promptContextRegistry = new PromptContextRegistry()
   /** The per-session silent prompt-context registry. */
   readonly promptContext: ConversationPromptContext = this.promptContextRegistry
+  /** Single-writer per-session draft transaction face. */
+  readonly drafts: Drafts | undefined
   /** Live upload state per draft that uploads when added: every file draft and every uploaded image draft. */
   readonly fileUploads: SnapshotStore<Record<string, DraftFileUpload>> = createSnapshotStore<Record<string, DraftFileUpload>>({})
   private readonly draftAttachments = new Map<DraftAttachmentId, ComposerAttachment>()
@@ -275,6 +283,8 @@ export class ConversationController extends Service implements IConversation {
     blocks: ComposerBlocks
     modelFacts: ComposerModelFacts
     modelCatalog: ComposerModelCatalog
+    /** Optional single-writer Drafts service wired by apply. */
+    drafts?: Drafts
     /** Live upload concurrency limit, absent until the Host sends one; a raised limit starts queued uploads at once. */
     maxConcurrentFileUploads: ObservableSnapshot<number | undefined>
   }) {
@@ -283,6 +293,7 @@ export class ConversationController extends Service implements IConversation {
     this.blocks = config.blocks
     this.modelFacts = config.modelFacts
     this.modelCatalog = config.modelCatalog
+    this.drafts = config.drafts
     this.maxConcurrentFileUploads = config.maxConcurrentFileUploads
     ctx.effect(() => config.maxConcurrentFileUploads.subscribe(() => { this.pumpFileUploads() }), 'conversation: upload concurrency')
     ctx.effect(() => async () => {

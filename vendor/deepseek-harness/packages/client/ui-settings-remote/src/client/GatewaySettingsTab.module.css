@@ -12,6 +12,7 @@
 
 .statusCard {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -23,7 +24,7 @@
 
 .statusLead {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 220px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -214,11 +215,4 @@
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
-}
-
-@media (max-width: 520px) {
-  .statusCard {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }

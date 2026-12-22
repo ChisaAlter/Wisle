@@ -1,20 +1,20 @@
 /** Chat-owned Slot declarations and composed component props. */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { RefObject } from 'react'
+import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
-import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { PendingSubmission, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type {
-  CommandNode, CompactionSummaryNode, ConversationLocationDataStore, ConversationTurnDataMap,
-  TextInteractionGesture, TextInteractionSurface,
+  CommandNode, CompactionSummaryNode, ConversationLocationDataStore, ConversationSnapshot, ConversationTurnDataMap,
+  ResidentConvViewOwnerProps, TextInteractionGesture, TextInteractionSurface,
   ConversationGroupData, GroupSnapshot,
   MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderEntry, TurnLocation, UserTextFacts, UserTextInput,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {
-  HostObservable, InjectFace, KeyedSnapshotSelectorHook, PropsLocale, PropsRenderSlots, PropsRuntime,
-  PropsRenderFactories, PropsStore, SlotHookFactory, SnapshotSelectorHook,
+  FactoryComponentPropsOf, HostObservable, InjectFace, KeyedSnapshotSelectorHook, PropsLocale, PropsRenderSlots,
+  PropsRuntime, PropsRenderFactories, PropsStore, SlotHookFactory, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConnectionStateSource } from '@deepseek-ai/dsh-client-connection/client'
@@ -27,7 +27,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { createChatStore } from '../stores.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
 import type { FlowMotionRows } from '../chat/flow-motion.ts'
-import type { ToolCallId } from './store.ts'
+import type { ChatStoreState, ToolCallId } from './store.ts'
 import type { ChatConversationViewNode, ChatNode, ChatNodeKind } from './chat-nodes.ts'
 import type {
   ChatNodeProcessSource, ChatNodeSource, ChatSnapshot, ChatTurnProcessPresentation,
@@ -357,14 +357,6 @@ export type CommandRowProps = PropsRuntime<'conversation.chat.commandview'>
 /** Shared Chat store handle. */
 export type ChatStore = ReturnType<typeof createChatStore>
 
-/** A measured, released page. No component, subscription or DOM references. */
-export interface ReleasedPage {
-  readonly keys: string
-  readonly height: number
-  readonly text: string
-  readonly tails: string
-}
-
 /** In-memory reader position resilient to transcript reflow. */
 export interface ChatScrollPosition {
   readonly anchorKey: string
@@ -421,8 +413,6 @@ export interface ChatViewInjected {
   chatScroll: {
     save: (position: ChatScrollPosition | null) => void
     read: () => ChatScrollPosition | null
-    /** Bounded measurements; never hold live session bindings or views. */
-    pages?: Map<SessionId, { position: ChatScrollPosition | null; signature?: string; mode?: string; pages: Map<number, ReleasedPage> }>
   }
   forkAt: (seq: number) => void
 }
@@ -435,11 +425,19 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
   }
 }
 
+/** Bounded visible slice and spacer geometry supplied by TranscriptViewport. */
+export interface ChatVirtualWindow {
+  readonly start: number
+  readonly end: number
+  readonly topSpacer: number
+  readonly bottomSpacer: number
+}
+
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */
 export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
   'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'loadImage'> {
   readonly entries: readonly RenderEntry[]
-  readonly pageMemory?: { readonly turn: number | undefined; readonly pages: Map<number, ReleasedPage> }
+  readonly virtualWindow?: ChatVirtualWindow
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined
   readonly deferCollapse: boolean
@@ -453,6 +451,52 @@ export type ChatFlowSlotProps =
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
   & PropsLocale<'chat'>
+
+/** Bound actions exposed by the per-Session Chat store. */
+export type ChatStoreActions = PropsStore<ChatStore>['actions']
+
+/** Per-session observables and callbacks dynamically resolved by ResidentChatView. */
+export interface ResidentChatSessionBinding {
+  readonly sessionId: SessionId
+  readonly session: HostObservable<SessionSnapshot>
+  readonly chat: ObservableSnapshot<ChatSnapshot>
+  readonly conversation: ObservableSnapshot<ConversationSnapshot>
+  readonly projection: (key: string) => HostObservable<unknown> | undefined
+  readonly store: ObservableSnapshot<Readonly<ChatStoreState>>
+  readonly actions: ChatStoreActions
+  readonly openFile: ChatViewInjected['openFile']
+  readonly openExternalLink: ChatViewInjected['openExternalLink']
+  readonly resolveFilePath: ChatViewInjected['resolveFilePath']
+  readonly dispatchInteraction: ChatViewInjected['dispatchInteraction']
+  readonly loadOlder: ChatViewInjected['loadOlder']
+  readonly consumeOlder: ChatViewInjected['consumeOlder']
+  readonly loadThrough: ChatViewInjected['loadThrough']
+  readonly loadImage: ChatViewInjected['loadImage']
+  readonly chatScroll: ChatViewInjected['chatScroll']
+  readonly forkAt: ChatViewInjected['forkAt']
+}
+
+/** Root-scoped service bridge injected into the resident Chat surface factory. */
+export interface ResidentChatViewInjected {
+  readonly fileDrag: FileDragActions
+  readonly hooks: {
+    readonly interactionIds: ObservableSnapshot<readonly string[]>
+    readonly presentation: ObservableSnapshot<ChatPresentationPolicy>
+  }
+  readonly resolveChatSession: (sessionId: SessionId | undefined) => ResidentChatSessionBinding | undefined
+  readonly subscribeChatSessions: (listener: () => void) => () => void
+  readonly FreezeScopeBinding?: ComponentType<{
+    frozen: boolean
+    matchKey?: string | undefined
+    children: ReactNode
+  }> | undefined
+}
+
+/** Input props passed to the shared root-scoped `conversation.chat.surface` factory. */
+export type ChatSurfaceFactoryInput = ResidentConvViewOwnerProps
+
+/** Full props of the resident root-scoped ChatView surface factory. */
+export type ResidentChatViewSlotProps = FactoryComponentPropsOf<'conversation.chat.surface'>
 
 /** Full Chat view props. */
 export type ChatViewSlotProps =
@@ -493,6 +537,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'root'
       props: ReasoningContentInput
       locale: 'chat'
+    }
+    /** Resident root-scoped Chat surface shared by `conversation.view.resident` and legacy `conversation.view`. */
+    'conversation.chat.surface': {
+      scope: 'root'
+      props: ChatSurfaceFactoryInput
+      locale: 'chat'
+      inject: ResidentChatViewInjected
+      children: {
+        'conversation.chat.flow': { kind: 'single'; scope: 'session'; inject: ChatFlowInjected }
+        'conversation.image.preview': { kind: 'single'; scope: 'session' }
+        'conversation.chat.text-interaction': { kind: 'keyed'; scope: 'session' }
+        'conversation.chat.markdown.fence': { kind: 'hoc'; scope: 'session' }
+        'conversation.chat.aside': { kind: 'single'; scope: 'session' }
+      }
     }
   }
 

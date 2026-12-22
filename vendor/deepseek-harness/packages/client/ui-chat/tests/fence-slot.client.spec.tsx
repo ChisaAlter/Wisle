@@ -4,7 +4,7 @@ import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { act, cleanup } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { ISession, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -122,7 +122,13 @@ async function renderChat(events: readonly SessionEventLikeEntry[]) {
   }, AppRoot)
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
-  return runtime.renderRoot()
+  const view = runtime.renderRoot()
+  for (let frame = 0; frame < 3; frame += 1) {
+    await act(async () => {
+      await new Promise<void>(resolve => { requestAnimationFrame(() => { resolve() }) })
+    })
+  }
+  return view
 }
 
 describe('Chat Markdown fence Slot', () => {

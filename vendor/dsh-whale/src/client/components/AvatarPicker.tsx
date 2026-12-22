@@ -14,6 +14,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { getFocusableDescendants } from './Primitives';
+import { isImeComposing } from './bot-ui-helpers';
 import {
   BOT_AVATAR_SOURCE_TYPES,
   MAX_BOT_AVATAR_SOURCE_BYTES,
@@ -489,6 +491,8 @@ export function AvatarPicker({
   }, [commitUploadedAvatar, localUpload, normalizedColor, onChange, onUploadCommit, persistedUpload, value]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || isImeComposing(event) || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target !== event.currentTarget && !(event.target as Element).closest('.dsh-bots-carousel')) return;
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
       selectIndex(activeIndex - 1);
@@ -804,6 +808,10 @@ export function AvatarPickerPopover({
   ...pickerProps
 }: AvatarPickerPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const { tr } = useBotsLocale();
+  useEffect(() => {
+    if (open) ref.current?.querySelector<HTMLElement>('.dsh-bots-picker')?.focus({ preventScroll: true });
+  }, [open]);
 
   useAnchoredPopoverDismiss({
     open,
@@ -826,7 +834,20 @@ export function AvatarPickerPopover({
       ref={ref}
       className="dsh-bots-popover"
       data-dsh-bots-popover="avatar-picker"
-      style={{ left, top, padding: 0, width: popoverWidth, boxSizing: 'border-box' }}
+      role="dialog"
+      aria-label={tr('bots.new.picture', 'Picture')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' || event.defaultPrevented) return;
+        const items = getFocusableDescendants(ref.current);
+        const index = items.indexOf(event.target as HTMLElement);
+        event.stopPropagation();
+        if (items.length && (index === 0 && event.shiftKey || index === items.length - 1 && !event.shiftKey)) {
+          event.preventDefault();
+          items[event.shiftKey ? items.length - 1 : 0].focus();
+        }
+      }}
+      style={{ left, top, padding: 0, width: popoverWidth, maxWidth: 'calc(100vw - 24px)',
+        maxHeight: 'calc(100vh - 24px)', overflowY: 'auto', boxSizing: 'border-box' }}
     >
       <AvatarPicker {...pickerProps} />
     </div>,

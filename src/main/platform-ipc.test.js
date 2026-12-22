@@ -5,6 +5,29 @@ const assert = require('node:assert/strict');
 const { registerPlatformIpc } = require('./platform-ipc');
 const { DesktopPlatformView, PLATFORM_IPC } = require('./platform-view');
 
+test('platform refresh respects close and the latest host-scaled rectangle', async () => {
+  const handlers = new Map();
+  const mainFrame = { url: 'http://127.0.0.1:3080/' };
+  const sender = { mainFrame, getZoomFactor: () => 1.25 };
+  const event = { sender, senderFrame: mainFrame };
+  const opened = [];
+  const refresh = Promise.withResolvers();
+  registerPlatformIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
+    platformView: { open: (_, page, bounds) => opened.push({ page, bounds }), close() {} },
+    getHarnessView: () => ({ webContents: sender }), getHarnessOrigin: () => mainFrame.url,
+    getMainWindow: () => ({}), nativeTheme: {}, refreshSession: () => refresh.promise,
+  });
+  const bounds = { x: 10, y: 8, width: 26, height: 40 };
+  const first = handlers.get(PLATFORM_IPC.open)(event, 'usage', bounds);
+  await handlers.get(PLATFORM_IPC.close)(event);
+  const second = handlers.get(PLATFORM_IPC.open)(event, 'top-up', bounds);
+  await handlers.get(PLATFORM_IPC.bounds)(event, { ...bounds, y: 16 });
+  refresh.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(opened, [{ page: 'top-up', bounds: { x: 13, y: 20, width: 32, height: 50 } }]);
+});
+
 test('registerPlatformIpc rejects null harnessView, empty/mismatched origins, and subframe native-theme requests', async () => {
   const handlers = new Map();
   const ipcMain = {

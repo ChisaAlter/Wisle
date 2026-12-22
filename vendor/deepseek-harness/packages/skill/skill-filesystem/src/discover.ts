@@ -256,16 +256,16 @@ export async function scanSkillRoots(
 
       const sorted = [...listed].sort((a, b) => a.name.localeCompare(b.name))
 
-      for (const entry of sorted) {
+      const readEntry = async (entry: typeof sorted[number]): Promise<SkillDiscoveryEntry | undefined> => {
         host.signal?.throwIfAborted()
-        if (spec.skipSystem === true && entry.name === '.system') continue
+        if (spec.skipSystem === true && entry.name === '.system') return undefined
         let locator: { path: string; directory: string } | undefined
         if (entry.type === 'directory') {
           locator = { path: host.path.join(entry.target.displayPath, 'SKILL.md'), directory: entry.target.displayPath }
         } else if (entry.type === 'file' && entry.name.endsWith('.md')) {
           locator = { path: entry.target.displayPath, directory: spec.path }
         }
-        if (locator === undefined) continue
+        if (locator === undefined) return undefined
         const { path: locatorPath, directory } = locator
 
         let target
@@ -273,7 +273,7 @@ export async function scanSkillRoots(
           target = await host.files.resolve(locatorPath, resolveOptions)
         } catch (error) {
           host.signal?.throwIfAborted()
-          if (isAbsent(error)) continue
+          if (isAbsent(error)) return undefined
           throw error
         }
         host.signal?.throwIfAborted()
@@ -283,16 +283,16 @@ export async function scanSkillRoots(
           info = await host.files.stat(target, host.signal)
         } catch (error) {
           host.signal?.throwIfAborted()
-          if (isAbsent(error)) continue
+          if (isAbsent(error)) return undefined
           throw error
         }
-        if (info === undefined || info.type !== 'file') continue
+        if (info === undefined || info.type !== 'file') return undefined
 
         if (maxUnits !== undefined && info.size !== undefined) {
           const remainingUnits = Math.max(0, maxUnits - usedUnits)
           if (info.size > remainingUnits) {
             rootError = `cannot read "${locatorPath}": ${info.size} bytes exceeds the ${remainingUnits}-byte limit`
-            break
+            return undefined
           }
         }
 
@@ -302,19 +302,35 @@ export async function scanSkillRoots(
           content = await host.files.readText(target, host.signal)
         } catch (error) {
           host.signal?.throwIfAborted()
-          if (isAbsent(error)) continue
+          if (isAbsent(error)) return undefined
           if (codeOf(error) === 'FS_NOT_TEXT') {
             const warningMessage = `failed to read text file at ${target.displayPath}: ${messageOf(error)}`
-            const warningUnits = locatorPath.length + warningMessage.length + ENTRY_OVERHEAD_UNITS
-            if (!admitEntry({ kind: 'warning', locatorPath, message: warningMessage }, warningUnits)) break
-            continue
+            return { kind: 'warning', locatorPath, message: warningMessage }
           }
           throw error
         }
         host.signal?.throwIfAborted()
 
-        const fileUnits = locatorPath.length + directory.length + resolvedPath.length + content.length + ENTRY_OVERHEAD_UNITS
-        if (!admitEntry({ kind: 'file', locatorPath, directory, resolvedPath, content }, fileUnits)) break
+        return { kind: 'file', locatorPath, directory, resolvedPath, content }
+      }
+
+      // Local scans can overlap reads. A bounded execution host must charge each entry
+      // before starting the next; both paths preserve sorted priority.
+      if (maxUnits === undefined) {
+        const discovered = await Promise.all(sorted.map(readEntry))
+        for (const entry of discovered) {
+          if (entry !== undefined) entries.push(entry)
+        }
+      } else {
+        for (const item of sorted) {
+          const entry = await readEntry(item)
+          if (rootError !== undefined) break
+          if (entry === undefined) continue
+          const units = entry.kind === 'warning'
+            ? entry.locatorPath.length + entry.message.length
+            : entry.locatorPath.length + entry.directory.length + entry.resolvedPath.length + entry.content.length
+          if (!admitEntry(entry, units + ENTRY_OVERHEAD_UNITS)) break
+        }
       }
 
       if (rootError !== undefined) {

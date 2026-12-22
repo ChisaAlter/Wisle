@@ -23,6 +23,7 @@ const {
   WINDOW_MATERIAL_ARGUMENT, WINDOW_CRYSTAL_ARGUMENT, WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
   windowsAcrylicSupported, windowsCrystalSupported, syncWindowMaterialForSystemTransparency,
 } = require('./window-material');
+const { prepareWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
 const { readSystemTransparencyEnabled, attachWindowTransparencySync } = require('./window-transparency');
 const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
@@ -175,7 +176,6 @@ function createMainWindow({ activate = true } = {}) {
       preload: preloadFile(),
       additionalArguments: [
         '--dshd-shell-role=boot',
-        ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
         ...(getMinimalMode() ? ['--dshd-minimal=1'] : []),
       ],
       contextIsolation: true,
@@ -187,9 +187,7 @@ function createMainWindow({ activate = true } = {}) {
   setMainWindow(mainWindow);
 
   attachWindowsAppDetails(mainWindow);
-  if (process.platform !== 'win32') {
-    markWindowTransparent(mainWindow);
-  }
+  markWindowTransparent(mainWindow);
   attachIntegratedChrome(mainWindow);
   // Created before the window exists so focus already lost to another app
   // (during a long first start) is known when it becomes ready.
@@ -521,20 +519,19 @@ function watchPluginBoot(view, win) {
   });
 }
 
-/** @param {any} _win */
-function createHarnessView(_win) {
-  const nativeDwmReady = !renderHints.softwareRenderer && windowsAcrylicSupported();
+/** @param {any} win */
+function createHarnessView(win) {
+  const acrylicReady = !renderHints.softwareRenderer && windowsAcrylicSupported() && prepareWindowAcrylic(win);
   const crystalReady = !renderHints.softwareRenderer && windowsCrystalSupported();
-  const transparencyDisabled = (nativeDwmReady || crystalReady) && !readSystemTransparencyEnabled();
+  const transparencyDisabled = acrylicReady && !readSystemTransparencyEnabled(isSystemTransparencyEnabled);
   const view = new WebContentsView({
     webPreferences: {
       preload: preloadFile(),
       additionalArguments: [
         '--dshd-shell-role=harness',
         `--dshd-remote-feature=${REMOTE_FEATURE_ENABLED ? '1' : '0'}`,
-        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
         ...(renderHints.lowPowerGpu ? ['--dshd-low-power-gpu=1'] : []),
-        ...(nativeDwmReady
+        ...(acrylicReady
           ? [
               WINDOW_MATERIAL_ARGUMENT,
               ...(transparencyDisabled ? [WINDOW_TRANSPARENCY_DISABLED_ARGUMENT] : []),
@@ -549,10 +546,9 @@ function createHarnessView(_win) {
       webviewTag: true,
     },
   });
-  // Opaque hex on Windows unlocks DirectFlip hardware composition in solid/gradient/wallpaper
-  // modes; window-material.js switches both window and view to #00000000 only while native
-  // acrylic/mica is active. macOS/Linux keep #00000000 for the CSS 20px rounded silhouette (no native vibrancy).
-  view.setBackgroundColor?.(process.platform === 'win32' ? currentTheme().bg : '#00000000');
+  // Transparent WebContentsView lets the CSS 20px rounded silhouette and Win32
+  // acrylic/crystal composition show cleanly across Windows, macOS, and Linux.
+  view.setBackgroundColor?.('#00000000');
   return view;
 }
 
@@ -624,7 +620,8 @@ function bindHarnessWindowLifecycle(win) {
   const cleanupTransparency = attachWindowTransparencySync({
     win,
     getHarnessView: () => harnessView,
-    isTransparent: () => process.platform !== 'win32',
+    isSystemTransparencyEnabled,
+    isTransparent: () => true,
     getRestoreColor: () => currentTheme().bg,
     syncWindowMaterialForSystemTransparency,
     windowsAcrylicSupported,
@@ -853,7 +850,6 @@ function createLauncherWindow() {
       preload: preloadFile(),
       additionalArguments: [
         '--dshd-shell-role=launcher',
-        ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
         ...(minimalMode ? ['--dshd-minimal=1'] : []),
       ],
       contextIsolation: true,
@@ -869,9 +865,7 @@ function createLauncherWindow() {
     /** @type {any} */ (launcherWindow)._dshPendingMessages = launcherFn._pending;
     launcherFn._pending = null;
   }
-  if (typeof process === 'undefined' || process.platform !== 'win32') {
-    markWindowTransparent(launcherWindow);
-  }
+  markWindowTransparent(launcherWindow);
   attachIntegratedChrome(launcherWindow, { role: 'launcher' });
   launcherWindow.once('ready-to-show', () => {
     hideNativeMenu(launcherWindow);

@@ -325,6 +325,11 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
   // when the panel mounts, or one arriving while its Session is hidden, is
   // already past. Hiding the Session ends a glow in progress.
   const played = useRef(flash?.serial)
+  const seenFlashSession = useRef(sessionId)
+  if (seenFlashSession.current !== sessionId) {
+    seenFlashSession.current = sessionId
+    played.current = flash?.serial
+  }
   // The glow is DOM-only: the docking kit owns the pane elements it marks.
   useLayoutEffect(() => {
     if (flash === undefined || flash.serial === played.current) return undefined
@@ -336,7 +341,12 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
   // slide; the stylesheet starts items mounted meanwhile at the closed position.
   const [opened, setOpened] = useState(expanded)
   const [opening, setOpening] = useState(false)
-  if (opened !== expanded) {
+  const [boundSession, setBoundSession] = useState(sessionId)
+  if (boundSession !== sessionId) {
+    setBoundSession(sessionId)
+    setOpened(expanded)
+    setOpening(false)
+  } else if (opened !== expanded) {
     setOpened(expanded)
     setOpening(expanded && panel.active)
   } else if (opening && !panel.active) {
@@ -375,6 +385,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
     >
       <div className={css.panelBody}>
         {mountDock && <DockLayout
+          key={sessionId}
           state={surface.layout}
           canSplit={canSplit(surface.layout) && dockPaneIds(surface.layout).length < 2}
           dropZones="horizontal"

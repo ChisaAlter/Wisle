@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { absoluteFileAddress, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
@@ -11,11 +11,19 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
 import type { DocumentContent } from '../src/client/document/contract.ts'
 import { en, zh } from '../src/client/code/locales.ts'
+import { installHighlightWorkerStub } from '../../ui-primitives/tests/highlight-worker-stub.client.ts'
 import css from '../src/client/code/CodeBody.module.css'
 import primitiveCss from '../../ui-primitives/src/client/markdown/CodeBlock.module.css'
 
+vi.mock('../../ui-primitives/src/client/markdown/highlight.worker.ts?raw', () => ({ default: 'highlight worker stub' }))
+
 const SESSION = 'code-preview' as SessionId
 let stylesheet: HTMLStyleElement | undefined
+let restoreWorker: (() => void) | undefined
+
+beforeEach(() => {
+  restoreWorker = installHighlightWorkerStub()
+})
 
 afterEach(() => {
   try {
@@ -23,6 +31,8 @@ afterEach(() => {
   } finally {
     stylesheet?.remove()
     stylesheet = undefined
+    restoreWorker?.()
+    restoreWorker = undefined
   }
 })
 
@@ -79,9 +89,10 @@ describe('CodeBody', () => {
   it.each([
     [sessionFileAddress(SESSION, 'src/space # question?.TS'), 'typescript'],
     [absoluteFileAddress('C:/project/module.MJS'), 'javascript'],
-  ])('selects language from the decoded file address %s', (resourceAddress, language) => {
+  ])('selects language from the decoded file address %s', async (resourceAddress, language) => {
     const view = render(<CodeBody {...props(contents(['const answer = 42'], true), { resourceAddress })} />)
     expect(view.getByText(language, { exact: true })).toBeTruthy()
+    await waitFor(() => { expect(view.container.querySelector('.shiki')).not.toBeNull() })
     expect(element(view.container, '.shiki').textContent).toBe('const answer = 42')
     expect(view.container.querySelector('[data-line-numbers]')).not.toBeNull()
     const copy = view.getByRole('button', { name: 'Copy' })
@@ -91,10 +102,11 @@ describe('CodeBody', () => {
     expect(view.getByRole('tooltip').textContent).toBe('Copy')
   })
 
-  it('carries multiline grammar state across pages and preserves completed lines through settlement', () => {
+  it('carries multiline grammar state across pages and preserves completed lines through settlement', async () => {
     const first = 'const before = 1;\n/* open comment'
     const next = 'still a comment\n*/\nconst after = 2;'
     const view = render(<CodeBody {...props(contents([first]))} />)
+    await waitFor(() => { expect(view.container.querySelector('.shiki')).not.toBeNull() })
     const pre = element(view.container, '.shiki')
     const firstLine = element(pre, '.line')
     const copy = view.getByRole('button', { name: 'Copy' })
@@ -102,7 +114,11 @@ describe('CodeBody', () => {
     expect(view.container.querySelectorAll('.md-code-block')).toHaveLength(1)
     expect(element(view.container, '.shiki')).toBe(pre)
     expect(element(pre, '.line')).toBe(firstLine)
-    expect(pre.querySelectorAll('.line')).toHaveLength(5)
+    await waitFor(() => {
+      expect(pre.querySelectorAll('.line')).toHaveLength(5)
+      const continuationLine = pre.querySelectorAll('.line').item(2)
+      expect(continuationLine.querySelector<HTMLElement>('span')?.style.color).toBe('var(--shiki-token-comment)')
+    })
     expect(view.container.querySelector('[data-line-numbers]')).not.toBeNull()
     const continuation = pre.querySelectorAll('.line').item(2)
     expect(continuation.textContent).toBe('still a comment')
@@ -113,10 +129,11 @@ describe('CodeBody', () => {
     expect(element(pre, '.line')).toBe(firstLine)
     expect(view.getByRole('button', { name: 'Copy' })).toBe(copy)
     const settled = render(<CodeBody {...props(contents([first, next], true))} />)
+    await waitFor(() => { expect(settled.container.querySelector('.shiki .line span[style]')).not.toBeNull() })
     expect(tokens(view.container)).toEqual(tokens(settled.container))
   })
 
-  it('highlights the complete source when the last page also reports eof', () => {
+  it('highlights the complete source when the last page also reports eof', async () => {
     const first = 'const text = `first'
     const last = 'second`;\nconst count = 2;'
     const view = render(<CodeBody {...props(contents([first]))} />)
@@ -124,7 +141,12 @@ describe('CodeBody', () => {
     view.rerender(<CodeBody {...props(contents([first, last], true))} />)
     expect(view.container.querySelectorAll('.md-code-block')).toHaveLength(1)
     expect(view.getByRole('button', { name: 'Copy' })).toBe(copy)
+    await waitFor(() => {
+      expect(element(view.container, '.shiki').textContent).toBe(`${first}\n${last}`)
+      expect(view.container.querySelector('.shiki .line span[style]')).not.toBeNull()
+    })
     const settled = render(<CodeBody {...props(contents([first, last], true))} />)
+    await waitFor(() => { expect(settled.container.querySelector('.shiki .line span[style]')).not.toBeNull() })
     expect(tokens(view.container)).toEqual(tokens(settled.container))
     expect(element(view.container, '.shiki').textContent).toBe(`${first}\n${last}`)
   })
@@ -152,11 +174,12 @@ describe('CodeBody', () => {
     expect(view.container.querySelector('.md-code-block')).toBeNull()
   })
 
-  it('keeps a stable inner scrollport while switching wrapping without remounting the highlighter', () => {
+  it('keeps a stable inner scrollport while switching wrapping without remounting the highlighter', async () => {
     installStyles()
     const code = `const identifier = "${'x'.repeat(300)}";`
     const content = contents([code])
     const view = render(<CodeBody {...props(content)} />)
+    await waitFor(() => { expect(view.container.querySelector('.shiki')).not.toBeNull() })
     const pre = element(view.container, '.shiki')
     const block = element(view.container, '.md-code-block')
     expect(block.getAttribute('data-code-wrap')).toBe('false')
