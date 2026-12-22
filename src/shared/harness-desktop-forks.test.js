@@ -59,7 +59,7 @@ function makeFixture(t) {
     - id: session-query-sqlite
       name: '@deepseek-ai/dsh-session-query-sqlite'
       config:
-        preparedSessionCacheSize:   1 # one cached session
+        preparedSessionCacheSize:   16 # cached sessions
 `);
   return root;
 }
@@ -125,7 +125,7 @@ test('Cordis checks the active plugin and numeric value in the matching row', (t
   assert.throws(() => checkFixture(root), /missing composition id visual-replies/);
   writeFile(root, WEB_PATCH, form);
   const config = fs.readFileSync(path.join(root, BASE_PATCH), 'utf8');
-  writeFile(root, BASE_PATCH, config.replace('   1', ' 10'));
+  writeFile(root, BASE_PATCH, config.replace('   16', ' 10'));
   assert.throws(() => checkFixture(root), /preparedSessionCacheSize/);
 });
 

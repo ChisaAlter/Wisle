@@ -474,7 +474,11 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
   const removedClasses = [];
   document.documentElement.classList.remove = (cls) => removedClasses.push(cls);
 
-  const Dock = dockSlot.comp({ t: (k) => k, useSessions: () => false }).props.children[0].type;
+  const dockEntrance = dockSlot.comp({ t: (k) => k, useSessions: () => false });
+  const dockActive = dockEntrance && !dockEntrance.props?.children?.length && typeof dockEntrance.type === 'function'
+    ? dockEntrance.type(dockEntrance.props)
+    : dockEntrance;
+  const Dock = dockActive.props.children[0].type;
   // Expanded dock overlays the workspace without writing --dshpad-reserve or .dshpad-reserve.
   const expandedTree = Dock({ t: (k) => k });
   assert.ok(expandedTree, 'expanded Dock renders when embeddedMode is false');
@@ -641,7 +645,11 @@ nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass
   });
   openCanvas(slots, streams);
   const dockSlot = slots.find((s) => s.meta.name === 'shell.overlay');
-  const Dock = dockSlot.comp({ t: (k) => k, useSessions: () => false }).props.children[0].type;
+  const dockEntrance = dockSlot.comp({ t: (k) => k, useSessions: () => false });
+  const dockActive = dockEntrance && !dockEntrance.props?.children?.length && typeof dockEntrance.type === 'function'
+    ? dockEntrance.type(dockEntrance.props)
+    : dockEntrance;
+  const Dock = dockActive.props.children[0].type;
   Dock({ t: (k) => k });
   assert.equal(portals.length, 1, 'Dock portals into document.body to escape AppFrame overlayLayer stacking context');
   assert.equal(portals[0].target, docBody);

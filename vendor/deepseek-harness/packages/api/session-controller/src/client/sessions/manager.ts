@@ -759,6 +759,7 @@ export class SessionManager {
     const store = this.projectionStore(frame.sessionId)
     const seq = SessionSeq(frame.seq)
     for (const change of frame.changes) store.apply(change.key, change.val, seq)
+    this.sessions.get(frame.sessionId)?.handleControlEvent(frame.seq)
     this.notifier.markDirty()
   }
 
@@ -872,6 +873,7 @@ export class SessionManager {
    */
   handleSessionActivity(sessionId: SessionId, updatedAt: number): void {
     this.recordMutation({ kind: 'activity', sessionId, updatedAt })
+    this.sessions.get(sessionId)?.handleExternalActivity()
   }
 
   /**

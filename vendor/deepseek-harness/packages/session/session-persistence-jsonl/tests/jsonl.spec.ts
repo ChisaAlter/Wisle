@@ -11,6 +11,7 @@ import { SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, type SessionId } 
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import { READ_MODEL_DIR_NAME } from '../src/index.ts'
 import {
   assertNoRetiredHeaderFields, encodeSegment, eventLines, generationLogFilename, generationLogPath,
   logPath, parseGenerationLogFilename, projectDir, projectKey, scanLog, sessionDir, SessionLogScanner,
@@ -2952,7 +2953,9 @@ describe('JsonlSessionPersistence listing concurrency', () => {
 
   /** Directory entries in the order the backend's listing reads them. */
   async function directoriesOf(dir: string): Promise<string[]> {
-    return (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => join(dir, entry.name))
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory() && entry.name !== READ_MODEL_DIR_NAME)
+      .map(entry => join(dir, entry.name))
   }
 
   it('validates listConcurrency as a positive integer that defaults to 3', () => {

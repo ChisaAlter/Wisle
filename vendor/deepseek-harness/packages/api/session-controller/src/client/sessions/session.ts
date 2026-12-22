@@ -419,6 +419,7 @@ export class Session implements SessionFace {
    * @returns the admission result.
    */
   async command(line: string): Promise<RemoteResult<{ matched: boolean }>> {
+    this.attachHydratedStreamIfNeeded()
     const result = await this.remote.commands.execute(this.sessionId, line, [])
     if (!result.ok) return result
     return { ok: true, value: { matched: result.value !== undefined } }
@@ -444,6 +445,9 @@ export class Session implements SessionFace {
       projectionsBaseline(baseline.projections),
       baseline.assistantStream,
     )
+    if (!baseline.essential.blank || baseline.essential.running) {
+      this.attachHydratedStreamIfNeeded()
+    }
   }
 
   /** Lazily attach an incremental read stream when a baseline-hydrated Session becomes active. */
@@ -717,10 +721,23 @@ export class Session implements SessionFace {
    */
   handleBlank(blank: boolean): void {
     blank = blank && this.projections.values().sessionListMetadata?.blank !== false
+    if (!blank) this.attachHydratedStreamIfNeeded()
     if (blank === this.blankBit) return
     if (blank && (this.promptAttempted || this.running)) return
     this.blankBit = blank
     this.notifier.markDirty()
+  }
+
+  /** Attach a deferred baseline-hydrated stream when external Host activity lands on this Session. */
+  handleExternalActivity(): void {
+    this.attachHydratedStreamIfNeeded()
+  }
+
+  /** Attach a deferred baseline-hydrated stream when a live control frame advances beyond the hydrated cursor. */
+  handleControlEvent(seq: number): void {
+    if (this.hydratedCursor !== undefined && seq > this.hydratedCursor) {
+      this.attachHydratedStreamIfNeeded()
+    }
   }
 
   /**

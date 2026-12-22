@@ -24,7 +24,7 @@ interface Box { left: number, top: number, width: number, height: number }
 function cardBox(page: Page, which: 'input' | 'approval'): Promise<Box | null> {
   return page.evaluate((target) => {
     const card = target === 'input'
-      ? document.querySelector('[data-composer-seat] [data-chain-overlay-fallback="conversation.composer"] [data-composer-card]')
+      ? document.querySelector('[data-composer-seat] [data-composer-resident] [data-composer-card], [data-composer-seat] [data-chain-overlay-fallback="conversation.composer"] [data-composer-card]')
       : document.querySelector('[data-approval-scroll]')?.closest('[data-approval-key] > *')
     if (!card) return null
     const box = card.getBoundingClientRect()

@@ -91,7 +91,11 @@ function startPad(storedLayout) {
   };
   const Dock = ({ blank = false } = {}) => {
     const useSessions = select => select({ byId: { active: { retainedBy: { mainView: 1 }, blank } } });
-    return overlay.render({ t, useSessions })?.props.children[0].type({ t }) ?? null;
+    const entrance = overlay.render({ t, useSessions });
+    const active = entrance && !entrance.props?.children?.length && typeof entrance.type === 'function'
+      ? entrance.type(entrance.props)
+      : entrance;
+    return active?.props.children[0].type({ t }) ?? null;
   };
   const button = (dismissOverlay = () => {}) => canvas.render({ t, dismissOverlay })?.props.children[0] ?? null;
   const indicator = (panelShown = false) => mark.render({ t, panelShown });
