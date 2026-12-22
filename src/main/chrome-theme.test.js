@@ -120,18 +120,17 @@ test('isEffectivelyMaximized treats a work-area-covering transparent window as m
   }
 });
 
-test('shell window policy enforces opaque Win11 native DWM framing on Windows', () => {
+test('shell window policy keeps transparent 20px alpha framing on Windows', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
   const { chrome, restore } = loadChrome();
   try {
-    const options = chrome.shellWindowChrome({ transparent: true, thickFrame: false, roundedCorners: false, backgroundColor: '#00000000' });
-    assert.equal(options.transparent, false, 'Windows shell windows must stay opaque for DirectFlip and native DWM corners');
+    const options = chrome.shellWindowChrome({ transparent: false, thickFrame: false, roundedCorners: true, backgroundColor: '#ffffff' });
+    assert.equal(options.transparent, true, 'Windows shell windows stay transparent for the CSS 20px rounded silhouette');
     assert.equal(options.thickFrame, true);
-    assert.equal(options.roundedCorners, true, 'Win11 native DWM rounded corners must be enabled');
-    assert.equal(options.titleBarStyle, 'hidden');
-    assert.equal(options.titleBarOverlay, false, 'custom injected controls own the top-right plate without enabling WCO/data-windows-titlebar');
-    assert.notEqual(options.backgroundColor, '#00000000');
+    assert.equal(options.roundedCorners, false, 'Windows shell windows opt out of the 8px DWM corner mask');
+    assert.equal(options.titleBarStyle, undefined);
+    assert.equal(options.backgroundColor, '#00000000');
     assert.equal(chrome.windowChrome({ transparent: true }).transparent, true, 'pet/overlay transparency stays available');
   } finally {
     restore();

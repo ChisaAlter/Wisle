@@ -218,19 +218,13 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
   assert.equal(view.options.webPreferences.partition, 'persist:magpie');
   assert.equal(win.options.transparent, true);
   assert.equal(win.options.backgroundColor, '#00000000');
-  if (process.platform === 'win32') {
-    assert.equal(win.transparentMarked, false);
+  assert.equal(win.transparentMarked, true);
+  if (process.platform === 'darwin') {
     assert.deepEqual(view.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
-    assert.equal(view.borderRadius, 0);
-  } else if (process.platform === 'darwin') {
-    assert.equal(win.transparentMarked, true);
-    assert.deepEqual(view.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
-    assert.equal(view.borderRadius, 0);
   } else {
-    assert.equal(win.transparentMarked, true);
     assert.deepEqual(view.bounds, { x: 1, y: mod.TOPBAR_HEIGHT, width: 1118, height: 780 - mod.TOPBAR_HEIGHT - 1 });
-    assert.equal(view.borderRadius, 0);
   }
+  assert.equal(view.borderRadius, 0);
   assert.deepEqual(view.webContents.loadedUrls, ['http://127.0.0.1:3430/?k=abc&theme=dark']);
 
   const part = partitions.get('persist:magpie');
@@ -290,10 +284,7 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
 
   win.fullscreen = false;
   win.emit('leave-full-screen');
-  if (process.platform === 'win32') {
-    assert.equal(activeView.borderRadius, 0);
-    assert.deepEqual(activeView.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
-  } else if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin') {
     assert.equal(activeView.borderRadius, 0);
     assert.deepEqual(activeView.bounds, { x: 1, y: mod.TOPBAR_HEIGHT, width: 1118, height: 780 - mod.TOPBAR_HEIGHT - 1 });
   }
@@ -395,7 +386,7 @@ test('reuseActiveWindow restores minimized window before show and focus, and ope
   win.contentSize = [1240, 820];
   win.emit('moved');
   assert.equal(view.boundsHistory.length, boundsCountBeforeMove + 1);
-  assert.equal(view.bounds.height, process.platform === 'linux' ? 820 - mod.TOPBAR_HEIGHT - 1 : 820 - mod.TOPBAR_HEIGHT);
+  assert.equal(view.bounds.height, process.platform === 'darwin' ? 820 - mod.TOPBAR_HEIGHT : 820 - mod.TOPBAR_HEIGHT - 1);
 
   // Disconnecting a monitor clamps off-screen Magpie window and re-runs applyViewBounds
   win.bounds = { x: 2400, y: 120, width: 1120, height: 780 };

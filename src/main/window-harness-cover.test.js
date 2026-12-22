@@ -799,20 +799,16 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
       getMainWindow().webContents.ownerOptions.webPreferences.additionalArguments,
       [
         '--dshd-shell-role=boot',
-        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
       ],
     );
     const { REMOTE_FEATURE_ENABLED } = require('./config');
-    const { windowsAcrylicSupported, windowsCrystalSupported } = require('./window-material');
+    const { windowsCrystalSupported } = require('./window-material');
     assert.deepEqual(
       harnessContents.ownerOptions.webPreferences.additionalArguments,
       [
         '--dshd-shell-role=harness',
         `--dshd-remote-feature=${REMOTE_FEATURE_ENABLED ? '1' : '0'}`,
-        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
-        ...(windowsAcrylicSupported()
-          ? ['--dshd-window-material=acrylic']
-          : (windowsCrystalSupported() ? ['--dshd-window-material=crystal'] : [])),
+        ...(windowsCrystalSupported() ? ['--dshd-window-material=crystal'] : []),
       ],
     );
 

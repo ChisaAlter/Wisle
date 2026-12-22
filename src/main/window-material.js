@@ -212,14 +212,12 @@ function windowsAcrylicSupported(platform = process.platform, osRelease = os.rel
 }
 
 /**
- * Whether this host can render native crystal/mica backdrop material (Windows 11 22H2+ DWM).
- * Under opaque native Win11 framing, `'crystal'` maps to lightweight DWM `'mica'`.
+ * Whether this host can render full-window crystal transparency (Windows 10 and 11).
  * @param {NodeJS.Platform} [platform]
- * @param {string} [osRelease]
  * @returns {boolean}
  */
-function windowsCrystalSupported(platform = process.platform, osRelease = os.release()) {
-  return windowsAcrylicSupported(platform, osRelease);
+function windowsCrystalSupported(platform = process.platform) {
+  return platform === 'win32';
 }
 
 /**

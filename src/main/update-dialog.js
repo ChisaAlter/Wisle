@@ -76,8 +76,7 @@ function normalizeRequestSection(raw) {
 
 /** @param {any} parent */
 function isScrimSquare(parent) {
-  return (typeof process !== 'undefined' && process.platform === 'win32')
-    || Boolean(parent?.isFullScreen?.())
+  return Boolean(parent?.isFullScreen?.())
     || require('./chrome').isEffectivelyMaximized(parent);
 }
 

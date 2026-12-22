@@ -493,9 +493,7 @@ test('window advertises native DWM material only with OS support and non-softwar
         createdViewOptions.webPreferences.additionalArguments.includes(WINDOW_MATERIAL_ARGUMENT),
         supported && !softwareRenderer,
       );
-      if (process.platform === 'win32') {
-        assert.equal(viewBgCalls[0], '#ffffff', 'Windows WebContentsView starts opaque to unlock DirectFlip');
-      }
+      assert.equal(viewBgCalls[0], '#00000000', 'WebContentsView stays transparent for CSS 20px rounded silhouette');
       const owner = winMod.getMainWindow();
       winMod.hideHarnessView(owner);
       assert.equal(resetCalls.includes(owner), true);

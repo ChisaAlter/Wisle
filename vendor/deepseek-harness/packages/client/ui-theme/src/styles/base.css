@@ -61,8 +61,9 @@
   --dsw-target-size-min: 24px;
   --dsw-target-size-touch: 44px;
 
-  /* Concentric desktop shell geometry (DeepSeek default):
-   * 20px window frame - 6px shell inset = 14px workspace card radius. */
+  /* Concentric desktop shell geometry (unified across Windows, macOS, and Linux):
+   * 20px window frame - 6px shell inset = 14px workspace card radius;
+   * maximized / fullscreen drops outer corners to 0px and tightens workspace corners to 8px. */
   --dsh-desktop-topbar-height: 40px;
   --dsh-sidebar-top-control-size: 28px;
   --dsh-sidebar-top-control-gap: 6px;
@@ -85,25 +86,10 @@
   --dsh-badge-radius: 4px;
 }
 
-/* Windows native DWM frame and workspace use the Win11 8px corner. */
-html[data-platform='win32'],
-html[data-native-window-frame] {
-  --dsh-window-corner-radius: 8px;
-  --dsh-workspace-inset: 4px;
-  --dsh-workspace-radius: 8px;
-}
-
 /* Maximized / fullscreen windows drop outer corners to 0px; tighten workspace card corners. */
 html[data-window-maximized],
 html[data-fullscreen] {
   --dsh-window-corner-radius: 0px;
-  --dsh-workspace-radius: 8px;
-}
-
-html[data-platform='win32'][data-window-maximized],
-html[data-platform='win32'][data-fullscreen],
-html[data-native-window-frame][data-window-maximized],
-html[data-native-window-frame][data-fullscreen] {
   --dsh-workspace-radius: 8px;
 }
 

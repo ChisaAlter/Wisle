@@ -33,10 +33,9 @@ class UpdateOverlays {
   create(parent, preload, title, nativeModal = true) {
     const window = new BrowserWindow({
       parent, modal: nativeModal || process.platform !== 'darwin', show: false, frame: false, transparent: true,
-      // Windows parent shells use native Win11 DWM rounded corners (~8px), so
-      // matching OS rounding avoids exposing square corner gaps; macOS keeps
-      // CSS 20px scrim rounding with roundedCorners: false.
-      roundedCorners: process.platform === 'win32',
+      // The scrim paints the parent's 20px silhouette radius itself; the OS
+      // corner mask (~8px on Win11) would alias-clip it.
+      roundedCorners: false,
       ...parent.getContentBounds(), resizable: false, minimizable: false, maximizable: false,
       skipTaskbar: true, hasShadow: false, title,
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
