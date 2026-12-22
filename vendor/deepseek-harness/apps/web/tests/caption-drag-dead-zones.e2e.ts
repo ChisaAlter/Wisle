@@ -114,7 +114,9 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold()
-    browser = await chromium.launch()
+    browser = await chromium.launch(
+      process.env.DSH_BROWSER_EXECUTABLE ? { executablePath: process.env.DSH_BROWSER_EXECUTABLE } : undefined,
+    )
     page = await newEnglishPage(browser)
     await page.setViewportSize({ width: 1430, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -253,12 +255,21 @@ describe('desktop fork: caption band drags everywhere except over controls', () 
     await scaffold.ctx.sessions.flush(agent.session)
     await page.getByText('Paragraph 23:').waitFor({ timeout: 10_000 })
 
+    await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+      const pre = document.querySelector<HTMLElement>('.md-code-block pre, pre')
+      if (scroller === null || pre === null) return
+      const preTop = pre.getBoundingClientRect().top
+      scroller.scrollTop = Math.max(0, scroller.scrollTop + preTop - 12)
+    })
+    await page.locator('pre[tabindex]').first().waitFor({ timeout: 10_000 })
+
     const overlapped = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>('[data-conversation-scroll]')
       const pre = document.querySelector<HTMLElement>('pre[tabindex]')
       if (scroller === null || pre === null) return false
       const preTop = pre.getBoundingClientRect().top
-      scroller.scrollTop += Math.max(0, preTop - 12)
+      scroller.scrollTop = Math.max(0, scroller.scrollTop + preTop - 12)
       const rect = pre.getBoundingClientRect()
       return rect.top < 48 && rect.bottom > 12
     })

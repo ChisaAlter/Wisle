@@ -108,6 +108,18 @@ export function RemoteSection({
   const popupOwnerRef = useRef<HTMLSpanElement | null>(null)
   const devicesRef = useRef<HTMLDivElement | null>(null)
   const devicesOwnerRef = useRef<HTMLSpanElement | null>(null)
+  const mountedRef = useRef(true)
+  const copiedTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = null
+      }
+    }
+  }, [])
   const busy = pending !== null
   const closePopup = useCallback((): void => { setOpen(false); onClose?.() }, [onClose])
   const closeDevices = useCallback((): void => { setDevicesOpen(false) }, [])
@@ -187,6 +199,10 @@ export function RemoteSection({
       healAttemptedRef.current = false
       setHealFired(false)
       setCopied(false)
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = null
+      }
       setConfirmRevoke(false)
       setRenamingId(null)
       setNotice(null)
@@ -462,10 +478,17 @@ export function RemoteSection({
                           if (copying || !pairingLinkUrl) return
                           setCopying(true)
                           void writeClipboard(pairingLinkUrl).then((ok) => {
+                            if (!mountedRef.current) return
                             if (!ok) { showNotice(t('copyFailed')); return }
                             setCopied(true)
-                            window.setTimeout(() => { setCopied(false) }, FLIP_TEXT_MS)
-                          }).finally(() => { setCopying(false) })
+                            if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+                            copiedTimerRef.current = window.setTimeout(() => {
+                              copiedTimerRef.current = null
+                              if (mountedRef.current) setCopied(false)
+                            }, FLIP_TEXT_MS)
+                          }).finally(() => {
+                            if (mountedRef.current) setCopying(false)
+                          })
                         }}
                       >
                         {t('copyLink')}
