@@ -243,6 +243,10 @@ function registerCloudIpc(options) {
     channel: 'shell:cloud-profile-sync-now',
     handler: async (_event, opts) => requireRuntime(cloudRuntime).cloudProfileSyncNow(opts || {}),
   });
+  registerChannel({
+    channel: 'shell:cloud-resolve-workspace-git-remotes',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).resolveWorkspaceGitRemotes(payload || {}),
+  });
 
   if (cloudRuntime && typeof cloudRuntime.onStateChanged === 'function') {
     return cloudRuntime.onStateChanged((/** @type {any} */ snapshot) => {

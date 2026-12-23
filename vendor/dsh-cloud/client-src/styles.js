@@ -333,36 +333,30 @@ const CSS = `
   gap: 8px;
   align-items: center;
 }
-.dshc-rowLocation, .dshc-tabLocation {
+.dshc-tabLocation {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   gap: 4px;
 }
-.dshc-rowLocation {
-  flex: 0 1 auto;
-  justify-content: flex-start;
-  min-width: 0;
-  max-width: 112px;
-  overflow: hidden;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 16px;
+.dshc-sessionCloudIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
   color: var(--dsw-alias-label-tertiary);
 }
-.dshc-rowLocation > svg {
+.dshc-sessionCloudIcon > svg {
   flex: none;
 }
-[aria-selected='true'] .dshc-rowLocation {
-  color: var(--dsw-alias-label-secondary);
+.dshc-sessionCloudIconOffline {
+  opacity: 0.55;
 }
-.dshc-rowLocation > span {
-  display: var(--dsh-session-badge-label, none);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+[aria-selected='true'] .dshc-sessionCloudIcon {
+  color: var(--dsw-alias-label-secondary);
 }
 /* Owner-provided visuals such as a teammate avatar already include their location. */
 [data-slot='shell.titlebar.tabs.leading'] > [data-slot-item]:not(:empty) ~ [data-slot-item] > .dshc-tabLocation {

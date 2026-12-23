@@ -2385,6 +2385,39 @@ describe('WorkspaceBrowser', () => {
     expect(insertWorkspaceBefore).toHaveBeenCalledWith(wid('tail'), wid('beta'))
   })
 
+  it('respects external defaultPrevented dragover and drop targets without overwriting dropEffect to move', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('one', 2), summary('two', 1)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two'])])),
+    })
+    fireEvent.click(screen.getByText('alpha'))
+    const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
+    const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
+    two.getBoundingClientRect = () => ({
+      top: 200, bottom: 234, left: 0, right: 200, width: 200, height: 34, x: 0, y: 200, toJSON: () => ({}),
+    })
+    const startTransfer = dragData()
+    fireEvent.dragStart(one, { dataTransfer: startTransfer })
+    // Simulate hovering bottom half of another row on the way out, then entering an external drop zone that claims 'copy'.
+    fireDrag(two, 'dragOver', 230)
+
+    const externalTarget = document.createElement('div')
+    document.body.append(externalTarget)
+    const externalTransfer = { dropEffect: 'none' }
+    externalTarget.addEventListener('dragover', (event) => {
+      event.preventDefault()
+      externalTransfer.dropEffect = 'copy'
+    })
+    const overEvent = createEvent.dragOver(externalTarget)
+    Object.defineProperty(overEvent, 'dataTransfer', { value: externalTransfer })
+    fireEvent(externalTarget, overEvent)
+    expect(externalTransfer.dropEffect).toBe('copy')
+
+    dragEnd(one, 'copy')
+    expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toBeUndefined()
+    externalTarget.remove()
+  })
+
   it('persists a grouped drag locally and skips no-op drops', () => {
     const sessions = sessionState([summary('one', 3), summary('two', 2), summary('three', 1)])
     const b = mount({
@@ -3486,4 +3519,131 @@ it('BUG-D3: WorkspaceDialogs localizes LIVE_PEER_DELETE_SOURCE_ONLY instead of d
   fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
   expect(await screen.findByText('共享设备的对话或目录仅可在源设备删除。')).toBeTruthy()
   expect(screen.queryByText(/LIVE_PEER_DELETE_SOURCE_ONLY/)).toBeNull()
+})
+
+it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge slot props, folds 0-session remote folders, and shows empty-state line', () => {
+  const localWisle = { ...workspace('ws-local', ['s-local'], 'Wisle'), gitRemoteKey: 'github.com/org/wisle' } as WorkspaceView
+  const peerWisle = {
+    ...workspace('cloud:sp1:peer~mch_mac~ws-mac', ['cloud:sp1:peer~mch_mac~s-mac'], 'Wisle'),
+    backend: 'cloud' as const, spaceId: 'sp1', originMachineId: 'mch_mac', shareSource: 'live-peer', gitRemoteKey: 'git@github.com:org/wisle.git',
+  } as WorkspaceView
+  const remoteEmpty = {
+    ...workspace('cloud:sp1:peer~mch_mac~ws-empty', [], 'F-NONGIT'),
+    backend: 'cloud' as const, spaceId: 'sp1', originMachineId: 'mch_mac', shareSource: 'live-peer',
+  } as WorkspaceView
+  const remoteActive = {
+    ...workspace('cloud:sp1:ws-cloud-only', ['cloud:sp1:s-cloud'], 'CloudOnly'),
+    backend: 'cloud' as const, spaceId: 'sp1', shareSource: 'cloud-sandbox',
+  } as WorkspaceView
+  const localEmpty = workspace('ws-local-empty', [], 'EmptyLocal')
+
+  const wsBadgeCalls: Array<Record<string, unknown>> = []
+  const sessionBadgeCalls: Array<Record<string, unknown>> = []
+  const renderSlot: WorkspaceBrowserProps['renderSlot'] = (name: string, owner: object) => {
+    if (name === 'sidebar.workspace.row.badge') {
+      wsBadgeCalls.push({ ...(owner as Record<string, unknown>) })
+      return <span data-ws-badge={(owner as { workspaceId: string }).workspaceId} />
+    }
+    if (name === 'sidebar.session.row.badge') {
+      sessionBadgeCalls.push({ ...(owner as Record<string, unknown>) })
+      return <span data-session-badge={(owner as { sessionId: string }).sessionId} />
+    }
+    return renderDirectoryFlowOnly(name as never, owner as never)
+  }
+
+  const startSession = vi.fn()
+  // Persist a cloud expansion key before mounting with local-only baseline first (BUG-06).
+  const initialStore = createWorkspaceViewStore().create()
+  initialStore.actions.setGroupBy('workspace')
+  initialStore.actions.setGroupExpanded('cloud:sp1:ws-cloud-only', true)
+  initialStore.actions.setGroupExpanded('ws-local', true)
+
+  const b = mount({
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty])),
+    useSessions: hook(sessionState([summary('s-local', 100)])),
+    renderSlot,
+    startSession,
+  })
+  // Cloud expansion key must survive local-only startup retainAccountKeys!
+  expect(b.store.getSnapshot().groupExpansion['cloud:sp1:ws-cloud-only']).toBe(true)
+
+  // Now cloud/peer workspaces arrive.
+  wsBadgeCalls.length = 0
+  sessionBadgeCalls.length = 0
+  rerender(b, {
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, remoteEmpty])),
+    useSessions: hook(sessionState([
+      summary('s-local', 100),
+      summary('cloud:sp1:peer~mch_mac~s-mac', 200, { backend: 'cloud' }),
+      summary('cloud:sp1:s-cloud', 150, { backend: 'cloud' }),
+    ])),
+  })
+
+  // Merged repo renders as ONE Wisle folder row with both local and peer sessions.
+  expect(screen.getAllByText('Wisle')).toHaveLength(1)
+  expect(screen.getByText('cloud:sp1:peer~mch_mac~s-mac')).toBeTruthy()
+  expect(screen.getByText('s-local')).toBeTruthy()
+  // Clicking + on merged group targets primary (local) workspace.
+  fireEvent.click(screen.getByRole('button', { name: '在“Wisle”中新建会话' }))
+  expect(startSession).toHaveBeenCalledWith(wid('ws-local'))
+
+  // CloudOnly kept its persisted expanded state from before cloud arrived (BUG-06).
+  expect(screen.getByText('cloud:sp1:s-cloud')).toBeTruthy()
+
+  // Verify exact badge slot props passed to dsh-cloud.
+  expect(wsBadgeCalls).toContainEqual(expect.objectContaining({
+    workspaceId: wid('ws-local'),
+    isMergedMultiHost: true,
+    isRemoteOnly: false,
+    mergedWorkspaceIds: [wid('ws-local'), wid('cloud:sp1:peer~mch_mac~ws-mac')],
+  }))
+  expect(wsBadgeCalls).toContainEqual(expect.objectContaining({
+    workspaceId: wid('cloud:sp1:ws-cloud-only'),
+    isMergedMultiHost: false,
+    isRemoteOnly: true,
+  }))
+  expect(sessionBadgeCalls).toContainEqual({
+    sessionId: sid('cloud:sp1:peer~mch_mac~s-mac'),
+    cardLayout: false,
+    isMergedMultiHost: true,
+    isRemoteOnly: false,
+  })
+  expect(sessionBadgeCalls).toContainEqual({
+    sessionId: sid('cloud:sp1:s-cloud'),
+    cardLayout: false,
+    isMergedMultiHost: false,
+    isRemoteOnly: true,
+  })
+
+  // 0-session remote folder F-NONGIT is folded under 远程目录 (1), NOT in main list!
+  expect(screen.queryByText('F-NONGIT')).toBeNull()
+  const remoteDisclosure = screen.getByText('远程目录 (1)').closest('[role="treeitem"]') as HTMLElement
+  expect(remoteDisclosure.getAttribute('aria-expanded')).toBe('false')
+
+  // Expanding 远程目录 (1) reveals F-NONGIT, and its + creates a session in that remote workspace.
+  fireEvent.click(remoteDisclosure)
+  expect(screen.getByText('F-NONGIT')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '在“F-NONGIT”中新建会话' }))
+  expect(startSession).toHaveBeenCalledWith(wid('cloud:sp1:peer~mch_mac~ws-empty'))
+
+  // BUG-17: Expanding a 0-session workspace (local or remote) displays the restrained empty-state line.
+  fireEvent.click(screen.getByText('EmptyLocal').closest('[role="treeitem"]') as HTMLElement)
+  expect(screen.getAllByText('暂无对话').length).toBeGreaterThanOrEqual(1)
+
+  // As soon as F-NONGIT gains a session, it promotes automatically into the main list and 远程目录 disappears.
+  const promotedRemote = {
+    ...remoteEmpty,
+    sessionIds: [sid('cloud:sp1:peer~mch_mac~s-new')],
+  }
+  rerender(b, {
+    useWorkspaces: hook(workspaceState([localWisle, localEmpty, peerWisle, remoteActive, promotedRemote])),
+    useSessions: hook(sessionState([
+      summary('s-local', 100),
+      summary('cloud:sp1:peer~mch_mac~s-mac', 200, { backend: 'cloud' }),
+      summary('cloud:sp1:s-cloud', 150, { backend: 'cloud' }),
+      summary('cloud:sp1:peer~mch_mac~s-new', 300, { backend: 'cloud' }),
+    ])),
+  })
+  expect(screen.queryByText(/远程目录/)).toBeNull()
+  expect(screen.getByText('F-NONGIT')).toBeTruthy()
 })

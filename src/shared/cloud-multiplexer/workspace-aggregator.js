@@ -241,15 +241,89 @@ function collectRemoteScratchCwds(localState, cloudStates, selfEcho) {
 }
 
 /**
- * Build merged workspace baseline across local and all cloud spaces, applying visibility and self-echo projection.
+ * Attach cached `gitRemoteKey` onto a local WorkspaceView when available and not already set.
+ * @param {Record<string, unknown>} workspace
+ * @param {Map<string, string | null>} localGitRemoteKeys
+ * @returns {Record<string, unknown>}
+ */
+function enrichLocalWorkspaceGitRemote(workspace, localGitRemoteKeys) {
+  if (typeof workspace.gitRemoteKey === 'string' && workspace.gitRemoteKey.trim()) {
+    return workspace;
+  }
+  const wsPath = typeof workspace.path === 'string' ? workspace.path.trim() : '';
+  if (!wsPath) return workspace;
+  const cached = localGitRemoteKeys.get(wsPath);
+  if (typeof cached === 'string' && cached.length > 0) {
+    return { ...workspace, gitRemoteKey: cached };
+  }
+  return workspace;
+}
+
+/**
+ * Unwrap `{ remotes: Record<string, string | null> }` or plain `Record<string, string | null>`.
+ * @param {unknown} raw
+ * @returns {Record<string, unknown> | null}
+ */
+function unwrapGitRemoteMap(raw) {
+  if (!isPlainRecord(raw)) return null;
+  if (isPlainRecord(raw.remotes)) return raw.remotes;
+  return raw;
+}
+
+/**
+ * Collect visible non-self-echo session IDs referenced by workspaces in a rewritten cloud frame.
+ * @param {Record<string, unknown>} rewritten
+ * @param {ReturnType<typeof createVisibilityTracker>} visibility
+ * @param {boolean} includeManagedOwners
+ * @param {ReturnType<typeof createSelfEchoTracker>} selfEcho
+ * @returns {string[]}
+ */
+function collectVisibleCloudWorkspaceSessionIds(rewritten, visibility, includeManagedOwners, selfEcho) {
+  /** @type {unknown[]} */
+  const rawWorkspaces = [];
+  if ((rewritten.type === 'baseline' || rewritten.type === 'replace') && isPlainRecord(rewritten.value) && Array.isArray(rewritten.value.items)) {
+    rawWorkspaces.push(...rewritten.value.items);
+  } else if (rewritten.type === 'upsert' && isPlainRecord(rewritten.workspace)) {
+    rawWorkspaces.push(rewritten.workspace);
+  }
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const ws of rawWorkspaces) {
+    if (!isPlainRecord(ws)) continue;
+    const filtered = filterWorkspaceView(ws, visibility, includeManagedOwners, selfEcho);
+    if (!filtered || !Array.isArray(filtered.sessionIds)) continue;
+    for (const sid of filtered.sessionIds) {
+      if (typeof sid === 'string' && sid && !seen.has(sid)) {
+        seen.add(sid);
+        out.push(sid);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Build merged workspace baseline across local and all cloud spaces, applying visibility,
+ * self-echo projection, local `gitRemoteKey` enrichment, and cloud readiness metadata (BUG-06).
  * @param {Record<string, unknown>} localState
  * @param {Map<string, Record<string, unknown>>} cloudStates
  * @param {ReturnType<typeof createVisibilityTracker>} visibility
  * @param {boolean} includeManagedOwners
  * @param {ReturnType<typeof createSelfEchoTracker>} [selfEcho]
+ * @param {Map<string, string | null>} [localGitRemoteKeys]
+ * @param {{ pending: boolean, pendingSpaceIds: string[], readySpaceIds: string[] }} [readiness]
  * @returns {Record<string, unknown>}
  */
-function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho) {
+function buildMergedWorkspaceBaseline(
+  localState,
+  cloudStates,
+  visibility,
+  includeManagedOwners,
+  selfEcho,
+  localGitRemoteKeys,
+  readiness,
+) {
   const cloudItems = [];
   const archivedLists = [filterSessionIdList(localState.archivedSessionIds, visibility, includeManagedOwners)];
   const pinnedLists = [filterSessionIdList(localState.pinnedSessionIds, visibility, includeManagedOwners)];
@@ -275,15 +349,20 @@ function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, inclu
       continue;
     }
     const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
-    if (filtered) localItems.push(filtered);
+    if (filtered) {
+      localItems.push(localGitRemoteKeys ? enrichLocalWorkspaceGitRemote(filtered, localGitRemoteKeys) : filtered);
+    }
   }
   const remoteScratchCwds = collectRemoteScratchCwds(localState, cloudStates, selfEcho);
+  const pendingCloudSpaceIds = readiness ? readiness.pendingSpaceIds : [];
+  const cloudSyncPending = Boolean(readiness && readiness.pending);
   return {
     items: [...localItems, ...cloudItems],
     archivedSessionIds: mergeUniqueStrings(archivedLists),
     pinnedSessionIds: mergeUniqueStrings(pinnedLists),
     scratchCwd: typeof localState.scratchCwd === 'string' ? localState.scratchCwd : '',
     ...(remoteScratchCwds.length > 0 ? { remoteScratchCwds } : {}),
+    ...(cloudSyncPending ? { cloudSyncPending: true, pendingCloudSpaceIds } : { cloudSyncPending: false }),
   };
 }
 
@@ -291,25 +370,64 @@ function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, inclu
  * Create the `openWorkspaceFollow` handler.
  * @param {object} deps
  * @param {import('./stream-utils.js').NormalizedBackend} deps.local
+ * @param {Map<string, import('./stream-utils.js').NormalizedBackend>} [deps.cloudBackends]
  * @param {import('./id-routing.js').IdRouter} deps.router
  * @param {ReturnType<typeof createVisibilityTracker>} [deps.visibility]
  * @param {ReturnType<typeof createSelfEchoTracker>} [deps.selfEcho]
  * @param {string | (() => string | null | undefined) | null} [deps.selfMachineId]
  * @param {() => string | null | undefined} [deps.getSelfMachineId]
+ * @param {(paths: string[]) => Promise<Record<string, string | null> | { remotes?: Record<string, string | null> }> | Record<string, string | null> | { remotes?: Record<string, string | null> }} [deps.resolveWorkspaceGitRemotes]
+ * @param {(spaceId: string, sessionIds: string[]) => void} [deps.onCloudWorkspacesSeen]
  * @param {(endpoint: string, payload: unknown, signal: AbortSignal, accept: (spaceId: string, frame: Record<string, unknown>) => void,
  *   remove: (spaceId: string) => void, onRetry: (spaceId: string, available: boolean) => void) => void} deps.followCloudSpaces
  */
 function createWorkspaceFollowOpener(deps) {
   const { local, router, followCloudSpaces } = deps;
+  const cloudBackends = deps.cloudBackends;
   const visibility = deps.visibility || createVisibilityTracker();
   const selfEcho = deps.selfEcho || createSelfEchoTracker(deps.getSelfMachineId ?? deps.selfMachineId);
+  const resolveWorkspaceGitRemotes = typeof deps.resolveWorkspaceGitRemotes === 'function'
+    ? deps.resolveWorkspaceGitRemotes
+    : null;
+  const onCloudWorkspacesSeen = typeof deps.onCloudWorkspacesSeen === 'function'
+    ? deps.onCloudWorkspacesSeen
+    : null;
+
+  /** @type {Map<string, string | null>} */
+  const localGitRemoteKeys = new Map();
+  /** @type {Set<string>} */
+  const readyCloudSpaces = new Set();
+
+  /** @returns {{ pending: boolean, pendingSpaceIds: string[], readySpaceIds: string[] }} */
+  function getCloudWorkspaceReadiness() {
+    /** @type {string[]} */
+    const pendingSpaceIds = [];
+    /** @type {string[]} */
+    const readySpaceIds = [];
+    if (cloudBackends) {
+      for (const spaceId of cloudBackends.keys()) {
+        if (readyCloudSpaces.has(spaceId)) readySpaceIds.push(spaceId);
+        else pendingSpaceIds.push(spaceId);
+      }
+    }
+    return {
+      pending: pendingSpaceIds.length > 0,
+      pendingSpaceIds,
+      readySpaceIds,
+    };
+  }
+
+  /** @param {string} spaceId */
+  function clearCloudReadiness(spaceId) {
+    readyCloudSpaces.delete(spaceId);
+  }
 
   /**
    * @param {unknown} payload
    * @param {AbortSignal} signal
    * @returns {AsyncIterable<unknown>}
    */
-  return function openWorkspaceFollow(payload, signal) {
+  function openWorkspaceFollow(payload, signal) {
     if (typeof local.rpc.open !== 'function') {
       throw new Error('aggregators: local backend has no open() for workspace/follow');
     }
@@ -323,9 +441,19 @@ function createWorkspaceFollowOpener(deps) {
     const localState = { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: '' };
     /** @type {Map<string, Record<string, unknown>>} */
     const cloudStates = new Map();
+    /** @type {Set<string>} */
+    const inflightGitPaths = new Set();
     let baselineEmitted = false;
 
-    const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho);
+    const mergedBaseline = () => buildMergedWorkspaceBaseline(
+      localState,
+      cloudStates,
+      visibility,
+      includeManagedOwners,
+      selfEcho,
+      localGitRemoteKeys,
+      getCloudWorkspaceReadiness(),
+    );
 
     const emitMergedOrder = () => {
       const baseline = mergedBaseline();
@@ -336,18 +464,60 @@ function createWorkspaceFollowOpener(deps) {
       queue.push({ type: 'order', workspaceIds: ids });
     };
 
+    /** @param {unknown[]} workspaces */
+    const scheduleLocalGitRemoteEnrichment = (workspaces) => {
+      if (!resolveWorkspaceGitRemotes || streamSignal.aborted) return;
+      /** @type {string[]} */
+      const missingPaths = [];
+      for (const ws of workspaces) {
+        if (!isPlainRecord(ws)) continue;
+        if (typeof ws.gitRemoteKey === 'string' && ws.gitRemoteKey.trim()) continue;
+        const wsPath = typeof ws.path === 'string' ? ws.path.trim() : '';
+        if (!wsPath || localGitRemoteKeys.has(wsPath) || inflightGitPaths.has(wsPath)) continue;
+        inflightGitPaths.add(wsPath);
+        missingPaths.push(wsPath);
+      }
+      if (missingPaths.length === 0) return;
+      void Promise.resolve()
+        .then(() => resolveWorkspaceGitRemotes(missingPaths))
+        .then((rawResult) => {
+          const map = unwrapGitRemoteMap(rawResult);
+          let enriched = false;
+          for (const wsPath of missingPaths) {
+            inflightGitPaths.delete(wsPath);
+            const rawKey = map ? map[wsPath] : null;
+            const key = typeof rawKey === 'string' && rawKey.trim() ? rawKey.trim() : null;
+            const prev = localGitRemoteKeys.get(wsPath);
+            localGitRemoteKeys.set(wsPath, key);
+            if (key && key !== prev) enriched = true;
+          }
+          if (enriched && baselineEmitted && !streamSignal.aborted) {
+            queue.push({ type: 'replace', value: mergedBaseline() });
+          }
+        })
+        .catch(() => {
+          for (const wsPath of missingPaths) inflightGitPaths.delete(wsPath);
+        });
+    };
+
     /** @param {Record<string, unknown>} frame */
     const handleLocalFrame = (frame) => {
       applyWorkspaceIncrementToState(localState, frame);
       if (frame.type === 'baseline') {
-        if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
+        if (isPlainRecord(frame.value)) {
+          registerLocalWorkspaceBaseline(frame.value, router);
+          if (Array.isArray(frame.value.items)) scheduleLocalGitRemoteEnrichment(frame.value.items);
+        }
         baselineEmitted = true;
         queue.push({ type: 'baseline', value: mergedBaseline() });
         return;
       }
       if (!baselineEmitted) return;
       if (frame.type === 'replace') {
-        if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
+        if (isPlainRecord(frame.value)) {
+          registerLocalWorkspaceBaseline(frame.value, router);
+          if (Array.isArray(frame.value.items)) scheduleLocalGitRemoteEnrichment(frame.value.items);
+        }
         queue.push({ type: 'replace', value: mergedBaseline() });
         return;
       }
@@ -364,9 +534,10 @@ function createWorkspaceFollowOpener(deps) {
         if (typeof frame.workspace.workspaceId === 'string') {
           router.registerLocal('workspace', frame.workspace.workspaceId);
         }
+        scheduleLocalGitRemoteEnrichment([frame.workspace]);
         const filtered = filterWorkspaceView(frame.workspace, visibility, includeManagedOwners);
         if (!filtered) return;
-        queue.push({ ...frame, workspace: filtered });
+        queue.push({ ...frame, workspace: enrichLocalWorkspaceGitRemote(filtered, localGitRemoteKeys) });
         return;
       }
       if (frame.type === 'remove' && typeof frame.workspaceId === 'string') {
@@ -376,14 +547,15 @@ function createWorkspaceFollowOpener(deps) {
     };
 
     /** @param {string} spaceId @param {Record<string, unknown>} rewritten */
-    const handleCloudFrame = (spaceId, rewritten) => {
-      let cs = cloudStates.get(spaceId);
-      if (!cs) {
-        cs = { items: [], archivedSessionIds: [], pinnedSessionIds: [] };
-        cloudStates.set(spaceId, cs);
-      }
-      applyWorkspaceIncrementToState(cs, rewritten);
-      if (!baselineEmitted) return;
+    const notifyCloudWorkspacesSeen = (spaceId, rewritten) => {
+      if (!onCloudWorkspacesSeen) return;
+      if (rewritten.type !== 'baseline' && rewritten.type !== 'replace' && rewritten.type !== 'upsert') return;
+      const sids = collectVisibleCloudWorkspaceSessionIds(rewritten, visibility, includeManagedOwners, selfEcho);
+      if (sids.length > 0) onCloudWorkspacesSeen(spaceId, sids);
+    };
+
+    /** @param {Record<string, unknown>} rewritten */
+    const emitCloudWorkspaceFrame = (rewritten) => {
       if (rewritten.type === 'baseline' || rewritten.type === 'replace') {
         queue.push({ type: 'replace', value: mergedBaseline() });
         return;
@@ -399,8 +571,7 @@ function createWorkspaceFollowOpener(deps) {
       }
       if (rewritten.type === 'upsert' && isPlainRecord(rewritten.workspace)) {
         const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners, selfEcho);
-        if (!filtered) return;
-        queue.push({ ...rewritten, workspace: filtered });
+        if (filtered) queue.push({ ...rewritten, workspace: filtered });
         return;
       }
       if (rewritten.type === 'remove' && typeof rewritten.workspaceId === 'string') {
@@ -412,12 +583,29 @@ function createWorkspaceFollowOpener(deps) {
       queue.push(rewritten);
     };
 
+    /** @param {string} spaceId @param {Record<string, unknown>} rewritten */
+    const handleCloudFrame = (spaceId, rewritten) => {
+      let cs = cloudStates.get(spaceId);
+      if (!cs) {
+        cs = { items: [], archivedSessionIds: [], pinnedSessionIds: [] };
+        cloudStates.set(spaceId, cs);
+      }
+      if (rewritten.type === 'baseline' || rewritten.type === 'replace') {
+        readyCloudSpaces.add(spaceId);
+      }
+      applyWorkspaceIncrementToState(cs, rewritten);
+      notifyCloudWorkspacesSeen(spaceId, rewritten);
+      if (!baselineEmitted) return;
+      emitCloudWorkspaceFrame(rewritten);
+    };
+
     followCloudSpaces('workspace/follow', payload, streamSignal, (spaceId, frame) => {
       const rewritten = /** @type {Record<string, unknown>} */ (
         rewriteValueToVirtual('workspace/follow', frame, spaceId, router, 'connected')
       );
       handleCloudFrame(spaceId, rewritten);
     }, spaceId => {
+      readyCloudSpaces.delete(spaceId);
       if (cloudStates.delete(spaceId) && baselineEmitted) {
         queue.push({ type: 'replace', value: mergedBaseline() });
       }
@@ -447,7 +635,11 @@ function createWorkspaceFollowOpener(deps) {
       cleanup.abort();
       cleanup.dispose();
     });
-  };
+  }
+
+  openWorkspaceFollow.getCloudWorkspaceReadiness = getCloudWorkspaceReadiness;
+  openWorkspaceFollow.clearCloudReadiness = clearCloudReadiness;
+  return openWorkspaceFollow;
 }
 
 module.exports = {

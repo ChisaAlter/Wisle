@@ -9,10 +9,11 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionProjectionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
-  type ArchivedFilter,
+  type ArchivedFilter, type WorkspaceRemoteMetadata,
   currentGroupKey, currentRowSessionId, deriveFlat, deriveGroups, derivePinned, deriveSearchResults, isNoDirectorySession,
-  orderByRecency, owningGroupKey, owningParentFolder, sameWorkspaceBackendScope, sessionSearchIndex,
-  pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, workspaceScopeKey, UNGROUPED_KEY,
+  isRemoteWorkspace, normalizeGitRemoteKey, orderByRecency, owningGroupKey, owningParentFolder, partitionRemoteEmptyGroups,
+  sameWorkspaceBackendScope, sessionSearchIndex, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds,
+  workspaceLabel, workspaceScopeKey, UNGROUPED_KEY,
 } from '../src/client/tree.ts'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
 
@@ -1246,5 +1247,143 @@ describe('live federation scoping and cross-OS scratch', () => {
       remoteScratchCwds: ['/home/bob/no-workspace'],
     })
     expect(groups.find(g => g.key === UNGROUPED_KEY)?.sessions.map(s => s.id)).toEqual([winScratch.id, linuxScratch.id])
+  })
+})
+
+describe('BUG-06 & Scheme A multi-host repo merging and empty remote folding', () => {
+  const withMeta = (ws: WorkspaceView, meta: WorkspaceRemoteMetadata): WorkspaceView & WorkspaceRemoteMetadata => ({
+    ...ws,
+    ...meta,
+  })
+
+  it('BUG-06: retainAccountKeys preserves persisted cloud:* expansion & order keys while pruning deleted local keys', () => {
+    const store = createWorkspaceViewStore().create()
+    store.actions.setGroupExpanded('local-kept', true)
+    store.actions.setGroupExpanded('local-deleted', true)
+    store.actions.setGroupExpanded('cloud:sp1:ws-sandbox', true)
+    store.actions.setGroupExpanded('cloud:sp1:peer~mch_mac~ws-mac', true)
+    store.actions.setSessionOrder('local-kept', ['s1'], {})
+    store.actions.setSessionOrder('local-deleted', ['s2'], {})
+    store.actions.setSessionOrder('cloud:sp1:peer~mch_mac~ws-mac', ['cloud:sp1:peer~mch_mac~s3'], {})
+
+    // Simulate startup when only local workspaces are ready and cloud workspaces have not arrived yet.
+    store.actions.retainAccountKeys(['', 'local-kept'])
+
+    const snapshot = store.getSnapshot()
+    expect(snapshot.groupExpansion).toEqual({
+      'local-kept': true,
+      'cloud:sp1:ws-sandbox': true,
+      'cloud:sp1:peer~mch_mac~ws-mac': true,
+    })
+    expect(snapshot.sessionOrderByAccount).toEqual({
+      'local-kept': ['s1'],
+      'cloud:sp1:peer~mch_mac~ws-mac': ['cloud:sp1:peer~mch_mac~s3'],
+    })
+  })
+
+  it('normalizes gitRemoteKey across SSH, HTTPS, and already-normalized forms idempotently', () => {
+    expect(normalizeGitRemoteKey('git@github.com:ChisaAlter/Wisle.git')).toBe('github.com/chisaalter/wisle')
+    expect(normalizeGitRemoteKey('https://user:token@github.com/ChisaAlter/Wisle.git/')).toBe('github.com/chisaalter/wisle')
+    expect(normalizeGitRemoteKey('ssh://git@github.com:22/ChisaAlter/Wisle.git')).toBe('github.com/chisaalter/wisle')
+    expect(normalizeGitRemoteKey('github.com/chisaalter/wisle')).toBe('github.com/chisaalter/wisle')
+    expect(normalizeGitRemoteKey('   ')).toBeUndefined()
+    expect(normalizeGitRemoteKey(undefined)).toBeUndefined()
+  })
+
+  it('merges local + live-peer + cloud workspaces sharing the same gitRemoteKey into one group with local primary and recency-sorted sessions', () => {
+    const localWisle = withMeta(workspace('ws-local', ['s-local-old', 's-local-pin'], 'Wisle'), {
+      gitRemoteKey: 'https://github.com/ChisaAlter/Wisle.git',
+    })
+    const macWisle = withMeta({
+      ...workspace('cloud:sp1:peer~mch_mac~ws-mac', ['cloud:sp1:peer~mch_mac~s-mac-new'], 'Wisle'),
+      backend: 'cloud', spaceId: 'sp1', originMachineId: 'mch_mac', originHostName: 'chisadeMac-mini', originPlatform: 'darwin',
+    }, {
+      gitRemoteKey: 'git@github.com:ChisaAlter/Wisle.git',
+      shareSource: 'live-peer',
+    })
+    const cloudWisle = withMeta({
+      ...workspace('cloud:sp1:ws-cloud', ['cloud:sp1:s-cloud-mid', 'cloud:sp1:s-cloud-arch'], 'Wisle'),
+      backend: 'cloud', spaceId: 'sp1',
+    }, {
+      gitRemoteKey: 'github.com/chisaalter/wisle',
+      shareSource: 'cloud-sandbox',
+    })
+    const workspaces = [localWisle, macWisle, cloudWisle]
+    const sessions = withMain(list(
+      summary('s-local-old', 100),
+      summary('s-local-pin', 50),
+      { ...summary('cloud:sp1:peer~mch_mac~s-mac-new', 400), backend: 'cloud' },
+      { ...summary('cloud:sp1:s-cloud-mid', 250), backend: 'cloud' },
+      { ...summary('cloud:sp1:s-cloud-arch', 500), backend: 'cloud' },
+    ), sid('cloud:sp1:peer~mch_mac~s-mac-new'))
+    const state = rowState({ pinned: ['s-local-pin'], archived: ['cloud:sp1:s-cloud-arch'] })
+
+    expect(owningGroupKey(workspaces, sid('cloud:sp1:peer~mch_mac~s-mac-new'))).toBe('ws-local')
+    expect(currentGroupKey(sessions, workspaces, SCRATCH)).toBe('ws-local')
+
+    const groups = deriveGroups(sessions, workspaces, state, noAttention, view(['ws-local']), SCRATCH)
+    expect(groups).toHaveLength(1)
+    const merged = groups[0]!
+    expect(merged.key).toBe('ws-local')
+    expect(merged.workspaceId).toBe('ws-local')
+    expect(merged.isMergedMultiHost).toBe(true)
+    expect(merged.isRemoteOnly).toBe(false)
+    expect(merged.isRemote).toBeUndefined()
+    expect(merged.mergedWorkspaceIds).toEqual([wid('ws-local'), wid('cloud:sp1:peer~mch_mac~ws-mac'), wid('cloud:sp1:ws-cloud')])
+    expect(merged.containsCurrent).toBe(true)
+    // Pinned leads, then remaining non-archived sessions sorted by recency across all merged hosts.
+    expect(merged.sessions.map(s => s.id)).toEqual([
+      sid('s-local-pin'),
+      sid('cloud:sp1:peer~mch_mac~s-mac-new'),
+      sid('cloud:sp1:s-cloud-mid'),
+      sid('s-local-old'),
+    ])
+  })
+
+  it('picks the first online remote workspace as primary for a remote-only merged group and does not merge same-host checkouts', () => {
+    const offlinePeer = withMeta({
+      ...workspace('cloud:sp1:peer~mch_off~ws-1', ['cloud:sp1:peer~mch_off~s1'], 'Repo'),
+      backend: 'cloud', spaceId: 'sp1', originMachineId: 'mch_off',
+    }, { gitRemoteKey: 'github.com/org/repo', shareSource: 'live-peer', online: false })
+    const onlineCloud = withMeta({
+      ...workspace('cloud:sp1:ws-cloud', ['cloud:sp1:s2'], 'Repo'),
+      backend: 'cloud', spaceId: 'sp1',
+    }, { gitRemoteKey: 'github.com/org/repo', shareSource: 'cloud-sandbox', online: true })
+    const localCheckoutA = withMeta(workspace('ws-a', ['sa'], 'Checkout A'), { gitRemoteKey: 'github.com/org/same-host' })
+    const localCheckoutB = withMeta(workspace('ws-b', ['sb'], 'Checkout B'), { gitRemoteKey: 'github.com/org/same-host' })
+
+    const sessions = list(
+      { ...summary('cloud:sp1:peer~mch_off~s1', 10), backend: 'cloud' },
+      { ...summary('cloud:sp1:s2', 20), backend: 'cloud' },
+      summary('sa', 30),
+      summary('sb', 40),
+    )
+    const groups = deriveGroups(
+      sessions,
+      [offlinePeer, onlineCloud, localCheckoutA, localCheckoutB],
+      noRows,
+      noAttention,
+      view(['cloud:sp1:ws-cloud']),
+      SCRATCH,
+    )
+    expect(groups).toHaveLength(3)
+    const remoteMerged = groups.find(g => g.key === 'cloud:sp1:ws-cloud')!
+    expect(remoteMerged.isMergedMultiHost).toBe(true)
+    expect(remoteMerged.isRemoteOnly).toBe(true)
+    expect(isRemoteWorkspace(onlineCloud)).toBe(true)
+    expect(remoteMerged.mergedWorkspaceIds).toEqual([wid('cloud:sp1:ws-cloud'), wid('cloud:sp1:peer~mch_off~ws-1')])
+    expect(groups.some(g => g.key === 'ws-a' && !g.isMergedMultiHost)).toBe(true)
+    expect(groups.some(g => g.key === 'ws-b' && !g.isMergedMultiHost)).toBe(true)
+  })
+
+  it('partitions 0-session remote-only groups into emptyRemoteGroups while keeping local and active remote groups in activeGroups', () => {
+    const localEmpty = workspace('ws-local-empty', [], 'LocalEmpty')
+    const remoteEmpty = { ...workspace('cloud:sp1:peer~mch_mac~ws-empty', [], 'F-NONGIT'), backend: 'cloud' as const }
+    const remoteActive = { ...workspace('cloud:sp1:peer~mch_mac~ws-active', ['cloud:sp1:peer~mch_mac~s1'], 'ActiveRemote'), backend: 'cloud' as const }
+    const sessions = list({ ...summary('cloud:sp1:peer~mch_mac~s1', 10), backend: 'cloud' })
+    const groups = deriveGroups(sessions, [localEmpty, remoteEmpty, remoteActive], noRows, noAttention, view(), SCRATCH)
+    const { activeGroups, emptyRemoteGroups } = partitionRemoteEmptyGroups(groups)
+    expect(activeGroups.map(g => g.key)).toEqual(['ws-local-empty', 'cloud:sp1:peer~mch_mac~ws-active'])
+    expect(emptyRemoteGroups.map(g => g.key)).toEqual(['cloud:sp1:peer~mch_mac~ws-empty'])
   })
 })

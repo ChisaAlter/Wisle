@@ -6,6 +6,7 @@
  */
 
 const {
+  decodeCloudId,
   isPlainRecord,
   normalizeEndpoint,
 } = require('./id-routing.js');
@@ -129,6 +130,9 @@ const PEER_PROVENANCE_FIELDS = Object.freeze([
   'isScratch',
   'scratchCwd',
   'hostPathHint',
+  'gitRemoteKey',
+  'createdAt',
+  'updatedAt',
 ]);
 
 /**
@@ -185,10 +189,19 @@ function rewriteCloudSessionSummary(summary, spaceId, router, cloudState = 'conn
   /** @type {Record<string, unknown>} */
   const out = preservePlacementAndPresentation(summary, { ...summary, backend: 'cloud', spaceId, cloudState });
   if (typeof summary.sessionId === 'string') {
-    out.sessionId = router.toVirtualId('session', 'cloud', spaceId, summary.sessionId);
+    out.sessionId = decodeCloudId(summary.sessionId)
+      ? summary.sessionId
+      : router.toVirtualId('session', 'cloud', spaceId, summary.sessionId);
   }
   if (typeof summary.parentSessionId === 'string') {
-    out.parentSessionId = router.toVirtualId('session', 'cloud', spaceId, summary.parentSessionId);
+    out.parentSessionId = decodeCloudId(summary.parentSessionId)
+      ? summary.parentSessionId
+      : router.toVirtualId('session', 'cloud', spaceId, summary.parentSessionId);
+  }
+  if (typeof summary.workspaceId === 'string' && summary.workspaceId.length > 0) {
+    out.workspaceId = decodeCloudId(summary.workspaceId)
+      ? summary.workspaceId
+      : router.toVirtualId('workspace', 'cloud', spaceId, summary.workspaceId);
   }
   if (isPlainRecord(summary.projections) && isPlainRecord(summary.projections.values)) {
     out.projections = {
@@ -288,7 +301,16 @@ function rewriteSessionSearchToVirtual(value, spaceId, router, cloudState) {
       if (!isPlainRecord(item) || typeof item.sessionId !== 'string') return item;
       return preservePlacementAndPresentation(item, {
         ...item,
-        sessionId: router.toVirtualId('session', 'cloud', spaceId, item.sessionId),
+        sessionId: decodeCloudId(item.sessionId)
+          ? item.sessionId
+          : router.toVirtualId('session', 'cloud', spaceId, item.sessionId),
+        ...(typeof item.workspaceId === 'string' && item.workspaceId.length > 0
+          ? {
+            workspaceId: decodeCloudId(item.workspaceId)
+              ? item.workspaceId
+              : router.toVirtualId('workspace', 'cloud', spaceId, item.workspaceId),
+          }
+          : {}),
         backend: 'cloud',
         spaceId,
         cloudState,

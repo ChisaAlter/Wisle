@@ -885,8 +885,15 @@ test('classifies Cloud-Share RPCs and enforces unified case-insensitive .env/.ku
 
     const expectedRun = [
       'host.session.create',
+      'host.session.ensureBlank',
       'host.session.prompt',
       'host.session.cancel',
+      'host.session.rename',
+      'host.workspace.pinSession',
+      'host.workspace.unpinSession',
+      'host.workspace.archiveSession',
+      'host.workspace.unarchiveSession',
+      'host.sessionStatus.mark',
       'host.events.result',
       'host.dshBots.mutate',
     ];
@@ -929,18 +936,21 @@ test('classifies Cloud-Share RPCs and enforces unified case-insensitive .env/.ku
   });
 });
 
-test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 5 live-share methods and requires verified 3-gate context', async () => {
+test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 12 live-share methods and requires verified 3-gate context', async () => {
   await withOwnedTempDir('wisle-trust-owner-grant-', async (dir) => {
     const ws = path.join(dir, 'workspace');
     fs.mkdirSync(ws, { recursive: true });
     const authority = createWorkspaceAuthority({ workspace: ws });
-    let allowNative = false;
+    let nativePromptCalls = 0;
 
     const manager = createDeviceTrustManager({
       userDataDir: dir,
       safeStorage: createFakeSafeStorage(),
       workspaceAuthority: authority,
-      confirmNative: async () => ({ approved: allowNative }),
+      confirmNative: async () => {
+        nativePromptCalls += 1;
+        return { approved: false };
+      },
       now: () => 1_797_700_000_000,
     });
 
@@ -962,15 +972,11 @@ test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 5 
     assert.equal(beforeGrant.allowed, false);
     assert.equal(beforeGrant.reason, 'confirmation-required');
 
-    // Grant issuance requires native confirmation.
-    await assert.rejects(
-      () => manager.grantOwnerLiveShareRun({ spaceId: 'sp_hub', userId: 'u_owner' }),
-      (err) => err.code === 'NATIVE_CONFIRMATION_REQUIRED',
-    );
-
-    // Grant issuance strictly forbids non-live-share methods (even with native approval).
-    allowNative = true;
-    for (const forbidden of ['fs.write', 'fs.delete', 'subprocess.exec', 'pty.spawn', 'git.commit', 'screen.capture', '*']) {
+    // Grant issuance strictly forbids destructive & non-live-share methods without prompting native confirmation.
+    for (const forbidden of [
+      'workspace/delete', 'session/delete', 'host.workspace.delete', 'host.session.delete',
+      'fs.write', 'fs.delete', 'subprocess.exec', 'pty.spawn', 'git.commit', 'screen.capture', '*',
+    ]) {
       await assert.rejects(
         () => manager.grantOwnerLiveShareRun({ allowedMethods: [forbidden] }),
         (err) => err.code === 'FORBIDDEN_OWNER_LIVE_SHARE_METHOD',
@@ -978,19 +984,27 @@ test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 5 
       );
     }
 
-    // Issue DPAPI-sealed grant.
+    // Issue DPAPI-sealed grant directly without triggering confirmNative.
     const { grant, state } = await manager.grantOwnerLiveShareRun({
       spaceId: 'sp_hub',
       userId: 'u_owner',
     });
+    assert.equal(nativePromptCalls, 0);
     assert.match(grant.grantId, /^olsg_/);
     assert.equal(state.sealIntact, true);
     assert.equal(state.ownerLiveShareRunGrant?.grantId, grant.grantId);
 
-    // All 5 allowed methods pass in enforce mode with verified 3-gate context.
-    for (const method of ['host.session.create', 'host.session.prompt', 'host.session.cancel', 'host.events.result', 'host.dshBots.mutate']) {
+    // All 12 allowed methods pass in enforce mode with verified 3-gate context.
+    for (const method of [
+      'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
+      'host.session.rename',
+      'host.workspace.pinSession', 'host.workspace.unpinSession',
+      'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
+      'host.sessionStatus.mark',
+      'host.events.result', 'host.dshBots.mutate',
+    ]) {
       const ok = await manager.evaluateInboundAction(
-        { method, spaceId: 'sp_hub', ...(method === 'host.session.create' ? { cwd: ws } : {}) },
+        { method, spaceId: 'sp_hub', ...(method === 'host.session.create' || method === 'host.session.ensureBlank' ? { cwd: ws } : {}) },
         { ownerLiveShareContext: validContext },
       );
       assert.equal(ok.allowed, true, `${method} must be allowed by Owner Live-Share Run Grant`);
@@ -1015,8 +1029,12 @@ test('DPAPI-sealed Same-Account Owner Live-Share Run Grant scopes strictly to 5 
       assert.equal(denied.allowed, false, `bad context ${JSON.stringify(badCtx)} must deny`);
     }
 
-    // Dangerous run/computer-use methods are NEVER allowed by Owner Live-Share Run Grant!
+    // Dangerous run/computer-use & delete methods are NEVER allowed by Owner Live-Share Run Grant!
     for (const dangerousReq of [
+      { method: 'workspace/delete', spaceId: 'sp_hub' },
+      { method: 'session/delete', spaceId: 'sp_hub' },
+      { method: 'host.workspace.delete', spaceId: 'sp_hub' },
+      { method: 'host.session.delete', spaceId: 'sp_hub' },
       { method: 'fs.write', spaceId: 'sp_hub', cwd: ws, relativePath: 'a.txt' },
       { method: 'fs.delete', spaceId: 'sp_hub', cwd: ws, relativePath: 'a.txt' },
       { method: 'subprocess.exec', spaceId: 'sp_hub', cwd: ws, command: 'npm test' },

@@ -63,21 +63,28 @@ export function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
 }
 
 /**
- * Rows and tabs share location semantics. Local rows don't need a cloud subscription.
+ * Rows and tabs share location semantics.
+ * - Sidebar rows (`tab = false`): local sessions stay silent (`null`); remote sessions inside
+ *   single-source remote folders inherit the folder icon (`null`); remote sessions in flat/card
+ *   mode or merged multi-host folders render only a subtle 13px monochrome outline icon + tooltip.
+ * - Titlebar tabs (`tab = true`): render the 16px leading location icon.
  * @param {{ useCloudState: () => Record<string, any>, tab?: boolean }} deps
  */
 export function createSessionRowBadge({ useCloudState, tab = false }) {
-  /** @param {string} kind @param {string} label @param {string} detail @param {string} [fallbackTitle] */
-  function location(kind, label, detail, fallbackTitle = label) {
+  /** @param {{ kind: string, label: string, detail?: string, fallbackTitle?: string, offline?: boolean }} opts */
+  function location({ kind, label, detail = '', fallbackTitle = label, offline = false }) {
     const title = detail && detail !== label ? `${label} · ${detail}` : fallbackTitle;
     const Icon = kind === 'ssh' ? ServerIcon : kind === 'local' ? LaptopIcon : CloudOutlineIcon;
+    const className = tab
+      ? 'dshc-tabLocation'
+      : (offline ? 'dshc-sessionCloudIcon dshc-sessionCloudIconOffline' : 'dshc-sessionCloudIcon');
     return h('span', {
-      className: tab ? 'dshc-tabLocation' : 'dshc-rowLocation',
+      className,
       'data-cloud-badge': kind,
       role: 'img',
       'aria-label': title,
       title,
-    }, h(Icon, { size: tab ? 16 : 14 }), !tab && h('span', null, label));
+    }, h(Icon, { size: tab ? 16 : 13 }));
   }
 
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
@@ -88,7 +95,9 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
       : undefined;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    if (kind === 'cloud-unconfirmed') return location(kind, t('badge.unconfirmed'), t('machine.needsReview'));
+    if (kind === 'cloud-unconfirmed') {
+      return location({ kind, label: t('badge.unconfirmed'), detail: t('machine.needsReview') });
+    }
     const decoded = decodeCloudId(sessionId);
     if (kind === 'cloud-live-peer') {
       const peer = resolveLivePeerDisplayInfo({
@@ -97,15 +106,14 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
         state,
         fallback: t('cloudShare.unknownPeerDevice'),
       });
-      const label = t('badge.cloudPeer', { device: peer.displayName });
-      const tooltip = peer.platform
-        ? t('badge.cloudPeerTooltip', { device: peer.displayName, os: peer.platform })
-        : t('badge.cloudPeerTooltipSimple', { device: peer.displayName });
-      return location(kind, label, '', tooltip);
+      const statusLabel = peer.online ? t('cloudShare.deviceOnline') : t('cloudShare.deviceOffline');
+      const tooltip = [peer.displayName, peer.platform, statusLabel].filter(Boolean).join(' · ');
+      return location({ kind, label: tooltip, fallbackTitle: tooltip, offline: !peer.online });
     }
     if (kind === 'cloud-sandbox') {
       const space = state.spaces?.find((/** @type {any} */ item) => (item.spaceId || item.id) === decoded?.spaceId);
-      return location(kind, t('badge.cloudSandbox'), space?.name, t('badge.cloudSandboxTitle'));
+      const baseTitle = t('badge.cloudSandboxTitle');
+      return location({ kind, label: baseTitle, detail: space?.name || '', fallbackTitle: baseTitle });
     }
     const env = resolveConversationEnvironment({
       sessionId, activeSessionDecoded: decoded, sessionMeta, state, badgeKind: kind,
@@ -113,22 +121,36 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
       sshHost: '', t,
     });
     const label = kind === 'cloud-local' ? t('badge.cloudLocal') : t('badge.cloudDevice');
-    return location(kind, label, env.triggerLabel);
+    return location({ kind, label, detail: env.triggerLabel });
   }
 
   /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
-  function LocalSessionBadge({ sessionId, useSessions, t }) {
+  function LocalSessionRowBadge({ sessionId, useSessions, t }) {
+    const cwd = useSessions?.((/** @type {any} */ s) => s?.byId?.[sessionId]?.cwd);
+    const sshHost = useSessionSshHost(cwd);
+    if (sshHost) return location({ kind: 'ssh', label: t('machine.sshLabel'), detail: sshHost });
+    return null;
+  }
+
+  /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
+  function LocalSessionTabBadge({ sessionId, useSessions, t }) {
     const cwd = useSessions?.((/** @type {any} */ s) => s?.byId?.[sessionId]?.cwd);
     const remote = React.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
     const sshHost = useSessionSshHost(cwd);
-    if (sshHost) return location('ssh', t('machine.sshLabel'), sshHost);
-    return location('local', t('badge.local'), readDesktopHostname() || remote.presentHostName);
+    if (sshHost) return location({ kind: 'ssh', label: t('machine.sshLabel'), detail: sshHost });
+    return location({ kind: 'local', label: t('badge.local'), detail: readDesktopHostname() || remote.presentHostName });
   }
 
-  /** @param {{ sessionId: string, useSessions?: Function, t: Function }} props */
-  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
+  /** @param {{ sessionId?: string, useSessions?: Function, cardLayout?: boolean, isMergedMultiHost?: boolean, isRemoteOnly?: boolean, t: Function }} props */
+  return function CloudSessionRowBadge({ sessionId, useSessions, cardLayout, isMergedMultiHost, isRemoteOnly, t }) {
     if (!sessionId) return null;
-    return h(decodeCloudId(sessionId) ? CloudSessionRowBadgeInner : LocalSessionBadge, { sessionId, useSessions, t });
+    if (!decodeCloudId(sessionId)) {
+      return h(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
+    }
+    if (!tab && cardLayout !== true && isRemoteOnly === true && !isMergedMultiHost) {
+      return null;
+    }
+    return h(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };
 }
 

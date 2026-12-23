@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const { registerCloudIpc } = require('./cloud-ipc');
 
-test('registerCloudIpc mounts all 44 shell:cloud-* invoke channels and forwards state-changed events', async () => {
+test('registerCloudIpc mounts all 45 shell:cloud-* invoke channels and forwards state-changed events', async () => {
   /** @type {Map<string, Function>} */
   const handlers = new Map();
   const emitter = new EventEmitter();
@@ -59,6 +59,7 @@ test('registerCloudIpc mounts all 44 shell:cloud-* invoke channels and forwards 
     cloudProfileSyncGet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncGet', arg: arg ?? null }); return { ok: 38, enabled: false }; },
     cloudProfileSyncSet: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncSet', arg }); return { ok: 39, enabled: true }; },
     cloudProfileSyncNow: async (/** @type {any} */ arg) => { calls.push({ name: 'cloudProfileSyncNow', arg }); return { ok: 40 }; },
+    resolveWorkspaceGitRemotes: async (/** @type {any} */ arg) => { calls.push({ name: 'resolveWorkspaceGitRemotes', arg }); return { ok: true, remotes: {} }; },
     onStateChanged: (/** @type {(s: any) => void} */ fn) => {
       emitter.on('state', fn);
       return () => emitter.off('state', fn);
@@ -119,6 +120,7 @@ test('registerCloudIpc mounts all 44 shell:cloud-* invoke channels and forwards 
     'shell:cloud-profile-sync-get',
     'shell:cloud-profile-sync-set',
     'shell:cloud-profile-sync-now',
+    'shell:cloud-resolve-workspace-git-remotes',
   ];
   assert.deepEqual(Array.from(handlers.keys()), expectedChannels);
 
@@ -154,7 +156,12 @@ test('registerCloudIpc mounts all 44 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-profile-sync-get')?.({}, undefined);
   await handlers.get('shell:cloud-profile-sync-set')?.({}, { enabled: true });
   await handlers.get('shell:cloud-profile-sync-now')?.({}, { domains: ['settings'] });
-  assert.equal(calls.length, 31);
+  await handlers.get('shell:cloud-resolve-workspace-git-remotes')?.({}, { paths: ['/repo'] });
+  assert.equal(calls.length, 32);
+  assert.deepEqual(calls.find((c) => c.name === 'resolveWorkspaceGitRemotes'), {
+    name: 'resolveWorkspaceGitRemotes',
+    arg: { paths: ['/repo'] },
+  });
   assert.deepEqual(calls.find((c) => c.name === 'cloudProfileSyncSet'), {
     name: 'cloudProfileSyncSet',
     arg: { enabled: true },

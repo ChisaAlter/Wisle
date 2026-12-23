@@ -624,3 +624,282 @@ test('BUG-D2: actively followed peer/offline managed Bot sessions receive api-se
     transport.$mux.dispose();
   }
 });
+
+test('BUG-15: wire-rewriter rewrites summary.workspaceId with cloud prefix without double-prefixing', () => {
+  const router = createIdRouter();
+  const rawWsId = `peer~${PEER_MCH}~ws_1`;
+  const alreadyPrefixed = `cloud:hub_1:${rawWsId}`;
+
+  const list = rewriteValueToVirtual('session/list', {
+    items: [
+      { sessionId: `peer~${PEER_MCH}~s1`, workspaceId: rawWsId, updatedAt: 1000 },
+      { sessionId: alreadyPrefixed, workspaceId: alreadyPrefixed, updatedAt: 900 },
+      { sessionId: 'plain-s2', workspaceId: '', updatedAt: 800 },
+    ],
+  }, 'hub_1', router, 'connected');
+
+  assert.equal(list.items[0].workspaceId, `cloud:hub_1:${rawWsId}`);
+  assert.equal(list.items[1].workspaceId, alreadyPrefixed);
+  assert.equal(list.items[2].workspaceId, '');
+
+  const search = rewriteValueToVirtual('session/search', {
+    items: [
+      { sessionId: 's3', workspaceId: 'ws_cloud_3', snippet: 'hi' },
+      { sessionId: 'cloud:hub_1:s4', workspaceId: 'cloud:hub_1:ws_cloud_4', snippet: 'yo' },
+    ],
+    hasMore: false,
+  }, 'hub_1', router, 'connected');
+  assert.equal(search.items[0].workspaceId, 'cloud:hub_1:ws_cloud_3');
+  assert.equal(search.items[1].workspaceId, 'cloud:hub_1:ws_cloud_4');
+});
+
+test('BUG-04 & BUG-08: 2500ms default fast timeout, initial-connect catch-up (after local ready), and late-peer workspace catch-up', async () => {
+  const localEvents = createStreamController();
+  const hubEvents = createStreamController();
+  const localWs = createStreamController();
+  const hubWs = createStreamController();
+
+  let cloudListCalls = 0;
+  let cloudListDelayMs = 450;
+  /** @type {Array<Record<string, unknown>>} */
+  let cloudSessions = [];
+
+  const localBackend = {
+    isAvailable: () => true,
+    rpc: {
+      async call(_ch, ep) {
+        if (ep === 'session/list') return { ok: true, value: { items: [{ sessionId: 'loc-1', updatedAt: 100 }] } };
+        return { ok: true, value: {} };
+      },
+      open(_ch, ep) {
+        if (ep === '$events') return localEvents.iterable();
+        if (ep === 'workspace/follow') return localWs.iterable();
+        return createStreamController().iterable();
+      },
+    },
+  };
+
+  const hubBackend = {
+    spaceId: 'hub_1',
+    isAvailable: () => true,
+    rpc: {
+      async call(_ch, ep) {
+        if (ep === 'session/list') {
+          cloudListCalls += 1;
+          if (cloudListDelayMs > 0) await new Promise((r) => setTimeout(r, cloudListDelayMs));
+          return { ok: true, value: { items: cloudSessions } };
+        }
+        return { ok: true, value: {} };
+      },
+      open(_ch, ep) {
+        if (ep === '$events') return hubEvents.iterable();
+        if (ep === 'workspace/follow') return hubWs.iterable();
+        return createStreamController().iterable();
+      },
+    },
+  };
+
+  // No explicit cloudListTimeoutMs -> exercises default cloudListFastTimeoutMs = 2500ms (was 350ms!).
+  const transport = createDualBackendTransport({ local: localBackend, cloud: hubBackend, selfMachineId: SELF_MCH });
+  const ac = new AbortController();
+  try {
+    // 1) A 450ms cross-internet session/list succeeds within default 2500ms budget (previously timed out at 350ms!).
+    cloudSessions = [{ sessionId: `peer~${PEER_MCH}~s_slow`, workspaceId: `peer~${PEER_MCH}~w1`, updatedAt: 500, shareSource: 'live-peer', originMachineId: PEER_MCH }];
+    const slowRes = await transport.rpc.call('/api', 'session/list', { args: {} });
+    assert.equal(slowRes.ok, true);
+    assert.ok(slowRes.value.items.some((i) => i.sessionId === `cloud:hub_1:peer~${PEER_MCH}~s_slow`));
+    assert.equal(
+      slowRes.value.items.find((i) => i.sessionId === `cloud:hub_1:peer~${PEER_MCH}~s_slow`).workspaceId,
+      `cloud:hub_1:peer~${PEER_MCH}~w1`,
+    );
+
+    // 2) Cold-start initial connect triggers catch-up & buffers synthetic frames until AFTER local ready!
+    const transportCold = createDualBackendTransport({ local: localBackend, cloud: hubBackend, selfMachineId: SELF_MCH });
+    cloudListDelayMs = 0;
+    cloudSessions = [{ sessionId: `peer~${PEER_MCH}~s_cold`, workspaceId: `peer~${PEER_MCH}~w_cold`, updatedAt: 600, shareSource: 'live-peer', originMachineId: PEER_MCH }];
+    const coldAc = new AbortController();
+    const evIter = transportCold.rpc.open('/api', '$events', { args: {} }, coldAc.signal)[Symbol.asyncIterator]();
+    const wsIter = transportCold.rpc.open('/api', 'workspace/follow', { args: {} }, coldAc.signal)[Symbol.asyncIterator]();
+    try {
+      await new Promise((r) => setTimeout(r, 10));
+      // Cloud $events emits ready BEFORE local $events emits ready.
+      hubEvents.push({ type: 'ready', clientId: 'hub-cold-1' });
+      await new Promise((r) => setTimeout(r, 25));
+      localEvents.push({ type: 'ready', clientId: 'loc-cold-1' });
+
+      const first = await readNext(evIter);
+      assert.equal(first.value.type, 'ready', 'virtual $events MUST emit local ready before synthetic catch-up');
+      const second = await readNext(evIter);
+      assert.equal(second.value.type, 'emit');
+      assert.equal(second.value.event, 'api-session/added');
+      assert.equal(second.value.args[0].sessionId, `cloud:hub_1:peer~${PEER_MCH}~s_cold`);
+
+      // 3) Late-arriving peer workspace via workspace/follow upsert triggers missing-session catch-up!
+      localWs.push({ type: 'baseline', value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: '' } });
+      await readNext(wsIter);
+      cloudSessions = [
+        ...cloudSessions,
+        { sessionId: `peer~${PEER_MCH}~s_late`, workspaceId: `peer~${PEER_MCH}~w_late`, updatedAt: 700, shareSource: 'live-peer', originMachineId: PEER_MCH },
+      ];
+      const callsBeforeLate = cloudListCalls;
+      hubWs.push({
+        type: 'upsert',
+        workspace: {
+          workspaceId: `peer~${PEER_MCH}~w_late`,
+          title: 'Late Peer Repo',
+          path: '/Users/peer/late',
+          sessionIds: [`peer~${PEER_MCH}~s_late`],
+          gitRemoteKey: 'github.com/acme/late',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-02T00:00:00.000Z',
+          shareSource: 'live-peer',
+          originMachineId: PEER_MCH,
+          originHostName: 'Mac-Mini',
+          originPlatform: 'darwin',
+        },
+      });
+      const lateWsFrame = await readNext(wsIter);
+      assert.equal(lateWsFrame.value.type, 'upsert');
+      assert.equal(lateWsFrame.value.workspace.gitRemoteKey, 'github.com/acme/late');
+      assert.equal(lateWsFrame.value.workspace.createdAt, '2026-01-01T00:00:00.000Z');
+      assert.equal(lateWsFrame.value.workspace.originHostName, 'Mac-Mini');
+
+      // Synthetic api-session/added arrives for the late peer session!
+      const caughtUp = [];
+      for (let i = 0; i < 2; i += 1) caughtUp.push((await readNext(evIter)).value);
+      assert.ok(cloudListCalls > callsBeforeLate);
+      assert.ok(caughtUp.some((f) => f.event === 'api-session/added' && f.args[0].sessionId === `cloud:hub_1:peer~${PEER_MCH}~s_late`));
+    } finally {
+      coldAc.abort();
+      transportCold.$mux.dispose();
+    }
+  } finally {
+    ac.abort();
+    transport.$mux.dispose();
+  }
+});
+
+test('BUG-06 & Scheme A: workspace/follow exposes cloudSyncPending metadata, enriches local gitRemoteKey, and preserves peer fields + BUG-14 status map', async () => {
+  const localWs = createStreamController();
+  const hubWs = createStreamController();
+  const localStatus = createStreamController();
+  const hubStatus = createStreamController();
+  const localBackend = {
+    isAvailable: () => true,
+    rpc: {
+      async call() { return { ok: true, value: { items: [] } }; },
+      open(_ch, ep) {
+        if (ep === 'workspace/follow') return localWs.iterable();
+        if (ep === 'sessionStatus/follow') return localStatus.iterable();
+        return createStreamController().iterable();
+      },
+    },
+  };
+  const hubBackend = {
+    spaceId: 'hub_1',
+    isAvailable: () => true,
+    rpc: {
+      async call() { return { ok: true, value: { items: [] } }; },
+      open(_ch, ep) {
+        if (ep === 'workspace/follow') return hubWs.iterable();
+        if (ep === 'sessionStatus/follow') return hubStatus.iterable();
+        return createStreamController().iterable();
+      },
+    },
+  };
+
+  /** @type {string[][]} */
+  const resolvedBatches = [];
+  const transport = createDualBackendTransport({
+    local: localBackend,
+    cloud: hubBackend,
+    selfMachineId: SELF_MCH,
+    resolveWorkspaceGitRemotes: async (paths) => {
+      resolvedBatches.push(paths);
+      return { ok: true, remotes: { 'C:\\AI\\Wisle': 'github.com/acme/wisle' } };
+    },
+  });
+
+  const ac = new AbortController();
+  try {
+    const wsIter = transport.rpc.open('/api', 'workspace/follow', { args: {} }, ac.signal)[Symbol.asyncIterator]();
+    // Local emits baseline BEFORE cloud responds -> cloudSyncPending MUST be true!
+    localWs.push({
+      type: 'baseline',
+      value: {
+        items: [{ workspaceId: 'loc-wisle', path: 'C:\\AI\\Wisle', title: 'Wisle', sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+        scratchCwd: 'C:\\scratch',
+      },
+    });
+    const f1 = await readNext(wsIter);
+    assert.equal(f1.value.type, 'baseline');
+    assert.equal(f1.value.value.cloudSyncPending, true);
+    assert.deepEqual(f1.value.value.pendingCloudSpaceIds, ['hub_1']);
+    assert.equal(transport.$mux.getCloudWorkspaceReadiness().pending, true);
+
+    // Async local gitRemoteKey enrichment lands via replace with canonical key!
+    const fEnriched = await readNext(wsIter);
+    assert.equal(fEnriched.value.type, 'replace');
+    assert.equal(fEnriched.value.value.items[0].gitRemoteKey, 'github.com/acme/wisle');
+    assert.deepEqual(resolvedBatches, [['C:\\AI\\Wisle']]);
+
+    // Cloud baseline lands -> cloudSyncPending flips to false & peer metadata is preserved!
+    hubWs.push({
+      type: 'baseline',
+      value: {
+        items: [{
+          workspaceId: `peer~${PEER_MCH}~mac-wisle`,
+          path: '/Users/dev/Wisle',
+          title: 'Wisle',
+          sessionIds: [],
+          gitRemoteKey: 'github.com/acme/wisle',
+          createdAt: '2026-01-02T00:00:00.000Z',
+          updatedAt: '2026-01-03T00:00:00.000Z',
+          shareSource: 'live-peer',
+          originMachineId: PEER_MCH,
+          originDeviceId: 'dev_mac_1',
+          originHostName: 'Mac-Mini',
+          originPlatform: 'darwin',
+        }],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+        scratchCwd: '/Users/dev/.dsh/scratch',
+      },
+    });
+    const fMerged = await readNext(wsIter);
+    assert.equal(fMerged.value.type, 'replace');
+    assert.equal(fMerged.value.value.cloudSyncPending, false);
+    assert.equal(transport.$mux.getCloudWorkspaceReadiness().pending, false);
+    const localItem = fMerged.value.value.items.find((w) => w.workspaceId === 'loc-wisle');
+    const peerItem = fMerged.value.value.items.find((w) => w.workspaceId === `cloud:hub_1:peer~${PEER_MCH}~mac-wisle`);
+    assert.equal(localItem.gitRemoteKey, 'github.com/acme/wisle');
+    assert.equal(peerItem.gitRemoteKey, 'github.com/acme/wisle');
+    assert.equal(peerItem.originDeviceId, 'dev_mac_1');
+    assert.equal(peerItem.originHostName, 'Mac-Mini');
+    assert.equal(peerItem.originPlatform, 'darwin');
+    assert.equal(peerItem.createdAt, '2026-01-02T00:00:00.000Z');
+    assert.equal(peerItem.updatedAt, '2026-01-03T00:00:00.000Z');
+
+    // BUG-14 compatibility: sessionStatus/follow accepts `{ type: 'baseline', value: { statuses: { ... } } }`.
+    const statusIter = transport.rpc.open('/api', 'sessionStatus/follow', { args: {} }, ac.signal)[Symbol.asyncIterator]();
+    localStatus.push({ type: 'baseline', items: [{ sessionId: 'loc-1', unread: false }] });
+    await readNext(statusIter);
+    hubStatus.push({
+      type: 'baseline',
+      value: {
+        statuses: {
+          [`peer~${PEER_MCH}~s1`]: { unread: true, running: true, shareSource: 'live-peer', originMachineId: PEER_MCH },
+        },
+      },
+    });
+    const stFrame = await readNext(statusIter);
+    assert.equal(stFrame.value.type, 'changed');
+    assert.equal(stFrame.value.state.sessionId, `cloud:hub_1:peer~${PEER_MCH}~s1`);
+    assert.equal(stFrame.value.state.unread, true);
+  } finally {
+    ac.abort();
+    transport.$mux.dispose();
+  }
+});

@@ -34,6 +34,9 @@ const {
   createWorkspaceFollowOpener,
 } = require('./workspace-aggregator.js');
 const {
+  createSessionStatusFollowOpener,
+} = require('./status-aggregator.js');
+const {
   createVisibilityTracker,
   requestIncludesManagedOwners,
 } = require('./visibility.js');
@@ -49,6 +52,7 @@ const {
  * @param {ReturnType<typeof createSelfEchoTracker>} [deps.selfEcho]
  * @param {string | null} [deps.selfMachineId]
  * @param {() => string | null | undefined} [deps.getSelfMachineId]
+ * @param {(paths: string[]) => Promise<Record<string, string | null> | { remotes?: Record<string, string | null> }> | Record<string, string | null> | { remotes?: Record<string, string | null> }} [deps.resolveWorkspaceGitRemotes]
  * @param {number} [deps.cloudListTimeoutMs]
  * @param {number} [deps.backoffBaseMs]
  * @param {number} [deps.backoffFactor]
@@ -62,10 +66,18 @@ function createAggregators(deps) {
   const cloudListTimeoutMs = deps.cloudListTimeoutMs ?? 5_000;
   const cloudListFastTimeoutMs = deps.cloudListTimeoutMs !== undefined
     ? deps.cloudListTimeoutMs
-    : Math.min(cloudListTimeoutMs, 350);
+    : Math.min(cloudListTimeoutMs, 2_500);
 
   /** @type {Map<string, Map<string, Record<string, unknown>>>} */
   const cloudSessionCache = new Map();
+  /** @type {Set<string>} */
+  const cloudSessionSyncedSpaces = new Set();
+  /** @type {Map<string, Promise<void>>} */
+  const inflightCatchUpBySpace = new Map();
+  /** @type {Set<string>} */
+  const rerunCatchUpSpaces = new Set();
+  /** @type {Map<string, { key: string, atMs: number }>} */
+  const lastMissingCatchUpBySpace = new Map();
   /** @type {Map<string, { values: Record<string, unknown>, asOfSeq?: number, spaceId: string }>} */
   const cloudProjectionsCache = new Map();
   /** @type {Set<() => void>} */
@@ -141,26 +153,41 @@ function createAggregators(deps) {
       eventsMux.pushSyntheticFrame({ type: 'emit', event: 'api-session/removed', args: [oldId] });
     }
     updateCloudSessionCache(spaceId, rewritten);
+    cloudSessionSyncedSpaces.add(spaceId);
   }
 
   /**
-   * Synchronize cloud sessions after `$events` reconnects and push incremental
-   * `api-session/added` / `api-session/removed` events without local reset.
+   * Synchronize cloud sessions on initial connect, reconnect, or when new cloud/peer
+   * workspaces reference sessions missing from `cloudSessionCache`.
    * @param {string} spaceId
    */
   async function syncCloudSessionsOnReconnect(spaceId) {
-    const backend = cloudBackends.get(spaceId);
-    if (!backend || !backend.isAvailable()) return;
-    try {
-      const res = await withOptionalTimeout(
-        backend.rpc.call('/api', 'session/list', { args: {} }),
-        cloudListTimeoutMs,
-        `cloud session/list reconnect sync (${spaceId})`,
-      );
-      applyCloudSessionListDiff(spaceId, backend, res);
-    } catch {
-      /* Cloud reconnect incremental sync failure is isolated; next list pull or reconnect will retry */
+    if (inflightCatchUpBySpace.has(spaceId)) {
+      rerunCatchUpSpaces.add(spaceId);
+      return inflightCatchUpBySpace.get(spaceId);
     }
+    const run = (async () => {
+      do {
+        rerunCatchUpSpaces.delete(spaceId);
+        const backend = cloudBackends.get(spaceId);
+        if (!backend || !backend.isAvailable()) return;
+        try {
+          const res = await withOptionalTimeout(
+            backend.rpc.call('/api', 'session/list', { args: {} }),
+            cloudListTimeoutMs,
+            `cloud session/list catch-up (${spaceId})`,
+          );
+          applyCloudSessionListDiff(spaceId, backend, res);
+        } catch {
+          /* Cloud catch-up failure is isolated; next list pull, workspace delta, or reconnect retries. */
+        }
+      } while (rerunCatchUpSpaces.has(spaceId));
+    })().finally(() => {
+      inflightCatchUpBySpace.delete(spaceId);
+      rerunCatchUpSpaces.delete(spaceId);
+    });
+    inflightCatchUpBySpace.set(spaceId, run);
+    return run;
   }
 
   /**
@@ -188,7 +215,9 @@ function createAggregators(deps) {
 
   eventsMux.onRecovered((info) => {
     for (const wake of [...streamWakeListeners]) wake();
-    if (info.isReconnect) {
+    const cached = cloudSessionCache.get(info.spaceId);
+    const needsInitialCatchUp = !cloudSessionSyncedSpaces.has(info.spaceId) || !cached || cached.size === 0;
+    if (info.isReconnect || needsInitialCatchUp) {
       void syncCloudSessionsOnReconnect(info.spaceId);
     }
   });
@@ -196,8 +225,13 @@ function createAggregators(deps) {
     for (const wake of [...streamWakeListeners]) wake();
   }
   eventsMux.onStateChange(({ spaceId, state }) => {
+    if (state === 'disconnected' || state === 'unconfigured') {
+      cloudSessionSyncedSpaces.delete(spaceId);
+      lastMissingCatchUpBySpace.delete(spaceId);
+    }
     if (state === 'unconfigured') {
       cloudSessionCache.delete(spaceId);
+      openWorkspaceFollow.clearCloudReadiness(spaceId);
       visibility.clearCloudSpace(spaceId);
       selfEcho.clearCloudSpace(spaceId);
       for (const [sid, projection] of cloudProjectionsCache) {
@@ -278,9 +312,26 @@ function createAggregators(deps) {
 
   const openWorkspaceFollow = createWorkspaceFollowOpener({
     local,
+    cloudBackends,
     router,
     visibility,
     selfEcho,
+    resolveWorkspaceGitRemotes: deps.resolveWorkspaceGitRemotes,
+    onCloudWorkspacesSeen: (spaceId, sessionIds) => {
+      const cached = cloudSessionCache.get(spaceId);
+      const missing = sessionIds.filter((sid) => (
+        !cached?.has(sid)
+        && !selfEcho.shouldSuppress('session', sid)
+        && !visibility.shouldHide(sid, undefined, { includeManagedOwners: false })
+      ));
+      if (missing.length === 0) return;
+      const missingKey = missing.slice().sort().join(',');
+      const nowMs = Date.now();
+      const prev = lastMissingCatchUpBySpace.get(spaceId);
+      if (prev && prev.key === missingKey && nowMs - prev.atMs < 2_000) return;
+      lastMissingCatchUpBySpace.set(spaceId, { key: missingKey, atMs: nowMs });
+      void syncCloudSessionsOnReconnect(spaceId);
+    },
     followCloudSpaces,
   });
 
@@ -500,6 +551,7 @@ function createAggregators(deps) {
             return !selfEcho.shouldSuppress('session', sid, summary);
           });
         updateCloudSessionCache(spaceId, rewritten);
+        cloudSessionSyncedSpaces.add(spaceId);
         return rewritten;
       } catch {
         if (!settledWithinBudget) {
@@ -700,92 +752,18 @@ function createAggregators(deps) {
     });
   }
 
-  /**
-   * 6) Aggregated `sessionStatus/follow` stream (keeps unread badges working across local & cloud).
-   * @param {unknown} payload
-   * @param {AbortSignal} signal
-   * @returns {AsyncIterable<unknown>}
-   */
-  function openSessionStatusFollow(payload, signal) {
-    if (typeof local.rpc.open !== 'function') {
-      throw new Error('aggregators: local backend has no open() for sessionStatus/follow');
-    }
-    const includeManagedOwners = requestIncludesManagedOwners(payload);
-    const localOpen = local.rpc.open;
-    const queue = new AsyncQueue();
-    const cleanup = combineSignals([signal]);
-    const streamSignal = cleanup.signal;
-    let baselineEmitted = false;
-    /** @type {Record<string, unknown>[]} */
-    const preBaselineCloudItems = [];
-
-    /** @param {string} spaceId @param {Record<string, unknown>} rawFrame */
-    const handleCloudStatus = (spaceId, rawFrame) => {
-      if (rawFrame.type === 'baseline' && Array.isArray(rawFrame.items)) {
-        const items = rawFrame.items
-          .map((item) => (isPlainRecord(item) && typeof item.sessionId === 'string'
-            ? { ...item, sessionId: router.toVirtualId('session', 'cloud', spaceId, item.sessionId), backend: 'cloud', spaceId }
-            : item))
-          .filter((item) => {
-            if (!isPlainRecord(item)) return true;
-            const sid = typeof item.sessionId === 'string' ? item.sessionId : undefined;
-            selfEcho.observe('session', sid, item);
-            if (selfEcho.shouldSuppress('session', sid, item)) return false;
-            return !visibility.shouldHide(sid, item, { includeManagedOwners });
-          });
-        if (!baselineEmitted) {
-          preBaselineCloudItems.push(...items);
-        } else {
-          for (const state of items) queue.push({ type: 'changed', state });
-        }
-        return;
-      }
-      if (rawFrame.type === 'changed' && isPlainRecord(rawFrame.state) && typeof rawFrame.state.sessionId === 'string') {
-        const state = { ...rawFrame.state, sessionId: router.toVirtualId('session', 'cloud', spaceId, rawFrame.state.sessionId), backend: 'cloud', spaceId };
-        selfEcho.observe('session', state.sessionId, state);
-        if (selfEcho.shouldSuppress('session', state.sessionId, state) || visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
-        if (baselineEmitted) queue.push({ type: 'changed', state });
-      }
-    };
-
-    followCloudSpaces('sessionStatus/follow', payload, streamSignal, handleCloudStatus, (spaceId) => {
-      for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
-        if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
-      }
-    });
-
-    void (async () => {
-      try {
-        for await (const frame of localOpen('/api', 'sessionStatus/follow', payload, streamSignal)) {
-          if (!isPlainRecord(frame)) continue;
-          if (frame.type === 'baseline' && Array.isArray(frame.items)) {
-            const localItems = frame.items.filter((item) => !isPlainRecord(item) || !visibility.shouldHide(typeof item.sessionId === 'string' ? item.sessionId : undefined, item, { includeManagedOwners }));
-            baselineEmitted = true;
-            queue.push({ type: 'baseline', items: [...localItems, ...preBaselineCloudItems] });
-          } else if (frame.type === 'changed' && isPlainRecord(frame.state)) {
-            const sid = typeof frame.state.sessionId === 'string' ? frame.state.sessionId : undefined;
-            if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) queue.push(frame);
-          } else {
-            queue.push(frame);
-          }
-        }
-        queue.end();
-      } catch (error) {
-        if (streamSignal.aborted) queue.end();
-        else queue.fail(error);
-      } finally {
-        cleanup.abort();
-        cleanup.dispose();
-      }
-    })();
-
-    return queue.iterate(streamSignal, () => { cleanup.abort(); cleanup.dispose(); });
-  }
+  const openSessionStatusFollow = createSessionStatusFollowOpener({
+    local,
+    router,
+    visibility,
+    selfEcho,
+    followCloudSpaces,
+  });
 
   return {
     syncSubscriptions, callSessionList, callSessionProjections, callSessionSearch,
-    cloudProjectionsCache, cloudSessionCache, openSessionControl, openSessionStatusFollow,
-    openWorkspaceFollow, selfEcho, syncCloudSessionsOnReconnect, visibility,
+    cloudProjectionsCache, cloudSessionCache, getCloudWorkspaceReadiness: openWorkspaceFollow.getCloudWorkspaceReadiness,
+    openSessionControl, openSessionStatusFollow, openWorkspaceFollow, selfEcho, syncCloudSessionsOnReconnect, visibility,
   };
 }
 

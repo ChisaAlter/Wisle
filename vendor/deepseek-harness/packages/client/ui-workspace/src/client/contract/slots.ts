@@ -142,6 +142,20 @@ export interface SessionRowScheduleOwnerProps {
   readonly sessionId: SessionId
 }
 
+/**
+ * Owner share of the `sidebar.session.row.badge` seat: carries the row's
+ * Session identity plus enclosing layout and workspace-group provenance so
+ * badge occupants avoid repeating icons already shown on a single-source remote folder.
+ */
+export interface SessionRowBadgeOwnerProps extends SessionRowScheduleOwnerProps {
+  /** True in flat card mode; false in directory tree, pinned, archived, and search rows. */
+  readonly cardLayout?: boolean | undefined
+  /** True when rendered inside a merged multi-host Git repo workspace group. */
+  readonly isMergedMultiHost?: boolean | undefined
+  /** True when rendered inside a purely remote (`cloud:*`) workspace group. */
+  readonly isRemoteOnly?: boolean | undefined
+}
+
 /** Owner share of the trailing icon list; rendering does not bind the Session. */
 export interface SessionRowTrailingOwnerProps {
   /** Session this row shows. */
@@ -150,8 +164,16 @@ export interface SessionRowTrailingOwnerProps {
 
 /** Owner share of a Workspace row badge seat; rendering does not bind any Session. */
 export interface WorkspaceRowBadgeOwnerProps {
-  /** Workspace this row shows. */
+  /** Workspace this row shows (the primary Workspace when merged across hosts). */
   readonly workspaceId: WorkspaceId
+  /** All backing Workspace ids in this group (length > 1 for a merged multi-host repo). */
+  readonly mergedWorkspaceIds?: readonly WorkspaceId[] | undefined
+  /** All backing Workspace views in this group (primary first). */
+  readonly mergedWorkspaces?: readonly WorkspaceView[] | undefined
+  /** True when this group merges workspaces from more than one host/machine. */
+  readonly isMergedMultiHost?: boolean | undefined
+  /** True when every workspace in this group is remote (`cloud:*`). */
+  readonly isRemoteOnly?: boolean | undefined
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -194,7 +216,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * execution location. It also appears on a new Session before the first
      * message, in archived rows and in search results.
      */
-    'sidebar.session.row.badge': { kind: 'list'; scope: 'root'; owner: SessionRowScheduleOwnerProps }
+    'sidebar.session.row.badge': { kind: 'list'; scope: 'root'; owner: SessionRowBadgeOwnerProps }
     /**
      * Compact provenance badge right after a Workspace row's title in the sidebar
      * (e.g. cloud sandbox or online peer host). Return null for local Workspaces.

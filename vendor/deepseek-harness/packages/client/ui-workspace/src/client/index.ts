@@ -68,10 +68,12 @@ import { SessionTabBar, type SessionTabBarInjected } from './SessionTabBar.tsx'
 import { ShowArchivedListRow } from './ShowArchivedListRow.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type WorkspaceKey } from './locales.ts'
 
+export type { WorkspaceRemoteMetadata } from './tree.ts'
 export type { StartSessionOptions, UiWorkspace, WorkspaceDirectoryAction, OwnedSessionNavigationEntry } from './navigation.ts'
 export type {
   DirectoryFlowOwnerProps, DirectoryFlowSlotName, DirectoryPickingHooks, DirectoryPickingInjected,
   MenuOpenState, RowToast, SessionDragType, SessionRenameTarget, SessionRowOwnerProps, UseMenuOpenState, WorkspaceBrowserInjected,
+  SessionRowBadgeOwnerProps,
   SessionRowScheduleOwnerProps,
   WorkspaceRowBadgeOwnerProps,
   WorkspaceBrowserProps,
@@ -492,9 +494,17 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
     subscribe: listener => sessions.list.subscribe(listener),
   }
+  const livePeerDeleteSourceOnlyError = (): Error & { code: string } => {
+    const error = new Error('LIVE_PEER_DELETE_SOURCE_ONLY') as Error & { code: string }
+    error.code = 'LIVE_PEER_DELETE_SOURCE_ONLY'
+    return error
+  }
   const browserInjected = (): WorkspaceBrowserInjected => ({
     settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
-    requestSessionDelete: (sessionId, title) => { sessionDeleteRequest.set({ sessionId, title }) },
+    requestSessionDelete: (sessionId, title) => {
+      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) return
+      sessionDeleteRequest.set({ sessionId, title })
+    },
     settleSessionDelete: () => { sessionDeleteRequest.set(null) },
     dismissDirectoryActionFailure: () => { directoryActionFailure.set(null) },
     // Explicit group actions keep their target; unscoped New Session inherits
@@ -511,12 +521,20 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     requestSessionRename,
     notifyArchivedNotOpenable: () => { notify({ kind: 'archivedNotOpenable' }) },
     renameWorkspace: async (workspaceId, title) => { await workspaces.rename(workspaceId, title) },
-    deleteWorkspace: async (workspaceId) => { await uiWorkspace.deleteWorkspace(workspaceId) },
-    deleteSession: async (sessionId) => { await uiWorkspace.deleteSession(sessionId) },
+    deleteWorkspace: async (workspaceId) => {
+      const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
+      if (isLivePeerEntity(workspaceId, workspace)) throw livePeerDeleteSourceOnlyError()
+      await uiWorkspace.deleteWorkspace(workspaceId)
+    },
+    deleteSession: async (sessionId) => {
+      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) throw livePeerDeleteSourceOnlyError()
+      await uiWorkspace.deleteSession(sessionId)
+    },
     archiveSessionForBatch: async (sessionId, options) => {
       await uiWorkspace.archiveSession(sessionId, options)
     },
     deleteSessionForBatch: async (sessionId) => {
+      if (isLivePeerEntity(sessionId, sessions.list.getSnapshot().byId[sessionId])) throw livePeerDeleteSourceOnlyError()
       if (!workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)) {
         await uiWorkspace.archiveSession(sessionId)
       }

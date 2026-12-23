@@ -32,6 +32,10 @@ const { createDualBackendTransport } = require('./transport-mux.js');
 const { createDualFileUpload } = require('./upload-mux.js');
 const { AsyncQueue } = require('./stream-utils.js');
 const {
+  extractGitRemoteUrlFromConfigText,
+  normalizeGitRemoteUrl,
+} = require('./repo-grouping.js');
+const {
   isManagedBotOwnerTag,
   isStagingVisibility,
 } = require('./visibility.js');
@@ -146,12 +150,14 @@ module.exports = {
   decodeCloudId,
   encodeCloudEventId,
   encodeCloudId,
+  extractGitRemoteUrlFromConfigText,
   extractTargetFromCall,
   isHostGlobalEndpoint,
   isLivePeerSelfEcho,
   isPeerVirtualId,
   isManagedBotOwnerTag,
   isStagingVisibility,
+  normalizeGitRemoteUrl,
   parsePeerRawId,
   parsePeerVirtualId,
   rewritePayloadToRaw,

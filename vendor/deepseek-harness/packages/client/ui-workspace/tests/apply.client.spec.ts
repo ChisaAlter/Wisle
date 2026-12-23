@@ -1340,3 +1340,34 @@ it('BUG-D3: remote live-peer workspace & archived session menus disable delete w
   })
   expect(sessDeleteItem?.danger).not.toBe(true)
 })
+
+it('BUG-11: safe remote actions work on cloud:* live-peer sessions while destructive deletes & unsupported peer fork are guarded', async () => {
+  const b = await bench()
+  const peerWsId = 'cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~ws_1' as WorkspaceId
+  const peerSid = sid('cloud:spc_hub_qa:peer~mch_00000000000000000000000000001111~sess_active')
+  const archiveSpy = b.ctx.workspaces.archiveSession as ReturnType<typeof vi.fn>
+  b.setWorkspaces(workspaceState([{ ...workspace(peerWsId, [peerSid]), shareSource: 'live-peer' }], []))
+  b.setSessions(sessionState([{ ...summary(peerSid, 2), shareSource: 'live-peer' }]))
+  declare(b.slots, 'sidebar.workspaces')
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+
+  const sessMenu = b.ctx.contextMenus.resolve({
+    kind: 'session',
+    value: { sessionId: peerSid, displayTitle: 'Peer Active' },
+  })
+  await sessMenu.ready
+  const itemIds = sessMenu.source.getSnapshot().map(item => item.id)
+  expect(itemIds).toContain('session.pin/pin')
+  expect(itemIds).toContain('session.rename/rename')
+  expect(itemIds).toContain('session.archive/archive')
+  expect(itemIds).not.toContain('session.fork/fork')
+
+  // Guarded delete APIs never open dialogs, never archive peer sessions in batch delete, and fail with LIVE_PEER_DELETE_SOURCE_ONLY.
+  browser.requestSessionDelete(peerSid, 'Peer Active')
+  expect(browser.hooks.sessionDeleteRequest.getSnapshot()).toBeNull()
+  await expect(browser.deleteWorkspace(peerWsId)).rejects.toMatchObject({ code: 'LIVE_PEER_DELETE_SOURCE_ONLY' })
+  await expect(browser.deleteSession(peerSid)).rejects.toMatchObject({ code: 'LIVE_PEER_DELETE_SOURCE_ONLY' })
+  await expect(browser.deleteSessionForBatch(peerSid)).rejects.toMatchObject({ code: 'LIVE_PEER_DELETE_SOURCE_ONLY' })
+  expect(archiveSpy).not.toHaveBeenCalled()
+})

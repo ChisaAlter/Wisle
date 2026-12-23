@@ -17,6 +17,7 @@ import {
   sameAuthContext,
 } from './cloud-store-normalize.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+import { createPeerRefreshTracker } from './multiplexer-peer-refresh.js';
 import {
   isDeviceBlocked,
   normalizeDeviceState,
@@ -470,11 +471,28 @@ export function bootstrapCloudMultiplexer(options = {}) {
   let disposed = false;
   /** @type {(() => void) | null} */
   let offCloud = null;
+  /** @type {(() => void) | null} */
+  let offStore = null;
+
+  const peerRefresh = createPeerRefreshTracker({
+    refreshSessions: options.refreshSessions,
+    isDisposed: () => disposed,
+    hasActiveCloud: () => mux !== null && activeCloudBackends.length > 0,
+  });
 
   const getEffectiveState = () => {
     if (!store) return latestState;
     const snap = store.getSnapshot();
     return snap.loaded ? snap : latestState;
+  };
+
+  const getPeerState = () => {
+    const snap = store ? store.getSnapshot() : null;
+    const hasStoreDevices = Boolean(
+      (Array.isArray(snap?.serverDevices) && snap.serverDevices.length > 0)
+      || (Array.isArray(snap?.devices) && snap.devices.length > 0),
+    );
+    return hasStoreDevices ? snap : latestState;
   };
 
   const triggerReconnect = () => {
@@ -535,6 +553,11 @@ export function bootstrapCloudMultiplexer(options = {}) {
           const cur = getEffectiveState();
           return cur.machineId || cur.cloudShare?.machineId || cur.deviceState?.machineId || '';
         },
+        ...(typeof cloudApi?.resolveWorkspaceGitRemotes === 'function'
+          ? {
+            resolveWorkspaceGitRemotes: (/** @type {string[]} */ paths) => cloudApi.resolveWorkspaceGitRemotes({ paths }),
+          }
+          : {}),
         targetResolver: createTargetResolver(
           getEffectiveState,
           (ctx) => (typeof store?.matchCreateTargetOverride === 'function' ? store.matchCreateTargetOverride(ctx) : null),
@@ -612,6 +635,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
     }
     activeLocalBackend = null;
     attachedSignature = '';
+    peerRefresh.reset();
     restoreWindowGlobals(win, original);
     return true;
   };
@@ -668,12 +692,19 @@ export function bootstrapCloudMultiplexer(options = {}) {
     if (!wasActive) {
       attachMux(latestState);
       attachedSignature = nextSignature;
+      peerRefresh.snapshotPeers(getPeerState());
       triggerReconnect();
+      if (activeCloudBackends.length > 0) {
+        peerRefresh.schedule();
+      }
     } else if (prevSignature !== nextSignature) {
       const changedSpaceIds = attachMux(latestState);
       attachedSignature = nextSignature;
+      peerRefresh.snapshotPeers(getPeerState());
       reconnectChangedSpaces(changedSpaceIds);
-      void options.refreshSessions?.();
+      peerRefresh.runNow();
+    } else {
+      peerRefresh.observePeers(getPeerState());
     }
     return true;
   };
@@ -707,6 +738,14 @@ export function bootstrapCloudMultiplexer(options = {}) {
     offCloud = typeof unsub === 'function' ? unsub : null;
   }
 
+  if (store && typeof store.subscribe === 'function') {
+    const unsub = store.subscribe(() => {
+      if (disposed || !mux) return;
+      peerRefresh.observePeers(getPeerState());
+    });
+    offStore = typeof unsub === 'function' ? unsub : null;
+  }
+
   return {
     isActive: () => mux !== null,
     getMux: () => mux,
@@ -714,9 +753,14 @@ export function bootstrapCloudMultiplexer(options = {}) {
     sync,
     dispose: () => {
       disposed = true;
+      peerRefresh.cancel();
       if (offCloud) {
         offCloud();
         offCloud = null;
+      }
+      if (offStore) {
+        offStore();
+        offStore = null;
       }
       detachMux();
     },

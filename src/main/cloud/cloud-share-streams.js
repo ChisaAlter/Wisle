@@ -23,6 +23,7 @@ const {
   readFileNoFollowSync,
 } = require('./crypto-envelope');
 const { EXCLUDED_LOCAL_ONLY_CODE } = require('./cloud-share-exclusions');
+const { resolveGitRemoteKeyForDir } = require('./git-remote-key');
 const {
   TUNNEL_FRAME_TYPES,
   buildCatalogSyncFrame,
@@ -79,21 +80,50 @@ function slimCatalogSessionItem(session) {
 }
 
 /**
- * Extract compact workspace metadata for ephemeral gateway RAM catalog.
+ * Normalize an ISO timestamp string or epoch ms into a valid ISO 8601 string so
+ * `Date.parse(ws.createdAt)` / `Date.parse(ws.updatedAt)` is never `NaN` (BUG-07).
+ * @param {unknown} value
+ * @param {string} fallbackIso
+ * @returns {string}
+ */
+function normalizeIsoTimestamp(value, fallbackIso) {
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return value.trim();
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return new Date(value).toISOString();
+  }
+  return fallbackIso;
+}
+
+/**
+ * Extract compact workspace metadata for ephemeral gateway RAM catalog,
+ * preserving valid ISO `createdAt`/`updatedAt` (BUG-07) and attaching `gitRemoteKey` (Scheme A).
  * @param {Record<string, any>} ws
  * @param {Set<string>} allowedSessionIds
  * @param {Record<string, unknown>} provenance
+ * @param {() => number} [now]
  */
-function buildCatalogWorkspaceSummary(ws, allowedSessionIds, provenance) {
+function buildCatalogWorkspaceSummary(ws, allowedSessionIds, provenance, now = () => Date.now()) {
   const workspaceId = cleanStr(ws.workspaceId || ws.id);
+  const wsPath = typeof ws.path === 'string' ? ws.path : '';
   const sessionIds = Array.isArray(ws.sessionIds)
     ? ws.sessionIds.filter((id) => typeof id === 'string' && allowedSessionIds.has(id))
     : [];
+  const fallbackIso = new Date(now()).toISOString();
+  const createdAt = normalizeIsoTimestamp(ws.createdAt ?? ws.createdAtMs ?? ws.updatedAt ?? ws.updatedAtMs, fallbackIso);
+  const updatedAt = normalizeIsoTimestamp(ws.updatedAt ?? ws.updatedAtMs ?? createdAt, fallbackIso);
+  const explicitKey = cleanStr(ws.gitRemoteKey);
+  const gitRemoteKey = explicitKey || (wsPath ? resolveGitRemoteKeyForDir(wsPath) : null);
   return {
     workspaceId,
     title: typeof ws.title === 'string' ? ws.title : (typeof ws.name === 'string' ? ws.name : ''),
-    path: typeof ws.path === 'string' ? ws.path : '',
+    path: wsPath,
     sessionIds,
+    createdAt,
+    updatedAt,
+    ...(gitRemoteKey ? { gitRemoteKey } : {}),
     ...provenance,
   };
 }
@@ -190,12 +220,47 @@ function filterVisibleCatalogEntries(exclusionsStore, workspaces, sessions, bots
   return { visibleWorkspaces, visibleSessions, visibleBots };
 }
 
-/** @param {Record<string, any>} session @param {Set<string>} visibleWorkspaceIds @param {string} scratchCwd @param {Record<string, unknown>} provenance @returns {Record<string, any>} */
-function formatCatalogSession(session, visibleWorkspaceIds, scratchCwd, provenance) {
+/**
+ * Collect all sessionIds claimed by any workspace's `sessionIds` list (BUG-16).
+ * @param {Array<Record<string, any>>} workspaces
+ * @returns {Set<string>}
+ */
+function collectClaimedWorkspaceSessionIds(workspaces) {
+  /** @type {Set<string>} */
+  const claimed = new Set();
+  for (const ws of workspaces || []) {
+    if (!isRecord(ws) || !Array.isArray(ws.sessionIds)) continue;
+    for (const sid of ws.sessionIds) {
+      const clean = cleanStr(sid);
+      if (clean) claimed.add(clean);
+    }
+  }
+  return claimed;
+}
+
+/**
+ * Format a session entry for catalog sync/delta.
+ * BUG-16: a session is scratch ONLY if it is NOT claimed by any workspace (`claimedSessionIds`
+ * or visible `workspaceId`) AND (`!cwd || cwd === scratchCwd`).
+ * @param {Record<string, any>} session
+ * @param {Set<string>} visibleWorkspaceIds
+ * @param {Set<string>} claimedSessionIds
+ * @param {string} scratchCwd
+ * @param {Record<string, unknown>} provenance
+ * @returns {Record<string, any>}
+ */
+function formatCatalogSession(session, visibleWorkspaceIds, claimedSessionIds, scratchCwd, provenance) {
   const slim = slimCatalogSessionItem(session);
+  const sid = cleanStr(slim.sessionId || slim.id);
   const cwd = cleanStr(slim.cwd);
   const wid = cleanStr(slim.workspaceId);
-  const isScratch = Boolean(slim.isScratch || (scratchCwd && cwd === scratchCwd) || (!wid && (!cwd || cwd === scratchCwd)));
+  const isClaimedByWorkspace = Boolean(
+    (sid && claimedSessionIds.has(sid))
+    || (wid && visibleWorkspaceIds.has(wid)),
+  );
+  const isScratch = !isClaimedByWorkspace && Boolean(
+    !cwd || (scratchCwd && cwd === scratchCwd),
+  );
   return {
     ...slim,
     ...(wid && !visibleWorkspaceIds.has(wid) ? { workspaceId: '' } : {}),
@@ -245,15 +310,16 @@ function buildBoundedCatalogSyncFrame(input) {
     input.exclusionsStore, input.workspaces, input.sessions, input.bots,
   );
   const visibleWorkspaceIds = new Set(visibleWorkspaces.map((w) => cleanStr(w.workspaceId || w.id)));
+  const claimedSessionIds = collectClaimedWorkspaceSessionIds(input.workspaces);
   const truncated = visibleWorkspaces.length > maxWorkspaces
     || visibleSessions.length > maxSessions
     || visibleBots.length > maxBots;
 
   const cappedSessions = visibleSessions.slice(0, maxSessions)
-    .map((s) => formatCatalogSession(s, visibleWorkspaceIds, scratchCwd, provenance));
+    .map((s) => formatCatalogSession(s, visibleWorkspaceIds, claimedSessionIds, scratchCwd, provenance));
   const allowedSessionIds = new Set(cappedSessions.map((s) => cleanStr(s.sessionId || s.id)));
   const cappedWorkspaces = visibleWorkspaces.slice(0, maxWorkspaces)
-    .map((w) => buildCatalogWorkspaceSummary(w, allowedSessionIds, provenance));
+    .map((w) => buildCatalogWorkspaceSummary(w, allowedSessionIds, provenance, now));
   const cappedBots = visibleBots.slice(0, maxBots).map((b) => buildCatalogBotSummary(b, provenance));
 
   const frame = buildCatalogSyncFrame({
@@ -692,6 +758,9 @@ module.exports = {
   MAX_CATALOG_SESSIONS,
   MAX_CATALOG_BOTS,
   buildBoundedCatalogSyncFrame,
+  buildCatalogWorkspaceSummary,
+  collectClaimedWorkspaceSessionIds,
+  formatCatalogSession,
   filterDshBotsEvent,
   consumeDshBotsEventsSse,
   createCloudShareStreamMultiplexer,

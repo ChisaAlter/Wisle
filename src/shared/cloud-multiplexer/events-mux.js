@@ -288,6 +288,8 @@ function createEventsMultiplexer(options) {
   const stateListeners = new Set();
   /** @type {Set<AsyncQueue<unknown>>} */
   const activeVirtualQueues = new Set();
+  /** @type {Set<(frame: Record<string, unknown>) => void>} */
+  const activeVirtualEmitters = new Set();
   /** @type {Set<{ spaceId: string, abort: () => void }>} */
   const activeCloudPumps = new Set();
   let disposed = false;
@@ -504,6 +506,7 @@ function createEventsMultiplexer(options) {
       }
       queue.push(frame);
     };
+    activeVirtualEmitters.add(emitFromCloud);
 
     const ensureCloudPumps = () => {
       if (localSignal.aborted || disposed) return;
@@ -540,6 +543,7 @@ function createEventsMultiplexer(options) {
         else queue.fail(error);
       } finally {
         wakeWaiters.delete(wakeListener);
+        activeVirtualEmitters.delete(emitFromCloud);
         localCleanup.abort();
         localCleanup.dispose();
         activeVirtualQueues.delete(queue);
@@ -548,6 +552,7 @@ function createEventsMultiplexer(options) {
 
     return queue.iterate(localSignal, () => {
       wakeWaiters.delete(wakeListener);
+      activeVirtualEmitters.delete(emitFromCloud);
       localCleanup.abort();
       localCleanup.dispose();
       activeVirtualQueues.delete(queue);
@@ -598,13 +603,18 @@ function createEventsMultiplexer(options) {
   }
 
   /**
-   * Inject a synthetic `$events` frame (e.g. post-reconnect incremental cloud session updates)
-   * into all open virtual `$events` streams.
+   * Inject a synthetic `$events` frame (e.g. cold-start or post-reconnect incremental cloud
+   * session updates) into all open virtual `$events` streams without ever overtaking local `ready`.
    * @param {Record<string, unknown>} frame
    */
   function pushSyntheticFrame(frame) {
-    for (const queue of activeVirtualQueues) {
-      queue.push(frame);
+    if (disposed || !isPlainRecord(frame)) return;
+    for (const emit of [...activeVirtualEmitters]) {
+      try {
+        emit(frame);
+      } catch {
+        /* Isolate synthetic catch-up emission from stream teardown races. */
+      }
     }
   }
 
@@ -705,6 +715,7 @@ function createEventsMultiplexer(options) {
     disposed = true;
     for (const pump of activeCloudPumps) pump.abort();
     wakeAll();
+    activeVirtualEmitters.clear();
     for (const queue of activeVirtualQueues) queue.end();
     activeCloudClientIds.clear();
     pendingCloudEvents.clear();

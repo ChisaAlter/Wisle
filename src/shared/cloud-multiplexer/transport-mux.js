@@ -72,6 +72,7 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
  * @property {() => string | null | undefined} [getSelfMachineId]
  * @property {string | null} [activeSpaceId]
  * @property {() => string | null | undefined} [getActiveSpaceId]
+ * @property {(paths: string[]) => Promise<Record<string, string | null> | { remotes?: Record<string, string | null> }> | Record<string, string | null> | { remotes?: Record<string, string | null> }} [resolveWorkspaceGitRemotes]
  * @property {ReturnType<typeof createEventsMultiplexer>} [eventsMux]
  * @property {number} [cloudListTimeoutMs]
  * @property {number} [backoffBaseMs]
@@ -228,6 +229,7 @@ function createDualBackendTransport(options) {
     eventsMux,
     visibility,
     selfEcho,
+    resolveWorkspaceGitRemotes: options.resolveWorkspaceGitRemotes,
     cloudListTimeoutMs: options.cloudListTimeoutMs,
     backoffBaseMs: options.backoffBaseMs,
     backoffFactor: options.backoffFactor,
@@ -596,6 +598,7 @@ function createDualBackendTransport(options) {
       eventsMux,
       getCloudClientId: (/** @type {string | undefined} */ spaceId) => eventsMux.getCloudClientId(spaceId),
       getCloudState: (/** @type {string | undefined} */ spaceId) => eventsMux.getCloudState(spaceId),
+      getCloudWorkspaceReadiness: () => aggregators.getCloudWorkspaceReadiness(),
       notifyCloudAvailable: (/** @type {string | undefined} */ spaceId) => eventsMux.notifyCloudAvailable(spaceId),
       reconnectCloud: (/** @type {string | undefined} */ spaceId) => eventsMux.reconnectCloud(spaceId),
       router,

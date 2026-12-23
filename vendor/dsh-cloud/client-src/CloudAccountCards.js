@@ -9,6 +9,7 @@ import {
   Button,
   IconSettingsOutlineRegular,
   IconUserOutlineMedium,
+  Switch,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { CloudLinkedServersPanel } from './CloudLinkedServersPanel.js';
@@ -239,20 +240,16 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
         h(Tag, { tone: statusTone, 'data-cloud-share-status': statusAttr }, statusLabel),
       ),
       h(
-        'button',
-        {
-          type: 'button',
-          role: 'switch',
-          'aria-checked': enabled,
-          'aria-label': t('cloudShare.title'),
-          className: 'dshc-shareSwitch',
-          'data-cloud-action': 'toggle-cloud-share',
+        'span',
+        { 'data-cloud-action': 'toggle-cloud-share' },
+        h(Switch, {
+          checked: enabled,
           disabled: Boolean(state.busy || !supported),
-          onClick: () => {
-            void cloudStore.cloudShareSet?.({ enabled: !enabled, preventSleep, preventSuspendWhenSharing: preventSleep });
+          label: t('cloudShare.title'),
+          onChange: (/** @type {boolean} */ next) => {
+            void cloudStore.cloudShareSet?.({ enabled: next, preventSleep, preventSuspendWhenSharing: preventSleep });
           },
-        },
-        h('span', { className: 'dshc-shareSwitchThumb', 'aria-hidden': 'true' }),
+        }),
       ),
     ),
     h('div', { className: 'dshc-caption' }, t('cloudShare.desc')),
@@ -265,18 +262,17 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
       : null,
     supported && enabled
       ? h(
-        'label',
-        { className: 'dshc-checkLabel', 'data-cloud-action': 'toggle-prevent-sleep' },
-        h('input', {
-          type: 'checkbox',
+        'div',
+        { className: 'dshc-rowBetween', 'data-cloud-action': 'toggle-prevent-sleep' },
+        h('span', { className: 'dshc-caption' }, t('cloudShare.preventSleep')),
+        h(Switch, {
           checked: preventSleep,
           disabled: Boolean(state.busy),
-          onChange: (/** @type {any} */ e) => {
-            const checked = Boolean(e?.target?.checked);
-            void cloudStore.cloudShareSet?.({ enabled: true, preventSleep: checked, preventSuspendWhenSharing: checked });
+          label: t('cloudShare.preventSleep'),
+          onChange: (/** @type {boolean} */ next) => {
+            void cloudStore.cloudShareSet?.({ enabled: true, preventSleep: next, preventSuspendWhenSharing: next });
           },
         }),
-        h('span', null, t('cloudShare.preventSleep')),
       )
       : null,
   );
@@ -303,12 +299,16 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
       h('div', { className: 'dshc-row' },
         h('span', { className: 'dshc-fieldLabel' }, t('profileSync.title')),
         h(Tag, { tone: 'outline', 'data-profile-sync-status': statusAttr }, statusLabel)),
-      h('button', {
-        type: 'button', role: 'switch', 'aria-checked': enabled, 'aria-label': t('profileSync.title'),
-        className: 'dshc-shareSwitch', 'data-cloud-action': 'toggle-profile-sync',
-        disabled: Boolean(state.busy || syncing || (!enabled && !hubReady)),
-        onClick: () => { void cloudStore.cloudProfileSyncSet?.({ enabled: !enabled }); },
-      }, h('span', { className: 'dshc-shareSwitchThumb', 'aria-hidden': 'true' }))),
+      h('span', { 'data-cloud-action': 'toggle-profile-sync' },
+        h(Switch, {
+          checked: enabled,
+          disabled: Boolean(state.busy || syncing || (!enabled && !hubReady)),
+          loading: syncing,
+          label: t('profileSync.title'),
+          onChange: (/** @type {boolean} */ next) => {
+            void cloudStore.cloudProfileSyncSet?.({ enabled: next });
+          },
+        }))),
     h('div', { className: 'dshc-caption' }, t('profileSync.desc')),
     !hubReady && !enabled ? h('div', { className: 'dshc-caption', 'data-profile-sync-hub-unavailable': 'true' }, t('profileSync.hubUnavailable')) : null,
     ps.lastError ? h('div', { className: 'dshc-error', 'data-profile-sync-error': 'true' }, ps.lastError) : null,
@@ -343,7 +343,7 @@ function resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, 
   const deviceId = String(rec.deviceId || rec.id || idx);
   const machineId = String(rec.machineId || '').trim();
   const rawName = String(rec.alias || rec.name || rec.hostname || deviceId);
-  const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices);
+  const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices, [machineId, deviceId]);
   const isCurrent = isCurrentAccountDevice(rec, deviceId, machineId, currentDeviceId, currentMachineId);
   const online = isCurrent ? Boolean(state.tunnelConnected || isDeviceOnline(rec)) : isDeviceOnline(rec);
   const isSharing = isDeviceActivelySharing(rec, online, isCurrent, localSharing);

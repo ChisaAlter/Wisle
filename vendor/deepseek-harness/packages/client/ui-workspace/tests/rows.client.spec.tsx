@@ -1607,7 +1607,12 @@ describe('session row decoration seats', () => {
       cardLayout={cardLayout} renderSlot={renderSlot} t={t} />)
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.leading', expect.anything())
     expect(renderSlot).not.toHaveBeenCalledWith('sidebar.session.row.trailing', expect.anything())
-    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
+    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', {
+      sessionId: idle.id,
+      cardLayout,
+      isMergedMultiHost: false,
+      isRemoteOnly: false,
+    })
     expect(screen.getByRole('treeitem').querySelectorAll('[data-seat="sidebar.session.row.badge"]')).toHaveLength(1)
   })
 
@@ -1621,7 +1626,12 @@ describe('session row decoration seats', () => {
     const badge = screen.getByRole('treeitem').querySelector('[data-seat="sidebar.session.row.badge"]')
     expect(badge?.parentElement?.previousElementSibling?.textContent).toBe('Idle Session')
     expect(badge?.nextElementSibling?.textContent).toBe('刚刚')
-    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
+    expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', {
+      sessionId: idle.id,
+      cardLayout: false,
+      isMergedMultiHost: false,
+      isRemoteOnly: false,
+    })
   })
 
   it('renders the schedule section between the relative time and the trailing status line', () => {

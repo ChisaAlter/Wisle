@@ -29,36 +29,21 @@ import {
 
 const SHARE_STYLE_ID = 'dsh-cloud-share';
 const SHARE_CSS = `
-.dshc-wsBadge {
+.dshc-wsCloudIcon {
   display: inline-flex;
   align-items: center;
-  width: fit-content;
-  flex: 0 1 auto;
-  align-self: center;
-  min-width: 0;
-  max-width: 112px;
-  margin-left: 6px;
-  padding: 1px 5px 2px;
-  border-radius: 4px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   vertical-align: middle;
 }
-[data-slot='sidebar.workspace.row.badge'] .dshc-wsBadge {
-  margin-left: 0;
+.dshc-wsCloudIcon > svg {
+  flex: none;
 }
-.dshc-wsBadgeText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dshc-wsCloudIconOffline {
+  opacity: 0.55;
 }
 .dshc-peerOfflineBanner {
   position: fixed;
@@ -97,43 +82,6 @@ const SHARE_CSS = `
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsw-alias-bg-layer-1);
 }
-.dshc-shareSwitch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  width: 34px;
-  height: 20px;
-  padding: 2px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-skeleton);
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.dshc-shareSwitch[aria-checked='true'] {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-primary);
-}
-.dshc-shareSwitch:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.dshc-shareSwitch:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-.dshc-shareSwitchThumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: var(--dsw-alias-label-primary-foreground);
-  transform: translateX(0);
-  transition: transform 140ms ease;
-}
-.dshc-shareSwitch[aria-checked='true'] .dshc-shareSwitchThumb {
-  transform: translateX(14px);
-}
 .dshc-accountDeviceRow {
   padding: 10px 12px;
 }
@@ -168,9 +116,6 @@ const SHARE_CSS = `
 .dshc-launcherShareRow:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dshc-shareSwitch, .dshc-shareSwitchThumb { transition: none; }
 }
 `;
 
@@ -403,6 +348,11 @@ export function apply(ctx) {
     ctx.inject(['sessions'], (scope) => {
       scope.effect(() => {
         injectedSessions = scope.sessions || safeGetService(scope, 'sessions');
+        if (muxBootSynced && muxBridge.isActive()) {
+          void Promise.resolve(injectedSessions?.refresh?.()).catch(() => {
+            /* Ignore transient session refresh failure when sessions service mounts late. */
+          });
+        }
         return () => { injectedSessions = null; };
       }, 'dsh-cloud: sessions');
     });

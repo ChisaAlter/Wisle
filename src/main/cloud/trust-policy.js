@@ -17,8 +17,15 @@ const OWNER_LIVE_SHARE_ATTESTATION_SCHEME = 'wisle-owner-live-share-run-v1';
 
 const OWNER_LIVE_SHARE_RUN_METHODS = Object.freeze(new Set([
   'host.session.create',
+  'host.session.ensureBlank',
   'host.session.prompt',
   'host.session.cancel',
+  'host.session.rename',
+  'host.workspace.pinSession',
+  'host.workspace.unpinSession',
+  'host.workspace.archiveSession',
+  'host.workspace.unarchiveSession',
+  'host.sessionStatus.mark',
   'host.events.result',
   'host.dshBots.mutate',
 ]));
@@ -39,7 +46,11 @@ const RUN_METHODS = new Set([
   'handoff_capture', 'handoff_restore', 'handoff_release',
   'dev_loop_start', 'dev_loop_stop', 'ports.forward', 'ports.close',
   'git.commit', 'git.checkout', 'git.stage_patch', 'git.unstage_patch',
-  'host.session.create', 'host.session.prompt', 'host.session.cancel',
+  'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
+  'host.session.rename',
+  'host.workspace.pinSession', 'host.workspace.unpinSession',
+  'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
+  'host.sessionStatus.mark',
   'host.events.result', 'host.dshBots.mutate',
 ]);
 
@@ -754,6 +765,7 @@ function verifyRequestWorkspacePath(authority, request, tier) {
 module.exports = {
   MAX_STANDING_GRANT_TTL_MS,
   OWNER_LIVE_SHARE_ATTESTATION_SCHEME,
+  OWNER_LIVE_SHARE_RUN_METHODS,
   READ_ONLY_METHODS,
   classifyInboundAction,
   isTierSpoofed,

@@ -553,20 +553,20 @@ test('session locations use cached session mirrors and never misattribute missin
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.length, 1);
 
-  // Local cwd and missing cwd (undefined) both stay Local even while an SSH machine is active.
+  // Local cwd and missing cwd (undefined) stay Local on tabs and silent (null) on sidebar rows even while SSH is active.
   cwd = '/work/local';
   assert.equal(h.renderTree(Tab, props).props.title, 'Local · local-mac');
-  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+  assert.equal(h.renderTree(Badge, props), null);
   cwd = undefined;
   assert.equal(h.renderTree(Tab, props).props.title, 'Local · local-mac');
-  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+  assert.equal(h.renderTree(Badge, props), null);
 
   // Non-OK mirror lookup is NOT cached, so a subsequent mount retries and succeeds.
   cwd = '/work/remote-workspaces/transient-mirror/repo';
   h.resetHooks();
   h.renderTree(Badge, props);
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.renderTree(Badge, props).props['data-cloud-badge'], 'local');
+  assert.equal(h.renderTree(Badge, props), null);
   h.resetHooks();
   h.renderTree(Badge, props);
   await new Promise(resolve => setImmediate(resolve));
@@ -978,15 +978,23 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   );
 
   // Session locations stay independent of the next conversation's machine selector.
+  // Sidebar rows stay icon-only (zero inline text) with rich tooltips; local rows return null.
   store.recordSessionTarget('cloud:sp-1:s-hybrid', 'cloud-local-target', { deviceId: 'dev-1' });
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端 · 待确认');
+  const unconfirmedBadge = h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t });
+  assert.equal(textOf(unconfirmedBadge), '');
+  assert.equal(unconfirmedBadge.props['data-cloud-badge'], 'cloud-unconfirmed');
+  assert.equal(unconfirmedBadge.props.title, '云端 · 待确认 · 环境待确认');
   store.recordSessionTarget('cloud:sp-1:s-box', 'cloud-sandbox');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端 · 本机');
-  const localBadge = h.renderTree(Badge, { sessionId: 'loc-1', t });
-  assert.equal(textOf(localBadge), '本地');
-  assert.equal(localBadge.children[0].props.width, 14);
-  assert.equal(localBadge.props['data-cloud-badge'], 'local');
+  const sandboxRowBadge = h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t });
+  assert.equal(textOf(sandboxRowBadge), '');
+  assert.equal(sandboxRowBadge.props['data-cloud-badge'], 'cloud-sandbox');
+  assert.equal(sandboxRowBadge.children[0].props.width, 13);
+  assert.equal(sandboxRowBadge.props.title, '云端沙箱 · Workspace One');
+  const hybridRowBadge = h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t });
+  assert.equal(textOf(hybridRowBadge), '');
+  assert.equal(hybridRowBadge.props['data-cloud-badge'], 'cloud-local');
+  assert.equal(hybridRowBadge.props.title, '云端 · 本机 · 本机执行');
+  assert.equal(h.renderTree(Badge, { sessionId: 'loc-1', t }), null);
   assert.equal(h.renderTree(Badge, { sessionId: '', t }), null);
 
   h.resetHooks();
@@ -2739,9 +2747,10 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   const locationProps = { useCloudState: () => store.getSnapshot() };
   const row = loaded.createSessionRowBadge(locationProps);
   const tab = loaded.createSessionRowBadge({ ...locationProps, tab: true });
+  assert.equal(h.renderTree(row, { sessionId: 'loc-1', t }), null);
+  assert.equal(h.renderTree(tab, { sessionId: 'loc-1', t }).props.title, '本地 · AYASE');
   for (const component of [row, tab]) {
-    assert.equal(h.renderTree(component, { sessionId: 'loc-1', t }).props.title, '本地 · AYASE');
-    assert.equal(h.renderTree(component, { sessionId: 'cloud:sp-1:ses-1', t }).props.title, '云端 · Space One');
+    assert.equal(h.renderTree(component, { sessionId: 'cloud:sp-1:ses-1', t }).props.title, '云端沙箱 · Space One');
     assert.equal(h.renderTree(component, { sessionId: 'cloud:sp-1:ses-mac', t }).props.title, '云端 · 设备 · Mac Studio');
   }
 
@@ -3522,7 +3531,9 @@ test('Unified bidirectional switch routes ordinary & managed bot sessions via st
 
   const badgeTree = h.renderTree(RowBadge, { sessionId: 'cloud:sp-1:ses-direct-1', t });
   assert.equal(badgeTree.props['data-cloud-badge'], 'cloud-sandbox');
-  assert.equal(textOf(badgeTree), '云端');
+  assert.equal(badgeTree.props.className, 'dshc-sessionCloudIcon');
+  assert.equal(textOf(badgeTree), '');
+  assert.equal(badgeTree.props.title, '云端沙箱 · Ayase Personal');
 
   // 2) Cloud conversation switches directly back to local via startCloudSwitch
   switchOutcome = {

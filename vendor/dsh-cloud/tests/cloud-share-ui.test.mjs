@@ -52,7 +52,14 @@ function loadBundledClient() {
     Input: (p) => reactMock.createElement('input', p),
     StateDot: (p) => reactMock.createElement('span', { 'data-dot': p.state }),
     Tag: (p) => reactMock.createElement('span', { 'data-tag': p.tone, ...p }, ...(Array.isArray(p.children) ? p.children : [p.children])),
-    Switch: (p) => reactMock.createElement('button', { role: 'switch', 'aria-checked': p.checked, onClick: () => p.onChange?.(!p.checked) }),
+    Switch: (p) => reactMock.createElement('button', {
+      type: 'button',
+      role: 'switch',
+      'aria-checked': p.checked,
+      'aria-label': p.label,
+      disabled: Boolean(p.disabled || p.loading),
+      onClick: () => p.onChange?.(!p.checked),
+    }),
     Checkbox: (p) => reactMock.createElement('input', { type: 'checkbox', checked: Boolean(p.checked), onChange: (e) => p.onChange?.(Boolean(e?.target?.checked)) }),
     SettingsSelect: (p) => reactMock.createElement('select', p),
     SegmentedControl: (p) => reactMock.createElement('div', { role: 'tablist' }),
@@ -454,22 +461,59 @@ test('bundled UI renders WorkspaceRowBadge, duplicate device suffix, workspace e
     cloudShareSetExclusion: async (payload) => { exclusionCalls.push(payload); return { ok: true }; },
   };
 
-  // 1) CloudWorkspaceRowBadge: null for local, 云端 for sandbox, 云端 · MacBook Pro · a3f9 for duplicate-named live-peer
+  // 1) CloudWorkspaceRowBadge: null for local & local-primary merged multi-host;
+  //    monochrome 14px Cloud SVG icon (NO text pill!) + rich tooltip for sandbox & live-peer
   const WsBadge = mod.createWorkspaceRowBadge({ useCloudState });
   assert.equal(renderTree(WsBadge, { workspaceId: 'ws-local', t }), null);
-  const sandboxBadge = renderTree(WsBadge, { workspaceId: 'cloud:sp-hub:ws-sb', t });
+  assert.equal(renderTree(WsBadge, { workspaceId: 'cloud:sp-hub:ws-sb', isMergedMultiHost: true, isRemoteOnly: false, t }), null);
+  const sandboxBadge = renderTree(WsBadge, {
+    workspaceId: 'cloud:sp-hub:ws-sb',
+    workspace: { workspaceId: 'cloud:sp-hub:ws-sb', path: '/workspace/demo' },
+    t,
+  });
+  assert.equal(sandboxBadge.props.className, 'dshc-wsCloudIcon');
   assert.equal(sandboxBadge.props['data-cloud-workspace-badge'], 'cloud-sandbox');
-  assert.equal(textOf(sandboxBadge), '云端');
+  assert.equal(textOf(sandboxBadge), '');
+  assert.equal(sandboxBadge.children.length, 1);
+  assert.equal(sandboxBadge.children[0].type, 'svg');
+  assert.equal(sandboxBadge.children[0].props.width, 14);
+  assert.equal(sandboxBadge.props.title, '云端沙箱 · Personal · /workspace/demo');
 
   const peerWsId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000a3f9~ws-1';
   const peerBadge = renderTree(WsBadge, {
     workspaceId: peerWsId,
-    workspace: { workspaceId: peerWsId, shareSource: 'live-peer', originMachineId: 'mch_0000000000000000000000000000a3f9', originHostName: 'MacBook Pro', originPlatform: 'darwin' },
+    workspace: {
+      workspaceId: peerWsId,
+      path: '/Users/alice/Wisle',
+      shareSource: 'live-peer',
+      originMachineId: 'mch_0000000000000000000000000000a3f9',
+      originHostName: 'MacBook Pro',
+      originPlatform: 'darwin',
+    },
     t,
   });
+  assert.equal(peerBadge.props.className, 'dshc-wsCloudIcon');
   assert.equal(peerBadge.props['data-cloud-workspace-badge'], 'cloud-live-peer');
-  assert.equal(textOf(peerBadge), '云端 · MacBook Pro · a3f9');
-  assert.equal(peerBadge.props.title, 'MacBook Pro · a3f9 · macOS · 在线');
+  assert.equal(textOf(peerBadge), '');
+  assert.equal(peerBadge.children[0].type, 'svg');
+  assert.equal(peerBadge.children[0].props.width, 14);
+  assert.equal(peerBadge.props.title, 'MacBook Pro · a3f9 · macOS · 在线 · /Users/alice/Wisle');
+
+  const offlinePeerWsId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000b7e2~ws-2';
+  const offlinePeerBadge = renderTree(WsBadge, {
+    workspaceId: offlinePeerWsId,
+    workspace: {
+      workspaceId: offlinePeerWsId,
+      shareSource: 'live-peer',
+      originMachineId: 'mch_0000000000000000000000000000b7e2',
+      originHostName: 'MacBook Pro',
+      originPlatform: 'darwin',
+    },
+    t,
+  });
+  assert.equal(offlinePeerBadge.props.className, 'dshc-wsCloudIcon dshc-wsCloudIconOffline');
+  assert.equal(textOf(offlinePeerBadge), '');
+  assert.equal(offlinePeerBadge.props.title, 'MacBook Pro · b7e2 · macOS · 离线');
 
   // 2) target: 'workspace' context menu contribution
   const controller = mod.createCloudSessionController({ cloudStore, translate: t });
@@ -521,13 +565,20 @@ test('bundled UI renders WorkspaceRowBadge, duplicate device suffix, workspace e
   // 4) AccountCard top-level Cloud Share toggle + promoted same-account devices status
   const AccountSection = mod.createCloudAccountSection({ cloudStore, useCloudState });
   const accTree = renderTree(AccountSection, { t });
-  const shareToggle = findAll(accTree, (n) => n.props?.['data-cloud-action'] === 'toggle-cloud-share')[0];
+  const shareToggleWrap = findAll(accTree, (n) => n.props?.['data-cloud-action'] === 'toggle-cloud-share')[0];
+  const shareToggle = shareToggleWrap && findAll(shareToggleWrap, (n) => n.props?.role === 'switch')[0];
   assert.ok(shareToggle, 'expected top-level Cloud Share switch');
   assert.equal(shareToggle.props.role, 'switch');
   assert.equal(shareToggle.props['aria-checked'], true);
   shareToggle.props.onClick();
   assert.deepEqual({ ...shareSetCalls[0] }, { enabled: false, preventSleep: false, preventSuspendWhenSharing: false });
-  assert.ok(findAll(accTree, (n) => n.props?.['data-cloud-action'] === 'toggle-prevent-sleep')[0], 'expected preventSleep checkbox when enabled');
+  const preventSleepWrap = findAll(accTree, (n) => n.props?.['data-cloud-action'] === 'toggle-prevent-sleep')[0];
+  const preventSleepToggle = preventSleepWrap && findAll(preventSleepWrap, (n) => n.props?.role === 'switch')[0];
+  assert.ok(preventSleepToggle, 'expected preventSleep switch when enabled');
+  assert.equal(preventSleepToggle.props.role, 'switch');
+  assert.equal(preventSleepToggle.props['aria-checked'], false);
+  preventSleepToggle.props.onClick();
+  assert.deepEqual({ ...shareSetCalls[1] }, { enabled: true, preventSleep: true, preventSuspendWhenSharing: true });
   const promotedDevices = findAll(accTree, (n) => n.props?.['data-cloud-section'] === 'account-devices')[0];
   assert.ok(promotedDevices, 'expected promoted top-level same-account devices list');
   assert.ok(textOf(promotedDevices).includes('MacBook Pro · a3f9'));
@@ -787,11 +838,159 @@ test('BUG-E2: PeerOfflineOverlayBanner renders after api-session/removed deletes
   assert.equal(onlineDots[0].props.className, 'dshc-machineDot dshc-machineDotOnline', 'recovered online peer session restores green dot');
 });
 
-test('BUG-E3 & BUG-E4: bundled CSS constrains .dshc-rowLocation and .dshc-wsBadge to single-line truncated pills', () => {
+test('BUG-01 & BUG-02: bundled CSS replaces text pills with clean monochrome .dshc-wsCloudIcon and .dshc-sessionCloudIcon', () => {
   const bundle = fs.readFileSync(path.join(PLUGIN_ROOT, 'client/client.js'), 'utf8');
-  assert.match(bundle, /\.dshc-rowLocation\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;[^}]*max-width:\s*112px;[^}]*overflow:\s*hidden;/s);
-  assert.match(bundle, /\.dshc-rowLocation\s*>\s*span\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
-  assert.match(bundle, /\.dshc-wsBadge\s*\{[^}]*width:\s*fit-content;[^}]*flex:\s*0 1 auto;[^}]*align-self:\s*center;[^}]*max-width:\s*112px;[^}]*padding:\s*1px 5px 2px;[^}]*border-radius:\s*4px;/s);
+  assert.doesNotMatch(bundle, /\.dshc-wsBadge\s*\{/);
+  assert.doesNotMatch(bundle, /\.dshc-wsBadgeText\s*\{/);
+  assert.match(bundle, /\.dshc-wsCloudIcon\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*flex:\s*none;[^}]*color:\s*var\(--dsw-alias-label-tertiary\);/s);
+  assert.match(bundle, /\.dshc-sessionCloudIcon\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*flex:\s*none;[^}]*color:\s*var\(--dsw-alias-label-tertiary\);/s);
+});
+
+test('BUG-02: sidebar session row badge silences local sessions & single-source remote children while showing 13px icon in merged/card mode', () => {
+  const { mod, renderTree } = loadBundledClient();
+  const t = (key, vars) => translateCloud('zh', key, vars);
+  const peerSessId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000d9ea~s-1';
+  const offlinePeerSessId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000cafe~s-2';
+  const cloudState = {
+    signedIn: true,
+    activeSpaceId: 'sp-hub',
+    spaces: [{ spaceId: 'sp-hub', name: 'Personal' }],
+    serverDevices: [
+      { deviceId: 'dev-mac', machineId: 'mch_0000000000000000000000000000d9ea', name: 'chisadeMac-mini.local', platform: 'darwin', online: true },
+      { deviceId: 'dev-linux', machineId: 'mch_0000000000000000000000000000cafe', name: 'build-box', platform: 'linux', online: false },
+    ],
+    devices: [],
+    localDevices: [],
+    sessionTargets: { 'cloud:sp-hub:sb-1': 'cloud-sandbox' },
+    sessionTargetMeta: {},
+  };
+  const RowBadge = mod.createSessionRowBadge({ useCloudState: () => cloudState });
+  const useSessions = (sel) => sel({
+    byId: {
+      'local-s1': { cwd: 'C:\\repo\\Wisle' },
+      [peerSessId]: { shareSource: 'live-peer', originMachineId: 'mch_0000000000000000000000000000d9ea', originHostName: 'chisadeMac-mini.local', originPlatform: 'darwin' },
+      [offlinePeerSessId]: { shareSource: 'live-peer', originMachineId: 'mch_0000000000000000000000000000cafe', originHostName: 'build-box', originPlatform: 'linux' },
+    },
+  });
+
+  // Local sessions ALWAYS return null in directory mode and card mode (no LaptopIcon!)
+  assert.equal(renderTree(RowBadge, { sessionId: 'local-s1', useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: false, t }), null);
+  assert.equal(renderTree(RowBadge, { sessionId: 'local-s1', useSessions, cardLayout: true, isMergedMultiHost: false, isRemoteOnly: false, t }), null);
+  assert.equal(renderTree(RowBadge, { sessionId: 'local-s1', useSessions, cardLayout: false, isMergedMultiHost: true, isRemoteOnly: false, t }), null);
+
+  // Remote session inside single-source remote workspace returns null (no duplicate cloud icon under folder)
+  assert.equal(renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: true, t }), null);
+
+  // Remote session inside merged multi-host folder renders 13px monochrome Cloud SVG icon + clean tooltip (no .local, no d9ea)
+  const mergedPeerBadge = renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: false, isMergedMultiHost: true, isRemoteOnly: false, t });
+  assert.equal(mergedPeerBadge.props.className, 'dshc-sessionCloudIcon');
+  assert.equal(mergedPeerBadge.props['data-cloud-badge'], 'cloud-live-peer');
+  assert.equal(textOf(mergedPeerBadge), '');
+  assert.equal(mergedPeerBadge.children[0].type, 'svg');
+  assert.equal(mergedPeerBadge.children[0].props.width, 13);
+  assert.equal(mergedPeerBadge.props.title, 'chisadeMac-mini · macOS · 在线');
+
+  // Remote session in card/flat mode renders 13px monochrome Cloud SVG icon even if isRemoteOnly is true
+  const cardPeerBadge = renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: true, isMergedMultiHost: false, isRemoteOnly: true, t });
+  assert.equal(cardPeerBadge.props.className, 'dshc-sessionCloudIcon');
+  assert.equal(textOf(cardPeerBadge), '');
+  assert.equal(cardPeerBadge.props.title, 'chisadeMac-mini · macOS · 在线');
+
+  // Offline peer session uses restrained muted class & offline tooltip
+  const offlineBadge = renderTree(RowBadge, { sessionId: offlinePeerSessId, useSessions, cardLayout: true, t });
+  assert.equal(offlineBadge.props.className, 'dshc-sessionCloudIcon dshc-sessionCloudIconOffline');
+  assert.equal(offlineBadge.props.title, 'build-box · Linux · 离线');
+});
+
+test('BUG-10: single machine with revoked history or mixed deviceId/machineId records never gets bogus suffix while true duplicates disambiguate', () => {
+  const { mod, renderTree } = loadBundledClient();
+  const t = (key, vars) => translateCloud('zh', key, vars);
+  const singleMachineState = {
+    signedIn: true,
+    activeSpaceId: 'sp-hub',
+    spaces: [{ spaceId: 'sp-hub', name: 'Personal' }],
+    serverDevices: [
+      { deviceId: 'dev_active_1', machineId: 'mch_0000000000000000000000000000d9ea', name: 'Ayase', platform: 'win32', online: true },
+      { deviceId: 'dev_revoked_1', machineId: 'mch_00000000000000000000000000001111', name: 'Ayase', platform: 'win32', revoked: true },
+      { deviceId: 'dev_tombstone_1', machineId: 'mch_00000000000000000000000000002222', name: 'Ayase', platform: 'win32', state: 'tombstone' },
+      { deviceId: 'dev_revoked_status', machineId: 'mch_00000000000000000000000000003333', name: 'Ayase', platform: 'win32', status: 'revoked' },
+    ],
+    // Mixed record missing machineId across devices & localDevices
+    devices: [
+      { deviceId: 'dev_active_1', name: 'Ayase', platform: 'win32', online: true },
+    ],
+    localDevices: [
+      { deviceId: 'dev_active_1', name: 'Ayase', isCurrent: true },
+    ],
+  };
+
+  const WsBadge = mod.createWorkspaceRowBadge({ useCloudState: () => singleMachineState });
+  const peerWsId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000d9ea~ws-1';
+  const singleBadge = renderTree(WsBadge, {
+    workspaceId: peerWsId,
+    workspace: {
+      workspaceId: peerWsId,
+      shareSource: 'live-peer',
+      originMachineId: 'mch_0000000000000000000000000000d9ea',
+      originDeviceId: 'dev_active_1',
+      originHostName: 'Ayase',
+      originPlatform: 'win32',
+    },
+    t,
+  });
+  assert.equal(singleBadge.props.title, 'Ayase · Windows · 在线');
+  assert.equal(singleBadge.props.title.includes('d9ea'), false);
+
+  // Even when serverDevices record omits machineId entirely (only deviceId matches originDeviceId)
+  const noMachineIdState = {
+    signedIn: true,
+    activeSpaceId: 'sp-hub',
+    serverDevices: [{ deviceId: 'dev_mac_only', name: 'chisadeMac-mini.local', platform: 'darwin', online: true }],
+    devices: [],
+    localDevices: [],
+  };
+  const WsBadgeNoMch = mod.createWorkspaceRowBadge({ useCloudState: () => noMachineIdState });
+  const macWsId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000d9ea~ws-mac';
+  const macBadge = renderTree(WsBadgeNoMch, {
+    workspaceId: macWsId,
+    workspace: {
+      workspaceId: macWsId,
+      shareSource: 'live-peer',
+      originMachineId: 'mch_0000000000000000000000000000d9ea',
+      originDeviceId: 'dev_mac_only',
+      originHostName: 'chisadeMac-mini.local',
+      originPlatform: 'darwin',
+    },
+    t,
+  });
+  assert.equal(macBadge.props.title, 'chisadeMac-mini · macOS · 在线');
+  assert.equal(macBadge.props.title.includes('d9ea'), false);
+
+  // Two genuinely distinct active machines with identical name still disambiguate cleanly
+  const twoActiveState = {
+    signedIn: true,
+    activeSpaceId: 'sp-hub',
+    serverDevices: [
+      { deviceId: 'dev_1', machineId: 'mch_0000000000000000000000000000a3f9', name: 'MacBook Pro', platform: 'darwin', online: true },
+      { deviceId: 'dev_2', machineId: 'mch_0000000000000000000000000000b7e2', name: 'MacBook Pro', platform: 'darwin', online: true },
+    ],
+    devices: [],
+    localDevices: [],
+  };
+  const WsBadgeDup = mod.createWorkspaceRowBadge({ useCloudState: () => twoActiveState });
+  const dupBadge = renderTree(WsBadgeDup, {
+    workspaceId: 'cloud:sp-hub:peer~mch_0000000000000000000000000000a3f9~ws-dup',
+    workspace: {
+      workspaceId: 'cloud:sp-hub:peer~mch_0000000000000000000000000000a3f9~ws-dup',
+      shareSource: 'live-peer',
+      originMachineId: 'mch_0000000000000000000000000000a3f9',
+      originDeviceId: 'dev_1',
+      originHostName: 'MacBook Pro',
+      originPlatform: 'darwin',
+    },
+    t,
+  });
+  assert.equal(dupBadge.props.title, 'MacBook Pro · a3f9 · macOS · 在线');
 });
 
 test('BUG-D1 & BUG-D3: multiplexer-boot clears cloud sessions BEFORE detach/reconnect on sign-out & account switch and localizes LIVE_PEER_DELETE_SOURCE_ONLY', async () => {

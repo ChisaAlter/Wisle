@@ -2539,18 +2539,10 @@ test('cloud-runtime maintains dedicated accountHubSpaceId partition, reconnects 
       await waitFor(() => hubWs1.sent.some((/** @type {any} */ f) => f.type === 'device.hello')
         && teamWs1.sent.some((/** @type {any} */ f) => f.type === 'device.hello'));
 
-      // Declining native prompt refuses cloudShareSet({ enabled: true }) and leaves sharing OFF!
+      // Enabling cloud share does NOT show a native prompt, mints DPAPI-sealed ownerLiveShareRunGrant, and publishes device.cloud_share ONLY on sp_hub_personal.
       allowNative = false;
-      await assert.rejects(
-        () => runtime.cloudShareSet({ enabled: true, preventSuspendWhenSharing: true }),
-        { code: 'NATIVE_CONFIRMATION_REQUIRED' },
-      );
-      assert.equal(runtime.cloudShareGet().enabled, false);
-      assert.equal(runtime.deviceTrust.load().ownerLiveShareRunGrant, null);
-
-      // Approving native prompt mints DPAPI-sealed ownerLiveShareRunGrant and publishes device.cloud_share ONLY on sp_hub_personal.
-      allowNative = true;
       const enabledRes = await runtime.cloudShareSet({ enabled: true, preventSuspendWhenSharing: true });
+      assert.equal(nativePrompts.length, 0);
       assert.equal(enabledRes.enabled, true);
       assert.equal(enabledRes.online, true);
       assert.ok(runtime.deviceTrust.load().ownerLiveShareRunGrant);

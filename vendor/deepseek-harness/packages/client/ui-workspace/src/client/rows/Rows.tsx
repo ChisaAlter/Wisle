@@ -371,7 +371,13 @@ function ProjectRow({
       <span className={css.projectText}>
         <span className={css.title}>{label}</span>
       </span>
-      {row.workspaceId !== undefined && renderSlot?.('sidebar.workspace.row.badge', { workspaceId: row.workspaceId })}
+      {row.workspaceId !== undefined && renderSlot?.('sidebar.workspace.row.badge', {
+        workspaceId: row.workspaceId,
+        ...(row.mergedWorkspaceIds !== undefined ? { mergedWorkspaceIds: row.mergedWorkspaceIds } : {}),
+        ...(row.mergedWorkspaces !== undefined ? { mergedWorkspaces: row.mergedWorkspaces } : {}),
+        isMergedMultiHost: row.isMergedMultiHost === true,
+        isRemoteOnly: row.isRemoteOnly ?? (row.isRemote === true || String(row.workspaceId).startsWith('cloud:')),
+      })}
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
           renderFactorySlot('contextMenu.button', {
@@ -467,6 +473,40 @@ export function TasksSectionHeader({ expanded, containsCurrent, onToggle, onCrea
           </button>
         </span>
       )}
+    </div>
+  )
+}
+
+/**
+ * Header of the folded 0-session remote/cloud folders section: chevron + localized
+ * count label, defaults collapsed at the bottom of directory mode.
+ * @param props.count - number of folded empty remote workspaces.
+ * @param props.expanded - whether the folded remote folders below are shown.
+ * @param props.onToggle - expand/collapse.
+ * @param props.t - the browser root's locale seat.
+ * @returns the section header row.
+ */
+export function RemoteFoldersSectionHeader({ count, expanded, onToggle, t }: {
+  count: number
+  expanded: boolean
+  onToggle: () => void
+  t: RowTranslate
+}) {
+  const label = t('section.remoteFolders', { n: count })
+  return (
+    <div
+      className={clsx(css.projectRow, css.tasksSection)}
+      data-row-key="remote-folders-section"
+      role="treeitem"
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      <span className={clsx(css.slot, css.chevron, css.tasksChevron)}>
+        <IconTriangleRightFillRegular className={clsx(css.arrow, expanded && css.arrowOpen)} size={14} />
+      </span>
+      <span className={css.projectText}>
+        <span className={css.title}>{label}</span>
+      </span>
     </div>
   )
 }
@@ -697,7 +737,12 @@ export function SearchResultItem({
           )}
         </span>
         <span className={css.searchResultTitle}>{title}</span>
-        {renderSlot('sidebar.session.row.badge', { sessionId: result.id })}
+        {renderSlot('sidebar.session.row.badge', {
+          sessionId: result.id,
+          cardLayout: false,
+          isMergedMultiHost: false,
+          isRemoteOnly: false,
+        })}
         {result.archived && !selection?.enabled && canUnarchive && (
           <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
             <Menu
@@ -800,7 +845,8 @@ export function SessionNodeItem(props: ComponentProps<typeof SessionRow>) {
 
 const SessionRow = memo(function SessionRow({
   node, currentId, useIsCurrent, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-  useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false, t,
+  useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false,
+  isMergedMultiHost = false, isRemoteOnly = false, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
@@ -820,6 +866,10 @@ const SessionRow = memo(function SessionRow({
   selection?: SessionRowSelection | undefined
   /** Render the 2-row Capy card variant used in the default flat session list. */
   cardLayout?: boolean | undefined
+  /** True when rendered inside a merged multi-host Git repo workspace group. */
+  isMergedMultiHost?: boolean | undefined
+  /** True when rendered inside a purely remote (`cloud:*`) workspace group. */
+  isRemoteOnly?: boolean | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -985,7 +1035,7 @@ const SessionRow = memo(function SessionRow({
                 <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
               </span>
               <span className={css.cardMetaTrailing}>
-                {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+                {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
                 {!row.blank && renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
               </span>
             </div>
@@ -1004,9 +1054,9 @@ const SessionRow = memo(function SessionRow({
           {node.context !== undefined && <span className={css.context} title={node.context}>{node.context}</span>}
           {/* Execution location is known before the first message. Keep the blank
               row free of timestamps and content-only actions. */}
-          {row.blank ? renderSlot('sidebar.session.row.badge', { sessionId: node.id }) : (
+          {row.blank ? renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly }) : (
             <span className={css.rowResting}>
-              {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+              {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
               <span
                 className={clsx(css.time, primaryStatus.trailingLabel === undefined && css.timestamp)}
                 aria-hidden={primaryStatus.trailingLabel === undefined ? undefined : true}
@@ -1088,7 +1138,10 @@ export function ArchivedSectionHeader({ expanded, onToggle, t }: {
  * @param props.t - the browser root's locale seat.
  * @returns the archived session row.
  */
-export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ node, currentId, useIsCurrent, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
+export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({
+  node, currentId, useIsCurrent, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection,
+  cardLayout = false, isMergedMultiHost = false, isRemoteOnly = false, home, t,
+}: {
   node: SessionNode
   currentId?: string | undefined
   useIsCurrent?: ((id: SessionNode['id']) => boolean) | undefined
@@ -1100,6 +1153,10 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
   selection?: SessionRowSelection | undefined
   /** Render the 2-row Capy card variant used in the default flat session list. */
   cardLayout?: boolean | undefined
+  /** True when rendered inside a merged multi-host Git repo workspace group. */
+  isMergedMultiHost?: boolean | undefined
+  /** True when rendered inside a purely remote (`cloud:*`) workspace group. */
+  isRemoteOnly?: boolean | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -1192,7 +1249,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
                 <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
               </span>
               <span className={css.cardMetaTrailing}>
-                {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+                {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
               </span>
             </div>
           )}
@@ -1201,7 +1258,7 @@ export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ n
         <>
           <span className={css.slot}>{archivedLeading}</span>
           <span className={css.title}>{title}</span>
-          {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+          {renderSlot('sidebar.session.row.badge', { sessionId: node.id, cardLayout, isMergedMultiHost, isRemoteOnly })}
           {!row.blank && <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>}
           {archivedActions}
         </>

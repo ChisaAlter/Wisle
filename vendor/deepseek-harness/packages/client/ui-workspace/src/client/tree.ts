@@ -23,6 +23,166 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { NavigationSessionSummary, NavigationWorkspace } from './navigation-projection.ts'
 
+/** Optional multi-host / cloud federation metadata attached to a WorkspaceView at runtime. */
+export interface WorkspaceRemoteMetadata {
+  /** Canonical normalized Git remote identifier (`host/owner/repo`) used to merge multi-host checkouts. */
+  readonly gitRemoteKey?: string | undefined
+  /** Federation provenance (`'live-peer'`, `'cloud-sandbox'`, etc.). */
+  readonly shareSource?: string | undefined
+  /** Human-readable origin machine name for remote peer workspaces. */
+  readonly originHostName?: string | undefined
+  /** Origin operating system platform (e.g. `'darwin'`, `'win32'`, `'linux'`). */
+  readonly originPlatform?: string | undefined
+  /** Stable origin machine identifier for live-peer workspaces. */
+  readonly originMachineId?: string | undefined
+  /** Optional online status reported for remote/peer workspaces (absent implies online/wakeable). */
+  readonly online?: boolean | undefined
+  /** Optional peer connectivity status reported for live-peer workspaces. */
+  readonly peerOnline?: boolean | undefined
+}
+
+type WorkspaceWithMeta = WorkspaceView & WorkspaceRemoteMetadata
+
+/**
+ * Whether a Workspace belongs to a non-local (cloud sandbox or live-peer) backend.
+ * @param workspace - Workspace view or minimal identity slice.
+ * @returns true when backed by `cloud` or prefixed with `cloud:`.
+ */
+export function isRemoteWorkspace(workspace: Pick<WorkspaceView, 'workspaceId' | 'backend'>): boolean {
+  return workspace.backend === 'cloud' || String(workspace.workspaceId).startsWith('cloud:')
+}
+
+/**
+ * Normalize a Git remote identifier or URL into a canonical lowercase `host/owner/repo` key.
+ * Returns `undefined` when empty or not meaningful.
+ * @param raw - raw `gitRemoteKey` or remote URL (`git@host:owner/repo.git`, `https://...`, etc.).
+ * @returns canonical normalized key, or `undefined` when blank.
+ */
+export function normalizeGitRemoteKey(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  let value = raw.trim()
+  if (value === '') return undefined
+  // Strip explicit scheme (https://, http://, ssh://, git://)
+  const schemeMatch = /^[a-z][a-z0-9+.-]*:\/\/(.*)$/i.exec(value)
+  if (schemeMatch !== null) {
+    value = schemeMatch[1] ?? ''
+    const slash = value.indexOf('/')
+    if (slash > 0) {
+      let hostPart = value.slice(0, slash)
+      const pathPart = value.slice(slash + 1)
+      const atIdx = hostPart.lastIndexOf('@')
+      if (atIdx >= 0) hostPart = hostPart.slice(atIdx + 1)
+      hostPart = hostPart.replace(/:\d+$/, '')
+      value = `${hostPart}/${pathPart}`
+    }
+  } else {
+    // Handle SCP-like syntax: git@github.com:Owner/Repo.git
+    const scpMatch = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(value)
+    if (scpMatch !== null) {
+      value = `${scpMatch[1]}/${scpMatch[2]}`
+    }
+  }
+  value = value.replaceAll('\\', '/').replace(/\/+$/, '').replace(/\.git$/i, '').replace(/^\/+/, '')
+  const normalized = value.toLowerCase()
+  return normalized === '' ? undefined : normalized
+}
+
+/** Per-host discriminator used so same-host checkouts do not merge while cross-host clones do. */
+function workspaceHostKey(workspace: WorkspaceView): string {
+  const base = workspaceScopeKey(workspace)
+  if (base === 'local::') return base
+  const meta = workspace as WorkspaceWithMeta
+  if (meta.originMachineId) return base
+  if (workspace.originDeviceId) return `${base}:${workspace.originDeviceId}`
+  if (meta.shareSource === 'live-peer' && meta.originHostName) return `${base}:peer:${meta.originHostName}`
+  return base
+}
+
+/** Whether a Workspace is currently online/usable as a primary session target (absent implies online). */
+function isWorkspaceOnline(workspace: WorkspaceView): boolean {
+  const meta = workspace as WorkspaceWithMeta
+  return meta.online !== false && meta.peerOnline !== false
+}
+
+interface WorkspaceBucket {
+  readonly primary: WorkspaceView
+  readonly workspaces: readonly WorkspaceView[]
+  readonly gitRemoteKey: string | undefined
+  readonly isMergedMultiHost: boolean
+  readonly isRemoteOnly: boolean
+  readonly orderIndex: number
+}
+
+/**
+ * Group Workspaces sharing the same non-empty normalized `gitRemoteKey` across distinct hosts
+ * into a single multi-host bucket. Same-host checkouts remain separate; navigation-only rows never merge.
+ */
+function buildWorkspaceBuckets(workspaces: readonly WorkspaceView[]): {
+  readonly buckets: readonly WorkspaceBucket[]
+  readonly canonicalByWorkspaceId: ReadonlyMap<WorkspaceId, WorkspaceId>
+} {
+  type DraftBucket = {
+    entries: { workspace: WorkspaceView; index: number }[]
+    gitRemoteKey: string | undefined
+  }
+  const drafts: DraftBucket[] = []
+  const byRepoSlot = new Map<string, DraftBucket>()
+  const hostRepoCounts = new Map<string, number>()
+
+  for (let index = 0; index < workspaces.length; index += 1) {
+    const workspace = workspaces[index]!
+    const navOnly = (workspace as NavigationWorkspace).navigationOnly === true
+    const gitRemoteKey = navOnly ? undefined : normalizeGitRemoteKey((workspace as WorkspaceWithMeta).gitRemoteKey)
+    if (gitRemoteKey === undefined) {
+      drafts.push({ entries: [{ workspace, index }], gitRemoteKey: undefined })
+      continue
+    }
+    const hostKey = workspaceHostKey(workspace)
+    const hostRepoKey = `${gitRemoteKey}\0${hostKey}`
+    const slot = hostRepoCounts.get(hostRepoKey) ?? 0
+    hostRepoCounts.set(hostRepoKey, slot + 1)
+    const bucketKey = `${gitRemoteKey}\0${slot}`
+    let bucket = byRepoSlot.get(bucketKey)
+    if (bucket === undefined) {
+      bucket = { entries: [], gitRemoteKey }
+      byRepoSlot.set(bucketKey, bucket)
+      drafts.push(bucket)
+    }
+    bucket.entries.push({ workspace, index })
+  }
+
+  const canonicalByWorkspaceId = new Map<WorkspaceId, WorkspaceId>()
+  const buckets: WorkspaceBucket[] = drafts.map((draft) => {
+    const primaryEntry = draft.entries.find(entry => !isRemoteWorkspace(entry.workspace))
+      ?? draft.entries.find(entry => isWorkspaceOnline(entry.workspace))
+      ?? draft.entries[0]!
+    const orderedWorkspaces = [
+      primaryEntry.workspace,
+      ...draft.entries.filter(entry => entry !== primaryEntry).map(entry => entry.workspace),
+    ]
+    for (const ws of orderedWorkspaces) {
+      canonicalByWorkspaceId.set(ws.workspaceId, primaryEntry.workspace.workspaceId)
+    }
+    return {
+      primary: primaryEntry.workspace,
+      workspaces: orderedWorkspaces,
+      gitRemoteKey: draft.gitRemoteKey,
+      isMergedMultiHost: orderedWorkspaces.length > 1,
+      isRemoteOnly: orderedWorkspaces.length > 0 && orderedWorkspaces.every(isRemoteWorkspace),
+      orderIndex: primaryEntry.index,
+    }
+  })
+
+  buckets.sort((a, b) => a.orderIndex - b.orderIndex)
+  return { buckets, canonicalByWorkspaceId }
+}
+
+function parseWorkspaceCreatedAt(createdAt: string | undefined): number | undefined {
+  if (typeof createdAt !== 'string' || createdAt === '') return undefined
+  const parsed = Date.parse(createdAt)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
 function navigationOwned(session: SessionSummary): boolean {
   return (session as NavigationSessionSummary).navigationOwner !== undefined
 }
@@ -125,8 +285,10 @@ export function owningGroupKey(
   workspaces: readonly WorkspaceView[],
   sessionId: SessionId,
 ): string {
-  return (workspaces.find(workspace => workspace.sessionIds.includes(sessionId))
-    ?.workspaceId as string | undefined) ?? UNGROUPED_KEY
+  const owner = workspaces.find(workspace => workspace.sessionIds.includes(sessionId))
+  if (owner === undefined) return UNGROUPED_KEY
+  const { canonicalByWorkspaceId } = buildWorkspaceBuckets(workspaces)
+  return (canonicalByWorkspaceId.get(owner.workspaceId) ?? owner.workspaceId) as string
 }
 
 /** Pending interaction kinds with dedicated Workspace-row presentation. */
@@ -205,6 +367,16 @@ export interface GroupNode {
   hostPathHint?: string | undefined
   /** True when the Workspace belongs to a non-local (cloud / live-peer) backend. */
   isRemote?: boolean | undefined
+  /** All backing Workspace ids in this group (length > 1 when merged across hosts). */
+  mergedWorkspaceIds?: readonly WorkspaceId[] | undefined
+  /** All backing Workspace views in this group (primary first). */
+  mergedWorkspaces?: readonly WorkspaceView[] | undefined
+  /** True when this group merges workspaces from more than one host/machine. */
+  isMergedMultiHost?: boolean | undefined
+  /** True when every workspace in this group is remote (`cloud:*`). */
+  isRemoteOnly?: boolean | undefined
+  /** Normalized Git remote key when present on a merged or git-backed workspace. */
+  gitRemoteKey?: string | undefined
   /** Workspace creation time (epoch ms); absent only for the no-directory bucket. */
   createdAt: number | undefined
   label: string
@@ -256,6 +428,11 @@ interface Group {
   cwd: string | undefined
   hostPathHint?: string | undefined
   isRemote?: boolean | undefined
+  mergedWorkspaceIds: readonly WorkspaceId[]
+  mergedWorkspaces: readonly WorkspaceView[]
+  isMergedMultiHost: boolean
+  isRemoteOnly: boolean
+  gitRemoteKey?: string | undefined
   createdAt: number | undefined
   label: string
   sessions: SessionSummary[]
@@ -434,8 +611,27 @@ function buildGroup(
   createdAt: number | undefined,
   label: string,
   members: readonly SessionSummary[],
+  meta: {
+    readonly mergedWorkspaceIds?: readonly WorkspaceId[]
+    readonly mergedWorkspaces?: readonly WorkspaceView[]
+    readonly isMergedMultiHost?: boolean
+    readonly isRemoteOnly?: boolean
+    readonly gitRemoteKey?: string | undefined
+  } = {},
 ): Group {
-  return { key, workspaceId, cwd, createdAt, label, sessions: [...members] }
+  return {
+    key,
+    workspaceId,
+    cwd,
+    createdAt,
+    label,
+    sessions: [...members],
+    mergedWorkspaceIds: meta.mergedWorkspaceIds ?? (workspaceId === undefined ? [] : [workspaceId]),
+    mergedWorkspaces: meta.mergedWorkspaces ?? [],
+    isMergedMultiHost: meta.isMergedMultiHost ?? false,
+    isRemoteOnly: meta.isRemoteOnly ?? false,
+    ...(meta.gitRemoteKey === undefined ? {} : { gitRemoteKey: meta.gitRemoteKey }),
+  }
 }
 
 /** Apply a stored Ungrouped order and append newly loose Sessions by recency. */
@@ -471,30 +667,64 @@ function groupByWorkspace(
   scratchCwd: string | undefined,
   remoteScratchCwds: readonly string[] | undefined,
   current: SessionId | undefined,
+  mergedManualOrders?: Readonly<Record<string, readonly string[]>>,
+  rowState?: Pick<SessionRowState, 'pinnedSessionIds' | 'archivedSessionIds'>,
 ): Group[] {
   const groups: Group[] = []
   const accounted = accountedIds(workspaces)
-  for (const workspace of workspaces) {
+  const { buckets } = buildWorkspaceBuckets(workspaces)
+  for (const bucket of buckets) {
+    const workspace = bucket.primary
+    const seen = new Set<SessionId>()
     const members: SessionSummary[] = []
-    for (const id of workspace.sessionIds) {
-      const summary = list.byId[id]
-      if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
-      accounted.add(id)
-      if (summary.presentation !== undefined && !navigationOwned(summary)) continue
-      if (!sessionVisible(summary, current, archived, archivedFilter)) continue
-      members.push(summary)
+    for (const backing of bucket.workspaces) {
+      for (const id of backing.sessionIds) {
+        if (seen.has(id)) continue
+        const summary = list.byId[id]
+        if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
+        seen.add(id)
+        accounted.add(id)
+        if (summary.presentation !== undefined && !navigationOwned(summary)) continue
+        if (!sessionVisible(summary, current, archived, archivedFilter)) continue
+        members.push(summary)
+      }
+    }
+    let orderedMembers = members
+    if (bucket.isMergedMultiHost && members.length > 1) {
+      const byId = new Map(members.map(session => [session.id as string, session]))
+      const memberIds = members.map(session => session.id)
+      const saved = mergedManualOrders?.[workspace.workspaceId]
+      const orderedIds = saved !== undefined
+        ? reconcileManualOrder(memberIds, saved, list.byId, rowState)
+        : orderByRecency(memberIds, list.byId)
+      const currentBlank = current !== undefined && byId.get(current)?.blank === true ? current : undefined
+      orderedMembers = pinCurrentBlank(orderedIds, currentBlank).flatMap((id) => {
+        const session = byId.get(id)
+        return session === undefined ? [] : [session]
+      })
     }
     // Virtual directories exist only to display owner Sessions, not as
     // Workspace registrations. Hidden archives must not leave empty folders.
-    if (members.length === 0
+    if (orderedMembers.length === 0
       && (archivedFilter === 'only' || (workspace as NavigationWorkspace).navigationOnly === true)) continue
     const group = buildGroup(
-      workspace.workspaceId, workspace.workspaceId, workspace.path,
-      (workspace as NavigationWorkspace).navigationOnly ? undefined : Date.parse(workspace.createdAt), workspace.title, members,
+      workspace.workspaceId,
+      workspace.workspaceId,
+      workspace.path,
+      (workspace as NavigationWorkspace).navigationOnly ? undefined : parseWorkspaceCreatedAt(workspace.createdAt),
+      workspace.title,
+      orderedMembers,
+      {
+        mergedWorkspaceIds: bucket.workspaces.map(ws => ws.workspaceId),
+        mergedWorkspaces: bucket.workspaces,
+        isMergedMultiHost: bucket.isMergedMultiHost,
+        isRemoteOnly: bucket.isRemoteOnly,
+        gitRemoteKey: bucket.gitRemoteKey,
+      },
     )
     group.navigationOnly = (workspace as NavigationWorkspace).navigationOnly
     if (workspace.hostPathHint !== undefined) group.hostPathHint = workspace.hostPathHint
-    if (workspace.backend === 'cloud' || String(workspace.workspaceId).startsWith('cloud:')) group.isRemote = true
+    if (bucket.isRemoteOnly) group.isRemote = true
     groups.push(group)
   }
   const stray = list.ids
@@ -516,8 +746,8 @@ function groupByWorkspace(
 }
 
 /**
- * Group key holding the current Session: its Workspace id, {@link UNGROUPED_KEY}
- * for a no-directory task, undefined when nothing is selected or the current
+ * Group key holding the current Session: its Workspace id (canonical primary id for merged repos),
+ * {@link UNGROUPED_KEY} for a no-directory task, undefined when nothing is selected or the current
  * Session is not listed (member of an unregistered Workspace).
  * @param list - sessions list snapshot.
  * @param workspaces - real workspaces.
@@ -536,7 +766,10 @@ export function currentGroupKey(
   if (current === undefined) return undefined
   if (list.byId[current]?.presentation !== undefined && !navigationOwned(list.byId[current])) return undefined
   const owner = workspaces.find(w => w.sessionIds.includes(current))
-  if (owner !== undefined) return owner.workspaceId
+  if (owner !== undefined) {
+    const { canonicalByWorkspaceId } = buildWorkspaceBuckets(workspaces)
+    return canonicalByWorkspaceId.get(owner.workspaceId) ?? owner.workspaceId
+  }
   const summary = list.byId[current]
   return summary !== undefined && isNoDirectorySession(summary, accountedIds(workspaces), scratchCwd, remoteScratchCwds)
     ? UNGROUPED_KEY
@@ -646,6 +879,7 @@ export function deriveGroups(
     hoistPinned?: boolean
     remoteScratchCwds?: readonly string[] | undefined
     selection?: { readonly blank: SessionId | undefined; readonly group: string | undefined }
+    mergedManualOrders?: Readonly<Record<string, readonly string[]>> | undefined
   } = {},
 ): GroupNode[] {
   const archived = new Set(rowState.archivedSessionIds)
@@ -656,8 +890,13 @@ export function deriveGroups(
     ? (current === undefined ? undefined : owningGroupKey(workspaces, current))
     : options.selection.group
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd, options.remoteScratchCwds, current)) {
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, scratchCwd, options.remoteScratchCwds, current,
+    options.mergedManualOrders, rowState,
+  )) {
     const expanded = expandedGroups.has(g.key)
+    const containsCurrent = g.key === currentGroup
+      || (currentGroup !== undefined && g.mergedWorkspaceIds.includes(currentGroup as WorkspaceId))
     groups.push({
       key: g.key,
       navigationOnly: g.navigationOnly,
@@ -665,11 +904,16 @@ export function deriveGroups(
       cwd: g.cwd,
       ...(g.hostPathHint !== undefined ? { hostPathHint: g.hostPathHint } : {}),
       ...(g.isRemote === true ? { isRemote: true } : {}),
+      mergedWorkspaceIds: g.mergedWorkspaceIds,
+      mergedWorkspaces: g.mergedWorkspaces,
+      isMergedMultiHost: g.isMergedMultiHost,
+      isRemoteOnly: g.isRemoteOnly,
+      ...(g.gitRemoteKey === undefined ? {} : { gitRemoteKey: g.gitRemoteKey }),
       createdAt: g.createdAt,
       label: g.label,
       sessionCount: g.sessions.length,
       expanded,
-      containsCurrent: g.key === currentGroup,
+      containsCurrent,
       sessions: expanded
         ? sectionMembers(g.sessions, pinned, archived)
           .filter(session => options.hoistPinned !== true || !hoisted(session, pinned, archived))
@@ -678,6 +922,35 @@ export function deriveGroups(
     })
   }
   return groups
+}
+
+/** Partitioned directory-mode workspace groups: main list + folded 0-session remote folders. */
+export interface PartitionedWorkspaceGroups {
+  /** Local workspaces, merged multi-host workspaces, active remote workspaces, and ungrouped tasks. */
+  readonly activeGroups: readonly GroupNode[]
+  /** Purely remote/cloud workspace groups with zero active visible sessions, folded at the bottom. */
+  readonly emptyRemoteGroups: readonly GroupNode[]
+}
+
+/**
+ * Separate purely remote/cloud workspace groups with 0 visible sessions from the main workspace list
+ * so empty remote/peer directories fold cleanly into a collapsed disclosure section at the bottom.
+ * @param groups - derived workspace groups.
+ * @returns active main-list groups and folded empty remote groups in original order.
+ */
+export function partitionRemoteEmptyGroups(groups: readonly GroupNode[]): PartitionedWorkspaceGroups {
+  const activeGroups: GroupNode[] = []
+  const emptyRemoteGroups: GroupNode[] = []
+  for (const group of groups) {
+    const isEmptyRemote = group.workspaceId !== undefined
+      && group.navigationOnly !== true
+      && group.isRemoteOnly === true
+      && group.sessionCount === 0
+      && !group.containsCurrent
+    if (isEmptyRemote) emptyRemoteGroups.push(group)
+    else activeGroups.push(group)
+  }
+  return { activeGroups, emptyRemoteGroups }
 }
 
 /** A pinned, unarchived, ordinary Session: the rows the pinned section takes out of their groups. */

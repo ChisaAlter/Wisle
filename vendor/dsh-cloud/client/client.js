@@ -79,7 +79,7 @@ var require_device_status = __commonJS({
       }
       return "offline";
     }
-    function decodeDevicePresence5(dev) {
+    function decodeDevicePresence6(dev) {
       if (!dev || typeof dev !== "object") {
         return Object.freeze({
           status: "offline",
@@ -106,11 +106,11 @@ var require_device_status = __commonJS({
         capabilities: normalizeCapabilities(dev.capabilities)
       });
     }
-    function isDeviceOnline4(dev) {
-      return decodeDevicePresence5(dev).online;
+    function isDeviceOnline6(dev) {
+      return decodeDevicePresence6(dev).online;
     }
     function enrichDeviceWithPresence2(dev) {
-      const presence = decodeDevicePresence5(dev);
+      const presence = decodeDevicePresence6(dev);
       return {
         ...dev,
         status: presence.status,
@@ -122,8 +122,8 @@ var require_device_status = __commonJS({
     }
     module2.exports = {
       DEVICE_PRESENCE_STATUSES,
-      decodeDevicePresence: decodeDevicePresence5,
-      isDeviceOnline: isDeviceOnline4,
+      decodeDevicePresence: decodeDevicePresence6,
+      isDeviceOnline: isDeviceOnline6,
       enrichDeviceWithPresence: enrichDeviceWithPresence2
     };
   }
@@ -835,6 +835,7 @@ var require_wire_rewriter = __commonJS({
   "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
+      decodeCloudId: decodeCloudId8,
       isPlainRecord,
       normalizeEndpoint: normalizeEndpoint2
     } = require_id_routing();
@@ -913,7 +914,10 @@ var require_wire_rewriter = __commonJS({
       "originPlatform",
       "isScratch",
       "scratchCwd",
-      "hostPathHint"
+      "hostPathHint",
+      "gitRemoteKey",
+      "createdAt",
+      "updatedAt"
     ]);
     function preservePlacementAndPresentation(source, target, { onlyMissing = false } = {}) {
       if (!isPlainRecord(source)) return target;
@@ -949,10 +953,13 @@ var require_wire_rewriter = __commonJS({
     function rewriteCloudSessionSummary(summary, spaceId, router, cloudState = "connected") {
       const out = preservePlacementAndPresentation(summary, { ...summary, backend: "cloud", spaceId, cloudState });
       if (typeof summary.sessionId === "string") {
-        out.sessionId = router.toVirtualId("session", "cloud", spaceId, summary.sessionId);
+        out.sessionId = decodeCloudId8(summary.sessionId) ? summary.sessionId : router.toVirtualId("session", "cloud", spaceId, summary.sessionId);
       }
       if (typeof summary.parentSessionId === "string") {
-        out.parentSessionId = router.toVirtualId("session", "cloud", spaceId, summary.parentSessionId);
+        out.parentSessionId = decodeCloudId8(summary.parentSessionId) ? summary.parentSessionId : router.toVirtualId("session", "cloud", spaceId, summary.parentSessionId);
+      }
+      if (typeof summary.workspaceId === "string" && summary.workspaceId.length > 0) {
+        out.workspaceId = decodeCloudId8(summary.workspaceId) ? summary.workspaceId : router.toVirtualId("workspace", "cloud", spaceId, summary.workspaceId);
       }
       if (isPlainRecord(summary.projections) && isPlainRecord(summary.projections.values)) {
         out.projections = {
@@ -1000,7 +1007,10 @@ var require_wire_rewriter = __commonJS({
           if (!isPlainRecord(item) || typeof item.sessionId !== "string") return item;
           return preservePlacementAndPresentation(item, {
             ...item,
-            sessionId: router.toVirtualId("session", "cloud", spaceId, item.sessionId),
+            sessionId: decodeCloudId8(item.sessionId) ? item.sessionId : router.toVirtualId("session", "cloud", spaceId, item.sessionId),
+            ...typeof item.workspaceId === "string" && item.workspaceId.length > 0 ? {
+              workspaceId: decodeCloudId8(item.workspaceId) ? item.workspaceId : router.toVirtualId("workspace", "cloud", spaceId, item.workspaceId)
+            } : {},
             backend: "cloud",
             spaceId,
             cloudState
@@ -1685,6 +1695,7 @@ var require_events_mux = __commonJS({
       const recoveryListeners = /* @__PURE__ */ new Set();
       const stateListeners = /* @__PURE__ */ new Set();
       const activeVirtualQueues = /* @__PURE__ */ new Set();
+      const activeVirtualEmitters = /* @__PURE__ */ new Set();
       const activeCloudPumps = /* @__PURE__ */ new Set();
       let disposed = false;
       for (const spaceId of cloudBackends.keys()) {
@@ -1857,6 +1868,7 @@ var require_events_mux = __commonJS({
           }
           queue.push(frame);
         };
+        activeVirtualEmitters.add(emitFromCloud);
         const ensureCloudPumps = () => {
           if (localSignal.aborted || disposed) return;
           for (const spaceId of cloudBackends.keys()) {
@@ -1892,6 +1904,7 @@ var require_events_mux = __commonJS({
             else queue.fail(error);
           } finally {
             wakeWaiters.delete(wakeListener);
+            activeVirtualEmitters.delete(emitFromCloud);
             localCleanup.abort();
             localCleanup.dispose();
             activeVirtualQueues.delete(queue);
@@ -1899,6 +1912,7 @@ var require_events_mux = __commonJS({
         })();
         return queue.iterate(localSignal, () => {
           wakeWaiters.delete(wakeListener);
+          activeVirtualEmitters.delete(emitFromCloud);
           localCleanup.abort();
           localCleanup.dispose();
           activeVirtualQueues.delete(queue);
@@ -1942,8 +1956,12 @@ var require_events_mux = __commonJS({
         }
       }
       function pushSyntheticFrame(frame) {
-        for (const queue of activeVirtualQueues) {
-          queue.push(frame);
+        if (disposed || !isPlainRecord(frame)) return;
+        for (const emit of [...activeVirtualEmitters]) {
+          try {
+            emit(frame);
+          } catch {
+          }
         }
       }
       function setCloud(cloud, clouds) {
@@ -2007,6 +2025,7 @@ var require_events_mux = __commonJS({
         disposed = true;
         for (const pump of activeCloudPumps) pump.abort();
         wakeAll();
+        activeVirtualEmitters.clear();
         for (const queue of activeVirtualQueues) queue.end();
         activeCloudClientIds.clear();
         pendingCloudEvents.clear();
@@ -2194,7 +2213,46 @@ var require_workspace_aggregator = __commonJS({
       }
       return mergeUniqueStrings([collected]);
     }
-    function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho) {
+    function enrichLocalWorkspaceGitRemote(workspace, localGitRemoteKeys) {
+      if (typeof workspace.gitRemoteKey === "string" && workspace.gitRemoteKey.trim()) {
+        return workspace;
+      }
+      const wsPath = typeof workspace.path === "string" ? workspace.path.trim() : "";
+      if (!wsPath) return workspace;
+      const cached = localGitRemoteKeys.get(wsPath);
+      if (typeof cached === "string" && cached.length > 0) {
+        return { ...workspace, gitRemoteKey: cached };
+      }
+      return workspace;
+    }
+    function unwrapGitRemoteMap(raw) {
+      if (!isPlainRecord(raw)) return null;
+      if (isPlainRecord(raw.remotes)) return raw.remotes;
+      return raw;
+    }
+    function collectVisibleCloudWorkspaceSessionIds(rewritten, visibility, includeManagedOwners, selfEcho) {
+      const rawWorkspaces = [];
+      if ((rewritten.type === "baseline" || rewritten.type === "replace") && isPlainRecord(rewritten.value) && Array.isArray(rewritten.value.items)) {
+        rawWorkspaces.push(...rewritten.value.items);
+      } else if (rewritten.type === "upsert" && isPlainRecord(rewritten.workspace)) {
+        rawWorkspaces.push(rewritten.workspace);
+      }
+      const out = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const ws of rawWorkspaces) {
+        if (!isPlainRecord(ws)) continue;
+        const filtered = filterWorkspaceView(ws, visibility, includeManagedOwners, selfEcho);
+        if (!filtered || !Array.isArray(filtered.sessionIds)) continue;
+        for (const sid of filtered.sessionIds) {
+          if (typeof sid === "string" && sid && !seen.has(sid)) {
+            seen.add(sid);
+            out.push(sid);
+          }
+        }
+      }
+      return out;
+    }
+    function buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho, localGitRemoteKeys, readiness) {
       const cloudItems = [];
       const archivedLists = [filterSessionIdList(localState.archivedSessionIds, visibility, includeManagedOwners)];
       const pinnedLists = [filterSessionIdList(localState.pinnedSessionIds, visibility, includeManagedOwners)];
@@ -2220,22 +2278,50 @@ var require_workspace_aggregator = __commonJS({
           continue;
         }
         const filtered = filterWorkspaceView(item, visibility, includeManagedOwners);
-        if (filtered) localItems.push(filtered);
+        if (filtered) {
+          localItems.push(localGitRemoteKeys ? enrichLocalWorkspaceGitRemote(filtered, localGitRemoteKeys) : filtered);
+        }
       }
       const remoteScratchCwds = collectRemoteScratchCwds(localState, cloudStates, selfEcho);
+      const pendingCloudSpaceIds = readiness ? readiness.pendingSpaceIds : [];
+      const cloudSyncPending = Boolean(readiness && readiness.pending);
       return {
         items: [...localItems, ...cloudItems],
         archivedSessionIds: mergeUniqueStrings(archivedLists),
         pinnedSessionIds: mergeUniqueStrings(pinnedLists),
         scratchCwd: typeof localState.scratchCwd === "string" ? localState.scratchCwd : "",
-        ...remoteScratchCwds.length > 0 ? { remoteScratchCwds } : {}
+        ...remoteScratchCwds.length > 0 ? { remoteScratchCwds } : {},
+        ...cloudSyncPending ? { cloudSyncPending: true, pendingCloudSpaceIds } : { cloudSyncPending: false }
       };
     }
     function createWorkspaceFollowOpener(deps) {
       const { local, router, followCloudSpaces } = deps;
+      const cloudBackends = deps.cloudBackends;
       const visibility = deps.visibility || createVisibilityTracker();
       const selfEcho = deps.selfEcho || createSelfEchoTracker(deps.getSelfMachineId ?? deps.selfMachineId);
-      return function openWorkspaceFollow(payload, signal) {
+      const resolveWorkspaceGitRemotes = typeof deps.resolveWorkspaceGitRemotes === "function" ? deps.resolveWorkspaceGitRemotes : null;
+      const onCloudWorkspacesSeen = typeof deps.onCloudWorkspacesSeen === "function" ? deps.onCloudWorkspacesSeen : null;
+      const localGitRemoteKeys = /* @__PURE__ */ new Map();
+      const readyCloudSpaces = /* @__PURE__ */ new Set();
+      function getCloudWorkspaceReadiness() {
+        const pendingSpaceIds = [];
+        const readySpaceIds = [];
+        if (cloudBackends) {
+          for (const spaceId of cloudBackends.keys()) {
+            if (readyCloudSpaces.has(spaceId)) readySpaceIds.push(spaceId);
+            else pendingSpaceIds.push(spaceId);
+          }
+        }
+        return {
+          pending: pendingSpaceIds.length > 0,
+          pendingSpaceIds,
+          readySpaceIds
+        };
+      }
+      function clearCloudReadiness(spaceId) {
+        readyCloudSpaces.delete(spaceId);
+      }
+      function openWorkspaceFollow(payload, signal) {
         if (typeof local.rpc.open !== "function") {
           throw new Error("aggregators: local backend has no open() for workspace/follow");
         }
@@ -2246,8 +2332,17 @@ var require_workspace_aggregator = __commonJS({
         const streamSignal = cleanup.signal;
         const localState = { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: "" };
         const cloudStates = /* @__PURE__ */ new Map();
+        const inflightGitPaths = /* @__PURE__ */ new Set();
         let baselineEmitted = false;
-        const mergedBaseline = () => buildMergedWorkspaceBaseline(localState, cloudStates, visibility, includeManagedOwners, selfEcho);
+        const mergedBaseline = () => buildMergedWorkspaceBaseline(
+          localState,
+          cloudStates,
+          visibility,
+          includeManagedOwners,
+          selfEcho,
+          localGitRemoteKeys,
+          getCloudWorkspaceReadiness()
+        );
         const emitMergedOrder = () => {
           const baseline = mergedBaseline();
           const ids = (
@@ -2256,17 +2351,53 @@ var require_workspace_aggregator = __commonJS({
           );
           queue.push({ type: "order", workspaceIds: ids });
         };
+        const scheduleLocalGitRemoteEnrichment = (workspaces) => {
+          if (!resolveWorkspaceGitRemotes || streamSignal.aborted) return;
+          const missingPaths = [];
+          for (const ws of workspaces) {
+            if (!isPlainRecord(ws)) continue;
+            if (typeof ws.gitRemoteKey === "string" && ws.gitRemoteKey.trim()) continue;
+            const wsPath = typeof ws.path === "string" ? ws.path.trim() : "";
+            if (!wsPath || localGitRemoteKeys.has(wsPath) || inflightGitPaths.has(wsPath)) continue;
+            inflightGitPaths.add(wsPath);
+            missingPaths.push(wsPath);
+          }
+          if (missingPaths.length === 0) return;
+          void Promise.resolve().then(() => resolveWorkspaceGitRemotes(missingPaths)).then((rawResult) => {
+            const map = unwrapGitRemoteMap(rawResult);
+            let enriched = false;
+            for (const wsPath of missingPaths) {
+              inflightGitPaths.delete(wsPath);
+              const rawKey = map ? map[wsPath] : null;
+              const key = typeof rawKey === "string" && rawKey.trim() ? rawKey.trim() : null;
+              const prev = localGitRemoteKeys.get(wsPath);
+              localGitRemoteKeys.set(wsPath, key);
+              if (key && key !== prev) enriched = true;
+            }
+            if (enriched && baselineEmitted && !streamSignal.aborted) {
+              queue.push({ type: "replace", value: mergedBaseline() });
+            }
+          }).catch(() => {
+            for (const wsPath of missingPaths) inflightGitPaths.delete(wsPath);
+          });
+        };
         const handleLocalFrame = (frame) => {
           applyWorkspaceIncrementToState(localState, frame);
           if (frame.type === "baseline") {
-            if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
+            if (isPlainRecord(frame.value)) {
+              registerLocalWorkspaceBaseline(frame.value, router);
+              if (Array.isArray(frame.value.items)) scheduleLocalGitRemoteEnrichment(frame.value.items);
+            }
             baselineEmitted = true;
             queue.push({ type: "baseline", value: mergedBaseline() });
             return;
           }
           if (!baselineEmitted) return;
           if (frame.type === "replace") {
-            if (isPlainRecord(frame.value)) registerLocalWorkspaceBaseline(frame.value, router);
+            if (isPlainRecord(frame.value)) {
+              registerLocalWorkspaceBaseline(frame.value, router);
+              if (Array.isArray(frame.value.items)) scheduleLocalGitRemoteEnrichment(frame.value.items);
+            }
             queue.push({ type: "replace", value: mergedBaseline() });
             return;
           }
@@ -2286,9 +2417,10 @@ var require_workspace_aggregator = __commonJS({
             if (typeof frame.workspace.workspaceId === "string") {
               router.registerLocal("workspace", frame.workspace.workspaceId);
             }
+            scheduleLocalGitRemoteEnrichment([frame.workspace]);
             const filtered = filterWorkspaceView(frame.workspace, visibility, includeManagedOwners);
             if (!filtered) return;
-            queue.push({ ...frame, workspace: filtered });
+            queue.push({ ...frame, workspace: enrichLocalWorkspaceGitRemote(filtered, localGitRemoteKeys) });
             return;
           }
           if (frame.type === "remove" && typeof frame.workspaceId === "string") {
@@ -2296,14 +2428,13 @@ var require_workspace_aggregator = __commonJS({
           }
           queue.push(frame);
         };
-        const handleCloudFrame = (spaceId, rewritten) => {
-          let cs = cloudStates.get(spaceId);
-          if (!cs) {
-            cs = { items: [], archivedSessionIds: [], pinnedSessionIds: [] };
-            cloudStates.set(spaceId, cs);
-          }
-          applyWorkspaceIncrementToState(cs, rewritten);
-          if (!baselineEmitted) return;
+        const notifyCloudWorkspacesSeen = (spaceId, rewritten) => {
+          if (!onCloudWorkspacesSeen) return;
+          if (rewritten.type !== "baseline" && rewritten.type !== "replace" && rewritten.type !== "upsert") return;
+          const sids = collectVisibleCloudWorkspaceSessionIds(rewritten, visibility, includeManagedOwners, selfEcho);
+          if (sids.length > 0) onCloudWorkspacesSeen(spaceId, sids);
+        };
+        const emitCloudWorkspaceFrame = (rewritten) => {
           if (rewritten.type === "baseline" || rewritten.type === "replace") {
             queue.push({ type: "replace", value: mergedBaseline() });
             return;
@@ -2322,8 +2453,7 @@ var require_workspace_aggregator = __commonJS({
           }
           if (rewritten.type === "upsert" && isPlainRecord(rewritten.workspace)) {
             const filtered = filterWorkspaceView(rewritten.workspace, visibility, includeManagedOwners, selfEcho);
-            if (!filtered) return;
-            queue.push({ ...rewritten, workspace: filtered });
+            if (filtered) queue.push({ ...rewritten, workspace: filtered });
             return;
           }
           if (rewritten.type === "remove" && typeof rewritten.workspaceId === "string") {
@@ -2334,6 +2464,20 @@ var require_workspace_aggregator = __commonJS({
           }
           queue.push(rewritten);
         };
+        const handleCloudFrame = (spaceId, rewritten) => {
+          let cs = cloudStates.get(spaceId);
+          if (!cs) {
+            cs = { items: [], archivedSessionIds: [], pinnedSessionIds: [] };
+            cloudStates.set(spaceId, cs);
+          }
+          if (rewritten.type === "baseline" || rewritten.type === "replace") {
+            readyCloudSpaces.add(spaceId);
+          }
+          applyWorkspaceIncrementToState(cs, rewritten);
+          notifyCloudWorkspacesSeen(spaceId, rewritten);
+          if (!baselineEmitted) return;
+          emitCloudWorkspaceFrame(rewritten);
+        };
         followCloudSpaces("workspace/follow", payload, streamSignal, (spaceId, frame) => {
           const rewritten = (
             /** @type {Record<string, unknown>} */
@@ -2341,6 +2485,7 @@ var require_workspace_aggregator = __commonJS({
           );
           handleCloudFrame(spaceId, rewritten);
         }, (spaceId) => {
+          readyCloudSpaces.delete(spaceId);
           if (cloudStates.delete(spaceId) && baselineEmitted) {
             queue.push({ type: "replace", value: mergedBaseline() });
           }
@@ -2368,10 +2513,117 @@ var require_workspace_aggregator = __commonJS({
           cleanup.abort();
           cleanup.dispose();
         });
-      };
+      }
+      openWorkspaceFollow.getCloudWorkspaceReadiness = getCloudWorkspaceReadiness;
+      openWorkspaceFollow.clearCloudReadiness = clearCloudReadiness;
+      return openWorkspaceFollow;
     }
     module2.exports = {
       createWorkspaceFollowOpener
+    };
+  }
+});
+
+// src/shared/cloud-multiplexer/status-aggregator.js
+var require_status_aggregator = __commonJS({
+  "src/shared/cloud-multiplexer/status-aggregator.js"(exports, module2) {
+    "use strict";
+    var { createSelfEchoTracker, isPlainRecord } = require_id_routing();
+    var { createVisibilityTracker, requestIncludesManagedOwners } = require_visibility();
+    var { AsyncQueue, combineSignals } = require_stream_utils();
+    function extractStatusBaselineItems(rawFrame) {
+      if (Array.isArray(rawFrame.items)) return rawFrame.items;
+      if (isPlainRecord(rawFrame.value) && isPlainRecord(rawFrame.value.statuses)) {
+        return Object.entries(rawFrame.value.statuses).map(([sid, st]) => isPlainRecord(st) ? { ...st, sessionId: typeof st.sessionId === "string" && st.sessionId ? st.sessionId : sid } : { sessionId: sid });
+      }
+      return null;
+    }
+    function createSessionStatusFollowOpener(deps) {
+      const { local, router, followCloudSpaces } = deps;
+      const visibility = deps.visibility || createVisibilityTracker();
+      const selfEcho = deps.selfEcho || createSelfEchoTracker();
+      return function openSessionStatusFollow(payload, signal) {
+        if (typeof local.rpc.open !== "function") {
+          throw new Error("aggregators: local backend has no open() for sessionStatus/follow");
+        }
+        const includeManagedOwners = requestIncludesManagedOwners(payload);
+        const localOpen = local.rpc.open;
+        const queue = new AsyncQueue();
+        const cleanup = combineSignals([signal]);
+        const streamSignal = cleanup.signal;
+        let baselineEmitted = false;
+        const preBaselineCloudItems = [];
+        const handleCloudStatus = (spaceId, rawFrame) => {
+          if (rawFrame.type === "baseline") {
+            const rawItems = extractStatusBaselineItems(rawFrame);
+            if (!rawItems) return;
+            const items = [];
+            for (const rawItem of rawItems) {
+              if (!isPlainRecord(rawItem)) continue;
+              const item = typeof rawItem.sessionId === "string" ? { ...rawItem, sessionId: router.toVirtualId("session", "cloud", spaceId, rawItem.sessionId), backend: "cloud", spaceId } : rawItem;
+              const sid = typeof item.sessionId === "string" ? item.sessionId : void 0;
+              selfEcho.observe("session", sid, item);
+              if (selfEcho.shouldSuppress("session", sid, item)) continue;
+              if (visibility.shouldHide(sid, item, { includeManagedOwners })) continue;
+              items.push(item);
+            }
+            if (!baselineEmitted) {
+              preBaselineCloudItems.push(...items);
+            } else {
+              for (const state of items) queue.push({ type: "changed", state });
+            }
+            return;
+          }
+          if (rawFrame.type === "changed" && isPlainRecord(rawFrame.state) && typeof rawFrame.state.sessionId === "string") {
+            const state = {
+              ...rawFrame.state,
+              sessionId: router.toVirtualId("session", "cloud", spaceId, rawFrame.state.sessionId),
+              backend: "cloud",
+              spaceId
+            };
+            selfEcho.observe("session", state.sessionId, state);
+            if (selfEcho.shouldSuppress("session", state.sessionId, state) || visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
+            if (baselineEmitted) queue.push({ type: "changed", state });
+          }
+        };
+        followCloudSpaces("sessionStatus/follow", payload, streamSignal, handleCloudStatus, (spaceId) => {
+          for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
+            if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
+          }
+        });
+        void (async () => {
+          try {
+            for await (const frame of localOpen("/api", "sessionStatus/follow", payload, streamSignal)) {
+              if (!isPlainRecord(frame)) continue;
+              if (frame.type === "baseline" && Array.isArray(frame.items)) {
+                const localItems = frame.items.filter((item) => !isPlainRecord(item) || !visibility.shouldHide(typeof item.sessionId === "string" ? item.sessionId : void 0, item, { includeManagedOwners }));
+                baselineEmitted = true;
+                queue.push({ type: "baseline", items: [...localItems, ...preBaselineCloudItems] });
+              } else if (frame.type === "changed" && isPlainRecord(frame.state)) {
+                const sid = typeof frame.state.sessionId === "string" ? frame.state.sessionId : void 0;
+                if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) queue.push(frame);
+              } else {
+                queue.push(frame);
+              }
+            }
+            queue.end();
+          } catch (error) {
+            if (streamSignal.aborted) queue.end();
+            else queue.fail(error);
+          } finally {
+            cleanup.abort();
+            cleanup.dispose();
+          }
+        })();
+        return queue.iterate(streamSignal, () => {
+          cleanup.abort();
+          cleanup.dispose();
+        });
+      };
+    }
+    module2.exports = {
+      createSessionStatusFollowOpener,
+      extractStatusBaselineItems
     };
   }
 });
@@ -2404,6 +2656,9 @@ var require_aggregators = __commonJS({
       createWorkspaceFollowOpener
     } = require_workspace_aggregator();
     var {
+      createSessionStatusFollowOpener
+    } = require_status_aggregator();
+    var {
       createVisibilityTracker,
       requestIncludesManagedOwners
     } = require_visibility();
@@ -2412,8 +2667,12 @@ var require_aggregators = __commonJS({
       const visibility = deps.visibility || createVisibilityTracker();
       const selfEcho = deps.selfEcho || createSelfEchoTracker(deps.getSelfMachineId ?? deps.selfMachineId);
       const cloudListTimeoutMs = deps.cloudListTimeoutMs ?? 5e3;
-      const cloudListFastTimeoutMs = deps.cloudListTimeoutMs !== void 0 ? deps.cloudListTimeoutMs : Math.min(cloudListTimeoutMs, 350);
+      const cloudListFastTimeoutMs = deps.cloudListTimeoutMs !== void 0 ? deps.cloudListTimeoutMs : Math.min(cloudListTimeoutMs, 2500);
       const cloudSessionCache = /* @__PURE__ */ new Map();
+      const cloudSessionSyncedSpaces = /* @__PURE__ */ new Set();
+      const inflightCatchUpBySpace = /* @__PURE__ */ new Map();
+      const rerunCatchUpSpaces = /* @__PURE__ */ new Set();
+      const lastMissingCatchUpBySpace = /* @__PURE__ */ new Map();
       const cloudProjectionsCache = /* @__PURE__ */ new Map();
       const streamWakeListeners = /* @__PURE__ */ new Set();
       const recordCloudProjections = (virtualSessionId, spaceId, values, asOfSeq) => {
@@ -2466,19 +2725,34 @@ var require_aggregators = __commonJS({
           eventsMux.pushSyntheticFrame({ type: "emit", event: "api-session/removed", args: [oldId] });
         }
         updateCloudSessionCache(spaceId, rewritten);
+        cloudSessionSyncedSpaces.add(spaceId);
       }
       async function syncCloudSessionsOnReconnect(spaceId) {
-        const backend = cloudBackends.get(spaceId);
-        if (!backend || !backend.isAvailable()) return;
-        try {
-          const res = await withOptionalTimeout(
-            backend.rpc.call("/api", "session/list", { args: {} }),
-            cloudListTimeoutMs,
-            `cloud session/list reconnect sync (${spaceId})`
-          );
-          applyCloudSessionListDiff(spaceId, backend, res);
-        } catch {
+        if (inflightCatchUpBySpace.has(spaceId)) {
+          rerunCatchUpSpaces.add(spaceId);
+          return inflightCatchUpBySpace.get(spaceId);
         }
+        const run = (async () => {
+          do {
+            rerunCatchUpSpaces.delete(spaceId);
+            const backend = cloudBackends.get(spaceId);
+            if (!backend || !backend.isAvailable()) return;
+            try {
+              const res = await withOptionalTimeout(
+                backend.rpc.call("/api", "session/list", { args: {} }),
+                cloudListTimeoutMs,
+                `cloud session/list catch-up (${spaceId})`
+              );
+              applyCloudSessionListDiff(spaceId, backend, res);
+            } catch {
+            }
+          } while (rerunCatchUpSpaces.has(spaceId));
+        })().finally(() => {
+          inflightCatchUpBySpace.delete(spaceId);
+          rerunCatchUpSpaces.delete(spaceId);
+        });
+        inflightCatchUpBySpace.set(spaceId, run);
+        return run;
       }
       function waitBackoffOrRecovery(ms, signal) {
         if (signal.aborted) return Promise.resolve();
@@ -2497,7 +2771,9 @@ var require_aggregators = __commonJS({
       }
       eventsMux.onRecovered((info) => {
         for (const wake of [...streamWakeListeners]) wake();
-        if (info.isReconnect) {
+        const cached = cloudSessionCache.get(info.spaceId);
+        const needsInitialCatchUp = !cloudSessionSyncedSpaces.has(info.spaceId) || !cached || cached.size === 0;
+        if (info.isReconnect || needsInitialCatchUp) {
           void syncCloudSessionsOnReconnect(info.spaceId);
         }
       });
@@ -2505,8 +2781,13 @@ var require_aggregators = __commonJS({
         for (const wake of [...streamWakeListeners]) wake();
       }
       eventsMux.onStateChange(({ spaceId, state }) => {
+        if (state === "disconnected" || state === "unconfigured") {
+          cloudSessionSyncedSpaces.delete(spaceId);
+          lastMissingCatchUpBySpace.delete(spaceId);
+        }
         if (state === "unconfigured") {
           cloudSessionCache.delete(spaceId);
+          openWorkspaceFollow.clearCloudReadiness(spaceId);
           visibility.clearCloudSpace(spaceId);
           selfEcho.clearCloudSpace(spaceId);
           for (const [sid, projection] of cloudProjectionsCache) {
@@ -2572,9 +2853,22 @@ var require_aggregators = __commonJS({
       }
       const openWorkspaceFollow = createWorkspaceFollowOpener({
         local,
+        cloudBackends,
         router,
         visibility,
         selfEcho,
+        resolveWorkspaceGitRemotes: deps.resolveWorkspaceGitRemotes,
+        onCloudWorkspacesSeen: (spaceId, sessionIds) => {
+          const cached = cloudSessionCache.get(spaceId);
+          const missing = sessionIds.filter((sid) => !cached?.has(sid) && !selfEcho.shouldSuppress("session", sid) && !visibility.shouldHide(sid, void 0, { includeManagedOwners: false }));
+          if (missing.length === 0) return;
+          const missingKey = missing.slice().sort().join(",");
+          const nowMs = Date.now();
+          const prev = lastMissingCatchUpBySpace.get(spaceId);
+          if (prev && prev.key === missingKey && nowMs - prev.atMs < 2e3) return;
+          lastMissingCatchUpBySpace.set(spaceId, { key: missingKey, atMs: nowMs });
+          void syncCloudSessionsOnReconnect(spaceId);
+        },
         followCloudSpaces
       });
       function openSessionControl(payload, signal) {
@@ -2749,6 +3043,7 @@ var require_aggregators = __commonJS({
               return !selfEcho.shouldSuppress("session", sid, summary);
             });
             updateCloudSessionCache(spaceId, rewritten);
+            cloudSessionSyncedSpaces.add(spaceId);
             return rewritten;
           } catch {
             if (!settledWithinBudget) {
@@ -2914,74 +3209,13 @@ var require_aggregators = __commonJS({
           signal
         });
       }
-      function openSessionStatusFollow(payload, signal) {
-        if (typeof local.rpc.open !== "function") {
-          throw new Error("aggregators: local backend has no open() for sessionStatus/follow");
-        }
-        const includeManagedOwners = requestIncludesManagedOwners(payload);
-        const localOpen = local.rpc.open;
-        const queue = new AsyncQueue();
-        const cleanup = combineSignals([signal]);
-        const streamSignal = cleanup.signal;
-        let baselineEmitted = false;
-        const preBaselineCloudItems = [];
-        const handleCloudStatus = (spaceId, rawFrame) => {
-          if (rawFrame.type === "baseline" && Array.isArray(rawFrame.items)) {
-            const items = rawFrame.items.map((item) => isPlainRecord(item) && typeof item.sessionId === "string" ? { ...item, sessionId: router.toVirtualId("session", "cloud", spaceId, item.sessionId), backend: "cloud", spaceId } : item).filter((item) => {
-              if (!isPlainRecord(item)) return true;
-              const sid = typeof item.sessionId === "string" ? item.sessionId : void 0;
-              selfEcho.observe("session", sid, item);
-              if (selfEcho.shouldSuppress("session", sid, item)) return false;
-              return !visibility.shouldHide(sid, item, { includeManagedOwners });
-            });
-            if (!baselineEmitted) {
-              preBaselineCloudItems.push(...items);
-            } else {
-              for (const state of items) queue.push({ type: "changed", state });
-            }
-            return;
-          }
-          if (rawFrame.type === "changed" && isPlainRecord(rawFrame.state) && typeof rawFrame.state.sessionId === "string") {
-            const state = { ...rawFrame.state, sessionId: router.toVirtualId("session", "cloud", spaceId, rawFrame.state.sessionId), backend: "cloud", spaceId };
-            selfEcho.observe("session", state.sessionId, state);
-            if (selfEcho.shouldSuppress("session", state.sessionId, state) || visibility.shouldHide(state.sessionId, state, { includeManagedOwners })) return;
-            if (baselineEmitted) queue.push({ type: "changed", state });
-          }
-        };
-        followCloudSpaces("sessionStatus/follow", payload, streamSignal, handleCloudStatus, (spaceId) => {
-          for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
-            if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
-          }
-        });
-        void (async () => {
-          try {
-            for await (const frame of localOpen("/api", "sessionStatus/follow", payload, streamSignal)) {
-              if (!isPlainRecord(frame)) continue;
-              if (frame.type === "baseline" && Array.isArray(frame.items)) {
-                const localItems = frame.items.filter((item) => !isPlainRecord(item) || !visibility.shouldHide(typeof item.sessionId === "string" ? item.sessionId : void 0, item, { includeManagedOwners }));
-                baselineEmitted = true;
-                queue.push({ type: "baseline", items: [...localItems, ...preBaselineCloudItems] });
-              } else if (frame.type === "changed" && isPlainRecord(frame.state)) {
-                const sid = typeof frame.state.sessionId === "string" ? frame.state.sessionId : void 0;
-                if (!visibility.shouldHide(sid, frame.state, { includeManagedOwners })) queue.push(frame);
-              } else {
-                queue.push(frame);
-              }
-            }
-            queue.end();
-          } catch (error) {
-            if (streamSignal.aborted) queue.end();
-            else queue.fail(error);
-          } finally {
-            cleanup.abort();
-            cleanup.dispose();
-          }
-        })();
-        return queue.iterate(streamSignal, () => {
-          cleanup.abort();
-          cleanup.dispose();
-        });
-      }
+      const openSessionStatusFollow = createSessionStatusFollowOpener({
+        local,
+        router,
+        visibility,
+        selfEcho,
+        followCloudSpaces
+      });
       return {
         syncSubscriptions,
         callSessionList,
@@ -2989,6 +3223,7 @@ var require_aggregators = __commonJS({
         callSessionSearch,
         cloudProjectionsCache,
         cloudSessionCache,
+        getCloudWorkspaceReadiness: openWorkspaceFollow.getCloudWorkspaceReadiness,
         openSessionControl,
         openSessionStatusFollow,
         openWorkspaceFollow,
@@ -3138,6 +3373,7 @@ var require_transport_mux = __commonJS({
         eventsMux,
         visibility,
         selfEcho,
+        resolveWorkspaceGitRemotes: options.resolveWorkspaceGitRemotes,
         cloudListTimeoutMs: options.cloudListTimeoutMs,
         backoffBaseMs: options.backoffBaseMs,
         backoffFactor: options.backoffFactor,
@@ -3413,6 +3649,7 @@ var require_transport_mux = __commonJS({
           eventsMux,
           getCloudClientId: (spaceId) => eventsMux.getCloudClientId(spaceId),
           getCloudState: (spaceId) => eventsMux.getCloudState(spaceId),
+          getCloudWorkspaceReadiness: () => aggregators.getCloudWorkspaceReadiness(),
           notifyCloudAvailable: (spaceId) => eventsMux.notifyCloudAvailable(spaceId),
           reconnectCloud: (spaceId) => eventsMux.reconnectCloud(spaceId),
           router,
@@ -3557,6 +3794,110 @@ var require_upload_mux = __commonJS({
   }
 });
 
+// src/shared/cloud-multiplexer/repo-grouping.js
+var require_repo_grouping = __commonJS({
+  "src/shared/cloud-multiplexer/repo-grouping.js"(exports, module2) {
+    "use strict";
+    var SUPPORTED_SCHEMES = /* @__PURE__ */ new Set(["http:", "https:", "ssh:", "git:", "git+http:", "git+https:", "git+ssh:"]);
+    var DEFAULT_PORTS = Object.freeze({
+      "http:": "80",
+      "git+http:": "80",
+      "https:": "443",
+      "git+https:": "443",
+      "ssh:": "22",
+      "git+ssh:": "22",
+      "git:": "9418"
+    });
+    function normalizeRepoPath(rawPath) {
+      let clean = rawPath.replaceAll("\\", "/").replace(/\/+/g, "/");
+      clean = clean.replace(/^\/+/, "").replace(/\/+$/, "");
+      if (!clean) return "";
+      if (clean.toLowerCase().endsWith(".git")) {
+        clean = clean.slice(0, -4).replace(/\/+$/, "");
+      }
+      return clean.toLowerCase();
+    }
+    function normalizeSchemeUrl(trimmed) {
+      let parsed;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        return "";
+      }
+      const proto = parsed.protocol.toLowerCase();
+      if (!SUPPORTED_SCHEMES.has(proto)) return "";
+      const host = parsed.hostname.toLowerCase();
+      if (!host) return "";
+      const port = parsed.port && parsed.port !== DEFAULT_PORTS[
+        /** @type {keyof typeof DEFAULT_PORTS} */
+        proto
+      ] ? `:${parsed.port}` : "";
+      const repoPath = normalizeRepoPath(parsed.pathname);
+      if (!repoPath) return "";
+      return `${host}${port}/${repoPath}`;
+    }
+    function normalizeScpUrl(trimmed) {
+      if (/^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith(".")) return "";
+      const colonIdx = trimmed.indexOf(":");
+      if (colonIdx <= 0) return "";
+      const authority = trimmed.slice(0, colonIdx);
+      const rawPath = trimmed.slice(colonIdx + 1).split(/[?#]/)[0];
+      if (!rawPath || authority.includes("/") || authority.includes("\\")) return "";
+      const atIdx = authority.lastIndexOf("@");
+      const hostPart = (atIdx >= 0 ? authority.slice(atIdx + 1) : authority).trim().toLowerCase();
+      if (!hostPart || hostPart.length < 2) return "";
+      if (atIdx < 0 && !hostPart.includes(".") && hostPart !== "localhost") return "";
+      const repoPath = normalizeRepoPath(rawPath);
+      if (!repoPath) return "";
+      return `${hostPart}/${repoPath}`;
+    }
+    function normalizeGitRemoteUrl(rawUrl) {
+      if (typeof rawUrl !== "string") return "";
+      const trimmed = rawUrl.trim();
+      if (!trimmed || /\s/.test(trimmed)) return "";
+      if (trimmed.includes("://")) return normalizeSchemeUrl(trimmed);
+      return normalizeScpUrl(trimmed);
+    }
+    function parseRemoteSectionName(line) {
+      const secMatch = line.match(/^\[([^\]]+)\]/);
+      if (!secMatch) return null;
+      const remoteMatch = secMatch[1].trim().match(/^remote\s+"([^"]+)"$/i);
+      return remoteMatch ? remoteMatch[1] : null;
+    }
+    function parseRemoteUrlEntry(line) {
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) return "";
+      if (line.slice(0, eqIdx).trim().toLowerCase() !== "url") return "";
+      const raw = line.slice(eqIdx + 1).trim();
+      if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+        return raw.slice(1, -1).trim();
+      }
+      return raw.replace(/\s+[#;].*$/, "").trim();
+    }
+    function extractGitRemoteUrlFromConfigText(configText) {
+      if (typeof configText !== "string" || !configText) return "";
+      const remotes = /* @__PURE__ */ new Map();
+      let currentRemote = null;
+      for (const rawLine of configText.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+        if (line.startsWith("[")) {
+          currentRemote = parseRemoteSectionName(line);
+          continue;
+        }
+        if (!currentRemote) continue;
+        const url = parseRemoteUrlEntry(line);
+        if (url) remotes.set(currentRemote, url);
+      }
+      return remotes.get("origin") || remotes.values().next().value || "";
+    }
+    module2.exports = {
+      normalizeGitRemoteUrl,
+      extractGitRemoteUrlFromConfigText
+    };
+  }
+});
+
 // src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
   "src/shared/cloud-multiplexer/index.js"(exports, module2) {
@@ -3584,6 +3925,10 @@ var require_cloud_multiplexer = __commonJS({
     var { createDualBackendTransport } = require_transport_mux();
     var { createDualFileUpload } = require_upload_mux();
     var { AsyncQueue } = require_stream_utils();
+    var {
+      extractGitRemoteUrlFromConfigText,
+      normalizeGitRemoteUrl
+    } = require_repo_grouping();
     var {
       isManagedBotOwnerTag: isManagedBotOwnerTag2,
       isStagingVisibility
@@ -3665,12 +4010,14 @@ var require_cloud_multiplexer = __commonJS({
       decodeCloudId: decodeCloudId8,
       encodeCloudEventId,
       encodeCloudId: encodeCloudId3,
+      extractGitRemoteUrlFromConfigText,
       extractTargetFromCall,
       isHostGlobalEndpoint,
       isLivePeerSelfEcho,
       isPeerVirtualId: isPeerVirtualId4,
       isManagedBotOwnerTag: isManagedBotOwnerTag2,
       isStagingVisibility,
+      normalizeGitRemoteUrl,
       parsePeerRawId,
       parsePeerVirtualId: parsePeerVirtualId2,
       rewritePayloadToRaw,
@@ -5157,36 +5504,30 @@ var CSS = `
   gap: 8px;
   align-items: center;
 }
-.dshc-rowLocation, .dshc-tabLocation {
+.dshc-tabLocation {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   gap: 4px;
 }
-.dshc-rowLocation {
-  flex: 0 1 auto;
-  justify-content: flex-start;
-  min-width: 0;
-  max-width: 112px;
-  overflow: hidden;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 16px;
+.dshc-sessionCloudIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
   color: var(--dsw-alias-label-tertiary);
 }
-.dshc-rowLocation > svg {
+.dshc-sessionCloudIcon > svg {
   flex: none;
 }
-[aria-selected='true'] .dshc-rowLocation {
-  color: var(--dsw-alias-label-secondary);
+.dshc-sessionCloudIconOffline {
+  opacity: 0.55;
 }
-.dshc-rowLocation > span {
-  display: var(--dsh-session-badge-label, none);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+[aria-selected='true'] .dshc-sessionCloudIcon {
+  color: var(--dsw-alias-label-secondary);
 }
 /* Owner-provided visuals such as a teammate avatar already include their location. */
 [data-slot='shell.titlebar.tabs.leading'] > [data-slot-item]:not(:empty) ~ [data-slot-item] > .dshc-tabLocation {
@@ -7957,7 +8298,7 @@ function CheckIcon() {
 }
 
 // vendor/dsh-cloud/client-src/hybrid-environment.js
-var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
+var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
 
 // vendor/dsh-cloud/client-src/execution-location.js
 var import_device_status2 = __toESM(require_device_status(), 1);
@@ -8047,21 +8388,93 @@ function partitionCloudDevices(devices) {
 }
 
 // vendor/dsh-cloud/client-src/hybrid-environment.js
+var import_device_status4 = __toESM(require_device_status(), 1);
+
+// vendor/dsh-cloud/client-src/device-display.js
+var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 var import_device_status3 = __toESM(require_device_status(), 1);
-var { decodeCloudId, parsePeerVirtualId } = import_cloud_multiplexer.default;
-var h2 = React2.createElement;
+var { parsePeerVirtualId } = import_cloud_multiplexer.default;
 function firstTruthyString(values) {
   for (const val of values) {
     if (typeof val === "string" && val.trim()) return val.trim();
   }
   return "";
 }
+function cleanDeviceDisplayName(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : String(raw || "").trim();
+  if (!trimmed) return "";
+  const stripped = trimmed.replace(/\.local$/i, "").trim();
+  return stripped || trimmed;
+}
+function isRevokedDevice(dev) {
+  if (!dev || typeof dev !== "object") return false;
+  if (dev.revoked === true || Boolean(dev.revokedAtMs) || Boolean(dev.revokedAt)) return true;
+  return (0, import_device_status3.decodeDevicePresence)(dev).revoked;
+}
+function collectDeviceIdentifiers(dev) {
+  const raw = [dev?.machineId, dev?.deviceId, dev?.id];
+  const out = [];
+  for (const item of raw) {
+    const clean = typeof item === "string" ? item.trim() : String(item || "").trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+function mergeUniqueDeviceRecord(base, next) {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(next)) {
+    if (value === void 0 || value === null || value === "") continue;
+    if (out[key] === void 0 || out[key] === null || out[key] === "") {
+      out[key] = value;
+    } else if (key === "isCurrent" || key === "current" || key === "online") {
+      out[key] = Boolean(out[key] || value);
+    }
+  }
+  return out;
+}
+function dedupeActiveDevices(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const merged = [];
+  const idToIndex = /* @__PURE__ */ new Map();
+  for (const dev of rawList) {
+    if (!dev || typeof dev !== "object" || isRevokedDevice(dev)) continue;
+    const ids = collectDeviceIdentifiers(dev);
+    const matchedIndices = [];
+    for (const id of ids) {
+      const idx = idToIndex.get(id);
+      if (idx !== void 0 && !matchedIndices.includes(idx)) matchedIndices.push(idx);
+    }
+    if (matchedIndices.length === 0) {
+      const idx = merged.length;
+      merged.push({ ...dev });
+      for (const id of ids) idToIndex.set(id, idx);
+      continue;
+    }
+    const primaryIdx = matchedIndices[0];
+    let combined = mergeUniqueDeviceRecord(
+      /** @type {Record<string, any>} */
+      merged[primaryIdx],
+      dev
+    );
+    for (let i = 1; i < matchedIndices.length; i += 1) {
+      const dupIdx = matchedIndices[i];
+      const dupRec = merged[dupIdx];
+      if (!dupRec) continue;
+      combined = mergeUniqueDeviceRecord(combined, dupRec);
+      merged[dupIdx] = null;
+      for (const id of collectDeviceIdentifiers(dupRec)) idToIndex.set(id, primaryIdx);
+    }
+    merged[primaryIdx] = combined;
+    for (const id of ids) idToIndex.set(id, primaryIdx);
+  }
+  return merged.filter(Boolean);
+}
 function collectStateDevices(state) {
-  return [
+  return dedupeActiveDevices([
     ...Array.isArray(state?.serverDevices) ? state.serverDevices : [],
     ...Array.isArray(state?.devices) ? state.devices : [],
     ...Array.isArray(state?.localDevices) ? state.localDevices : []
-  ];
+  ]);
 }
 function formatDeviceShortSuffix(id) {
   const clean = String(id || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -8078,23 +8491,29 @@ function formatDevicePlatformLabel(rawPlatform) {
   if (low === "ios") return "iOS";
   return val;
 }
-function formatDisambiguatedDeviceName(rawName, id, devices = []) {
-  const base = String(rawName || "").trim();
+function formatDisambiguatedDeviceName(rawName, id, devices = [], extraSelfIds = []) {
+  const base = cleanDeviceDisplayName(rawName);
   const selfId = String(id || "").trim();
   if (!base) return selfId;
   const targetNorm = base.toLowerCase();
   const seenKeys = /* @__PURE__ */ new Set();
-  const list = Array.isArray(devices) ? devices : [];
-  for (const dev of list) {
-    if (!dev || typeof dev !== "object") continue;
-    const label = firstTruthyString([dev.alias, dev.name, dev.hostname]);
+  const activeDevices = dedupeActiveDevices(Array.isArray(devices) ? devices : []);
+  const selfIdSet = new Set(
+    [selfId, ...Array.isArray(extraSelfIds) ? extraSelfIds : []].map((val) => String(val || "").trim()).filter(Boolean)
+  );
+  let matchedSelf = false;
+  for (const dev of activeDevices) {
+    const devIds = collectDeviceIdentifiers(dev);
+    if (devIds.some((devId) => selfIdSet.has(devId))) {
+      matchedSelf = true;
+    }
+    const label = cleanDeviceDisplayName(firstTruthyString([dev.alias, dev.name, dev.hostname]));
     if (!label || label.toLowerCase() !== targetNorm) continue;
     const key = firstTruthyString([dev.machineId, dev.deviceId, dev.id]) || label;
     seenKeys.add(key);
   }
-  if (selfId) {
-    const matchedSelf = list.some((dev) => dev && (String(dev.machineId || "").trim() === selfId || String(dev.deviceId || "").trim() === selfId || String(dev.id || "").trim() === selfId));
-    if (!matchedSelf) seenKeys.add(selfId);
+  if (selfId && !matchedSelf) {
+    seenKeys.add(selfId);
   }
   if (seenKeys.size < 2) return base;
   const suffix = formatDeviceShortSuffix(selfId);
@@ -8105,8 +8524,8 @@ function findPeerDeviceInList(devices, originMachineId, originDeviceId) {
     if (!dev || typeof dev !== "object") continue;
     const devMachine = String(dev.machineId || "").trim();
     const devId = String(dev.deviceId || dev.id || "").trim();
-    if (originMachineId && devMachine === originMachineId) return dev;
-    if (originDeviceId && devId === originDeviceId) return dev;
+    if (originMachineId && (devMachine === originMachineId || devId === originMachineId)) return dev;
+    if (originDeviceId && (devId === originDeviceId || devMachine === originDeviceId)) return dev;
   }
   return null;
 }
@@ -8114,8 +8533,9 @@ function peerDeviceFields(matched, meta, originMachineId, originDeviceId, fallba
   const m = matched && typeof matched === "object" ? matched : {};
   const src = meta && typeof meta === "object" ? meta : {};
   return {
-    rawName: firstTruthyString([m.alias, m.name, m.hostname, src.originHostName, originDeviceId, originMachineId, fallback]),
+    rawName: cleanDeviceDisplayName(firstTruthyString([m.alias, m.name, m.hostname, src.originHostName, originDeviceId, originMachineId, fallback])),
     disambigId: firstTruthyString([originMachineId, m.machineId, originDeviceId, m.deviceId, m.id]),
+    selfIds: [originMachineId, m.machineId, originDeviceId, m.deviceId, m.id].filter(Boolean),
     platform: formatDevicePlatformLabel(firstTruthyString([src.originPlatform, m.platform, m.os]))
   };
 }
@@ -8126,13 +8546,23 @@ function resolveLivePeerDisplayInfo({ entityId = "", meta = null, state = null, 
   const originDeviceId = firstTruthyString([src.originDeviceId, src.targetDeviceId, src.executionTarget?.deviceId]);
   const devices = collectStateDevices(state || {});
   const matched = findPeerDeviceInList(devices, originMachineId, originDeviceId);
-  const { rawName, disambigId, platform } = peerDeviceFields(matched, src, originMachineId, originDeviceId, fallback);
-  const displayName = formatDisambiguatedDeviceName(rawName, disambigId, devices) || fallback;
+  const { rawName, disambigId, selfIds, platform } = peerDeviceFields(matched, src, originMachineId, originDeviceId, fallback);
+  const displayName = formatDisambiguatedDeviceName(rawName, disambigId, devices, selfIds) || fallback;
   const online = matched ? (0, import_device_status3.isDeviceOnline)(matched) : Boolean(state?.signedIn && devices.length === 0);
   return { displayName, rawName, platform, online, originMachineId, originDeviceId, matchedDevice: matched };
 }
+
+// vendor/dsh-cloud/client-src/hybrid-environment.js
+var { decodeCloudId } = import_cloud_multiplexer2.default;
+var h2 = React2.createElement;
+function firstTruthyString2(values) {
+  for (const val of values) {
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return "";
+}
 function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t }) {
-  const targetDeviceId = firstTruthyString([
+  const targetDeviceId = firstTruthyString2([
     sessionMeta?.targetDeviceId,
     sessionMeta?.executionTarget?.deviceId,
     state.sessionTargetMeta?.[sessionId]?.deviceId
@@ -8155,7 +8585,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
   const matchedOther = matchedDevices[0] || null;
   if (matchedOther) {
     const fallbackName = matchedDevices.map((d) => d.name || d.hostname).find((v) => typeof v === "string" && v.trim());
-    const resolvedName = firstTruthyString([
+    const resolvedName = firstTruthyString2([
       matchedOther.name,
       matchedOther.hostname,
       fallbackName,
@@ -8163,7 +8593,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       matchedOther.id,
       targetDeviceId
     ]);
-    const online = (0, import_device_status3.isDeviceOnline)(matchedOther);
+    const online = (0, import_device_status4.isDeviceOnline)(matchedOther);
     return {
       triggerIcon: h2(ServerIcon, { size: 16 }),
       triggerLabel: resolvedName,
@@ -8345,7 +8775,7 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
     selectedTopId = "cloud-sandbox";
   } else if (selectedCloudDev) {
-    const online = (0, import_device_status3.isDeviceOnline)(selectedCloudDev);
+    const online = (0, import_device_status4.isDeviceOnline)(selectedCloudDev);
     const devId = selectedCloudDev.deviceId || selectedCloudDev.id;
     triggerIcon = h2(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || devId);
@@ -8565,11 +8995,11 @@ function collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed)
   ]);
   const execKind = firstDefined([resObj?.executionTarget?.kind, listed?.executionTarget?.kind]);
   const mode = normalizeSessionMode(rawMode, execKind);
-  const spaceId = firstTruthyString([resObj?.spaceId, storeMeta?.spaceId, listed?.spaceId, parsed?.spaceId]);
+  const spaceId = firstTruthyString2([resObj?.spaceId, storeMeta?.spaceId, listed?.spaceId, parsed?.spaceId]);
   return { mode, spaceId };
 }
 function collectMetaDeviceId(resObj, storeMeta, listed) {
-  return firstTruthyString([
+  return firstTruthyString2([
     resObj?.targetDeviceId,
     resObj?.executionTarget?.deviceId,
     resObj?.deviceId,
@@ -8793,7 +9223,85 @@ function createRemoteHostRegistry(options = {}) {
 var remoteHostRegistry = createRemoteHostRegistry();
 
 // vendor/dsh-cloud/client-src/multiplexer-boot.js
-var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
+var import_cloud_multiplexer3 = __toESM(require_cloud_multiplexer(), 1);
+
+// vendor/dsh-cloud/client-src/multiplexer-peer-refresh.js
+var import_device_status5 = __toESM(require_device_status(), 1);
+function extractOnlinePeerKey(dev, selfDeviceId, selfMachineId) {
+  if (!dev || typeof dev !== "object" || dev.isCurrent || dev.current) return "";
+  const devId = String(dev.deviceId || dev.id || "").trim();
+  const machineId = String(dev.machineId || "").trim();
+  if (selfDeviceId && devId === selfDeviceId || selfMachineId && machineId === selfMachineId) {
+    return "";
+  }
+  return (0, import_device_status5.isDeviceOnline)(dev) ? machineId || devId : "";
+}
+function collectOnlinePeerKeys(state) {
+  const keys = /* @__PURE__ */ new Set();
+  if (!state || typeof state !== "object") return keys;
+  const selfDeviceId = String(state.deviceState?.deviceId || "").trim();
+  const selfMachineId = String(state.machineId || state.cloudShare?.machineId || state.deviceState?.machineId || "").trim();
+  const list = [
+    ...Array.isArray(state.serverDevices) ? state.serverDevices : [],
+    ...Array.isArray(state.devices) ? state.devices : []
+  ];
+  for (const dev of list) {
+    const key = extractOnlinePeerKey(dev, selfDeviceId, selfMachineId);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+function hasNewlyOnlinePeer(prevKeys, nextKeys) {
+  for (const key of nextKeys) {
+    if (!prevKeys.has(key)) return true;
+  }
+  return false;
+}
+function createPeerRefreshTracker({ refreshSessions, isDisposed, hasActiveCloud }) {
+  let knownOnlinePeerKeys = /* @__PURE__ */ new Set();
+  let deferredScheduled = false;
+  let refreshEpoch = 0;
+  const cancel = () => {
+    refreshEpoch += 1;
+    deferredScheduled = false;
+  };
+  const reset = () => {
+    knownOnlinePeerKeys = /* @__PURE__ */ new Set();
+    cancel();
+  };
+  const runNow = () => {
+    cancel();
+    if (isDisposed() || typeof refreshSessions !== "function") return;
+    try {
+      void Promise.resolve(refreshSessions()).catch(() => {
+      });
+    } catch {
+    }
+  };
+  const schedule = () => {
+    if (isDisposed() || deferredScheduled || typeof refreshSessions !== "function") return;
+    deferredScheduled = true;
+    const scheduledEpoch = ++refreshEpoch;
+    void Promise.resolve().then(() => {
+      if (isDisposed() || scheduledEpoch !== refreshEpoch) return;
+      deferredScheduled = false;
+      if (!hasActiveCloud()) return;
+      runNow();
+    });
+  };
+  const snapshotPeers = (state) => {
+    knownOnlinePeerKeys = collectOnlinePeerKeys(state);
+  };
+  const observePeers = (state) => {
+    const nextPeers = collectOnlinePeerKeys(state);
+    const appeared = hasNewlyOnlinePeer(knownOnlinePeerKeys, nextPeers);
+    knownOnlinePeerKeys = nextPeers;
+    if (appeared && hasActiveCloud()) {
+      schedule();
+    }
+  };
+  return { cancel, reset, runNow, schedule, snapshotPeers, observePeers };
+}
 
 // vendor/dsh-cloud/client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
@@ -9339,7 +9847,7 @@ function createHarnessRpcBackend({
 }
 
 // vendor/dsh-cloud/client-src/multiplexer-boot.js
-var { createWisleCloudMultiplexer, decodeCloudId: decodeCloudId2, isPeerVirtualId } = import_cloud_multiplexer2.default;
+var { createWisleCloudMultiplexer, decodeCloudId: decodeCloudId2, isPeerVirtualId } = import_cloud_multiplexer3.default;
 function normalizeEndpoint(endpoint) {
   let clean = typeof endpoint === "string" ? endpoint.trim() : "";
   if (clean.startsWith("/api/")) clean = clean.slice(5);
@@ -9625,10 +10133,23 @@ function bootstrapCloudMultiplexer(options = {}) {
   let attachedSignature = "";
   let disposed = false;
   let offCloud = null;
+  let offStore = null;
+  const peerRefresh = createPeerRefreshTracker({
+    refreshSessions: options.refreshSessions,
+    isDisposed: () => disposed,
+    hasActiveCloud: () => mux !== null && activeCloudBackends.length > 0
+  });
   const getEffectiveState = () => {
     if (!store) return latestState;
     const snap = store.getSnapshot();
     return snap.loaded ? snap : latestState;
+  };
+  const getPeerState = () => {
+    const snap = store ? store.getSnapshot() : null;
+    const hasStoreDevices = Boolean(
+      Array.isArray(snap?.serverDevices) && snap.serverDevices.length > 0 || Array.isArray(snap?.devices) && snap.devices.length > 0
+    );
+    return hasStoreDevices ? snap : latestState;
   };
   const triggerReconnect = () => {
     const conn = (typeof options.getConnection === "function" ? options.getConnection() : null) || options.connection || null;
@@ -9681,6 +10202,9 @@ function bootstrapCloudMultiplexer(options = {}) {
           const cur = getEffectiveState();
           return cur.machineId || cur.cloudShare?.machineId || cur.deviceState?.machineId || "";
         },
+        ...typeof cloudApi?.resolveWorkspaceGitRemotes === "function" ? {
+          resolveWorkspaceGitRemotes: (paths) => cloudApi.resolveWorkspaceGitRemotes({ paths })
+        } : {},
         targetResolver: createTargetResolver(
           getEffectiveState,
           (ctx) => typeof store?.matchCreateTargetOverride === "function" ? store.matchCreateTargetOverride(ctx) : null
@@ -9752,6 +10276,7 @@ function bootstrapCloudMultiplexer(options = {}) {
     }
     activeLocalBackend = null;
     attachedSignature = "";
+    peerRefresh.reset();
     restoreWindowGlobals(win, original);
     return true;
   };
@@ -9801,12 +10326,19 @@ function bootstrapCloudMultiplexer(options = {}) {
     if (!wasActive) {
       attachMux(latestState);
       attachedSignature = nextSignature;
+      peerRefresh.snapshotPeers(getPeerState());
       triggerReconnect();
+      if (activeCloudBackends.length > 0) {
+        peerRefresh.schedule();
+      }
     } else if (prevSignature !== nextSignature) {
       const changedSpaceIds = attachMux(latestState);
       attachedSignature = nextSignature;
+      peerRefresh.snapshotPeers(getPeerState());
       reconnectChangedSpaces(changedSpaceIds);
-      void options.refreshSessions?.();
+      peerRefresh.runNow();
+    } else {
+      peerRefresh.observePeers(getPeerState());
     }
     return true;
   };
@@ -9833,6 +10365,13 @@ function bootstrapCloudMultiplexer(options = {}) {
     });
     offCloud = typeof unsub === "function" ? unsub : null;
   }
+  if (store && typeof store.subscribe === "function") {
+    const unsub = store.subscribe(() => {
+      if (disposed || !mux) return;
+      peerRefresh.observePeers(getPeerState());
+    });
+    offStore = typeof unsub === "function" ? unsub : null;
+  }
   return {
     isActive: () => mux !== null,
     getMux: () => mux,
@@ -9840,9 +10379,14 @@ function bootstrapCloudMultiplexer(options = {}) {
     sync,
     dispose: () => {
       disposed = true;
+      peerRefresh.cancel();
       if (offCloud) {
         offCloud();
         offCloud = null;
+      }
+      if (offStore) {
+        offStore();
+        offStore = null;
       }
       detachMux();
     }
@@ -9853,7 +10397,7 @@ function bootstrapCloudMultiplexer(options = {}) {
 var React3 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_device_status4 = __toESM(require_device_status(), 1);
+var import_device_status6 = __toESM(require_device_status(), 1);
 var h3 = React3.createElement;
 var FALLBACK_DEEPSEEK_STATE = Object.freeze({
   available: false,
@@ -10015,7 +10559,7 @@ function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
 function isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected) {
   const id = String(dev.deviceId || dev.id || dev.machineId || "").trim();
   const isCurrent = Boolean(dev.isCurrent || dev.current || currentDeviceId && id === currentDeviceId);
-  return isCurrent ? Boolean(tunnelConnected || (0, import_device_status4.isDeviceOnline)(dev)) : (0, import_device_status4.isDeviceOnline)(dev);
+  return isCurrent ? Boolean(tunnelConnected || (0, import_device_status6.isDeviceOnline)(dev)) : (0, import_device_status6.isDeviceOnline)(dev);
 }
 function countOnlineAccountDevices(cloudState) {
   const devices = Array.isArray(cloudState?.devices) ? cloudState.devices : [];
@@ -11402,7 +11946,7 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
 var React7 = __toESM(require("react"), 1);
 var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_device_status5 = __toESM(require_device_status(), 1);
+var import_device_status7 = __toESM(require_device_status(), 1);
 var h7 = React7.createElement;
 var isComponentType5 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var DEVICE_STATE_KEYS = Object.freeze([
@@ -11685,7 +12229,7 @@ function SpacesPanel({ state, cloudStore, t }) {
   );
 }
 function resolveDeviceRowState(dev) {
-  const presence = (0, import_device_status5.decodeDevicePresence)(dev);
+  const presence = (0, import_device_status7.decodeDevicePresence)(dev);
   if (presence.revoked || dev?.status === "revoked") return "tombstone";
   if (dev?.state && dev.state !== "active") return dev.state;
   if (!presence.online) return "offline";
@@ -12507,7 +13051,7 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
 }
 
 // vendor/dsh-cloud/client-src/CloudAccountCards.js
-var import_device_status6 = __toESM(require_device_status(), 1);
+var import_device_status8 = __toESM(require_device_status(), 1);
 var h9 = React9.createElement;
 var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CardAvatar({ brand = false, avatarUrl = "", fallbackGlyph = "", fallbackIcon = null, onError }) {
@@ -12706,20 +13250,16 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
         h9(import_dsh_client_ui_primitives6.Tag, { tone: statusTone, "data-cloud-share-status": statusAttr }, statusLabel)
       ),
       h9(
-        "button",
-        {
-          type: "button",
-          role: "switch",
-          "aria-checked": enabled,
-          "aria-label": t("cloudShare.title"),
-          className: "dshc-shareSwitch",
-          "data-cloud-action": "toggle-cloud-share",
+        "span",
+        { "data-cloud-action": "toggle-cloud-share" },
+        h9(import_dsh_client_ui_primitives6.Switch, {
+          checked: enabled,
           disabled: Boolean(state.busy || !supported),
-          onClick: () => {
-            void cloudStore.cloudShareSet?.({ enabled: !enabled, preventSleep, preventSuspendWhenSharing: preventSleep });
+          label: t("cloudShare.title"),
+          onChange: (next) => {
+            void cloudStore.cloudShareSet?.({ enabled: next, preventSleep, preventSuspendWhenSharing: preventSleep });
           }
-        },
-        h9("span", { className: "dshc-shareSwitchThumb", "aria-hidden": "true" })
+        })
       )
     ),
     h9("div", { className: "dshc-caption" }, t("cloudShare.desc")),
@@ -12727,18 +13267,17 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
     !supported ? h9("div", { className: "dshc-caption", "data-cloud-share-unsupported": "true" }, t("cloudShare.serverUnsupported")) : null,
     share.corrupt ? h9("div", { className: "dshc-error", "data-cloud-share-corrupt": "true" }, t("cloudShare.exclusionsCorrupt")) : null,
     supported && enabled ? h9(
-      "label",
-      { className: "dshc-checkLabel", "data-cloud-action": "toggle-prevent-sleep" },
-      h9("input", {
-        type: "checkbox",
+      "div",
+      { className: "dshc-rowBetween", "data-cloud-action": "toggle-prevent-sleep" },
+      h9("span", { className: "dshc-caption" }, t("cloudShare.preventSleep")),
+      h9(import_dsh_client_ui_primitives6.Switch, {
         checked: preventSleep,
         disabled: Boolean(state.busy),
-        onChange: (e) => {
-          const checked = Boolean(e?.target?.checked);
-          void cloudStore.cloudShareSet?.({ enabled: true, preventSleep: checked, preventSuspendWhenSharing: checked });
+        label: t("cloudShare.preventSleep"),
+        onChange: (next) => {
+          void cloudStore.cloudShareSet?.({ enabled: true, preventSleep: next, preventSuspendWhenSharing: next });
         }
-      }),
-      h9("span", null, t("cloudShare.preventSleep"))
+      })
     ) : null
   );
 }
@@ -12762,18 +13301,19 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
         h9("span", { className: "dshc-fieldLabel" }, t("profileSync.title")),
         h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline", "data-profile-sync-status": statusAttr }, statusLabel)
       ),
-      h9("button", {
-        type: "button",
-        role: "switch",
-        "aria-checked": enabled,
-        "aria-label": t("profileSync.title"),
-        className: "dshc-shareSwitch",
-        "data-cloud-action": "toggle-profile-sync",
-        disabled: Boolean(state.busy || syncing || !enabled && !hubReady),
-        onClick: () => {
-          void cloudStore.cloudProfileSyncSet?.({ enabled: !enabled });
-        }
-      }, h9("span", { className: "dshc-shareSwitchThumb", "aria-hidden": "true" }))
+      h9(
+        "span",
+        { "data-cloud-action": "toggle-profile-sync" },
+        h9(import_dsh_client_ui_primitives6.Switch, {
+          checked: enabled,
+          disabled: Boolean(state.busy || syncing || !enabled && !hubReady),
+          loading: syncing,
+          label: t("profileSync.title"),
+          onChange: (next) => {
+            void cloudStore.cloudProfileSyncSet?.({ enabled: next });
+          }
+        })
+      )
     ),
     h9("div", { className: "dshc-caption" }, t("profileSync.desc")),
     !hubReady && !enabled ? h9("div", { className: "dshc-caption", "data-profile-sync-hub-unavailable": "true" }, t("profileSync.hubUnavailable")) : null,
@@ -12811,9 +13351,9 @@ function resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, 
   const deviceId = String(rec.deviceId || rec.id || idx);
   const machineId = String(rec.machineId || "").trim();
   const rawName = String(rec.alias || rec.name || rec.hostname || deviceId);
-  const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices);
+  const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices, [machineId, deviceId]);
   const isCurrent = isCurrentAccountDevice(rec, deviceId, machineId, currentDeviceId, currentMachineId);
-  const online = isCurrent ? Boolean(state.tunnelConnected || (0, import_device_status6.isDeviceOnline)(rec)) : (0, import_device_status6.isDeviceOnline)(rec);
+  const online = isCurrent ? Boolean(state.tunnelConnected || (0, import_device_status8.isDeviceOnline)(rec)) : (0, import_device_status8.isDeviceOnline)(rec);
   const isSharing = isDeviceActivelySharing(rec, online, isCurrent, localSharing);
   const platformLabel = formatDevicePlatformLabel(rec.platform || rec.os);
   const metaText = [platformLabel, online ? t("cloudShare.deviceOnline") : t("cloudShare.deviceOffline")].filter(Boolean).join(" \xB7 ");
@@ -13682,8 +14222,8 @@ var React14 = __toESM(require("react"), 1);
 var Primitives11 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
 // vendor/dsh-cloud/client-src/cloud-session-switch.js
-var import_cloud_multiplexer3 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId3, encodeCloudId, isManagedBotOwnerTag } = import_cloud_multiplexer3.default;
+var import_cloud_multiplexer4 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId3, encodeCloudId, isManagedBotOwnerTag } = import_cloud_multiplexer4.default;
 var LIST_SYNC_TIMEOUT_MS = 2500;
 var UNKNOWN_PENDING_STATE = "UNKNOWN_PENDING_CONFIRMATION";
 var IN_PROGRESS_STATES = /* @__PURE__ */ new Set(["REQUESTED", "FREEZING", "SEALED", "PREPARED"]);
@@ -14167,8 +14707,8 @@ var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primi
 var React12 = __toESM(require("react"), 1);
 var Primitives10 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_cloud_multiplexer4 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId4 } = import_cloud_multiplexer4.default;
+var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId4 } = import_cloud_multiplexer5.default;
 var h12 = React12.createElement;
 var isComponentType9 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function invokeBundleBridge(cloudStore, method, payload) {
@@ -14559,8 +15099,8 @@ function SessionTransferModal({
 }
 
 // vendor/dsh-cloud/client-src/cloud-share-workspace-ui.js
-var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId5, isPeerVirtualId: isPeerVirtualId2 } = import_cloud_multiplexer5.default;
+var import_cloud_multiplexer6 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId5, isPeerVirtualId: isPeerVirtualId2 } = import_cloud_multiplexer6.default;
 var h13 = React2.createElement;
 var NOOP_UNSUB = () => {
 };
@@ -14580,6 +15120,7 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
     );
     const hookWs = typeof useWorkspaces === "function" ? useWorkspaces((snap) => snap?.items?.find?.((item) => item?.workspaceId === workspaceId)) : void 0;
     const wsMeta = workspace || hookWs || serviceWs || null;
+    const wsPath = typeof wsMeta?.path === "string" ? wsMeta.path.trim() : "";
     const translate = typeof t === "function" ? t : (k) => k;
     const isLivePeer = wsMeta?.shareSource === "live-peer" || isPeerVirtualId2(workspaceId);
     if (isLivePeer) {
@@ -14589,38 +15130,38 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
         state,
         fallback: translate("cloudShare.unknownPeerDevice")
       });
-      const label2 = translate("badge.cloudPeer", { device: peer.displayName });
-      const tooltip2 = peer.platform ? translate("badge.cloudPeerTooltip", { device: peer.displayName, os: peer.platform }) : translate("badge.cloudPeerTooltipSimple", { device: peer.displayName });
+      const statusLabel = peer.online ? translate("cloudShare.deviceOnline") : translate("cloudShare.deviceOffline");
+      const tooltipText2 = [peer.displayName, peer.platform, statusLabel, wsPath].filter(Boolean).join(" \xB7 ");
       return h13(
         "span",
         {
-          className: "dshc-wsBadge",
+          className: peer.online ? "dshc-wsCloudIcon" : "dshc-wsCloudIcon dshc-wsCloudIconOffline",
           "data-cloud-workspace-badge": "cloud-live-peer",
           role: "img",
-          "aria-label": tooltip2,
-          title: tooltip2
+          "aria-label": tooltipText2,
+          title: tooltipText2
         },
-        h13("span", { className: "dshc-wsBadgeText" }, label2)
+        h13(CloudOutlineIcon, { size: 14 })
       );
     }
     const space = state.spaces?.find((item) => (item.spaceId || item.id) === decoded?.spaceId);
-    const label = translate("badge.cloudSandbox");
     const baseTitle = translate("badge.cloudSandboxTitle");
-    const tooltip = space?.name ? `${baseTitle} \xB7 ${space.name}` : baseTitle;
+    const tooltipText = [baseTitle, space?.name, wsPath].filter(Boolean).join(" \xB7 ");
     return h13(
       "span",
       {
-        className: "dshc-wsBadge",
+        className: "dshc-wsCloudIcon",
         "data-cloud-workspace-badge": "cloud-sandbox",
         role: "img",
-        "aria-label": tooltip,
-        title: tooltip
+        "aria-label": tooltipText,
+        title: tooltipText
       },
-      h13("span", { className: "dshc-wsBadgeText" }, label)
+      h13(CloudOutlineIcon, { size: 14 })
     );
   }
-  return function CloudWorkspaceRowBadge({ workspaceId, workspace, useWorkspaces, t }) {
+  return function CloudWorkspaceRowBadge({ workspaceId, workspace, isMergedMultiHost, isRemoteOnly, useWorkspaces, t }) {
     if (!workspaceId) return null;
+    if (isMergedMultiHost && !isRemoteOnly) return null;
     const decoded = decodeCloudId5(workspaceId);
     if (!decoded) return null;
     return h13(CloudWorkspaceRowBadgeInner, { workspaceId, workspace, decoded, useWorkspaces, t });
@@ -14935,8 +15476,8 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
 }
 
 // vendor/dsh-cloud/client-src/hybrid-session-controller.js
-var import_cloud_multiplexer6 = __toESM(require_cloud_multiplexer(), 1);
-var { decodeCloudId: decodeCloudId6, encodeCloudId: encodeCloudId2, isPeerVirtualId: isPeerVirtualId3 } = import_cloud_multiplexer6.default;
+var import_cloud_multiplexer7 = __toESM(require_cloud_multiplexer(), 1);
+var { decodeCloudId: decodeCloudId6, encodeCloudId: encodeCloudId2, isPeerVirtualId: isPeerVirtualId3 } = import_cloud_multiplexer7.default;
 var h14 = React13.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId6(sessionId);
@@ -14953,23 +15494,26 @@ function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   return deviceId === state.deviceState?.deviceId ? "cloud-local" : "cloud-device";
 }
 function createSessionRowBadge({ useCloudState, tab = false }) {
-  function location(kind, label, detail, fallbackTitle = label) {
+  function location({ kind, label, detail = "", fallbackTitle = label, offline = false }) {
     const title = detail && detail !== label ? `${label} \xB7 ${detail}` : fallbackTitle;
     const Icon = kind === "ssh" ? ServerIcon : kind === "local" ? LaptopIcon : CloudOutlineIcon;
+    const className = tab ? "dshc-tabLocation" : offline ? "dshc-sessionCloudIcon dshc-sessionCloudIconOffline" : "dshc-sessionCloudIcon";
     return h14("span", {
-      className: tab ? "dshc-tabLocation" : "dshc-rowLocation",
+      className,
       "data-cloud-badge": kind,
       role: "img",
       "aria-label": title,
       title
-    }, h14(Icon, { size: tab ? 16 : 14 }), !tab && h14("span", null, label));
+    }, h14(Icon, { size: tab ? 16 : 13 }));
   }
   function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    if (kind === "cloud-unconfirmed") return location(kind, t("badge.unconfirmed"), t("machine.needsReview"));
+    if (kind === "cloud-unconfirmed") {
+      return location({ kind, label: t("badge.unconfirmed"), detail: t("machine.needsReview") });
+    }
     const decoded = decodeCloudId6(sessionId);
     if (kind === "cloud-live-peer") {
       const peer = resolveLivePeerDisplayInfo({
@@ -14978,13 +15522,14 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
         state,
         fallback: t("cloudShare.unknownPeerDevice")
       });
-      const label2 = t("badge.cloudPeer", { device: peer.displayName });
-      const tooltip = peer.platform ? t("badge.cloudPeerTooltip", { device: peer.displayName, os: peer.platform }) : t("badge.cloudPeerTooltipSimple", { device: peer.displayName });
-      return location(kind, label2, "", tooltip);
+      const statusLabel = peer.online ? t("cloudShare.deviceOnline") : t("cloudShare.deviceOffline");
+      const tooltip = [peer.displayName, peer.platform, statusLabel].filter(Boolean).join(" \xB7 ");
+      return location({ kind, label: tooltip, fallbackTitle: tooltip, offline: !peer.online });
     }
     if (kind === "cloud-sandbox") {
       const space = state.spaces?.find((item) => (item.spaceId || item.id) === decoded?.spaceId);
-      return location(kind, t("badge.cloudSandbox"), space?.name, t("badge.cloudSandboxTitle"));
+      const baseTitle = t("badge.cloudSandboxTitle");
+      return location({ kind, label: baseTitle, detail: space?.name || "", fallbackTitle: baseTitle });
     }
     const env = resolveConversationEnvironment({
       sessionId,
@@ -14997,18 +15542,30 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
       t
     });
     const label = kind === "cloud-local" ? t("badge.cloudLocal") : t("badge.cloudDevice");
-    return location(kind, label, env.triggerLabel);
+    return location({ kind, label, detail: env.triggerLabel });
   }
-  function LocalSessionBadge({ sessionId, useSessions, t }) {
+  function LocalSessionRowBadge({ sessionId, useSessions, t }) {
+    const cwd = useSessions?.((s) => s?.byId?.[sessionId]?.cwd);
+    const sshHost = useSessionSshHost(cwd);
+    if (sshHost) return location({ kind: "ssh", label: t("machine.sshLabel"), detail: sshHost });
+    return null;
+  }
+  function LocalSessionTabBadge({ sessionId, useSessions, t }) {
     const cwd = useSessions?.((s) => s?.byId?.[sessionId]?.cwd);
     const remote = React13.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
     const sshHost = useSessionSshHost(cwd);
-    if (sshHost) return location("ssh", t("machine.sshLabel"), sshHost);
-    return location("local", t("badge.local"), readDesktopHostname() || remote.presentHostName);
+    if (sshHost) return location({ kind: "ssh", label: t("machine.sshLabel"), detail: sshHost });
+    return location({ kind: "local", label: t("badge.local"), detail: readDesktopHostname() || remote.presentHostName });
   }
-  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
+  return function CloudSessionRowBadge({ sessionId, useSessions, cardLayout, isMergedMultiHost, isRemoteOnly, t }) {
     if (!sessionId) return null;
-    return h14(decodeCloudId6(sessionId) ? CloudSessionRowBadgeInner : LocalSessionBadge, { sessionId, useSessions, t });
+    if (!decodeCloudId6(sessionId)) {
+      return h14(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
+    }
+    if (!tab && cardLayout !== true && isRemoteOnly === true && !isMergedMultiHost) {
+      return null;
+    }
+    return h14(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };
 }
 function resolveSpaceIdFor(cloudStore, decoded, fallback = "") {
@@ -15575,10 +16132,10 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
 }
 
 // vendor/dsh-cloud/client-src/HeroTargetSelector.js
-var import_cloud_multiplexer7 = __toESM(require_cloud_multiplexer(), 1);
-var import_device_status7 = __toESM(require_device_status(), 1);
+var import_cloud_multiplexer8 = __toESM(require_cloud_multiplexer(), 1);
+var import_device_status9 = __toESM(require_device_status(), 1);
 var { Menu: Menu3 } = Primitives11;
-var { decodeCloudId: decodeCloudId7 } = import_cloud_multiplexer7.default;
+var { decodeCloudId: decodeCloudId7 } = import_cloud_multiplexer8.default;
 var h15 = React14.createElement;
 var noopSub = () => () => {
 };
@@ -15635,7 +16192,7 @@ function buildOnlineCloudDeviceSubItem(dev, activeTarget, state, t) {
   const devId = String(dev.deviceId || dev.id || "");
   const devLabel = String(dev.name || dev.hostname || devId);
   const reason = targetUnavailable(state, "cloud-local-target", devId);
-  const presence = (0, import_device_status7.decodeDevicePresence)(dev);
+  const presence = (0, import_device_status9.decodeDevicePresence)(dev);
   const metaText = reason ? t(reason) : presence.busy ? t("account.deviceState.busy") : "";
   const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
   const trailing = metaText || isSelected ? h15(
@@ -16264,36 +16821,21 @@ function createHeroTargetSelector({
 // vendor/dsh-cloud/client-src/index.js
 var SHARE_STYLE_ID = "dsh-cloud-share";
 var SHARE_CSS = `
-.dshc-wsBadge {
+.dshc-wsCloudIcon {
   display: inline-flex;
   align-items: center;
-  width: fit-content;
-  flex: 0 1 auto;
-  align-self: center;
-  min-width: 0;
-  max-width: 112px;
-  margin-left: 6px;
-  padding: 1px 5px 2px;
-  border-radius: 4px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   vertical-align: middle;
 }
-[data-slot='sidebar.workspace.row.badge'] .dshc-wsBadge {
-  margin-left: 0;
+.dshc-wsCloudIcon > svg {
+  flex: none;
 }
-.dshc-wsBadgeText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dshc-wsCloudIconOffline {
+  opacity: 0.55;
 }
 .dshc-peerOfflineBanner {
   position: fixed;
@@ -16332,43 +16874,6 @@ var SHARE_CSS = `
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsw-alias-bg-layer-1);
 }
-.dshc-shareSwitch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  width: 34px;
-  height: 20px;
-  padding: 2px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-skeleton);
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.dshc-shareSwitch[aria-checked='true'] {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-primary);
-}
-.dshc-shareSwitch:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.dshc-shareSwitch:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-.dshc-shareSwitchThumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: var(--dsw-alias-label-primary-foreground);
-  transform: translateX(0);
-  transition: transform 140ms ease;
-}
-.dshc-shareSwitch[aria-checked='true'] .dshc-shareSwitchThumb {
-  transform: translateX(14px);
-}
 .dshc-accountDeviceRow {
   padding: 10px 12px;
 }
@@ -16403,9 +16908,6 @@ var SHARE_CSS = `
 .dshc-launcherShareRow:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dshc-shareSwitch, .dshc-shareSwitchThumb { transition: none; }
 }
 `;
 function installCloudShareStyles() {
@@ -16602,6 +17104,10 @@ function apply(ctx) {
     ctx.inject(["sessions"], (scope) => {
       scope.effect(() => {
         injectedSessions = scope.sessions || safeGetService(scope, "sessions");
+        if (muxBootSynced && muxBridge.isActive()) {
+          void Promise.resolve(injectedSessions?.refresh?.()).catch(() => {
+          });
+        }
         return () => {
           injectedSessions = null;
         };

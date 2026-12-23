@@ -781,6 +781,174 @@ test('multiplexer-boot preserves active cloud WebSocket/backends on profile or s
   store.dispose();
 });
 
+test('BUG-08: multiplexer-boot triggers non-blocking session refresh on late cloud attach and when peer devices come online', async () => {
+  let refreshes = 0;
+  let reconnectCount = 0;
+  const fakeWin = {};
+  const mock = createMockCloudApi({
+    signedIn: false,
+    user: null,
+    activeSpaceId: '',
+    spaces: [],
+    deviceState: { state: 'signed-out', canConnect: false, deviceId: null, reason: null },
+    serverDevices: [],
+    proxyBaseUrl: null,
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: mock.api,
+    windowObj: fakeWin,
+    connection: { reconnect() { reconnectCount += 1; } },
+    refreshSessions: () => { refreshes += 1; },
+    createLocalBackend: () => createFakeStreamBackend(null, () => ({ ok: true, value: { items: [] } })),
+    createCloudBackend: (spaceId) => createFakeStreamBackend(spaceId, () => ({ ok: true, value: { items: [] } })),
+  });
+
+  await store.start();
+  await boot.sync();
+  assert.equal(refreshes, 0);
+
+  // 1) Late cloud backend attach schedules a non-blocking session refresh
+  mock.emit({
+    signedIn: true,
+    user: { id: 'u-late' },
+    activeSpaceId: 'sp-hub',
+    accountHubSpaceId: 'sp-hub',
+    spaces: [{ spaceId: 'sp-hub', kind: 'personal', ownerUserId: 'u-late' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-self' },
+    serverDevices: [
+      { deviceId: 'dev-self', machineId: 'mch-self', isCurrent: true, online: true },
+      { deviceId: 'dev-mac', machineId: 'mch-mac', isCurrent: false, online: false },
+    ],
+    proxyBaseUrl: 'http://127.0.0.1:41960/cloud-proxy',
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(boot.isActive(), true);
+  assert.equal(reconnectCount, 1);
+  assert.equal(refreshes, 1, 'late cloud attach must trigger a non-blocking session refresh');
+
+  // 2) Peer device coming online later (via cloudStore listDevices refresh) triggers session refresh without reconnecting WS
+  mock.emit({
+    serverDevices: [
+      { deviceId: 'dev-self', machineId: 'mch-self', isCurrent: true, online: true },
+      { deviceId: 'dev-mac', machineId: 'mch-mac', isCurrent: false, online: true },
+    ],
+  });
+  await store.refreshDetails();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(reconnectCount, 1, 'peer coming online must NOT force local connection reconnect');
+  assert.equal(refreshes, 2, 'newly online peer device must trigger a non-blocking session refresh');
+
+  // 3) Steady state with same online peer does NOT spam redundant refreshes
+  await store.refreshDetails();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(refreshes, 2);
+
+  // 4) Peer goes offline then comes back online -> refreshes again cleanly
+  mock.emit({
+    serverDevices: [
+      { deviceId: 'dev-self', machineId: 'mch-self', isCurrent: true, online: true },
+      { deviceId: 'dev-mac', machineId: 'mch-mac', isCurrent: false, online: false },
+    ],
+  });
+  await store.refreshDetails();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(refreshes, 2);
+
+  mock.emit({
+    serverDevices: [
+      { deviceId: 'dev-self', machineId: 'mch-self', isCurrent: true, online: true },
+      { deviceId: 'dev-mac', machineId: 'mch-mac', isCurrent: false, online: true },
+    ],
+  });
+  await store.refreshDetails();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(refreshes, 3);
+
+  boot.dispose();
+  store.dispose();
+});
+
+test('multiplexer-boot forwards cloudApi.resolveWorkspaceGitRemotes({ paths }) into workspace/follow local enrichment', async () => {
+  const remoteCalls = [];
+  const fakeWin = {};
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'u-git' },
+    activeSpaceId: 'sp-hub',
+    accountHubSpaceId: 'sp-hub',
+    spaces: [{ spaceId: 'sp-hub', kind: 'personal', ownerUserId: 'u-git' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-self' },
+    proxyBaseUrl: 'http://127.0.0.1:41965/cloud-proxy',
+  });
+  const cloudApiWithGit = {
+    ...mock.api,
+    async resolveWorkspaceGitRemotes(payload) {
+      remoteCalls.push(payload);
+      return {
+        ok: true,
+        remotes: {
+          'C:\\repos\\Wisle': 'github.com/wisle/wisle',
+        },
+      };
+    },
+  };
+  const store = createCloudStore({ cloudApi: cloudApiWithGit });
+  await store.start();
+
+  const localBackend = {
+    isAvailable: () => true,
+    rpc: {
+      call: async () => ({ ok: true, value: { items: [] } }),
+      open(_channel, endpoint, _payload, signal) {
+        return (async function* stream() {
+          if (endpoint === 'workspace/follow') {
+            yield {
+              type: 'baseline',
+              value: {
+                items: [{ workspaceId: 'ws-local-1', title: 'Wisle', path: 'C:\\repos\\Wisle', sessionIds: [] }],
+                archivedSessionIds: [],
+                pinnedSessionIds: [],
+              },
+            };
+          }
+          await new Promise((resolve) => {
+            if (signal?.aborted) resolve();
+            else signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+        }());
+      },
+    },
+  };
+
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: cloudApiWithGit,
+    windowObj: fakeWin,
+    createLocalBackend: () => localBackend,
+    createCloudBackend: (spaceId) => createFakeStreamBackend(spaceId, () => ({ ok: true, value: { items: [] } })),
+  });
+
+  await boot.sync();
+  assert.equal(boot.isActive(), true);
+
+  const ac = new AbortController();
+  const iter = fakeWin.__DSH_TRANSPORT__.rpc.open('/api', 'workspace/follow', { args: {} }, ac.signal)[Symbol.asyncIterator]();
+  const baselineFrame = (await iter.next()).value;
+  assert.equal(baselineFrame.type, 'baseline');
+  const enrichedFrame = (await iter.next()).value;
+  assert.equal(enrichedFrame.type, 'replace');
+  const localItem = enrichedFrame.value.items.find((item) => item.workspaceId === 'ws-local-1');
+  assert.equal(localItem?.gitRemoteKey, 'github.com/wisle/wisle');
+  assert.deepEqual(remoteCalls, [{ paths: ['C:\\repos\\Wisle'] }]);
+
+  ac.abort();
+  await iter.return?.();
+  boot.dispose();
+  store.dispose();
+});
+
 test('cloud-store avoids refreshDetails storm on profile updates and throttles focus/visibility syncProfile', async () => {
   let clockMs = 1_750_000_000_000;
   let syncProfileCalls = 0;

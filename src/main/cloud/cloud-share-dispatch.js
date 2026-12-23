@@ -40,7 +40,11 @@ const CLOUD_SHARE_RPC_METHODS = Object.freeze(new Set([
   'host.workspaceFiles.list', 'host.workspaceFiles.stat', 'host.workspaceFiles.read',
   'host.workspaceFiles.readImage', 'host.workspaceFiles.changes',
   'host.session.page', 'host.session.projections', 'host.session.catalog',
-  'host.session.create', 'host.session.prompt', 'host.session.cancel',
+  'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
+  'host.session.rename',
+  'host.workspace.pinSession', 'host.workspace.unpinSession',
+  'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
+  'host.sessionStatus.mark',
   'host.events.result', 'host.dshBots.read', 'host.dshBots.mutate',
 ]));
 
@@ -452,15 +456,17 @@ function createCloudShareDispatchHandlers(deps) {
     const inner = unwrapSessionRequestParams(params);
     const cwd = firstCleanStr([inner.cwd, inner.workspacePath, params.cwd, params.workspacePath]);
     const workspaceId = firstCleanStr([inner.workspaceId, params.workspaceId]);
-    if (workspaceId && ctx.exclusionsStore?.isWorkspaceExcluded?.({ workspaceId, path: cwd || undefined })) {
+    const resolvedWsPath = !cwd && workspaceId ? cleanStr(ctx.resolveWorkspaceById?.(workspaceId)?.path) : '';
+    const effectiveCwd = cwd || resolvedWsPath;
+    if (workspaceId && ctx.exclusionsStore?.isWorkspaceExcluded?.({ workspaceId, path: effectiveCwd || undefined })) {
       throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, `Workspace is excluded (local-only): ${workspaceId}`);
     }
-    if (!cwd) return;
-    assertNotSensitiveSecretPath(cwd, 'Workspace');
-    if (ctx.exclusionsStore?.isPathExcluded?.(cwd)) {
-      throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, `Workspace is excluded (local-only): ${cwd}`);
+    if (!effectiveCwd) return;
+    assertNotSensitiveSecretPath(effectiveCwd, 'Workspace');
+    if (ctx.exclusionsStore?.isPathExcluded?.(effectiveCwd)) {
+      throw createCloudError(EXCLUDED_LOCAL_ONLY_CODE, `Workspace is excluded (local-only): ${effectiveCwd}`);
     }
-    if (!deps.getAuthority().resolveAuthorizedCwd(cwd)) {
+    if (!deps.getAuthority().resolveAuthorizedCwd(effectiveCwd)) {
       throw createCloudError('WORKSPACE_UNAUTHORIZED', 'Target cwd is outside workspace-authority');
     }
   }
@@ -582,6 +588,58 @@ function createCloudShareDispatchHandlers(deps) {
       return isPlainObject(value)
         ? { ...value, remotePermissionPresetCap: REMOTE_PERMISSION_PRESET_CAP, ...(capped.capped ? { permissionPresetCapped: true } : {}) }
         : value;
+    },
+
+    'host.session.ensureBlank': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      assertSessionCreateTargetAllowed(ctx, params);
+      const inner = unwrapSessionRequestParams(params);
+      const preferredSid = firstCleanStr([inner.preferredSessionId, params.preferredSessionId]);
+      if (preferredSid) assertSessionAllowed(ctx, preferredSid);
+      const capped = applyRemotePermissionPresetCap(params);
+      return await callHarnessSessionRpc(ctx, 'session.ensureBlank', capped.params, 'SESSION_ENSURE_BLANK_FAILED', 'session/ensureBlank failed');
+    },
+
+    'host.session.rename': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'session.rename', params, 'SESSION_RENAME_FAILED', 'session/rename failed');
+    },
+
+    'host.workspace.pinSession': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'workspace.pinSession', params, 'WORKSPACE_PIN_FAILED', 'workspace/pinSession failed');
+    },
+
+    'host.workspace.unpinSession': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'workspace.unpinSession', params, 'WORKSPACE_UNPIN_FAILED', 'workspace/unpinSession failed');
+    },
+
+    'host.workspace.archiveSession': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'workspace.archiveSession', params, 'WORKSPACE_ARCHIVE_FAILED', 'workspace/archiveSession failed');
+    },
+
+    'host.workspace.unarchiveSession': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'workspace.unarchiveSession', params, 'WORKSPACE_UNARCHIVE_FAILED', 'workspace/unarchiveSession failed');
+    },
+
+    'host.sessionStatus.mark': async (params, request) => {
+      const ctx = assertTripleGate(request);
+      const inner = unwrapSessionRequestParams(params);
+      assertSessionAllowed(ctx, firstCleanStr([inner.sessionId, params.sessionId]));
+      return await callHarnessSessionRpc(ctx, 'sessionStatus.mark', params, 'SESSION_STATUS_MARK_FAILED', 'sessionStatus/mark failed');
     },
 
     'host.session.prompt': async (params, request) => {

@@ -712,6 +712,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-profile-sync-get', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:cloud-profile-sync-set', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-profile-sync-now', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:cloud-resolve-workspace-git-remotes', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-state-changed', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Background desktop (Windows RDP Child Session) ---------------------------------------

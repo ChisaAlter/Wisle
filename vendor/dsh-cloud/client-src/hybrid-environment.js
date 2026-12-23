@@ -13,8 +13,16 @@ import {
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import { targetUnavailable } from './execution-location.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
+import {
+  collectStateDevices,
+  formatDevicePlatformLabel,
+  formatDisambiguatedDeviceName,
+  resolveLivePeerDisplayInfo,
+} from './device-display.js';
 
-const { decodeCloudId, parsePeerVirtualId } = muxPkg;
+export { formatDevicePlatformLabel, formatDisambiguatedDeviceName, resolveLivePeerDisplayInfo };
+
+const { decodeCloudId } = muxPkg;
 const h = React.createElement;
 
 function firstTruthyString(values) {
@@ -22,111 +30,6 @@ function firstTruthyString(values) {
     if (typeof val === 'string' && val.trim()) return val.trim();
   }
   return '';
-}
-
-function collectStateDevices(state) {
-  return [
-    ...(Array.isArray(state?.serverDevices) ? state.serverDevices : []),
-    ...(Array.isArray(state?.devices) ? state.devices : []),
-    ...(Array.isArray(state?.localDevices) ? state.localDevices : []),
-  ];
-}
-
-/** @param {string | undefined | null} id */
-function formatDeviceShortSuffix(id) {
-  const clean = String(id || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-  return clean.length >= 4 ? clean.slice(-4) : clean;
-}
-
-/** @param {unknown} rawPlatform */
-export function formatDevicePlatformLabel(rawPlatform) {
-  const val = typeof rawPlatform === 'string' ? rawPlatform.trim() : '';
-  if (!val) return '';
-  const low = val.toLowerCase();
-  if (low === 'darwin' || low === 'macos' || low === 'mac') return 'macOS';
-  if (low === 'win32' || low === 'windows' || low === 'win') return 'Windows';
-  if (low === 'linux') return 'Linux';
-  if (low === 'android') return 'Android';
-  if (low === 'ios') return 'iOS';
-  return val;
-}
-
-/**
- * Append a 4-char ID suffix (e.g. `MacBook Pro · a3f9`) when two or more distinct devices
- * in the same account share an identical display name.
- * @param {string} rawName
- * @param {string} id
- * @param {any[]} [devices]
- * @returns {string}
- */
-export function formatDisambiguatedDeviceName(rawName, id, devices = []) {
-  const base = String(rawName || '').trim();
-  const selfId = String(id || '').trim();
-  if (!base) return selfId;
-  const targetNorm = base.toLowerCase();
-  const seenKeys = new Set();
-  const list = Array.isArray(devices) ? devices : [];
-  for (const dev of list) {
-    if (!dev || typeof dev !== 'object') continue;
-    const label = firstTruthyString([dev.alias, dev.name, dev.hostname]);
-    if (!label || label.toLowerCase() !== targetNorm) continue;
-    const key = firstTruthyString([dev.machineId, dev.deviceId, dev.id]) || label;
-    seenKeys.add(key);
-  }
-  if (selfId) {
-    const matchedSelf = list.some((dev) => dev && (
-      String(dev.machineId || '').trim() === selfId
-      || String(dev.deviceId || '').trim() === selfId
-      || String(dev.id || '').trim() === selfId
-    ));
-    if (!matchedSelf) seenKeys.add(selfId);
-  }
-  if (seenKeys.size < 2) return base;
-  const suffix = formatDeviceShortSuffix(selfId);
-  return suffix ? `${base} · ${suffix}` : base;
-}
-
-/** @param {any[]} devices @param {string} originMachineId @param {string} originDeviceId */
-function findPeerDeviceInList(devices, originMachineId, originDeviceId) {
-  for (const dev of devices) {
-    if (!dev || typeof dev !== 'object') continue;
-    const devMachine = String(dev.machineId || '').trim();
-    const devId = String(dev.deviceId || dev.id || '').trim();
-    if (originMachineId && devMachine === originMachineId) return dev;
-    if (originDeviceId && devId === originDeviceId) return dev;
-  }
-  return null;
-}
-
-/** @param {any} matched @param {any} meta @param {string} originMachineId @param {string} originDeviceId @param {string} fallback */
-function peerDeviceFields(matched, meta, originMachineId, originDeviceId, fallback) {
-  const m = matched && typeof matched === 'object' ? matched : {};
-  const src = meta && typeof meta === 'object' ? meta : {};
-  return {
-    rawName: firstTruthyString([m.alias, m.name, m.hostname, src.originHostName, originDeviceId, originMachineId, fallback]),
-    disambigId: firstTruthyString([originMachineId, m.machineId, originDeviceId, m.deviceId, m.id]),
-    platform: formatDevicePlatformLabel(firstTruthyString([src.originPlatform, m.platform, m.os])),
-  };
-}
-
-/**
- * Resolve live-peer display name (with duplicate-name 4-char suffix disambiguation),
- * platform label, and online presence from provenance metadata + account devices list.
- * @param {{ entityId?: string, meta?: Record<string, any> | null, state?: Record<string, any> | null, fallback?: string }} input
- */
-export function resolveLivePeerDisplayInfo({ entityId = '', meta = null, state = null, fallback = '' }) {
-  const parsedPeer = entityId ? parsePeerVirtualId(entityId) : null;
-  const src = meta && typeof meta === 'object' ? meta : {};
-  const originMachineId = firstTruthyString([src.originMachineId, parsedPeer ? parsedPeer.machineId : '']);
-  const originDeviceId = firstTruthyString([src.originDeviceId, src.targetDeviceId, src.executionTarget?.deviceId]);
-  const devices = collectStateDevices(state || {});
-  const matched = findPeerDeviceInList(devices, originMachineId, originDeviceId);
-  const { rawName, disambigId, platform } = peerDeviceFields(matched, src, originMachineId, originDeviceId, fallback);
-  const displayName = formatDisambiguatedDeviceName(rawName, disambigId, devices) || fallback;
-  const online = matched
-    ? isDeviceOnline(matched)
-    : Boolean(state?.signedIn && devices.length === 0);
-  return { displayName, rawName, platform, online, originMachineId, originDeviceId, matchedDevice: matched };
 }
 
 function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t }) {

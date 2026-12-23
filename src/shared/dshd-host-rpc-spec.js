@@ -5,7 +5,7 @@ const MAX_UPLOAD_NAME_LENGTH = 255;
 
 const HOST_RPC_METHODS = new Set([
   'host.describe', 'host.listDirectory', 'host.createDirectory',
-  'session.list', 'session.search', 'session.create', 'session.history', 'session.projections',
+  'session.list', 'session.search', 'session.create', 'session.ensureBlank', 'session.history', 'session.projections',
   'session.models', 'session.selectModel', 'session.rename', 'session.fork', 'session.prompt',
   'session.attachment', 'session.updateQueue', 'session.cancel', 'session.delete', 'session.blankReuse',
   'subagent.list', 'subagent.history', 'subagent.prompt', 'subagent.interrupt',
@@ -88,7 +88,11 @@ const CLOUD_SHARE_SESSION_READ_METHODS = new Set([
 
 /** Cloud Share `run` session tunnel RPC methods. */
 const CLOUD_SHARE_SESSION_RUN_METHODS = new Set([
-  'host.session.create', 'host.session.prompt', 'host.session.cancel',
+  'host.session.create', 'host.session.ensureBlank', 'host.session.prompt', 'host.session.cancel',
+  'host.session.rename',
+  'host.workspace.pinSession', 'host.workspace.unpinSession',
+  'host.workspace.archiveSession', 'host.workspace.unarchiveSession',
+  'host.sessionStatus.mark',
 ]);
 
 /** @type {Record<string, string>} */
@@ -115,7 +119,7 @@ const HOST_RPC_ALIAS = {
 /** @type {Record<string, string>} */
 const HOST_RPC_ARG_WIRE = {
   'session.list': '_request', 'host.describe': '_request',
-  'session.search': 'request', 'session.create': 'request', 'session.selectModel': 'request',
+  'session.search': 'request', 'session.create': 'request', 'session.ensureBlank': 'request', 'session.selectModel': 'request',
   'session.rename': 'request', 'session.fork': 'request', 'session.delete': 'request',
   'session.blankReuse': 'request',
   'session.prompt': 'request', 'session.attachment': 'request', 'session.updateQueue': 'request',

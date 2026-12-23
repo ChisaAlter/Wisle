@@ -19,7 +19,8 @@ const { getSharedLoopbackMux, notifyRemoteApprovalSettled } = require('../approv
 const { createCloudError, isPlainObject } = require('./crypto-envelope');
 const { loadOrCreateMachineId } = require('./cloud-share-id');
 const { createCloudShareExclusionsStore } = require('./cloud-share-exclusions');
-const { TUNNEL_FRAME_TYPES, buildCatalogDeltaFrame, buildShareEvictFrame } = require('./tunnel-protocol');
+const { TUNNEL_FRAME_TYPES, buildShareEvictFrame } = require('./tunnel-protocol');
+const { createCloudShareDeltaController } = require('./cloud-share-delta');
 const {
   buildBoundedCatalogSyncFrame,
   computeCloudShareOwnerKey,
@@ -117,20 +118,12 @@ function createCloudShareBridge(options) {
   let activeLoopbackKey = '';
   /** @type {Set<(event: Record<string, any>) => void>} */
   const botEventListeners = new Set();
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let deltaTimer = null;
-  /** @type {{ workspacesUpsert: Record<string, any>[], workspacesRemove: string[], sessionsUpsert: Record<string, any>[], sessionsRemove: string[], botsChanged: boolean }} */
-  let pendingDelta = emptyPendingDelta();
   /** @type {Map<string, { eventId: string, sessionId: string, clientId: string }>} */
   const pendingApprovals = new Map();
   /** @type {Map<string, Promise<any>>} */
   const settlingApprovals = new Map();
   /** @type {Map<string, { res: any, expiresAtMs: number }>} */
   const settledApprovals = new Map();
-
-  function emptyPendingDelta() {
-    return { workspacesUpsert: [], workspacesRemove: [], sessionsUpsert: [], sessionsRemove: [], botsChanged: false };
-  }
 
   /** @param {{ enabled: boolean, preventSuspendWhenSharing: boolean, cloudShareOwnerKey: string | null }} next */
   function savePersistedConfig(next) {
@@ -179,12 +172,31 @@ function createCloudShareBridge(options) {
     try { options.onStateChanged?.(); } catch { /* isolate */ }
   }
 
+  const deltaController = createCloudShareDeltaController({
+    machineId,
+    hostName,
+    platform,
+    deltaDebounceMs,
+    exclusionsStore,
+    sharedMux,
+    workspacesById,
+    sessionsById,
+    pendingApprovals,
+    getDeviceId: () => options.getDeviceId?.() || null,
+    getPinnedSessionIds: () => pinnedSessionIds,
+    setPinnedSessionIds: (next) => { pinnedSessionIds = next; },
+    getArchivedSessionIds: () => archivedSessionIds,
+    setArchivedSessionIds: (next) => { archivedSessionIds = next; },
+    getScratchCwd: () => scratchCwd,
+    setScratchCwd: (next) => { scratchCwd = next; },
+    isSharingOnline: () => isEffectivelyEnabled() && online,
+    sendHubFrame: (frame) => Boolean(options.sendHubFrame?.(frame)),
+    resolveParentSession,
+    now,
+  });
+
   function clearDeltaTimer() {
-    if (deltaTimer !== null) {
-      clearTimeout(deltaTimer);
-      deltaTimer = null;
-    }
-    pendingDelta = emptyPendingDelta();
+    deltaController.clear();
   }
 
   /** @param {string} sessionId */
@@ -254,109 +266,6 @@ function createCloudShareBridge(options) {
     }
   }
 
-  function flushPendingDelta() {
-    deltaTimer = null;
-    if (!isEffectivelyEnabled() || !online) {
-      pendingDelta = emptyPendingDelta();
-      return;
-    }
-    const batch = pendingDelta;
-    pendingDelta = emptyPendingDelta();
-    if (
-      batch.workspacesUpsert.length === 0 && batch.workspacesRemove.length === 0
-      && batch.sessionsUpsert.length === 0 && batch.sessionsRemove.length === 0 && !batch.botsChanged
-    ) {
-      return;
-    }
-    const frame = buildCatalogDeltaFrame({
-      machineId,
-      ...(cleanStr(options.getDeviceId?.()) ? { deviceId: cleanStr(options.getDeviceId?.()) } : {}),
-      hostName,
-      platform,
-      tsMs: now(),
-      workspacesUpsert: batch.workspacesUpsert.filter((w) => !exclusionsStore.isWorkspaceExcluded(w)),
-      workspacesRemove: batch.workspacesRemove,
-      sessionsUpsert: batch.sessionsUpsert.filter((s) => !exclusionsStore.isSessionExcluded({ ...s, resolveParentSession })),
-      sessionsRemove: batch.sessionsRemove,
-      botsChanged: batch.botsChanged,
-    });
-    options.sendHubFrame?.(frame);
-  }
-
-  function scheduleCatalogDelta() {
-    if (!isEffectivelyEnabled() || !online) return;
-    if (deltaTimer !== null) return;
-    deltaTimer = setTimeout(flushPendingDelta, deltaDebounceMs);
-    deltaTimer.unref?.();
-  }
-
-  /** @param {Record<string, any>} value */
-  function handleLoopbackWorkspaceItem(value) {
-    if (!isPlainObject(value)) return;
-    if (value.type === 'baseline' && isPlainObject(value.value)) {
-      const b = value.value;
-      workspacesById.clear();
-      for (const w of Array.isArray(b.items) ? b.items : []) {
-        const wid = cleanStr(w?.workspaceId || w?.id);
-        if (wid) workspacesById.set(wid, w);
-      }
-      if (Array.isArray(b.pinnedSessionIds)) pinnedSessionIds = b.pinnedSessionIds.filter((s) => typeof s === 'string');
-      if (Array.isArray(b.archivedSessionIds)) archivedSessionIds = b.archivedSessionIds.filter((s) => typeof s === 'string');
-      if (typeof b.scratchCwd === 'string') scratchCwd = b.scratchCwd;
-      return;
-    }
-    if (value.type === 'upsert' && isPlainObject(value.workspace)) {
-      const wid = cleanStr(value.workspace.workspaceId || value.workspace.id);
-      if (!wid) return;
-      workspacesById.set(wid, value.workspace);
-      if (!exclusionsStore.isWorkspaceExcluded(value.workspace)) {
-        pendingDelta.workspacesUpsert.push(value.workspace);
-        scheduleCatalogDelta();
-      }
-    } else if (value.type === 'remove' && cleanStr(value.workspaceId)) {
-      const wid = cleanStr(value.workspaceId);
-      workspacesById.delete(wid);
-      pendingDelta.workspacesRemove.push(wid);
-      scheduleCatalogDelta();
-    }
-  }
-
-  /** @param {Record<string, any>} value */
-  function handleLoopbackEventsItem(value) {
-    if (!isPlainObject(value)) return;
-    if (value.type === 'waterfall' && cleanStr(value.eventId) && cleanStr(value.agentId)) {
-      const clientId = sharedMux.getClientId();
-      if (clientId) {
-        pendingApprovals.set(cleanStr(value.eventId), {
-          eventId: cleanStr(value.eventId),
-          sessionId: cleanStr(value.agentId),
-          clientId,
-        });
-      }
-      return;
-    }
-    if (value.type === 'cancel' && cleanStr(value.eventId)) {
-      pendingApprovals.delete(cleanStr(value.eventId));
-      return;
-    }
-    if (value.type !== 'emit' || typeof value.event !== 'string') return;
-    const args = Array.isArray(value.args) ? value.args : [];
-    if (value.event === 'api-session/added' && isPlainObject(args[0])) {
-      const sid = cleanStr(args[0].sessionId || args[0].id);
-      if (!sid) return;
-      sessionsById.set(sid, args[0]);
-      if (!exclusionsStore.isSessionExcluded({ ...args[0], sessionId: sid, resolveParentSession })) {
-        pendingDelta.sessionsUpsert.push(args[0]);
-        scheduleCatalogDelta();
-      }
-    } else if (value.event === 'api-session/removed' && cleanStr(args[0])) {
-      const sid = cleanStr(args[0]);
-      sessionsById.delete(sid);
-      pendingDelta.sessionsRemove.push(sid);
-      scheduleCatalogDelta();
-    }
-  }
-
   function startLoopbackSubscriptions() {
     const origin = cleanStr(options.getHarnessOrigin?.());
     if (!origin || !isEffectivelyEnabled()) {
@@ -370,10 +279,10 @@ function createCloudShareBridge(options) {
     }
     stopLoopbackSubscriptions();
     activeLoopbackKey = nextKey;
-    loopbackUnsubs.push(sharedMux.subscribeSharedStream('$events', { payload: { args: {} }, onItem: handleLoopbackEventsItem }));
-    loopbackUnsubs.push(sharedMux.subscribeSharedStream('workspace/follow', { payload: { args: {} }, onItem: handleLoopbackWorkspaceItem }));
-    loopbackUnsubs.push(sharedMux.subscribeSharedStream('session/control', { payload: { args: {} }, onItem: () => {} }));
-    loopbackUnsubs.push(sharedMux.subscribeSharedStream('sessionStatus/follow', { payload: { args: {} }, onItem: () => {} }));
+    loopbackUnsubs.push(sharedMux.subscribeSharedStream('$events', { payload: { args: {} }, onItem: deltaController.handleLoopbackEventsItem }));
+    loopbackUnsubs.push(sharedMux.subscribeSharedStream('workspace/follow', { payload: { args: {} }, onItem: deltaController.handleLoopbackWorkspaceItem }));
+    loopbackUnsubs.push(sharedMux.subscribeSharedStream('session/control', { payload: { args: {} }, onItem: deltaController.handleLoopbackSessionControlItem }));
+    loopbackUnsubs.push(sharedMux.subscribeSharedStream('sessionStatus/follow', { payload: { args: {} }, onItem: deltaController.handleLoopbackSessionStatusItem }));
     sharedMux.connect(origin, cookie);
 
     const sseController = new AbortController();
@@ -391,8 +300,7 @@ function createCloudShareBridge(options) {
         for (const listener of [...botEventListeners]) {
           try { listener(filtered); } catch { /* isolate */ }
         }
-        pendingDelta.botsChanged = true;
-        scheduleCatalogDelta();
+        deltaController.markBotsChanged();
       },
       onError: (err) => log(`cloud-share bots SSE warning: ${err instanceof Error ? err.message : String(err)}`),
     });

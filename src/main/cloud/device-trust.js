@@ -501,23 +501,17 @@ function createDeviceTrustManager(options) {
   }
 
   /**
-   * Issue a DPAPI-sealed Same-Account Owner Live-Share Run Grant after explicit native confirmation.
-   * Strictly scoped ONLY to `host.session.{create,prompt,cancel}` and `host.dshBots.mutate`.
+   * Issue a DPAPI-sealed Same-Account Owner Live-Share Run Grant without an extra native confirmation prompt.
+   * Strictly scoped ONLY to `OWNER_LIVE_SHARE_RUN_METHODS` (safe session/sidebar/approval/bot live-share RPCs).
    * @param {{ spaceId?: string, userId?: string, machineId?: string, grantId?: string, allowedMethods?: string[] }} [grantInput]
-   * @param {{ confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
    * @returns {Promise<{ grant: OwnerLiveShareRunGrantRecord, state: LoadedTrustState }>}
    */
-  async function grantOwnerLiveShareRun(grantInput = {}, opts = {}) {
+  async function grantOwnerLiveShareRun(grantInput = {}) {
     const state = requireWritableTrustState('issue owner-live-share-run grant');
     const ts = now();
     const validated = buildValidatedOwnerLiveShareRunGrant(grantInput, ts);
     const grantId = validated.grantId || `olsg_${crypto.randomUUID().replaceAll('-', '')}`;
     const previewGrant = { ...validated, grantId };
-    await requireNativeApproval(
-      opts.confirmNative || confirmNative,
-      { kind: 'owner-live-share-run-grant', grant: previewGrant },
-      'NATIVE_CONFIRMATION_REQUIRED',
-    );
     const nonce = crypto.randomBytes(16).toString('base64url');
     const digest = computeOwnerLiveShareGrantDigest(previewGrant, { nonce, issuedAtMs: ts, trustMode: state.mode });
     /** @type {OwnerLiveShareRunGrantRecord} */

@@ -11,6 +11,7 @@ const wsPkg = require('ws');
 const { DEVICE_STATES } = require('./device-store');
 const { createCloudError, isPlainObject } = require('./crypto-envelope');
 const { SHARE_CAPABILITIES, createCloudShareBridge } = require('./cloud-share-bridge');
+const { OWNER_LIVE_SHARE_RUN_METHODS } = require('./trust-policy');
 const { createAccountProfileSync } = require('./account-profile-sync');
 const { createE2eeVault } = require('./e2ee-vault');
 
@@ -196,8 +197,14 @@ function createCloudShareRuntimeOps(deps) {
   /** @param {string} hubSpaceId @param {string} userId @param {boolean} currentlyEnabled */
   async function ensureOwnerLiveShareRunGrant(hubSpaceId, userId, currentlyEnabled) {
     const existingGrant = deps.deviceTrust.load().ownerLiveShareRunGrant;
+    const existingMethods = Array.isArray(existingGrant?.allowedMethods) ? new Set(existingGrant.allowedMethods) : null;
+    const hasAllRequiredMethods = Boolean(
+      existingMethods
+      && [...OWNER_LIVE_SHARE_RUN_METHODS].every((m) => existingMethods.has(m)),
+    );
     const grantMatches = Boolean(
       existingGrant
+      && hasAllRequiredMethods
       && (!existingGrant.spaceId || existingGrant.spaceId === hubSpaceId)
       && (!existingGrant.userId || existingGrant.userId === userId)
       && (!existingGrant.machineId || existingGrant.machineId === deps.cloudShareBridge.machineId),
@@ -270,7 +277,15 @@ function createCloudShareRuntimeOps(deps) {
   function handleTunnelHelloAckForShare(meta) {
     const hubSpaceId = deps.getAccountHubSpaceId();
     if (hubSpaceId && meta?.spaceId === hubSpaceId) {
-      void deps.cloudShareBridge.handleHubConnected().catch((err) => {
+      void (async () => {
+        const active = deps.getActiveSession();
+        if (deps.cloudShareBridge.isEnabled() && active) {
+          await ensureOwnerLiveShareRunGrant(hubSpaceId, active.userId, true).catch((err) => {
+            deps.log(`cloud-share grant upgrade warning: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
+        await deps.cloudShareBridge.handleHubConnected();
+      })().catch((err) => {
         deps.log(`cloud-share hub connect sync failed: ${err instanceof Error ? err.message : String(err)}`);
       });
     }

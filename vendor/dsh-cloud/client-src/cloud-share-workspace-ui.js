@@ -22,7 +22,8 @@ function readWorkspaceFromService(wsSvc, workspaceId) {
 
 /**
  * Create the `sidebar.workspace.row.badge` / picker workspace badge component.
- * Local workspaces return `null` with zero subscriptions.
+ * Local workspaces and local-primary merged multi-host groups return `null` with zero subscriptions.
+ * Cloud sandbox & remote live-peer workspaces render ONLY a crisp 14px monochrome outline Cloud icon + tooltip.
  * @param {{ useCloudState: () => Record<string, any>, getWorkspaces?: () => any }} deps
  */
 export function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
@@ -42,6 +43,7 @@ export function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
       ? useWorkspaces((/** @type {any} */ snap) => snap?.items?.find?.((/** @type {any} */ item) => item?.workspaceId === workspaceId))
       : undefined;
     const wsMeta = workspace || hookWs || serviceWs || null;
+    const wsPath = typeof wsMeta?.path === 'string' ? wsMeta.path.trim() : '';
     const translate = typeof t === 'function' ? t : (/** @type {string} */ k) => k;
     const isLivePeer = wsMeta?.shareSource === 'live-peer' || isPeerVirtualId(workspaceId);
     if (isLivePeer) {
@@ -51,42 +53,42 @@ export function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
         state,
         fallback: translate('cloudShare.unknownPeerDevice'),
       });
-      const label = translate('badge.cloudPeer', { device: peer.displayName });
-      const tooltip = peer.platform
-        ? translate('badge.cloudPeerTooltip', { device: peer.displayName, os: peer.platform })
-        : translate('badge.cloudPeerTooltipSimple', { device: peer.displayName });
+      const statusLabel = peer.online
+        ? translate('cloudShare.deviceOnline')
+        : translate('cloudShare.deviceOffline');
+      const tooltipText = [peer.displayName, peer.platform, statusLabel, wsPath].filter(Boolean).join(' · ');
       return h(
         'span',
         {
-          className: 'dshc-wsBadge',
+          className: peer.online ? 'dshc-wsCloudIcon' : 'dshc-wsCloudIcon dshc-wsCloudIconOffline',
           'data-cloud-workspace-badge': 'cloud-live-peer',
           role: 'img',
-          'aria-label': tooltip,
-          title: tooltip,
+          'aria-label': tooltipText,
+          title: tooltipText,
         },
-        h('span', { className: 'dshc-wsBadgeText' }, label),
+        h(CloudOutlineIcon, { size: 14 }),
       );
     }
     const space = state.spaces?.find((/** @type {any} */ item) => (item.spaceId || item.id) === decoded?.spaceId);
-    const label = translate('badge.cloudSandbox');
     const baseTitle = translate('badge.cloudSandboxTitle');
-    const tooltip = space?.name ? `${baseTitle} · ${space.name}` : baseTitle;
+    const tooltipText = [baseTitle, space?.name, wsPath].filter(Boolean).join(' · ');
     return h(
       'span',
       {
-        className: 'dshc-wsBadge',
+        className: 'dshc-wsCloudIcon',
         'data-cloud-workspace-badge': 'cloud-sandbox',
         role: 'img',
-        'aria-label': tooltip,
-        title: tooltip,
+        'aria-label': tooltipText,
+        title: tooltipText,
       },
-      h('span', { className: 'dshc-wsBadgeText' }, label),
+      h(CloudOutlineIcon, { size: 14 }),
     );
   }
 
-  /** @param {{ workspaceId?: string, workspace?: Record<string, any>, useWorkspaces?: Function, t: Function }} props */
-  return function CloudWorkspaceRowBadge({ workspaceId, workspace, useWorkspaces, t }) {
+  /** @param {{ workspaceId?: string, workspace?: Record<string, any>, isMergedMultiHost?: boolean, isRemoteOnly?: boolean, useWorkspaces?: Function, t: Function }} props */
+  return function CloudWorkspaceRowBadge({ workspaceId, workspace, isMergedMultiHost, isRemoteOnly, useWorkspaces, t }) {
     if (!workspaceId) return null;
+    if (isMergedMultiHost && !isRemoteOnly) return null;
     const decoded = decodeCloudId(workspaceId);
     if (!decoded) return null;
     return h(CloudWorkspaceRowBadgeInner, { workspaceId, workspace, decoded, useWorkspaces, t });

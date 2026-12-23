@@ -13,6 +13,11 @@ const { createApprovalWireClient } = require('../approval-monitor/wire');
 const { createCloudShareExclusionsStore, EXCLUSIONS_FILENAME } = require('./cloud-share-exclusions');
 const { createCloudShareBridge } = require('./cloud-share-bridge');
 const { createCloudShareDispatchHandlers, isCloudShareRpcMethod } = require('./cloud-share-dispatch');
+const {
+  clearGitRemoteKeyCache,
+  resolveGitRemoteKeyForDir,
+  resolveWorkspaceGitRemotes,
+} = require('./git-remote-key');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const {
   MAX_CATALOG_BOTS,
@@ -977,6 +982,354 @@ test('BUG-01 regression: forwardRemoteApprovalDecision ignores foreign Gateway c
   });
 });
 
+test('BUG-07, BUG-16 & Scheme A: preserves ISO timestamps, parses normal & worktree .git/config gitRemoteKey without subprocesses, and fixes isScratch heuristic', async () => {
+  await withOwnedTempDir('wisle-csb-git-scratch-', async (tmpDir) => {
+    clearGitRemoteKeyCache();
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+
+    // 1) Normal git repo with SSH origin URL
+    const mainRepo = path.join(tmpDir, 'wisle-main');
+    fs.mkdirSync(path.join(mainRepo, '.git', 'worktrees', 'wt-feat'), { recursive: true });
+    fs.writeFileSync(
+      path.join(mainRepo, '.git', 'config'),
+      '[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = git@github.com:WisleOrg/Wisle.git\n',
+      'utf8',
+    );
+
+    // 2) Linked git worktree pointing via `.git` file -> gitdir -> commondir -> main `.git/config`
+    const worktreeRepo = path.join(tmpDir, 'wisle-wt-feat');
+    fs.mkdirSync(worktreeRepo, { recursive: true });
+    const wtGitDir = path.join(mainRepo, '.git', 'worktrees', 'wt-feat');
+    fs.writeFileSync(path.join(wtGitDir, 'commondir'), '../..\n', 'utf8');
+    fs.writeFileSync(path.join(worktreeRepo, '.git'), `gitdir: ${wtGitDir}\n`, 'utf8');
+
+    // 3) Plain non-git directory
+    const plainDir = path.join(tmpDir, 'notes');
+    fs.mkdirSync(plainDir, { recursive: true });
+
+    const fixedNow = () => Date.parse('2026-06-15T12:00:00.000Z');
+    const scratchDir = path.join(tmpDir, 'scratch');
+
+    const frame = buildBoundedCatalogSyncFrame({
+      machineId: 'mch_0123456789abcdef0123456789abcdef',
+      hostName: 'win-dev',
+      platform: 'win32',
+      exclusionsStore: store,
+      scratchCwd: scratchDir,
+      now: fixedNow,
+      workspaces: [
+        {
+          workspaceId: 'ws_main',
+          title: 'Wisle',
+          path: mainRepo,
+          sessionIds: ['s_ws_no_cwd'],
+          createdAt: '2026-01-10T08:30:00.000Z',
+          updatedAt: '2026-06-01T09:00:00.000Z',
+        },
+        {
+          workspaceId: 'ws_wt',
+          title: 'Wisle WT',
+          path: worktreeRepo,
+          sessionIds: ['s_wt_ok'],
+          // Deliberately omit createdAt/updatedAt to verify ISO fallback (never NaN!)
+        },
+        {
+          workspaceId: 'ws_plain',
+          title: 'Notes',
+          path: plainDir,
+          sessionIds: [],
+          createdAt: 'not-a-date',
+        },
+      ],
+      sessions: [
+        // BUG-16: claimed by ws_main.sessionIds, omits BOTH workspaceId and cwd -> MUST NOT be isScratch!
+        { sessionId: 's_ws_no_cwd', updatedAtMs: 5000 },
+        // Claimed by ws_wt with cwd -> NOT scratch
+        { sessionId: 's_wt_ok', cwd: worktreeRepo, updatedAtMs: 4000 },
+        // Unclaimed + no cwd -> IS scratch
+        { sessionId: 's_unclaimed_empty', updatedAtMs: 3000 },
+        // Unclaimed + scratchCwd -> IS scratch
+        { sessionId: 's_unclaimed_scratch', cwd: scratchDir, updatedAtMs: 2000 },
+        // Unclaimed + non-scratch cwd -> NOT scratch
+        { sessionId: 's_unclaimed_dir', cwd: plainDir, updatedAtMs: 1000 },
+      ],
+      bots: [],
+    });
+
+    const wsMain = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_main');
+    const wsWt = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_wt');
+    const wsPlain = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_plain');
+
+    // BUG-07: valid ISO timestamps (Date.parse NEVER NaN)
+    assert.equal(wsMain.createdAt, '2026-01-10T08:30:00.000Z');
+    assert.equal(wsMain.updatedAt, '2026-06-01T09:00:00.000Z');
+    assert.equal(wsWt.createdAt, '2026-06-15T12:00:00.000Z');
+    assert.equal(wsWt.updatedAt, '2026-06-15T12:00:00.000Z');
+    assert.equal(Number.isFinite(Date.parse(wsPlain.createdAt)), true);
+    assert.equal(Number.isFinite(Date.parse(wsPlain.updatedAt)), true);
+
+    // Scheme A: gitRemoteKey resolved identically for main repo AND linked worktree; omitted for non-git dir
+    assert.equal(wsMain.gitRemoteKey, 'github.com/wisleorg/wisle');
+    assert.equal(wsWt.gitRemoteKey, 'github.com/wisleorg/wisle');
+    assert.equal(wsPlain.gitRemoteKey, undefined);
+
+    // Batch IPC helper resolves all three accurately
+    const batch = resolveWorkspaceGitRemotes({ paths: [mainRepo, worktreeRepo, plainDir] });
+    assert.deepEqual(batch, {
+      ok: true,
+      remotes: {
+        [mainRepo]: 'github.com/wisleorg/wisle',
+        [worktreeRepo]: 'github.com/wisleorg/wisle',
+        [plainDir]: null,
+      },
+    });
+    assert.equal(resolveGitRemoteKeyForDir(mainRepo), 'github.com/wisleorg/wisle');
+
+    // BUG-16: claimed workspace session omitting cwd is NEVER misclassified as scratch!
+    const byId = new Map(frame.sessions.map((/** @type {any} */ s) => [s.sessionId, s]));
+    assert.equal(byId.get('s_ws_no_cwd').isScratch, undefined);
+    assert.equal(byId.get('s_wt_ok').isScratch, undefined);
+    assert.equal(byId.get('s_unclaimed_empty').isScratch, true);
+    assert.equal(byId.get('s_unclaimed_scratch').isScratch, true);
+    assert.equal(byId.get('s_unclaimed_dir').isScratch, undefined);
+  });
+});
+
+test('BUG-11: cloud-share-dispatch allows safe peer sidebar RPCs with exclusions and rejects destructive delete methods', async () => {
+  await withOwnedTempDir('wisle-csd-bug11-', async (tmpDir) => {
+    const pubDir = path.join(tmpDir, 'pub');
+    const privDir = path.join(tmpDir, 'priv');
+    fs.mkdirSync(pubDir, { recursive: true });
+    fs.mkdirSync(privDir, { recursive: true });
+
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setWorkspaceExcluded({ workspaceId: 'ws_priv', path: privDir, excluded: true });
+    store.setSessionExcluded('s_priv', true);
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const harnessPosts = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(String(init.body || '{}'));
+      harnessPosts.push({ url: String(rawUrl), body });
+      return new Response(JSON.stringify({
+        type: 'server-response',
+        rpcId: body.rpcId,
+        result: { ok: true, value: { echoedMethod: body.method, sessionId: 's_blank_1' } },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const authority = createWorkspaceAuthority({ workspace: pubDir, extraWorkspaces: [privDir] });
+    const dispatch = createCloudShareDispatchHandlers({
+      getAuthority: () => authority,
+      resolveAuthorizedTarget: (/** @type {any} */ auth, /** @type {string} */ cwd) => ({ cwd: auth.resolveAuthorizedCwd(cwd), targetPath: null }),
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_0123456789abcdef0123456789abcdef',
+        exclusionsStore: store,
+        resolveWorkspaceById: (id) => (id === 'ws_pub' ? { workspaceId: 'ws_pub', path: pubDir } : (id === 'ws_priv' ? { workspaceId: 'ws_priv', path: privDir } : null)),
+        resolveSessionContext: (id) => ({ sessionId: id, workspaceId: id === 's_priv' ? 'ws_priv' : 'ws_pub', cwd: id === 's_priv' ? privDir : pubDir }),
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43120',
+        getHarnessCookie: () => '',
+        fetchImpl: fakeFetch,
+      }),
+    });
+
+    const reqMeta = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+    const safeMethods = [
+      ['host.session.ensureBlank', { args: { request: { workspaceId: 'ws_pub' } } }, '/api/session/ensureBlank'],
+      ['host.session.rename', { args: { request: { sessionId: 's_pub', title: 'Renamed' } } }, '/api/session/rename'],
+      ['host.workspace.pinSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/pinSession'],
+      ['host.workspace.unpinSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/unpinSession'],
+      ['host.workspace.archiveSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/archiveSession'],
+      ['host.workspace.unarchiveSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/unarchiveSession'],
+      ['host.sessionStatus.mark', { args: { sessionId: 's_pub', unread: false } }, '/api/sessionStatus/mark'],
+    ];
+
+    for (const [method, params, expectedPath] of safeMethods) {
+      assert.equal(isCloudShareRpcMethod(method), true, `${method} must be recognized`);
+      const res = await dispatch.handlers[/** @type {string} */ (method)](/** @type {any} */ (params), reqMeta);
+      assert.ok(res);
+      assert.ok(harnessPosts.at(-1)?.url.endsWith(/** @type {string} */ (expectedPath)), `expected ${expectedPath}, got ${harnessPosts.at(-1)?.url}`);
+    }
+
+    // Excluded workspace / session MUST fail closed with EXCLUDED_LOCAL_ONLY!
+    await assert.rejects(
+      () => dispatch.handlers['host.session.ensureBlank']({ args: { request: { workspaceId: 'ws_priv' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.session.rename']({ args: { request: { sessionId: 's_priv', title: 'No' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.workspace.pinSession']({ args: { request: { sessionId: 's_priv' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.sessionStatus.mark']({ args: { sessionId: 's_priv', unread: true } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+
+    // Destructive delete RPCs remain strictly absent from cloud-share allowlist & handlers.
+    for (const forbidden of ['workspace/delete', 'session/delete', 'host.workspace.delete', 'host.session.delete']) {
+      assert.equal(isCloudShareRpcMethod(forbidden), false);
+      assert.equal(dispatch.handlers[forbidden], undefined);
+    }
+  });
+});
+
+test('BUG-12: incremental sync filters excluded sessionIds from workspace deltas and propagates control titles, statuses, order/pin/archive, and $events deleted/status/activity', async () => {
+  await withOwnedTempDir('wisle-csb-bug12-', async (tmpDir) => {
+    const pubWsDir = path.join(tmpDir, 'pub-repo');
+    fs.mkdirSync(path.join(pubWsDir, '.git'), { recursive: true });
+    fs.writeFileSync(
+      path.join(pubWsDir, '.git', 'config'),
+      '[remote "origin"]\n\turl = https://github.com/WisleOrg/DeltaRepo.git\n',
+      'utf8',
+    );
+
+    /** @type {FakeLoopbackWs[]} */
+    const sockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class TrackingWs extends FakeLoopbackWs {
+        /** @param {string} url @param {Record<string, any>} opts */
+        constructor(url, opts) { super(url, opts); sockets.push(this); }
+      },
+      reconnectDelayMs: 50,
+    });
+    /** @type {any[]} */
+    const sentHubFrames = [];
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.includes('/dsh-bots/events')) {
+        return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/api/workspace/list')) {
+        return okRpc({
+          items: [{ workspaceId: 'ws_pub', title: 'DeltaRepo', path: pubWsDir, sessionIds: ['s_pub', 's_local_only'] }],
+          pinnedSessionIds: [],
+          archivedSessionIds: [],
+          scratchCwd: path.join(tmpDir, 'scratch'),
+        });
+      }
+      if (url.endsWith('/api/session/list')) {
+        return okRpc({
+          items: [
+            { sessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 1000 },
+            { sessionId: 's_local_only', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 900 },
+          ],
+        });
+      }
+      if (url.endsWith('/dsh-bots/rpc')) {
+        return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      getDeviceId: () => 'dev_1',
+      getHarnessOrigin: () => 'http://127.0.0.1:43120',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (f) => { sentHubFrames.push(f); return true; },
+      publishHubCloudShare: () => true,
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: fakeFetch,
+      catalogDeltaDebounceMs: 25,
+    });
+
+    try {
+      bridge.exclusionsStore.setSessionExcluded('s_local_only', true);
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      const ws = sockets[0];
+      ws.openNow();
+
+      const wsOpen = ws.opens.find((o) => o.endpoint === 'workspace/follow');
+      const evOpen = ws.opens.find((o) => o.endpoint === '$events');
+      const ctrlOpen = ws.opens.find((o) => o.endpoint === 'session/control');
+      const statusOpen = ws.opens.find((o) => o.endpoint === 'sessionStatus/follow');
+      assert.ok(wsOpen && evOpen && ctrlOpen && statusOpen);
+
+      // 1) workspace/follow upsert MUST filter out s_local_only before queueing delta, and attach ISO timestamps + gitRemoteKey!
+      ws.receive({
+        type: 'item',
+        streamId: wsOpen.id,
+        value: {
+          type: 'upsert',
+          workspace: { workspaceId: 'ws_pub', title: 'DeltaRepo', path: pubWsDir, sessionIds: ['s_pub', 's_local_only'] },
+        },
+      });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'pinned', pinnedSessionIds: ['s_pub', 's_local_only'] } });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'archived', archivedSessionIds: ['s_local_only'] } });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'order', workspaceIds: ['ws_pub'] } });
+
+      // 2) session/control live AI title update + sessionStatus/follow unread update + $events status/activity
+      ws.receive({
+        type: 'item',
+        streamId: ctrlOpen.id,
+        value: { type: 'projection', sessionId: 's_pub', seq: 5, changes: [{ key: 'title', val: 'AI Generated Title' }] },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: ctrlOpen.id,
+        value: { type: 'projection', sessionId: 's_local_only', seq: 6, changes: [{ key: 'title', val: 'Secret Title' }] },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: statusOpen.id,
+        value: { type: 'changed', state: { sessionId: 's_pub', unread: true, running: true, completedTurn: 3, readTurn: 2 } },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: { type: 'emit', event: 'api-session/activity', args: ['s_pub', true] },
+      });
+
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA));
+      const delta1 = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA);
+      assert.equal(delta1.workspacesUpsert.length, 1);
+      assert.deepEqual(delta1.workspacesUpsert[0].sessionIds, ['s_pub'], 'local-only session MUST NOT leak in workspace delta');
+      assert.equal(delta1.workspacesUpsert[0].gitRemoteKey, 'github.com/wisleorg/deltarepo');
+      assert.equal(Number.isFinite(Date.parse(delta1.workspacesUpsert[0].createdAt)), true);
+      assert.deepEqual(delta1.pinnedSessionIds, ['s_pub']);
+      assert.deepEqual(delta1.archivedSessionIds, []);
+      assert.deepEqual(delta1.workspaceOrder, ['ws_pub']);
+
+      const updatedSess = delta1.sessionsUpsert.find((/** @type {any} */ s) => s.sessionId === 's_pub');
+      assert.ok(updatedSess);
+      assert.equal(updatedSess.title, 'AI Generated Title');
+      assert.equal(updatedSess.unread, true);
+      assert.equal(updatedSess.running, true);
+      assert.equal(delta1.sessionsUpsert.some((/** @type {any} */ s) => s.sessionId === 's_local_only'), false);
+      assert.equal(delta1.sessionStatuses?.[0]?.sessionId, 's_pub');
+      assert.equal(delta1.sessionStatuses?.[0]?.unread, true);
+
+      // 3) $events api-session/deleted propagates in sessionsRemove
+      const prevDeltaCount = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).length;
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'emit', event: 'api-session/deleted', args: ['s_pub'] } });
+      await waitUntil(() => sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).length > prevDeltaCount);
+      const delta2 = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).at(-1);
+      assert.deepEqual(delta2.sessionsRemove, ['s_pub']);
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
 test('security regressions: spoofed groupMemberBotIds, group lookup fail-closed, bots.memory.search, bots.work.diff path checks, nested item show, and non-content teamRead', async () => {
   await withOwnedTempDir('wisle-csd-sec-qa-', async (tmpDir) => {
     const allowedRepo = path.join(tmpDir, 'allowed-repo');
@@ -1316,6 +1669,354 @@ test('BUG-APPROVAL-CONCURRENT-DOUBLE-FORWARD & BUG-D6 regressions: concurrent ap
       for (const { e } of errIndices) {
         assert.equal(e.frame.error?.code, 'CLOUD_SHARE_DISABLED');
       }
+    } finally {
+      bridge.dispose();
+      sharedMux.dispose();
+    }
+  });
+});
+
+test('BUG-07, BUG-16 & Scheme A: preserves ISO timestamps, parses normal & worktree .git/config gitRemoteKey without subprocesses, and fixes isScratch heuristic', async () => {
+  await withOwnedTempDir('wisle-csb-git-scratch-', async (tmpDir) => {
+    clearGitRemoteKeyCache();
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+
+    // 1) Normal git repo with SSH origin URL
+    const mainRepo = path.join(tmpDir, 'wisle-main');
+    fs.mkdirSync(path.join(mainRepo, '.git', 'worktrees', 'wt-feat'), { recursive: true });
+    fs.writeFileSync(
+      path.join(mainRepo, '.git', 'config'),
+      '[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = git@github.com:WisleOrg/Wisle.git\n',
+      'utf8',
+    );
+
+    // 2) Linked git worktree pointing via `.git` file -> gitdir -> commondir -> main `.git/config`
+    const worktreeRepo = path.join(tmpDir, 'wisle-wt-feat');
+    fs.mkdirSync(worktreeRepo, { recursive: true });
+    const wtGitDir = path.join(mainRepo, '.git', 'worktrees', 'wt-feat');
+    fs.writeFileSync(path.join(wtGitDir, 'commondir'), '../..\n', 'utf8');
+    fs.writeFileSync(path.join(worktreeRepo, '.git'), `gitdir: ${wtGitDir}\n`, 'utf8');
+
+    // 3) Plain non-git directory
+    const plainDir = path.join(tmpDir, 'notes');
+    fs.mkdirSync(plainDir, { recursive: true });
+
+    const fixedNow = () => Date.parse('2026-06-15T12:00:00.000Z');
+    const scratchDir = path.join(tmpDir, 'scratch');
+
+    const frame = buildBoundedCatalogSyncFrame({
+      machineId: 'mch_0123456789abcdef0123456789abcdef',
+      hostName: 'win-dev',
+      platform: 'win32',
+      exclusionsStore: store,
+      scratchCwd: scratchDir,
+      now: fixedNow,
+      workspaces: [
+        {
+          workspaceId: 'ws_main',
+          title: 'Wisle',
+          path: mainRepo,
+          sessionIds: ['s_ws_no_cwd'],
+          createdAt: '2026-01-10T08:30:00.000Z',
+          updatedAt: '2026-06-01T09:00:00.000Z',
+        },
+        {
+          workspaceId: 'ws_wt',
+          title: 'Wisle WT',
+          path: worktreeRepo,
+          sessionIds: ['s_wt_ok'],
+          // Deliberately omit createdAt/updatedAt to verify ISO fallback (never NaN!)
+        },
+        {
+          workspaceId: 'ws_plain',
+          title: 'Notes',
+          path: plainDir,
+          sessionIds: [],
+          createdAt: 'not-a-date',
+        },
+      ],
+      sessions: [
+        // BUG-16: claimed by ws_main.sessionIds, omits BOTH workspaceId and cwd -> MUST NOT be isScratch!
+        { sessionId: 's_ws_no_cwd', updatedAtMs: 5000 },
+        // Claimed by ws_wt with cwd -> NOT scratch
+        { sessionId: 's_wt_ok', cwd: worktreeRepo, updatedAtMs: 4000 },
+        // Unclaimed + no cwd -> IS scratch
+        { sessionId: 's_unclaimed_empty', updatedAtMs: 3000 },
+        // Unclaimed + scratchCwd -> IS scratch
+        { sessionId: 's_unclaimed_scratch', cwd: scratchDir, updatedAtMs: 2000 },
+        // Unclaimed + non-scratch cwd -> NOT scratch
+        { sessionId: 's_unclaimed_dir', cwd: plainDir, updatedAtMs: 1000 },
+      ],
+      bots: [],
+    });
+
+    const wsMain = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_main');
+    const wsWt = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_wt');
+    const wsPlain = frame.workspaces.find((/** @type {any} */ w) => w.workspaceId === 'ws_plain');
+
+    // BUG-07: valid ISO timestamps (Date.parse NEVER NaN)
+    assert.equal(wsMain.createdAt, '2026-01-10T08:30:00.000Z');
+    assert.equal(wsMain.updatedAt, '2026-06-01T09:00:00.000Z');
+    assert.equal(wsWt.createdAt, '2026-06-15T12:00:00.000Z');
+    assert.equal(wsWt.updatedAt, '2026-06-15T12:00:00.000Z');
+    assert.equal(Number.isFinite(Date.parse(wsPlain.createdAt)), true);
+    assert.equal(Number.isFinite(Date.parse(wsPlain.updatedAt)), true);
+
+    // Scheme A: gitRemoteKey resolved identically for main repo AND linked worktree; omitted for non-git dir
+    assert.equal(wsMain.gitRemoteKey, 'github.com/wisleorg/wisle');
+    assert.equal(wsWt.gitRemoteKey, 'github.com/wisleorg/wisle');
+    assert.equal(wsPlain.gitRemoteKey, undefined);
+
+    // Batch IPC helper resolves all three accurately
+    const batch = resolveWorkspaceGitRemotes({ paths: [mainRepo, worktreeRepo, plainDir] });
+    assert.deepEqual(batch, {
+      ok: true,
+      remotes: {
+        [mainRepo]: 'github.com/wisleorg/wisle',
+        [worktreeRepo]: 'github.com/wisleorg/wisle',
+        [plainDir]: null,
+      },
+    });
+    assert.equal(resolveGitRemoteKeyForDir(mainRepo), 'github.com/wisleorg/wisle');
+
+    // BUG-16: claimed workspace session omitting cwd is NEVER misclassified as scratch!
+    const byId = new Map(frame.sessions.map((/** @type {any} */ s) => [s.sessionId, s]));
+    assert.equal(byId.get('s_ws_no_cwd').isScratch, undefined);
+    assert.equal(byId.get('s_wt_ok').isScratch, undefined);
+    assert.equal(byId.get('s_unclaimed_empty').isScratch, true);
+    assert.equal(byId.get('s_unclaimed_scratch').isScratch, true);
+    assert.equal(byId.get('s_unclaimed_dir').isScratch, undefined);
+  });
+});
+
+test('BUG-11: cloud-share-dispatch allows safe peer sidebar RPCs with exclusions and rejects destructive delete methods', async () => {
+  await withOwnedTempDir('wisle-csd-bug11-', async (tmpDir) => {
+    const pubDir = path.join(tmpDir, 'pub');
+    const privDir = path.join(tmpDir, 'priv');
+    fs.mkdirSync(pubDir, { recursive: true });
+    fs.mkdirSync(privDir, { recursive: true });
+
+    const store = createCloudShareExclusionsStore({ userDataDir: tmpDir });
+    store.setWorkspaceExcluded({ workspaceId: 'ws_priv', path: privDir, excluded: true });
+    store.setSessionExcluded('s_priv', true);
+
+    /** @type {Array<{ url: string, body: any }>} */
+    const harnessPosts = [];
+    /** @type {typeof fetch} */
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const body = JSON.parse(String(init.body || '{}'));
+      harnessPosts.push({ url: String(rawUrl), body });
+      return new Response(JSON.stringify({
+        type: 'server-response',
+        rpcId: body.rpcId,
+        result: { ok: true, value: { echoedMethod: body.method, sessionId: 's_blank_1' } },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const authority = createWorkspaceAuthority({ workspace: pubDir, extraWorkspaces: [privDir] });
+    const dispatch = createCloudShareDispatchHandlers({
+      getAuthority: () => authority,
+      resolveAuthorizedTarget: (/** @type {any} */ auth, /** @type {string} */ cwd) => ({ cwd: auth.resolveAuthorizedCwd(cwd), targetPath: null }),
+      getCloudShareContext: () => ({
+        cloudShareEnabled: true,
+        accountHubSpaceId: 'sp_hub',
+        ownerUserId: 'u_owner',
+        machineId: 'mch_0123456789abcdef0123456789abcdef',
+        exclusionsStore: store,
+        resolveWorkspaceById: (id) => (id === 'ws_pub' ? { workspaceId: 'ws_pub', path: pubDir } : (id === 'ws_priv' ? { workspaceId: 'ws_priv', path: privDir } : null)),
+        resolveSessionContext: (id) => ({ sessionId: id, workspaceId: id === 's_priv' ? 'ws_priv' : 'ws_pub', cwd: id === 's_priv' ? privDir : pubDir }),
+        resolveParentSession: () => null,
+        getHarnessOrigin: () => 'http://127.0.0.1:43120',
+        getHarnessCookie: () => '',
+        fetchImpl: fakeFetch,
+      }),
+    });
+
+    const reqMeta = { spaceId: 'sp_hub', actorUserId: 'u_owner' };
+    const safeMethods = [
+      ['host.session.ensureBlank', { args: { request: { workspaceId: 'ws_pub' } } }, '/api/session/ensureBlank'],
+      ['host.session.rename', { args: { request: { sessionId: 's_pub', title: 'Renamed' } } }, '/api/session/rename'],
+      ['host.workspace.pinSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/pinSession'],
+      ['host.workspace.unpinSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/unpinSession'],
+      ['host.workspace.archiveSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/archiveSession'],
+      ['host.workspace.unarchiveSession', { args: { request: { sessionId: 's_pub' } } }, '/api/workspace/unarchiveSession'],
+      ['host.sessionStatus.mark', { args: { sessionId: 's_pub', unread: false } }, '/api/sessionStatus/mark'],
+    ];
+
+    for (const [method, params, expectedPath] of safeMethods) {
+      assert.equal(isCloudShareRpcMethod(method), true, `${method} must be recognized`);
+      const res = await dispatch.handlers[/** @type {string} */ (method)](/** @type {any} */ (params), reqMeta);
+      assert.ok(res);
+      assert.ok(harnessPosts.at(-1)?.url.endsWith(/** @type {string} */ (expectedPath)), `expected ${expectedPath}, got ${harnessPosts.at(-1)?.url}`);
+    }
+
+    // Excluded workspace / session MUST fail closed with EXCLUDED_LOCAL_ONLY!
+    await assert.rejects(
+      () => dispatch.handlers['host.session.ensureBlank']({ args: { request: { workspaceId: 'ws_priv' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.session.rename']({ args: { request: { sessionId: 's_priv', title: 'No' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.workspace.pinSession']({ args: { request: { sessionId: 's_priv' } } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+    await assert.rejects(
+      () => dispatch.handlers['host.sessionStatus.mark']({ args: { sessionId: 's_priv', unread: true } }, reqMeta),
+      { code: 'EXCLUDED_LOCAL_ONLY' },
+    );
+
+    // Destructive delete RPCs remain strictly absent from cloud-share allowlist & handlers.
+    for (const forbidden of ['workspace/delete', 'session/delete', 'host.workspace.delete', 'host.session.delete']) {
+      assert.equal(isCloudShareRpcMethod(forbidden), false);
+      assert.equal(dispatch.handlers[forbidden], undefined);
+    }
+  });
+});
+
+test('BUG-12: incremental sync filters excluded sessionIds from workspace deltas and propagates control titles, statuses, order/pin/archive, and $events deleted/status/activity', async () => {
+  await withOwnedTempDir('wisle-csb-bug12-', async (tmpDir) => {
+    const pubWsDir = path.join(tmpDir, 'pub-repo');
+    fs.mkdirSync(path.join(pubWsDir, '.git'), { recursive: true });
+    fs.writeFileSync(
+      path.join(pubWsDir, '.git', 'config'),
+      '[remote "origin"]\n\turl = https://github.com/WisleOrg/DeltaRepo.git\n',
+      'utf8',
+    );
+
+    /** @type {FakeLoopbackWs[]} */
+    const sockets = [];
+    const sharedMux = createSharedLoopbackMux({
+      WebSocketImpl: class TrackingWs extends FakeLoopbackWs {
+        /** @param {string} url @param {Record<string, any>} opts */
+        constructor(url, opts) { super(url, opts); sockets.push(this); }
+      },
+      reconnectDelayMs: 50,
+    });
+    /** @type {any[]} */
+    const sentHubFrames = [];
+
+    const fakeFetch = /** @type {any} */ (async (/** @type {string | URL} */ rawUrl, /** @type {any} */ init = {}) => {
+      const url = String(rawUrl);
+      if (url.includes('/dsh-bots/events')) {
+        return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
+      const okRpc = (/** @type {any} */ value) => new Response(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId, result: { ok: true, value },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/api/workspace/list')) {
+        return okRpc({
+          items: [{ workspaceId: 'ws_pub', title: 'DeltaRepo', path: pubWsDir, sessionIds: ['s_pub', 's_local_only'] }],
+          pinnedSessionIds: [],
+          archivedSessionIds: [],
+          scratchCwd: path.join(tmpDir, 'scratch'),
+        });
+      }
+      if (url.endsWith('/api/session/list')) {
+        return okRpc({
+          items: [
+            { sessionId: 's_pub', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 1000 },
+            { sessionId: 's_local_only', workspaceId: 'ws_pub', cwd: pubWsDir, updatedAtMs: 900 },
+          ],
+        });
+      }
+      if (url.endsWith('/dsh-bots/rpc')) {
+        return new Response(JSON.stringify({ ok: true, result: { bots: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const bridge = createCloudShareBridge({
+      userDataDir: tmpDir,
+      getSession: () => ({ serverOrigin: 'https://cloud.example', userId: 'u_alice' }),
+      getAccountHubSpaceId: () => 'sp_hub',
+      getDeviceId: () => 'dev_1',
+      getHarnessOrigin: () => 'http://127.0.0.1:43120',
+      isHubTunnelConnected: () => true,
+      sendHubFrame: (f) => { sentHubFrames.push(f); return true; },
+      publishHubCloudShare: () => true,
+      sharedMux,
+      powerSaveBlocker: createFakePowerSaveBlocker(),
+      fetchImpl: fakeFetch,
+      catalogDeltaDebounceMs: 25,
+    });
+
+    try {
+      bridge.exclusionsStore.setSessionExcluded('s_local_only', true);
+      await bridge.setConfig({ enabled: true });
+      await bridge.handleHubConnected();
+      const ws = sockets[0];
+      ws.openNow();
+
+      const wsOpen = ws.opens.find((o) => o.endpoint === 'workspace/follow');
+      const evOpen = ws.opens.find((o) => o.endpoint === '$events');
+      const ctrlOpen = ws.opens.find((o) => o.endpoint === 'session/control');
+      const statusOpen = ws.opens.find((o) => o.endpoint === 'sessionStatus/follow');
+      assert.ok(wsOpen && evOpen && ctrlOpen && statusOpen);
+
+      // 1) workspace/follow upsert MUST filter out s_local_only before queueing delta, and attach ISO timestamps + gitRemoteKey!
+      ws.receive({
+        type: 'item',
+        streamId: wsOpen.id,
+        value: {
+          type: 'upsert',
+          workspace: { workspaceId: 'ws_pub', title: 'DeltaRepo', path: pubWsDir, sessionIds: ['s_pub', 's_local_only'] },
+        },
+      });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'pinned', pinnedSessionIds: ['s_pub', 's_local_only'] } });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'archived', archivedSessionIds: ['s_local_only'] } });
+      ws.receive({ type: 'item', streamId: wsOpen.id, value: { type: 'order', workspaceIds: ['ws_pub'] } });
+
+      // 2) session/control live AI title update + sessionStatus/follow unread update + $events status/activity
+      ws.receive({
+        type: 'item',
+        streamId: ctrlOpen.id,
+        value: { type: 'projection', sessionId: 's_pub', seq: 5, changes: [{ key: 'title', val: 'AI Generated Title' }] },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: ctrlOpen.id,
+        value: { type: 'projection', sessionId: 's_local_only', seq: 6, changes: [{ key: 'title', val: 'Secret Title' }] },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: statusOpen.id,
+        value: { type: 'changed', state: { sessionId: 's_pub', unread: true, running: true, completedTurn: 3, readTurn: 2 } },
+      });
+      ws.receive({
+        type: 'item',
+        streamId: evOpen.id,
+        value: { type: 'emit', event: 'api-session/activity', args: ['s_pub', true] },
+      });
+
+      await waitUntil(() => sentHubFrames.some((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA));
+      const delta1 = sentHubFrames.find((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA);
+      assert.equal(delta1.workspacesUpsert.length, 1);
+      assert.deepEqual(delta1.workspacesUpsert[0].sessionIds, ['s_pub'], 'local-only session MUST NOT leak in workspace delta');
+      assert.equal(delta1.workspacesUpsert[0].gitRemoteKey, 'github.com/wisleorg/deltarepo');
+      assert.equal(Number.isFinite(Date.parse(delta1.workspacesUpsert[0].createdAt)), true);
+      assert.deepEqual(delta1.pinnedSessionIds, ['s_pub']);
+      assert.deepEqual(delta1.archivedSessionIds, []);
+      assert.deepEqual(delta1.workspaceOrder, ['ws_pub']);
+
+      const updatedSess = delta1.sessionsUpsert.find((/** @type {any} */ s) => s.sessionId === 's_pub');
+      assert.ok(updatedSess);
+      assert.equal(updatedSess.title, 'AI Generated Title');
+      assert.equal(updatedSess.unread, true);
+      assert.equal(updatedSess.running, true);
+      assert.equal(delta1.sessionsUpsert.some((/** @type {any} */ s) => s.sessionId === 's_local_only'), false);
+      assert.equal(delta1.sessionStatuses?.[0]?.sessionId, 's_pub');
+      assert.equal(delta1.sessionStatuses?.[0]?.unread, true);
+
+      // 3) $events api-session/deleted propagates in sessionsRemove
+      const prevDeltaCount = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).length;
+      ws.receive({ type: 'item', streamId: evOpen.id, value: { type: 'emit', event: 'api-session/deleted', args: ['s_pub'] } });
+      await waitUntil(() => sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).length > prevDeltaCount);
+      const delta2 = sentHubFrames.filter((f) => f.type === TUNNEL_FRAME_TYPES.SHARE_CATALOG_DELTA).at(-1);
+      assert.deepEqual(delta2.sessionsRemove, ['s_pub']);
     } finally {
       bridge.dispose();
       sharedMux.dispose();
