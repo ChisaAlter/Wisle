@@ -1522,9 +1522,9 @@ describe('WorkspaceBrowser', () => {
     })
     // The task's group is UNGROUPED_KEY: expanded by the effect.
     expect(screen.getByText('loose')).toBeTruthy()
-    expect(screen.getByText('无工作目录')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '工作区“无工作目录”的操作' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '在“无工作目录”中新建会话' }))
+    expect(screen.getByText('通用对话')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '工作区“通用对话”的操作' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '在“通用对话”中新建会话' }))
     expect(connectNoDirectory).toHaveBeenCalledTimes(1)
     expect(startSession).not.toHaveBeenCalled()
   })
@@ -2575,7 +2575,7 @@ describe('WorkspaceBrowser', () => {
       useSessions: hook(sessions),
       useWorkspaces: hook(workspaceState([])),
     })
-    fireEvent.click(screen.getByText('无工作目录'))
+    fireEvent.click(screen.getByText('通用对话'))
 
     const dragAfter = (sourceTitle: string, targetTitle: string): void => {
       const source = screen.getByText(sourceTitle).closest('[role="treeitem"]') as HTMLElement
@@ -3521,7 +3521,7 @@ it('BUG-D3: WorkspaceDialogs localizes LIVE_PEER_DELETE_SOURCE_ONLY instead of d
   expect(screen.queryByText(/LIVE_PEER_DELETE_SOURCE_ONLY/)).toBeNull()
 })
 
-it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge slot props, folds 0-session remote folders, and shows empty-state line', () => {
+it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge slot props, hides 0-session remote folders, and shows empty-state line', () => {
   const localWisle = { ...workspace('ws-local', ['s-local'], 'Wisle'), gitRemoteKey: 'github.com/org/wisle' } as WorkspaceView
   const peerWisle = {
     ...workspace('cloud:sp1:peer~mch_mac~ws-mac', ['cloud:sp1:peer~mch_mac~s-mac'], 'Wisle'),
@@ -3615,22 +3615,18 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
     isRemoteOnly: true,
   })
 
-  // 0-session remote folder F-NONGIT is folded under 远程目录 (1), NOT in main list!
+  // 0-session remote folder F-NONGIT is hidden from the sidebar (no Remote folders section),
+  // while still selectable in the workspace picker for creating new sessions.
   expect(screen.queryByText('F-NONGIT')).toBeNull()
-  const remoteDisclosure = screen.getByText('远程目录 (1)').closest('[role="treeitem"]') as HTMLElement
-  expect(remoteDisclosure.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByText(/远程目录/)).toBeNull()
+  expect(screen.queryByText(/Remote folders/i)).toBeNull()
+  expect(document.querySelector('[data-row-key="remote-folders-section"]')).toBeNull()
 
-  // Expanding 远程目录 (1) reveals F-NONGIT, and its + creates a session in that remote workspace.
-  fireEvent.click(remoteDisclosure)
-  expect(screen.getByText('F-NONGIT')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '在“F-NONGIT”中新建会话' }))
-  expect(startSession).toHaveBeenCalledWith(wid('cloud:sp1:peer~mch_mac~ws-empty'))
-
-  // BUG-17: Expanding a 0-session workspace (local or remote) displays the restrained empty-state line.
+  // BUG-17: Expanding a 0-session local workspace displays the restrained empty-state line.
   fireEvent.click(screen.getByText('EmptyLocal').closest('[role="treeitem"]') as HTMLElement)
   expect(screen.getAllByText('暂无对话').length).toBeGreaterThanOrEqual(1)
 
-  // As soon as F-NONGIT gains a session, it promotes automatically into the main list and 远程目录 disappears.
+  // As soon as F-NONGIT gains a session, it appears automatically in the main list.
   const promotedRemote = {
     ...remoteEmpty,
     sessionIds: [sid('cloud:sp1:peer~mch_mac~s-new')],
@@ -3645,5 +3641,6 @@ it('Scheme A + BUG-06 + BUG-17: merges same-git-repo across hosts, passes badge 
     ])),
   })
   expect(screen.queryByText(/远程目录/)).toBeNull()
+  expect(document.querySelector('[data-row-key="remote-folders-section"]')).toBeNull()
   expect(screen.getByText('F-NONGIT')).toBeTruthy()
 })

@@ -44,7 +44,7 @@ import {
 } from '../tree.ts'
 import {
   ArchivedSectionHeader, ArchivedSessionNodeItem, GroupSessionRun, PinnedSectionHeader, ProjectRowItem,
-  RemoteFoldersSectionHeader, SearchResultItem, SessionNodeItem, TasksSectionHeader,
+  SearchResultItem, SessionNodeItem, TasksSectionHeader,
 } from './Rows.tsx'
 import { useSessionSelection, SessionSelectionToggle, SessionSelectionToolbar, SessionSelectionDialogs } from './SessionSelection.tsx'
 import type { SessionRowSelection } from './SessionSelection.tsx'
@@ -593,8 +593,6 @@ function SessionTree({
   const heldRuns = useRef(new Map<string, { rows: readonly SessionNode[]; hiddenCount: number }>())
   // The pinned section holds its last rows the same way while it folds.
   const heldPinned = useRef<readonly SessionNode[]>([])
-  const [remoteFoldersExpanded, setRemoteFoldersExpanded] = useState(false)
-  const heldRemoteFolders = useRef<readonly GroupNode[]>([])
   const [workspaceDrag, setWorkspaceDrag] = useState<WorkspaceDragState | null>(null)
   const workspaceDropCommitted = useRef(false)
   const nativeDragActive = drag !== null || workspaceDrag !== null
@@ -655,7 +653,7 @@ function SessionTree({
     }),
     [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, scratchCwd, remoteScratchCwds, currentBlank, currentGroup, mergedManualOrders],
   )
-  const { activeGroups, emptyRemoteGroups } = useMemo(
+  const { activeGroups } = useMemo(
     () => partitionRemoteEmptyGroups(groups),
     [groups],
   )
@@ -763,7 +761,7 @@ function SessionTree({
     && workspaceDrag?.over?.id === rootGroups[0].workspaceId
     && workspaceDrag.over.half === 'before'
 
-  const rowKeys: string[] = activeGroups.length === 0 && emptyRemoteGroups.length === 0 && archivedNodes.length === 0 ? ['empty'] : []
+  const rowKeys: string[] = activeGroups.length === 0 && archivedNodes.length === 0 ? ['empty'] : []
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.navigationOnly ? undefined : group.workspaceId
     const children = childrenByParent.get(group.key) ?? []
@@ -990,12 +988,6 @@ function SessionTree({
     for (const node of pinnedRun) rowKeys.push(`session:${node.id}`)
   }
   const groupRows = rootGroups.map(group => renderGroup(group, 0))
-  if (remoteFoldersExpanded) heldRemoteFolders.current = emptyRemoteGroups
-  const remoteFoldersRun = remoteFoldersExpanded ? emptyRemoteGroups : heldRemoteFolders.current
-  if (emptyRemoteGroups.length > 0) rowKeys.push('remote-folders-section')
-  const remoteFolderRows = emptyRemoteGroups.length > 0 && (remoteFoldersExpanded || remoteFoldersRun.length > 0)
-    ? remoteFoldersRun.map(group => renderGroup(group, 1))
-    : []
   if (showArchivedSection) rowKeys.push('archived-section')
   return (
     <HoverCardGroup className={clsx(css.treeBody, css.wide)}>
@@ -1009,7 +1001,7 @@ function SessionTree({
         ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
         resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
       >
-        {activeGroups.length === 0 && emptyRemoteGroups.length === 0 && archivedNodes.length === 0 && (
+        {activeGroups.length === 0 && archivedNodes.length === 0 && (
           <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
         )}
         {pinnedNodes.length > 0 && (
@@ -1042,19 +1034,6 @@ function SessionTree({
           </div>
         )}
         {groupRows}
-        {emptyRemoteGroups.length > 0 && (
-          <div key="remote-folders-section" className={css.groupSection} data-row-key="remote-folders-section">
-            <RemoteFoldersSectionHeader
-              count={emptyRemoteGroups.length}
-              expanded={remoteFoldersExpanded}
-              onToggle={() => { setRemoteFoldersExpanded(value => !value) }}
-              t={t}
-            />
-            <GroupSessionRun open={remoteFoldersExpanded}>
-              {remoteFolderRows}
-            </GroupSessionRun>
-          </div>
-        )}
         <ArchivedSessionSection
           visible={showArchivedSection}
           nodes={archivedNodes}

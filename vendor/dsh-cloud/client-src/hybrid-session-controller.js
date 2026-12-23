@@ -64,9 +64,10 @@ export function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
 
 /**
  * Rows and tabs share location semantics.
- * - Sidebar rows (`tab = false`): local sessions stay silent (`null`); remote sessions inside
- *   single-source remote folders inherit the folder icon (`null`); remote sessions in flat/card
- *   mode or merged multi-host folders render only a subtle 13px monochrome outline icon + tooltip.
+ * - Sidebar rows (`tab = false`): local sessions stay silent (`null`); all remote/cloud/peer
+ *   sessions render a subtle 13px monochrome outline icon + tooltip across directory mode
+ *   (both single-source remote and merged multi-host folders), flat/card mode, pinned,
+ *   archived, and search rows (offline peers keep `dshc-sessionCloudIconOffline`).
  * - Titlebar tabs (`tab = true`): render the 16px leading location icon.
  * @param {{ useCloudState: () => Record<string, any>, tab?: boolean }} deps
  */
@@ -142,13 +143,10 @@ export function createSessionRowBadge({ useCloudState, tab = false }) {
   }
 
   /** @param {{ sessionId?: string, useSessions?: Function, cardLayout?: boolean, isMergedMultiHost?: boolean, isRemoteOnly?: boolean, t: Function }} props */
-  return function CloudSessionRowBadge({ sessionId, useSessions, cardLayout, isMergedMultiHost, isRemoteOnly, t }) {
+  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
     if (!sessionId) return null;
     if (!decodeCloudId(sessionId)) {
       return h(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
-    }
-    if (!tab && cardLayout !== true && isRemoteOnly === true && !isMergedMultiHost) {
-      return null;
     }
     return h(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };

@@ -927,10 +927,10 @@ describe('workspace browser rows', () => {
     render(<TasksSectionHeader expanded={false} containsCurrent onToggle={onToggle} onCreate={onCreate}
       useRemoteAccess={allowAllAccess.useRemoteAccess} t={t} />)
     const row = screen.getByRole('treeitem')
-    expect(row.textContent).toContain('无工作目录')
+    expect(row.textContent).toContain('通用对话')
     expect(row.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('button', { name: /工作区/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '在“无工作目录”中新建会话' }))
+    fireEvent.click(screen.getByRole('button', { name: '在“通用对话”中新建会话' }))
     expect(onCreate).toHaveBeenCalledTimes(1)
     // The ＋ click stops at the button: the section did not toggle.
     expect(onToggle).not.toHaveBeenCalled()

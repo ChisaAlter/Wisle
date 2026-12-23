@@ -26,7 +26,7 @@ class NativeChatStateTest {
             NativeSession("archived", "Archived", "", false, true, workspaceId = "w1", archived = true),
         )
         val groups = nativeSessionGroups(workspaces, sessions, currentSessionId = "blank-cur")
-        assertEquals(listOf("Second", "first", "Empty", "directory", "无工作目录"), groups.map { it.title })
+        assertEquals(listOf("Second", "first", "Empty", "directory", "通用对话"), groups.map { it.title })
         assertEquals(
             listOf("s2", "blank-cur", "s1-pin", "s1", "sub-1", "loose", "scratch"),
             groups.flatMap { it.sessions }.map { it.id },
@@ -247,12 +247,12 @@ class NativeChatStateTest {
         val groups = nativeSessionGroups(
             emptyList(),
             listOf(
-                NativeSession("scratch-1", "Svg", "无工作目录", false, false, cwd = "C:\\dsh-home\\no-workspace"),
-                NativeSession("scratch-2", "Candy", "无工作目录", false, false, cwd = "C:\\dsh-home\\no-workspace"),
+                NativeSession("scratch-1", "Svg", "通用对话", false, false, cwd = "C:\\dsh-home\\no-workspace"),
+                NativeSession("scratch-2", "Candy", "通用对话", false, false, cwd = "C:\\dsh-home\\no-workspace"),
             ),
         )
         assertEquals(1, groups.size)
-        assertEquals("无工作目录", groups.single().title)
+        assertEquals("通用对话", groups.single().title)
         assertEquals(listOf("scratch-1", "scratch-2"), groups.single().sessions.map { it.id })
     }
 

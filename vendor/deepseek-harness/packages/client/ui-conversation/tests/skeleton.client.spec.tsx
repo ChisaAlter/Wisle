@@ -1308,7 +1308,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByText('one')).toBeTruthy()
   })
 
-  it('offers No workspace folder from the chip menu, shows that copy while pending, and rolls back on failure', async () => {
+  it('offers General from the chip menu, shows that copy while pending, and rolls back on failure', async () => {
     const selectNoDirectory = vi.fn(async () => {})
     const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { selectNoDirectory })
     fireEvent.click(b.view.getByRole('button', { name: '选择工作区' }))
@@ -1322,7 +1322,7 @@ describe('ConversationRoot resident composer', () => {
     await act(async () => { owner.onPickNoDirectory(); await Promise.resolve() })
     expect(selectNoDirectory).toHaveBeenCalledTimes(1)
     // The chip speaks for the pending target and the picker marks that entry.
-    expect(b.view.getByText('无工作目录')).toBeTruthy()
+    expect(b.view.getByText('通用对话')).toBeTruthy()
     expect((b.pickerOwner() as { noDirectorySelected?: boolean }).noDirectorySelected).toBe(true)
     // Picking a Workspace afterwards drops the no-directory pending state.
     act(() => { (b.pickerOwner() as { onPick(id: WorkspaceId): void }).onPick(wid('one')) })
@@ -1335,7 +1335,7 @@ describe('ConversationRoot resident composer', () => {
     fireEvent.click(failing.view.getByRole('button', { name: '选择工作区' }))
     const failingOwner = failing.pickerOwner() as { onPickNoDirectory(): void }
     await act(async () => { failingOwner.onPickNoDirectory(); await Promise.resolve() })
-    expect(failing.view.queryByText('无工作目录')).toBeNull()
+    expect(failing.view.queryByText('通用对话')).toBeNull()
     expect(failing.view.getByText('one')).toBeTruthy()
   })
 
@@ -1347,7 +1347,7 @@ describe('ConversationRoot resident composer', () => {
       { summaryBlank: true, summaryCwd: SCRATCH },
     )
     // Never the scratch directory's basename — membership plus cwd decide.
-    expect(b.view.getByText('无工作目录')).toBeTruthy()
+    expect(b.view.getByText('通用对话')).toBeTruthy()
     expect(b.view.queryByText('no-workspace')).toBeNull()
     // The composer is a live text surface, not the Workspace trigger.
     const box = b.view.getByRole('textbox')
@@ -1363,7 +1363,7 @@ describe('ConversationRoot resident composer', () => {
       undefined,
       { summaryBlank: true, summaryCwd: '/projects/deleted' },
     )
-    expect(b.view.queryByText('无工作目录')).toBeNull()
+    expect(b.view.queryByText('通用对话')).toBeNull()
     expect(b.view.queryByText('deleted')).toBeNull()
     expect(b.view.getByRole('button', { name: '选择工作区' })).toBeTruthy()
     // The composer stays the Workspace trigger (inert) until a target is picked.

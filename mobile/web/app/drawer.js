@@ -242,8 +242,8 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   const sourceBadge = createSourceBadge(workspace, workspace.workspaceId);
   const path = document.createElement('span');
   path.className = 'workspace-path';
-  path.textContent = workspace.path || '无工作目录';
-  path.title = workspace.path || '无工作目录';
+  path.textContent = workspace.path || '通用对话';
+  path.title = workspace.path || '通用对话';
   if (sourceBadge) {
     const titleRow = document.createElement('span');
     titleRow.className = 'workspace-title-row';
@@ -368,7 +368,7 @@ export function renderSessions() {
     if (ungrouped.length) {
       const group = document.createElement('div');
       group.className = 'ws-group';
-      if (sections.length) group.append(descNode('无工作目录', 'row-desc session-section-label'));
+      if (sections.length) group.append(descNode('通用对话', 'row-desc session-section-label'));
       group.append(cardOfRows(collectRows(ungrouped)));
       nodes.push(group);
     }
@@ -454,7 +454,7 @@ export function renderDrawer(visibleRows) {
     nodes.push(group);
   }
   if (ungrouped.length) {
-    if (filter === 'all') nodes.push(descNode('无工作目录', 'row-desc session-section-label'));
+    if (filter === 'all') nodes.push(descNode('通用对话', 'row-desc session-section-label'));
     appendGroupedRows(nodes, ungrouped);
   }
   if (!busy && !sections.length && !ungrouped.length && !state.sessionsError) {

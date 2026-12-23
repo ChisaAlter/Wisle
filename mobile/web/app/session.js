@@ -727,7 +727,7 @@ function blankWorkspaceChipText(row) {
   const scratch = state.workspaces?.scratchCwd;
   const remoteScratches = Array.isArray(state.workspaces?.remoteScratchCwds) ? state.workspaces.remoteScratchCwds : [];
   const noDirectory = !row.workspaceTitle && (row.isScratch === true || !row.cwd || (scratch && row.cwd === scratch) || remoteScratches.includes(row.cwd));
-  return noDirectory ? '无工作目录' : (row.workspaceTitle || row.cwd);
+  return noDirectory ? '通用对话' : (row.workspaceTitle || row.cwd);
 }
 
 /** @param {{ empty?: boolean }} [options] */

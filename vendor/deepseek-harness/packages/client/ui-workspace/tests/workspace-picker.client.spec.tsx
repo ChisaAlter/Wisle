@@ -155,7 +155,7 @@ describe('WorkspacePicker', () => {
       createWorkspace={createWorkspace} useDirectoryFlow={occupancySource().useDirectoryFlow} renderDirectoryFlow={renderFlow}
       onPick={onPick} onPickNoDirectory={vi.fn()} onClose={vi.fn()}
       directoryActions={[{ id: 'project', label: '添加 Project…', adopt }]} />)
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '无工作目录', '添加工作区…', '添加 Project…'])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '通用对话', '添加工作区…', '添加 Project…'])
     fireEvent.click(screen.getByRole('menuitem', { name: '添加 Project…' }))
     act(() => probe.owner!.onPicked('/projects/project'))
     await waitFor(() => expect(adopt).toHaveBeenCalledWith('/projects/project'))
@@ -189,7 +189,7 @@ describe('WorkspacePicker', () => {
       createWorkspace={vi.fn()} useDirectoryFlow={occupancySource().useDirectoryFlow} renderDirectoryFlow={flowProbe().renderFlow}
       onPick={vi.fn()} onPickNoDirectory={vi.fn()} onClose={vi.fn()}
       directoryActions={[{ id: 'project', label: '添加 Project…', adopt: vi.fn(), picker: false }]} />)
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '无工作目录', '添加工作区…'])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Alpha', '通用对话', '添加工作区…'])
   })
 
   it('shows the sole workspace without search and clears a query when the list shrinks', () => {
@@ -198,7 +198,7 @@ describe('WorkspacePicker', () => {
     const b = mount([alpha])
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(screen.getByRole('menuitem', { name: 'Alpha' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: '无工作目录' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '通用对话' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '添加工作区…' })).toBeTruthy()
 
     b.rerenderItems([alpha, beta])
@@ -248,7 +248,7 @@ describe('WorkspacePicker', () => {
     expect(screen.getAllByRole('menuitem', { name: /release/i }).map(entry => entry.textContent))
       .toEqual(['Later Release', 'Earlier release'])
     expect(screen.queryByRole('menuitem', { name: 'Other 0' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: '无工作目录' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '通用对话' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '添加工作区…' })).toBeTruthy()
 
     fireEvent.change(search, { target: { value: '默认' } })
@@ -270,7 +270,7 @@ describe('WorkspacePicker', () => {
     fireEvent.change(search, { target: { value: 'missing' } })
     expect(screen.getByRole('status').textContent).toBe('未找到匹配的工作区')
     expect(screen.queryByRole('menuitem', { name: 'Alpha' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: '无工作目录' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '通用对话' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '添加工作区…' })).toBeTruthy()
     expect(screen.queryByTestId('directory-flow')).toBeNull()
     fireEvent.keyDown(search, { key: 'Escape', isComposing: true })
@@ -279,7 +279,7 @@ describe('WorkspacePicker', () => {
     expect(b.onPick).not.toHaveBeenCalled()
     expect(screen.queryByTestId('directory-flow')).toBeNull()
     expect(fireEvent.keyDown(search, { key: 'Tab' })).toBe(false)
-    const noDirectory = screen.getByRole('menuitem', { name: '无工作目录' })
+    const noDirectory = screen.getByRole('menuitem', { name: '通用对话' })
     expect(document.activeElement).toBe(noDirectory)
     fireEvent.keyDown(noDirectory, { key: 'Escape' })
     expect(b.onClose).toHaveBeenCalledOnce()
@@ -315,7 +315,7 @@ describe('WorkspacePicker', () => {
     expect(screen.queryByRole('button', { name: '清除搜索' })).toBeNull()
     fireEvent.change(search, { target: { value: 'ＤＳＨ' } })
     expect(screen.getAllByRole('menuitem').map(entry => entry.textContent))
-      .toEqual(['DSH release', 'Team DSH', 'deepseek-harness', 'Archive', '无工作目录', '添加工作区…'])
+      .toEqual(['DSH release', 'Team DSH', 'deepseek-harness', 'Archive', '通用对话', '添加工作区…'])
     fireEvent.keyDown(search, { key: 'Enter' })
     expect(b.onPick).toHaveBeenCalledWith(wid('prefix'))
   })
@@ -328,7 +328,7 @@ describe('WorkspacePicker', () => {
     const search = screen.getByRole('searchbox', { name: '搜索工作区' })
     fireEvent.change(search, { target: { value: 'Cafe /checkouts/' } })
     expect(screen.getAllByRole('menuitem').map(entry => entry.textContent))
-      .toEqual(['Café second/Café', '无工作目录', '添加工作区…'])
+      .toEqual(['Café second/Café', '通用对话', '添加工作区…'])
     fireEvent.keyDown(search, { key: 'Enter' })
     expect(b.onPick).toHaveBeenCalledWith(wid('second'))
   })
@@ -341,11 +341,11 @@ describe('WorkspacePicker', () => {
     const search = screen.getByRole('searchbox', { name: '搜索工作区' })
     fireEvent.change(search, { target: { value: '  SECOND/SH  ' } })
     expect(screen.getAllByRole('menuitem').map(entry => entry.textContent))
-      .toEqual(['Shared second/Shared', '无工作目录', '添加工作区…'])
+      .toEqual(['Shared second/Shared', '通用对话', '添加工作区…'])
 
     fireEvent.change(search, { target: { value: '/checkouts/' } })
     expect(screen.getAllByRole('menuitem').map(entry => entry.textContent))
-      .toEqual(['Shared second/Shared', '无工作目录', '添加工作区…'])
+      .toEqual(['Shared second/Shared', '通用对话', '添加工作区…'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Shared second/Shared' }))
     expect(b.onPick).toHaveBeenCalledWith(wid('beta'))
   })
@@ -357,7 +357,7 @@ describe('WorkspacePicker', () => {
       workspace('gamma', 'Alone'),
     ])
     expect(screen.getAllByRole('menuitem').map(entry => entry.textContent))
-      .toEqual(['Shared one/a/Shared', 'Shared two/a/Shared', 'Alone', '无工作目录', '添加工作区…'])
+      .toEqual(['Shared one/a/Shared', 'Shared two/a/Shared', 'Alone', '通用对话', '添加工作区…'])
     // The full path stays reachable when a narrow menu truncates the row.
     expect(screen.getByText('two/a/Shared').parentElement?.title).toBe('/two/a/Shared')
     expect(screen.getByRole('menuitem', { name: 'Alone' }).querySelector('[title]')).toBeNull()
@@ -366,11 +366,11 @@ describe('WorkspacePicker', () => {
     expect(b.onPick).toHaveBeenCalledWith(wid('beta'))
   })
 
-  it('pins "No workspace folder" above "Add workspace…" and hands the pick to the owner', () => {
+  it('pins "General" above "Add workspace…" and hands the pick to the owner', () => {
     const b = mount([workspace('alpha', 'Alpha')])
     const labels = screen.getAllByRole('menuitem').map(item => item.textContent)
-    expect(labels).toEqual(['Alpha', '无工作目录', '添加工作区…'])
-    fireEvent.click(screen.getByRole('menuitem', { name: '无工作目录' }))
+    expect(labels).toEqual(['Alpha', '通用对话', '添加工作区…'])
+    fireEvent.click(screen.getByRole('menuitem', { name: '通用对话' }))
     expect(b.onClose).toHaveBeenCalled()
     expect(b.onPickNoDirectory).toHaveBeenCalledTimes(1)
     expect(b.onPick).not.toHaveBeenCalled()
@@ -383,22 +383,22 @@ describe('WorkspacePicker', () => {
     // gesture must not collapse into the directory flow.
     const b = mount([])
     expect(screen.getByRole('menu')).toBeTruthy()
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['无工作目录', '添加工作区…'])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['通用对话', '添加工作区…'])
     expect(screen.queryByTestId('directory-flow')).toBeNull()
     expect(b.onClose).not.toHaveBeenCalled()
   })
 
   it('still offers the no-directory target when no directory picker is composed', () => {
     mount([], vi.fn(), occupancySource(false))
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['无工作目录'])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['通用对话'])
   })
 
   it('marks the no-directory entry as selected instead of a Workspace row', () => {
     mount([workspace('alpha', 'Alpha')], vi.fn(), occupancySource(), true)
     // The Menu marks selection with a trailing check icon inside the row.
-    expect(screen.getByRole('menuitem', { name: '无工作目录' }).querySelector('svg')).not.toBeNull()
+    expect(screen.getByRole('menuitem', { name: '通用对话' }).querySelector('svg')).not.toBeNull()
     expect(screen.getByRole('menuitem', { name: 'Alpha' }).querySelectorAll('svg')).toHaveLength(1)
-    expect(screen.getByRole('menuitem', { name: '无工作目录' }).querySelectorAll('svg')).toHaveLength(2)
+    expect(screen.getByRole('menuitem', { name: '通用对话' }).querySelectorAll('svg')).toHaveLength(2)
   })
 
   it('opens the composed directory flow, adopts its picked path, and selects the returned Workspace', async () => {
@@ -573,10 +573,10 @@ describe('WorkspacePicker', () => {
     // deleted elsewhere); the no-directory entry stays disabled with it.
     act(() => { b.rerenderItems([]) })
     expect(b.createWorkspace).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: '无工作目录' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: '通用对话' }).disabled).toBe(true)
     await act(async () => { resolve(created); await pending })
     expect(b.probe.owner!.busy).toBe(false)
-    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: '无工作目录' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: '通用对话' }).disabled).toBe(false)
   })
 
   it('hides the add entry while the directory-flow hole is empty', () => {

@@ -704,7 +704,7 @@ test('BUG-07: New Session workspace chooser renders restrained .source-badge for
     error: '',
     presets: [],
     workspaces: [
-      { id: '', name: '无工作目录', cwd: '/workspace/.dsh/scratch' },
+      { id: '', name: '通用对话', cwd: '/workspace/.dsh/scratch' },
       { id: 'sbx-ws-hub', name: '云端沙箱仓库', cwd: '/workspace/repo', shareSource: 'cloud-sandbox' },
       { id: `peer~${MCH_WIN1}~ws~x~y`, name: '后端网关', cwd: 'C:\\Work\\gw', shareSource: 'live-peer', originMachineId: MCH_WIN1 },
       { id: `peer~${MCH_WIN2}~ws~ml`, name: '后端网关', cwd: 'D:\\Work\\gw', shareSource: 'live-peer', originMachineId: MCH_WIN2 },
@@ -715,7 +715,7 @@ test('BUG-07: New Session workspace chooser renders restrained .source-badge for
   pickersMod.renderSheet();
   const items = sheetRoot.querySelectorAll('.sheet-item');
   assert.equal(items.length, 5);
-  assert.equal(items[0].querySelector('.source-badge'), null, '无工作目录 stays unbadged');
+  assert.equal(items[0].querySelector('.source-badge'), null, '通用对话 stays unbadged');
   assert.equal(items[1].querySelector('.source-badge')?.textContent, '云端');
   assert.equal(items[2].querySelector('.source-badge')?.textContent, '云端 · 办公主机-Win11 · 2222');
   assert.equal(items[2].querySelector('.source-badge-suffix')?.textContent, ' · 2222');

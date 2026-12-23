@@ -1376,14 +1376,23 @@ describe('BUG-06 & Scheme A multi-host repo merging and empty remote folding', (
     expect(groups.some(g => g.key === 'ws-b' && !g.isMergedMultiHost)).toBe(true)
   })
 
-  it('partitions 0-session remote-only groups into emptyRemoteGroups while keeping local and active remote groups in activeGroups', () => {
+  it('partitions 0-session remote-only groups into emptyRemoteGroups while keeping local, active, and current remote groups in activeGroups', () => {
     const localEmpty = workspace('ws-local-empty', [], 'LocalEmpty')
     const remoteEmpty = { ...workspace('cloud:sp1:peer~mch_mac~ws-empty', [], 'F-NONGIT'), backend: 'cloud' as const }
+    const remoteCurrent = { ...workspace('cloud:sp1:peer~mch_mac~ws-current', [], 'CurrentRemote'), backend: 'cloud' as const }
     const remoteActive = { ...workspace('cloud:sp1:peer~mch_mac~ws-active', ['cloud:sp1:peer~mch_mac~s1'], 'ActiveRemote'), backend: 'cloud' as const }
     const sessions = list({ ...summary('cloud:sp1:peer~mch_mac~s1', 10), backend: 'cloud' })
-    const groups = deriveGroups(sessions, [localEmpty, remoteEmpty, remoteActive], noRows, noAttention, view(), SCRATCH)
+    const groups = deriveGroups(
+      sessions,
+      [localEmpty, remoteEmpty, remoteCurrent, remoteActive],
+      noRows,
+      noAttention,
+      view(),
+      SCRATCH,
+      { selection: { blank: undefined, group: 'cloud:sp1:peer~mch_mac~ws-current' } },
+    )
     const { activeGroups, emptyRemoteGroups } = partitionRemoteEmptyGroups(groups)
-    expect(activeGroups.map(g => g.key)).toEqual(['ws-local-empty', 'cloud:sp1:peer~mch_mac~ws-active'])
+    expect(activeGroups.map(g => g.key)).toEqual(['ws-local-empty', 'cloud:sp1:peer~mch_mac~ws-current', 'cloud:sp1:peer~mch_mac~ws-active'])
     expect(emptyRemoteGroups.map(g => g.key)).toEqual(['cloud:sp1:peer~mch_mac~ws-empty'])
   })
 })

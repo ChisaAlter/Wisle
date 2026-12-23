@@ -15557,13 +15557,10 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
     if (sshHost) return location({ kind: "ssh", label: t("machine.sshLabel"), detail: sshHost });
     return location({ kind: "local", label: t("badge.local"), detail: readDesktopHostname() || remote.presentHostName });
   }
-  return function CloudSessionRowBadge({ sessionId, useSessions, cardLayout, isMergedMultiHost, isRemoteOnly, t }) {
+  return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
     if (!sessionId) return null;
     if (!decodeCloudId6(sessionId)) {
       return h14(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
-    }
-    if (!tab && cardLayout !== true && isRemoteOnly === true && !isMergedMultiHost) {
-      return null;
     }
     return h14(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };

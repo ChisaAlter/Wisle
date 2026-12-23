@@ -2533,7 +2533,7 @@ class DshViewModel(
             if (sessionId != preservedId && !allowCloudUngrouped && ws == null && origin != "subagent" && !inScratch && sessionId !in archived) return@mapNotNull null
             val effectiveBlank = isEffectiveBlankSession(row)
             val title = projectionValues.string("title")
-            val workspaceLabel = ws?.string("title").orEmpty().ifBlank { if (ws == null && inScratch) "无工作目录" else "" }
+            val workspaceLabel = ws?.string("title").orEmpty().ifBlank { if (ws == null && inScratch) "通用对话" else "" }
             val sessionItem = NativeSession(
                 id = sessionId,
                 title = title.ifBlank { "新会话" },

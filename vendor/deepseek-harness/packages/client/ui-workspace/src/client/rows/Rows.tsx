@@ -427,7 +427,7 @@ function ProjectRow({
 }
 
 /**
- * No-directory section header: chevron + localized "No workspace folder"
+ * No-directory section header: chevron + localized "General"
  * title + create. No folder icon and no Workspace menu — these sessions sit
  * directly under this row at the same indent as sessions under a workspace,
  * and ＋ mints a Session in the Host scratch cwd instead of a Workspace one.
@@ -473,40 +473,6 @@ export function TasksSectionHeader({ expanded, containsCurrent, onToggle, onCrea
           </button>
         </span>
       )}
-    </div>
-  )
-}
-
-/**
- * Header of the folded 0-session remote/cloud folders section: chevron + localized
- * count label, defaults collapsed at the bottom of directory mode.
- * @param props.count - number of folded empty remote workspaces.
- * @param props.expanded - whether the folded remote folders below are shown.
- * @param props.onToggle - expand/collapse.
- * @param props.t - the browser root's locale seat.
- * @returns the section header row.
- */
-export function RemoteFoldersSectionHeader({ count, expanded, onToggle, t }: {
-  count: number
-  expanded: boolean
-  onToggle: () => void
-  t: RowTranslate
-}) {
-  const label = t('section.remoteFolders', { n: count })
-  return (
-    <div
-      className={clsx(css.projectRow, css.tasksSection)}
-      data-row-key="remote-folders-section"
-      role="treeitem"
-      aria-expanded={expanded}
-      onClick={onToggle}
-    >
-      <span className={clsx(css.slot, css.chevron, css.tasksChevron)}>
-        <IconTriangleRightFillRegular className={clsx(css.arrow, expanded && css.arrowOpen)} size={14} />
-      </span>
-      <span className={css.projectText}>
-        <span className={css.title}>{label}</span>
-      </span>
     </div>
   )
 }

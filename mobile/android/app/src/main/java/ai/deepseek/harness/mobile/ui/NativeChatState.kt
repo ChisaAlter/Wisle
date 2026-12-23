@@ -276,7 +276,7 @@ internal fun nativeSessionGroups(
         NativeSessionGroup(
             "other:$key",
             first.workspace.ifBlank {
-                first.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { "无工作目录" }
+                first.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { "通用对话" }
             },
             null,
             orderedRows(rows),

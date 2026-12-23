@@ -331,7 +331,7 @@ internal fun NativeTimeline(
                                 state.cloudViewer && state.sessionId.isBlank() -> "这个空间还没有可查看的会话"
                                 state.sessionId.isBlank() -> "选择工作区，开始新会话"
                                 currentWorkspaceTitle.isNotBlank() -> currentWorkspaceTitle
-                                else -> if (isCloud) "云端空间" else "无工作目录"
+                                else -> if (isCloud) "云端空间" else "通用对话"
                             }
                             Box(
                                 modifier = Modifier
