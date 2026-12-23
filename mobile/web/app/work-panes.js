@@ -207,7 +207,7 @@ function diffHunksNode(file, body = document.createElement('div')) {
 /** Git diff of the session workspace, per file and folded until opened. */
 export function renderDiffInto(target) {
   if (!state.sessionId || !state.cwd) {
-    target.append(noticeNode('无工作目录，暂无可对比更改'));
+    target.append(noticeNode('当前对话未关联文件夹，暂无可对比更改'));
     return;
   }
   const pane = ensureDiffPane();

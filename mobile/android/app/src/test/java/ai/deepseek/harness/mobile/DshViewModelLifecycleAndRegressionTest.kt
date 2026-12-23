@@ -659,9 +659,9 @@ class DshViewModelLifecycleAndRegressionTest {
 
         assertEquals(setOf("live-main", "stale-top-blank", "scratch-live"), vm.allSessions.map { it.id }.toSet())
         val scratchRow = vm.allSessions.single { it.id == "scratch-live" }
-        assertEquals("无工作目录", scratchRow.workspace)
+        assertEquals("通用对话", scratchRow.workspace)
         val groups = nativeSessionGroups(vm.workspaces, vm.chat.sessions)
-        assertEquals(listOf("F-TMP", "无工作目录"), groups.map { it.title })
+        assertEquals(listOf("F-TMP", "通用对话"), groups.map { it.title })
 
         vm.createSession("ws-tmp"); runCurrent()
         assertEquals("new-blank-kept", vm.chat.sessionId)
@@ -712,10 +712,10 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.reopenComputer(); runCurrent()
 
         val initialGroups = nativeSessionGroups(vm.workspaces, vm.chat.sessions, vm.chat.sessionId)
-        assertEquals(listOf("F-NONGIT", "F-TMP", "无工作目录"), initialGroups.map { it.title })
+        assertEquals(listOf("F-NONGIT", "F-TMP", "通用对话"), initialGroups.map { it.title })
         assertTrue(initialGroups.first { it.title == "F-NONGIT" }.sessions.isEmpty())
         assertEquals(listOf("tmp-pin", "tmp-new", "tmp-old"), initialGroups.first { it.title == "F-TMP" }.sessions.map { it.id })
-        assertEquals(listOf("pelican-new", "candy-old"), initialGroups.first { it.title == "无工作目录" }.sessions.map { it.id })
+        assertEquals(listOf("pelican-new", "candy-old"), initialGroups.first { it.title == "通用对话" }.sessions.map { it.id })
 
         vm.createSession("ws-tmp"); runCurrent()
         val withBlank = nativeSessionGroups(vm.workspaces, vm.chat.sessions, vm.chat.sessionId)

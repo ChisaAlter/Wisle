@@ -846,11 +846,12 @@ test('BUG-01 & BUG-02: bundled CSS replaces text pills with clean monochrome .ds
   assert.match(bundle, /\.dshc-sessionCloudIcon\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*flex:\s*none;[^}]*color:\s*var\(--dsw-alias-label-tertiary\);/s);
 });
 
-test('BUG-02: sidebar session row badge silences local sessions & single-source remote children while showing 13px icon in merged/card mode', () => {
+test('BUG-02: sidebar session row badge silences local sessions while showing 13px cloud icon across single-source remote, merged, and card modes', () => {
   const { mod, renderTree } = loadBundledClient();
   const t = (key, vars) => translateCloud('zh', key, vars);
   const peerSessId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000d9ea~s-1';
   const offlinePeerSessId = 'cloud:sp-hub:peer~mch_0000000000000000000000000000cafe~s-2';
+  const sandboxSessId = 'cloud:sp-hub:sb-1';
   const cloudState = {
     signedIn: true,
     activeSpaceId: 'sp-hub',
@@ -861,7 +862,7 @@ test('BUG-02: sidebar session row badge silences local sessions & single-source 
     ],
     devices: [],
     localDevices: [],
-    sessionTargets: { 'cloud:sp-hub:sb-1': 'cloud-sandbox' },
+    sessionTargets: { [sandboxSessId]: 'cloud-sandbox' },
     sessionTargetMeta: {},
   };
   const RowBadge = mod.createSessionRowBadge({ useCloudState: () => cloudState });
@@ -878,8 +879,32 @@ test('BUG-02: sidebar session row badge silences local sessions & single-source 
   assert.equal(renderTree(RowBadge, { sessionId: 'local-s1', useSessions, cardLayout: true, isMergedMultiHost: false, isRemoteOnly: false, t }), null);
   assert.equal(renderTree(RowBadge, { sessionId: 'local-s1', useSessions, cardLayout: false, isMergedMultiHost: true, isRemoteOnly: false, t }), null);
 
-  // Remote session inside single-source remote workspace returns null (no duplicate cloud icon under folder)
-  assert.equal(renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: true, t }), null);
+  // Remote session inside single-source remote workspace also renders 13px monochrome Cloud SVG icon + tooltip
+  const singleRemotePeerBadge = renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: true, t });
+  assert.equal(singleRemotePeerBadge.props.className, 'dshc-sessionCloudIcon');
+  assert.equal(singleRemotePeerBadge.props['data-cloud-badge'], 'cloud-live-peer');
+  assert.equal(textOf(singleRemotePeerBadge), '');
+  assert.equal(singleRemotePeerBadge.children[0].type, 'svg');
+  assert.equal(singleRemotePeerBadge.children[0].props.width, 13);
+  assert.equal(singleRemotePeerBadge.props.title, 'chisadeMac-mini · macOS · 在线');
+
+  // Offline peer session inside single-source remote workspace keeps muted class & offline tooltip
+  const singleRemoteOfflineBadge = renderTree(RowBadge, { sessionId: offlinePeerSessId, useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: true, t });
+  assert.equal(singleRemoteOfflineBadge.props.className, 'dshc-sessionCloudIcon dshc-sessionCloudIconOffline');
+  assert.equal(singleRemoteOfflineBadge.props['data-cloud-badge'], 'cloud-live-peer');
+  assert.equal(textOf(singleRemoteOfflineBadge), '');
+  assert.equal(singleRemoteOfflineBadge.children[0].type, 'svg');
+  assert.equal(singleRemoteOfflineBadge.children[0].props.width, 13);
+  assert.equal(singleRemoteOfflineBadge.props.title, 'build-box · Linux · 离线');
+
+  // Cloud sandbox session inside single-source remote workspace also renders 13px monochrome Cloud SVG icon
+  const singleRemoteSandboxBadge = renderTree(RowBadge, { sessionId: sandboxSessId, useSessions, cardLayout: false, isMergedMultiHost: false, isRemoteOnly: true, t });
+  assert.equal(singleRemoteSandboxBadge.props.className, 'dshc-sessionCloudIcon');
+  assert.equal(singleRemoteSandboxBadge.props['data-cloud-badge'], 'cloud-sandbox');
+  assert.equal(textOf(singleRemoteSandboxBadge), '');
+  assert.equal(singleRemoteSandboxBadge.children[0].type, 'svg');
+  assert.equal(singleRemoteSandboxBadge.children[0].props.width, 13);
+  assert.equal(singleRemoteSandboxBadge.props.title, '云端沙箱 · Personal');
 
   // Remote session inside merged multi-host folder renders 13px monochrome Cloud SVG icon + clean tooltip (no .local, no d9ea)
   const mergedPeerBadge = renderTree(RowBadge, { sessionId: peerSessId, useSessions, cardLayout: false, isMergedMultiHost: true, isRemoteOnly: false, t });

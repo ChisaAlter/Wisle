@@ -53,6 +53,7 @@ describe('row drag preview', () => {
     expect(first.style.left).toBe('-200px')
     expect(first.querySelector('[data-row-key]')).toBeNull()
     expect((first.firstElementChild as HTMLElement).style.paddingInlineStart).toBe('32px')
+    expect((first.firstElementChild as HTMLElement).style.contentVisibility).toBe('visible')
     expect(first.querySelector('input')?.value).toBe('Draft')
     expect([...first.querySelectorAll('button, input')].every(control => (control as HTMLElement).tabIndex === -1)).toBe(true)
     expect(row.getAttribute('style')).toBe(originalStyle)

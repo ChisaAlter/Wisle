@@ -23,6 +23,8 @@ import { DRAG_MARK, RECALL_MARK } from './regions.ts'
 
 /** The selector of elements whose geometry affects the window drag surface. */
 const ROW_SELECTOR = `[${DRAG_MARK}], [data-dshd-caption="band"], [data-window-drag-controls]`
+const DESKTOP_TABS_STRIP_ATTR = 'data-desktop-tabs-strip'
+const DESKTOP_TABS_CHILD_SELECTOR = '[role="tab"], [data-dsh-session-tab-new], [data-dsh-session-tabs-overflow]'
 
 /**
  * High-churn conversation and composer subtrees that never contain window drag
@@ -207,6 +209,13 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     if (movesRows(event.target)) arm()
   }
 
+  /** Re-arm when the horizontal session tab strip scrolls without resizing its outer frame. */
+  const onScroll = (event: Event): void => {
+    if (event.target instanceof Element && event.target.closest(`[${DESKTOP_TABS_STRIP_ATTR}]`) !== null) {
+      arm()
+    }
+  }
+
   // Only watch characterData inside live marked chrome rows (typically 1-4 nodes),
   // never across doc.body, so streamed tokens and editor keystrokes generate no records.
   const rowTextObserver = new MutationObserver(() => {
@@ -229,6 +238,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   })
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true })
   for (const type of MOTION_EVENTS) doc.addEventListener(type, onMotion, true)
+  doc.addEventListener('scroll', onScroll, true)
   // The first frame collects the surface as it stands today.
   arm()
 
@@ -237,6 +247,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     observer.disconnect()
     rowTextObserver.disconnect()
     for (const type of MOTION_EVENTS) doc.removeEventListener(type, onMotion, true)
+    doc.removeEventListener('scroll', onScroll, true)
     if (cancelPending !== undefined) cancelPending()
     for (const dispose of boxes.values()) dispose()
     boxes.clear()
@@ -249,7 +260,15 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
 /** The box a row owns this frame, in viewport pixels. */
 function readBox(row: Element): string {
   const rect = row.getBoundingClientRect()
-  return `${rect.x},${rect.y},${rect.width},${rect.height}`
+  const base = `${rect.x},${rect.y},${rect.width},${rect.height}`
+  if (!row.hasAttribute(DESKTOP_TABS_STRIP_ATTR)) return base
+  const tablist = row.querySelector('[role="tablist"]')
+  const scrollLeft = tablist ? tablist.scrollLeft : 0
+  const childBoxes = Array.from(row.querySelectorAll(DESKTOP_TABS_CHILD_SELECTOR), (child) => {
+    const r = child.getBoundingClientRect()
+    return `${r.x},${r.y},${r.width},${r.height}`
+  }).join(';')
+  return `${base}|${scrollLeft}|${childBoxes}`
 }
 
 /**
@@ -289,6 +308,7 @@ function touchesRows(record: MutationRecord, rows: Iterable<Element>): boolean {
     // A plain sibling inserted or removed beside a marked row shifts that row without
     // resizing it, so the box watcher never reports it. Only the container a row lives
     // in can move it, which keeps streamed appends outside the surface out of here.
+    if (target.closest(`[${DESKTOP_TABS_STRIP_ATTR}]`) !== null) return true
     for (const row of rows) if (target.contains(row)) return true
     return false
   }

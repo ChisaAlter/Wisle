@@ -549,7 +549,7 @@ async function main() {
   await check('新会话：已有工作区 + 无目录 + 浏览本机；零 createAgent', async () => {
     await openDrawer(page);
     await clickId(page, 'new-session');
-    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('无工作目录'), 'chooser');
+    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('通用对话'), 'chooser');
     const labels = await page.evaluate(
       () => [...document.querySelectorAll('#sheet-root .sheet-item')].map((node) => node.textContent),
     );

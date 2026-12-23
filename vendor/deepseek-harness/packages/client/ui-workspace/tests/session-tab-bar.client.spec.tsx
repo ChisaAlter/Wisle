@@ -453,7 +453,9 @@ describe('SessionTabBar', () => {
       'utf8',
     ).replace(/\/\*[\s\S]*?\*\//g, ' ')
 
-    expect(cssText).toMatch(/\.bar\s*\{[^}]*height:\s*100%;/s)
+    expect(cssText).toMatch(/\.bar\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*width:\s*100%;[^}]*height:\s*100%;/s)
+    expect(cssText).toMatch(/\.bar\[data-session-drag-active='true'\]\s*\{[^}]*-webkit-app-region:\s*no-drag;/s)
+    expect(cssText).toMatch(/\.stripEmpty\s+\.strip\s*\{/s)
     expect(cssText).toMatch(/\.strip\s*\{[^}]*height:\s*100%;/s)
     expect(cssText).not.toMatch(/\.stripOverflow\b/)
     expect(cssText).not.toMatch(/mask-image\s*:/)
@@ -778,5 +780,167 @@ describe('SessionTabBar', () => {
 
     expect(h.tabIds()).toEqual(['s1'])
     expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s1'])
+  })
+
+  it('accepts drops in 0-tab empty bar, leading edge, inter-tab gaps, and trailing blank lane while toggling data-session-drag-active', async () => {
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+      makeSession('s4', '会话四', false),
+    ])
+
+    // 1. Close sole tab to enter 0-tab empty draft mode, then drop s2 onto the empty bar.
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s1"]')!)
+    expect(h.tabIds()).toEqual([])
+    await Promise.resolve()
+    h.updateSessions([
+      makeSession('s1', '会话一', false),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+      makeSession('s4', '会话四', false),
+      makeSession('draft-empty', '', true, true),
+    ])
+    expect(h.tabIds()).toEqual([])
+
+    const bar = document.querySelector<HTMLElement>('[data-dsh-session-tabs]')!
+    const strip = bar.querySelector<HTMLElement>('[role="tablist"]')!
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 600, bottom: 40, width: 600, height: 40, toJSON: () => ({}),
+    })
+
+    const makeTransfer = (id: string) => ({
+      types: ['application/x-dsh-session'],
+      dropEffect: 'none',
+      getData: (type: string) => (type === 'application/x-dsh-session' ? id : ''),
+    })
+
+    // Document dragstart marks the bar active for no-drag, and mousemove(buttons: 0) or drop clears it.
+    const docStart = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(docStart, 'dataTransfer', { value: makeTransfer('s2') })
+    fireEvent(document, docStart)
+    expect(bar.getAttribute('data-session-drag-active')).toBe('true')
+
+    const dragEnterEmpty = new MouseEvent('dragenter', { bubbles: true, cancelable: true, clientX: 320, clientY: 20 })
+    Object.defineProperty(dragEnterEmpty, 'dataTransfer', { value: makeTransfer('s2') })
+    fireEvent(bar, dragEnterEmpty)
+    expect(dragEnterEmpty.defaultPrevented).toBe(true)
+    expect(bar.getAttribute('data-empty')).toBe('true')
+
+    const dropEmpty = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 320, clientY: 20 })
+    Object.defineProperty(dropEmpty, 'dataTransfer', { value: makeTransfer('s2') })
+    fireEvent(bar, dropEmpty)
+    expect(bar.getAttribute('data-session-drag-active')).toBeNull()
+    expect(h.tabIds()).toEqual(['s2'])
+    expect(h.openSession).toHaveBeenCalledWith(sid('s2'))
+    h.updateSessions([
+      makeSession('s1', '会话一', false),
+      makeSession('s2', '会话二', true),
+      makeSession('s3', '会话三', false),
+      makeSession('s4', '会话四', false),
+    ])
+
+    // 2. Drag s1 onto the trailing blank lane (clientX >= strip.right = 600) -> appends [s2, s1].
+    const dragOverTrailing = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 720, clientY: 20 })
+    Object.defineProperty(dragOverTrailing, 'dataTransfer', { value: makeTransfer('s1') })
+    fireEvent(bar, dragOverTrailing)
+    const dropTrailing = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 720, clientY: 20 })
+    Object.defineProperty(dropTrailing, 'dataTransfer', { value: makeTransfer('s1') })
+    fireEvent(bar, dropTrailing)
+    expect(h.tabIds()).toEqual(['s2', 's1'])
+
+    // 3. Drag s3 onto the 4px gap between tab0 (0..196) and tab1 (200..396) at clientX=198 -> inserts at index 1 -> [s2, s3, s1].
+    let tabs = mockSequentialTabRects()
+    const dragOverGap = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 198, clientY: 20 })
+    Object.defineProperty(dragOverGap, 'dataTransfer', { value: makeTransfer('s3') })
+    fireEvent(bar, dragOverGap)
+    expect(tabs[1]!.getAttribute('data-drop-before')).toBe('true')
+    const dropGap = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 198, clientY: 20 })
+    Object.defineProperty(dropGap, 'dataTransfer', { value: makeTransfer('s3') })
+    fireEvent(bar, dropGap)
+    expect(h.tabIds()).toEqual(['s2', 's3', 's1'])
+
+    // 4. Drag s4 onto the leading edge before tab0 (clientX=10) -> inserts at index 0 -> [s4, s2, s3, s1].
+    tabs = mockSequentialTabRects()
+    const dragOverLead = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 })
+    Object.defineProperty(dragOverLead, 'dataTransfer', { value: makeTransfer('s4') })
+    fireEvent(bar, dragOverLead)
+    expect(tabs[0]!.getAttribute('data-drop-before')).toBe('true')
+    const dropLead = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 })
+    Object.defineProperty(dropLead, 'dataTransfer', { value: makeTransfer('s4') })
+    fireEvent(bar, dropLead)
+    expect(h.tabIds()).toEqual(['s4', 's2', 's3', 's1'])
+
+    // Fallback cleanup when source unmounts mid-drag: button-free mousemove clears data-session-drag-active.
+    const docStartFallback = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(docStartFallback, 'dataTransfer', { value: makeTransfer('s4') })
+    fireEvent(document, docStartFallback)
+    expect(bar.getAttribute('data-session-drag-active')).toBe('true')
+    fireEvent.mouseMove(document, { buttons: 0 })
+    expect(bar.getAttribute('data-session-drag-active')).toBeNull()
+  })
+
+  it('retains a newly dragged session dropped at the trailing end when already at MAX_TABS=16', () => {
+    const initialIds = Array.from({ length: 16 }, (_, idx) => `s${idx + 1}`)
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(initialIds))
+    const sessions = [
+      ...initialIds.map((id, idx) => makeSession(id, `会话 ${idx + 1}`, idx === 0)),
+      makeSession('s17', '新拖入会话 17', false),
+    ]
+    const h = makeHarness(sessions)
+    expect(h.tabIds()).toHaveLength(16)
+
+    const bar = document.querySelector<HTMLElement>('[data-dsh-session-tabs]')!
+    const dataTransfer = {
+      types: ['application/x-dsh-session'],
+      dropEffect: 'none',
+      getData: (type: string) => (type === 'application/x-dsh-session' ? 's17' : ''),
+    }
+    const over = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 900, clientY: 20 })
+    Object.defineProperty(over, 'dataTransfer', { value: dataTransfer })
+    fireEvent(bar, over)
+    const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 900, clientY: 20 })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    fireEvent(bar, drop)
+
+    const after = h.tabIds()
+    expect(after).toHaveLength(16)
+    expect(after.at(-1)).toBe('s17')
+    expect(after[0]).toBe('s2')
+    expect(h.openSession).toHaveBeenCalledWith(sid('s17'))
+  })
+
+  it('stops dragover/drop propagation from the bar so document-level acceptance cannot overwrite dropEffect to move', () => {
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+    ])
+    const docDragOver = vi.fn((event: DragEvent) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    })
+    document.addEventListener('dragover', docDragOver)
+    try {
+      const bar = document.querySelector<HTMLElement>('[data-dsh-session-tabs]')!
+      const dataTransfer = {
+        types: ['application/x-dsh-session'],
+        dropEffect: 'none',
+        getData: (type: string) => (type === 'application/x-dsh-session' ? 's2' : ''),
+      }
+      const over = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 500, clientY: 20 })
+      Object.defineProperty(over, 'dataTransfer', { value: dataTransfer })
+      fireEvent(bar, over)
+
+      expect(dataTransfer.dropEffect).toBe('copy')
+      expect(docDragOver).not.toHaveBeenCalled()
+
+      const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 500, clientY: 20 })
+      Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+      fireEvent(bar, drop)
+      expect(h.tabIds()).toEqual(['s1', 's2'])
+    } finally {
+      document.removeEventListener('dragover', docDragOver)
+    }
   })
 })

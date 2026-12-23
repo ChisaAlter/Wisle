@@ -133,6 +133,7 @@ function baseDesktopTabsMap() {
     '[data-dsh-frame]': new FakeElement({ attrs: { 'data-desktop-tabs': '' } }),
     '[data-dsh-shell-mode-toggle="true"]': new FakeElement(),
     '[data-workspace-surface]': new FakeElement({ style: { backgroundColor: 'rgba(255, 255, 255, 0.94)' } }),
+    '[data-dsh-session-tabs]': new FakeElement({ rect: { top: 0, bottom: 40, width: 600, height: 40 } }),
     '[data-dsh-session-tab]': [
       new FakeElement({ childrenBySelector: { '[data-dsh-session-tab-close]': new FakeElement() } }),
     ],
@@ -659,5 +660,51 @@ test('active mode keeps rightbar button strict on ordinary sessions and enforces
     const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'blank' });
     assert.equal(res.ok, false);
     assert.match(res.detail, /orphan bot task deck toggle/);
+  }
+});
+
+test('desktopTabs mode rejects collapsed session tab bar and occluded or drag-inheriting tab controls', async () => {
+  // 1. Missing or collapsed (e.g. 4px 0-tab) [data-dsh-session-tabs] must fail.
+  {
+    const collapsedMap = baseDesktopTabsMap();
+    collapsedMap['[data-dsh-session-tabs]'] = new FakeElement({ rect: { top: 0, bottom: 40, width: 4, height: 40 } });
+    const { pageEval } = makeSandbox(collapsedMap);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'blank' });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /session tab bar collapsed to width 4\.0px < 80px/);
+  }
+
+  {
+    const missingMap = baseDesktopTabsMap();
+    delete missingMap['[data-dsh-session-tabs]'];
+    const { pageEval } = makeSandbox(missingMap);
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'blank' });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /missing visible session tab bar/);
+  }
+
+  // 2. Visible tab or '+' inheriting app-region: drag or occluded by captionBand must fail.
+  {
+    const occludedMap = baseDesktopTabsMap();
+    const captionBand = new FakeElement({ rect: { top: 0, bottom: 40, left: 0, right: 1200, width: 1200, height: 40 } });
+    occludedMap['[data-dshd-caption="band"]'] = captionBand;
+    occludedMap['[data-dsh-session-tab]'] = [
+      new FakeElement({
+        style: { webkitAppRegion: 'drag' },
+        rect: { top: 5, bottom: 35, left: 260, right: 440, width: 180, height: 30 },
+        childrenBySelector: { '[data-dsh-session-tab-close]': new FakeElement() },
+      }),
+    ];
+    occludedMap['[data-dsh-session-tab-new]'] = new FakeElement({
+      style: { webkitAppRegion: 'no-drag' },
+      rect: { top: 6, bottom: 34, left: 448, right: 476, width: 28, height: 28 },
+    });
+    const { pageEval } = makeSandbox(occludedMap, {}, {}, {
+      elementFromPoint: () => captionBand,
+    });
+    const res = await checkDesktopTabsGeometry(pageEval, {}, { expectedMode: 'blank' });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /desktopTabs interactive control must not inherit app-region: drag/);
+    assert.match(res.detail, /desktopTabs caption drag band occludes interactive control/);
   }
 });

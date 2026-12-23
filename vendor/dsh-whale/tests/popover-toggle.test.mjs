@@ -870,6 +870,39 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
   assert.notEqual(whaleWrap.getAttribute('draggable'), 'true', '.dsh-bots-card-wrap must not be draggable');
   assert.equal(whaleWrap.querySelector('.dsh-bots-card')?.getAttribute('draggable'), 'true', '.dsh-bots-card keeps manualSort draggable');
 
+  // Dragging bot card, side chat subrow, and worker row writes application/x-dsh-session payload.
+  const dispatchDragStart = (el) => {
+    const written = {};
+    const dt = {
+      effectAllowed: 'uninitialized',
+      setData(type, val) { written[type] = String(val); },
+      getData(type) { return written[type] || ''; },
+    };
+    const ev = new doc.defaultView.Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: dt });
+    el.dispatchEvent(ev);
+    return { written, dt };
+  };
+  const cardDrag = dispatchDragStart(whaleWrap.querySelector('.dsh-bots-card'));
+  assert.equal(cardDrag.written['application/x-dsh-session'], 'sess-whale-home', 'bot card must write home sessionId');
+  assert.equal(cardDrag.dt.effectAllowed, 'copyMove', 'manualSort bot card must allow copyMove');
+  await act(async () => {
+    whaleWrap.querySelector('.dsh-bots-card')?.dispatchEvent(new doc.defaultView.Event('dragend', { bubbles: true }));
+  });
+
+  const dragWorkSubrow = [...whaleWrap.querySelectorAll('.dsh-bots-subrow')].find((r) => r.textContent?.includes('Worker · repo'));
+  assert.equal(dragWorkSubrow?.getAttribute('draggable'), 'true', 'side-chat subrow with sessionId must be draggable');
+  const subrowDrag = dispatchDragStart(dragWorkSubrow);
+  assert.equal(subrowDrag.written['application/x-dsh-session'], 'sess-whale-work-chat');
+  assert.equal(subrowDrag.dt.effectAllowed, 'copy');
+
+  const homeWorkerDrag = [...whaleWrap.querySelectorAll('.dsh-bots-worker-list[data-root-workers="true"] .dsh-bots-worker-row')]
+    .find((el) => el.textContent?.includes('主对话子代理A'));
+  assert.equal(homeWorkerDrag?.getAttribute('draggable'), 'true', 'worker row with sessionId must be draggable');
+  const workerDrag = dispatchDragStart(homeWorkerDrag);
+  assert.equal(workerDrag.written['application/x-dsh-session'], 'sess-home-worker-1');
+  assert.equal(workerDrag.dt.effectAllowed, 'copy');
+
   // 1. Home Chat subrow is gone; home workers render directly under bot card; bot with only home workers still shows fold chevron.
   assert.equal([...whaleWrap.querySelectorAll('.dsh-bots-subrow')].some((r) => r.textContent?.includes('Home Chat')), false);
   assert.ok(scoutWrap.querySelector('.dsh-bots-card-fold-btn'), 'bot with only home workers must show fold button');
@@ -2023,4 +2056,46 @@ domTest('Bot icon tiles in manual sort drag to SessionTabBar with copyMove and p
   assert.ok(manualReorders.length >= 2, 'manual sort sibling drop must still persist sidebarOrder via bots.update');
   const orderedIds = manualReorders.sort((a, b) => a.sidebarOrder - b.sidebarOrder).map((p) => p.botId);
   assert.deepEqual(orderedIds, ['bot-scout', 'bot-whale'], 'manual sort sibling drop must move dragged tile after target');
+});
+
+domTest('non-manualSort bot card remains draggable with application/x-dsh-session copy payload', async (t) => {
+  const recentFixtures = defaultFixtures();
+  recentFixtures.botSidebarView = { ...recentFixtures.botSidebarView, sortBy: 'smart', displayMode: 'list' };
+  const { doc, root, act, h, flush, slotComp } = createDomHarness(t, { fixtures: recentFixtures });
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  await act(async () => {
+    root.render(h('div', null, h(SidebarComp, { wide: true })));
+  });
+  await flush();
+
+  const card = doc.querySelector('.dsh-bots-card');
+  assert.equal(card?.getAttribute('draggable'), 'true', 'non-manualSort bot card must remain draggable for tab drop');
+  const written = {};
+  const dt = { effectAllowed: 'uninitialized', setData(type, val) { written[type] = String(val); } };
+  const ev = new doc.defaultView.Event('dragstart', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'dataTransfer', { value: dt });
+  card.dispatchEvent(ev);
+  assert.equal(written['application/x-dsh-session'], 'sess-whale-home');
+  assert.equal(dt.effectAllowed, 'copy');
+});
+
+domTest('icons displayMode BotSidebarIconTile remains draggable with application/x-dsh-session payload', async (t) => {
+  const iconFixtures = defaultFixtures();
+  iconFixtures.botSidebarView = { ...iconFixtures.botSidebarView, sortBy: 'smart', displayMode: 'icons' };
+  const { doc, root, act, h, flush, slotComp } = createDomHarness(t, { fixtures: iconFixtures });
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  await act(async () => {
+    root.render(h('div', null, h(SidebarComp, { wide: true })));
+  });
+  await flush();
+
+  const tile = doc.querySelector('.dsh-bots-icon-tile');
+  assert.equal(tile?.getAttribute('draggable'), 'true', 'icon tile must remain draggable for tab drop');
+  const written = {};
+  const dt = { effectAllowed: 'uninitialized', setData(type, val) { written[type] = String(val); } };
+  const ev = new doc.defaultView.Event('dragstart', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'dataTransfer', { value: dt });
+  tile.dispatchEvent(ev);
+  assert.equal(written['application/x-dsh-session'], 'sess-whale-home');
+  assert.equal(dt.effectAllowed, 'copy');
 });

@@ -568,7 +568,7 @@ internal fun NativeRemoteScreen(
             NativeSectionHeader("选择工作区")
             NativeGroupCard {
                 NativeChoiceRow(
-                    if (vm.panelBusy) "正在创建会话…" else "无工作目录",
+                    if (vm.panelBusy) "正在创建会话…" else "通用对话",
                     enabled = remoteAvailable,
                     glyph = NativeGlyph.NewChat,
                     showChevron = true,

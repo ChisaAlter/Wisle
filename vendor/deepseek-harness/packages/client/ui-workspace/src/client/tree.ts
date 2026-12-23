@@ -2,8 +2,8 @@
  * Derives the workspace browser tree from Host Workspace order and membership,
  * with caller-projected Session order inside each account. Only two kinds of
  * Session are listed: members of a registered Workspace, and no-directory
- * tasks living in the Host scratch cwd (they trail under the "No workspace
- * folder" section). Any other unaccounted Session belongs to a Workspace that
+ * tasks living in the Host scratch cwd (they trail under the "General"
+ * section). Any other unaccounted Session belongs to a Workspace that
  * is not registered right now — deleting a registration hides its Sessions,
  * registering the same directory again brings them back — so it appears
  * nowhere: not grouped, not in the flat list, not in search, not in Archived.
@@ -28,13 +28,13 @@ export interface WorkspaceRemoteMetadata {
   /** Canonical normalized Git remote identifier (`host/owner/repo`) used to merge multi-host checkouts. */
   readonly gitRemoteKey?: string | undefined
   /** Federation provenance (`'live-peer'`, `'cloud-sandbox'`, etc.). */
-  readonly shareSource?: string | undefined
+  readonly shareSource?: string
   /** Human-readable origin machine name for remote peer workspaces. */
-  readonly originHostName?: string | undefined
+  readonly originHostName?: string
   /** Origin operating system platform (e.g. `'darwin'`, `'win32'`, `'linux'`). */
-  readonly originPlatform?: string | undefined
+  readonly originPlatform?: string
   /** Stable origin machine identifier for live-peer workspaces. */
-  readonly originMachineId?: string | undefined
+  readonly originMachineId?: string
   /** Optional online status reported for remote/peer workspaces (absent implies online/wakeable). */
   readonly online?: boolean | undefined
   /** Optional peer connectivity status reported for live-peer workspaces. */
@@ -924,19 +924,20 @@ export function deriveGroups(
   return groups
 }
 
-/** Partitioned directory-mode workspace groups: main list + folded 0-session remote folders. */
+/** Partitioned directory-mode workspace groups: main list + hidden 0-session remote folders. */
 export interface PartitionedWorkspaceGroups {
   /** Local workspaces, merged multi-host workspaces, active remote workspaces, and ungrouped tasks. */
   readonly activeGroups: readonly GroupNode[]
-  /** Purely remote/cloud workspace groups with zero active visible sessions, folded at the bottom. */
+  /** Purely remote/cloud workspace groups with zero active visible sessions, hidden from the sidebar directory list (still selectable in the workspace picker). */
   readonly emptyRemoteGroups: readonly GroupNode[]
 }
 
 /**
  * Separate purely remote/cloud workspace groups with 0 visible sessions from the main workspace list
- * so empty remote/peer directories fold cleanly into a collapsed disclosure section at the bottom.
+ * so empty remote/peer directories stay hidden from the sidebar directory list while remaining
+ * selectable in the workspace picker for creating new sessions.
  * @param groups - derived workspace groups.
- * @returns active main-list groups and folded empty remote groups in original order.
+ * @returns active main-list groups and hidden empty remote groups in original order.
  */
 export function partitionRemoteEmptyGroups(groups: readonly GroupNode[]): PartitionedWorkspaceGroups {
   const activeGroups: GroupNode[] = []
