@@ -409,6 +409,7 @@ const CLIENT_FILES = [
   'packages/client/ui-primitives/src/client/SubmenuPanel.tsx',
   'packages/client/ui-primitives/src/client/useMenuSubmenu.ts',
   'packages/client/ui-primitives/src/client/usePresence.ts',
+  'packages/client/ui-primitives/src/client/useRowDragPreview.ts',
   'packages/client/ui-primitives/tsdown.config.ts',
   'packages/client/ui-reference/package.json',
   'packages/client/ui-reference/src/client/FileReference.tsx',

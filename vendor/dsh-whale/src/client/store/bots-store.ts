@@ -407,6 +407,20 @@ function resolveBotUiSessionId(bot: BotRecord | undefined, sessionId: string | n
   return cleanSid;
 }
 
+export function resolveBotSessionDragId(bot: BotRecord | undefined, sessionId?: string | null): string | null {
+  return resolveBotUiSessionId(bot, sessionId !== undefined ? sessionId : resolveKnownBotSession(bot));
+}
+
+export function setBotSessionDragTransfer(
+  dataTransfer: DataTransfer | null | undefined,
+  sessionId: string | null,
+  effectAllowed: DataTransfer['effectAllowed'] = 'copy',
+): void {
+  if (!dataTransfer || !sessionId) return;
+  dataTransfer.setData('application/x-dsh-session', sessionId);
+  dataTransfer.effectAllowed = effectAllowed;
+}
+
 function buildOpenSessionOptions(bot: BotRecord | undefined, botId: string, owner = 'dsh-bots:home') {
   return {
     botId,

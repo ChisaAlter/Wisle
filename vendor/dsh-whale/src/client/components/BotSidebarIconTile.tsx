@@ -18,6 +18,8 @@ import {
 import {
   botsStore,
   resolveBotAvatarDotState,
+  resolveBotSessionDragId,
+  setBotSessionDragTransfer,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -196,6 +198,8 @@ export function BotSidebarIconTile({
   };
 
   const isActive = activeBotId === bot.id && !activeGroupId;
+  const dragSessionId = resolveBotSessionDragId(bot);
+  const canDragSession = !renaming && Boolean(dragSessionId);
   const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} · ${lineText}` : bot.name;
 
@@ -210,8 +214,11 @@ export function BotSidebarIconTile({
       <div
         ref={tileRef}
         className="dsh-bots-icon-tile"
-        draggable={manualSort && !renaming}
-        onDragStart={() => onDragStart?.(bot.id)}
+        draggable={(manualSort && !renaming) || canDragSession}
+        onDragStart={(e: DragEvent<HTMLDivElement>) => {
+          setBotSessionDragTransfer(e.dataTransfer, dragSessionId, manualSort ? 'copyMove' : 'copy');
+          if (manualSort) onDragStart?.(bot.id);
+        }}
         onDragEnd={onDragEnd}
         data-active={isActive ? 'true' : 'false'}
         data-unread={bot.unread ? 'true' : 'false'}

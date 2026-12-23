@@ -2,7 +2,7 @@
 // Enhanced with active-chat rim flash feedback, hover '...' & context menu (Open / Stop / Delete),
 // and live 1s worker elapsed clock with hover Stop control.
 
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   CHAT_TREE_CAPS,
   botChatFoldKey,
@@ -13,6 +13,8 @@ import {
 } from '../../shared/bot-sidebar-logic.js';
 import {
   botsStore,
+  resolveBotSessionDragId,
+  setBotSessionDragTransfer,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -141,6 +143,7 @@ function ChatLiveBadge({ live }: { live?: BotChatRow['live'] }) {
 }
 
 function BotChatWorkerRows({
+  bot,
   botId,
   keyPrefix,
   running: rawRunning,
@@ -156,6 +159,7 @@ function BotChatWorkerRows({
   onToggleWorkerMenu,
   onOpenWorkerContextMenu,
 }: {
+  bot: BotRecord;
   botId: string;
   keyPrefix: string;
   running: SidebarWorkerRow[];
@@ -240,6 +244,7 @@ function BotChatWorkerRows({
           : '';
         const canStop = (active || worker.state === 'parked' || worker.state === 'verifying') && Boolean(workerStopWorkId(worker));
         const hasSession = Boolean(worker.sessionId);
+        const dragSessionId = resolveBotSessionDragId(bot, worker.sessionId);
         const hasMenu = hasSession || canStop;
         const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
         const menuOpen = openMenuKey === menuKey;
@@ -248,6 +253,10 @@ function BotChatWorkerRows({
           <SplitRow
             key={key}
             className="dsh-bots-worker-row"
+            draggable={Boolean(dragSessionId)}
+            onDragStart={dragSessionId ? (e: DragEvent<HTMLDivElement>) => {
+              setBotSessionDragTransfer(e.dataTransfer, dragSessionId, 'copy');
+            } : undefined}
             data-active={isRowActive ? 'true' : 'false'}
             data-active-worker={active ? 'true' : 'false'}
             data-menu-open={menuOpen ? 'true' : 'false'}
@@ -515,6 +524,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
     <div className="dsh-bots-sublist" data-paused={bot.paused ? 'true' : 'false'}>
       {hasVisibleHomeWorkers && (
         <BotChatWorkerRows
+          bot={bot}
           botId={bot.id}
           keyPrefix={`home:${bot.id}`}
           running={homeRunning}
@@ -558,6 +568,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
           && Boolean(activeSessionId)
           && (activeSessionId === chat.sessionId || activeSessionId === chat.chatId || activeSessionId === chatKey);
         const menuOpen = menuState?.kind === 'chat' && menuState.key === chatKey;
+        const dragSessionId = resolveBotSessionDragId(bot, chat.sessionId);
         const timeText = formatBotRelativeTime(chat.lastActiveAt, now, locale);
         const foldText = folded && foldCounts ? chatFoldSummary(tr, foldCounts) : '';
         const toggleWorkers = (e: MouseEvent) => {
@@ -569,6 +580,10 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
           <div key={chatKey}>
             <SplitRow
               className="dsh-bots-subrow"
+              draggable={Boolean(dragSessionId)}
+              onDragStart={dragSessionId ? (e: DragEvent<HTMLDivElement>) => {
+                setBotSessionDragTransfer(e.dataTransfer, dragSessionId, 'copy');
+              } : undefined}
               data-active={isActive ? 'true' : 'false'}
               data-unread={chat.unread ? 'true' : 'false'}
               data-menu-open={menuOpen ? 'true' : 'false'}
@@ -642,6 +657,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
             </SplitRow>
             <BotDisclosure open={hasWorkers && !folded} className="dsh-bots-workers-disclosure">
               <BotChatWorkerRows
+                bot={bot}
                 botId={bot.id}
                 keyPrefix={chatKey}
                 running={(chat.running ?? []) as SidebarWorkerRow[]}

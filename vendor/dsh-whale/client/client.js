@@ -3472,6 +3472,14 @@ function resolveBotUiSessionId(bot, sessionId) {
   }
   return cleanSid;
 }
+function resolveBotSessionDragId(bot, sessionId) {
+  return resolveBotUiSessionId(bot, sessionId !== void 0 ? sessionId : resolveKnownBotSession(bot));
+}
+function setBotSessionDragTransfer(dataTransfer, sessionId, effectAllowed = "copy") {
+  if (!dataTransfer || !sessionId) return;
+  dataTransfer.setData("application/x-dsh-session", sessionId);
+  dataTransfer.effectAllowed = effectAllowed;
+}
 function buildOpenSessionOptions(bot, botId, owner = "dsh-bots:home") {
   return {
     botId,
@@ -32180,6 +32188,7 @@ function ChatLiveBadge({ live }) {
   return /* @__PURE__ */ (0, import_jsx_runtime40.jsx)("span", { className: "dsh-bots-subrow-badge", "data-live": tone });
 }
 function BotChatWorkerRows({
+  bot,
   botId,
   keyPrefix,
   running: rawRunning,
@@ -32235,6 +32244,7 @@ function BotChatWorkerRows({
       const elapsed = active ? formatElapsedDuration2(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow) : "";
       const canStop = (active || worker.state === "parked" || worker.state === "verifying") && Boolean(workerStopWorkId(worker));
       const hasSession = Boolean(worker.sessionId);
+      const dragSessionId = resolveBotSessionDragId(bot, worker.sessionId);
       const hasMenu = hasSession || canStop;
       const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;
       const menuOpen = openMenuKey === menuKey;
@@ -32242,6 +32252,10 @@ function BotChatWorkerRows({
         SplitRow,
         {
           className: "dsh-bots-worker-row",
+          draggable: Boolean(dragSessionId),
+          onDragStart: dragSessionId ? (e) => {
+            setBotSessionDragTransfer(e.dataTransfer, dragSessionId, "copy");
+          } : void 0,
           "data-active": isRowActive ? "true" : "false",
           "data-active-worker": active ? "true" : "false",
           "data-menu-open": menuOpen ? "true" : "false",
@@ -32446,6 +32460,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
     hasVisibleHomeWorkers && /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(
       BotChatWorkerRows,
       {
+        bot,
         botId: bot.id,
         keyPrefix: `home:${bot.id}`,
         running: homeRunning,
@@ -32483,6 +32498,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
       const folded = chatFolds[foldKey] ? chatFolds[foldKey] === "folded" : !foldCounts;
       const isActive = activeBotId === bot.id && Boolean(activeSessionId) && (activeSessionId === chat.sessionId || activeSessionId === chat.chatId || activeSessionId === chatKey);
       const menuOpen = menuState?.kind === "chat" && menuState.key === chatKey;
+      const dragSessionId = resolveBotSessionDragId(bot, chat.sessionId);
       const timeText = formatBotRelativeTime(chat.lastActiveAt, now, locale);
       const foldText = folded && foldCounts ? chatFoldSummary(tr, foldCounts) : "";
       const toggleWorkers = (e) => {
@@ -32494,6 +32510,10 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
           SplitRow,
           {
             className: "dsh-bots-subrow",
+            draggable: Boolean(dragSessionId),
+            onDragStart: dragSessionId ? (e) => {
+              setBotSessionDragTransfer(e.dataTransfer, dragSessionId, "copy");
+            } : void 0,
             "data-active": isActive ? "true" : "false",
             "data-unread": chat.unread ? "true" : "false",
             "data-menu-open": menuOpen ? "true" : "false",
@@ -32566,6 +32586,7 @@ function BotSubChatList({ bot, now, hideSleepingWorkers }) {
         /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(BotDisclosure, { open: hasWorkers && !folded, className: "dsh-bots-workers-disclosure", children: /* @__PURE__ */ (0, import_jsx_runtime40.jsx)(
           BotChatWorkerRows,
           {
+            bot,
             botId: bot.id,
             keyPrefix: chatKey,
             running: chat.running ?? [],
@@ -33328,6 +33349,8 @@ function BotSidebarCard({
   }, [activeSessionId, bot.id, chatFolds, hideSleepingWorkers, hostScope, isHomeSession, ownedChatTree, showExpandedTree]);
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
+  const dragSessionId = resolveBotSessionDragId(bot, homeSessionId);
+  const canDragSession = !renaming && Boolean(dragSessionId);
   const timeText = formatBotRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
   const avatarStatus = effectiveDotState;
   return /* @__PURE__ */ (0, import_jsx_runtime41.jsxs)(
@@ -33344,8 +33367,11 @@ function BotSidebarCard({
           {
             ref: cardRef,
             className: "dsh-bots-card",
-            draggable: manualSort && !renaming,
-            onDragStart: () => onDragStart?.(bot.id),
+            draggable: manualSort && !renaming || canDragSession,
+            onDragStart: (e) => {
+              setBotSessionDragTransfer(e.dataTransfer, dragSessionId, manualSort ? "copyMove" : "copy");
+              if (manualSort) onDragStart?.(bot.id);
+            },
             onDragEnd,
             "data-active": parentActive ? "true" : "false",
             "data-has-active-child": hasActiveChild ? "true" : "false",
@@ -33685,6 +33711,8 @@ function BotSidebarIconTile({
     }
   };
   const isActive = activeBotId === bot.id && !activeGroupId;
+  const dragSessionId = resolveBotSessionDragId(bot);
+  const canDragSession = !renaming && Boolean(dragSessionId);
   const avatarStatus = resolveBotAvatarDotState(bot, needsYouCount);
   const tooltip = lineText ? `${bot.name} \xB7 ${lineText}` : bot.name;
   return /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)(
@@ -33701,8 +33729,11 @@ function BotSidebarIconTile({
           {
             ref: tileRef,
             className: "dsh-bots-icon-tile",
-            draggable: manualSort && !renaming,
-            onDragStart: () => onDragStart?.(bot.id),
+            draggable: manualSort && !renaming || canDragSession,
+            onDragStart: (e) => {
+              setBotSessionDragTransfer(e.dataTransfer, dragSessionId, manualSort ? "copyMove" : "copy");
+              if (manualSort) onDragStart?.(bot.id);
+            },
             onDragEnd,
             "data-active": isActive ? "true" : "false",
             "data-unread": bot.unread ? "true" : "false",

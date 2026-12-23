@@ -26,6 +26,8 @@ import {
   botsStore,
   isBotHostSwitchAvailable,
   resolveBotAvatarDotState,
+  resolveBotSessionDragId,
+  setBotSessionDragTransfer,
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
@@ -729,6 +731,8 @@ export function BotSidebarCard({
 
   const parentActive = isActive && !hasActiveVisibleChild;
   const hasActiveChild = isActive && hasActiveVisibleChild;
+  const dragSessionId = resolveBotSessionDragId(bot, homeSessionId);
+  const canDragSession = !renaming && Boolean(dragSessionId);
   const timeText = formatBotRelativeTime(bot.lastActiveAt ?? bot.updatedAt ?? bot.createdAt, now, locale);
   const avatarStatus = effectiveDotState;
 
@@ -743,8 +747,11 @@ export function BotSidebarCard({
       <SplitRow
         ref={cardRef}
         className="dsh-bots-card"
-        draggable={manualSort && !renaming}
-        onDragStart={() => onDragStart?.(bot.id)}
+        draggable={(manualSort && !renaming) || canDragSession}
+        onDragStart={(e: DragEvent<HTMLDivElement>) => {
+          setBotSessionDragTransfer(e.dataTransfer, dragSessionId, manualSort ? 'copyMove' : 'copy');
+          if (manualSort) onDragStart?.(bot.id);
+        }}
         onDragEnd={onDragEnd}
         data-active={parentActive ? 'true' : 'false'}
         data-has-active-child={hasActiveChild ? 'true' : 'false'}

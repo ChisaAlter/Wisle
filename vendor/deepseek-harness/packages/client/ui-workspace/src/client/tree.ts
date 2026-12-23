@@ -28,13 +28,13 @@ export interface WorkspaceRemoteMetadata {
   /** Canonical normalized Git remote identifier (`host/owner/repo`) used to merge multi-host checkouts. */
   readonly gitRemoteKey?: string | undefined
   /** Federation provenance (`'live-peer'`, `'cloud-sandbox'`, etc.). */
-  readonly shareSource?: string | undefined
+  readonly shareSource?: string
   /** Human-readable origin machine name for remote peer workspaces. */
-  readonly originHostName?: string | undefined
+  readonly originHostName?: string
   /** Origin operating system platform (e.g. `'darwin'`, `'win32'`, `'linux'`). */
-  readonly originPlatform?: string | undefined
+  readonly originPlatform?: string
   /** Stable origin machine identifier for live-peer workspaces. */
-  readonly originMachineId?: string | undefined
+  readonly originMachineId?: string
   /** Optional online status reported for remote/peer workspaces (absent implies online/wakeable). */
   readonly online?: boolean | undefined
   /** Optional peer connectivity status reported for live-peer workspaces. */
