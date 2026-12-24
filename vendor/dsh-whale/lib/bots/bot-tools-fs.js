@@ -112,8 +112,18 @@ function targetsBotNotesMd(rawPath, homeDir) {
   const norm = String(rawPath ?? '').trim().replace(/\\/gu, '/').replace(/^\.\//u, '');
   if (norm.toLowerCase() === 'notes.md') return true;
   if (!homeDir || !path.isAbsolute(rawPath)) return false;
-  const rel = path.relative(path.resolve(homeDir), path.resolve(rawPath)).replace(/\\/gu, '/');
-  return rel.toLowerCase() === 'notes.md';
+  const resolvedRaw = path.resolve(rawPath);
+  const rawCandidates = new Set([resolvedRaw]);
+  try { rawCandidates.add(fs.realpathSync(resolvedRaw)); } catch { /* New target may not exist yet. */ }
+  const homeCandidates = new Set([path.resolve(homeDir)]);
+  try { homeCandidates.add(fs.realpathSync(homeDir)); } catch { /* Fall back to the lexical home. */ }
+  for (const raw of rawCandidates) {
+    for (const home of homeCandidates) {
+      const rel = path.relative(home, raw).replace(/\\/gu, '/');
+      if (rel.toLowerCase() === 'notes.md') return true;
+    }
+  }
+  return false;
 }
 
 /** @template T @param {any} runtime @param {any} caller @param {string} rawPath @param {() => T} fn @returns {T} */

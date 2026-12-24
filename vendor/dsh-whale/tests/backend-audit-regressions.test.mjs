@@ -842,3 +842,23 @@ test('Phase 2 P1-6/7/8/9/10 & P2-11/13: monthly budget, bot_file_write FTS sync,
     resetRt.close();
   }
 });
+
+test('writeHomeFile managed protection resolves the real bot home behind a symlinked directory', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-symlink-home-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const realHome = path.join(root, 'real-home');
+  const aliasedHome = path.join(root, 'aliased-home');
+  fs.mkdirSync(realHome, { recursive: true });
+  fs.symlinkSync(realHome, aliasedHome, process.platform === 'win32' ? 'junction' : 'dir');
+
+  for (const managed of ['bot.json', 'AGENTS.md', '.whale/bot-tools.json']) {
+    assert.throws(
+      () => writeHomeFile(aliasedHome, managed, 'tampered'),
+      (err) => err?.code === 'managed_file_read_only',
+      `writeHomeFile must block managed path ${managed} through a symlinked home`,
+    );
+  }
+
+  writeHomeFile(aliasedHome, 'notes/a.md', 'ordinary note');
+  assert.equal(fs.readFileSync(path.join(realHome, 'notes', 'a.md'), 'utf8'), 'ordinary note');
+});
