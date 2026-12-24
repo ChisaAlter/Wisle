@@ -21,6 +21,7 @@ import { markdownLabels } from '../markdown-labels.ts'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { ChatProgressiveMountContext } from './ChatFlow.tsx'
+import { TranscriptCommit } from './TranscriptCommit.tsx'
 import { foldedRowKeys } from './folded-rows.ts'
 import { TranscriptFindBar, TranscriptSelectAllBar } from './TranscriptOverlays.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
@@ -282,8 +283,7 @@ export function ChatView({
     nodeStore,
     groupedView,
     layoutMode,
-    followingTail: scroll.followingTail,
-    initialAnchorKey: active ? (chatScroll.read()?.anchorKey ?? null) : null,
+    initialPosition: chatScroll.read(),
     viewport: scroll.viewport,
   })
 
@@ -294,13 +294,10 @@ export function ChatView({
   const virtualBridgeRef = useRef<ReturnType<typeof scroll.viewport.bindVirtualizer> | null>(null)
   if (virtualBridgeRef.current === null) {
     virtualBridgeRef.current = scroll.viewport.bindVirtualizer({
-      onScrollTop: (top, fromReader) => { virtualizerRef.current.onScrollTop(top, fromReader) },
-      onViewportResize: (vh, cw) => { virtualizerRef.current.onViewportResize(vh, cw) },
-      onBlocksResize: measurements => { virtualizerRef.current.onBlocksResize(measurements) },
-      onTailLanding: () => { virtualizerRef.current.onTailLanding() },
-      onAnchorAligned: () => { virtualizerRef.current.onAnchorAligned() },
-      floorEstimated: () => virtualizerRef.current.floorEstimated(),
-      onContentCommit: () => { virtualizerRef.current.settlePrepend() },
+      onScroll: (fromReader) => { virtualizerRef.current.onScroll(fromReader) },
+      onLayout: (height, width) => { virtualizerRef.current.onLayout(height, width) },
+      onCommit: () => virtualizerRef.current.onCommit(),
+      cover: () => { virtualizerRef.current.cover() },
       revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
       revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),
       turnAtOffset: offset => virtualizerRef.current.turnAtOffset(offset),
@@ -334,6 +331,7 @@ export function ChatView({
     frameRef,
     viewport: scroll.viewport,
     virtualizer,
+    onReveal: scroll.leaveTail,
     onRevealTurnProcess: revealTurnProcessForSearch,
   })
 
@@ -453,10 +451,12 @@ export function ChatView({
             >
               {/* Tail-first hydration would leave a restored reading anchor out of the first layout. */}
               <ChatProgressiveMountContext.Provider value={progressiveMount && scroll.followingTail}>
-                {flowMounted && renderSlot('conversation.chat.flow', {
-                  entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
-                  cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
-                }, { hookContext: flowContext })}
+                <TranscriptCommit viewport={scroll.viewport} sessionId={sessionId} active={active}>
+                  {flowMounted && renderSlot('conversation.chat.flow', {
+                    entries, virtualWindow, pendingInputs, lastInputTurn, deferCollapse,
+                    cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt: projectOwned ? undefined : forkAt, loadImage,
+                  }, { hookContext: flowContext })}
+                </TranscriptCommit>
               </ChatProgressiveMountContext.Provider>
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
@@ -474,7 +474,7 @@ export function ChatView({
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
         </div>
       </div>
-      {active && !scroll.followingTail && (
+      {active && !scroll.followingTail && !scroll.atFloor && (
         <div className={css.toBottomSlot}>
           <button
             type="button"

@@ -1632,6 +1632,7 @@ describe('ChatView', () => {
     expect(mountedRows.length).toBeLessThanOrEqual(64)
     expect(view.container.querySelector('[data-chat-virtual-spacer="top"]')).not.toBeNull()
 
+    installScrollMetrics(view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement, 9_600, 400)
     fireEvent.click(await view.findByRole('button', { name: '跳转到第 15 轮' }))
     expect(view.getByText('prompt 15')).toBeDefined()
     expect(view.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(64)
@@ -1672,6 +1673,20 @@ describe('ChatView', () => {
     expect(view.container.querySelectorAll('[data-chat-flow-key]').length).toBeLessThanOrEqual(8)
     expect(view.container.querySelector('[data-chat-page]')).toBeNull()
     const jump = vi.spyOn(ChatViewport.prototype, 'scrollToTurn')
+    const flow = view.container.querySelector('[data-chat-flow]')!
+    const scroller = flow.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 10_000, 400)
+    // Rows stack below the top spacer, so the reading place can be read back after the jump.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const box = [...flow.querySelectorAll<HTMLElement>('[data-chat-virtual-spacer], [data-chat-flow-key]')]
+      if (this === scroller) return new DOMRect(0, 0, 500, 400)
+      const height = (element: HTMLElement): number =>
+        element.dataset.chatVirtualSpacer === undefined ? 80 : Number.parseFloat(element.style.height)
+      const index = box.indexOf(this)
+      if (index < 0) return new DOMRect()
+      const top = box.slice(0, index).reduce((sum, element) => sum + height(element), 0)
+      return new DOMRect(0, top - scroller.scrollTop, 500, height(this))
+    })
     fireEvent.click(await view.findByRole('button', { name: '跳转到第 20 轮' }))
     expect(jump).toHaveBeenCalledWith(20)
     expect(view.getByText('prompt 20')).toBeDefined()
@@ -1770,6 +1785,7 @@ describe('ChatView', () => {
     const turns = Array.from({ length: 50 }, (_, i) => [
       userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
     ]).flat()
+    const layout = observeHostLayout()
     const saved = { anchorKey: 'fixture:user:28', anchorTurn: 10, anchorTop: 12, scrollTop: 1800, history: { turn: 10, seq: SessionSeq(27) } }
     const scroller = document.createElement('div')
     scroller.setAttribute('data-conversation-scroll', '')
@@ -1787,6 +1803,7 @@ describe('ChatView', () => {
     const h = makeHarness({ nodes: turns })
     h.chatScroll.save(saved)
     const reopened = render(<h.ChatView {...h.props} />, { container: scroller })
+    layout(scroller)
     try {
       const anchor = reopened.container.querySelector<HTMLElement>('[data-chat-anchor-key="fixture:user:28"]')
       expect(anchor).not.toBeNull()
@@ -4889,6 +4906,7 @@ describe('ChatView', () => {
   })
 
   it('restores a one-shot prepend landing after immediate remount before scroll delivery', async () => {
+    const layout = observeHostLayout()
     const host = document.createElement('div')
     host.dataset.conversationScroll = ''
     document.body.append(host)
@@ -4905,6 +4923,7 @@ describe('ChatView', () => {
     try {
       const h = makeHarness({ nodes: [user(5, 'retained prompt'), assistant(6, 'answer')] }, { hasMore: true })
       const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
       expect(host.scrollTop).toBe(0)
       expect(h.chatScroll.read()).toBeNull()
       fireEvent.click(view.getByRole('button', { name: '加载更早' }))
@@ -4919,6 +4938,7 @@ describe('ChatView', () => {
       view.rerender(<div />)
       host.scrollTop = 0
       view.rerender(<h.ChatView {...h.props} />)
+      layout(host)
       expect(host.scrollTop).toBe(200)
       expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:5', anchorTop: 20, scrollTop: 200 })
     } finally {
@@ -5416,6 +5436,8 @@ describe('ChatView', () => {
       })
       expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('160px')
 
+      const viewportObserver = [...observers].find(observer => observer.targets.has(host))!
+      act(() => { viewportObserver.callback([], viewportObserver) })
       readerScroll(host, 100)
       const button = view.getByLabelText('回到底部')
       const slot = button.parentElement as HTMLElement
@@ -5466,6 +5488,7 @@ describe('ChatView', () => {
       anchorOffset = 660
       host.scrollTop = 0
       view.rerender(<h.ChatView {...h.props} />)
+      layout(host)
       expect(host.scrollTop).toBe(580)
       // The restored position is above the floor: follow stays disarmed.
       expect(view.getByLabelText('回到底部')).toBeTruthy()
@@ -5481,6 +5504,7 @@ describe('ChatView', () => {
     { name: 'history before its sample', top: 900, delivered: true },
   ])('retains the final $name across a Session round trip', ({ top, delivered }) => {
     vi.useFakeTimers()
+    const layout = observeHostLayout()
     const host = document.createElement('div')
     host.setAttribute('data-conversation-scroll', '')
     installScrollMetrics(host, 2_000, 500)
@@ -5494,6 +5518,7 @@ describe('ChatView', () => {
       const a = makeHarness({ nodes: [user(1, 'session A'), assistant(2, 'reply A')] })
       const b = makeHarness({ nodes: [user(1, 'session B'), assistant(2, 'reply B')] })
       const view = render(<a.ChatView {...a.props} />, { container: host })
+      layout(host)
       readerScroll(host, 100)
       expect(a.chatScroll.read()?.scrollTop).toBe(100)
       fireEvent.wheel(host)
@@ -5502,6 +5527,7 @@ describe('ChatView', () => {
       view.rerender(<b.ChatView key="B" {...b.props} />)
       expect(b.chatScroll.read()).toBeNull()
       view.rerender(<a.ChatView key="A" {...a.props} />)
+      layout(host)
       expect(host.scrollTop).toBe(top)
       if (top === 1_500) expect(a.chatScroll.read()).toBeNull()
       else expect(a.chatScroll.read()?.scrollTop).toBe(top)
@@ -5516,18 +5542,18 @@ describe('ChatView', () => {
     }
   })
 
-  it('follows the tail for a restore clamped to the bottom only once the layout settles', () => {
-    vi.useFakeTimers()
+  it('keeps a restored position that rests on the floor, and follows only new content at the tail', () => {
     const layout = observeHostLayout()
     const host = document.createElement('div')
     host.setAttribute('data-conversation-scroll', '')
-    Object.defineProperty(host, 'scrollHeight', { value: 2_000, writable: true, configurable: true })
+    Object.defineProperty(host, 'scrollHeight', { get: () => maximum + 500, configurable: true })
     Object.defineProperty(host, 'clientHeight', { value: 500, writable: true, configurable: true })
     let scrollTop = 0
+    let maximum = 1_500
     Object.defineProperty(host, 'scrollTop', {
       configurable: true,
-      get: () => scrollTop,
-      set: (value: number) => { scrollTop = Math.min(value, 1_500) },
+      get: () => Math.min(scrollTop, maximum),
+      set: (value: number) => { scrollTop = Math.min(value, maximum) },
     })
     document.body.appendChild(host)
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -5541,7 +5567,9 @@ describe('ChatView', () => {
       const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
       h.chatScroll.save({ anchorKey: 'fixture:user:1', anchorTop: 80, scrollTop: 1_400 })
       const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
       expect(host.scrollTop).toBe(1_500)
+      expect(view.queryByLabelText('回到底部')).toBeNull()
       // The composer reserve and row heights can still move this floor, so the saved position survives a remount.
       expect(h.chatScroll.read()?.anchorKey).toBe('fixture:user:1')
       view.rerender(<div />)
@@ -5549,13 +5577,21 @@ describe('ChatView', () => {
       view.rerender(<h.ChatView {...h.props} />)
       layout(host)
       expect(host.scrollTop).toBe(1_500)
-      act(() => { vi.advanceTimersByTime(200) })
-      expect(h.chatScroll.read()).toBeNull()
+      expect(h.chatScroll.read()?.anchorKey).toBe('fixture:user:1')
+      // The floor moves down: the position is reachable now, and the view is no longer at the floor.
+      maximum = 2_000
+      layout(host)
+      expect(host.scrollTop).toBe(1_620)
+      expect(view.getByLabelText('回到底部')).toBeTruthy()
+      maximum = 1_500
+      layout(host)
       expect(host.scrollTop).toBe(1_500)
+      expect(view.queryByLabelText('回到底部')).toBeNull()
+      act(() => { h.setChat({ nodes: [user(1, 'q'), assistant(2, 'a'), assistant(3, 'more')] }) })
+      expect(h.chatScroll.read()).toBeNull()
     } finally {
       rect.mockRestore()
       host.remove()
-      vi.useRealTimers()
     }
   })
 
@@ -6337,6 +6373,9 @@ describe('ResidentChatView', () => {
       ref2.release()
       await act(async () => { await runtime.flush() })
 
+      // Each view adds its rail and aside one frame after it first shows; the baseline starts after that.
+      await historyFrame()
+      await act(async () => { await runtime.flush() })
       const s1RendersBefore = flowRenders.get(ids[0]!) ?? 0
       const s2RendersBefore = flowRenders.get(ids[1]!) ?? 0
       expect(s1RendersBefore).toBeGreaterThan(0)
@@ -6544,7 +6583,7 @@ describe('Chat scroll: resident session activation keeps the semantic position',
     }
   })
 
-  it('keeps the warm parked-pixel restore when firstSeq is unchanged', async () => {
+  it('places the saved anchor again when a parked slot returns with an unchanged firstSeq', () => {
     const { layout, host } = makeSharedHost()
     const rect = mockAnchorRow(host, 'fixture:user:5', () => 500)
     try {
@@ -6565,9 +6604,7 @@ describe('Chat scroll: resident session activation keeps the semantic position',
       view.rerender(<h.ChatView {...h.props} active={false} />)
       host.scrollTop = 0
       act(() => { view.rerender(<h.ChatView {...h.props} active />) })
-      await act(async () => {
-        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
-      })
+      layout(host)
       expect(h.loadThrough).not.toHaveBeenCalled()
       expect(host.scrollTop).toBe(470)
     } finally {

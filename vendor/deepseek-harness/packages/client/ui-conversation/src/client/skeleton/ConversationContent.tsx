@@ -12,7 +12,7 @@ import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
 import {
   canCollapseComposer, INITIAL_COMPOSER_COLLAPSE_STATE, isComposerCollapsed,
   pinComposerExpanded, reduceComposerScroll,
-  type ComposerCollapseGuards, type ComposerScrollSample,
+  type ComposerCollapseGuards, type ComposerCollapseState, type ComposerScrollSample,
 } from './composer-scroll-collapse.ts'
 import { deriveConversationPresentation, isCloudSessionSummary } from './conversation-presentation.ts'
 import { SurfaceGeometryContext, SurfaceGeometryController } from './surface-geometry.ts'
@@ -239,7 +239,21 @@ export function ConversationContent(props: ConversationContentProps) {
   const [geometry] = useState(() => new SurfaceGeometryController(props.variant))
   useEffect(() => () => { geometry.dispose() }, [geometry])
 
-  const [collapseState, setCollapseState] = useState(INITIAL_COMPOSER_COLLAPSE_STATE)
+  // Collapse belongs to one Session in one phase; a record of another is no longer current.
+  const collapseOwner = JSON.stringify([sessionId, effectivePhase, effectiveHero])
+  const [collapse, setCollapse] = useState({ owner: collapseOwner, state: INITIAL_COMPOSER_COLLAPSE_STATE })
+  const collapseState = collapse.owner === collapseOwner ? collapse.state : INITIAL_COMPOSER_COLLAPSE_STATE
+  const collapseOwnerRef = useRef(collapseOwner)
+  collapseOwnerRef.current = collapseOwner
+  const updateCollapse = useCallback((next: (state: ComposerCollapseState) => ComposerCollapseState): void => {
+    const owner = collapseOwnerRef.current
+    setCollapse((prev) => {
+      const state = prev.owner === owner ? prev.state : INITIAL_COMPOSER_COLLAPSE_STATE
+      const updated = next(state)
+      return prev.owner === owner && updated.mode === state.mode && updated.pinnedScrollTop === state.pinnedScrollTop
+        ? prev : { owner, state: updated }
+    })
+  }, [])
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const seatRef = useRef<HTMLDivElement | null>(null)
   const stackRef = useRef<HTMLDivElement | null>(null)
@@ -268,24 +282,24 @@ export function ConversationContent(props: ConversationContentProps) {
   guardsRef.current = staticGuards
 
   const expandIfCollapsed = useCallback(() => {
-    setCollapseState(prev => (prev.mode === 'collapsed' ? INITIAL_COMPOSER_COLLAPSE_STATE : prev))
-  }, [])
+    updateCollapse(prev => (prev.mode === 'collapsed' ? INITIAL_COMPOSER_COLLAPSE_STATE : prev))
+  }, [updateCollapse])
 
   // Keep SurfaceGeometry's presentation mode and collapse guard synced without remounting.
   useLayoutEffect(() => {
     geometry.setPresentationMode(effectivePhase)
   }, [geometry, effectivePhase])
 
-  useEffect(() => {
+  // Before the seat's next size delivery, which reserves room only for an expanded seat.
+  useLayoutEffect(() => {
     geometry.setCollapsed(effectiveCollapsed, expandIfCollapsed)
   }, [geometry, effectiveCollapsed, expandIfCollapsed])
 
-  useEffect(() => {
-    setCollapseState(INITIAL_COMPOSER_COLLAPSE_STATE)
+  useLayoutEffect(() => {
     // Reset scroll baselines without reading layout during session switch.
     prevScrollTopRef.current = 0
     prevScrollHeightRef.current = 0
-  }, [sessionId, effectivePhase, effectiveHero])
+  }, [collapseOwner])
 
   useEffect(() => {
     if (!canCollapseComposer(staticGuards)) {
@@ -341,10 +355,7 @@ export function ConversationContent(props: ConversationContentProps) {
       }
       prevScrollTopRef.current = sample.scrollTop
       prevScrollHeightRef.current = sample.scrollHeight
-      setCollapseState((prev) => {
-        const next = reduceComposerScroll(prev, sample, guards)
-        return next.mode === prev.mode && next.pinnedScrollTop === prev.pinnedScrollTop ? prev : next
-      })
+      updateCollapse(prev => reduceComposerScroll(prev, sample, guards))
     }
     const onScroll = () => {
       if (scrollFrame !== 0) return
@@ -652,8 +663,8 @@ export function ConversationContent(props: ConversationContentProps) {
   const inert = sessionId === undefined || (effectiveHero && chipTitle === undefined)
   const handleExpandCollapsed = useCallback(() => {
     const top = scrollerRef.current?.scrollTop ?? 0
-    setCollapseState(pinComposerExpanded(top))
-  }, [])
+    updateCollapse(() => pinComposerExpanded(top))
+  }, [updateCollapse])
 
   const blocked = !inert && composerBlock !== undefined
   const inputBar = renderSlot('conversation.composer.bar', {

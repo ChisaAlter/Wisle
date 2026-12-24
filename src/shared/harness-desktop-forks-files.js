@@ -387,6 +387,8 @@ const FORK_FILES = [
   'packages/client/ui-chat/tests/chat-view.client.spec.tsx',
   'packages/client/ui-chat/tests/chat-viewport.client.spec.ts',
   'packages/client/ui-chat/tests/running-status.client.spec.tsx',
+  'packages/client/ui-chat/tests/transcript-layout-fixture.client.tsx',
+  'packages/client/ui-chat/tests/transcript-reading.client.spec.tsx',
   'packages/client/ui-chat/tests/transcript-view-row.client.spec.tsx',
   'packages/client/ui-chat/tests/transcript-viewport-virtualizer.client.spec.tsx',
   'packages/client/ui-chat/tests/turn-navigator.client.spec.tsx',
