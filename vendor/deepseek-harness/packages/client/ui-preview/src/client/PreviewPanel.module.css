@@ -251,12 +251,12 @@
   border-radius: var(--dsw-radius-panel);
   corner-shape: round;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  box-shadow: var(--dsw-elevation-prominent);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   -webkit-app-region: no-drag;
 }
 
+/* The frosted layer draws the frame: a stroke below it would lose its antialiased arcs to the blur. */
 .miniPlayer::before {
   content: '';
   position: absolute;
@@ -266,6 +266,7 @@
   corner-shape: round;
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
   pointer-events: none;
 }
 

@@ -97,47 +97,52 @@ describe('ComposerBeam.module.css thinking beam hit testing', () => {
     expect(inner?.get('mask-composite')).toBe('add')
   })
 
-  it('routes composer elevation through --dsh-composer-* tokens with frosted inset fallback and restrained focus lift', () => {
+  it('routes composer elevation through --dsh-composer-* tokens with the inner light under the frost and a restrained focus lift', () => {
     const card = declarations(inputCss, '.card')
-    const shadow = card?.get('box-shadow')
-    expect(shadow).toContain('var(--dsh-composer-shadow')
-    expect(shadow).toContain('inset 0 0 12px 1px rgba(255, 255, 255, 0.25)')
-    expect(shadow).toContain('var(--dsw-elevation-stroke)')
-    expect(shadow).not.toContain('0 0 30px')
-    expect(shadow).not.toContain('--dsw-elevation-soft')
+    const frost = declarations(inputCss, '.card::before')
     expect(card?.get('--dsw-elevation-stroke-color')).toBe('var(--dsh-composer-border, var(--dsw-alias-border-l2))')
+    // Light inside the surface lies under the frost; everything around its edge is drawn by the frost itself.
+    expect(card?.get('box-shadow')).toBe('var(--dsh-composer-inner-light, inset 0 0 12px 1px rgba(255, 255, 255, 0.25))')
+    expect(frost?.get('box-shadow')).toBe('var(--dsh-composer-shadow, var(--dsw-elevation-stroke)), var(--dsh-composer-rim-feather)')
 
-    const hover = declarations(inputCss, '.card:not(.cardWorkspaceTrigger):hover')
-    expect(hover?.get('box-shadow')).toContain('var(--dsh-composer-hover-shadow')
+    const hover = '.card:not(.cardWorkspaceTrigger):hover'
+    expect(declarations(inputCss, hover)?.get('box-shadow')).toContain('var(--dsh-composer-hover-inner-light')
+    expect(declarations(inputCss, `${hover}::before`)?.get('box-shadow')).toContain('var(--dsh-composer-hover-shadow')
 
     const focus = declarations(inputCss, '.card:not(.cardWorkspaceTrigger):focus-within')
-    expect(focus?.get('--dsh-composer-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
-    expect(focus?.get('--dsh-composer-hover-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    for (const name of ['--dsh-composer-shadow', '--dsh-composer-hover-shadow']) {
+      expect(focus?.get(name), name).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    }
+    for (const name of ['--dsh-composer-inner-light', '--dsh-composer-hover-inner-light']) {
+      expect(focus?.get(name), name).toContain('var(--dsh-composer-focus-inner-light')
+    }
     expect(focus?.has('transform')).toBe(false)
 
     const trigger = declarations(inputCss, '.cardWorkspaceTrigger')
     expect(trigger?.get('--dsh-composer-shadow')).toBe('none')
     expect(trigger?.get('--dsh-composer-hover-shadow')).toBe('none')
     expect(trigger?.get('--dsh-composer-focus-shadow')).toBe('none')
+    expect(trigger?.get('--dsh-composer-inner-light')).toBe('none')
   })
 
-  it('keeps the stroke whole along the arcs under the frosted layer and on 1x displays', () => {
-    const rules = [...inputCss.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    const repair = rules.filter(([, selector = '']) => selector.includes('.card:not(.cardWorkspaceTrigger)') && selector.includes('::after'))
-    // Only the frosted backdrops erase the stroke, and the workspace trigger owns its dashed outline.
-    for (const [, selector = ''] of repair) expect(selector).toContain('[data-dsh-backdrop]')
-    const [open, collapsed] = repair.map(([, , body = '']) => body)
-    expect(open).toMatch(/inset: 0;[\s\S]*box-shadow: 0 0 0 1px var\(--dsh-composer-border/)
-    // Half a pixel off the straight edges: a card between device pixels must not thicken one side.
-    expect(open).toContain('clip-path: inset(0.5px round calc(var(--dsw-radius-panel) - 1.7px));')
-    expect(open).toContain('pointer-events: none;')
-    expect(collapsed).toContain('clip-path: inset(0.5px round 17.3px);')
-
-    for (const selector of ['.card', '.card:not(.cardWorkspaceTrigger):hover']) {
-      expect(declarations(inputCss, selector)?.get('box-shadow'), selector).toMatch(/, var\(--dsh-composer-rim-feather\)$/)
+  it('draws every frosted stroke on the layer that blurs, never under it', () => {
+    const sheets = {
+      '.card': inputCss,
+      '.miniPlayer': readFileSync(new URL('../../ui-preview/src/client/PreviewPanel.module.css', import.meta.url), 'utf8'),
+      '.float': readFileSync(new URL('../../ui-dockkit/src/client/components/dockkit.module.css', import.meta.url), 'utf8'),
     }
-    expect(declarations(elevationCss, 'body')?.get('--dsh-composer-rim-feather')).toContain('0 0 0 1.5px color-mix(')
-    expect(elevationCss).toMatch(/--dsh-composer-rim-feather: 0 0 0 0 transparent;[\s\S]*@media \(max-resolution: 1\.49dppx\) \{\s*body \{\s*--dsh-composer-rim-feather/)
+    for (const [host, sheet] of Object.entries(sheets)) {
+      const frost = declarations(sheet, `${host}::before`)
+      expect(frost?.has('backdrop-filter'), host).toBe(true)
+      expect(frost?.get('box-shadow'), host).toMatch(/--dsw-elevation-/)
+      expect(declarations(sheet, host)?.get('box-shadow') ?? '', host).not.toMatch(/elevation|composer-shadow/)
+      // A clipping host would cut off what its frosted layer draws outside the box.
+      expect(declarations(sheet, host)?.get('overflow') ?? 'visible', host).toBe('visible')
+    }
+  })
+
+  it('softens the 1px stroke on 1x displays only', () => {
+    expect(elevationCss).toMatch(/--dsh-composer-rim-feather: 0 0 0 0 transparent;[\s\S]*@media \(max-resolution: 1\.49dppx\) \{\s*body \{\s*--dsh-composer-rim-feather: 0 0 0 1\.5px color-mix\(/)
   })
 
   it('keeps customization on variables without changing beam geometry', () => {
