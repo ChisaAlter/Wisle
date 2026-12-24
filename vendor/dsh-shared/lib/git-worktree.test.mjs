@@ -295,7 +295,7 @@ test('reclaim returns retryable failure payload instead of swallowing cleanup er
       throw new Error('EBUSY: file handle locked');
     },
   });
-  const failFs = await failingMgr.reclaim({ worktreePath: orphanDir, branchName: 'bot/orphan' });
+  const failFs = await failingMgr.reclaim({ worktreePath: orphanDir, branchName: 'bot/orphan', managedRoots: [wtPool] });
   assert.equal(failFs.ok, false);
   assert.equal(failFs.retryable, true);
   assert.equal(failFs.worktreePath, path.resolve(orphanDir));
@@ -306,4 +306,102 @@ test('reclaim returns retryable failure payload instead of swallowing cleanup er
   const cleaned = await normalMgr.reclaim({ repoPath: repoDir, branchName: 'bot/unmerged', force: true });
   assert.equal(cleaned.ok, true);
   assert.equal(cleaned.branchDeleted, true);
+});
+
+test('reclaim enforces ownership checks for unmanaged directories, repo subdirectories, symlinks, and cross-repo worktrees', async (t) => {
+  const root = makeTempDir(t, 'dsh-wt-boundary-');
+  const repoA = path.join(root, 'repo-a');
+  const repoB = path.join(root, 'repo-b');
+  const ordinaryDir = path.join(root, 'ordinary');
+  const wtPool = path.join(root, 'pool');
+  fs.mkdirSync(repoA, { recursive: true });
+  fs.mkdirSync(repoB, { recursive: true });
+  fs.mkdirSync(ordinaryDir, { recursive: true });
+  fs.mkdirSync(wtPool, { recursive: true });
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+
+  const subDir = path.join(repoA, 'src');
+  fs.mkdirSync(subDir, { recursive: true });
+  fs.writeFileSync(path.join(subDir, 'keep.txt'), 'keep\n', 'utf8');
+  fs.writeFileSync(path.join(ordinaryDir, 'note.txt'), 'stay\n', 'utf8');
+
+  const symlinkToOrdinary = path.join(wtPool, 'link-outside');
+  fs.symlinkSync(ordinaryDir, symlinkToOrdinary, 'dir');
+
+  const symlinkParent = path.join(root, 'sym-parent');
+  fs.symlinkSync(root, symlinkParent, 'dir');
+  const symlinkedMainRepo = path.join(symlinkParent, 'repo-a');
+
+  const manager = createGitWorktreeManager();
+  const wtB = path.join(wtPool, 'wt-b');
+  await manager.prepare({ repoPath: repoB, worktreePath: wtB, dispatchId: 'cross-b' });
+
+  // Unmanaged ordinary directory
+  const resOrdinary = await manager.reclaim({ worktreePath: ordinaryDir, branchName: 'main', force: true });
+  assert.equal(resOrdinary.ok, false);
+  assert.equal(resOrdinary.retryable, false);
+  assert.equal(resOrdinary.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.existsSync(path.join(ordinaryDir, 'note.txt')), true);
+
+  // Main repository subdirectory
+  const resSubdir = await manager.reclaim({ repoPath: repoA, worktreePath: subDir, force: true });
+  assert.equal(resSubdir.ok, false);
+  assert.equal(resSubdir.retryable, false);
+  assert.equal(resSubdir.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.existsSync(path.join(subDir, 'keep.txt')), true);
+
+  // Symbolic link inside managed root pointing outside
+  const resSymlink = await manager.reclaim({ worktreePath: symlinkToOrdinary, managedRoots: [wtPool], force: true });
+  assert.equal(resSymlink.ok, false);
+  assert.equal(resSymlink.retryable, false);
+  assert.equal(resSymlink.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.existsSync(path.join(ordinaryDir, 'note.txt')), true);
+
+  // Main repository accessed through a symlinked parent path
+  const resSymMain = await manager.reclaim({ repoPath: repoA, worktreePath: symlinkedMainRepo, force: true });
+  assert.equal(resSymMain.ok, false);
+  assert.equal(resSymMain.retryable, false);
+  assert.equal(resSymMain.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.existsSync(path.join(repoA, 'README.md')), true);
+
+  // Repo A parameters cannot reclaim Repo B worktree
+  const resCrossRepo = await manager.reclaim({ repoPath: repoA, worktreePath: wtB, managedRoots: [wtPool], force: true });
+  assert.equal(resCrossRepo.ok, false);
+  assert.equal(resCrossRepo.retryable, false);
+  assert.equal(resCrossRepo.code, 'WORKTREE_NOT_MANAGED');
+  assert.equal(fs.existsSync(wtB), true);
+
+  // Legitimate Repo B cleanup still succeeds
+  const cleanB = await manager.reclaim({ repoPath: repoB, worktreePath: wtB, branchName: 'bot/cross-b', managedRoots: [wtPool], force: true });
+  assert.equal(cleanB.ok, true);
+  assert.equal(fs.existsSync(wtB), false);
+});
+
+test('reclaim cleans residuals inside managedRoots after main repository deletion without failing on missing branch', async (t) => {
+  const root = makeTempDir(t, 'dsh-wt-deleted-repo-');
+  const repoDir = path.join(root, 'repo');
+  const wtPool = path.join(root, 'pool');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.mkdirSync(wtPool, { recursive: true });
+  initGitRepo(repoDir);
+
+  const manager = createGitWorktreeManager();
+  const wtPath = path.join(wtPool, 'orphan-after-delete');
+  await manager.prepare({ repoPath: repoDir, worktreePath: wtPath, dispatchId: 'orphan-after-delete' });
+
+  fs.rmSync(repoDir, { recursive: true, force: true });
+  assert.equal(fs.existsSync(repoDir), false);
+
+  const res = await manager.reclaim({
+    repoPath: repoDir,
+    worktreePath: wtPath,
+    branchName: 'bot/orphan-after-delete',
+    managedRoots: [wtPool],
+    force: true,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.removed, true);
+  assert.equal(res.branchDeleted, false);
+  assert.equal(fs.existsSync(wtPath), false);
 });
