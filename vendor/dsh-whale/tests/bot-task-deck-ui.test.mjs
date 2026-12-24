@@ -2306,9 +2306,10 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
   // P2-3 (part 2): zh-CN standing cards render localized Look Around title/summary + Chinese cadence chips!
   const laCard = deck.querySelector('[data-standing-id="look-around"]');
   assert.ok(laCard, 'Look Around standing card must render');
-  assert.match(laCard.textContent || '', /主动巡检/);
+  assert.match(laCard.textContent || '', /主动巡视/);
   assert.match(laCard.textContent || '', /每 4 小时（08:00–20:00，工作日）/);
-  assert.match(laCard.textContent || '', /只读主动巡检，关注待处理事项/);
+  const laInfo = laCard.querySelector('button[aria-label="关于「主动巡视」的说明"]');
+  assert.ok(laInfo, 'Look Around card must expose an InfoTip for the default summary');
   assert.doesNotMatch(laCard.textContent || '', /Look Around|Every 4 hours/);
 
   assert.match(deck.querySelector('[data-standing-id="schedule:hourly-1"]')?.textContent || '', /每小时/);
@@ -2320,8 +2321,9 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
   await zhHarness.pressAndClick(deck.querySelector('[data-standing-id="schedule:hourly-1"] .dsh-td-card-trigger'));
   const schedModal = zhHarness.doc.querySelector('[role="dialog"][aria-modal="true"] [data-task-detail-variant="standing"]');
   assert.ok(schedModal, 'Standing Detail Modal must open');
-  assert.match(schedModal.textContent || '', /无人值守巡检 · 仅只读，不执行破坏性操作/);
+  assert.match(schedModal.textContent || '', /无人值守保护/);
   assert.doesNotMatch(schedModal.textContent || '', /Unattended pulse/);
+  assert.ok(schedModal.querySelector('button[aria-label="关于「无人值守保护」的说明"]'));
   assert.ok(schedModal.querySelector('.dsh-td-prompt-box > .dsh-td-prompt-text.dsh-td-prompt-clamped'));
   await zhHarness.pressAndClick(schedModal.querySelector('button[aria-label="关闭"]'));
 
@@ -2329,9 +2331,10 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
   await zhHarness.pressAndClick(laCard.querySelector('.dsh-td-card-trigger'));
   const laModal = zhHarness.doc.querySelector('[role="dialog"][aria-modal="true"] [data-task-detail-variant="standing"]');
   assert.ok(laModal, 'Look Around Detail Modal must open');
-  assert.match(laModal.querySelector('.dsh-td-modal-title')?.textContent || '', /主动巡检/);
-  assert.match(laModal.textContent || '', /只读主动巡检 · 免打扰，不弹窗请求审批/);
-  assert.match(laModal.textContent || '', /只读主动巡检（每 4 小时（08:00–20:00，工作日））/);
+  assert.match(laModal.querySelector('.dsh-td-modal-title')?.textContent || '', /主动巡视/);
+  assert.match(laModal.textContent || '', /只读免打扰模式/);
+  assert.ok(laModal.querySelector('button[aria-label="关于「只读免打扰模式」的说明"]'));
+  assert.match(laModal.textContent || '', /只读主动巡视（每 4 小时（08:00–20:00，工作日））/);
   await zhHarness.pressAndClick(laModal.querySelector('button[aria-label="关闭"]'));
   });
 
@@ -2376,7 +2379,7 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
   await enHarness.pressAndClick(enHarness.doc.querySelector('#en-header [data-bot-task-deck-toggle="true"]'));
   const enDeck = enHarness.doc.querySelector('#en-frame aside[data-bot-task-deck="true"]');
   assert.ok(enDeck, 'Task Deck must open in en-US');
-  assert.match(enDeck.querySelector('[data-standing-id="look-around"]')?.textContent || '', /Look Around/);
+  assert.match(enDeck.querySelector('[data-standing-id="look-around"]')?.textContent || '', /Look around/);
   assert.match(enDeck.querySelector('[data-standing-id="look-around"]')?.textContent || '', /Every 4 hours, 8 AM to 8 PM \(weekdays\)/);
   assert.match(enDeck.querySelector('[data-standing-id="schedule:hourly-1"]')?.textContent || '', /Every hour/);
   assert.match(enDeck.querySelector('[data-standing-id="schedule:daily-1"]')?.textContent || '', /Daily at 09:00/);
@@ -2386,6 +2389,7 @@ domTest('Soak v2 polish: BotLiveStrip pointer-events & composer alignment (P1-1/
   await enHarness.pressAndClick(enDeck.querySelector('[data-standing-id="schedule:hourly-1"] .dsh-td-card-trigger'));
   const enSchedModal = enHarness.doc.querySelector('[role="dialog"][aria-modal="true"] [data-task-detail-variant="standing"]');
   assert.ok(enSchedModal);
-  assert.match(enSchedModal.textContent || '', /Unattended pulse · Read-only \/ no destructive actions/);
+  assert.match(enSchedModal.textContent || '', /Unattended protection/);
+  assert.ok(enSchedModal.querySelector('button[aria-label="About Unattended protection"]'));
   });
 });

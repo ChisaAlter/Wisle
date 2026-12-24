@@ -36,8 +36,8 @@ test('launcher.html hydrates English static + dynamic UI and updates live on she
   assert.equal(document.getElementById('tab-versions').textContent.trim(), 'Versions');
   assert.equal(document.getElementById('tab-settings').textContent.trim(), 'Settings');
   assert.equal(document.getElementById('home-desktop-title').textContent.trim(), 'Wisle Desktop');
-  assert.equal(document.getElementById('btn-start').textContent.trim(), 'Start Desktop');
-  assert.equal(document.getElementById('btn-check-update').textContent.trim(), 'Check for Updates');
+  assert.equal(document.getElementById('btn-start').textContent.trim(), 'Start desktop');
+  assert.equal(document.getElementById('btn-check-update').textContent.trim(), 'Check for updates');
   assert.equal(document.getElementById('home-status').textContent.trim(), 'Desktop Stopped');
 
   // Switch live back to Chinese

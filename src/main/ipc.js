@@ -48,9 +48,9 @@ function sendPluginProgress(event, payload) {
   }
 }
 
-const HARNESS_DOWN_AFTER_ADD = '插件已安装，但核心服务未能自动重启。请通过现有入口重启，无需重复安装。';
-const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但核心服务未能自动重启。请通过现有入口重启，无需重复更新。';
-const HARNESS_DOWN_AFTER_REMOVE = '插件已卸载，但核心服务未能自动重启。请通过现有入口重启，无需重复卸载。';
+const HARNESS_DOWN_AFTER_ADD = '插件已安装，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复安装。';
+const HARNESS_DOWN_AFTER_UPDATE = '插件已更新，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复更新。';
+const HARNESS_DOWN_AFTER_REMOVE = '插件已卸载，但服务未自动重启。请从托盘选「重启 Wisle 服务」，无需重复卸载。';
 const WALLPAPER_CATALOG_KINDS = new Set(['bing', 'wallhaven', 'catalog']);
 
 function finiteNumber(value) {
@@ -95,7 +95,7 @@ async function restartAfterProfileWrite(event, result, startHarness, downError, 
   if (result.ok !== true || typeof startHarness !== 'function') {
     return result;
   }
-  sendPluginProgress(event, { phase: 'restart', line: '正在重启核心服务…' });
+  sendPluginProgress(event, { phase: 'restart', line: '正在重启 Wisle 服务…' });
   let restarted;
   try {
     restarted = clearPluginSkip
@@ -171,13 +171,13 @@ function registerIpc({
         const isEn = String(loadConfig().locale || '').toLowerCase().startsWith('en');
         const res = await presentNativeMessageBox({
           type: 'warning',
-          title: isEn ? 'Overwrite unreadable credentials' : '确认覆盖无法解密的凭据文件',
+          title: isEn ? 'Overwrite unreadable credentials?' : '覆盖无法读取的凭据？',
           message: isEn
-            ? 'Existing encrypted credentials do not match the current system keychain key and cannot be read.'
-            : '检测到现有加密凭据与当前系统钥匙串密钥不匹配，无法读取原有凭据',
+            ? 'Existing encrypted credentials don’t match this computer’s keychain key and can’t be read.'
+            : '现有加密凭据与本机钥匙串密钥不匹配，无法读取。',
           detail: isEn
-            ? 'This usually happens after macOS denies legacy keychain access following an upgrade to Wisle. Continuing will save a timestamped encrypted backup of the unreadable credentials file before writing your new credentials.'
-            : '这通常发生在 macOS 升级到 Wisle 后拒绝了旧版钥匙串访问。继续保存将先把无法读取的凭据文件另存为带时间戳的加密备份，再写入你新输入的凭据。',
+            ? 'Continuing creates an encrypted backup of the old file before saving your new credentials (common after macOS denies legacy keychain access on upgrade).'
+            : '继续将先为原文件创建加密备份，再写入新凭据（常见于 macOS 升级后拒绝访问旧钥匙串）。',
           buttons: isEn ? ['Cancel', 'Back up & overwrite'] : ['取消', '备份并覆盖保存'],
           defaultId: 0,
           cancelId: 0,
@@ -431,7 +431,7 @@ function registerIpc({
   ));
 
   handle('shell:download-wallpaper', async (_event, url) => {
-    if (typeof url !== 'string') return { error: '壁纸地址无效' };
+    if (typeof url !== 'string') return { error: '壁纸地址无效，请检查链接后重试。' };
     return require('./wallpaper-catalog').downloadWallpaper(url);
   });
 
@@ -733,7 +733,7 @@ function registerIpc({
       binaryAvailable: false,
       enabled: false,
       supported: false,
-      unsupportedReason: '后台桌面服务尚未初始化。',
+      unsupportedReason: '后台桌面服务尚未启动，请稍后重试。',
       phase: 'unsupported',
       authMode: 'credui',
       windowMode: 'pip',

@@ -78,20 +78,20 @@ function isWindowsRuntime() {
 
 /** @type {Record<string, string>} */
 const GENERIC_LABELS = {
-  'session-cache': '历史会话缓存格式不兼容，导致核心服务启动失败。跳过用户插件无法修复；请更新到最新版本的 Wisle，并保留日志，不要删除原始会话数据。',
-  oom: '检测到内存不足，与单个插件无关。',
-  'port-excluded': '端口被系统保留或无权监听，与插件无关，跳过用户插件无法修复。请重试启动，应用会自动改用可用的相邻端口；若仍失败，请更换启动端口。',
-  'port-in-use': '检测到端口被占用，与单个插件无关。',
-  'missing-node': '未找到 Node.js 运行环境，与单个插件无关。',
+  'session-cache': '历史会话数据不兼容，导致启动失败（安全模式无效）。请更新 Wisle 至最新版，并保留日志、勿删原始会话数据。',
+  oom: '检测到内存不足，与单个插件无关。请关闭其他程序后重试。',
+  'port-excluded': '端口被系统保留或无权监听（与插件无关）。请重试自动换端口，仍失败请更换启动端口。',
+  'port-in-use': '检测到端口被占用，与单个插件无关。请关闭占用端口的程序后重试。',
+  'missing-node': '未找到 Node.js 运行环境，与单个插件无关。请重新安装 Wisle。',
 };
 
 /** @type {Record<string, string>} */
 const GENERIC_LABELS_EN = {
-  'session-cache': 'Legacy session cache format is incompatible and prevented startup. Skipping user plugins will not fix this; update Wisle to the latest version and keep logs without deleting original sessions.',
-  oom: 'Insufficient memory detected; this is not caused by an individual plugin.',
-  'port-excluded': 'The port is reserved by the system or cannot be bound. Skipping user plugins will not fix this. Retry startup to automatically choose another port, or change the startup port in settings.',
-  'port-in-use': 'The required port is already in use; this is not caused by an individual plugin.',
-  'missing-node': 'Node.js runtime not found; this is not caused by an individual plugin.',
+  'session-cache': 'Legacy session data is incompatible and prevented startup (safe mode won’t fix this). Update Wisle to the latest version, keep logs, and don’t delete original sessions.',
+  oom: 'Insufficient memory detected; this isn’t caused by a single plugin. Close other programs and try again.',
+  'port-excluded': 'The startup port is reserved or inaccessible (not plugin-related). Retry to switch ports automatically, or change the startup port.',
+  'port-in-use': 'The required port is already in use; this isn’t caused by a single plugin. Close the program using it and try again.',
+  'missing-node': 'Node.js runtime not found; this isn’t caused by a single plugin. Reinstall Wisle.',
 };
 
 /** @type {Record<string, string>} */
@@ -114,7 +114,7 @@ const PLUGIN_ERROR_LABELS_EN = {
 function genericLabel(cause) {
   if (isEn()) return GENERIC_LABELS_EN[cause] || String(cause);
   if (cause === 'port-excluded' && isWindowsRuntime()) {
-    return '端口被系统保留或无权监听，与插件无关，跳过用户插件无法修复。请重试启动，应用会自动改用可用的相邻端口；若仍失败，请在终端检查系统保留端口段并更换启动端口。';
+    return '端口被系统保留或无权监听（与插件无关）。请重试自动换端口；仍失败请在终端检查系统保留端口段并更换启动端口。';
   }
   return GENERIC_LABELS[cause] || String(cause);
 }
@@ -125,7 +125,7 @@ function genericLabel(cause) {
  */
 function pluginErrorLabel(code) {
   if (isEn()) return PLUGIN_ERROR_LABELS_EN[code] || code || 'Operation failed';
-  return PLUGIN_ERROR_LABELS[code] || code || '操作失败';
+  return PLUGIN_ERROR_LABELS[code] || code || '操作失败，请查看组件日志后重试。';
 }
 
 /**
@@ -167,10 +167,10 @@ function desktopRuntimeDamageVerdict(forensics) {
     .map((row) => row.name);
   if (isEn()) {
     const names = rawNames.join(', ');
-    return `Built-in desktop components are damaged${names ? `: ${names}` : ''}. Disabling or skipping user plugins cannot fix this; please reinstall Wisle Desktop.`;
+    return `Built-in desktop components are damaged${names ? `: ${names}` : ''}. Disabling plugins can’t fix this; reinstall Wisle.`;
   }
   const names = rawNames.join('、');
-  return `检测到桌面内置组件损坏${names ? `：${names}` : ''}。禁用插件或跳过用户插件都无法修复，请重新安装 Wisle 桌面端。`;
+  return `内置组件损坏${names ? `：${names}` : ''}，禁用插件无效，请重装 Wisle。`;
 }
 
 /**
@@ -188,10 +188,10 @@ function skippedBuiltins(lastStart) {
 function skippedBuiltinsVerdict(lastStart) {
   if (isEn()) {
     const rows = skippedBuiltins(lastStart).map((row) => (row.error ? `${row.label} (${row.error})` : row.label));
-    return `Wisle started, but the following built-in features were skipped while everything else works normally: ${rows.join(', ')}. Reinstalling Wisle Desktop usually fixes this.`;
+    return `Wisle started, but these built-in features didn’t load: ${rows.join(', ')}. Other features work normally; reinstalling Desktop usually fixes this.`;
   }
   const rows = skippedBuiltins(lastStart).map((row) => (row.error ? `${row.label}（${row.error}）` : row.label));
-  return `Wisle 已启动，但以下内置功能本次未加载，其余功能不受影响：${rows.join('、')}。重新安装 Wisle 桌面端通常可以修复。`;
+  return `Wisle 已启动，以下内置功能未加载：${rows.join('、')}。其余功能正常，重装桌面端通常可修复。`;
 }
 
 /**
@@ -214,7 +214,7 @@ function disableSuspectsGuidance(names) {
       kind: 'disable',
       names,
       title: 'Plugin loading failed',
-      body: `Startup logs indicate these user plugins failed to load: ${names.join(', ')}. They may conflict or be incompatible.\n\nWe recommend disabling them and starting Wisle with other plugins enabled. Your plugins, sessions, and data will not be deleted; you can re-enable them later in Plugins.`,
+      body: `These plugins failed to load: ${names.join(', ')}. Disabling them keeps other plugins active without deleting plugins or session data; re-enable them in Plugins.`,
       confirmText: 'Disable & Start Wisle',
     };
   }
@@ -222,7 +222,7 @@ function disableSuspectsGuidance(names) {
     kind: 'disable',
     names,
     title: '插件加载失败',
-    body: `启动日志显示以下用户插件未能加载：${names.join('、')}，可能存在冲突或版本不兼容。\n\n建议禁用这些插件后启动 Wisle，其余插件保持启用。此操作不会卸载插件或删除会话等数据，之后可在「插件排查」中重新启用。`,
+    body: `以下插件未能加载：${names.join('、')}。禁用后其余插件保持启用，不删插件或会话数据，可在「插件排查」重新启用。`,
     confirmText: '禁用并启动 Wisle',
   };
 }
@@ -233,7 +233,7 @@ function skipPluginsGuidance() {
       kind: 'skip',
       names: [],
       title: 'User plugins failed to load',
-      body: 'Startup logs could not pinpoint the conflicting plugin. Start Wisle without user plugins first, then inspect them in Plugins.\n\nNo plugins or user data will be deleted; user plugin features are temporarily unavailable while skipped.',
+      body: 'Couldn’t pinpoint the conflicting plugin. Start without user plugins to troubleshoot; no plugins or data are deleted, and user plugins are temporarily unavailable.',
       confirmText: 'Start without user plugins',
     };
   }
@@ -241,7 +241,7 @@ function skipPluginsGuidance() {
     kind: 'skip',
     names: [],
     title: '用户插件加载失败',
-    body: '启动日志暂未能确定具体的冲突插件。可先跳过全部用户插件启动 Wisle，再在「插件排查」中逐项排查。\n\n此操作不会卸载插件或删除用户数据；跳过期间，用户插件功能暂不可用。',
+    body: '未能定位冲突插件。跳过用户插件启动后再逐项排查，不删除插件或数据，跳过期间用户插件暂不可用。',
     confirmText: '跳过用户插件并启动',
   };
 }
@@ -267,12 +267,12 @@ function startupRecoveryGuidance(status) {
 function skipModeVerdict(names) {
   if (isEn()) {
     return names.length
-      ? `Wisle started without user plugins. Failing plugins: ${names.join(', ')}. Click "Disable & Start Wisle" to restore the remaining user plugins.`
-      : 'Currently running without user plugins. Click "Restore all plugins & start" to load all plugins again.';
+      ? `Started without user plugins. Failing plugins: ${names.join(', ')}. Click “Disable & Start Wisle” to restore the rest.`
+      : 'Running without user plugins. Click “Full mode” to restore all plugins; disabling one won’t restore the rest.';
   }
   return names.length
-    ? `Wisle 已跳过用户插件启动。失败插件：${names.join('、')}。建议点击「禁用并启动 Wisle」，恢复其余用户插件。`
-    : '当前在跳过用户插件模式下运行；完整加载请点击「恢复完整插件并启动」。禁用单项不会自动加载全部用户插件。';
+    ? `已跳过用户插件启动，失败插件：${names.join('、')}。点击「禁用并启动 Wisle」可恢复其余插件。`
+    : '当前已跳过用户插件。请点「完整模式启动」恢复全部插件；禁用单项不会恢复全部。';
 }
 
 /** @param {string[]} rawNames */
@@ -296,12 +296,8 @@ function suspectsVerdict(rawNames) {
 function lastStartFailureVerdict(error, detail) {
   const { summary, truncated } = summarizeLastStartError(error || '');
   const hasMore = truncated || Boolean(detail && String(detail).trim() && String(detail).trim() !== summary);
-  if (isEn()) {
-    const body = summary || 'Unknown reason';
-    return hasMore ? `Last startup failed: ${body} (see logs for full diagnostics)` : `Last startup failed: ${body}`;
-  }
-  const body = summary || '原因未知';
-  return hasMore ? `上次启动失败：${body}（完整诊断请查看日志）` : `上次启动失败：${body}`;
+  if (isEn()) return 'Last startup failed. Check the logs or try again.';
+  return '上次启动失败，请查看日志或重试。';
 }
 
 /**

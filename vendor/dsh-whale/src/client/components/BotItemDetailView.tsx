@@ -1004,11 +1004,11 @@ export function BotItemDetailView({
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-              title={zh ? '跳转到发起该任务的对话' : 'Open origin chat'}
+              title={zh ? '跳转到发起该任务的会话' : 'Open origin session'}
               onClick={() => botsStore.openBotChat(botId, originChatSessionId)}
             >
               <IconMessageSquare size={11} />
-              <span>{zh ? '来源对话' : 'Origin chat'}</span>
+              <span>{zh ? '来源会话' : 'Origin session'}</span>
             </button>
           )}
           <button
@@ -1290,7 +1290,7 @@ export function BotItemDetailView({
                           void applySnooze(ts);
                         }}
                       >
-                        {zh ? '应用自定义时间' : 'Set custom time'}
+                        {zh ? '确认时间' : 'Apply'}
                       </button>
                     </div>
                     {item.snoozedUntil && (
@@ -1336,7 +1336,7 @@ export function BotItemDetailView({
                   type="text"
                   className="dsh-bots-pinput"
                   style={{ flex: 1 }}
-                  placeholder={zh ? '强制结单原因（必填）' : 'Reason to mark done anyway'}
+                  placeholder={zh ? '强制完成原因（必填）' : 'Reason to mark done anyway'}
                   value={closeBlockedReason}
                   onChange={(e) => setCloseBlockedReason(e.target.value)}
                 />
@@ -1604,7 +1604,7 @@ export function BotItemDetailView({
                           className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
                           onClick={() => setPendingComments((prev) => prev.filter((p) => p.requestId !== entry.requestId))}
                         >
-                          <span>{zh ? '移除' : 'Dismiss'}</span>
+                          <span>{zh ? '移除' : 'Remove'}</span>
                         </button>
                       </div>
                     )}
@@ -1633,7 +1633,7 @@ export function BotItemDetailView({
 
             {hasOpenQuestion && !replyingActive && (
               <div className="dsh-bots-plain-banner">
-                <span>{zh ? '普通评论（不结题）' : 'Plain comment (keeps question open)'}</span>
+                <span>{zh ? '普通评论（不结束提问）' : 'Plain comment (keeps question open)'}</span>
                 <button
                   type="button"
                   className="dsh-bots-link-btn"

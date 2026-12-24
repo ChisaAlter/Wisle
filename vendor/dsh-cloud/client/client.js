@@ -4055,73 +4055,73 @@ __export(index_exports, {
   zh: () => zh
 });
 module.exports = __toCommonJS(index_exports);
-var React15 = __toESM(require("react"), 1);
+var React16 = __toESM(require("react"), 1);
 
 // vendor/dsh-cloud/client-src/transfer-locales.js
 var transferZh = {
-  "handoff.toLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
-  "handoff.toLocalShort": "\u53D6\u56DE\u5FEB\u7167\u2026",
-  "handoff.toCloud": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167\u2026",
+  "handoff.toLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4ED3\u5E93\u7248\u672C",
+  "handoff.toLocalShort": "\u53D6\u56DE\u7248\u672C\u2026",
+  "handoff.toCloud": "\u4FDD\u5B58\u4ED3\u5E93\u7248\u672C\u2026",
   "handoff.menuAriaSandbox": "\u4E91\u7AEF\u6C99\u7BB1\u64CD\u4F5C",
-  "handoff.menuAriaLocal": "\u4E91\u7AEF\u534F\u540C\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
-  "handoff.modalLocalTitle": "\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
-  "handoff.modalCloudTitle": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.menuAriaLocal": "\u4E91\u7AEF\u534F\u540C\uFF08\u672C\u673A\u8FD0\u884C\uFF09\u64CD\u4F5C",
+  "handoff.modalLocalTitle": "\u53D6\u56DE\u4ED3\u5E93\u7248\u672C",
+  "handoff.modalCloudTitle": "\u4FDD\u5B58\u4ED3\u5E93\u7248\u672C",
   "handoff.targetRepo": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
   "handoff.targetRepoPlaceholder": "\u4F8B\u5982\uFF1A/path/to/my-app",
-  "handoff.snapshotId": "\u5FEB\u7167\u7F16\u53F7",
-  "handoff.snapshotPlaceholder": "\u7C98\u8D34\u4E0A\u4F20\u65F6\u6536\u5230\u7684\u5FEB\u7167\u7F16\u53F7",
+  "handoff.snapshotId": "\u7248\u672C\u7F16\u53F7",
+  "handoff.snapshotPlaceholder": "\u7C98\u8D34\u4E0A\u4F20\u65F6\u6536\u5230\u7684\u7248\u672C\u7F16\u53F7",
   "handoff.buildCommand": "\u672C\u5730\u6784\u5EFA\u547D\u4EE4\uFF08\u53EF\u9009\uFF09",
   "handoff.buildCommandPlaceholder": "\u4F8B\u5982\uFF1Anpm test\uFF08\u53EF\u7559\u7A7A\uFF09",
   "handoff.confirm": "\u5F00\u59CB\u4F20\u8F93",
   "handoff.cancel": "\u53D6\u6D88",
-  "handoff.success": "\u4ED3\u5E93\u5FEB\u7167\u5DF2\u4FDD\u5B58\u3002\u8BF7\u4FDD\u7559\u7F16\u53F7\uFF0C\u5728\u76EE\u6807\u8BBE\u5907\u9009\u62E9\u300C\u4ECE\u4E91\u7AEF\u53D6\u56DE\u300D\u5E76\u7C98\u8D34\u7F16\u53F7\u3002\u539F\u4F1A\u8BDD\u4ECD\u4FDD\u7559\u5728\u672C\u673A\u3002",
-  "handoff.failed": "\u5FEB\u7167\u4F20\u8F93\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u6240\u9009\u5DE5\u4F5C\u7A7A\u95F4\u548C\u4ED3\u5E93\u72B6\u6001\u3002",
+  "handoff.success": "\u5DF2\u4FDD\u5B58\u3002\u5728\u76EE\u6807\u8BBE\u5907\u9009\u300C\u4ECE\u4E91\u7AEF\u53D6\u56DE\u300D\u7C98\u8D34\u4E0B\u65B9\u7F16\u53F7\uFF0C\u539F\u4F1A\u8BDD\u4FDD\u7559\u3002",
+  "handoff.failed": "\u65E0\u6CD5\u4F20\u8F93\u7248\u672C\uFF0C\u8BF7\u68C0\u67E5\u6240\u9009\u5DE5\u4F5C\u533A\u548C\u4ED3\u5E93\u72B6\u6001\u3002",
   "bundle.export": "\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF",
   "bundle.import": "\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730",
   "bundle.panelToggle": "\u4F20\u8F93\u4F1A\u8BDD",
   "bundle.panelAction": "\u4F20\u8F93\u4F1A\u8BDD\u2026",
   "bundle.modalTitle": "\u4F20\u8F93\u4F1A\u8BDD",
-  "bundle.modalExportDesc": "\u4FDD\u5B58\u5F53\u524D\u5BF9\u8BDD\u526F\u672C\u81F3\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
-  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u5730\u72EC\u7ACB\u4F1A\u8BDD",
+  "bundle.modalExportDesc": "\u4FDD\u5B58\u5F53\u524D\u4F1A\u8BDD\u526F\u672C\u5230\u4E91\u7AEF\u5DE5\u4F5C\u533A",
+  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u4F1A\u8BDD\u4FDD\u5B58\u4E3A\u672C\u5730\u72EC\u7ACB\u4F1A\u8BDD",
   "bundle.cloudSessionId": "\u4E91\u7AEF\u4F1A\u8BDD ID\uFF08\u53EF\u9009\uFF09",
   "bundle.cloudSessionPlaceholder": "\u7559\u7A7A\u9ED8\u8BA4\u4F7F\u7528\u5F53\u524D\u4E91\u7AEF\u4F1A\u8BDD",
   "bundle.bundleId": "\u4F1A\u8BDD\u526F\u672C ID\uFF08\u53EF\u9009\uFF09",
   "bundle.bundleIdPlaceholder": "\u586B\u5199\u540E\u4F18\u5148\u8BFB\u53D6\u8BE5\u526F\u672C",
   "bundle.targetWorkspace": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939\uFF08\u53EF\u9009\uFF09",
-  "bundle.targetWorkspacePlaceholder": "\u7559\u7A7A\u5219\u4E0D\u7ED1\u5B9A\u5DE5\u4F5C\u76EE\u5F55",
+  "bundle.targetWorkspacePlaceholder": "\u7559\u7A7A\u5219\u4E0D\u5173\u8054\u6587\u4EF6\u5939",
   "bundle.confirmExport": "\u5F00\u59CB\u4F20\u8F93",
   "bundle.confirmImport": "\u5F00\u59CB\u4F20\u8F93",
   "bundle.exportSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF\uFF1A{id}",
   "bundle.importSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730\uFF1A{id}",
-  "bundle.failed": "\u4F20\u8F93\u5931\u8D25\uFF1A{error}",
+  "bundle.failed": "\u65E0\u6CD5\u4F20\u8F93\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "transfer.titleToCloud": "\u4F20\u8F93\u5230\u4E91\u7AEF",
   "transfer.titleToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE",
   "transfer.modeLabel": "\u4F20\u8F93\u65B9\u5F0F",
-  "transfer.modeLiveTitle": "\u4ED3\u5E93\u5FEB\u7167",
-  "transfer.modeLiveToCloudDesc": "\u4EC5\u4FDD\u5B58\u4ED3\u5E93\u6539\u52A8\u5FEB\u7167\uFF0C\u4E0D\u79FB\u52A8\u5F53\u524D\u5BF9\u8BDD",
-  "transfer.modeLiveToLocalDesc": "\u6309\u7F16\u53F7\u6062\u590D\u5FEB\u7167\u81F3\u65E0\u6539\u52A8\u7684\u540C\u57FA\u7EBF\u4ED3\u5E93",
+  "transfer.modeLiveTitle": "\u4ED3\u5E93\u7248\u672C",
+  "transfer.modeLiveToCloudDesc": "\u4EC5\u4FDD\u5B58\u4ED3\u5E93\u6539\u52A8\uFF0C\u4E0D\u79FB\u52A8\u5F53\u524D\u4F1A\u8BDD",
+  "transfer.modeLiveToLocalDesc": "\u6309\u7F16\u53F7\u6062\u590D\u5230\u540C\u63D0\u4EA4\u4E14\u65E0\u6539\u52A8\u7684\u4ED3\u5E93",
   "transfer.modeCopyTitle": "\u590D\u5236\u4F1A\u8BDD",
-  "transfer.modeCopyToCloudDesc": "\u590D\u5236\u5BF9\u8BDD\u5386\u53F2\u4E0E\u9644\u4EF6\uFF0C\u539F\u4F1A\u8BDD\u4FDD\u7559",
-  "transfer.modeCopyToLocalDesc": "\u62C9\u53D6\u5386\u53F2\u4E0E\u9644\u4EF6\u5E76\u65B0\u5EFA\u672C\u5730\u4F1A\u8BDD",
+  "transfer.modeCopyToCloudDesc": "\u590D\u5236\u4F1A\u8BDD\u5386\u53F2\u4E0E\u9644\u4EF6\uFF0C\u539F\u4F1A\u8BDD\u4FDD\u7559",
+  "transfer.modeCopyToLocalDesc": "\u53D6\u56DE\u5386\u53F2\u4E0E\u9644\u4EF6\u5E76\u65B0\u5EFA\u672C\u5730\u4F1A\u8BDD",
   "transfer.repoFolderLabel": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
   "transfer.repoFolderPlaceholder": "\u9009\u62E9\u6216\u8F93\u5165\u672C\u5730\u6587\u4EF6\u5939\u8DEF\u5F84",
   "transfer.browse": "\u6D4F\u89C8\u2026",
   "transfer.advancedOptions": "\u9AD8\u7EA7\u9009\u9879",
-  "transfer.advancedLiveToCloudHint": "\u5FEB\u7167\u6709\u65F6\u6548\u6027\uFF0C\u9700\u76F8\u540C\u57FA\u7EBF\u63D0\u4EA4",
-  "transfer.advancedCopyToCloudHint": "\u4FDD\u5B58\u81F3\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u4E0D\u542B\u4ED3\u5E93\u6587\u4EF6",
-  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
-  "handoff.restore": "\u6062\u590D\u4ED3\u5E93\u5FEB\u7167",
+  "transfer.advancedLiveToCloudHint": "\u7248\u672C\u4F1A\u8FC7\u671F\uFF0C\u4E14\u5FC5\u987B\u57FA\u4E8E\u540C\u4E00\u63D0\u4EA4",
+  "transfer.advancedCopyToCloudHint": "\u4FDD\u5B58\u5230\u5F53\u524D\u5DE5\u4F5C\u533A\uFF0C\u4E0D\u542B\u4ED3\u5E93\u6587\u4EF6",
+  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E91\u7AEF\u5DE5\u4F5C\u533A",
+  "handoff.restore": "\u6062\u590D\u4ED3\u5E93\u7248\u672C",
   "handoff.restoring": "\u6062\u590D\u4E2D\u2026",
-  "handoff.stage": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.stage": "\u4FDD\u5B58\u4ED3\u5E93\u7248\u672C",
   "handoff.staging": "\u4FDD\u5B58\u4E2D\u2026",
-  "handoff.applied": "\u5FEB\u7167\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u5F53\u524D\u5BF9\u8BDD\u4FDD\u6301\u539F\u4F4D\u3002",
-  "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u5B58\u5728\u672C\u5730\u4FEE\u6539\u6216\u57FA\u7EBF\u4E0D\u540C\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002",
-  "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u672A\u901A\u8FC7\u3002",
-  "transfer.changed": "\u8D26\u53F7\u6216\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F20\u8F93\u7A97\u53E3\u3002",
+  "handoff.applied": "\u7248\u672C\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u5F53\u524D\u4F1A\u8BDD\u4FDD\u6301\u539F\u4F4D\u3002",
+  "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u6709\u672C\u5730\u4FEE\u6539\u6216\u63D0\u4EA4\u4E0D\u4E00\u81F4\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002\u8BF7\u6E05\u7406\u4FEE\u6539\u6216\u5207\u6362\u63D0\u4EA4\u540E\u91CD\u8BD5\u3002",
+  "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u672A\u901A\u8FC7\uFF0C\u8BF7\u67E5\u770B\u6784\u5EFA\u8F93\u51FA\u5E76\u4FEE\u590D\u3002",
+  "transfer.changed": "\u8D26\u53F7\u6216\u5DE5\u4F5C\u533A\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F20\u8F93\u7A97\u53E3\u3002",
   "bundle.exporting": "\u590D\u5236\u4E2D\u2026",
   "bundle.importing": "\u53D6\u56DE\u4E2D\u2026",
   "bundle.unconfirmed": "\u672A\u80FD\u786E\u8BA4\u4F1A\u8BDD\u526F\u672C\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u524D\u5F80\u76EE\u6807\u4F4D\u7F6E\u6838\u5BF9\u3002",
-  "bundle.saved": "\u5386\u53F2\u8BB0\u5F55\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u5176\u4ED6\u8BBE\u5907\u53D6\u56DE\u4F1A\u8BDD\u3002",
+  "bundle.saved": "\u4F1A\u8BDD\u5386\u53F2\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u5176\u4ED6\u8BBE\u5907\u53D6\u56DE\u4F1A\u8BDD\u3002",
   "bundle.sessionId": "\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
   "bundle.copyId": "\u4F1A\u8BDD\u526F\u672C\u7F16\u53F7",
   "bundle.chooseId": "\u586B\u5199\u4F1A\u8BDD\u7F16\u53F7\u6216\u526F\u672C\u7F16\u53F7",
@@ -4134,39 +4134,39 @@ var transferZh = {
   "transfer.switchingToLocal": "\u6B63\u5728\u5207\u6362\u56DE\u672C\u673A\u2026",
   "transfer.switchedToLocal": "\u5DF2\u5207\u6362\u56DE\u672C\u673A\uFF0C\u53EF\u7EE7\u7EED\u5BF9\u8BDD",
   "transfer.switchedToLocalWithCode": "\u5DF2\u5207\u6362\u56DE\u672C\u673A\u5E76\u540C\u6B65\u4E91\u7AEF\u4EE3\u7801\u6539\u52A8",
-  "transfer.switchWorkspaceConflict": "\u672C\u5730\u9879\u76EE\u76EE\u5F55\u5B58\u5728\u672A\u540C\u6B65\u7684\u5E76\u53D1\u6539\u52A8\uFF0C\u5DF2\u963B\u6B62\u8986\u76D6\u4EE5\u4FDD\u62A4\u4EE3\u7801",
+  "transfer.switchWorkspaceConflict": "\u672C\u5730\u6587\u4EF6\u6709\u672A\u540C\u6B65\u6539\u52A8\uFF0C\u5DF2\u505C\u6B62\u5207\u6362\u4EE5\u4FDD\u62A4\u4EE3\u7801\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u540C\u6B65\u540E\u91CD\u8BD5\u3002",
   "transfer.switchWorkspaceTooLarge": "\u9879\u76EE\u6E90\u7801\u4F53\u79EF\u6216\u6587\u4EF6\u6570\u8D85\u51FA\u4E91\u7AEF\u540C\u6B65\u4E0A\u9650\uFF0832 MB / 5000 \u6587\u4EF6\uFF09",
-  "transfer.switchWorkspaceUnsupported": "\u5F53\u524D\u4E91\u7AEF\u8282\u70B9\u4E0D\u652F\u6301\u9879\u76EE\u4EE3\u7801\u540C\u6B65\uFF0C\u8BF7\u5347\u7EA7\u8282\u70B9\u540E\u518D\u8FC1\u79FB\u4EE3\u7801\u9879\u76EE",
+  "transfer.switchWorkspaceUnsupported": "\u5F53\u524D\u670D\u52A1\u5668\u4E0D\u652F\u6301\u9879\u76EE\u4EE3\u7801\u540C\u6B65\uFF0C\u8BF7\u5347\u7EA7\u670D\u52A1\u5668\u540E\u91CD\u8BD5\u3002",
   "transfer.switchConfirming": "\u6B63\u5728\u786E\u8BA4\u5207\u6362\u7ED3\u679C\u2026",
   "transfer.switchCommittedOpenFailed": "\u5207\u6362\u5DF2\u5B8C\u6210\uFF0C\u4F46\u81EA\u52A8\u6253\u5F00\u4F1A\u8BDD\u5931\u8D25\uFF0C\u8BF7\u4ECE\u5217\u8868\u6253\u5F00",
-  "transfer.switchBridgeUnavailable": "\u5F53\u524D\u73AF\u5883\u672A\u542F\u7528\u7EDF\u4E00\u5207\u6362\u901A\u9053",
-  "transfer.switchFailed": "\u5207\u6362\u5931\u8D25\uFF1A{error}",
-  "transfer.switchBlockedActiveGroup": "\u8BE5\u961F\u53CB\u4ECD\u5173\u8054\u6D3B\u8DC3\u7FA4\u7EC4\uFF0C\u8BF7\u5148\u6682\u505C\u6216\u79FB\u51FA\u7FA4\u7EC4\u540E\u518D\u5207\u6362",
+  "transfer.switchBridgeUnavailable": "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5728\u4E91\u7AEF\u4E0E\u672C\u673A\u95F4\u5207\u6362",
+  "transfer.switchFailed": "\u65E0\u6CD5\u5207\u6362\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "transfer.switchBlockedActiveGroup": "\u8BE5\u961F\u53CB\u4ECD\u5728\u8FDB\u884C\u4E2D\u7684\u7FA4\u804A\u91CC\uFF0C\u8BF7\u5148\u6682\u505C\u6216\u79FB\u51FA\u7FA4\u804A\u540E\u518D\u5207\u6362",
   "transfer.switchBlockedActiveWorker": "\u8BE5\u961F\u53CB\u6709\u8FDB\u884C\u4E2D\u7684\u540E\u53F0\u4EFB\u52A1\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u6216\u505C\u6B62\u540E\u518D\u5207\u6362",
-  "transfer.switchBlockedActiveSideChat": "\u8BE5\u961F\u53CB\u5B58\u5728\u672A\u5173\u95ED\u7684\u652F\u7EBF\u5BF9\u8BDD\uFF0C\u8BF7\u5148\u5173\u95ED\u540E\u518D\u5207\u6362",
-  "transfer.switchBlockedUnsupportedConsumer": "\u8BE5\u961F\u53CB\u7ED1\u5B9A\u4E86\u6682\u4E0D\u652F\u6301\u8DE8\u7AEF\u8FC1\u79FB\u7684\u6E20\u9053\u6D88\u8D39\u8005\uFF0C\u8BF7\u5148\u89E3\u7ED1\u540E\u518D\u5207\u6362",
-  "transfer.switchBlockedPlaintextSecret": "\u68C0\u6D4B\u5230\u672A\u52A0\u5BC6\u5BC6\u94A5\u5185\u5BB9\uFF0C\u5DF2\u963B\u6B62\u672C\u6B21\u5207\u6362\u4EE5\u4FDD\u62A4\u5B89\u5168",
-  "transfer.switchDigestMismatch": "\u5207\u6362\u8BF7\u6C42\u6458\u8981\u51B2\u7A81\uFF0C\u8BF7\u91CD\u8BD5",
-  "transfer.switchStaleEpoch": "\u8FD0\u884C\u5BBF\u4E3B\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u5DF2\u81EA\u52A8\u5237\u65B0\u8DEF\u7531\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  "transfer.switchVerificationFailed": "\u76EE\u6807\u5BBF\u4E3B\u9A8C\u771F\u672A\u901A\u8FC7\uFF0C\u5DF2\u7559\u5728\u539F\u5BBF\u4E3B\u7EE7\u7EED\u8FD0\u884C",
-  "transfer.switchApprovalAlreadyConsumed": "\u8BE5\u4E00\u6B21\u6027\u5BA1\u6279\u5DF2\u88AB\u6D88\u8D39\uFF0C\u65E0\u6CD5\u91CD\u590D\u6267\u884C",
-  "transfer.switchApprovalDigestMismatch": "\u5F85\u6267\u884C\u52A8\u4F5C\u4E0E\u5BA1\u6279\u6458\u8981\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u62D2\u7EDD\u6267\u884C",
+  "transfer.switchBlockedActiveSideChat": "\u8BE5\u961F\u53CB\u5B58\u5728\u672A\u5173\u95ED\u7684\u652F\u7EBF\u4F1A\u8BDD\uFF0C\u8BF7\u5148\u5173\u95ED\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedUnsupportedConsumer": "\u8BE5\u961F\u53CB\u8FDE\u63A5\u4E86\u6682\u4E0D\u652F\u6301\u8DE8\u7AEF\u8FC1\u79FB\u7684\u6D88\u606F\u6E20\u9053\uFF0C\u8BF7\u5148\u65AD\u5F00\u540E\u518D\u5207\u6362",
+  "transfer.switchBlockedPlaintextSecret": "\u68C0\u6D4B\u5230\u672A\u52A0\u5BC6\u7684\u654F\u611F\u4FE1\u606F\uFF0C\u5DF2\u963B\u6B62\u5207\u6362\u3002\u8BF7\u79FB\u9664\u6216\u52A0\u5BC6\u540E\u518D\u8BD5\u3002",
+  "transfer.switchDigestMismatch": "\u5207\u6362\u8BF7\u6C42\u9A8C\u8BC1\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "transfer.switchStaleEpoch": "\u8FD0\u884C\u73AF\u5883\u5DF2\u53D8\u5316\uFF0C\u5DF2\u81EA\u52A8\u5237\u65B0\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
+  "transfer.switchVerificationFailed": "\u76EE\u6807\u73AF\u5883\u9A8C\u8BC1\u672A\u901A\u8FC7\uFF0C\u5DF2\u7559\u5728\u539F\u73AF\u5883\u7EE7\u7EED\u8FD0\u884C",
+  "transfer.switchApprovalAlreadyConsumed": "\u8BE5\u4E00\u6B21\u6027\u6388\u6743\u5DF2\u4F7F\u7528\uFF0C\u65E0\u6CD5\u91CD\u590D\u6267\u884C",
+  "transfer.switchApprovalDigestMismatch": "\u5F85\u6267\u884C\u64CD\u4F5C\u4E0E\u5DF2\u6279\u51C6\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u62D2\u7EDD\u6267\u884C",
   "transfer.switchApprovalExpired": "\u5BA1\u6279\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4",
-  "transfer.switchStandingGrantRevoked": "\u6301\u4E45\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u5DF2\u505C\u6B62\u540E\u7EED\u5199\u5165",
-  "transfer.switchGroupDeliveryDuplicate": "\u91CD\u590D\u7684\u7FA4\u7EC4\u6295\u9012\u5DF2\u81EA\u52A8\u53BB\u91CD",
+  "transfer.switchStandingGrantRevoked": "\u6388\u6743\u5DF2\u64A4\u9500\uFF0C\u5DF2\u505C\u6B62\u540E\u7EED\u5199\u5165\u3002",
+  "transfer.switchGroupDeliveryDuplicate": "\u91CD\u590D\u7684\u7FA4\u7EC4\u6D88\u606F\u5DF2\u81EA\u52A8\u5408\u5E76",
   "transfer.switchFailoverDisabled": "\u672A\u542F\u7528\u4E91\u7AEF\u81EA\u52A8\u63A5\u7BA1",
-  "transfer.switchFailoverGraceNotElapsed": "\u79BB\u7EBF\u5BBD\u9650\u671F\u5C1A\u672A\u7ED3\u675F\uFF0C\u6682\u4E0D\u53EF\u63A5\u7BA1",
-  "transfer.switchFailoverPolicyConflict": "\u81EA\u52A8\u63A5\u7BA1\u4E0E\u65AD\u7F51\u672C\u673A\u6743\u5A01\u6267\u884C\u4E0D\u53EF\u540C\u65F6\u5F00\u542F",
-  "transfer.switchChannelNotTakeoverEligible": "\u5B58\u5728\u672A\u63A5\u5165\u53D7\u63A7\u7F51\u5173\u7684\u957F\u8FDE\u63A5\u6E20\u9053\uFF0C\u65E0\u6CD5\u542F\u7528\u81EA\u52A8\u63A5\u7BA1",
-  "transfer.switchOutboundPendingReconcile": "\u5B58\u5728\u7ED3\u679C\u672A\u77E5\u7684\u5916\u90E8\u6D88\u606F\u53D1\u9001\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\uFF0C\u8BF7\u5148\u4EBA\u5DE5\u5BF9\u8D26",
+  "transfer.switchFailoverGraceNotElapsed": "\u672C\u673A\u79BB\u7EBF\u65F6\u95F4\u5C1A\u672A\u8D85\u8FC7\u5BBD\u9650\u671F\uFF0C\u6682\u4E0D\u53EF\u7531\u4E91\u7AEF\u63A5\u7BA1",
+  "transfer.switchFailoverPolicyConflict": "\u81EA\u52A8\u63A5\u7BA1\u4E0E\u79BB\u7EBF\u65F6\u7531\u672C\u673A\u7EE7\u7EED\u6267\u884C\u4E0D\u53EF\u540C\u65F6\u5F00\u542F",
+  "transfer.switchChannelNotTakeoverEligible": "\u6709\u6D88\u606F\u6E20\u9053\u4E0D\u652F\u6301\u4E91\u7AEF\u63A5\u7BA1\uFF0C\u65E0\u6CD5\u542F\u7528\u81EA\u52A8\u63A5\u7BA1",
+  "transfer.switchOutboundPendingReconcile": "\u5916\u90E8\u6D88\u606F\u53D1\u9001\u7ED3\u679C\u672A\u77E5\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\uFF0C\u8BF7\u624B\u52A8\u786E\u8BA4\u3002",
   "failover.takenOver": "\u672C\u673A\u79BB\u7EBF\u540E\u5DF2\u7531\u4E91\u7AEF\u63A5\u7BA1\u8FD0\u884C",
-  "failover.staleEpochReconverged": "\u8FD0\u884C\u5BBF\u4E3B\u4EE3\u6B21\u5DF2\u66F4\u65B0\uFF0C\u5DF2\u81EA\u52A8\u6536\u655B\u5230\u6700\u65B0\u6743\u5A01\u5BBF\u4E3B",
-  "failover.reconcilePending": "\u79BB\u7EBF\u671F\u95F4\u6709\u5F85\u540C\u6B65\u4E0E\u548C\u89E3\u7684\u6539\u52A8",
+  "failover.staleEpochReconverged": "\u8FD0\u884C\u73AF\u5883\u5DF2\u66F4\u65B0\uFF0C\u5DF2\u81EA\u52A8\u5207\u6362\u5230\u6700\u65B0\u8FD0\u884C\u4F4D\u7F6E",
+  "failover.reconcilePending": "\u79BB\u7EBF\u671F\u95F4\u6709\u6539\u52A8\u5F85\u540C\u6B65\u548C\u786E\u8BA4",
   "failover.pendingDrafts": "{count} \u6761\u79BB\u7EBF\u8349\u7A3F\u5F85\u540C\u6B65",
-  "failover.pendingConflicts": "{count} \u5904\u5185\u5BB9\u51B2\u7A81\u5F85\u548C\u89E3",
-  "failover.outboundPendingReconcile": "\u6709 {count} \u6761\u5916\u90E8\u6D88\u606F\u7ED3\u679C\u672A\u77E5\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\u7B49\u5F85\u5BF9\u8D26",
+  "failover.pendingConflicts": "{count} \u5904\u5185\u5BB9\u51B2\u7A81\u5F85\u5904\u7406",
+  "failover.outboundPendingReconcile": "\u6709 {count} \u6761\u5916\u90E8\u6D88\u606F\u53D1\u9001\u7ED3\u679C\u672A\u77E5\uFF0C\u5DF2\u6682\u505C\u81EA\u52A8\u91CD\u53D1\uFF0C\u8BF7\u624B\u52A8\u786E\u8BA4",
   "transfer.managedBotUnsupported": "\u5927\u80A5\u9C7C\u961F\u53CB\u5F53\u524D\u5728\u672C\u5730\u8FD0\u884C\uFF0C\u6682\u4E0D\u652F\u6301\u76F4\u63A5\u5207\u6362\u4E91\u7AEF",
-  "sessionEnv.switchToCloud": "\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1",
+  "sessionEnv.switchToCloud": "\u5207\u6362\u5230\u4E91\u7AEF",
   "sessionEnv.switchingToCloud": "\u6B63\u5728\u5207\u6362\u5230\u4E91\u7AEF\u6C99\u7BB1\u2026",
   "sessionEnv.switchToLocal": "\u5207\u6362\u56DE\u672C\u673A",
   "sessionEnv.switchingToLocal": "\u6B63\u5728\u5207\u6362\u56DE\u672C\u673A\u2026",
@@ -4179,9 +4179,9 @@ var transferZh = {
   "machine.offlineGroup": "\u79BB\u7EBF",
   "machine.sshSection": "SSH \u8FDC\u7A0B",
   "machine.justNow": "\u521A\u521A",
-  "machine.minutesAgo": "{n}\u5206\u949F\u524D",
-  "machine.hoursAgo": "{n}\u5C0F\u65F6\u524D",
-  "machine.daysAgo": "{n}\u5929\u524D",
+  "machine.minutesAgo": "{n} \u5206\u949F\u524D",
+  "machine.hoursAgo": "{n} \u5C0F\u65F6\u524D",
+  "machine.daysAgo": "{n} \u5929\u524D",
   "account.signingIn": "\u767B\u5F55\u4E2D\u2026",
   "account.signingOut": "\u9000\u51FA\u4E2D\u2026",
   "account.connectingServer": "\u8FDE\u63A5\u4E2D\u2026",
@@ -4190,7 +4190,7 @@ var transferZh = {
   "account.subRedeeming": "\u6FC0\u6D3B\u4E2D\u2026",
   "account.foreignReplacing": "\u5207\u6362\u4E2D\u2026",
   "account.repairingDevice": "\u4FEE\u590D\u4E2D\u2026",
-  "account.linkedAdding": "\u767B\u8BB0\u4E2D\u2026",
+  "account.linkedAdding": "\u6DFB\u52A0\u4E2D\u2026",
   "launcher.working": "\u5904\u7406\u4E2D\u2026"
 };
 var transferEn = {
@@ -4209,34 +4209,34 @@ var transferEn = {
   "handoff.buildCommandPlaceholder": "e.g. npm test",
   "handoff.confirm": "Start transfer",
   "handoff.cancel": "Cancel",
-  "handoff.success": "Snapshot saved. Keep this ID and use Retrieve from cloud on the destination. The conversation stays here.",
-  "handoff.failed": "Snapshot transfer failed. Check the workspace and repository.",
+  "handoff.success": "Saved. On the destination device, choose Retrieve from cloud and paste the ID below. This session stays here.",
+  "handoff.failed": "Couldn\u2019t transfer the snapshot. Check the workspace and repository.",
   "bundle.export": "Copy session to cloud",
   "bundle.import": "Copy session to local",
   "bundle.panelToggle": "Transfer session",
   "bundle.panelAction": "Transfer session\u2026",
   "bundle.modalTitle": "Transfer session",
-  "bundle.modalExportDesc": "Save a copy of this conversation to cloud",
-  "bundle.modalImportDesc": "Save this cloud conversation locally",
+  "bundle.modalExportDesc": "Save a copy of this session to the cloud workspace",
+  "bundle.modalImportDesc": "Save this cloud session locally",
   "bundle.cloudSessionId": "Cloud session ID (optional)",
   "bundle.cloudSessionPlaceholder": "Defaults to active cloud session",
   "bundle.bundleId": "Session copy ID (optional)",
   "bundle.bundleIdPlaceholder": "If provided, this copy takes precedence",
   "bundle.targetWorkspace": "Local repository folder (optional)",
-  "bundle.targetWorkspacePlaceholder": "Leave empty for no working directory",
+  "bundle.targetWorkspacePlaceholder": "Leave empty to skip linking a folder",
   "bundle.confirmExport": "Start transfer",
   "bundle.confirmImport": "Start transfer",
   "bundle.exportSuccess": "Copied session to cloud: {id}",
   "bundle.importSuccess": "Copied session to local: {id}",
-  "bundle.failed": "Transfer failed: {error}",
+  "bundle.failed": "Couldn\u2019t transfer. Try again.",
   "transfer.titleToCloud": "Transfer to cloud",
   "transfer.titleToLocal": "Retrieve from cloud",
   "transfer.modeLabel": "Transfer mode",
   "transfer.modeLiveTitle": "Repository snapshot",
-  "transfer.modeLiveToCloudDesc": "Snapshot repo changes without moving this chat",
-  "transfer.modeLiveToLocalDesc": "Restore snapshot by ID into a clean matching repo",
+  "transfer.modeLiveToCloudDesc": "Save repo changes only without moving this session",
+  "transfer.modeLiveToLocalDesc": "Restore by ID into a clean repo on the same commit",
   "transfer.modeCopyTitle": "Copy session",
-  "transfer.modeCopyToCloudDesc": "Copy history and attachments; original stays",
+  "transfer.modeCopyToCloudDesc": "Copy session history and attachments; original stays",
   "transfer.modeCopyToLocalDesc": "Retrieve history and attachments as a local session",
   "transfer.repoFolderLabel": "Local repository folder",
   "transfer.repoFolderPlaceholder": "Choose or enter a local folder path",
@@ -4249,14 +4249,14 @@ var transferEn = {
   "handoff.restoring": "Restoring\u2026",
   "handoff.stage": "Save snapshot",
   "handoff.staging": "Saving\u2026",
-  "handoff.applied": "Snapshot restored to {path}. Your conversation stays where it is.",
-  "handoff.conflict": "The repository has local changes or a different base. No files were changed.",
-  "handoff.buildFailed": "Files restored to {path}, but the build failed.",
+  "handoff.applied": "Snapshot restored to {path}. Your session stays where it is.",
+  "handoff.conflict": "The repo has local changes or a different commit. No files changed. Clean up changes or switch commits and try again.",
+  "handoff.buildFailed": "Files restored to {path}, but the build failed. Check the build output and fix the errors.",
   "transfer.changed": "The account or workspace changed. Reopen the transfer dialog.",
   "bundle.exporting": "Copying\u2026",
   "bundle.importing": "Retrieving\u2026",
   "bundle.unconfirmed": "Could not confirm the session copy. Check the destination.",
-  "bundle.saved": "History and attachments saved. Use this ID to retrieve the conversation on another computer.",
+  "bundle.saved": "Session history and attachments saved. Use this ID to retrieve the session on another device.",
   "bundle.sessionId": "Cloud session ID",
   "bundle.copyId": "Session copy ID",
   "bundle.chooseId": "Enter a session ID or a copy ID",
@@ -4269,39 +4269,39 @@ var transferEn = {
   "transfer.switchingToLocal": "Switching back to local\u2026",
   "transfer.switchedToLocal": "Switched back to local",
   "transfer.switchedToLocalWithCode": "Switched back to local and synced cloud code changes",
-  "transfer.switchWorkspaceConflict": "Local project files changed while in cloud; switch stopped to protect local changes",
+  "transfer.switchWorkspaceConflict": "Local project files have unsynced changes. Switching stopped to protect your code. Commit or sync them and try again.",
   "transfer.switchWorkspaceTooLarge": "Project source exceeds cloud workspace sync limit (32 MB / 5000 files)",
-  "transfer.switchWorkspaceUnsupported": "This cloud node does not support project code sync; upgrade the node to migrate code workspaces",
+  "transfer.switchWorkspaceUnsupported": "This server doesn\u2019t support project code sync. Upgrade the server and try again.",
   "transfer.switchConfirming": "Confirming switch result\u2026",
   "transfer.switchCommittedOpenFailed": "Switch completed, but opening the session failed. Open it from the list.",
-  "transfer.switchBridgeUnavailable": "Unified switch bridge is unavailable in this environment",
-  "transfer.switchFailed": "Switch failed: {error}",
-  "transfer.switchBlockedActiveGroup": "This teammate belongs to an active group. Pause or remove it from the group before switching.",
+  "transfer.switchBridgeUnavailable": "Switching between cloud and local isn\u2019t available in this environment",
+  "transfer.switchFailed": "Couldn\u2019t switch. Try again.",
+  "transfer.switchBlockedActiveGroup": "This teammate is in an active group chat. Pause or remove it from the group chat before switching.",
   "transfer.switchBlockedActiveWorker": "This teammate has active background workers. Wait for completion or stop them before switching.",
-  "transfer.switchBlockedActiveSideChat": "This teammate has active side chats. Close them before switching.",
-  "transfer.switchBlockedUnsupportedConsumer": "This teammate has an active channel consumer that cannot migrate yet. Disconnect it before switching.",
-  "transfer.switchBlockedPlaintextSecret": "Plaintext secret material was detected. Switch blocked for safety.",
-  "transfer.switchDigestMismatch": "Switch request digest mismatch. Please retry.",
-  "transfer.switchStaleEpoch": "Host placement epoch changed. Routing refreshed automatically; please try again.",
-  "transfer.switchVerificationFailed": "Target host verification failed. Remaining on the source host.",
-  "transfer.switchApprovalAlreadyConsumed": "This one-time approval was already consumed.",
-  "transfer.switchApprovalDigestMismatch": "Action digest does not match the approved request.",
-  "transfer.switchApprovalExpired": "Approval expired. Please confirm again.",
-  "transfer.switchStandingGrantRevoked": "Standing grant was revoked; further writes were stopped.",
-  "transfer.switchGroupDeliveryDuplicate": "Duplicate group delivery was deduplicated.",
+  "transfer.switchBlockedActiveSideChat": "This teammate has open side sessions. Close them before switching",
+  "transfer.switchBlockedUnsupportedConsumer": "This teammate is connected to a message channel that can\u2019t migrate yet. Disconnect it before switching",
+  "transfer.switchBlockedPlaintextSecret": "Unencrypted sensitive data was found, so the switch was blocked. Remove or encrypt it and try again.",
+  "transfer.switchDigestMismatch": "The switch request couldn\u2019t be verified. Try again.",
+  "transfer.switchStaleEpoch": "The runtime environment changed. Routing refreshed automatically; try again later",
+  "transfer.switchVerificationFailed": "Target environment verification failed. Staying on the current environment",
+  "transfer.switchApprovalAlreadyConsumed": "This one-time approval was already used",
+  "transfer.switchApprovalDigestMismatch": "The action doesn\u2019t match the approved request. Execution was denied",
+  "transfer.switchApprovalExpired": "Approval expired. Confirm again.",
+  "transfer.switchStandingGrantRevoked": "Authorization was revoked, so further writes stopped.",
+  "transfer.switchGroupDeliveryDuplicate": "Duplicate group messages were merged automatically",
   "transfer.switchFailoverDisabled": "Cloud auto-failover is disabled.",
-  "transfer.switchFailoverGraceNotElapsed": "Offline grace period has not elapsed yet.",
-  "transfer.switchFailoverPolicyConflict": "Auto-failover cannot be enabled alongside offline local authoritative execution.",
-  "transfer.switchChannelNotTakeoverEligible": "A persistent channel lacks managed gateway or exclusive consumer support for takeover.",
-  "transfer.switchOutboundPendingReconcile": "External send outcome is unknown. Automatic retry is paused pending manual reconciliation.",
+  "transfer.switchFailoverGraceNotElapsed": "The offline grace period hasn\u2019t ended yet. Cloud takeover isn\u2019t available yet",
+  "transfer.switchFailoverPolicyConflict": "Auto-failover can\u2019t be enabled together with offline local execution",
+  "transfer.switchChannelNotTakeoverEligible": "A message channel doesn\u2019t support cloud takeover, so auto-failover can\u2019t be enabled",
+  "transfer.switchOutboundPendingReconcile": "External message send result is unknown. Auto-retry is paused until you confirm.",
   "failover.takenOver": "Taken over by cloud while local was offline",
-  "failover.staleEpochReconverged": "Host placement epoch changed; automatically converged to the authoritative host",
-  "failover.reconcilePending": "Offline changes are pending sync and reconciliation",
+  "failover.staleEpochReconverged": "The runtime environment was updated. Switched automatically to the current active environment",
+  "failover.reconcilePending": "Changes made offline are waiting to sync and be confirmed",
   "failover.pendingDrafts": "{count} offline draft(s) waiting to sync",
-  "failover.pendingConflicts": "{count} content conflict(s) pending reconciliation",
-  "failover.outboundPendingReconcile": "{count} external send(s) have unknown outcome; automatic retry paused pending reconciliation",
+  "failover.pendingConflicts": "{count} content conflict(s) need resolution",
+  "failover.outboundPendingReconcile": "{count} external message(s) have an unknown send result. Automatic retry is paused until you confirm",
   "transfer.managedBotUnsupported": "Teammate conversations currently run locally and cannot switch to cloud directly",
-  "sessionEnv.switchToCloud": "Switch to cloud sandbox",
+  "sessionEnv.switchToCloud": "Switch to cloud",
   "sessionEnv.switchingToCloud": "Switching to cloud sandbox\u2026",
   "sessionEnv.switchToLocal": "Switch back to local",
   "sessionEnv.switchingToLocal": "Switching back to local\u2026",
@@ -4325,7 +4325,7 @@ var transferEn = {
   "account.subRedeeming": "Redeeming\u2026",
   "account.foreignReplacing": "Switching\u2026",
   "account.repairingDevice": "Repairing\u2026",
-  "account.linkedAdding": "Registering\u2026",
+  "account.linkedAdding": "Adding\u2026",
   "launcher.working": "Working\u2026"
 };
 
@@ -4335,16 +4335,16 @@ var cloudShareZh = Object.freeze({
   "badge.cloudPeerTooltip": "{device} \xB7 {os} \xB7 \u5728\u7EBF",
   "badge.cloudPeerTooltipSimple": "{device} \xB7 \u5728\u7EBF",
   "sessionEnv.livePeerSubtitle": "\u4E91\u7AEF \xB7 {device}",
-  "cloudShare.title": "\u4E91\u7AEF\u5171\u4EAB\uFF08\u672C\u673A\uFF09",
-  "cloudShare.desc": "\u5728\u7EBF\u65F6\u4E0E\u540C\u8D26\u53F7\u5176\u4ED6\u8BBE\u5907\u5171\u4EAB\u672C\u673A\u5BF9\u8BDD\u3001\u76EE\u5F55\u4E0E\u5927\u80A5\u9C7C\uFF1B\u79BB\u7EBF\u81EA\u52A8\u9690\u85CF\u3002",
-  "cloudShare.scopeHint": "\u4EC5\u5171\u4EAB\u5BF9\u8BDD\u3001\u76EE\u5F55\u4E0E\u5927\u80A5\u9C7C\uFF1B\u5982\u9700\u5B8C\u6574\u684C\u9762\u4E0E\u7EC8\u7AEF\u8FDC\u63A7\uFF0C\u8BF7\u524D\u5F80\u300C\u8BBE\u7F6E \u2192 \u8FDC\u7A0B\u300D\u3002",
-  "cloudShare.statusOnline": "\u5DF2\u5F00\u542F \xB7 \u5728\u7EBF\u5171\u4EAB\u4E2D",
-  "cloudShare.statusEnabledOffline": "\u5DF2\u5F00\u542F \xB7 \u7B49\u5F85\u4E0A\u7EBF",
+  "cloudShare.title": "\u4E91\u7AEF\u5171\u4EAB",
+  "cloudShare.desc": "\u4E91\u7AEF\u5171\u4EAB",
+  "cloudShare.descDetail": "\u628A\u8FD9\u53F0\u7535\u8111\u4E0A\u7684\u4F1A\u8BDD\u3001\u6587\u4EF6\u5939\u548C\u5927\u80A5\u9C7C\uFF0C\u5171\u4EAB\u7ED9\u767B\u5F55\u540C\u4E00\u8D26\u53F7\u7684\u5176\u4ED6\u8BBE\u5907\u3002\n\u2022 \u5F00\u542F\u540E\uFF1A\u5176\u4ED6\u8BBE\u5907\u53EF\u4EE5\u67E5\u770B\u548C\u65B0\u5EFA\u4F1A\u8BDD\u3001\u53D1\u9001\u6D88\u606F\uFF0C\u4F46\u4E0D\u80FD\u6388\u4E88\u5B8C\u5168\u6743\u9650\u3002\n\u2022 \u79BB\u7EBF\u65F6\uFF1A\u8FD9\u4E9B\u5185\u5BB9\u4F1A\u5728\u5176\u4ED6\u8BBE\u5907\u4E0A\u81EA\u52A8\u9690\u85CF\u3002\n\u2022 \u4E0D\u60F3\u5171\u4EAB\u7684\u6587\u4EF6\u5939\uFF1A\u5728\u5DE5\u4F5C\u533A\u83DC\u5355\u4E2D\u9009\u300C\u8BBE\u4E3A\u4EC5\u672C\u5730\u300D\u3002\n\u2022 \u4E0D\u5305\u542B\uFF1A\u5B8C\u6574\u7684\u684C\u9762\u548C\u7EC8\u7AEF\u63A7\u5236\uFF0C\u8BF7\u524D\u5F80\u300C\u8BBE\u7F6E \u2192 \u8FDC\u7A0B\u8FDE\u63A5\u300D\u3002",
+  "cloudShare.statusOnline": "\u5DF2\u5F00\u542F",
+  "cloudShare.statusEnabledOffline": "\u5DF2\u5F00\u542F \xB7 \u7B49\u5F85\u672C\u673A\u4E0A\u7EBF",
   "cloudShare.statusOff": "\u672A\u5F00\u542F",
   "cloudShare.statusSharingBadge": "\u4E91\u7AEF\u5171\u4EAB\u4E2D",
-  "cloudShare.preventSleep": "\u5171\u4EAB\u6D3B\u8DC3\u65F6\u963B\u6B62\u7CFB\u7EDF\u4F11\u7720",
+  "cloudShare.preventSleep": "\u5171\u4EAB\u65F6\u9632\u4F11\u7720",
   "cloudShare.serverUnsupported": "\u5F53\u524D\u670D\u52A1\u7AEF\u6682\u4E0D\u652F\u6301\u4E91\u7AEF\u5171\u4EAB\uFF0C\u8BF7\u5347\u7EA7\u670D\u52A1\u7AEF\u540E\u542F\u7528\u3002",
-  "cloudShare.exclusionsCorrupt": "\u672C\u5730\u6392\u9664\u6E05\u5355\u5F02\u5E38\uFF0C\u5DF2\u81EA\u52A8\u6682\u505C\u672C\u673A\u4E91\u7AEF\u5171\u4EAB\u4EE5\u4FDD\u62A4\u9690\u79C1\u3002",
+  "cloudShare.exclusionsCorrupt": "\u672C\u5730\u6392\u9664\u8BBE\u7F6E\u5F02\u5E38\uFF0C\u5DF2\u81EA\u52A8\u6682\u505C\u672C\u673A\u4E91\u7AEF\u5171\u4EAB\u4EE5\u4FDD\u62A4\u9690\u79C1\u3002",
   "cloudShare.devicesTitle": "\u540C\u8D26\u53F7\u8BBE\u5907",
   "cloudShare.devicesEmpty": "\u6682\u65E0\u540C\u8D26\u53F7\u8BBE\u5907",
   "cloudShare.deviceCurrent": "\u672C\u673A",
@@ -4356,34 +4356,38 @@ var cloudShareZh = Object.freeze({
   "cloudShare.restoreWorkspaceDone": "\u5DF2\u6062\u590D\u8BE5\u76EE\u5F55\u7684\u4E91\u7AEF\u5171\u4EAB",
   "cloudShare.peerOfflineBanner": "\u8BBE\u5907\u300C{device}\u300D\u5DF2\u79BB\u7EBF\uFF0C\u4E0A\u7EBF\u540E\u81EA\u52A8\u6062\u590D",
   "cloudShare.unknownPeerDevice": "\u8FDC\u7AEF\u8BBE\u5907",
-  "cloudShare.launcherOn": "\u672C\u673A\u4E91\u7AEF\u5171\u4EAB\uFF1A\u5DF2\u5F00\u542F \xB7 {count} \u53F0\u8BBE\u5907\u5728\u7EBF",
-  "cloudShare.launcherOff": "\u672C\u673A\u4E91\u7AEF\u5171\u4EAB\uFF1A\u672A\u5F00\u542F \xB7 {count} \u53F0\u8BBE\u5907\u5728\u7EBF",
-  "cloudShare.livePeerDeleteSourceOnly": "\u5171\u4EAB\u8BBE\u5907\u7684\u5BF9\u8BDD\u6216\u76EE\u5F55\u4EC5\u53EF\u5728\u6E90\u8BBE\u5907\u5220\u9664\u3002",
-  "profileSync.title": "\u8D26\u53F7\u914D\u7F6E\u4E0E\u6269\u5C55\u540C\u6B65",
-  "profileSync.desc": "\u53EF\u9009\u540C\u6B65\u5916\u89C2\u504F\u597D\u3001\u5FEB\u6377\u952E\u3001\u5168\u5C40\u6280\u80FD\u3001\u63D2\u4EF6\u6E05\u5355\u3001\u8131\u654F MCP \u914D\u7F6E\u4E0E\u6A21\u578B\u8DEF\u7531\uFF1B\u4E0E\u300C\u4E91\u7AEF\u5171\u4EAB\uFF08\u672C\u673A\uFF09\u300D\u76F8\u4E92\u72EC\u7ACB\u3002",
+  "cloudShare.launcherOn": "\u4E91\u7AEF\u5171\u4EAB\uFF1A\u5DF2\u5F00\u542F",
+  "cloudShare.launcherOff": "\u4E91\u7AEF\u5171\u4EAB\uFF1A\u672A\u5F00\u542F",
+  "cloudShare.livePeerDeleteSourceOnly": "\u5176\u4ED6\u8BBE\u5907\u5171\u4EAB\u7684\u4F1A\u8BDD\u6216\u6587\u4EF6\u5939\u4EC5\u53EF\u5728\u6E90\u8BBE\u5907\u5220\u9664\u3002",
+  "profileSync.title": "\u8D26\u53F7\u914D\u7F6E\u540C\u6B65",
+  "profileSync.desc": "\u8D26\u53F7\u914D\u7F6E\u540C\u6B65",
+  "profileSync.descDetail": "\u5728\u767B\u5F55\u540C\u4E00\u8D26\u53F7\u7684\u8BBE\u5907\u4E4B\u95F4\u540C\u6B65\u4F60\u7684\u4F7F\u7528\u4E60\u60EF\uFF0C\u6362\u8BBE\u5907\u540E\u4E0D\u7528\u91CD\u65B0\u8BBE\u7F6E\u3002\n\u2022 \u4F1A\u540C\u6B65\uFF1A\u5916\u89C2\u548C\u754C\u9762\u504F\u597D\u3001\u5FEB\u6377\u952E\u3001\u5168\u5C40\u6280\u80FD\u3001\u63D2\u4EF6\u6E05\u5355\u3001MCP \u914D\u7F6E\u3001\u6A21\u578B\u8DEF\u7531\u3002\n\u2022 \u4E0D\u4F1A\u540C\u6B65\uFF1AAPI \u5BC6\u94A5\u3001\u5DE5\u4F5C\u533A\u4F4D\u7F6E\u3001\u4EE3\u7406\u7B49\u53EA\u5C5E\u4E8E\u8FD9\u53F0\u7535\u8111\u7684\u8BBE\u7F6E\uFF1BMCP \u914D\u7F6E\u4E2D\u7684\u5BC6\u94A5\u4F1A\u5148\u79FB\u9664\u3002\n\u2022 \u4E0E\u300C\u4E91\u7AEF\u5171\u4EAB\u300D\u65E0\u5173\uFF1A\u4F1A\u8BDD\u548C\u6587\u4EF6\u5939\u4E0D\u4F1A\u901A\u8FC7\u8FD9\u91CC\u540C\u6B65\u3002",
   "profileSync.statusOn": "\u5DF2\u5F00\u542F",
   "profileSync.statusOff": "\u672A\u5F00\u542F",
   "profileSync.statusSyncing": "\u540C\u6B65\u4E2D\u2026",
   "profileSync.syncNow": "\u7ACB\u5373\u540C\u6B65",
   "profileSync.lastSynced": "\u4E0A\u6B21\u540C\u6B65\uFF1A{time}",
   "profileSync.neverSynced": "\u5C1A\u672A\u540C\u6B65",
-  "profileSync.hubUnavailable": "\u9700\u8981\u5DF2\u6821\u9A8C\u7684\u4E2A\u4EBA Account Hub \u7A7A\u95F4\u624D\u53EF\u5F00\u542F\u540C\u6B65\u3002"
+  "profileSync.hubUnavailable": "\u9700\u8981\u5DF2\u9A8C\u8BC1\u7684\u4E2A\u4EBA\u7A7A\u95F4\u624D\u80FD\u5F00\u542F\u540C\u6B65\u3002",
+  "cloudShare.launcherStateOn": "\u5DF2\u5F00\u542F",
+  "cloudShare.launcherStateOff": "\u672A\u5F00\u542F",
+  "cloudShare.otherDevicesOnline": "\u5176\u4ED6 {count} \u53F0\u8BBE\u5907\u5728\u7EBF"
 });
 var cloudShareEn = Object.freeze({
   "badge.cloudPeer": "Cloud \xB7 {device}",
   "badge.cloudPeerTooltip": "{device} \xB7 {os} \xB7 Online",
   "badge.cloudPeerTooltipSimple": "{device} \xB7 Online",
   "sessionEnv.livePeerSubtitle": "Cloud \xB7 {device}",
-  "cloudShare.title": "Cloud Sharing (This device)",
-  "cloudShare.desc": "Share conversations, directories, and bots with your other signed-in devices while online; hidden automatically when offline.",
-  "cloudShare.scopeHint": "Shares conversations, directories, and bots only. For full desktop and terminal remote control, use Settings \u2192 Remote.",
-  "cloudShare.statusOnline": "On \xB7 Sharing live",
-  "cloudShare.statusEnabledOffline": "On \xB7 Waiting to connect",
+  "cloudShare.title": "Cloud sharing",
+  "cloudShare.desc": "Cloud sharing",
+  "cloudShare.descDetail": "Shares the sessions, folders, and Whale Bots on this computer with other devices signed in to your account.\n\u2022 When on: other devices can view and start sessions and send messages, but can\u2019t grant full access.\n\u2022 When offline: this content is hidden on your other devices.\n\u2022 To keep a folder private: choose \u201CKeep local only\u201D from the workspace menu.\n\u2022 Not included: full desktop and terminal control. Go to Settings \u2192 Remote connection.",
+  "cloudShare.statusOnline": "On",
+  "cloudShare.statusEnabledOffline": "On \xB7 Waiting for this device to come online",
   "cloudShare.statusOff": "Off",
   "cloudShare.statusSharingBadge": "Sharing live",
-  "cloudShare.preventSleep": "Prevent system sleep while sharing is active",
+  "cloudShare.preventSleep": "Prevent sleep while sharing",
   "cloudShare.serverUnsupported": "This server does not support Cloud Sharing yet. Upgrade the server to enable it.",
-  "cloudShare.exclusionsCorrupt": "Local exclusion list is corrupted. Cloud Sharing has been paused to protect private items.",
+  "cloudShare.exclusionsCorrupt": "Local exclusion settings are invalid. Cloud Sharing has been paused to protect private items.",
   "cloudShare.devicesTitle": "Account devices",
   "cloudShare.devicesEmpty": "No devices on this account",
   "cloudShare.deviceCurrent": "This device",
@@ -4395,18 +4399,22 @@ var cloudShareEn = Object.freeze({
   "cloudShare.restoreWorkspaceDone": "Cloud sharing resumed for this directory.",
   "cloudShare.peerOfflineBanner": "Device \u201C{device}\u201D is offline. Will reconnect automatically when back online.",
   "cloudShare.unknownPeerDevice": "Remote device",
-  "cloudShare.launcherOn": "Cloud sharing: On \xB7 {count} online",
-  "cloudShare.launcherOff": "Cloud sharing: Off \xB7 {count} online",
-  "cloudShare.livePeerDeleteSourceOnly": "Shared peer sessions and directories can only be deleted on the source device.",
-  "profileSync.title": "Account settings & extensions sync",
-  "profileSync.desc": "Optionally sync appearance, keybindings, global skills, plugin manifest, sanitized MCP config, and model routing. Independent from Cloud Sharing.",
+  "cloudShare.launcherOn": "Cloud sharing: On",
+  "cloudShare.launcherOff": "Cloud sharing: Off",
+  "cloudShare.livePeerDeleteSourceOnly": "Sessions and folders shared from another device can only be deleted on the source device.",
+  "profileSync.title": "Account settings sync",
+  "profileSync.desc": "Account settings sync",
+  "profileSync.descDetail": "Keeps your preferences the same on devices signed in to your account, so you don\u2019t have to set them up again.\n\u2022 Synced: appearance and interface preferences, shortcuts, global skills, plugin list, MCP configurations, and model routing.\n\u2022 Not synced: settings specific to this computer, such as API keys, workspace location, and proxy. Secrets are removed from MCP configurations first.\n\u2022 Separate from Cloud sharing: sessions and folders aren\u2019t synced here.",
   "profileSync.statusOn": "On",
   "profileSync.statusOff": "Off",
   "profileSync.statusSyncing": "Syncing\u2026",
   "profileSync.syncNow": "Sync now",
   "profileSync.lastSynced": "Last synced: {time}",
   "profileSync.neverSynced": "Not synced yet",
-  "profileSync.hubUnavailable": "Requires a verified personal Account Hub space to enable sync."
+  "profileSync.hubUnavailable": "Requires a verified personal space to enable sync.",
+  "cloudShare.launcherStateOn": "On",
+  "cloudShare.launcherStateOff": "Off",
+  "cloudShare.otherDevicesOnline": "{count} other device(s) online"
 });
 
 // vendor/dsh-cloud/client-src/locales.js
@@ -4416,7 +4424,7 @@ var zh = Object.freeze({
   "launcher.settings": "\u8BBE\u7F6E",
   "launcher.account": "Wisle \u8D26\u53F7",
   "launcher.accountSignIn": "\u767B\u5F55\u8D26\u53F7\u2026",
-  "launcher.accountManage": "\u8D26\u53F7\u7BA1\u7406",
+  "launcher.accountManage": "\u8D26\u53F7\u8BBE\u7F6E",
   "launcher.signIn": "\u767B\u5F55 Wisle \u8D26\u53F7",
   "launcher.signOut": "\u9000\u51FA Wisle \u8D26\u53F7",
   "launcher.signOutWisle": "\u9000\u51FA Wisle \u8D26\u53F7",
@@ -4424,30 +4432,29 @@ var zh = Object.freeze({
   "launcher.signedOut": "\u672A\u767B\u5F55",
   "launcher.officialCloud": "\u5B98\u65B9\u4E91",
   "launcher.selfHosted": "\u81EA\u5EFA\u670D\u52A1\u5668",
-  "launcher.noticeForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u5207\u6362\u6216\u53D6\u6D88\u3002",
-  "launcher.noticeTombstone": "\u672C\u673A\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55 Wisle \u8D26\u53F7\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
+  "launcher.noticeForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u5173\u8054\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u5207\u6362\u6216\u53D6\u6D88\u3002",
+  "launcher.noticeTombstone": "\u672C\u673A\u8BBE\u5907\u5173\u8054\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55 Wisle \u8D26\u53F7\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
   "launcher.noticeBroken": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u68C0\u67E5\u3002",
-  "launcher.noticeOrphaned": "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u8BF7\u5237\u65B0\u6216\u5207\u6362\u3002",
-  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u96A7\u9053\u5DF2\u88AB\u670D\u52A1\u7AEF\u6682\u505C\uFF0C\u8BF7\u67E5\u770B\u8BE6\u60C5\u6216\u66F4\u65B0\u5E94\u7528\u3002",
+  "launcher.noticeOrphaned": "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u5237\u65B0\u6216\u5207\u6362\u3002",
+  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u88AB\u670D\u52A1\u5668\u6682\u505C\uFF0C\u8BF7\u67E5\u770B\u8BE6\u60C5\u6216\u66F4\u65B0\u5E94\u7528\u3002",
   "launcher.noticeActionRepair": "\u91CD\u65B0\u914D\u5BF9",
   "launcher.noticeActionReregister": "\u91CD\u65B0\u6CE8\u518C",
   "launcher.noticeDetails": "\u8BE6\u60C5",
-  "launcher.noticeDismiss": "\u6682\u65F6\u5173\u95ED",
-  "launcher.statusCloudOnline": "Wisle \u4E91\u7AEF \xB7 \u5728\u7EBF",
-  "launcher.statusCloudReconnecting": "Wisle \u4E91\u7AEF \xB7 \u91CD\u8FDE\u4E2D\u2026",
-  "launcher.statusCloudOffline": "Wisle \u4E91\u7AEF \xB7 \u672A\u8FDE\u63A5",
-  "launcher.statusCloudAlert": "Wisle \u4E91\u7AEF \xB7 {state}",
-  "launcher.statusLocalDisconnected": "\u672C\u5730\u670D\u52A1 \xB7 \u672A\u8FDE\u63A5",
-  "launcher.statusLocalConnecting": "\u672C\u5730\u670D\u52A1 \xB7 \u91CD\u8FDE\u4E2D\u2026",
+  "launcher.noticeDismiss": "\u5173\u95ED\u901A\u77E5",
+  "launcher.statusCloudReconnecting": "Wisle \u4E91\u7AEF\u91CD\u8FDE\u4E2D\u2026",
+  "launcher.statusCloudOffline": "Wisle \u4E91\u7AEF\u672A\u8FDE\u63A5",
+  "launcher.statusCloudAlert": "Wisle \u4E91\u7AEF\uFF1A{state}",
+  "launcher.statusLocalDisconnected": "Wisle \u670D\u52A1\u672A\u8FDE\u63A5",
+  "launcher.statusLocalConnecting": "Wisle \u670D\u52A1\u91CD\u8FDE\u4E2D\u2026",
   "launcher.reconnectNow": "\u91CD\u65B0\u8FDE\u63A5",
   "launcher.repairConnection": "\u4FEE\u590D\u8FDE\u63A5",
   "launcher.resolveAccountConflict": "\u5904\u7406\u8D26\u53F7\u51B2\u7A81\u2026",
   "launcher.checkConnectionDetails": "\u8FDE\u63A5\u72B6\u6001\u2026",
   "account.nav": "\u8D26\u53F7",
   "account.title": "\u8D26\u53F7",
-  "account.summary": "Wisle \u4E91\u7AEF\u8D26\u53F7\u4E0E DeepSeek \u8D26\u53F7",
   "account.wisleTitle": "Wisle \u8D26\u53F7",
-  "account.wisleSummarySignedOut": "\u514D\u8D39\u8D26\u53F7 \xB7 \u4E91\u7AEF\u6C99\u7BB1\u6D4B\u8BD5\u4F53\u9A8C \xB7 \u591A\u7AEF\u4E92\u8054\u8FDC\u7A0B",
+  "account.wisleSummarySignedOut": "Wisle \u8D26\u53F7",
+  "account.wisleSummarySignedOutDetail": "\u514D\u8D39\u6CE8\u518C\u5E76\u767B\u5F55 Wisle \u8D26\u53F7\u540E\uFF0C\u53EF\u4F7F\u7528\u4EE5\u4E0B\u4E91\u7AEF\u529F\u80FD\uFF1A\n\u2022 \u4E91\u7AEF\u5171\u4EAB\u4E0E\u914D\u7F6E\u540C\u6B65\uFF1A\u5728\u540C\u8D26\u53F7\u8BBE\u5907\u95F4\u5171\u4EAB\u4F1A\u8BDD\u3001\u6587\u4EF6\u5939\u3001\u5927\u80A5\u9C7C\u53CA\u5E38\u7528\u8BBE\u7F6E\u3002\n\u2022 \u591A\u8BBE\u5907\u8FDC\u7A0B\u4E92\u8054\uFF1A\u8DE8\u8BBE\u5907\u67E5\u770B\u4E0E\u7EE7\u7EED\u4F1A\u8BDD\u3002\n\u2022 \u4E91\u7AEF\u6C99\u7BB1\uFF08\u6D4B\u8BD5\u7248\uFF09\uFF1A\u5728\u4E91\u7AEF\u8FD0\u884C\u4EFB\u52A1\uFF08\u53D7\u5F53\u524D\u670D\u52A1\u5668\u914D\u7F6E\u4E0E\u8BA2\u9605\u65B9\u6848\u63A7\u5236\uFF1B\u4E5F\u53EF\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668\uFF09\u3002",
   "account.wisleSummaryCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host}",
   "account.wisleSignIn": "\u767B\u5F55 Wisle",
   "account.wisleWaiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
@@ -4457,16 +4464,16 @@ var zh = Object.freeze({
   "account.serverSwitchLink": "\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.serverCurrentCustom": "\u81EA\u5EFA\u670D\u52A1\u5668\uFF1A{host} \xB7 \u5207\u6362",
   "account.serverModalTitle": "\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668",
-  "account.serverModalDesc": "\u6D4B\u8BD5\u8FDE\u63A5\u5E76\u767B\u5F55\u81EA\u5EFA\u670D\u52A1\u5668\uFF0C\u767B\u5F55\u6210\u529F\u540E\u5207\u6362\u8D26\u53F7\u4E0E\u5DE5\u4F5C\u7A7A\u95F4\u3002",
+  "account.serverModalDesc": "\u767B\u5F55\u6210\u529F\u540E\u5C06\u5207\u6362\u5F53\u524D\u8D26\u53F7\u4E0E\u5DE5\u4F5C\u533A\u3002",
   "account.serverUseOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
-  "account.serverFallbackTitle": "\u81EA\u5EFA\u670D\u52A1\u5668\u5907\u7528\u767B\u5F55",
+  "account.serverFallbackTitle": "\u81EA\u5EFA\u670D\u52A1\u5668\u767B\u5F55\u65B9\u5F0F",
   "account.wisleBadgeOnline": "\u5DF2\u767B\u5F55",
   "account.wisleBadgeOffline": "\u672A\u767B\u5F55",
   "account.desktopRequired": "\u5F53\u524D\u8FD0\u884C\u5728\u7EAF\u672C\u5730\u6D4F\u89C8\u5668\u6A21\u5F0F\u4E0B\uFF0C\u8D26\u53F7\u51ED\u636E\u7531\u684C\u9762\u7AEF\u5B89\u5168\u6258\u7BA1\u3002",
   "account.serverMode": "\u8FDE\u63A5\u65B9\u5F0F",
   "account.serverOrigin": "\u670D\u52A1\u5668\u5730\u5740",
   "account.serverOriginPlaceholder": "\u4F8B\u5982\uFF1Ahttps://your-server.com \u6216 http://IP:8790",
-  "account.linkedNode": "\u5DF2\u5173\u8054\u81EA\u5EFA\u8282\u70B9",
+  "account.linkedNode": "\u5DF2\u5173\u8054\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.connectServer": "\u8FDE\u63A5",
   "account.serverReachable": "\u670D\u52A1\u5668\u5DF2\u8FDE\u901A\uFF1A{name}",
   "account.authTabLabel": "\u8BA4\u8BC1\u65B9\u5F0F",
@@ -4482,27 +4489,27 @@ var zh = Object.freeze({
   "account.password": "\u5BC6\u7801",
   "account.passwordPlaceholder": "\u8F93\u5165\u5BC6\u7801",
   "account.displayName": "\u6635\u79F0\uFF08\u53EF\u9009\uFF09",
-  "account.displayNamePlaceholder": "\u5728\u5DE5\u4F5C\u7A7A\u95F4\u4E0E\u8BBE\u5907\u4E2D\u663E\u793A\u7684\u540D\u79F0",
+  "account.displayNamePlaceholder": "\u5728\u5DE5\u4F5C\u533A\u4E0E\u8BBE\u5907\u4E2D\u663E\u793A\u7684\u540D\u79F0",
   "account.submitSignIn": "\u767B\u5F55 Wisle \u8D26\u53F7",
   "account.submitRegister": "\u521B\u5EFA\u8D26\u53F7\u5E76\u767B\u5F55",
   "account.signOut": "\u9000\u51FA\u767B\u5F55",
   "account.identityTitle": "Wisle \u8D26\u53F7",
-  "account.tunnelConnected": "\u8BBE\u5907\u96A7\u9053\u5728\u7EBF",
-  "account.tunnelDisconnected": "\u8BBE\u5907\u96A7\u9053\u672A\u8FDE\u63A5",
+  "account.tunnelConnected": "\u8BBE\u5907\u5DF2\u8FDE\u63A5",
+  "account.tunnelDisconnected": "\u8BBE\u5907\u672A\u8FDE\u63A5",
   "account.tunnelReconnecting": "\u6B63\u5728\u91CD\u8FDE\u2026",
   "account.tunnelReconnect": "\u91CD\u65B0\u8FDE\u63A5",
   "account.activeTasks": "\u8FDB\u884C\u4E2D\u7684\u534F\u4F5C\u4EFB\u52A1\uFF1A{count}",
   "account.advancedTitle": "\u9AD8\u7EA7\u4E0E\u5B89\u5168\u8BBE\u7F6E",
   "account.billingTitle": "\u7528\u91CF\u4E0E\u914D\u989D",
   "account.billingRefresh": "\u5237\u65B0",
-  "account.billingBalance": "\u8D26\u6237\u4F59\u989D",
+  "account.billingBalance": "\u8D26\u53F7\u4F59\u989D",
   "account.billingUsage": "\u672C\u5468\u671F\u7528\u91CF / \u4E0A\u9650",
   "account.billingQuotaUnlimited": "\u4E0D\u9650\u989D",
   "account.billingLedgerTitle": "\u6700\u8FD1\u8D26\u5355\u660E\u7EC6",
   "account.billingLedgerEmpty": "\u6682\u65E0\u8D26\u5355\u660E\u7EC6",
   "account.billingUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u5DF2\u53D6\u6D88\u6536\u8D39\uFF0C\u5168\u90E8\u672C\u5730\u4E0E\u4E92\u8054\u529F\u80FD\u514D\u8D39\u5F00\u653E",
   "account.cloudSandboxPausedTitle": "\u5B98\u65B9\u4E91\u7AEF\u6C99\u7BB1\u6682\u5DF2\u5173\u95ED",
-  "account.cloudSandboxPausedDesc": "\u5F53\u524D\u8D26\u53F7\u4E0E\u8DE8\u8D26\u53F7\u8FDC\u7A0B\u4E92\u8054\u3001\u5BC6\u94A5\u5E93\u540C\u6B65\u5747\u514D\u8D39\u4F7F\u7528\uFF1B\u5982\u9700\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u53EF\u90E8\u7F72\u5E76\u8FDE\u63A5\u4F60\u7684\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
+  "account.cloudSandboxPausedDesc": "\u8FDC\u7A0B\u4E92\u8054\uFF08\u542B\u8DE8\u8D26\u53F7\uFF09\u548C\u51ED\u636E\u540C\u6B65\u4ECD\u514D\u8D39\uFF1B\u5982\u9700\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u53EF\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
   "account.cloudSandboxPausedAction": "\u8FDE\u63A5\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.billingKind.usage": "\u7528\u91CF\u6263\u8D39",
   "account.billingKind.topup": "\u5145\u503C",
@@ -4519,88 +4526,88 @@ var zh = Object.freeze({
   "account.subStatusExpired": "\u5DF2\u8FC7\u671F",
   "account.subExpiresAt": "\u5230\u671F\u65F6\u95F4\uFF1A{date}",
   "account.subResetsAt": "\u4E0B\u671F\u91CD\u7F6E\uFF1A{date}",
-  "account.subComputeMinutes": "\u5269\u4F59\u7B97\u529B / \u603B\u989D",
+  "account.subComputeMinutes": "\u5269\u4F59\u65F6\u957F / \u603B\u65F6\u957F",
   "account.subComputeValue": "{remaining} / {included} \u5206\u949F",
   "account.subHoursEquivalent": "\u6298\u5408\uFF1A1C/2G \u7EA6 {h1} \u5C0F\u65F6 \xB7 2C/4G \u7EA6 {h2} \u5C0F\u65F6",
   "account.subHoursSingle": "\u6298\u5408 {spec} \u7EA6 {h} \u5C0F\u65F6\uFF0830 \u5929\u81EA\u52A8\u91CD\u7F6E\uFF09",
   "account.subConcurrency": "\u5E76\u53D1\u4E91\u7AEF\u6C99\u7BB1",
   "account.subFreeNotice": "\u5F53\u524D\u65B9\u6848\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u672C\u5730\u4EFB\u52A1\u514D\u8D39\u3002",
-  "account.subBetaFreeNotice": "\u6D4B\u8BD5\u9636\u6BB5\u514D\u8D39\u4F53\u9A8C\u4EF7\u503C $5/\u6708 \u8BA2\u9605\uFF1A\u63D0\u4F9B 2C/2G \u4E91\u7AEF\u6C99\u7BB1\uFF0C\u6BCF 30 \u5929 600 \u5206\u949F\uFF0C\u6682\u4E0D\u5F00\u542F\u6536\u8D39\u3002",
+  "account.subBetaFreeNotice": "\u6D4B\u8BD5\u9636\u6BB5\u53EF\u514D\u8D39\u4F53\u9A8C $5/\u6708\u65B9\u6848\uFF1A\u5305\u542B 2C/2G \u4E91\u7AEF\u6C99\u7BB1\uFF0C\u6BCF 30 \u5929 600 \u5206\u949F\uFF0C\u6682\u4E0D\u6536\u8D39\u3002",
   "account.subRedeemLabel": "\u8BA2\u9605\u5151\u6362\u7801",
   "account.subRedeemPlaceholder": "\u8F93\u5165\u5151\u6362\u7801\uFF08\u5982 WISLE-PRO-XXXX\uFF09",
   "account.subRedeemButton": "\u6FC0\u6D3B\u5151\u6362\u7801",
   "account.subRedeemSuccess": "\u5151\u6362\u7801\u5DF2\u6FC0\u6D3B\uFF0C\u8BA2\u9605\u65B9\u6848\u5DF2\u5237\u65B0\u3002",
   "account.subRedeemSuccessPlan": "\u5151\u6362\u6210\u529F\uFF1A\u5DF2\u542F\u7528 {plan} \u65B9\u6848\u3002",
-  "account.subRedeemError": "\u5151\u6362\u7801\u6FC0\u6D3B\u5931\u8D25",
-  "account.subRedeemPersonalHint": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\u4E3A\u56E2\u961F\u6216\u4ED6\u4EBA\u6240\u6709\uFF0C\u5151\u6362\u7801\u5C06\u6FC0\u6D3B\u81F3\u4F60\u7684\u4E2A\u4EBA\u8D26\u53F7\u3002",
+  "account.subRedeemError": "\u65E0\u6CD5\u6FC0\u6D3B\u5151\u6362\u7801\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5\u3002",
+  "account.subRedeemPersonalHint": "\u5F53\u524D\u5DE5\u4F5C\u533A\u5F52\u56E2\u961F\u6216\u4ED6\u4EBA\u6240\u6709\uFF0C\u5151\u6362\u7801\u4F1A\u6FC0\u6D3B\u5230\u4F60\u7684\u4E2A\u4EBA\u8D26\u53F7\u3002",
   "account.subMachineTitle": "\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\uFF08{space}\uFF09",
-  "account.subMachineDefaultSpace": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4",
+  "account.subMachineDefaultSpace": "\u5F53\u524D\u5DE5\u4F5C\u533A",
   "account.subMachineS1c2g": "1C/2G \xB7 1x",
   "account.subMachineS2c2g": "2C/2G \xB7 1x",
   "account.subMachineM2c4g": "2C/4G \xB7 2x",
-  "account.subMachineDisabledFree": "\u5F53\u524D\u65B9\u6848\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u672C\u5730\u4E0E\u81EA\u5EFA\u514D\u8D39\u3002",
-  "account.subMachineDisabledRole": "\u4EC5\u5DE5\u4F5C\u7A7A\u95F4\u6240\u6709\u8005\u6216\u7BA1\u7406\u5458\u53EF\u4FEE\u6539\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u3002",
-  "account.subMachineDisabledNoSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u7A7A\u95F4\u3002",
-  "account.subMachineSaved": "\u5DF2\u5207\u6362\u4E3A {size}",
-  "account.subMachineError": "\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u66F4\u65B0\u5931\u8D25",
-  "account.spacesTitle": "\u5DE5\u4F5C\u7A7A\u95F4",
-  "account.spacesEmpty": "\u6682\u65E0\u53EF\u7528\u5DE5\u4F5C\u7A7A\u95F4",
+  "account.subMachineDisabledFree": "\u5F53\u524D\u65B9\u6848\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u672C\u5730\u4E0E\u81EA\u5EFA\u670D\u52A1\u5668\u514D\u8D39\u3002",
+  "account.subMachineDisabledRole": "\u4EC5\u5DE5\u4F5C\u533A\u6240\u6709\u8005\u6216\u7BA1\u7406\u5458\u53EF\u4FEE\u6539\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u3002",
+  "account.subMachineDisabledNoSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u533A\u3002",
+  "account.subMachineSaved": "\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\u5DF2\u5207\u6362\u4E3A {size}",
+  "account.subMachineError": "\u65E0\u6CD5\u66F4\u65B0\u4E91\u7AEF\u6C99\u7BB1\u89C4\u683C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "account.spacesTitle": "\u5DE5\u4F5C\u533A",
+  "account.spacesEmpty": "\u6682\u65E0\u53EF\u7528\u5DE5\u4F5C\u533A",
   "account.devicesTitle": "\u914D\u5BF9\u8BBE\u5907",
   "account.devicesRefresh": "\u5237\u65B0",
   "account.devicesEmpty": "\u6682\u65E0\u914D\u5BF9\u8BBE\u5907",
   "account.revokeDevice": "\u79FB\u9664",
-  "account.foreignTitle": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7",
-  "account.foreignDesc": "\u6B64\u8BBE\u5907\u6B64\u524D\u7ED1\u5B9A\u8FC7\u5176\u4ED6 Wisle \u8D26\u53F7\u3002\u4F60\u53EF\u4EE5\u5C06\u5176\u5207\u6362\u7ED1\u5B9A\u5230\u5F53\u524D\u8D26\u53F7\uFF0C\u6216\u53D6\u6D88\u5E76\u4FDD\u6301\u539F\u72B6\u3002",
+  "account.foreignTitle": "\u5F53\u524D\u8BBE\u5907\u5DF2\u5173\u8054\u5176\u4ED6\u8D26\u53F7",
+  "account.foreignDesc": "\u6B64\u8BBE\u5907\u5DF2\u5173\u8054\u5176\u4ED6 Wisle \u8D26\u53F7\uFF0C\u53EF\u5207\u6362\u5230\u5F53\u524D\u8D26\u53F7\u3002",
   "account.foreignReplace": "\u5207\u6362\u5230\u5F53\u524D\u8D26\u53F7",
   "account.foreignCancel": "\u53D6\u6D88",
   "account.brokenTitle": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38",
-  "account.brokenDesc": "\u672C\u673A\u4E91\u7AEF\u8FDE\u63A5\u51ED\u636E\u5DF2\u5931\u6548\u6216\u635F\u574F\uFF0C\u8BBE\u5907\u96A7\u9053\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u3002\u4F60\u53EF\u4EE5\u91CD\u65B0\u914D\u5BF9\u4EE5\u751F\u6210\u65B0\u7684\u52A0\u5BC6\u51ED\u636E\u3002",
-  "account.brokenAction": "\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E",
-  "account.tombstoneTitle": "\u672C\u673A\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u540A\u9500",
-  "account.tombstoneDesc": "\u6B64\u8BBE\u5907\u7684\u5386\u53F2\u8FDE\u63A5\u51ED\u636E\u5DF2\u88AB\u540A\u9500\uFF0C\u9700\u8981\u91CD\u65B0\u914D\u5BF9\u5E76\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u6807\u8BC6\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
-  "account.tombstoneAction": "\u91CD\u65B0\u914D\u5BF9\u6062\u590D\u8FDE\u63A5",
+  "account.brokenDesc": "\u4E91\u7AEF\u51ED\u636E\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.brokenAction": "\u91CD\u65B0\u914D\u5BF9",
+  "account.tombstoneTitle": "\u672C\u673A\u8BBE\u5907\u5173\u8054\u5DF2\u5931\u6548",
+  "account.tombstoneDesc": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5DF2\u88AB\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.tombstoneAction": "\u91CD\u65B0\u914D\u5BF9",
   "account.orphanedTitle": "\u4E91\u7AEF\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55",
-  "account.orphanedDesc": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u5DF2\u4E0D\u5B58\u5728\u6B64\u8BBE\u5907\u7684\u6CE8\u518C\u8BB0\u5F55\uFF0C\u53EF\u91CD\u65B0\u6CE8\u518C\u4EE5\u6062\u590D\u8BBE\u5907\u96A7\u9053\u3002",
+  "account.orphanedDesc": "\u5F53\u524D\u5DE5\u4F5C\u533A\u672A\u627E\u5230\u672C\u673A\u6CE8\u518C\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u6CE8\u518C\u3002",
   "account.orphanedAction": "\u91CD\u65B0\u6CE8\u518C\u672C\u673A",
   "account.stoppedTitle": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u6682\u505C",
-  "account.stoppedDesc": "\u670D\u52A1\u7AEF\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u96A7\u9053\u8FDE\u63A5\uFF0C\u8BF7\u66F4\u65B0\u5E94\u7528\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
-  "account.stoppedUpdateDesc": "\u5F53\u524D\u5BA2\u6237\u7AEF\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u66F4\u65B0\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u540E\u518D\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.stoppedDesc": "\u670D\u52A1\u5668\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u8FDE\u63A5\uFF0C\u8BF7\u66F4\u65B0\u5E94\u7528\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "account.stoppedUpdateDesc": "\u5F53\u524D\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u66F4\u65B0\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u3002",
   "account.keychainRetryAction": "\u91CD\u65B0\u68C0\u6D4B",
-  "account.deviceReason.unauthorized": "\u670D\u52A1\u7AEF\u5DF2\u62D2\u7EDD\u672C\u673A\u65E7\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u670D\u52A1\u7AEF\u91CD\u7F6E\u6216\u8BBE\u5907\u5BC6\u94A5\u5931\u6548\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E\u3002",
-  "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u89E3\u5BC6\u672C\u673A\u4FDD\u5B58\u7684\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u7CFB\u7EDF\u91CD\u88C5\u3001\u7528\u6237\u73AF\u5883\u53D8\u66F4\u6216\u51ED\u636E\u635F\u574F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u52A0\u5BC6\u51ED\u636E\uFF1B\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
+  "account.deviceReason.unauthorized": "\u670D\u52A1\u5668\u62D2\u7EDD\u4E86\u672C\u673A\u8BBE\u5907\u51ED\u636E\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u8BFB\u53D6\u8BBE\u5907\u51ED\u636E\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
   "account.deviceReason.corrupt-envelope": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.corrupt-payload": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5185\u5BB9\u635F\u574F\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.corrupt-store": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u914D\u7F6E\u6587\u4EF6\u5DF2\u635F\u574F\uFF1B\u70B9\u51FB\u91CD\u65B0\u914D\u5BF9\u5C06\u5148\u5907\u4EFD\u635F\u574F\u6587\u4EF6\uFF0C\u518D\u91CD\u5EFA\u51ED\u636E\u3002",
-  "account.deviceReason.binding-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u670D\u52A1\u5668\u6216\u5DE5\u4F5C\u7A7A\u95F4\u7ED1\u5B9A\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.corrupt-store": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u6587\u4EF6\u5DF2\u635F\u574F\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\uFF08\u4F1A\u81EA\u52A8\u5907\u4EFD\u65E7\u6587\u4EF6\uFF09\u3002",
+  "account.deviceReason.binding-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u670D\u52A1\u5668\u6216\u5DE5\u4F5C\u533A\u7684\u5173\u8054\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.slot-isolation-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u4E0D\u5339\u914D\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.missing-token": "\u672C\u673A\u7F3A\u5C11\u8BBE\u5907\u5BC6\u94A5\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
-  "account.deviceReason.integrity-error": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.device-not-found": "\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u6CE8\u518C\u672C\u673A\u3002",
-  "account.deviceReason.revoked": "\u8BE5\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u88AB\u624B\u52A8\u79FB\u9664\u6216\u670D\u52A1\u7AEF\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u51ED\u636E\u3002",
-  "account.deviceReason.second-factor": "\u56E0\u5B89\u5168\u4E8C\u6B21\u9A8C\u8BC1\u7B56\u7565\uFF0C\u539F\u6709\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
-  "account.deviceReason.update-required": "\u670D\u52A1\u7AEF\u8981\u6C42\u66F4\u9AD8\u7248\u672C\u7684\u5BA2\u6237\u7AEF\u624D\u80FD\u5EFA\u7ACB\u8BBE\u5907\u96A7\u9053\uFF0C\u8BF7\u5148\u66F4\u65B0\u5E94\u7528\u3002",
-  "account.deviceState.unpaired": "\u672A\u8FDE\u63A5",
-  "account.deviceState.active": "\u5DF2\u5728\u7EBF",
+  "account.deviceReason.missing-token": "\u672C\u673A\u7F3A\u5C11\u8BBE\u5907\u51ED\u636E\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.deviceReason.integrity-error": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u9A8C\u8BC1\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.device-not-found": "\u4E91\u7AEF\u5DE5\u4F5C\u533A\u4E2D\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u6CE8\u518C\u672C\u673A\u3002",
+  "account.deviceReason.revoked": "\u672C\u673A\u8BBE\u5907\u5173\u8054\u5DF2\u88AB\u64A4\u9500\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.second-factor": "\u56E0\u4E8C\u6B21\u9A8C\u8BC1\u5B89\u5168\u7B56\u7565\uFF0C\u539F\u6709\u8BBE\u5907\u5173\u8054\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.update-required": "\u5F53\u524D\u5E94\u7528\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u66F4\u65B0\u5E94\u7528\u540E\u518D\u8FDE\u63A5\u8BBE\u5907\u3002",
+  "account.deviceState.unpaired": "\u672A\u914D\u5BF9",
+  "account.deviceState.active": "\u5DF2\u8FDE\u63A5",
   "account.deviceState.signed-out": "\u5DF2\u9000\u51FA",
   "account.deviceState.foreign": "\u5F52\u5C5E\u5176\u4ED6\u8D26\u53F7",
   "account.deviceState.tombstone": "\u5DF2\u79FB\u9664",
-  "account.deviceState.orphaned": "\u5DE5\u4F5C\u7A7A\u95F4\u5F02\u5E38",
+  "account.deviceState.orphaned": "\u8BBE\u5907\u672A\u6CE8\u518C",
   "account.deviceState.broken": "\u9700\u8981\u91CD\u8FDE",
   "account.deviceState.stopped": "\u5DF2\u6682\u505C",
-  "account.trustTitle": "\u672C\u673A\u6267\u884C\u5B89\u5168\u6821\u9A8C",
+  "account.trustTitle": "\u672C\u673A\u6267\u884C\u5B89\u5168\u9A8C\u8BC1",
   "account.trustDesc": "\u4E91\u7AEF\u4EFB\u52A1\u5728\u672C\u673A\u6267\u884C\u65F6\u7684\u5B89\u5168\u6821\u9A8C\u7EA7\u522B",
   "account.trust.enforce": "\u4E25\u683C\u4FDD\u62A4",
   "account.trust.observe": "\u4EC5\u8BB0\u5F55",
-  "account.trust.off": "\u5173\u95ED\u6821\u9A8C",
-  "account.sealIntact": "\u6821\u9A8C\u6B63\u5E38",
+  "account.trust.off": "\u5173\u95ED\u9A8C\u8BC1",
+  "account.sealIntact": "\u9A8C\u8BC1\u6B63\u5E38",
   "account.sealTampered": "\u7B56\u7565\u5F02\u5E38 \xB7 \u5DF2\u9501\u5B9A",
-  "account.lockedEnforce": "\u5B89\u5168\u6821\u9A8C\u5DF2\u9501\u5B9A\u4E3A\u4E25\u683C\u4FDD\u62A4\uFF0C\u6682\u4E0D\u53EF\u964D\u7EA7\u6216\u65B0\u589E\u6388\u6743\u3002",
-  "account.trustReason.seal-tamper": "\u672C\u673A\u5B89\u5168\u7B56\u7565\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
+  "account.lockedEnforce": "\u5B89\u5168\u9A8C\u8BC1\u5DF2\u9501\u5B9A\u4E3A\u4E25\u683C\u4FDD\u62A4\uFF0C\u6682\u4E0D\u53EF\u964D\u7EA7\u6216\u65B0\u589E\u6388\u6743\u3002",
+  "account.trustReason.seal-tamper": "\u672C\u673A\u5B89\u5168\u7B56\u7565\u9A8C\u8BC1\u672A\u901A\u8FC7\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
   "account.trustReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
-  "account.trustReason.macos-rebrand-key-mismatch": "\u5E94\u7528\u7B7E\u540D\u4FE1\u606F\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9A8C\u8BC1\u7CFB\u7EDF\u94A5\u5319\u4E32\u8BBF\u95EE\u6743\u9650\u3002",
+  "account.trustReason.macos-rebrand-key-mismatch": "\u5E94\u7528\u7B7E\u540D\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u6388\u6743\u8BBF\u95EE\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u3002",
   "account.trustReason.trust-tampered": "\u68C0\u6D4B\u5230\u672C\u5730\u5B89\u5168\u7B56\u7565\u6587\u4EF6\u88AB\u4FEE\u6539\uFF0C\u5DF2\u9501\u5B9A\u4E25\u683C\u4FDD\u62A4\u3002",
-  "account.grantsTitle": "\u514D\u786E\u8BA4\u76EE\u5F55\u6388\u6743",
+  "account.grantsTitle": "\u514D\u786E\u8BA4\u6587\u4EF6\u5939\u6388\u6743",
   "account.grantsEmpty": "\u6682\u65E0\u514D\u786E\u8BA4\u6388\u6743\u89C4\u5219",
   "account.grantScope": "\u6743\u9650\u7EA7\u522B",
   "account.grantScopeReadOnly": "\u4EC5\u8BFB\u53D6",
@@ -4611,34 +4618,35 @@ var zh = Object.freeze({
   "account.grantTtlPlaceholder": "\u5929\u6570\uFF081\u201330\uFF09",
   "account.grantAdd": "\u6DFB\u52A0\u6388\u6743",
   "account.grantRevoke": "\u64A4\u9500",
-  "account.linkedTitle": "\u5173\u8054\u7684\u81EA\u5EFA\u8282\u70B9",
+  "account.linkedTitle": "\u5173\u8054\u7684\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.linkedSwitchOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
   "account.linkedCachedHint": "\u7F13\u5B58\u5217\u8868\uFF0C\u5207\u56DE\u5B98\u65B9\u4E91\u53EF\u7BA1\u7406",
-  "account.linkedEmpty": "\u6682\u65E0\u5173\u8054\u7684\u81EA\u5EFA\u8282\u70B9",
+  "account.linkedEmpty": "\u6682\u65E0\u5173\u8054\u7684\u81EA\u5EFA\u670D\u52A1\u5668",
   "account.linkedPolicyAny": "\u4EFB\u610F Wisle \u8D26\u53F7",
   "account.linkedPolicyOwner": "\u4EC5\u672C\u4EBA",
-  "account.linkedCurrentBadge": "\u5F53\u524D\u8282\u70B9",
-  "account.linkedConnect": "\u8FDE\u63A5\u8282\u70B9",
+  "account.linkedCurrentBadge": "\u5F53\u524D\u670D\u52A1\u5668",
+  "account.linkedConnect": "\u8FDE\u63A5\u670D\u52A1\u5668",
   "account.linkedConnected": "\u5F53\u524D\u8FDE\u63A5",
   "account.linkedTogglePolicy": "\u5207\u6362\u7B56\u7565",
   "account.linkedRotate": "\u66F4\u6362\u5BC6\u94A5",
-  "account.linkedDelete": "\u5220\u9664",
-  "account.linkedAddTitle": "\u767B\u8BB0\u65B0\u7684\u81EA\u5EFA\u8282\u70B9",
-  "account.linkedNamePlaceholder": "\u8282\u70B9\u540D\u79F0\uFF08\u5982 \u65B0\u52A0\u5761\u8282\u70B9\uFF09",
-  "account.linkedOriginPlaceholder": "\u8282\u70B9\u5730\u5740\uFF08\u5982 https://node.example.com\uFF09",
-  "account.linkedAllowAnyLabel": "\u5141\u8BB8\u4EFB\u610F Wisle \u5B98\u65B9\u8D26\u53F7\u4F7F\u7528\u6B64\u81EA\u5EFA\u8282\u70B9",
-  "account.linkedAddButton": "\u767B\u8BB0\u8282\u70B9",
-  "account.linkedCreateSuccess": "\u81EA\u5EFA\u8282\u70B9\u5DF2\u767B\u8BB0\uFF0C\u8BF7\u53CA\u65F6\u590D\u5236\u4E0B\u65B9\u7684\u4E00\u6B21\u6027\u914D\u7F6E\u7247\u6BB5\u3002",
-  "account.linkedActionFailed": "\u8282\u70B9\u64CD\u4F5C\u5931\u8D25",
-  "account.linkedSecretTitle": "\u4E00\u6B21\u6027\u8282\u70B9\u914D\u7F6E\uFF08{name}\uFF09",
-  "account.linkedSecretHint": "\u8BE5\u5BC6\u94A5\u4EC5\u663E\u793A\u4E00\u6B21\uFF0C\u4E0D\u4F1A\u4FDD\u5B58\u5230\u672C\u5730\uFF1B\u8BF7\u7ACB\u5373\u590D\u5236\u5230\u81EA\u5EFA\u8282\u70B9 .env \u540E\u5173\u95ED\u3002",
+  "account.linkedDelete": "\u79FB\u9664",
+  "account.linkedAddTitle": "\u6DFB\u52A0\u81EA\u5EFA\u670D\u52A1\u5668",
+  "account.linkedNamePlaceholder": "\u670D\u52A1\u5668\u540D\u79F0\uFF08\u4F8B\u5982\uFF1A\u65B0\u52A0\u5761\u670D\u52A1\u5668\uFF09",
+  "account.linkedOriginPlaceholder": "\u670D\u52A1\u5668\u5730\u5740\uFF08\u5982 https://node.example.com\uFF09",
+  "account.linkedAllowAnyLabel": "\u5141\u8BB8\u4EFB\u610F Wisle \u8D26\u53F7\u767B\u5F55",
+  "account.linkedAddButton": "\u6DFB\u52A0\u670D\u52A1\u5668",
+  "account.linkedCreateSuccess": "\u81EA\u5EFA\u670D\u52A1\u5668\u5DF2\u6DFB\u52A0\u3002\u4E0B\u65B9\u914D\u7F6E\u4EC5\u663E\u793A\u4E00\u6B21\uFF0C\u8BF7\u5173\u95ED\u524D\u590D\u5236\u3002",
+  "account.linkedActionFailed": "\u81EA\u5EFA\u670D\u52A1\u5668\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "account.linkedSecretTitle": "\u4E00\u6B21\u6027\u670D\u52A1\u5668\u914D\u7F6E\uFF08{name}\uFF09",
+  "account.linkedSecretHint": "\u5BC6\u94A5\u4EC5\u663E\u793A\u4E00\u6B21\u4E14\u4E0D\u4FDD\u5B58\uFF0C\u8BF7\u590D\u5236\u5230\u670D\u52A1\u5668 .env \u540E\u5173\u95ED\u3002",
   "account.linkedCopySnippet": "\u590D\u5236\u914D\u7F6E",
   "account.linkedCopied": "\u5DF2\u590D\u5236",
   "account.linkedDismissSecret": "\u5173\u95ED\u5E76\u6E05\u9664",
   "deepseek.title": "DeepSeek \u8D26\u53F7",
   "deepseek.signedIn": "\u5DF2\u767B\u5F55",
   "deepseek.signedOut": "\u672A\u767B\u5F55",
-  "deepseek.summarySignedOut": "\u5B98\u65B9\u6A21\u578B \xB7 \u8054\u7F51\u641C\u7D22 \xB7 \u989D\u5EA6\u7BA1\u7406",
+  "deepseek.summarySignedOut": "DeepSeek \u8D26\u53F7",
+  "deepseek.summarySignedOutDetail": "\u767B\u5F55 DeepSeek \u8D26\u53F7\u540E\uFF0C\u53EF\u76F4\u63A5\u4F7F\u7528 DeepSeek \u5B98\u65B9\u6A21\u578B\u4E0E\u8054\u7F51\u641C\u7D22\uFF0C\u5E76\u5728\u8BBE\u7F6E\u4E2D\u67E5\u770B\u5145\u503C\u4F59\u989D\u3001\u8D60\u91D1\u4F59\u989D\u3001\u5386\u53F2\u7528\u91CF\u4E0E\u524D\u5F80\u5145\u503C\u3002",
   "deepseek.signIn": "\u767B\u5F55 DeepSeek",
   "deepseek.signOut": "\u9000\u51FA\u767B\u5F55",
   "deepseek.waiting": "\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
@@ -4648,35 +4656,37 @@ var zh = Object.freeze({
   "deepseek.bonusBalance": "\u8D60\u91D1\u4F59\u989D",
   "deepseek.usage": "\u67E5\u8BE2\u7528\u91CF",
   "deepseek.topUp": "\u53BB\u5145\u503C",
-  "deepseek.loading": "\u52A0\u8F7D\u8D26\u6237\u4FE1\u606F\u2026",
+  "deepseek.loading": "\u52A0\u8F7D\u8D26\u53F7\u4FE1\u606F\u2026",
   "deepseek.unavailable": "\u524D\u5F80\u5F00\u653E\u5E73\u53F0",
   "modelSync.title": "\u4E91\u7AEF\u540C\u6B65\u4E0E\u8DEF\u7531",
-  "modelSync.shortTitle": "\u4E91\u7AEF\u540C\u6B65",
+  "modelSync.shortTitle": "\u6A21\u578B\u51ED\u636E\u540C\u6B65",
   "modelSync.syncedStatus": "\u5DF2\u540C\u6B65",
   "modelSync.syncingStatus": "\u540C\u6B65\u4E2D\u2026",
   "modelSync.routingGroupTitle": "\u4E91\u7AEF\u6A21\u578B\u8DEF\u7531",
-  "modelSync.routingDesc": "\u6309\u4E2A\u4EBA\u3001\u7A7A\u95F4\u5171\u4EAB\u987A\u5E8F\u5339\u914D\uFF0C\u5747\u672A\u547D\u4E2D\u65F6\u6309\u4E0B\u65B9\u7B56\u7565\u5904\u7406\u3002",
+  "modelSync.routingDesc": "\u8DEF\u7531\u7B56\u7565",
+  "modelSync.routingDescDetail": "\u4E91\u7AEF\u8C03\u7528\u6A21\u578B\u65F6\uFF0C\u5148\u5339\u914D\u4F60\u7684\u300C\u4E2A\u4EBA\u8FDE\u63A5\u300D\uFF0C\u518D\u5339\u914D\u5F53\u524D\u300C\u5DE5\u4F5C\u533A\u5171\u4EAB\u300D\u8FDE\u63A5\u3002\u4E24\u8005\u5747\u672A\u547D\u4E2D\u65F6\uFF0C\u6309\u6240\u9009\u7B56\u7565\u5904\u7406\uFF1A\n\u2022 \u4F7F\u7528\u670D\u52A1\u5668\u9ED8\u8BA4\u8BBE\u7F6E\uFF1A\u5141\u8BB8\u56DE\u9000\u4F7F\u7528\u670D\u52A1\u5668\u63D0\u4F9B\u7684\u9ED8\u8BA4\u6A21\u578B\u8FDE\u63A5\u3002\n\u2022 \u4EC5\u4E2A\u4EBA\u4E0E\u5DE5\u4F5C\u533A\u8FDE\u63A5\uFF1A\u4E0D\u56DE\u9000\u5230\u670D\u52A1\u5668\u9ED8\u8BA4\u8FDE\u63A5\u3002\u82E5\u5F53\u524D\u5DE5\u4F5C\u533A\u7BA1\u7406\u5458\u5DF2\u7981\u7528\u670D\u52A1\u5668\u9ED8\u8BA4\u8BBE\u7F6E\uFF0C\u6B64\u9879\u4F1A\u81EA\u52A8\u9501\u5B9A\u3002",
   "modelSync.toggleLabel": "\u540C\u6B65\u5230\u4E91\u7AEF",
-  "modelSync.toggleDesc": "\u4EC5\u540C\u6B65\u52A0\u5BC6\u526F\u672C\uFF0C\u5173\u95ED\u4E0D\u5F71\u54CD\u672C\u673A\u53CA\u63D0\u4F9B\u5546\u539F\u6709\u5BC6\u94A5\u3002",
+  "modelSync.toggleDesc": "\u6A21\u578B\u51ED\u636E\u540C\u6B65",
+  "modelSync.toggleDescDetail": "\u5F00\u542F\u540E\uFF0C\u4EC5\u52A0\u5BC6\u4E0A\u4F20\u4F60\u624B\u52A8\u8F93\u5165\u7684\u6A21\u578B\u51ED\u636E\uFF08API \u5BC6\u94A5\u6216 OAuth \u4EE4\u724C\uFF09\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u626B\u63CF\u672C\u673A\u73AF\u5883\u53D8\u91CF\u6216\u914D\u7F6E\u6587\u4EF6\u3002\n\u2022 \u540C\u6B65\u8303\u56F4\uFF1A\u53EF\u9009\u62E9\u300C\u4E2A\u4EBA\u8FDE\u63A5\u300D\u6216\u300C\u5DE5\u4F5C\u533A\u5171\u4EAB\u300D\u3002\n\u2022 \u5173\u95ED\u5F71\u54CD\uFF1A\u5173\u95ED\u65F6\u4EC5\u6E05\u9664\u4E91\u7AEF\u52A0\u5BC6\u526F\u672C\uFF0C\u4E0D\u4F1A\u64A4\u9500\u6216\u5F71\u54CD\u672C\u673A\u53CA\u63D0\u4F9B\u5546\u539F\u6709\u5BC6\u94A5\u3002",
   "modelSync.offNotice": "\u5DF2\u6E05\u9664\u4E91\u7AEF\u52A0\u5BC6\u526F\u672C\uFF0C\u672A\u5F71\u54CD\u672C\u673A\u53CA\u63D0\u4F9B\u5546\u539F\u6709\u5BC6\u94A5\u3002",
   "modelSync.onNotice": "\u5DF2\u52A0\u5BC6\u540C\u6B65\u81F3 Wisle \u4E91\u7AEF\u3002",
-  "modelSync.syncFailed": "\u4E91\u7AEF\u51ED\u636E\u540C\u6B65\u5931\u8D25",
-  "modelSync.unsyncFailed": "\u53D6\u6D88\u4E91\u7AEF\u51ED\u636E\u540C\u6B65\u5931\u8D25",
-  "modelSync.secretPlaceholder": "API Key\uFF08\u52A0\u5BC6\u540C\u6B65\uFF09",
-  "modelSync.secretLabel": "API Key",
+  "modelSync.syncFailed": "\u65E0\u6CD5\u5C06\u51ED\u636E\u540C\u6B65\u5230\u4E91\u7AEF\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "modelSync.unsyncFailed": "\u65E0\u6CD5\u79FB\u9664\u4E91\u7AEF\u540C\u6B65\u51ED\u636E\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "modelSync.secretPlaceholder": "API \u5BC6\u94A5\uFF08\u52A0\u5BC6\u540C\u6B65\uFF09",
+  "modelSync.secretLabel": "API \u5BC6\u94A5",
   "modelSync.baseUrlPlaceholder": "\u81EA\u5B9A\u4E49\u7AEF\u70B9\uFF08\u53EF\u9009\uFF09",
-  "modelSync.baseUrlLabel": "\u7AEF\u70B9 Base URL",
+  "modelSync.baseUrlLabel": "\u63A5\u53E3\u57FA\u7840\u5730\u5740",
   "modelSync.confirmUpload": "\u52A0\u5BC6\u540C\u6B65",
   "modelSync.cancelUpload": "\u53D6\u6D88",
-  "modelSync.scopeLabel": "\u540C\u6B65\u4F5C\u7528\u57DF",
+  "modelSync.scopeLabel": "\u540C\u6B65\u8303\u56F4",
   "modelSync.scopePersonal": "\u4E2A\u4EBA\u8FDE\u63A5",
-  "modelSync.scopeSpace": "\u7A7A\u95F4\u5171\u4EAB",
-  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u518D\u540C\u6B65\u81F3\u300C\u7A7A\u95F4\u5171\u4EAB\u300D\u3002",
+  "modelSync.scopeSpace": "\u5DE5\u4F5C\u533A\u5171\u4EAB",
+  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u5DE5\u4F5C\u533A\uFF0C\u518D\u540C\u6B65\u5230\u300C\u5DE5\u4F5C\u533A\u5171\u4EAB\u300D\u3002",
   "modelSync.routingLabel": "\u8DEF\u7531\u7B56\u7565",
-  "modelSync.policyPersonalFirst": "\u5141\u8BB8\u670D\u52A1\u7AEF\u9ED8\u8BA4",
-  "account.subNoLimit": "\u5F53\u524D\u8282\u70B9\u4E0D\u9650\u6C99\u7BB1\u65F6\u957F\u4E0E\u5E76\u53D1\u3002",
-  "machine.nodeNoSandbox": "\u8282\u70B9\u65E0\u6C99\u7BB1",
-  "modelSync.policyPersonalNoFallback": "\u4EC5\u4E2A\u4EBA\u4E0E\u7A7A\u95F4\u8FDE\u63A5",
+  "modelSync.policyPersonalFirst": "\u4F7F\u7528\u670D\u52A1\u5668\u9ED8\u8BA4\u8BBE\u7F6E",
+  "account.subNoLimit": "\u5F53\u524D\u670D\u52A1\u5668\u4E0D\u9650\u6C99\u7BB1\u65F6\u957F\u4E0E\u5E76\u53D1\u3002",
+  "machine.nodeNoSandbox": "\u670D\u52A1\u5668\u4E0D\u63D0\u4F9B\u6C99\u7BB1",
+  "modelSync.policyPersonalNoFallback": "\u4EC5\u4E2A\u4EBA\u4E0E\u5DE5\u4F5C\u533A\u8FDE\u63A5",
   "badge.local": "\u672C\u5730",
   "badge.cloudSandbox": "\u4E91\u7AEF",
   "badge.cloudSandboxTitle": "\u4E91\u7AEF\u6C99\u7BB1",
@@ -4700,7 +4710,7 @@ var zh = Object.freeze({
   "sessionEnv.cloudLocalSubtitle": "\u4E91\u7AEF \xB7 \u672C\u673A",
   "sessionEnv.moveToCloud": "\u4F20\u8F93\u5230\u4E91\u7AEF\u2026",
   "sessionEnv.moveToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u2026",
-  "machine.heading": "\u673A\u5668",
+  "machine.heading": "\u8BBE\u5907",
   "machine.cloud": "\u4E91\u7AEF",
   "machine.signedOut": "\u672A\u767B\u5F55",
   "machine.thisPc": "\u672C\u673A",
@@ -4710,9 +4720,9 @@ var zh = Object.freeze({
   "machine.manageRemote": "\u7BA1\u7406\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u2026",
   "machine.remoteOffline": "\u79BB\u7EBF",
   "machine.sshLabel": "SSH",
-  "machine.sshSelectFailed": "\u5207\u6362\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 SSH \u673A\u5668\u72B6\u6001",
-  "machine.switchFailed": "\u5207\u6362\u6267\u884C\u76EE\u6807\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4E91\u7AEF\u8FDE\u63A5\u540E\u91CD\u8BD5",
-  "machine.localCreateFailed": "\u521B\u5EFA\u672C\u5730\u5DE5\u4F5C\u533A\u5931\u8D25",
+  "machine.sshSelectFailed": "\u65E0\u6CD5\u5207\u6362\u8FDC\u7A0B\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u68C0\u67E5 SSH \u4E3B\u673A\u72B6\u6001\u540E\u91CD\u8BD5\u3002",
+  "machine.switchFailed": "\u65E0\u6CD5\u5207\u6362\u6267\u884C\u76EE\u6807\uFF0C\u8BF7\u68C0\u67E5\u4E91\u7AEF\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+  "machine.localCreateFailed": "\u65E0\u6CD5\u521B\u5EFA\u672C\u5730\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "account.spaceActive": "\u5F53\u524D",
   "account.spaceKind.personal": "\u4E2A\u4EBA\u7A7A\u95F4",
   "account.spaceKind.team": "\u56E2\u961F\u7A7A\u95F4",
@@ -4726,16 +4736,16 @@ var zh = Object.freeze({
   "account.deviceState.busy": "\u5DE5\u4F5C\u4E2D",
   "account.billingLoading": "\u6B63\u5728\u52A0\u8F7D\u8D26\u5355\u2026",
   "account.billingUnknown": "\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D\u8D26\u5355\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002",
-  "account.billingOwner": "{space} \xB7 \u8D26\u5355\u5F52\u5C5E\uFF1A{owner}\uFF08{currency}\uFF09\u3002\u7B97\u529B\u65F6\u957F\u3001\u4EFB\u52A1\u9884\u7B97\u548C\u6A21\u578B\u7528\u91CF\u5206\u522B\u7EDF\u8BA1\u3002",
+  "account.billingOwner": "{space} \xB7 \u8D26\u5355\u5F52\u5C5E\uFF1A{owner}\uFF08{currency}\uFF09\uFF1B\u7B97\u529B\u3001\u4EFB\u52A1\u9884\u7B97\u4E0E\u6A21\u578B\u7528\u91CF\u5206\u522B\u7EDF\u8BA1\u3002",
   "account.billingSelf": "\u6211\u7684\u8D26\u53F7",
   "account.billingUnknownOwner": "\u672A\u63D0\u4F9B",
   "account.grantDetails": "{device} \xB7 {scope} \xB7 \u81F3 {expiry}",
   "account.grantAnyDevice": "\u4E0D\u9650\u8BBE\u5907",
   "account.grantLocal": "\u4EC5\u672C\u673A\u8BB0\u5F55",
   "account.grantUnknownExpiry": "\u6709\u6548\u671F\u672A\u77E5",
-  "modelSync.spaceBlocked": "\u8BE5\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u7981\u7528\u670D\u52A1\u7AEF\u9ED8\u8BA4\u3002",
-  "modelSync.savedOrder": "\u5DF2\u4FDD\u7559\u672C\u673A\u504F\u597D\uFF0C\u5F53\u524D\u8282\u70B9\u4E0D\u652F\u6301\u81EA\u5B9A\u4E49\u4E91\u7AEF\u987A\u5E8F\u3002",
-  "modelSync.scopeHint": "\u540C\u6B65\u4F5C\u7528\u57DF\uFF1A{scope}",
+  "modelSync.spaceBlocked": "\u8BE5\u5DE5\u4F5C\u533A\u5DF2\u7981\u7528\u670D\u52A1\u5668\u9ED8\u8BA4\u8BBE\u7F6E\u3002",
+  "modelSync.savedOrder": "\u5DF2\u4FDD\u7559\u672C\u673A\u504F\u597D\u3002\u5F53\u524D\u670D\u52A1\u5668\u4E0D\u652F\u6301\u81EA\u5B9A\u4E49\u4E91\u7AEF\u987A\u5E8F\u3002",
+  "modelSync.scopeHint": "\u540C\u6B65\u8303\u56F4\uFF1A{scope}",
   "badge.cloudDevice": "\u4E91\u7AEF \xB7 \u8BBE\u5907",
   "badge.cloudDeviceTitle": "\u4E91\u7AEF \xB7 \u914D\u5BF9\u8BBE\u5907",
   "sessionEnv.deviceSubtitle": "\u4E91\u7AEF \xB7 \u914D\u5BF9\u8BBE\u5907",
@@ -4747,79 +4757,79 @@ var zh = Object.freeze({
   "machine.cloudLocalFiles": "\u672C\u673A\u6267\u884C",
   "machine.offline": "\u8BBE\u5907\u79BB\u7EBF",
   "machine.removed": "\u8BBE\u5907\u5DF2\u79FB\u9664",
-  "machine.unavailable": "\u7A7A\u95F4\u4E0D\u53EF\u7528",
-  "machine.noQuota": "\u7B97\u529B\u4E0D\u8DB3",
+  "machine.unavailable": "\u5DE5\u4F5C\u533A\u4E0D\u53EF\u7528",
+  "machine.noQuota": "\u7B97\u529B\u989D\u5EA6\u4E0D\u8DB3",
   "machine.maxRunning": "\u5E76\u53D1\u5DF2\u6EE1",
   "machine.noSandbox": "\u4E0D\u652F\u6301\u6C99\u7BB1",
-  "machine.readonly": "\u53EA\u8BFB\u7A7A\u95F4",
-  "machine.connectionLost": "\u4E91\u7AEF\u79BB\u7EBF",
-  "machine.needsReview": "\u73AF\u5883\u5F85\u786E\u8BA4",
-  "notice.handoffLocalOk": "\u5DF2\u4ECE\u4E91\u7AEF\u6062\u590D\u4ED3\u5E93\u5FEB\u7167\u3002",
-  "notice.handoffCloudOk": "\u5DF2\u5C06\u4ED3\u5E93\u5FEB\u7167\u4F20\u8F93\u5230\u4E91\u7AEF\u3002",
+  "machine.readonly": "\u53EA\u8BFB\u5DE5\u4F5C\u533A",
+  "machine.connectionLost": "\u5DF2\u65AD\u5F00\u4E91\u7AEF\u8FDE\u63A5",
+  "machine.needsReview": "\u9700\u8981\u786E\u8BA4\u8FD0\u884C\u73AF\u5883",
+  "notice.handoffLocalOk": "\u5DF2\u4ECE\u4E91\u7AEF\u6062\u590D\u4ED3\u5E93\u7248\u672C\u3002",
+  "notice.handoffCloudOk": "\u5DF2\u5C06\u4ED3\u5E93\u7248\u672C\u4F20\u8F93\u5230\u4E91\u7AEF\u3002",
   "notice.bundleExportOk": "\u5DF2\u5C06\u4F1A\u8BDD\u526F\u672C\u4F20\u8F93\u5230\u4E91\u7AEF\u3002",
   "notice.bundleImportOk": "\u5DF2\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4F1A\u8BDD\u526F\u672C\u3002",
-  "error.spaceNotFound": "\u6240\u9009\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5DE5\u4F5C\u7A7A\u95F4\u3002",
+  "error.spaceNotFound": "\u6240\u9009\u5DE5\u4F5C\u533A\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5DE5\u4F5C\u533A\u5217\u8868\u3002",
   "error.serverOriginRequired": "\u8BF7\u5148\u586B\u5199\u5408\u6CD5\u7684\u670D\u52A1\u5668\u5730\u5740\uFF08\u4F8B\u5982\uFF1Ahttp://IP:8790\uFF09\u3002",
   "error.oauthTimeout": "\u6D4F\u89C8\u5668\u6388\u6743\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55\u3002",
   "error.oauthUnavailable": "\u5F53\u524D\u670D\u52A1\u5668\u672A\u5F00\u542F\u6D4F\u89C8\u5668\u6388\u6743\uFF0C\u8BF7\u4F7F\u7528\u90AE\u7BB1\u4E0E\u5BC6\u7801\u767B\u5F55\u3002",
   "error.officialCloudUnavailable": "\u5F53\u524D\u672A\u914D\u7F6E\u5B98\u65B9\u4E91\u670D\u52A1\uFF0C\u8BF7\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668\u3002",
-  "error.serverUnreachable": "\u65E0\u6CD5\u8FDE\u63A5\u670D\u52A1\u5668\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5730\u5740\u6216\u7F51\u7EDC\u8FDE\u901A\u6027\u3002",
-  "error.invalidCredentials": "\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF\u3002",
+  "error.serverUnreachable": "\u65E0\u6CD5\u8FDE\u63A5\u670D\u52A1\u5668\uFF0C\u8BF7\u68C0\u67E5\u5730\u5740\u6216\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002",
+  "error.invalidCredentials": "\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5\u3002",
   "error.sessionExpired": "\u767B\u5F55\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u3002",
   "error.userAlreadyExists": "\u8BE5\u90AE\u7BB1\u6216\u7528\u6237\u540D\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55\u3002",
   "error.invalidServerUrl": "\u670D\u52A1\u5668\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 http:// \u6216 https:// \u5F00\u5934\u3002",
   "error.subscriptionRequired": "\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u4E0D\u652F\u6301\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u8BF7\u5148\u5151\u6362\u6216\u5347\u7EA7\u81F3 Pro / Max \u65B9\u6848\u3002",
   "error.planLimitExceeded": "\u5DF2\u8D85\u51FA\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u9650\u989D\uFF0C\u8BF7\u8C03\u6574\u914D\u7F6E\u6216\u5347\u7EA7\u65B9\u6848\u3002",
-  "error.keychainUnavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u52A0\u5BC6\u4FDD\u5B58\u672C\u673A\u8FDE\u63A5\u51ED\u636E\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
+  "error.keychainUnavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u51ED\u636E\uFF0C\u8BF7\u68C0\u67E5\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
   "error.confirmationRequired": "\u8BE5\u8BBE\u5907\u64CD\u4F5C\u9700\u8981\u786E\u8BA4\u540E\u624D\u80FD\u6267\u884C\u3002",
-  "error.deviceForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u5207\u6362\u3002",
+  "error.deviceForeign": "\u5F53\u524D\u8BBE\u5907\u5DF2\u5173\u8054\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u524D\u5F80\u8D26\u53F7\u8BBE\u7F6E\u5207\u6362\u3002",
   "error.operationUnavailable": "\u5F53\u524D\u4E91\u7AEF\u670D\u52A1\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
   "error.operationFailed": "\u64CD\u4F5C\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
   "error.deepseekUnavailable": "\u5F53\u524D\u73AF\u5883\u672A\u542F\u7528 DeepSeek \u8D26\u53F7\u670D\u52A1\u3002",
-  "error.deepseekSignInFailed": "\u53D1\u8D77 DeepSeek \u767B\u5F55\u5931\u8D25\u3002",
-  "error.deepseekSignOutFailed": "\u9000\u51FA DeepSeek \u8D26\u53F7\u5931\u8D25\u3002",
+  "error.deepseekSignInFailed": "\u65E0\u6CD5\u53D1\u8D77 DeepSeek \u767B\u5F55\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "error.deepseekSignOutFailed": "\u65E0\u6CD5\u9000\u51FA DeepSeek \u8D26\u53F7\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   ...transferZh,
   ...cloudShareZh,
   "common.close": "\u5173\u95ED",
-  "common.retry": "\u91CD\u8BD5"
+  "common.retry": "\u91CD\u8BD5",
+  "launcher.remoteConnection": "\u8FDC\u7A0B\u8FDE\u63A5"
 });
 var en = Object.freeze({
   "launcher.menu": "Account and settings menu",
   "launcher.settings": "Settings",
   "launcher.account": "Wisle account",
   "launcher.accountSignIn": "Sign in\u2026",
-  "launcher.accountManage": "Manage accounts",
+  "launcher.accountManage": "Account settings",
   "launcher.signIn": "Sign in to Wisle",
   "launcher.signOut": "Sign out of Wisle",
   "launcher.signOutWisle": "Sign out of Wisle",
   "launcher.signOutDeepSeek": "Sign out of DeepSeek",
   "launcher.signedOut": "Not signed in",
-  "launcher.officialCloud": "Official Cloud",
+  "launcher.officialCloud": "Official cloud",
   "launcher.selfHosted": "Self-hosted server",
-  "launcher.noticeForeign": "This device is bound to another account. Open Account settings to switch or cancel.",
-  "launcher.noticeTombstone": "Device binding was revoked. Sign in again to restore connectivity.",
+  "launcher.noticeForeign": "This device is linked to another account. Open Account settings to switch or cancel.",
+  "launcher.noticeTombstone": "This device\u2019s link was revoked. Sign in to Wisle again to restore the connection.",
   "launcher.noticeBroken": "Local cloud credentials need attention in Account settings.",
-  "launcher.noticeOrphaned": "Active workspace was not found. Refresh or switch workspace.",
-  "launcher.noticeStopped": "Device tunnel was paused by the server. Check details or update the app.",
+  "launcher.noticeOrphaned": "The active workspace was not found. Refresh or switch workspace.",
+  "launcher.noticeStopped": "The server paused this device\u2019s connection. Check details or update the app.",
   "launcher.noticeActionRepair": "Re-pair",
   "launcher.noticeActionReregister": "Re-register",
   "launcher.noticeDetails": "Details",
   "launcher.noticeDismiss": "Dismiss",
-  "launcher.statusCloudOnline": "Wisle Cloud \xB7 Online",
-  "launcher.statusCloudReconnecting": "Wisle Cloud \xB7 Reconnecting\u2026",
-  "launcher.statusCloudOffline": "Wisle Cloud \xB7 Offline",
-  "launcher.statusCloudAlert": "Wisle Cloud \xB7 {state}",
-  "launcher.statusLocalDisconnected": "Local service \xB7 Disconnected",
-  "launcher.statusLocalConnecting": "Local service \xB7 Reconnecting\u2026",
+  "launcher.statusCloudReconnecting": "Reconnecting to Wisle Cloud\u2026",
+  "launcher.statusCloudOffline": "Wisle Cloud disconnected",
+  "launcher.statusCloudAlert": "Wisle Cloud: {state}",
+  "launcher.statusLocalDisconnected": "Wisle service disconnected",
+  "launcher.statusLocalConnecting": "Reconnecting to Wisle service\u2026",
   "launcher.reconnectNow": "Reconnect",
   "launcher.repairConnection": "Repair connection",
   "launcher.resolveAccountConflict": "Resolve conflict\u2026",
   "launcher.checkConnectionDetails": "Connection status\u2026",
   "account.nav": "Account",
   "account.title": "Account",
-  "account.summary": "Wisle Cloud and DeepSeek accounts",
   "account.wisleTitle": "Wisle account",
-  "account.wisleSummarySignedOut": "Free account \xB7 Cloud sandbox beta \xB7 Multi-device remote",
+  "account.wisleSummarySignedOut": "Wisle account",
+  "account.wisleSummarySignedOutDetail": "Sign in to a free Wisle account to unlock cloud features:\n\u2022 Cloud sharing & settings sync: Share sessions, folders, Whale Bots, and settings across your devices.\n\u2022 Multi-device access: View and continue work remotely across devices.\n\u2022 Cloud sandbox (beta): Run tasks in the cloud (availability depends on server and plan; self-hosted servers are also supported).",
   "account.wisleSummaryCustom": "Self-hosted: {host}",
   "account.wisleSignIn": "Sign in to Wisle",
   "account.wisleWaiting": "Waiting for browser\u2026",
@@ -4829,16 +4839,16 @@ var en = Object.freeze({
   "account.serverSwitchLink": "Use self-hosted server",
   "account.serverCurrentCustom": "Self-hosted: {host} \xB7 Switch",
   "account.serverModalTitle": "Connect self-hosted server",
-  "account.serverModalDesc": "Test and sign in to a self-hosted server. Your account switches after sign-in.",
+  "account.serverModalDesc": "Signing in switches your active account and workspace.",
   "account.serverUseOfficial": "Switch to Official Cloud",
-  "account.serverFallbackTitle": "Self-hosted fallback credentials",
+  "account.serverFallbackTitle": "Self-hosted sign-in",
   "account.wisleBadgeOnline": "Signed in",
   "account.wisleBadgeOffline": "Not signed in",
   "account.desktopRequired": "Running in local browser mode; desktop credentials are managed by the desktop app.",
   "account.serverMode": "Connection",
   "account.serverOrigin": "Server URL",
   "account.serverOriginPlaceholder": "e.g. https://your-server.com or http://IP:8790",
-  "account.linkedNode": "Linked self-hosted node",
+  "account.linkedNode": "Linked self-hosted server",
   "account.connectServer": "Connect",
   "account.serverReachable": "Server reachable: {name}",
   "account.authTabLabel": "Sign-in method",
@@ -4859,8 +4869,8 @@ var en = Object.freeze({
   "account.submitRegister": "Create account and sign in",
   "account.signOut": "Sign out",
   "account.identityTitle": "Wisle account",
-  "account.tunnelConnected": "Device tunnel online",
-  "account.tunnelDisconnected": "Device tunnel offline",
+  "account.tunnelConnected": "Device connected",
+  "account.tunnelDisconnected": "Device offline",
   "account.tunnelReconnecting": "Reconnecting\u2026",
   "account.tunnelReconnect": "Reconnect",
   "account.activeTasks": "Active tasks: {count}",
@@ -4874,7 +4884,7 @@ var en = Object.freeze({
   "account.billingLedgerEmpty": "No billing entries yet",
   "account.billingUnavailable": "Billing is disabled; all local and remote interconnection features are free",
   "account.cloudSandboxPausedTitle": "Official cloud sandboxes are paused",
-  "account.cloudSandboxPausedDesc": "Accounts, cross-account remote access, and credential sync remain free. Connect a self-hosted server if you need cloud sandboxes.",
+  "account.cloudSandboxPausedDesc": "Remote access (including across accounts) and credential sync remain free. For cloud sandboxes, connect a self-hosted server.",
   "account.cloudSandboxPausedAction": "Connect self-hosted",
   "account.billingKind.usage": "Usage",
   "account.billingKind.topup": "Top-up",
@@ -4891,73 +4901,73 @@ var en = Object.freeze({
   "account.subStatusExpired": "Expired",
   "account.subExpiresAt": "Expires: {date}",
   "account.subResetsAt": "Resets: {date}",
-  "account.subComputeMinutes": "Compute time",
+  "account.subComputeMinutes": "Remaining / total time",
   "account.subComputeValue": "{remaining} / {included} min",
   "account.subHoursEquivalent": "Equivalent: ~{h1}h at 1C/2G \xB7 ~{h2}h at 2C/4G",
   "account.subHoursSingle": "Approx. {h}h at {spec} (resets every 30 days)",
   "account.subConcurrency": "Concurrent sandboxes",
   "account.subFreeNotice": "Current plan excludes cloud sandboxes; local tasks are free.",
-  "account.subBetaFreeNotice": "Free beta trial of the $5/mo tier: 2C/2G cloud sandbox with 600 min / 30 days, zero charges.",
+  "account.subBetaFreeNotice": "Free beta trial of the $5/mo plan: 2C/2G cloud sandbox with 600 minutes every 30 days, no charges yet.",
   "account.subRedeemLabel": "Redemption code",
   "account.subRedeemPlaceholder": "Enter code (e.g. WISLE-PRO-XXXX)",
   "account.subRedeemButton": "Redeem",
   "account.subRedeemSuccess": "Code redeemed and subscription updated.",
   "account.subRedeemSuccessPlan": "Code redeemed: {plan} plan is now active.",
-  "account.subRedeemError": "Failed to redeem code",
-  "account.subRedeemPersonalHint": "This shared workspace is owned by someone else; redeeming applies to your personal account.",
+  "account.subRedeemError": "Couldn\u2019t redeem the code. Check it and try again.",
+  "account.subRedeemPersonalHint": "This workspace belongs to a team or someone else; the code is applied to your personal account.",
   "account.subMachineTitle": "Cloud sandbox spec ({space})",
   "account.subMachineDefaultSpace": "Active workspace",
   "account.subMachineS1c2g": "1C/2G \xB7 1x",
   "account.subMachineS2c2g": "2C/2G \xB7 1x",
   "account.subMachineM2c4g": "2C/4G \xB7 2x",
-  "account.subMachineDisabledFree": "Current plan excludes cloud sandboxes; local and self-hosted remain free.",
-  "account.subMachineDisabledRole": "Only workspace owners or admins can change sandbox machine size.",
-  "account.subMachineDisabledNoSpace": "Select an active workspace first.",
-  "account.subMachineSaved": "Updated sandbox spec to {size}",
-  "account.subMachineError": "Failed to update sandbox spec",
+  "account.subMachineDisabledFree": "Current plan excludes cloud sandboxes; local and self-hosted servers remain free.",
+  "account.subMachineDisabledRole": "Only workspace owners or admins can change the sandbox machine size.",
+  "account.subMachineDisabledNoSpace": "Select an available workspace first.",
+  "account.subMachineSaved": "Updated the sandbox spec to {size}",
+  "account.subMachineError": "Couldn\u2019t update the sandbox spec. Try again later.",
   "account.spacesTitle": "Workspaces",
   "account.spacesEmpty": "No workspaces available",
   "account.devicesTitle": "Paired devices",
   "account.devicesRefresh": "Refresh",
   "account.devicesEmpty": "No paired devices",
   "account.revokeDevice": "Remove",
-  "account.foreignTitle": "Device bound to another account",
-  "account.foreignDesc": "This device was previously bound to another Wisle account. Switch it to your current account or cancel.",
+  "account.foreignTitle": "This device is linked to another account",
+  "account.foreignDesc": "This device is linked to another Wisle account. You can switch it to your current account.",
   "account.foreignReplace": "Switch to this account",
   "account.foreignCancel": "Cancel",
   "account.brokenTitle": "Local connection credentials need repair",
-  "account.brokenDesc": "Local cloud device credentials are invalid or corrupted, so the device tunnel cannot connect. Re-pair to issue a fresh encrypted credential.",
-  "account.brokenAction": "Re-pair this device",
-  "account.tombstoneTitle": "Device binding was revoked",
-  "account.tombstoneDesc": "This device\u2019s previous binding was revoked. Re-pair with a fresh device ID to restore connectivity.",
-  "account.tombstoneAction": "Re-pair and restore",
+  "account.brokenDesc": "Cloud credentials are no longer valid. Pair this device again.",
+  "account.brokenAction": "Re-pair",
+  "account.tombstoneTitle": "This device\u2019s link was revoked",
+  "account.tombstoneDesc": "This device\u2019s credentials were revoked. Re-pair to reconnect.",
+  "account.tombstoneAction": "Re-pair",
   "account.orphanedTitle": "Device registration not found",
-  "account.orphanedDesc": "This device record no longer exists in the active cloud workspace. Register this device again to reconnect.",
+  "account.orphanedDesc": "This device isn\u2019t registered in the active workspace. Re-register to reconnect.",
   "account.orphanedAction": "Re-register device",
   "account.stoppedTitle": "Device connection paused",
-  "account.stoppedDesc": "The cloud server paused tunnel connections for this device. Please update the app or check server requirements.",
-  "account.stoppedUpdateDesc": "This client version is too old. Update to {version} or later to reconnect.",
+  "account.stoppedDesc": "The server paused connections for this device. Update the app or try again later.",
+  "account.stoppedUpdateDesc": "This version is too old. Update to {version} or later.",
   "account.keychainRetryAction": "Re-check",
-  "account.deviceReason.unauthorized": "The server rejected the stored device secret (for example after a server reset or key rotation). Re-pair to issue fresh credentials.",
-  "account.deviceReason.decrypt-failed": "Unable to decrypt the stored device secret with the system keychain. Re-pair to create a new encrypted credential.",
-  "account.deviceReason.keychain-unavailable": "The system keychain is currently unavailable, so credentials cannot be read or saved. Restore system credential services and retry.",
+  "account.deviceReason.unauthorized": "The server rejected this device\u2019s credentials. Re-pair to reconnect.",
+  "account.deviceReason.decrypt-failed": "Couldn\u2019t decrypt device credentials from the system keychain. Re-pair to reconnect.",
+  "account.deviceReason.keychain-unavailable": "System keychain is unavailable. Check system credential services and try again.",
   "account.deviceReason.corrupt-envelope": "Stored device credentials are invalid. Re-pair to rebuild them.",
   "account.deviceReason.corrupt-payload": "Stored device credentials are corrupted. Re-pair to rebuild them.",
-  "account.deviceReason.corrupt-store": "The local device credential store file is corrupted. Re-pairing will back up the corrupt file and create a clean pairing.",
-  "account.deviceReason.binding-mismatch": "Stored device credentials do not match the current server or workspace binding. Re-pair to reset.",
+  "account.deviceReason.corrupt-store": "The local device credential file is corrupted. Re-pair to rebuild it (the old file is backed up).",
+  "account.deviceReason.binding-mismatch": "Stored device credentials don\u2019t match the current server or workspace link. Re-pair to reset.",
   "account.deviceReason.slot-isolation-mismatch": "Stored device credentials do not match this environment. Re-pair to reset.",
-  "account.deviceReason.missing-token": "Local device secret is missing. Re-pair to restore connectivity.",
+  "account.deviceReason.missing-token": "Local device credentials are missing. Re-pair to restore connectivity.",
   "account.deviceReason.integrity-error": "Device credential verification failed. Re-pair to restore connectivity.",
   "account.deviceReason.device-not-found": "No matching device registration was found in the active cloud workspace. Re-register to reconnect.",
-  "account.deviceReason.revoked": "This device binding was revoked. Re-pair to issue a fresh device ID and credential.",
-  "account.deviceReason.second-factor": "This device binding was invalidated by a second-factor security policy. Re-pair to reconnect.",
-  "account.deviceReason.update-required": "The server requires a newer client version before allowing tunnel connections.",
+  "account.deviceReason.revoked": "This device\u2019s link was revoked. Re-pair to reconnect.",
+  "account.deviceReason.second-factor": "This device\u2019s link was invalidated by a two-factor security policy. Re-pair to reconnect.",
+  "account.deviceReason.update-required": "This app version is too old to connect. Update Wisle first.",
   "account.deviceState.unpaired": "Unpaired",
-  "account.deviceState.active": "Online",
+  "account.deviceState.active": "Connected",
   "account.deviceState.signed-out": "Signed out",
-  "account.deviceState.foreign": "Account conflict",
+  "account.deviceState.foreign": "Linked to another account",
   "account.deviceState.tombstone": "Removed",
-  "account.deviceState.orphaned": "Workspace issue",
+  "account.deviceState.orphaned": "Not registered",
   "account.deviceState.broken": "Needs reconnect",
   "account.deviceState.stopped": "Paused",
   "account.trustTitle": "Local execution security",
@@ -4970,9 +4980,9 @@ var en = Object.freeze({
   "account.lockedEnforce": "Strict protection is locked; downgrades and new grants are disabled.",
   "account.trustReason.seal-tamper": "Local security policy verification failed; locked to Strict protection.",
   "account.trustReason.keychain-unavailable": "System keychain is unavailable; locked to Strict protection.",
-  "account.trustReason.macos-rebrand-key-mismatch": "App signing changed; please re-authorize system keychain access.",
+  "account.trustReason.macos-rebrand-key-mismatch": "App signing changed. Re-authorize access to the system keychain.",
   "account.trustReason.trust-tampered": "Local security policy file was modified; locked to Strict protection.",
-  "account.grantsTitle": "Trusted directory grants",
+  "account.grantsTitle": "Trusted folder grants",
   "account.grantsEmpty": "No trusted directory grants",
   "account.grantScope": "Permission",
   "account.grantScopeReadOnly": "Read-only",
@@ -4983,34 +4993,35 @@ var en = Object.freeze({
   "account.grantTtlPlaceholder": "Days (1\u201330)",
   "account.grantAdd": "Add grant",
   "account.grantRevoke": "Revoke",
-  "account.linkedTitle": "Linked self-hosted nodes",
+  "account.linkedTitle": "Linked self-hosted servers",
   "account.linkedSwitchOfficial": "Switch to Official Cloud",
   "account.linkedCachedHint": "Cached list; switch to Official Cloud to manage",
-  "account.linkedEmpty": "No self-hosted nodes linked yet",
+  "account.linkedEmpty": "No self-hosted servers linked yet",
   "account.linkedPolicyAny": "Any Wisle account",
   "account.linkedPolicyOwner": "Owner only",
-  "account.linkedCurrentBadge": "Active node",
+  "account.linkedCurrentBadge": "Active server",
   "account.linkedConnect": "Connect",
   "account.linkedConnected": "Connected",
   "account.linkedTogglePolicy": "Toggle policy",
   "account.linkedRotate": "Replace secret",
   "account.linkedDelete": "Remove",
-  "account.linkedAddTitle": "Link self-hosted node",
-  "account.linkedNamePlaceholder": "Node name (e.g. Singapore)",
-  "account.linkedOriginPlaceholder": "Node URL (e.g. https://node.example.com)",
-  "account.linkedAllowAnyLabel": "Allow any official Wisle account to sign in to this node",
-  "account.linkedAddButton": "Register node",
-  "account.linkedCreateSuccess": "Node registered. Copy the one-time config snippet below before closing.",
-  "account.linkedActionFailed": "Linked node operation failed",
-  "account.linkedSecretTitle": "One-time node config ({name})",
-  "account.linkedSecretHint": "Displayed once and never saved locally. Paste into your node .env file before dismissing.",
+  "account.linkedAddTitle": "Link self-hosted server",
+  "account.linkedNamePlaceholder": "Server name (e.g. Singapore)",
+  "account.linkedOriginPlaceholder": "Server URL (e.g. https://node.example.com)",
+  "account.linkedAllowAnyLabel": "Allow any Wisle account to sign in",
+  "account.linkedAddButton": "Add server",
+  "account.linkedCreateSuccess": "Self-hosted server added. The config below is shown only once; copy it before closing.",
+  "account.linkedActionFailed": "Couldn\u2019t complete the server action. Try again.",
+  "account.linkedSecretTitle": "One-time server config ({name})",
+  "account.linkedSecretHint": "Shown once and not saved. Copy it to your server\u2019s .env before closing.",
   "account.linkedCopySnippet": "Copy config",
   "account.linkedCopied": "Copied",
-  "account.linkedDismissSecret": "Dismiss",
+  "account.linkedDismissSecret": "Dismiss and clear",
   "deepseek.title": "DeepSeek account",
   "deepseek.signedIn": "Signed in",
   "deepseek.signedOut": "Not signed in",
-  "deepseek.summarySignedOut": "Official models \xB7 Web search \xB7 Balance",
+  "deepseek.summarySignedOut": "DeepSeek account",
+  "deepseek.summarySignedOutDetail": "Sign in to your DeepSeek account to use official DeepSeek models and web search, and view your top-up balance, bonus balance, usage, and top-up link.",
   "deepseek.signIn": "Sign in to DeepSeek",
   "deepseek.signOut": "Sign out",
   "deepseek.waiting": "Waiting for browser\u2026",
@@ -5023,21 +5034,23 @@ var en = Object.freeze({
   "deepseek.loading": "Loading account\u2026",
   "deepseek.unavailable": "DeepSeek Platform",
   "modelSync.title": "Cloud sync & routing",
-  "modelSync.shortTitle": "Cloud sync",
+  "modelSync.shortTitle": "Model credential sync",
   "modelSync.syncedStatus": "Synced",
   "modelSync.syncingStatus": "Syncing\u2026",
   "modelSync.routingGroupTitle": "Cloud model routing",
-  "modelSync.routingDesc": "Matches personal then workspace connections; fallback follows the policy below.",
+  "modelSync.routingDesc": "Routing policy",
+  "modelSync.routingDescDetail": "Cloud requests check your Personal connections first, then Workspace-shared connections. If neither matches, the selected policy applies:\n\u2022 Use server default: Falls back to the server\u2019s default model connection.\n\u2022 Personal & workspace only: Never falls back to server defaults. This option locks automatically if your workspace disables server defaults.",
   "modelSync.toggleLabel": "Sync to cloud",
-  "modelSync.toggleDesc": "Syncs an encrypted copy; turning off keeps local and provider keys intact.",
+  "modelSync.toggleDesc": "Model credential sync",
+  "modelSync.toggleDescDetail": "When enabled, encrypts and uploads only the model credentials you enter manually (API key or OAuth tokens). It never scans local environment variables or config files.\n\u2022 Sync scope: Choose Personal or Workspace shared.\n\u2022 Turning off: Removes only the encrypted cloud copy without affecting local or provider keys.",
   "modelSync.offNotice": "Removed the encrypted cloud copy; local and provider keys were not revoked.",
   "modelSync.onNotice": "Encrypted and synced to Wisle Cloud.",
-  "modelSync.syncFailed": "Failed to sync credential to cloud",
-  "modelSync.unsyncFailed": "Failed to remove synced cloud credential",
-  "modelSync.secretPlaceholder": "API Key (encrypted sync)",
-  "modelSync.secretLabel": "API Key",
+  "modelSync.syncFailed": "Couldn\u2019t sync the credential to the cloud. Try again.",
+  "modelSync.unsyncFailed": "Couldn\u2019t remove the synced cloud credential. Try again.",
+  "modelSync.secretPlaceholder": "API key (encrypted sync)",
+  "modelSync.secretLabel": "API key",
   "modelSync.baseUrlPlaceholder": "Custom endpoint (optional)",
-  "modelSync.baseUrlLabel": "Endpoint Base URL",
+  "modelSync.baseUrlLabel": "Base URL",
   "modelSync.confirmUpload": "Encrypt & sync",
   "modelSync.cancelUpload": "Cancel",
   "modelSync.scopeLabel": "Sync scope",
@@ -5045,9 +5058,9 @@ var en = Object.freeze({
   "modelSync.scopeSpace": "Workspace shared",
   "modelSync.noActiveSpace": "Select an active workspace before syncing to workspace-shared credentials.",
   "modelSync.routingLabel": "Routing policy",
-  "modelSync.policyPersonalFirst": "Allow server default",
-  "account.subNoLimit": "No sandbox time or concurrency limits on this node.",
-  "machine.nodeNoSandbox": "No sandbox",
+  "modelSync.policyPersonalFirst": "Use server default",
+  "account.subNoLimit": "This server has no sandbox time or concurrency limits.",
+  "machine.nodeNoSandbox": "No sandbox on this server",
   "modelSync.policyPersonalNoFallback": "Personal & workspace only",
   "badge.local": "Local",
   "badge.cloudSandbox": "Cloud",
@@ -5072,7 +5085,7 @@ var en = Object.freeze({
   "sessionEnv.cloudLocalSubtitle": "Cloud \xB7 Local",
   "sessionEnv.moveToCloud": "Transfer to cloud\u2026",
   "sessionEnv.moveToLocal": "Retrieve from cloud\u2026",
-  "machine.heading": "Machine",
+  "machine.heading": "Devices",
   "machine.cloud": "Cloud",
   "machine.signedOut": "Not signed in",
   "machine.thisPc": "This computer",
@@ -5082,9 +5095,9 @@ var en = Object.freeze({
   "machine.manageRemote": "Manage remote workspaces\u2026",
   "machine.remoteOffline": "Offline",
   "machine.sshLabel": "SSH",
-  "machine.sshSelectFailed": "Failed to switch remote workspace. Check SSH machine status.",
-  "machine.switchFailed": "Failed to switch execution target. Check cloud connection and retry.",
-  "machine.localCreateFailed": "Failed to create local workspace",
+  "machine.sshSelectFailed": "Couldn\u2019t switch remote workspace. Check the SSH host status and try again.",
+  "machine.switchFailed": "Couldn\u2019t switch the execution target. Check the cloud connection and try again.",
+  "machine.localCreateFailed": "Couldn\u2019t create the local workspace. Try again.",
   "account.spaceActive": "Active",
   "account.spaceKind.personal": "Personal workspace",
   "account.spaceKind.team": "Team workspace",
@@ -5098,7 +5111,7 @@ var en = Object.freeze({
   "account.deviceState.busy": "Busy",
   "account.billingLoading": "Loading billing\u2026",
   "account.billingUnknown": "Billing is temporarily unavailable. Refresh to try again.",
-  "account.billingOwner": "{space} \xB7 Billed to {owner} ({currency}). Compute time, task budgets, and model usage are tracked separately.",
+  "account.billingOwner": "{space} \xB7 Billed to {owner} ({currency}). Compute, budgets, and model usage are tracked separately.",
   "account.billingSelf": "my account",
   "account.billingUnknownOwner": "unknown",
   "account.grantDetails": "{device} \xB7 {scope} \xB7 Until {expiry}",
@@ -5106,7 +5119,7 @@ var en = Object.freeze({
   "account.grantLocal": "Local only",
   "account.grantUnknownExpiry": "Unknown expiry",
   "modelSync.spaceBlocked": "Server defaults are disabled in this workspace.",
-  "modelSync.savedOrder": "Local preference saved; custom cloud order is unsupported on this node.",
+  "modelSync.savedOrder": "Local preference saved; custom cloud order is unsupported on this server.",
   "modelSync.scopeHint": "Sync scope: {scope}",
   "badge.cloudDevice": "Cloud \xB7 Device",
   "badge.cloudDeviceTitle": "Cloud \xB7 Paired device",
@@ -5119,41 +5132,42 @@ var en = Object.freeze({
   "machine.cloudLocalFiles": "Local runner",
   "machine.offline": "Device offline",
   "machine.removed": "Device removed",
-  "machine.unavailable": "Space unavailable",
+  "machine.unavailable": "Workspace unavailable",
   "machine.noQuota": "Quota exceeded",
   "machine.maxRunning": "Concurrency full",
   "machine.noSandbox": "No sandbox",
-  "machine.readonly": "Read-only",
-  "machine.connectionLost": "Cloud offline",
-  "machine.needsReview": "Needs verification",
+  "machine.readonly": "Read-only workspace",
+  "machine.connectionLost": "Disconnected from cloud",
+  "machine.needsReview": "Environment needs review",
   "notice.handoffLocalOk": "Repository snapshot restored from cloud.",
   "notice.handoffCloudOk": "Repository snapshot transferred to cloud.",
   "notice.bundleExportOk": "Session copy transferred to cloud.",
   "notice.bundleImportOk": "Session copy retrieved from cloud.",
-  "error.spaceNotFound": "The selected workspace is no longer available. Please refresh workspaces.",
-  "error.serverOriginRequired": "Please enter a valid server URL (e.g. http://IP:8790).",
-  "error.oauthTimeout": "Browser authorization timed out. Please sign in again.",
-  "error.oauthUnavailable": "Browser sign-in is not enabled on this server. Please sign in with email and password.",
-  "error.officialCloudUnavailable": "Official Cloud is not configured. Please use a self-hosted server.",
-  "error.serverUnreachable": "Unable to connect to the server. Check the server URL or your network connection.",
-  "error.invalidCredentials": "Incorrect email or password.",
-  "error.sessionExpired": "Your session has expired. Please sign in again.",
-  "error.userAlreadyExists": "This email or username is already registered. Please sign in instead.",
+  "error.spaceNotFound": "The selected workspace is no longer available. Refresh the workspace list.",
+  "error.serverOriginRequired": "Enter a valid server URL (e.g. http://IP:8790).",
+  "error.oauthTimeout": "Browser authorization timed out. Sign in again.",
+  "error.oauthUnavailable": "Browser sign-in is not enabled on this server. Sign in with email and password.",
+  "error.officialCloudUnavailable": "Official Cloud is not configured. Use a self-hosted server.",
+  "error.serverUnreachable": "Couldn\u2019t connect to the server. Check the URL or your network and try again.",
+  "error.invalidCredentials": "Incorrect email or password. Check them and try again.",
+  "error.sessionExpired": "Your session has expired. Sign in again.",
+  "error.userAlreadyExists": "This email or username is already registered. Sign in instead.",
   "error.invalidServerUrl": "Invalid server URL. It must start with http:// or https://.",
   "error.subscriptionRequired": "Your current plan does not include cloud sandboxes. Redeem or upgrade to Pro or Max.",
   "error.planLimitExceeded": "Plan limit exceeded. Adjust your settings or upgrade your plan.",
-  "error.keychainUnavailable": "The system keychain is currently unavailable, so credentials cannot be encrypted and saved. Check system credential services and retry.",
+  "error.keychainUnavailable": "System keychain is unavailable, so credentials can\u2019t be saved. Check credential services and try again.",
   "error.confirmationRequired": "This device action requires explicit confirmation before proceeding.",
-  "error.deviceForeign": "This device is bound to another account. Open Account settings to confirm switching.",
-  "error.operationUnavailable": "Cloud service is currently unavailable. Please try again later.",
-  "error.operationFailed": "The operation could not be completed. Please try again.",
+  "error.deviceForeign": "This device is linked to another account. Open Account settings to switch.",
+  "error.operationUnavailable": "Cloud service is currently unavailable. Try again later.",
+  "error.operationFailed": "The operation could not be completed. Try again later.",
   "error.deepseekUnavailable": "DeepSeek account service is not enabled in this environment.",
-  "error.deepseekSignInFailed": "Failed to start DeepSeek sign-in.",
-  "error.deepseekSignOutFailed": "Failed to sign out of DeepSeek.",
+  "error.deepseekSignInFailed": "Couldn\u2019t start DeepSeek sign-in. Try again.",
+  "error.deepseekSignOutFailed": "Couldn\u2019t sign out of DeepSeek. Try again.",
   ...transferEn,
   ...cloudShareEn,
   "common.close": "Close",
-  "common.retry": "Retry"
+  "common.retry": "Retry",
+  "launcher.remoteConnection": "Remote connection"
 });
 var activeCloudLocale = "zh";
 function setActiveCloudLocale(locale) {
@@ -5483,6 +5497,70 @@ var CSS = `
   align-items: center;
   color: var(--dsw-alias-label-tertiary);
   cursor: help;
+}
+.dshc-infoTipTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: help;
+  vertical-align: middle;
+}
+.dshc-infoTipTrigger:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+.dshc-infoTipTrigger[aria-expanded='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-infoTipTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dshc-infoTipPopover {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsh-popover-shadow, var(--dsw-elevation-stroke, 0 4px 16px rgba(0, 0, 0, 0.16)));
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.dshc-infoTipTitle {
+  margin: 0 0 4px;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshc-infoTipBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshc-infoTipParagraph {
+  margin: 0;
+}
+.dshc-infoTipList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 14px;
+}
+.dshc-infoTipItem {
+  margin: 0;
 }
 .dshc-routingCard {
   margin-top: 4px;
@@ -9722,7 +9800,7 @@ function unwrapServerEnvelope(envelope, expectedRpcId) {
         ok: false,
         error: {
           code: "gateway/carrier-lost",
-          message: `rpcId mismatch: sent ${expectedRpcId}, got ${envelope.rpcId}`,
+          message: "\u4E91\u7AEF\u54CD\u5E94\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
           details: {}
         }
       };
@@ -9734,7 +9812,7 @@ function unwrapServerEnvelope(envelope, expectedRpcId) {
   }
   return { ok: true, value: envelope };
 }
-async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRpcId) {
+async function parseHttpRpcResponse(response, expectedRpcId) {
   if (!response.ok) {
     let parsedErr = null;
     try {
@@ -9750,7 +9828,7 @@ async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRp
       ok: false,
       error: {
         code: errObj.code || (response.status === 401 ? "gateway/unauthorized" : "gateway/carrier-lost"),
-        message: errObj.message || `transport failure for ${channel}/${cleanEndpoint}: HTTP ${response.status}`,
+        message: "\u4E91\u7AEF\u8FDE\u63A5\u51FA\u9519\uFF0C\u8BF7\u91CD\u8BD5\u3002",
         details: { status: response.status }
       }
     };
@@ -9799,7 +9877,7 @@ function createHarnessRpcBackend({
     spaceId,
     isAvailable,
     fetch(input, init) {
-      if (!apiFetch) return Promise.reject(new Error("fetch is unavailable"));
+      if (!apiFetch) return Promise.reject(new Error("\u7F51\u7EDC\u8BF7\u6C42\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002"));
       const raw = typeof input === "string" ? input : String(input || "");
       const clean = raw.replace(/^\/+/, "");
       const url = root ? `${root}/${clean}` : `/${clean}`;
@@ -9808,7 +9886,7 @@ function createHarnessRpcBackend({
     rpc: {
       async call(channel, endpoint, payload, signalOrOpts) {
         if (!apiFetch) {
-          return { ok: false, error: { code: "gateway/unavailable", message: "fetch is unavailable", details: {} } };
+          return { ok: false, error: { code: "gateway/unavailable", message: "\u7F51\u7EDC\u8BF7\u6C42\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002", details: {} } };
         }
         const cleanEndpoint = String(endpoint || "").replace(/^\/+/, "");
         const base = trimTrailingSlashes(String(channel || "/api"));
@@ -9828,7 +9906,7 @@ function createHarnessRpcBackend({
           credentials: effectiveCreds,
           ...signal ? { signal } : {}
         });
-        return parseHttpRpcResponse(res, normChannel, cleanEndpoint, rpcId);
+        return parseHttpRpcResponse(res, rpcId);
       },
       open(channel, endpoint, payload, signal, uplink) {
         if (channel !== "/api") {
@@ -10070,7 +10148,7 @@ async function settleSessionListCall({ muxRpc, channel, endpoint, payload, callO
       if (retried?.ok && Array.isArray(retried.value?.items)) syncCloudSummaryTargets(retried.value.items, store);
       return retried;
     }
-    return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud account changed" } };
+    return { ok: false, error: { code: "gateway/carrier-lost", message: "\u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F1A\u8BDD\u3002" } };
   }
   if (response?.ok && Array.isArray(response.value?.items)) {
     syncCloudSummaryTargets(response.value.items, store);
@@ -10084,7 +10162,7 @@ function settleSessionCreateCall({ context, response, getEffectiveState, store }
   const currentState = getEffectiveState();
   const isHubSession = parsed.spaceId === resolveVerifiedAccountHubSpaceId(currentState);
   if (!sameAuthContext(context, authContextOf(currentState), { checkSpace: !isHubSession })) {
-    return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud context changed during session creation" } };
+    return { ok: false, error: { code: "gateway/carrier-lost", message: "\u4F1A\u8BDD\u521B\u5EFA\u671F\u95F4\u8D26\u53F7\u6216\u5DE5\u4F5C\u533A\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u8BD5\u3002" } };
   }
   let reported = reportedTarget(response.value);
   if (reported.mode === "cloud-unconfirmed" && response.value.session && typeof response.value.session === "object" && !Array.isArray(response.value.session)) {
@@ -10505,12 +10583,11 @@ function resolveConnectionBadge({ cloudBlocking, localDisconnected, cloudReconne
   return { badgeTone: "none", badgePulse: false };
 }
 function resolveConnectionStatusText(flags, t) {
-  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudOnline, cloudReconnecting, cloudOffline, devState } = flags;
+  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudReconnecting, cloudOffline, devState } = flags;
   if (localDisconnected) return t("launcher.statusLocalDisconnected");
   if (localConnecting) return t("launcher.statusLocalConnecting");
   if (!signedIn || !loaded) return "";
   if (cloudBlocking) return t("launcher.statusCloudAlert", { state: t(`account.deviceState.${devState}`) });
-  if (cloudOnline) return t("launcher.statusCloudOnline");
   if (cloudReconnecting) return t("launcher.statusCloudReconnecting");
   if (cloudOffline) return t("launcher.statusCloudOffline");
   return "";
@@ -10556,46 +10633,63 @@ function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
     devState: flags.devState
   };
 }
-function isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected) {
+function isCurrentAccountDevice(dev, currentDeviceId, currentMachineId) {
+  if (dev.isCurrent || dev.current) return true;
   const id = String(dev.deviceId || dev.id || dev.machineId || "").trim();
-  const isCurrent = Boolean(dev.isCurrent || dev.current || currentDeviceId && id === currentDeviceId);
-  return isCurrent ? Boolean(tunnelConnected || (0, import_device_status6.isDeviceOnline)(dev)) : (0, import_device_status6.isDeviceOnline)(dev);
+  if (currentDeviceId && id && id === currentDeviceId) return true;
+  if (currentMachineId && id && id === currentMachineId) return true;
+  const machineId = String(dev.machineId || "").trim();
+  return Boolean(currentMachineId && machineId && machineId === currentMachineId);
 }
-function countOnlineAccountDevices(cloudState) {
+function isCountableOtherOnlineDevice(dev, seen, currentDeviceId, currentMachineId) {
+  if (!dev || typeof dev !== "object") return false;
+  const id = String(dev.deviceId || dev.id || dev.machineId || "").trim();
+  if (id && seen.has(id)) return false;
+  if (id) seen.add(id);
+  return !isCurrentAccountDevice(dev, currentDeviceId, currentMachineId) && (0, import_device_status6.isDeviceOnline)(dev);
+}
+function countOtherOnlineAccountDevices(cloudState) {
   const devices = Array.isArray(cloudState?.devices) ? cloudState.devices : [];
-  const currentDeviceId = String(cloudState?.deviceState?.deviceId || "").trim();
-  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const currentDeviceId = String(cloudState?.deviceState?.deviceId || cloudState?.deviceId || "").trim();
+  const currentMachineId = String(cloudState?.machineId || cloudState?.cloudShare?.machineId || "").trim();
   const seen = /* @__PURE__ */ new Set();
   let count = 0;
   for (const dev of devices) {
-    if (!dev || typeof dev !== "object") continue;
-    const id = String(dev.deviceId || dev.id || dev.machineId || "").trim();
-    if (id && seen.has(id)) continue;
-    if (id) seen.add(id);
-    if (isAccountDeviceOnline(dev, currentDeviceId, tunnelConnected)) count += 1;
+    if (isCountableOtherOnlineDevice(dev, seen, currentDeviceId, currentMachineId)) count += 1;
   }
-  return count === 0 && tunnelConnected ? 1 : count;
+  return count;
 }
-function buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t) {
-  if (!cloudState?.signedIn || cloudState?.serverInfo?.capabilities?.cloudSharing === false) return null;
+function buildCloudShareLauncherItems(cloudState, t) {
+  if (!cloudState?.signedIn || cloudState?.serverInfo?.capabilities?.cloudSharing === false) return [];
   const shareEnabled = Boolean(cloudState.cloudShare?.enabled && !cloudState.cloudShare?.corrupt);
-  const onlineCount = countOnlineAccountDevices(cloudState);
-  const shareText = t(shareEnabled ? "cloudShare.launcherOn" : "cloudShare.launcherOff", { count: onlineCount });
-  return {
-    type: "label",
-    id: "cloud-share-status",
-    text: h3(
-      "button",
-      {
-        type: "button",
-        className: "dshc-launcherShareRow",
-        "data-cloud-launcher-share": "true",
-        "data-cloud-share-enabled": shareEnabled ? "true" : "false",
-        onClick: onOpenAccountSettings
-      },
-      shareText
-    )
-  };
+  const otherOnlineCount = shareEnabled ? countOtherOnlineAccountDevices(cloudState) : 0;
+  const items = [
+    {
+      id: "cloud-share-status",
+      label: h3(
+        "span",
+        {
+          className: "dshc-menuRow dshc-launcherShareLabel",
+          "data-cloud-launcher-share": "true",
+          "data-cloud-share-enabled": shareEnabled ? "true" : "false"
+        },
+        h3("span", { className: "dshc-menuRowTitle", "data-cloud-launcher-share-title": "true" }, t("cloudShare.title")),
+        h3(
+          "span",
+          { className: "dshc-menuMeta", "data-cloud-launcher-share-state": "true" },
+          t(shareEnabled ? "cloudShare.launcherStateOn" : "cloudShare.launcherStateOff")
+        )
+      )
+    }
+  ];
+  if (shareEnabled && otherOnlineCount > 0) {
+    items.push({
+      type: "label",
+      id: "cloud-share-other-devices",
+      text: t("cloudShare.otherDevicesOnline", { count: otherOnlineCount })
+    });
+  }
+  return items;
 }
 function buildLauncherMenuItems({
   actions,
@@ -10612,8 +10706,7 @@ function buildLauncherMenuItems({
   const headerItems = [];
   if (identity?.signedIn) headerItems.push({ type: "label", id: "identity-header", text: identity.label });
   if (connStatus?.statusText) headerItems.push({ type: "label", id: "connection-status", text: connStatus.statusText });
-  const shareHeader = buildCloudShareLauncherHeader(cloudState, onOpenAccountSettings, t);
-  if (shareHeader) headerItems.push(shareHeader);
+  headerItems.push(...buildCloudShareLauncherItems(cloudState, t));
   const connectionActionItems = connStatus?.action ? [
     {
       id: "connection-action",
@@ -10630,9 +10723,10 @@ function buildLauncherMenuItems({
   };
   const actionItems = actions.map((entry) => {
     const actionId = entry?.options?.id;
+    const label = actionId === "remote" ? t("launcher.remoteConnection") : resolveActionLabel(entry, locale);
     return {
       id: `action:${actionId}`,
-      label: resolveActionLabel(entry, locale),
+      label,
       icon: actionId === "remote" ? h3(import_dsh_client_ui_primitives.IconDeviceOutline16, { size: 16 }) : h3(import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size: 16 })
     };
   });
@@ -10707,8 +10801,8 @@ function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError
     );
   }
   const FishLogo3 = Primitives2.FishLogo;
-  const isComponentType10 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
-  if (isDeepSeek && isComponentType10(FishLogo3) && (!identity.avatarText || identity.avatarText === "\u6DF1")) {
+  const isComponentType11 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+  if (isDeepSeek && isComponentType11(FishLogo3) && (!identity.avatarText || identity.avatarText === "\u6DF1")) {
     return h3("span", { className, "aria-hidden": "true" }, h3(FishLogo3, { size: 14 }));
   }
   return h3("span", { className, "aria-hidden": "true" }, identity.avatarText);
@@ -10857,7 +10951,7 @@ function createCloudLauncher({
       } else if (id === "settings") {
         triggerRef.current?.focus?.();
         openSettings();
-      } else if (id === "account-open") {
+      } else if (id === "account-open" || id === "cloud-share-status") {
         triggerRef.current?.focus?.();
         openSettings("account");
       } else if (typeof id === "string" && id.startsWith("action:")) {
@@ -11017,8 +11111,8 @@ function createCloudNotices({ cloudStore = null, useCloudState }) {
 }
 
 // vendor/dsh-cloud/client-src/CloudAccountSection.js
-var React10 = __toESM(require("react"), 1);
-var Primitives8 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var React11 = __toESM(require("react"), 1);
+var Primitives9 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
 // vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React4 = __toESM(require("react"), 1);
@@ -11543,8 +11637,8 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
 }
 
 // vendor/dsh-cloud/client-src/CloudAccountCards.js
-var React9 = __toESM(require("react"), 1);
-var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var React10 = __toESM(require("react"), 1);
+var Primitives8 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
@@ -13050,21 +13144,333 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
   );
 }
 
+// vendor/dsh-cloud/client-src/InfoTip.js
+var React9 = __toESM(require("react"), 1);
+var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var h9 = React9.createElement;
+var HOVER_CLOSE_GRACE_MS = 160;
+var CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var fallbackTipSeq = 0;
+var fallbackTipMeta = typeof WeakMap === "function" ? /* @__PURE__ */ new WeakMap() : /* @__PURE__ */ new Map();
+function metaForElement(element) {
+  if (!element) return { hoverAnchor: false, hoverPopover: false, focus: false, pinned: false, openTimer: null, closeTimer: null, popover: null, cleanup: null };
+  let meta = fallbackTipMeta.get(element);
+  if (!meta) {
+    meta = { hoverAnchor: false, hoverPopover: false, focus: false, pinned: false, openTimer: null, closeTimer: null, popover: null, cleanup: null };
+    fallbackTipMeta.set(element, meta);
+  }
+  return meta;
+}
+function infoTipAriaLabel(subject) {
+  const text = typeof subject === "string" ? subject.trim() : "";
+  if (!text) return "\u8BF4\u660E";
+  return CJK_RE.test(text) ? `\u5173\u4E8E\u300C${text}\u300D\u7684\u8BF4\u660E` : `About ${text}`;
+}
+function normalizeInfoContent(content) {
+  return typeof content === "string" ? content.replace(/⏎/g, "\n") : content;
+}
+function parseInfoBlocks(text) {
+  const blocks = [];
+  let currentList = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      currentList = null;
+      continue;
+    }
+    const bullet = /^(?:[•·●▪]|-)\s+(.+)$/.exec(line);
+    if (bullet) {
+      if (currentList === null) {
+        currentList = [];
+        blocks.push({ kind: "list", items: currentList });
+      }
+      currentList.push(bullet[1]);
+    } else {
+      currentList = null;
+      blocks.push({ kind: "paragraph", text: line });
+    }
+  }
+  return blocks;
+}
+function renderInfoContent(content) {
+  if (typeof content !== "string") return content;
+  const blocks = parseInfoBlocks(content);
+  if (blocks.length === 0) return null;
+  return blocks.map((block, index) => {
+    if (block.kind === "list") {
+      return h9(
+        "ul",
+        { key: index, className: "dshc-infoTipList" },
+        block.items.map((item, itemIndex) => h9("li", { key: itemIndex, className: "dshc-infoTipItem" }, item))
+      );
+    }
+    return h9("p", { key: index, className: "dshc-infoTipParagraph" }, block.text);
+  });
+}
+function InfoIcon({ size = 14 }) {
+  const Icon = Primitives7.IconInfoOutline14 || Primitives7.IconInfoOutlineRegular;
+  if (isComponentType6(Icon)) return h9(Icon, { size });
+  return h9(
+    "svg",
+    { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
+    h9("circle", { cx: 8, cy: 8, r: 6.25, stroke: "currentColor", strokeWidth: 1.25 }),
+    h9("path", { d: "M8 7.2v3.6M8 5.1h.01", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" })
+  );
+}
+function FallbackInfoTipPopover({ tip, tipId, side, pinned, maxWidth, title, content, clearTimers, scheduleClose }) {
+  const pos = tip;
+  return h9(
+    "div",
+    {
+      ref: (el) => {
+        if (el) metaForElement(tip.anchor).popover = el;
+      },
+      id: tipId,
+      className: "dshc-infoTipPopover",
+      role: "tooltip",
+      "data-side": side,
+      "data-pinned": pinned ? "true" : void 0,
+      style: {
+        left: `${pos.left}px`,
+        ...pos.top !== void 0 ? { top: `${pos.top}px` } : {},
+        ...pos.bottom !== void 0 ? { bottom: `${pos.bottom}px` } : {},
+        maxWidth: `min(${maxWidth}px, calc(100vw - 24px))`
+      },
+      onPointerEnter: () => {
+        const meta = metaForElement(tip.anchor);
+        meta.hoverPopover = true;
+        clearTimers(meta);
+      },
+      onPointerLeave: () => {
+        const meta = metaForElement(tip.anchor);
+        meta.hoverPopover = false;
+        if (!meta.pinned) scheduleClose(tip.anchor);
+      },
+      onClick: (event) => event?.stopPropagation?.()
+    },
+    title ? h9("div", { className: "dshc-infoTipTitle" }, title) : null,
+    h9("div", { className: "dshc-infoTipBody" }, renderInfoContent(content))
+  );
+}
+function FallbackInfoTip({
+  content,
+  title,
+  subject,
+  ariaLabel,
+  side = "bottom",
+  delayMs = 220,
+  maxWidth = 320,
+  iconSize = 14,
+  className,
+  disabled = false
+}) {
+  const [tip, setTip] = React9.useState(
+    /** @type {false | { anchor: any, pinned: boolean, left: number, top?: number, bottom?: number }} */
+    false
+  );
+  const open = tip !== false;
+  const pinned = open && tip.pinned;
+  const pos = open ? tip : null;
+  function clearTimers(meta) {
+    if (!meta) return;
+    if (meta.openTimer !== null) {
+      clearTimeout(meta.openTimer);
+      meta.openTimer = null;
+    }
+    if (meta.closeTimer !== null) {
+      clearTimeout(meta.closeTimer);
+      meta.closeTimer = null;
+    }
+  }
+  function computePosition(anchor) {
+    const rect = anchor?.getBoundingClientRect?.() || { left: 0, top: 0, bottom: 0, width: 0 };
+    const vw = typeof window !== "undefined" && Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024;
+    const vh = typeof window !== "undefined" && Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768;
+    const maxW = Math.min(maxWidth, Math.max(180, vw - 24));
+    const anchorCenter = (Number(rect.left) || 0) + (Number(rect.width) || 0) / 2;
+    const left = Math.max(12, Math.min(anchorCenter - maxW / 2, vw - maxW - 12));
+    if (side === "top") {
+      return { left, bottom: Math.max(12, vh - (Number(rect.top) || 0) + 8) };
+    }
+    return { left, top: Math.max(12, Math.min((Number(rect.bottom) || 0) + 8, vh - 64)) };
+  }
+  function detachDocumentListeners(meta) {
+    if (meta?.cleanup) {
+      meta.cleanup();
+      meta.cleanup = null;
+    }
+  }
+  function hideTip(anchor) {
+    const targetAnchor = anchor || (tip !== false ? tip.anchor : null);
+    const meta = targetAnchor ? metaForElement(targetAnchor) : null;
+    clearTimers(meta);
+    if (meta) {
+      meta.hoverAnchor = false;
+      meta.hoverPopover = false;
+      meta.focus = false;
+      meta.pinned = false;
+      detachDocumentListeners(meta);
+    }
+    setTip(false);
+  }
+  function showTip(anchor, nextPinned, fromHover = false) {
+    if (disabled || !anchor) return;
+    const meta = metaForElement(anchor);
+    clearTimers(meta);
+    meta.hoverAnchor = Boolean(fromHover);
+    meta.pinned = Boolean(nextPinned);
+    if (typeof document !== "undefined") {
+      detachDocumentListeners(meta);
+      const onKeyDown = (event) => {
+        if (event?.key !== "Escape" && event?.key !== "Tab") return;
+        if (event.key === "Escape") {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+        }
+        hideTip(anchor);
+      };
+      const onOutsidePointer = (event) => {
+        const target = event?.target;
+        const popover2 = meta.popover;
+        if (anchor?.contains?.(target) || popover2?.contains?.(target)) return;
+        hideTip(anchor);
+      };
+      document.addEventListener("keydown", onKeyDown, true);
+      document.addEventListener("pointerdown", onOutsidePointer, true);
+      document.addEventListener("mousedown", onOutsidePointer, true);
+      meta.cleanup = () => {
+        document.removeEventListener("keydown", onKeyDown, true);
+        document.removeEventListener("pointerdown", onOutsidePointer, true);
+        document.removeEventListener("mousedown", onOutsidePointer, true);
+      };
+    }
+    setTip({ anchor, pinned: Boolean(nextPinned), ...computePosition(anchor) });
+  }
+  function scheduleClose(anchor) {
+    const meta = metaForElement(anchor);
+    if (meta.closeTimer !== null) clearTimeout(meta.closeTimer);
+    meta.closeTimer = setTimeout(() => {
+      meta.closeTimer = null;
+      if (!meta.hoverAnchor && !meta.hoverPopover && !meta.focus && !meta.pinned) {
+        hideTip(anchor);
+        clearTimers(meta);
+      }
+    }, HOVER_CLOSE_GRACE_MS);
+  }
+  const resolvedLabel = ariaLabel || infoTipAriaLabel(subject ?? title);
+  if (content == null || typeof content === "string" && content.trim() === "") return null;
+  const tipId = `dshc-info-tip-${++fallbackTipSeq}`;
+  const trigger = h9(
+    "button",
+    {
+      type: "button",
+      className: ["dshc-infoTipTrigger", "dshc-extrasTip", className].filter(Boolean).join(" "),
+      "data-cloud-info-tip": "true",
+      "aria-label": resolvedLabel,
+      "aria-expanded": Boolean(open && !disabled),
+      "aria-describedby": open && !disabled ? tipId : void 0,
+      disabled: Boolean(disabled),
+      onPointerEnter: (event) => {
+        if (disabled || event?.pointerType === "touch") return;
+        const anchor = event?.currentTarget;
+        if (!anchor) return;
+        const meta = metaForElement(anchor);
+        meta.hoverAnchor = true;
+        clearTimers(meta);
+        if (open) return;
+        if (delayMs <= 0) {
+          showTip(anchor, false, true);
+          return;
+        }
+        meta.openTimer = setTimeout(() => {
+          meta.openTimer = null;
+          showTip(anchor, false, true);
+        }, delayMs);
+      },
+      onPointerLeave: (event) => {
+        const anchor = event?.currentTarget;
+        if (!anchor) return;
+        const meta = metaForElement(anchor);
+        meta.hoverAnchor = false;
+        clearTimers(meta);
+        if (!meta.pinned) scheduleClose(anchor);
+      },
+      onClick: (event) => {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        if (disabled) return;
+        const anchor = event?.currentTarget;
+        if (!anchor) return;
+        const meta = metaForElement(anchor);
+        clearTimers(meta);
+        meta.focus = false;
+        if (meta.pinned) {
+          hideTip(anchor);
+        } else {
+          showTip(anchor, true);
+        }
+      },
+      onFocus: (event) => {
+        if (disabled) return;
+        const anchor = event?.currentTarget;
+        if (!anchor) return;
+        const meta = metaForElement(anchor);
+        meta.focus = true;
+        if (!open) showTip(anchor, false);
+      },
+      onBlur: (event) => {
+        const anchor = event?.currentTarget;
+        if (!anchor) return;
+        const meta = metaForElement(anchor);
+        meta.focus = false;
+        if (!meta.pinned && !meta.hoverAnchor && !meta.hoverPopover) hideTip(anchor);
+      },
+      onKeyDown: (event) => {
+        if (event?.key !== "Escape") return;
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        hideTip(event?.currentTarget);
+      }
+    },
+    h9(InfoIcon, { size: iconSize })
+  );
+  const popover = open && !disabled && pos !== null ? h9(FallbackInfoTipPopover, { tip, tipId, side, pinned, maxWidth, title, content, clearTimers, scheduleClose }) : null;
+  return h9(React9.Fragment, null, trigger, popover);
+}
+function CloudInfoTip(props) {
+  const content = normalizeInfoContent(props.content);
+  if (content == null || typeof content === "string" && content.trim() === "") return null;
+  const subject = props.subject ?? props.title;
+  const ariaLabel = props.ariaLabel || infoTipAriaLabel(subject);
+  const PrimitiveInfoTip = Primitives7.InfoTip;
+  if (isComponentType6(PrimitiveInfoTip)) {
+    return h9(PrimitiveInfoTip, {
+      ...props,
+      content,
+      subject,
+      ariaLabel,
+      className: props.className ? `dshc-infoTipTrigger ${props.className}` : "dshc-infoTipTrigger"
+    });
+  }
+  return h9(FallbackInfoTip, { ...props, content, subject, ariaLabel });
+}
+
 // vendor/dsh-cloud/client-src/CloudAccountCards.js
 var import_device_status8 = __toESM(require_device_status(), 1);
-var h9 = React9.createElement;
-var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var h10 = React10.createElement;
+var isComponentType7 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CardAvatar({ brand = false, avatarUrl = "", fallbackGlyph = "", fallbackIcon = null, onError }) {
-  const [failed, setFailed] = React9.useState(false);
-  React9.useEffect(() => {
+  const [failed, setFailed] = React10.useState(false);
+  React10.useEffect(() => {
     setFailed(false);
   }, [avatarUrl]);
   const className = brand ? "dshc-cardAvatar dshc-cardAvatarBrand" : "dshc-cardAvatar";
   if (avatarUrl && !failed) {
-    return h9(
+    return h10(
       "span",
       { className, "aria-hidden": "true" },
-      h9("img", {
+      h10("img", {
         className: "dshc-avatarImg",
         src: avatarUrl,
         alt: "",
@@ -13077,12 +13483,12 @@ function CardAvatar({ brand = false, avatarUrl = "", fallbackGlyph = "", fallbac
     );
   }
   if (fallbackIcon && !fallbackGlyph) {
-    return h9("span", { className, "aria-hidden": "true" }, fallbackIcon);
+    return h10("span", { className, "aria-hidden": "true" }, fallbackIcon);
   }
-  return h9("span", { className, "aria-hidden": "true" }, fallbackGlyph || fallbackIcon);
+  return h10("span", { className, "aria-hidden": "true" }, fallbackGlyph || fallbackIcon);
 }
 function WisleBrandGlyph() {
-  return h9(
+  return h10(
     "svg",
     {
       width: 18,
@@ -13091,10 +13497,10 @@ function WisleBrandGlyph() {
       fill: "currentColor",
       "aria-hidden": "true"
     },
-    h9("path", {
+    h10("path", {
       d: "M3.2 14.3c0-4.4 3.6-7.6 8.3-7.6 3.7 0 6.5 2 7.5 5.1.8-.3 1.8-1 2.2-2.1.2-.5.8-.6 1.2-.3.5.4.7 1.3.4 2.4-.4 1.3-1.4 2.4-2.7 2.9-.7 1.7-2.4 2.8-4.7 2.8H7.1c-2.3 0-3.9-1.2-3.9-3.2Zm4.6-2.1a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 0 0-2.2 0Z"
     }),
-    h9("path", {
+    h10("path", {
       d: "M5.5 19.3c2-.9 3.6-.9 5.5 0 1.5.7 2.8.7 4.4 0 .6-.3 1.3 0 1.5.6.2.6 0 1.2-.6 1.5-2.1.9-4 .9-6 0-1.4-.6-2.6-.6-4.1 0-.6.3-1.2 0-1.5-.6-.2-.6 0-1.2.8-1.5Z",
       opacity: 0.72
     })
@@ -13123,7 +13529,7 @@ function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
   }
   if (state.signInPending) return t("account.wisleWaiting");
   if (isCustomSelfHosted) return t("account.wisleSummaryCustom", { host: serverHost });
-  return t("account.wisleSummarySignedOut");
+  return "";
 }
 function resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t) {
   const tunnelState = typeof state.tunnelState === "string" ? state.tunnelState : state.tunnelConnected ? "connected" : "disconnected";
@@ -13173,22 +13579,22 @@ function resolveWisleCardMeta(state, t) {
 }
 function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisabled, onPrimarySignIn, t }) {
   if (state.signedIn) {
-    return h9(
+    return h10(
       "div",
       { className: "dshc-row" },
-      accountCenterUrl ? h9(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "ghost", size: "sm", "data-wisle-action": "account-center", onClick: () => cloudStore.openExternalUrl?.(accountCenterUrl) }, t("account.wisleAccountCenter")) : null,
-      h9(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "signout", loading: state.busy, feedback: state.busy ? t("account.signingOut") : void 0, disabled: state.busy, onClick: () => void cloudStore.signOut() }, t("account.signOut"))
+      accountCenterUrl ? h10(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "ghost", size: "sm", "data-wisle-action": "account-center", onClick: () => cloudStore.openExternalUrl?.(accountCenterUrl) }, t("account.wisleAccountCenter")) : null,
+      h10(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "signout", loading: state.busy, feedback: state.busy ? t("account.signingOut") : void 0, disabled: state.busy, onClick: () => void cloudStore.signOut() }, t("account.signOut"))
     );
   }
   if (state.signInPending) {
-    return h9(
+    return h10(
       "div",
       { className: "dshc-row", "data-cloud-oauth-pending": "true" },
-      state.authorizeUrl ? h9(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "open-auth", onClick: () => cloudStore.openExternalUrl?.(state.authorizeUrl) }, t("account.wisleOpenAuth")) : null,
-      h9(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "ghost", size: "sm", "data-wisle-action": "cancel", "data-cloud-action": "cancel-oauth", disabled: Boolean(state.busy), onClick: () => void cloudStore.cancelSignIn?.() }, t("account.oauthCancel"))
+      state.authorizeUrl ? h10(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "open-auth", onClick: () => cloudStore.openExternalUrl?.(state.authorizeUrl) }, t("account.wisleOpenAuth")) : null,
+      h10(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "ghost", size: "sm", "data-wisle-action": "cancel", "data-cloud-action": "cancel-oauth", disabled: Boolean(state.busy), onClick: () => void cloudStore.cancelSignIn?.() }, t("account.oauthCancel"))
     );
   }
-  return h9(
+  return h10(
     import_dsh_client_ui_primitives6.Button,
     { type: "button", variant: "primary", size: "md", className: "dshc-btnPrimary", "data-wisle-action": oauthDisabled ? "open-server-modal" : "signin", loading: Boolean(state.busy), feedback: state.busy ? t("account.signingIn") : void 0, disabled: !cloudStore.isAvailable() || Boolean(state.busy), onClick: onPrimarySignIn },
     oauthDisabled ? t("account.wislePasswordSignIn") : t("account.wisleSignIn")
@@ -13197,7 +13603,7 @@ function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisa
 function WisleReconnectAction({ state, meta, cloudStore, t }) {
   if (!state.signedIn || meta.hasDeviceAlert || state.tunnelConnected || typeof cloudStore?.reconnect !== "function") return null;
   const reconnecting = Boolean(state.busy || meta.tunnelReconnecting);
-  return h9(
+  return h10(
     import_dsh_client_ui_primitives6.Button,
     { type: "button", variant: "outline", size: "sm", "data-wisle-action": "reconnect", loading: reconnecting, feedback: reconnecting ? t("account.tunnelReconnecting") : void 0, disabled: Boolean(state.busy), onClick: () => void cloudStore.reconnect() },
     meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
@@ -13205,19 +13611,19 @@ function WisleReconnectAction({ state, meta, cloudStore, t }) {
 }
 function CloudSandboxPausedBanner({ visible, onOpenServerModal, t }) {
   if (!visible) return null;
-  return h9(
+  return h10(
     "div",
     { className: "dshc-infoBanner", "data-cloud-banner": "sandbox-paused", role: "status" },
-    h9(
+    h10(
       "div",
       { className: "dshc-rowBetween" },
-      h9(
+      h10(
         "div",
         { className: "dshc-col" },
-        h9("strong", null, t("account.cloudSandboxPausedTitle")),
-        h9("span", { className: "dshc-caption" }, t("account.cloudSandboxPausedDesc"))
+        h10("strong", null, t("account.cloudSandboxPausedTitle")),
+        h10("span", { className: "dshc-caption" }, t("account.cloudSandboxPausedDesc"))
       ),
-      h9(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "switch-self-hosted", onClick: onOpenServerModal }, t("account.cloudSandboxPausedAction"))
+      h10(import_dsh_client_ui_primitives6.Button, { type: "button", variant: "outline", size: "sm", "data-wisle-action": "switch-self-hosted", onClick: onOpenServerModal }, t("account.cloudSandboxPausedAction"))
     )
   );
 }
@@ -13237,22 +13643,23 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
   const enabled = Boolean(share.enabled);
   const preventSleep = Boolean(share.preventSleep);
   const { statusLabel, statusTone, statusAttr } = resolveCloudShareStatusMeta(state, supported, share, t);
-  return h9(
+  return h10(
     "div",
     { className: "dshc-shareBox", "data-cloud-section": "cloud-share" },
-    h9(
+    h10(
       "div",
       { className: "dshc-rowBetween" },
-      h9(
+      h10(
         "div",
         { className: "dshc-row" },
-        h9("span", { className: "dshc-fieldLabel" }, t("cloudShare.title")),
-        h9(import_dsh_client_ui_primitives6.Tag, { tone: statusTone, "data-cloud-share-status": statusAttr }, statusLabel)
+        h10("span", { className: "dshc-fieldLabel" }, t("cloudShare.title")),
+        h10(CloudInfoTip, { subject: t("cloudShare.title"), content: t("cloudShare.descDetail") }),
+        h10(import_dsh_client_ui_primitives6.Tag, { tone: statusTone, "data-cloud-share-status": statusAttr }, statusLabel)
       ),
-      h9(
+      h10(
         "span",
         { "data-cloud-action": "toggle-cloud-share" },
-        h9(import_dsh_client_ui_primitives6.Switch, {
+        h10(import_dsh_client_ui_primitives6.Switch, {
           checked: enabled,
           disabled: Boolean(state.busy || !supported),
           label: t("cloudShare.title"),
@@ -13262,15 +13669,13 @@ function CloudShareControlPanel({ state, cloudStore, t }) {
         })
       )
     ),
-    h9("div", { className: "dshc-caption" }, t("cloudShare.desc")),
-    h9("div", { className: "dshc-caption" }, t("cloudShare.scopeHint")),
-    !supported ? h9("div", { className: "dshc-caption", "data-cloud-share-unsupported": "true" }, t("cloudShare.serverUnsupported")) : null,
-    share.corrupt ? h9("div", { className: "dshc-error", "data-cloud-share-corrupt": "true" }, t("cloudShare.exclusionsCorrupt")) : null,
-    supported && enabled ? h9(
+    !supported ? h10("div", { className: "dshc-caption", "data-cloud-share-unsupported": "true" }, t("cloudShare.serverUnsupported")) : null,
+    share.corrupt ? h10("div", { className: "dshc-error", "data-cloud-share-corrupt": "true" }, t("cloudShare.exclusionsCorrupt")) : null,
+    supported && enabled ? h10(
       "div",
       { className: "dshc-rowBetween", "data-cloud-action": "toggle-prevent-sleep" },
-      h9("span", { className: "dshc-caption" }, t("cloudShare.preventSleep")),
-      h9(import_dsh_client_ui_primitives6.Switch, {
+      h10("span", { className: "dshc-caption" }, t("cloudShare.preventSleep")),
+      h10(import_dsh_client_ui_primitives6.Switch, {
         checked: preventSleep,
         disabled: Boolean(state.busy),
         label: t("cloudShare.preventSleep"),
@@ -13289,22 +13694,23 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
   const statusLabel = syncing ? t("profileSync.statusSyncing") : enabled ? t("profileSync.statusOn") : t("profileSync.statusOff");
   const statusAttr = syncing ? "syncing" : enabled ? "on" : "off";
   const lastSyncLabel = ps.lastSyncAtMs ? t("profileSync.lastSynced", { time: new Date(ps.lastSyncAtMs).toLocaleTimeString() }) : t("profileSync.neverSynced");
-  return h9(
+  return h10(
     "div",
     { className: "dshc-shareBox", "data-cloud-section": "profile-sync" },
-    h9(
+    h10(
       "div",
       { className: "dshc-rowBetween" },
-      h9(
+      h10(
         "div",
         { className: "dshc-row" },
-        h9("span", { className: "dshc-fieldLabel" }, t("profileSync.title")),
-        h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline", "data-profile-sync-status": statusAttr }, statusLabel)
+        h10("span", { className: "dshc-fieldLabel" }, t("profileSync.title")),
+        h10(CloudInfoTip, { subject: t("profileSync.title"), content: t("profileSync.descDetail") }),
+        h10(import_dsh_client_ui_primitives6.Tag, { tone: "outline", "data-profile-sync-status": statusAttr }, statusLabel)
       ),
-      h9(
+      h10(
         "span",
         { "data-cloud-action": "toggle-profile-sync" },
-        h9(import_dsh_client_ui_primitives6.Switch, {
+        h10(import_dsh_client_ui_primitives6.Switch, {
           checked: enabled,
           disabled: Boolean(state.busy || syncing || !enabled && !hubReady),
           loading: syncing,
@@ -13315,14 +13721,13 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
         })
       )
     ),
-    h9("div", { className: "dshc-caption" }, t("profileSync.desc")),
-    !hubReady && !enabled ? h9("div", { className: "dshc-caption", "data-profile-sync-hub-unavailable": "true" }, t("profileSync.hubUnavailable")) : null,
-    ps.lastError ? h9("div", { className: "dshc-error", "data-profile-sync-error": "true" }, ps.lastError) : null,
-    enabled ? h9(
+    !hubReady && !enabled ? h10("div", { className: "dshc-caption", "data-profile-sync-hub-unavailable": "true" }, t("profileSync.hubUnavailable")) : null,
+    ps.lastError ? h10("div", { className: "dshc-error", "data-profile-sync-error": "true" }, ps.lastError) : null,
+    enabled ? h10(
       "div",
       { className: "dshc-rowBetween" },
-      h9("span", { className: "dshc-caption" }, lastSyncLabel),
-      h9(import_dsh_client_ui_primitives6.Button, {
+      h10("span", { className: "dshc-caption" }, lastSyncLabel),
+      h10(import_dsh_client_ui_primitives6.Button, {
         type: "button",
         variant: "outline",
         size: "sm",
@@ -13336,7 +13741,7 @@ function AccountProfileSyncPanel({ state, cloudStore, t }) {
     ) : null
   );
 }
-function isCurrentAccountDevice(dev, deviceId, machineId, currentDeviceId, currentMachineId) {
+function isCurrentAccountDevice2(dev, deviceId, machineId, currentDeviceId, currentMachineId) {
   if (dev?.isCurrent || dev?.current) return true;
   if (currentDeviceId && deviceId === currentDeviceId) return true;
   return Boolean(currentMachineId && machineId && machineId === currentMachineId);
@@ -13352,7 +13757,7 @@ function resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, 
   const machineId = String(rec.machineId || "").trim();
   const rawName = String(rec.alias || rec.name || rec.hostname || deviceId);
   const displayName = formatDisambiguatedDeviceName(rawName, machineId || deviceId, devices, [machineId, deviceId]);
-  const isCurrent = isCurrentAccountDevice(rec, deviceId, machineId, currentDeviceId, currentMachineId);
+  const isCurrent = isCurrentAccountDevice2(rec, deviceId, machineId, currentDeviceId, currentMachineId);
   const online = isCurrent ? Boolean(state.tunnelConnected || (0, import_device_status8.isDeviceOnline)(rec)) : (0, import_device_status8.isDeviceOnline)(rec);
   const isSharing = isDeviceActivelySharing(rec, online, isCurrent, localSharing);
   const platformLabel = formatDevicePlatformLabel(rec.platform || rec.os);
@@ -13361,29 +13766,29 @@ function resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, 
 }
 function AccountDeviceSummaryRow({ dev, idx, devices, state, currentDeviceId, currentMachineId, localSharing, t }) {
   const row = resolveAccountDeviceRowData(dev, idx, devices, state, currentDeviceId, currentMachineId, localSharing, t);
-  return h9(
+  return h10(
     "div",
     {
       className: "dshc-listItem dshc-accountDeviceRow",
       "data-account-device-id": row.deviceId,
       "data-account-device-online": row.online ? "true" : "false"
     },
-    h9(
+    h10(
       "div",
       { className: "dshc-row dshc-grow" },
-      h9("span", { className: row.online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot", "aria-hidden": "true" }),
-      h9(
+      h10("span", { className: row.online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot", "aria-hidden": "true" }),
+      h10(
         "div",
         { className: "dshc-col dshc-grow" },
-        h9("span", { className: "dshc-accountDeviceName" }, row.displayName),
-        h9("span", { className: "dshc-caption" }, row.metaText)
+        h10("span", { className: "dshc-accountDeviceName" }, row.displayName),
+        h10("span", { className: "dshc-caption" }, row.metaText)
       )
     ),
-    h9(
+    h10(
       "div",
       { className: "dshc-row" },
-      row.isCurrent ? h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, t("cloudShare.deviceCurrent")) : null,
-      row.isSharing ? h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline", "data-device-sharing": "true" }, t("cloudShare.statusSharingBadge")) : null
+      row.isCurrent ? h10(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, t("cloudShare.deviceCurrent")) : null,
+      row.isSharing ? h10(import_dsh_client_ui_primitives6.Tag, { tone: "outline", "data-device-sharing": "true" }, t("cloudShare.statusSharingBadge")) : null
     )
   );
 }
@@ -13392,14 +13797,14 @@ function AccountDevicesSummaryPanel({ state, t }) {
   const currentDeviceId = String(state.deviceState?.deviceId || "").trim();
   const currentMachineId = String(state.machineId || state.cloudShare?.machineId || "").trim();
   const localSharing = Boolean(state.cloudShare?.enabled && !state.cloudShare?.corrupt && state.tunnelConnected);
-  return h9(
+  return h10(
     "div",
     { className: "dshc-col", "data-cloud-section": "account-devices" },
-    h9("div", { className: "dshc-fieldLabel" }, t("cloudShare.devicesTitle")),
-    devices.length === 0 ? h9("div", { className: "dshc-caption" }, t("cloudShare.devicesEmpty")) : h9(
+    h10("div", { className: "dshc-fieldLabel" }, t("cloudShare.devicesTitle")),
+    devices.length === 0 ? h10("div", { className: "dshc-caption" }, t("cloudShare.devicesEmpty")) : h10(
       "div",
       { className: "dshc-list" },
-      devices.map((dev, idx) => h9(AccountDeviceSummaryRow, {
+      devices.map((dev, idx) => h10(AccountDeviceSummaryRow, {
         key: String(dev?.deviceId || dev?.id || idx),
         dev,
         idx,
@@ -13414,21 +13819,21 @@ function AccountDevicesSummaryPanel({ state, t }) {
   );
 }
 function WisleAdvancedBody({ state, cloudStore, billingDisabled, t }) {
-  return h9(
+  return h10(
     "div",
     { className: "dshc-advancedBody" },
-    h9(CloudLinkedServersPanel, { state, cloudStore, t }),
-    h9("div", { className: "dshc-divider" }),
-    h9(SpacesPanel, { state, cloudStore, t }),
-    h9(DevicesPanel, { state, cloudStore, t }),
-    !billingDisabled ? h9("div", { className: "dshc-divider" }) : null,
-    !billingDisabled ? h9(BillingSummaryPanel, { state, cloudStore, t }) : null,
-    h9("div", { className: "dshc-divider" }),
-    h9(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
+    h10(CloudLinkedServersPanel, { state, cloudStore, t }),
+    h10("div", { className: "dshc-divider" }),
+    h10(SpacesPanel, { state, cloudStore, t }),
+    h10(DevicesPanel, { state, cloudStore, t }),
+    !billingDisabled ? h10("div", { className: "dshc-divider" }) : null,
+    !billingDisabled ? h10(BillingSummaryPanel, { state, cloudStore, t }) : null,
+    h10("div", { className: "dshc-divider" }),
+    h10(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
   );
 }
 function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
-  const [advancedOpen, setAdvancedOpen] = React9.useState(false);
+  const [advancedOpen, setAdvancedOpen] = React10.useState(false);
   const meta = resolveWisleCardMeta(state, t);
   const billingDisabled = state.serverInfo?.capabilities?.billing === false || state.billingStatus === "disabled";
   const cloudSandboxPaused = state.serverInfo?.capabilities?.cloudSandbox === false;
@@ -13440,31 +13845,35 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
     }
     void cloudStore.signInOAuth();
   };
-  return h9(
+  return h10(
     "div",
     { className: meta.cardWarn ? "dshc-card dshc-cardWarn" : "dshc-card", "data-cloud-section": "wisle" },
-    h9(
+    h10(
       "div",
       { className: "dshc-cardHead" },
-      h9(
+      h10(
         "div",
         { className: "dshc-cardIdentity" },
-        state.signedIn ? h9(CardAvatar, { brand: true, avatarUrl: meta.avatarUrl, fallbackGlyph: meta.initialGlyph }) : h9(CardAvatar, { brand: false, fallbackIcon: h9(WisleBrandGlyph) }),
-        h9(
+        state.signedIn ? h10(CardAvatar, { brand: true, avatarUrl: meta.avatarUrl, fallbackGlyph: meta.initialGlyph }) : h10(CardAvatar, { brand: false, fallbackIcon: h10(WisleBrandGlyph) }),
+        h10(
           "div",
           { className: "dshc-cardIdentityCopy" },
-          h9(
+          h10(
             "div",
             { className: "dshc-cardTitle" },
-            h9("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
-            h9(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
-            h9(WisleReconnectAction, { state, meta, cloudStore, t }),
-            !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName ? h9("span", { "data-cloud-subscription": "header-plan" }, h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
+            h10("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
+            !state.signedIn ? h10(CloudInfoTip, {
+              subject: t("account.wisleSummarySignedOut"),
+              content: t("account.wisleSummarySignedOutDetail")
+            }) : null,
+            h10(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
+            h10(WisleReconnectAction, { state, meta, cloudStore, t }),
+            !billingDisabled && state.signedIn && state.billingSummary?.subscription?.planName ? h10("span", { "data-cloud-subscription": "header-plan" }, h10(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
-          meta.subtitle ? h9("div", { className: "dshc-cardSub" }, meta.subtitle) : null
+          meta.subtitle ? h10("div", { className: "dshc-cardSub" }, meta.subtitle) : null
         )
       ),
-      h9(WisleCardHeaderActions, {
+      h10(WisleCardHeaderActions, {
         state,
         cloudStore,
         accountCenterUrl: meta.accountCenterUrl,
@@ -13473,26 +13882,26 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
         t
       })
     ),
-    !cloudStore.isAvailable() ? h9("div", { className: "dshc-caption" }, t("account.desktopRequired")) : state.signedIn ? h9(
+    !cloudStore.isAvailable() ? h10("div", { className: "dshc-caption" }, t("account.desktopRequired")) : state.signedIn ? h10(
       "div",
       { className: "dshc-col", "data-cloud-section": "identity" },
-      meta.taskCount > 0 ? h9("div", { className: "dshc-caption" }, t("account.activeTasks", { count: meta.taskCount })) : null,
-      h9(DeviceStatusBanner, { state, cloudStore, t }),
-      h9(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
-      h9("div", { className: "dshc-divider" }),
-      h9(CloudShareControlPanel, { state, cloudStore, t }),
-      h9(AccountProfileSyncPanel, { state, cloudStore, t }),
-      h9(AccountDevicesSummaryPanel, { state, t }),
-      h9("div", { className: "dshc-divider" }),
-      h9(
+      meta.taskCount > 0 ? h10("div", { className: "dshc-caption" }, t("account.activeTasks", { count: meta.taskCount })) : null,
+      h10(DeviceStatusBanner, { state, cloudStore, t }),
+      h10(CloudSandboxPausedBanner, { visible: cloudSandboxPaused, onOpenServerModal, t }),
+      h10("div", { className: "dshc-divider" }),
+      h10(CloudShareControlPanel, { state, cloudStore, t }),
+      h10(AccountProfileSyncPanel, { state, cloudStore, t }),
+      h10(AccountDevicesSummaryPanel, { state, t }),
+      h10("div", { className: "dshc-divider" }),
+      h10(
         SafeDisclosureRow,
         {
-          icon: h9(import_dsh_client_ui_primitives6.IconSettingsOutlineRegular, { size: 16 }),
+          icon: h10(import_dsh_client_ui_primitives6.IconSettingsOutlineRegular, { size: 16 }),
           title: t("account.advancedTitle"),
           open: advancedOpen,
           onToggle: () => setAdvancedOpen((prev) => !prev)
         },
-        h9(WisleAdvancedBody, { state, cloudStore, billingDisabled, t })
+        h10(WisleAdvancedBody, { state, cloudStore, billingDisabled, t })
       )
     ) : null
   );
@@ -13507,7 +13916,7 @@ function formatWalletList(wallets) {
 }
 function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
   if (state.signedIn) {
-    return h9(
+    return h10(
       import_dsh_client_ui_primitives6.Button,
       {
         type: "button",
@@ -13523,10 +13932,10 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
     );
   }
   if (state.signingIn) {
-    return h9(
+    return h10(
       "div",
       { className: "dshc-row" },
-      state.authorizeUrl ? h9(
+      state.authorizeUrl ? h10(
         import_dsh_client_ui_primitives6.Button,
         {
           type: "button",
@@ -13537,7 +13946,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
         },
         t("deepseek.openAuth")
       ) : null,
-      h9(
+      h10(
         import_dsh_client_ui_primitives6.Button,
         {
           type: "button",
@@ -13551,7 +13960,7 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
       )
     );
   }
-  return h9(
+  return h10(
     import_dsh_client_ui_primitives6.Button,
     {
       type: "button",
@@ -13568,37 +13977,37 @@ function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
   );
 }
 function DeepSeekCardSignedInBody({ state, primaryWallets, bonusWallets, onOpenExternal, t }) {
-  return h9(
+  return h10(
     "div",
     { className: "dshc-col" },
-    h9("div", { className: "dshc-divider" }),
-    h9(
+    h10("div", { className: "dshc-divider" }),
+    h10(
       "div",
       { className: "dshc-statGrid" },
-      h9(
+      h10(
         "div",
         { className: "dshc-statBox", "data-deepseek-balance": "primary" },
-        h9("span", { className: "dshc-caption" }, t("deepseek.balance")),
-        h9("span", { className: "dshc-amount" }, state.balance ? formatWalletList(primaryWallets) : t("deepseek.loading"))
+        h10("span", { className: "dshc-caption" }, t("deepseek.balance")),
+        h10("span", { className: "dshc-amount" }, state.balance ? formatWalletList(primaryWallets) : t("deepseek.loading"))
       ),
-      bonusWallets.length > 0 ? h9(
+      bonusWallets.length > 0 ? h10(
         "div",
         { className: "dshc-statBox", "data-deepseek-balance": "bonus" },
-        h9("span", { className: "dshc-caption" }, t("deepseek.bonusBalance")),
-        h9("span", { className: "dshc-amount" }, formatWalletList(bonusWallets))
+        h10("span", { className: "dshc-caption" }, t("deepseek.bonusBalance")),
+        h10("span", { className: "dshc-amount" }, formatWalletList(bonusWallets))
       ) : null
     ),
-    state.links?.usageUrl || state.links?.topUpUrl ? h9(
+    state.links?.usageUrl || state.links?.topUpUrl ? h10(
       "div",
       { className: "dshc-row" },
-      state.links.usageUrl ? h9("a", {
+      state.links.usageUrl ? h10("a", {
         className: "dshc-link",
         href: state.links.usageUrl,
         target: "_blank",
         rel: "noreferrer",
         onClick: (e) => onOpenExternal(e, "usage", state.links.usageUrl)
       }, t("deepseek.usage")) : null,
-      state.links.topUpUrl ? h9("a", {
+      state.links.topUpUrl ? h10("a", {
         className: "dshc-link",
         href: state.links.topUpUrl,
         target: "_blank",
@@ -13609,11 +14018,11 @@ function DeepSeekCardSignedInBody({ state, primaryWallets, bonusWallets, onOpenE
   );
 }
 function resolveDeepSeekFallbackIcon() {
-  const FishLogo3 = Primitives7.FishLogo;
-  if (isComponentType6(FishLogo3)) return h9(FishLogo3, { size: 18 });
-  const GlobeIcon = Primitives7.IconGlobeOutlineRegular;
-  if (isComponentType6(GlobeIcon)) return h9(GlobeIcon, { size: 18 });
-  return h9(import_dsh_client_ui_primitives6.IconUserOutlineMedium, { size: 18 });
+  const FishLogo3 = Primitives8.FishLogo;
+  if (isComponentType7(FishLogo3)) return h10(FishLogo3, { size: 18 });
+  const GlobeIcon = Primitives8.IconGlobeOutlineRegular;
+  if (isComponentType7(GlobeIcon)) return h10(GlobeIcon, { size: 18 });
+  return h10(import_dsh_client_ui_primitives6.IconUserOutlineMedium, { size: 18 });
 }
 function resolveDeepSeekWallets(balance) {
   const primaryWallets = Array.isArray(balance?.wallets) ? balance.wallets : [];
@@ -13625,7 +14034,7 @@ function resolveDeepSeekCardMeta(state, t) {
   const fallbackIcon = resolveDeepSeekFallbackIcon();
   const profile = state.profile || null;
   const title = state.signedIn ? profile?.name || profile?.contact || t("deepseek.title") : t("deepseek.title");
-  const subtitle = state.signingIn ? t("deepseek.waiting") : state.signedIn ? profile?.contact || t("deepseek.loading") : t("deepseek.summarySignedOut");
+  const subtitle = state.signingIn ? t("deepseek.waiting") : state.signedIn ? profile?.contact || t("deepseek.loading") : "";
   const avatarUrl = state.signedIn && state.avatar?.status === "ready" ? state.avatar.url : "";
   const initialGlyph = state.signedIn && profile?.name ? String(profile.name).trim().slice(0, 1).toUpperCase() : "";
   const { primaryWallets, bonusWallets } = resolveDeepSeekWallets(state.balance);
@@ -13648,43 +14057,47 @@ function DeepSeekAccountCard({ state, deepseekStore, t }) {
       deepseekStore.openPlatformUrl(kind);
     }
   };
-  return h9(
+  return h10(
     "div",
     { className: "dshc-card", "data-cloud-section": "deepseek" },
-    h9(
+    h10(
       "div",
       { className: "dshc-cardHead" },
-      h9(
+      h10(
         "div",
         { className: "dshc-cardIdentity" },
-        h9(CardAvatar, {
+        h10(CardAvatar, {
           brand: false,
           avatarUrl,
           fallbackGlyph: initialGlyph,
           fallbackIcon,
           onError: () => deepseekStore?.avatarFailed?.()
         }),
-        h9(
+        h10(
           "div",
           { className: "dshc-cardIdentityCopy" },
-          h9(
+          h10(
             "div",
             { className: "dshc-cardTitle" },
-            h9("span", null, title),
-            h9(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.signedIn ? t("deepseek.signedIn") : t("deepseek.signedOut"))
+            h10("span", null, title),
+            !state.signedIn ? h10(CloudInfoTip, {
+              subject: t("deepseek.summarySignedOut"),
+              content: t("deepseek.summarySignedOutDetail")
+            }) : null,
+            h10(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.signedIn ? t("deepseek.signedIn") : t("deepseek.signedOut"))
           ),
-          h9("div", { className: "dshc-cardSub" }, subtitle)
+          h10("div", { className: "dshc-cardSub" }, subtitle)
         )
       ),
-      h9(DeepSeekCardHeaderActions, { state, deepseekStore, t })
+      h10(DeepSeekCardHeaderActions, { state, deepseekStore, t })
     ),
-    state.signedIn ? h9(DeepSeekCardSignedInBody, { state, primaryWallets, bonusWallets, onOpenExternal: openExternal, t }) : null
+    state.signedIn ? h10(DeepSeekCardSignedInBody, { state, primaryWallets, bonusWallets, onOpenExternal: openExternal, t }) : null
   );
 }
 
 // vendor/dsh-cloud/client-src/CloudAccountSection.js
-var h10 = React10.createElement;
-var isComponentType7 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var h11 = React11.createElement;
+var isComponentType8 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var NOTICE_LOCALE_KEYS = Object.freeze({
   "handoff-local-ok": "notice.handoffLocalOk",
   "handoff-cloud-ok": "notice.handoffCloudOk",
@@ -13722,20 +14135,19 @@ function createCloudAccountSection({
   return function CloudAccountSection({ indexOnly, t }) {
     const cloudState = useCloudState();
     const deepseekState = typeof useDeepSeekState === "function" ? useDeepSeekState() : FALLBACK_DEEPSEEK_STATE2;
-    const [serverModalOpen, setServerModalOpen] = React10.useState(false);
+    const [serverModalOpen, setServerModalOpen] = React11.useState(false);
     if (indexOnly) {
-      return h10(
+      return h11(
         "div",
         null,
-        h10("h2", null, t("account.title")),
-        h10("p", null, t("account.summary")),
-        h10("span", null, t("account.wisleTitle")),
-        h10("span", null, t("deepseek.title")),
-        h10("span", null, t("launcher.selfHosted")),
-        h10("span", null, t("account.linkedTitle")),
-        h10("span", null, t("account.billingTitle")),
-        h10("span", null, t("account.trustTitle")),
-        h10("span", null, t("account.grantsTitle"))
+        h11("h2", null, t("account.title")),
+        h11("span", null, t("account.wisleTitle")),
+        h11("span", null, t("deepseek.title")),
+        h11("span", null, t("launcher.selfHosted")),
+        h11("span", null, t("account.linkedTitle")),
+        h11("span", null, t("account.billingTitle")),
+        h11("span", null, t("account.trustTitle")),
+        h11("span", null, t("account.grantsTitle"))
       );
     }
     const activeError = cloudState.error || deepseekState.error || "";
@@ -13744,42 +14156,41 @@ function createCloudAccountSection({
       if (deepseekState.error) deepseekStore?.clearError?.();
     };
     const customHost = cloudState.serverMode === "self-hosted" ? formatOriginHost(cloudState.serverOrigin || "") : "";
-    const SettingsPage2 = Primitives8.SettingsPage;
-    const SettingsPageHeader2 = Primitives8.SettingsPageHeader;
-    const headerEl = isComponentType7(SettingsPageHeader2) ? h10(SettingsPageHeader2, { title: t("account.title"), description: t("account.summary") }) : h10(
+    const SettingsPage2 = Primitives9.SettingsPage;
+    const SettingsPageHeader2 = Primitives9.SettingsPageHeader;
+    const headerEl = isComponentType8(SettingsPageHeader2) ? h11(SettingsPageHeader2, { title: t("account.title") }) : h11(
       "div",
       { className: "dshc-pageHeader" },
-      h10("h2", { className: "dshc-pageTitle" }, t("account.title")),
-      h10("div", { className: "dshc-pageSub" }, t("account.summary"))
+      h11("h2", { className: "dshc-pageTitle" }, t("account.title"))
     );
     const content = [
       headerEl,
-      activeError ? h10(SafeToast, {
+      activeError ? h11(SafeToast, {
         key: `err:${activeError}`,
         text: activeError,
         tone: "error",
         holdMs: 5e3,
         onDone: clearToast
       }) : null,
-      !activeError && cloudState.notice ? h10(SafeToast, {
+      !activeError && cloudState.notice ? h11(SafeToast, {
         key: `notice:${cloudState.notice}`,
         text: formatCloudNotice(cloudState.notice, t),
         tone: "success",
         holdMs: 3500,
         onDone: clearToast
       }) : null,
-      h10(WisleAccountCard, {
+      h11(WisleAccountCard, {
         key: "wisle-card",
         state: cloudState,
         cloudStore,
         onOpenServerModal: () => setServerModalOpen(true),
         t
       }),
-      h10(DeepSeekAccountCard, { key: "deepseek-card", state: deepseekState, deepseekStore, t }),
-      h10(
+      h11(DeepSeekAccountCard, { key: "deepseek-card", state: deepseekState, deepseekStore, t }),
+      h11(
         "div",
         { key: "server-footer", className: "dshc-serverFooter" },
-        h10(
+        h11(
           "button",
           {
             type: "button",
@@ -13790,7 +14201,7 @@ function createCloudAccountSection({
           customHost ? t("account.serverCurrentCustom", { host: customHost }) : t("account.serverSwitchLink")
         )
       ),
-      h10(CloudServerModal, {
+      h11(CloudServerModal, {
         key: "server-modal",
         open: serverModalOpen,
         onClose: () => setServerModalOpen(false),
@@ -13799,14 +14210,14 @@ function createCloudAccountSection({
         t
       })
     ];
-    if (isComponentType7(SettingsPage2)) {
-      return h10(
+    if (isComponentType8(SettingsPage2)) {
+      return h11(
         "div",
         { "data-cloud-account-section": "true" },
-        h10(SettingsPage2, null, ...content)
+        h11(SettingsPage2, null, ...content)
       );
     }
-    return h10(
+    return h11(
       "div",
       { className: "dshc-page", "data-cloud-account-section": "true" },
       ...content
@@ -13815,16 +14226,16 @@ function createCloudAccountSection({
 }
 
 // vendor/dsh-cloud/client-src/ModelSyncExtras.js
-var React11 = __toESM(require("react"), 1);
-var Primitives9 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var React12 = __toESM(require("react"), 1);
+var Primitives10 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
-var h11 = React11.createElement;
-var isComponentType8 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var h12 = React12.createElement;
+var isComponentType9 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CloudOutlineGlyph() {
-  return h11(
+  return h12(
     "svg",
     { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
-    h11("path", {
+    h12("path", {
       d: "M4.75 12.25h6.5a2.75 2.75 0 0 0 .44-5.46A4 4 0 0 0 4.08 5.6 2.75 2.75 0 0 0 4.75 12.25Z",
       stroke: "currentColor",
       strokeWidth: 1.25,
@@ -13832,29 +14243,6 @@ function CloudOutlineGlyph() {
       strokeLinejoin: "round"
     })
   );
-}
-function SyncInfoTip({ label }) {
-  const Tooltip2 = Primitives9.Tooltip;
-  const InfoIcon = Primitives9.IconInfoOutline14;
-  const trigger = h11(
-    "span",
-    {
-      className: "dshc-extrasTip",
-      tabIndex: 0,
-      "aria-label": label,
-      ...!isComponentType8(Tooltip2) ? { title: label } : {}
-    },
-    isComponentType8(InfoIcon) ? h11(InfoIcon, { size: 14 }) : h11(
-      "svg",
-      { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
-      h11("circle", { cx: 8, cy: 8, r: 6.25, stroke: "currentColor", strokeWidth: 1.25 }),
-      h11("path", { d: "M8 7.2v3.6M8 5.1h.01", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" })
-    )
-  );
-  if (isComponentType8(Tooltip2)) {
-    return h11(Tooltip2, { label, portal: true, side: "top" }, trigger);
-  }
-  return trigger;
 }
 function providerKeyOf(provider) {
   if (!provider || typeof provider !== "object") return "";
@@ -13878,11 +14266,11 @@ function buildUserSecretPayload(fields) {
   };
 }
 function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
-  const [authKind, setAuthKind] = React11.useState("api_key");
-  const [credentialInput, setCredentialInput] = React11.useState("");
-  const [refreshInput, setRefreshInput] = React11.useState("");
-  const [expiresAtInput, setExpiresAtInput] = React11.useState("");
-  const [baseUrlInput, setBaseUrlInput] = React11.useState("");
+  const [authKind, setAuthKind] = React12.useState("api_key");
+  const [credentialInput, setCredentialInput] = React12.useState("");
+  const [refreshInput, setRefreshInput] = React12.useState("");
+  const [expiresAtInput, setExpiresAtInput] = React12.useState("");
+  const [baseUrlInput, setBaseUrlInput] = React12.useState("");
   const secretPayload = buildUserSecretPayload({
     authKind,
     credentialInput,
@@ -13890,14 +14278,13 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
     refreshInput,
     expiresAtInput
   });
-  return h11(
+  return h12(
     "div",
     { className: "dshc-col", "data-cloud-secret-form": providerId },
-    h11("div", { className: "dshc-caption" }, t("modelSync.toggleDesc")),
-    h11(
+    h12(
       "div",
       { className: "dshc-row" },
-      h11(import_dsh_client_ui_primitives7.SettingsSelect, {
+      h12(import_dsh_client_ui_primitives7.SettingsSelect, {
         variant: "inline",
         portal: true,
         value: authKind,
@@ -13909,7 +14296,7 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
         "aria-label": t("modelSync.credentialType")
       })
     ),
-    h11(import_dsh_client_ui_primitives7.Input, {
+    h12(import_dsh_client_ui_primitives7.Input, {
       variant: "form",
       type: "password",
       value: credentialInput,
@@ -13917,31 +14304,31 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
       placeholder: authKind === "oauth" ? t("modelSync.accessToken") : t("modelSync.secretPlaceholder"),
       "aria-label": authKind === "oauth" ? t("modelSync.accessToken") : t("modelSync.secretLabel")
     }),
-    authKind === "oauth" ? h11(import_dsh_client_ui_primitives7.Input, {
+    authKind === "oauth" ? h12(import_dsh_client_ui_primitives7.Input, {
       variant: "form",
       type: "password",
       value: refreshInput,
       onChange: (e) => setRefreshInput(e?.target ? e.target.value : String(e || "")),
       placeholder: t("modelSync.refreshToken"),
       "aria-label": t("modelSync.refreshToken")
-    }) : h11(import_dsh_client_ui_primitives7.Input, {
+    }) : h12(import_dsh_client_ui_primitives7.Input, {
       variant: "form",
       value: baseUrlInput,
       onChange: (e) => setBaseUrlInput(e?.target ? e.target.value : String(e || "")),
       placeholder: t("modelSync.baseUrlPlaceholder"),
       "aria-label": t("modelSync.baseUrlLabel")
     }),
-    authKind === "oauth" ? h11(import_dsh_client_ui_primitives7.Input, {
+    authKind === "oauth" ? h12(import_dsh_client_ui_primitives7.Input, {
       variant: "form",
       value: expiresAtInput,
       onChange: (e) => setExpiresAtInput(e?.target ? e.target.value : String(e || "")),
       placeholder: t("modelSync.expiresAtMs"),
       "aria-label": t("modelSync.expiresAtMs")
     }) : null,
-    h11(
+    h12(
       "div",
       { className: "dshc-row" },
-      h11(
+      h12(
         import_dsh_client_ui_primitives7.Button,
         {
           variant: "primary",
@@ -13956,7 +14343,7 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
         },
         t("modelSync.confirmUpload")
       ),
-      h11(
+      h12(
         import_dsh_client_ui_primitives7.Button,
         {
           variant: "ghost",
@@ -13985,22 +14372,22 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
   return function ModelSyncExtras({ provider, t }) {
     const state = useCloudState();
     const providerId = providerKeyOf(provider);
-    const [selectedScope, setSelectedScope] = React11.useState(
+    const [selectedScope, setSelectedScope] = React12.useState(
       /** @type {'personal' | 'space' | null} */
       null
     );
-    const [uploadTarget, setUploadTarget] = React11.useState(
+    const [uploadTarget, setUploadTarget] = React12.useState(
       /** @type {{ scope: 'personal' | 'space', spaceId: string } | null} */
       null
     );
     const secretPromptOpen = uploadTarget !== null;
-    const [feedback, setFeedback] = React11.useState(
+    const [feedback, setFeedback] = React12.useState(
       /** @type {{ seq: number, kind: 'ok' | 'error', text: string } | null} */
       null
     );
-    const feedbackSeqRef = React11.useRef(0);
+    const feedbackSeqRef = React12.useRef(0);
     const accountKey = [state.serverOrigin, state.user?.id, providerId].join("|");
-    React11.useEffect(() => {
+    React12.useEffect(() => {
       setUploadTarget(null);
       setSelectedScope(null);
       setFeedback(null);
@@ -14076,24 +14463,24 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
         pushFeedback("error", res?.error || t("modelSync.syncFailed"));
       }
     };
-    return h11(
+    return h12(
       "div",
       { className: "dshc-extras", "data-cloud-provider-extras": providerId },
-      h11(
+      h12(
         "div",
         { className: "dshc-extrasRow" },
-        h11(
+        h12(
           "div",
           { className: "dshc-extrasLead" },
-          h11(CloudOutlineGlyph),
-          h11("span", null, t("modelSync.shortTitle")),
-          h11(SyncInfoTip, { label: t("modelSync.toggleDesc") }),
-          enabled ? h11("span", { className: "dshc-caption" }, `\xB7 ${t("modelSync.syncedStatus")}`) : null
+          h12(CloudOutlineGlyph),
+          h12("span", null, t("modelSync.shortTitle")),
+          h12(CloudInfoTip, { subject: t("modelSync.toggleDesc"), content: t("modelSync.toggleDescDetail") }),
+          enabled ? h12("span", { className: "dshc-caption" }, `\xB7 ${t("modelSync.syncedStatus")}`) : null
         ),
-        h11(
+        h12(
           "div",
           { className: "dshc-extrasControls" },
-          hasAnySynced || secretPromptOpen || selectedScope !== null ? h11(import_dsh_client_ui_primitives7.SettingsSelect, {
+          hasAnySynced || secretPromptOpen || selectedScope !== null ? h12(import_dsh_client_ui_primitives7.SettingsSelect, {
             size: "sm",
             variant: "inline",
             portal: true,
@@ -14115,7 +14502,7 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
             },
             "aria-label": t("modelSync.scopeLabel")
           }) : null,
-          h11(import_dsh_client_ui_primitives7.Switch, {
+          h12(import_dsh_client_ui_primitives7.Switch, {
             checked: enabled,
             disabled: state.busy,
             label: t("modelSync.toggleLabel"),
@@ -14123,17 +14510,17 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
           })
         )
       ),
-      feedback ? h11(SafeToast, {
+      feedback ? h12(SafeToast, {
         key: `sync:${feedback.seq}:${feedback.text}`,
         text: feedback.text,
         tone: feedback.kind === "error" ? "error" : "success",
         holdMs: feedback.kind === "error" ? 5e3 : 3500,
         onDone: () => setFeedback((cur) => cur && cur.seq === feedback.seq ? null : cur)
       }) : null,
-      secretPromptOpen ? h11("div", { className: "dshc-caption" }, t("modelSync.scopeHint", {
+      secretPromptOpen ? h12("div", { className: "dshc-caption" }, t("modelSync.scopeHint", {
         scope: scope === "space" ? state.spaces?.find((sp) => (sp.spaceId || sp.id) === uploadTarget?.spaceId)?.name || uploadTarget?.spaceId : t("modelSync.scopePersonal")
       })) : null,
-      secretPromptOpen ? h11(SecretUploadForm, {
+      secretPromptOpen ? h12(SecretUploadForm, {
         key: accountKey,
         providerId,
         busy: state.busy,
@@ -14156,8 +14543,12 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
     const blocked = space?.blockServerFallback === true;
     const routingPreset = blocked || state.routingPolicy?.blockServerFallback ? "personal-no-fallback" : "personal-first";
     const saved = routingPresetOf(state.routingPolicy);
+    const routingTip = [
+      t("modelSync.routingDescDetail"),
+      blocked ? t("modelSync.spaceBlocked") : "",
+      saved === "space-first" || saved === "server-first" ? t("modelSync.savedOrder") : ""
+    ].filter(Boolean).join("\n");
     const description = [
-      t("modelSync.routingDesc"),
       blocked ? t("modelSync.spaceBlocked") : "",
       saved === "space-first" || saved === "server-first" ? t("modelSync.savedOrder") : ""
     ].filter(Boolean).join(" ");
@@ -14167,7 +14558,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
         policy: { ...state.routingPolicy, blockServerFallback: blocked || buildRoutingPolicy(preset).blockServerFallback }
       });
     };
-    const selectEl = h11(import_dsh_client_ui_primitives7.SettingsSelect, {
+    const selectEl = h12(import_dsh_client_ui_primitives7.SettingsSelect, {
       variant: "inline",
       portal: true,
       value: routingPreset,
@@ -14179,37 +14570,44 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
       onChange: handlePolicyChange,
       "aria-label": t("modelSync.routingLabel")
     });
-    const SettingsGroup2 = Primitives9.SettingsGroup;
-    const SettingsRow2 = Primitives9.SettingsRow;
-    if (isComponentType8(SettingsGroup2) && isComponentType8(SettingsRow2)) {
-      return h11(
+    const SettingsGroup2 = Primitives10.SettingsGroup;
+    const SettingsRow2 = Primitives10.SettingsRow;
+    if (isComponentType9(SettingsGroup2) && isComponentType9(SettingsRow2)) {
+      return h12(
         "div",
         { className: "dshc-routingCard", "data-cloud-routing-footer": "true" },
-        h11(
+        h12(
           SettingsGroup2,
           { title: t("modelSync.routingGroupTitle") },
-          h11(
+          h12(
             SettingsRow2,
             {
               title: t("modelSync.routingLabel"),
-              description,
+              info: routingTip,
+              description: description || void 0,
               control: selectEl
             }
           )
         )
       );
     }
-    return h11(
+    return h12(
       "div",
       { className: "dshc-card dshc-routingCard", "data-cloud-routing-footer": "true" },
-      h11(
+      h12(
         "div",
         { className: "dshc-rowBetween" },
-        h11(
+        h12(
           "div",
           { className: "dshc-col" },
-          h11("span", { className: "dshc-cardTitle" }, t("modelSync.routingGroupTitle")),
-          h11("span", { className: "dshc-caption" }, description)
+          h12("span", { className: "dshc-cardTitle" }, t("modelSync.routingGroupTitle")),
+          h12(
+            "span",
+            { className: "dshc-row", "data-cloud-routing-title": "true" },
+            h12("span", { className: "dshc-caption" }, t("modelSync.routingLabel")),
+            h12(CloudInfoTip, { subject: t("modelSync.routingLabel"), content: routingTip })
+          ),
+          description ? h12("span", { className: "dshc-caption" }, description) : null
         ),
         selectEl
       )
@@ -14218,8 +14616,8 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
 }
 
 // vendor/dsh-cloud/client-src/HeroTargetSelector.js
-var React14 = __toESM(require("react"), 1);
-var Primitives11 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var React15 = __toESM(require("react"), 1);
+var Primitives12 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
 // vendor/dsh-cloud/client-src/cloud-session-switch.js
 var import_cloud_multiplexer4 = __toESM(require_cloud_multiplexer(), 1);
@@ -14700,17 +15098,17 @@ async function performDirectSwitchToLocal(opts) {
 }
 
 // vendor/dsh-cloud/client-src/hybrid-session-controller.js
-var React13 = __toESM(require("react"), 1);
+var React14 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // vendor/dsh-cloud/client-src/HybridModals.js
-var React12 = __toESM(require("react"), 1);
-var Primitives10 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var React13 = __toESM(require("react"), 1);
+var Primitives11 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId4 } = import_cloud_multiplexer5.default;
-var h12 = React12.createElement;
-var isComponentType9 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var h13 = React13.createElement;
+var isComponentType10 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function invokeBundleBridge(cloudStore, method, payload) {
   try {
     if (typeof cloudStore?.[method] === "function") {
@@ -14750,12 +15148,12 @@ function readInputValue(e) {
   return e?.target ? e.target.value : String(e || "");
 }
 function SafeDisclosureRow2({ title, open, onToggle, children }) {
-  const DisclosureRow3 = Primitives10.DisclosureRow;
-  if (isComponentType9(DisclosureRow3)) {
-    return h12(
+  const DisclosureRow3 = Primitives11.DisclosureRow;
+  if (isComponentType10(DisclosureRow3)) {
+    return h13(
       "div",
       { className: "dshc-transferAdvanced", "data-transfer-advanced": open ? "open" : "closed" },
-      h12(
+      h13(
         DisclosureRow3,
         {
           icon: null,
@@ -14769,10 +15167,10 @@ function SafeDisclosureRow2({ title, open, onToggle, children }) {
       )
     );
   }
-  return h12(
+  return h13(
     "div",
     { className: "dshc-transferAdvanced", "data-transfer-advanced": open ? "open" : "closed" },
-    h12(
+    h13(
       import_dsh_client_ui_primitives8.Button,
       {
         type: "button",
@@ -14787,7 +15185,7 @@ function SafeDisclosureRow2({ title, open, onToggle, children }) {
   );
 }
 function TransferModeCard({ value, selected, title, desc, busy, onSelect }) {
-  return h12(
+  return h13(
     "button",
     {
       type: "button",
@@ -14798,21 +15196,21 @@ function TransferModeCard({ value, selected, title, desc, busy, onSelect }) {
       disabled: busy,
       onClick: () => onSelect(value)
     },
-    h12(
+    h13(
       "span",
       { className: "dshc-transferModeHead" },
-      h12("span", { className: "dshc-transferModeTitle" }, title),
-      h12("span", { className: "dshc-transferModeRadio", "aria-hidden": "true" }, selected ? h12(CheckIcon) : null)
+      h13("span", { className: "dshc-transferModeTitle" }, title),
+      h13("span", { className: "dshc-transferModeRadio", "aria-hidden": "true" }, selected ? h13(CheckIcon) : null)
     ),
-    h12("p", { className: "dshc-transferModeDesc" }, desc)
+    h13("p", { className: "dshc-transferModeDesc" }, desc)
   );
 }
 function TransferField({ label, value, onChange, placeholder, disabled }) {
-  return h12(
+  return h13(
     "div",
     { className: "dshc-field" },
-    h12("div", { className: "dshc-fieldLabel" }, label),
-    h12(import_dsh_client_ui_primitives8.Input, {
+    h13("div", { className: "dshc-fieldLabel" }, label),
+    h13(import_dsh_client_ui_primitives8.Input, {
       variant: "form",
       value,
       disabled,
@@ -14836,10 +15234,10 @@ function TransferAdvancedFields({
   t
 }) {
   if (mode === "live" && isToLocal) {
-    return h12(
+    return h13(
       "div",
       { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
-      h12(TransferField, {
+      h13(TransferField, {
         label: t("handoff.buildCommand"),
         disabled: busy,
         value: buildCmd,
@@ -14849,24 +15247,24 @@ function TransferAdvancedFields({
     );
   }
   if (mode === "live") {
-    return h12(
+    return h13(
       "div",
       { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
-      h12("div", { className: "dshc-caption" }, t("transfer.advancedLiveToCloudHint"))
+      h13("div", { className: "dshc-caption" }, t("transfer.advancedLiveToCloudHint"))
     );
   }
   if (isToLocal) {
-    return h12(
+    return h13(
       "div",
       { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
-      h12(TransferField, {
+      h13(TransferField, {
         label: t(needsSourceId ? "bundle.sessionId" : "bundle.cloudSessionId"),
         disabled: busy,
         value: cloudSessionInput,
         onChange: setCloudSessionInput,
         placeholder: t(needsSourceId ? "bundle.pasteSession" : "bundle.cloudSessionPlaceholder")
       }),
-      h12(TransferField, {
+      h13(TransferField, {
         label: t(needsSourceId ? "bundle.copyId" : "bundle.bundleId"),
         disabled: busy,
         value: bundleIdInput,
@@ -14875,22 +15273,22 @@ function TransferAdvancedFields({
       })
     );
   }
-  return h12(
+  return h13(
     "div",
     { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
-    h12("div", { className: "dshc-caption" }, t("transfer.advancedCopyToCloudHint"))
+    h13("div", { className: "dshc-caption" }, t("transfer.advancedCopyToCloudHint"))
   );
 }
 function TransferReceipt({ receipt }) {
-  return h12(
+  return h13(
     "div",
     { className: "dshc-form", "data-transfer-receipt": "true", role: "status" },
-    h12("p", null, receipt.text),
-    receipt.id ? h12(
+    h13("p", null, receipt.text),
+    receipt.id ? h13(
       "label",
       { className: "dshc-field" },
-      h12("span", { className: "dshc-fieldLabel" }, receipt.label),
-      h12(import_dsh_client_ui_primitives8.Input, {
+      h13("span", { className: "dshc-fieldLabel" }, receipt.label),
+      h13(import_dsh_client_ui_primitives8.Input, {
         variant: "form",
         value: receipt.id,
         readOnly: true,
@@ -14918,13 +15316,13 @@ function resolveTransferSubmitCopy(mode, isToLocal) {
 }
 function renderTransferModalFooter({ receipt, busy, submitDisabled, submitLabel, submitBusyLabel, onClose, onConfirm, t }) {
   if (receipt) {
-    return h12(import_dsh_client_ui_primitives8.Button, { variant: "primary", size: "sm", onClick: onClose }, t("common.close"));
+    return h13(import_dsh_client_ui_primitives8.Button, { variant: "primary", size: "sm", onClick: onClose }, t("common.close"));
   }
-  return h12(
-    React12.Fragment,
+  return h13(
+    React13.Fragment,
     null,
-    h12(import_dsh_client_ui_primitives8.Button, { variant: "ghost", size: "sm", disabled: busy, onClick: onClose }, t("handoff.cancel")),
-    h12(
+    h13(import_dsh_client_ui_primitives8.Button, { variant: "ghost", size: "sm", disabled: busy, onClick: onClose }, t("handoff.cancel")),
+    h13(
       import_dsh_client_ui_primitives8.Button,
       {
         variant: "primary",
@@ -14982,7 +15380,7 @@ function SessionTransferModal({
     cloudSessionInput,
     bundleIdInput
   });
-  return h12(
+  return h13(
     import_dsh_client_ui_primitives8.Modal,
     {
       open,
@@ -15004,18 +15402,18 @@ function SessionTransferModal({
         t
       })
     },
-    receipt ? h12(TransferReceipt, { receipt }) : h12(
+    receipt ? h13(TransferReceipt, { receipt }) : h13(
       "div",
       { className: "dshc-form", "data-session-transfer-modal": "true" },
-      missingSpace ? h12(
+      missingSpace ? h13(
         "div",
         { className: "dshc-infoBanner dshc-deviceBanner", role: "alert", "data-transfer-no-space": "true" },
         t("transfer.noSpaceWarning")
       ) : null,
-      h12(
+      h13(
         "div",
         { className: "dshc-transferModeGrid", role: "radiogroup", "aria-label": t("transfer.modeLabel") },
-        h12(TransferModeCard, {
+        h13(TransferModeCard, {
           value: "live",
           selected: mode === "live",
           title: t("transfer.modeLiveTitle"),
@@ -15023,7 +15421,7 @@ function SessionTransferModal({
           busy,
           onSelect: setMode
         }),
-        h12(TransferModeCard, {
+        h13(TransferModeCard, {
           value: "copy",
           selected: mode === "copy",
           title: t("transfer.modeCopyTitle"),
@@ -15032,21 +15430,21 @@ function SessionTransferModal({
           onSelect: setMode
         })
       ),
-      mode === "live" && isToLocal ? h12(TransferField, {
+      mode === "live" && isToLocal ? h13(TransferField, {
         label: t("handoff.snapshotId"),
         value: snapshotId,
         onChange: setSnapshotId,
         disabled: busy,
         placeholder: t("handoff.snapshotPlaceholder")
       }) : null,
-      mode === "copy" && !isToLocal ? null : h12(
+      mode === "copy" && !isToLocal ? null : h13(
         "div",
         { className: "dshc-field" },
-        h12("div", { className: "dshc-fieldLabel" }, repoLabel),
-        h12(
+        h13("div", { className: "dshc-fieldLabel" }, repoLabel),
+        h13(
           "div",
           { className: "dshc-pathFieldRow" },
-          h12(import_dsh_client_ui_primitives8.Input, {
+          h13(import_dsh_client_ui_primitives8.Input, {
             variant: "form",
             className: "dshc-grow",
             value: repoPath,
@@ -15055,7 +15453,7 @@ function SessionTransferModal({
             placeholder: t("transfer.repoFolderPlaceholder"),
             "aria-label": repoLabel
           }),
-          h12(
+          h13(
             import_dsh_client_ui_primitives8.Button,
             {
               type: "button",
@@ -15069,14 +15467,14 @@ function SessionTransferModal({
           )
         )
       ),
-      isToLocal ? h12(
+      isToLocal ? h13(
         SafeDisclosureRow2,
         {
           title: t(needsSourceId ? "bundle.chooseId" : "transfer.advancedOptions"),
           open: advancedOpen,
           onToggle: () => setAdvancedOpen(!advancedOpen)
         },
-        h12(TransferAdvancedFields, {
+        h13(TransferAdvancedFields, {
           mode,
           isToLocal,
           needsSourceId,
@@ -15089,7 +15487,7 @@ function SessionTransferModal({
           setBundleIdInput,
           t
         })
-      ) : h12(
+      ) : h13(
         "div",
         { className: "dshc-caption", "data-transfer-hint": mode },
         t(mode === "live" ? "transfer.advancedLiveToCloudHint" : "transfer.advancedCopyToCloudHint")
@@ -15101,7 +15499,7 @@ function SessionTransferModal({
 // vendor/dsh-cloud/client-src/cloud-share-workspace-ui.js
 var import_cloud_multiplexer6 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId5, isPeerVirtualId: isPeerVirtualId2 } = import_cloud_multiplexer6.default;
-var h13 = React2.createElement;
+var h14 = React2.createElement;
 var NOOP_UNSUB = () => {
 };
 function readWorkspaceFromService(wsSvc, workspaceId) {
@@ -15132,7 +15530,7 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
       });
       const statusLabel = peer.online ? translate("cloudShare.deviceOnline") : translate("cloudShare.deviceOffline");
       const tooltipText2 = [peer.displayName, peer.platform, statusLabel, wsPath].filter(Boolean).join(" \xB7 ");
-      return h13(
+      return h14(
         "span",
         {
           className: peer.online ? "dshc-wsCloudIcon" : "dshc-wsCloudIcon dshc-wsCloudIconOffline",
@@ -15141,13 +15539,13 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
           "aria-label": tooltipText2,
           title: tooltipText2
         },
-        h13(CloudOutlineIcon, { size: 14 })
+        h14(CloudOutlineIcon, { size: 14 })
       );
     }
     const space = state.spaces?.find((item) => (item.spaceId || item.id) === decoded?.spaceId);
     const baseTitle = translate("badge.cloudSandboxTitle");
     const tooltipText = [baseTitle, space?.name, wsPath].filter(Boolean).join(" \xB7 ");
-    return h13(
+    return h14(
       "span",
       {
         className: "dshc-wsCloudIcon",
@@ -15156,7 +15554,7 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
         "aria-label": tooltipText,
         title: tooltipText
       },
-      h13(CloudOutlineIcon, { size: 14 })
+      h14(CloudOutlineIcon, { size: 14 })
     );
   }
   return function CloudWorkspaceRowBadge({ workspaceId, workspace, isMergedMultiHost, isRemoteOnly, useWorkspaces, t }) {
@@ -15164,7 +15562,7 @@ function createWorkspaceRowBadge({ useCloudState, getWorkspaces }) {
     if (isMergedMultiHost && !isRemoteOnly) return null;
     const decoded = decodeCloudId5(workspaceId);
     if (!decoded) return null;
-    return h13(CloudWorkspaceRowBadgeInner, { workspaceId, workspace, decoded, useWorkspaces, t });
+    return h14(CloudWorkspaceRowBadgeInner, { workspaceId, workspace, decoded, useWorkspaces, t });
   };
 }
 function isWorkspaceExcludedFromShare(cloudShare, workspaceId, resolvedPath) {
@@ -15388,7 +15786,7 @@ function PeerOfflineOverlayBanner({ sessionsSvc, uiSessionSvc, layoutSvc, panelS
   const bannerStyle = useOfflineBannerStyle(isOffline);
   if (!isOffline) return null;
   const device = resolveOfflineBannerDevice({ activeSessionId, listSnap, sessionSnap, cloudState, translate });
-  return h13(
+  return h14(
     "div",
     {
       className: "dshc-peerOfflineBanner",
@@ -15398,8 +15796,8 @@ function PeerOfflineOverlayBanner({ sessionsSvc, uiSessionSvc, layoutSvc, panelS
       "aria-live": "polite",
       ...bannerStyle ? { style: bannerStyle } : {}
     },
-    h13(CloudOutlineIcon, { size: 14 }),
-    h13("span", { className: "dshc-peerOfflineText" }, translate("cloudShare.peerOfflineBanner", { device }))
+    h14(CloudOutlineIcon, { size: 14 }),
+    h14("span", { className: "dshc-peerOfflineText" }, translate("cloudShare.peerOfflineBanner", { device }))
   );
 }
 function buildTransferModalProps({ transfer, receipt, activeSpaceId, isBusy, sessionController, onBrowseFolder, translate }) {
@@ -15449,18 +15847,18 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
       } catch {
       }
     };
-    return h13(
+    return h14(
       React2.Fragment,
       null,
-      h13(PeerOfflineOverlayBanner, { sessionsSvc, uiSessionSvc, layoutSvc, panelSessionId, cloudState, translate }),
-      ui.toast ? h13(SafeToast, {
+      h14(PeerOfflineOverlayBanner, { sessionsSvc, uiSessionSvc, layoutSvc, panelSessionId, cloudState, translate }),
+      ui.toast ? h14(SafeToast, {
         key: `cloud-session-toast:${ui.toast.id}`,
         text: ui.toast.text,
         tone: ui.toast.kind === "error" ? "error" : ui.toast.kind === "warning" ? "warning" : "success",
         holdMs: ui.toast.kind === "error" ? 5500 : 4e3,
         onDone: () => sessionController.dismissToast()
       }) : null,
-      h13(SessionTransferModal, buildTransferModalProps({
+      h14(SessionTransferModal, buildTransferModalProps({
         transfer,
         receipt: ui.receipt,
         activeSpaceId,
@@ -15478,7 +15876,7 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
 // vendor/dsh-cloud/client-src/hybrid-session-controller.js
 var import_cloud_multiplexer7 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId6, encodeCloudId: encodeCloudId2, isPeerVirtualId: isPeerVirtualId3 } = import_cloud_multiplexer7.default;
-var h14 = React13.createElement;
+var h15 = React14.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId6(sessionId);
   if (!decoded) return null;
@@ -15498,13 +15896,13 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
     const title = detail && detail !== label ? `${label} \xB7 ${detail}` : fallbackTitle;
     const Icon = kind === "ssh" ? ServerIcon : kind === "local" ? LaptopIcon : CloudOutlineIcon;
     const className = tab ? "dshc-tabLocation" : offline ? "dshc-sessionCloudIcon dshc-sessionCloudIconOffline" : "dshc-sessionCloudIcon";
-    return h14("span", {
+    return h15("span", {
       className,
       "data-cloud-badge": kind,
       role: "img",
       "aria-label": title,
       title
-    }, h14(Icon, { size: tab ? 16 : 13 }));
+    }, h15(Icon, { size: tab ? 16 : 13 }));
   }
   function CloudSessionRowBadgeInner({ sessionId, useSessions, t }) {
     const state = useCloudState();
@@ -15552,7 +15950,7 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
   }
   function LocalSessionTabBadge({ sessionId, useSessions, t }) {
     const cwd = useSessions?.((s) => s?.byId?.[sessionId]?.cwd);
-    const remote = React13.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
+    const remote = React14.useSyncExternalStore(remoteHostRegistry.subscribe, remoteHostRegistry.getSnapshot, remoteHostRegistry.getSnapshot);
     const sshHost = useSessionSshHost(cwd);
     if (sshHost) return location({ kind: "ssh", label: t("machine.sshLabel"), detail: sshHost });
     return location({ kind: "local", label: t("badge.local"), detail: readDesktopHostname() || remote.presentHostName });
@@ -15560,9 +15958,9 @@ function createSessionRowBadge({ useCloudState, tab = false }) {
   return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
     if (!sessionId) return null;
     if (!decodeCloudId6(sessionId)) {
-      return h14(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
+      return h15(tab ? LocalSessionTabBadge : LocalSessionRowBadge, { sessionId, useSessions, t });
     }
-    return h14(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
+    return h15(CloudSessionRowBadgeInner, { sessionId, useSessions, t });
   };
 }
 function resolveSpaceIdFor(cloudStore, decoded, fallback = "") {
@@ -16048,10 +16446,10 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
     const state = useCloudState();
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
     const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
-    const localHostRef = React13.useRef(null);
+    const localHostRef = React14.useRef(null);
     const { controller, LocalOverlayHost } = resolveHeaderController(localHostRef, sessionController, cloudStore, useCloudState, getUiWorkspace, t);
-    const uiSnap = React13.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-    const [menuOpen, setMenuOpen] = React13.useState(false);
+    const uiSnap = React14.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+    const [menuOpen, setMenuOpen] = React14.useState(false);
     if (!cloudStore.isAvailable() || !state.signedIn) return null;
     const isBusy = Boolean(state.busy || uiSnap?.busy);
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
@@ -16080,7 +16478,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
       { id: "switch-to-local", label: t("sessionEnv.switchToLocal"), disabled: isBusy },
       { id: "transfer-to-local", label: t("transfer.moreOptions"), disabled: isBusy }
     ];
-    const trigger = h14(
+    const trigger = h15(
       "button",
       {
         type: "button",
@@ -16096,14 +16494,14 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
         },
         onClick: () => setMenuOpen((prev) => !prev)
       },
-      h14(CloudOutlineIcon, { size: 14 }),
-      h14("span", { className: "dshc-headerMenuLabel" }, triggerLabel),
-      h14(ChevronDownIcon)
+      h15(CloudOutlineIcon, { size: 14 }),
+      h15("span", { className: "dshc-headerMenuLabel" }, triggerLabel),
+      h15(ChevronDownIcon)
     );
-    return h14(
+    return h15(
       "div",
       { className: "dshc-headerActions" },
-      h14(import_dsh_client_ui_primitives9.Menu, {
+      h15(import_dsh_client_ui_primitives9.Menu, {
         open: menuOpen,
         side: "bottom",
         align: "start",
@@ -16117,23 +16515,23 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
         },
         onClose: () => setMenuOpen(false)
       }),
-      LocalOverlayHost ? h14(LocalOverlayHost, { t }) : null
+      LocalOverlayHost ? h15(LocalOverlayHost, { t }) : null
     );
   }
   return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
     const decoded = sessionId ? decodeCloudId6(sessionId) : null;
     if (!decoded) return null;
     if (!cloudStore.isAvailable()) return null;
-    return h14(CloudSessionHeaderActionsInner, { sessionId, useSessions, t });
+    return h15(CloudSessionHeaderActionsInner, { sessionId, useSessions, t });
   };
 }
 
 // vendor/dsh-cloud/client-src/HeroTargetSelector.js
 var import_cloud_multiplexer8 = __toESM(require_cloud_multiplexer(), 1);
 var import_device_status9 = __toESM(require_device_status(), 1);
-var { Menu: Menu3 } = Primitives11;
+var { Menu: Menu3 } = Primitives12;
 var { decodeCloudId: decodeCloudId7 } = import_cloud_multiplexer8.default;
-var h15 = React14.createElement;
+var h16 = React15.createElement;
 var noopSub = () => () => {
 };
 var useNoopSession = () => void 0;
@@ -16148,11 +16546,11 @@ function readPeerOfflineErrorDetails(snap) {
 }
 function useSessionPeerOfflineSlice(sessionsSvc, sessionId) {
   const face = sessionId ? sessionsSvc?.binding?.(sessionId)?.session || sessionsSvc?.get?.(sessionId) || null : null;
-  const subscribeFace = React14.useCallback(
+  const subscribeFace = React15.useCallback(
     (listener) => typeof face?.subscribe === "function" ? face.subscribe(listener) : noopSub(),
     [face]
   );
-  const offline = React14.useSyncExternalStore(
+  const offline = React15.useSyncExternalStore(
     subscribeFace,
     () => isPeerOfflineSessionSnap(face?.getSnapshot?.()),
     () => false
@@ -16192,20 +16590,20 @@ function buildOnlineCloudDeviceSubItem(dev, activeTarget, state, t) {
   const presence = (0, import_device_status9.decodeDevicePresence)(dev);
   const metaText = reason ? t(reason) : presence.busy ? t("account.deviceState.busy") : "";
   const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
-  const trailing = metaText || isSelected ? h15(
+  const trailing = metaText || isSelected ? h16(
     "span",
     { className: "dshc-menuRowTrailing" },
-    metaText ? h15("span", { className: "dshc-menuMeta" }, metaText) : null,
-    isSelected ? h15(CheckIcon) : null
+    metaText ? h16("span", { className: "dshc-menuMeta" }, metaText) : null,
+    isSelected ? h16(CheckIcon) : null
   ) : null;
   return {
     id: `cloud-dev:${devId}`,
-    icon: h15(LaptopIcon, { size: 16 }),
+    icon: h16(LaptopIcon, { size: 16 }),
     disabled: Boolean(reason),
-    label: h15(
+    label: h16(
       "span",
       { className: "dshc-menuRow" },
-      h15("span", { className: "dshc-menuRowTitle" }, devLabel),
+      h16("span", { className: "dshc-menuRowTitle" }, devLabel),
       trailing
     )
   };
@@ -16216,13 +16614,13 @@ function buildOfflineCloudDeviceSubItem(dev, t) {
   const relTime = formatRelativeOfflineTime(readDeviceLastSeenMs(dev), t);
   return {
     id: `cloud-dev:${devId}`,
-    icon: h15(LaptopIcon, { size: 16 }),
+    icon: h16(LaptopIcon, { size: 16 }),
     disabled: true,
-    label: h15(
+    label: h16(
       "span",
       { className: "dshc-menuRow" },
-      h15("span", { className: "dshc-menuRowTitle" }, devLabel),
-      relTime ? h15("span", { className: "dshc-menuMeta" }, relTime) : null
+      h16("span", { className: "dshc-menuRowTitle" }, devLabel),
+      relTime ? h16("span", { className: "dshc-menuMeta" }, relTime) : null
     )
   };
 }
@@ -16236,17 +16634,17 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
   const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
   return {
     id: `ssh:${mId}`,
-    icon: h15(ServerIcon, { size: 16 }),
-    label: h15(
+    icon: h16(ServerIcon, { size: 16 }),
+    label: h16(
       "span",
       { className: "dshc-menuRow" },
-      h15("span", { className: "dshc-menuRowTitle" }, mTitle),
-      h15(
+      h16("span", { className: "dshc-menuRowTitle" }, mTitle),
+      h16(
         "span",
         { className: "dshc-menuRowTrailing" },
-        h15("span", { className: "dshc-menuMeta" }, mSub),
-        isConnected ? h15("span", { className: "dshc-machineDot dshc-machineDotOnline", "aria-hidden": "true" }) : null,
-        isSelected ? h15(CheckIcon) : null
+        h16("span", { className: "dshc-menuMeta" }, mSub),
+        isConnected ? h16("span", { className: "dshc-machineDot dshc-machineDotOnline", "aria-hidden": "true" }) : null,
+        isSelected ? h16(CheckIcon) : null
       )
     )
   };
@@ -16260,12 +16658,12 @@ function buildOtherDeviceSubItems({ otherCloudDevices, remoteMachines, remoteSta
     if (subItems.length > 0) subItems.push({ type: "separator", id: "other-offline-sep" });
     subItems.push({
       id: "other-offline",
-      icon: h15("span", { className: "dshc-machineDot", "aria-hidden": "true" }),
-      label: h15(
+      icon: h16("span", { className: "dshc-machineDot", "aria-hidden": "true" }),
+      label: h16(
         "span",
         { className: "dshc-menuRow" },
-        h15("span", { className: "dshc-menuRowTitle" }, t("machine.offlineGroup")),
-        h15("span", { className: "dshc-menuMeta" }, String(offlineDevices.length))
+        h16("span", { className: "dshc-menuRowTitle" }, t("machine.offlineGroup")),
+        h16("span", { className: "dshc-menuMeta" }, String(offlineDevices.length))
       ),
       submenu: offlineDevices.map((dev) => buildOfflineCloudDeviceSubItem(dev, t))
     });
@@ -16280,7 +16678,7 @@ function buildOtherDeviceSubItems({ otherCloudDevices, remoteMachines, remoteSta
   if (totalOtherCount === 0) {
     subItems.push({
       id: "other-empty",
-      label: h15("span", { className: "dshc-menuMeta" }, t("machine.noOtherDevices")),
+      label: h16("span", { className: "dshc-menuMeta" }, t("machine.noOtherDevices")),
       disabled: true
     });
   }
@@ -16312,34 +16710,34 @@ function buildHeroMenuItems({
     { type: "label", id: "machine-label", text: t("machine.heading") },
     {
       id: "local",
-      icon: h15(LaptopIcon, { size: 16 }),
-      label: h15(
+      icon: h16(LaptopIcon, { size: 16 }),
+      label: h16(
         "span",
         { className: "dshc-menuRow" },
-        h15("span", { className: "dshc-menuRowTitle" }, localHostname),
-        h15("span", { className: "dshc-menuMeta" }, t("machine.thisPc"))
+        h16("span", { className: "dshc-menuRowTitle" }, localHostname),
+        h16("span", { className: "dshc-menuMeta" }, t("machine.thisPc"))
       )
     },
     {
       id: "cloud-sandbox",
       disabled: Boolean(sandboxReason),
-      icon: h15(CloudOutlineIcon, { size: 16 }),
-      label: h15(
+      icon: h16(CloudOutlineIcon, { size: 16 }),
+      label: h16(
         "span",
         { className: "dshc-menuRow" },
-        h15("span", { className: "dshc-menuRowTitle" }, t("badge.cloudSandboxTitle")),
-        h15("span", { className: "dshc-menuMeta" }, t(state.signedIn ? sandboxReason || "machine.cloudFiles" : "machine.signedOut"))
+        h16("span", { className: "dshc-menuRowTitle" }, t("badge.cloudSandboxTitle")),
+        h16("span", { className: "dshc-menuMeta" }, t(state.signedIn ? sandboxReason || "machine.cloudFiles" : "machine.signedOut"))
       )
     },
     { type: "separator", id: "machine-other-sep" },
     {
       id: "other-devices",
-      icon: h15(ServerIcon, { size: 16 }),
-      label: h15(
+      icon: h16(ServerIcon, { size: 16 }),
+      label: h16(
         "span",
         { className: "dshc-menuRow" },
-        h15("span", { className: "dshc-menuRowTitle" }, t("machine.otherDevices")),
-        totalOtherCount > 0 ? h15("span", { className: "dshc-menuMeta" }, String(totalOtherCount)) : null
+        h16("span", { className: "dshc-menuRowTitle" }, t("machine.otherDevices")),
+        totalOtherCount > 0 ? h16("span", { className: "dshc-menuMeta" }, String(totalOtherCount)) : null
       ),
       submenu: otherSubItems
     }
@@ -16434,11 +16832,11 @@ async function performSshMachineSelect({
   openWorkspacePickerFlow(onOpenWorkspacePicker);
 }
 function useSessionMetaSlice(sessionsSvc, sessionId) {
-  const readRow = React14.useCallback(
+  const readRow = React15.useCallback(
     () => sessionId ? sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId] : void 0,
     [sessionsSvc, sessionId]
   );
-  const subscribeRow = React14.useCallback((listener) => {
+  const subscribeRow = React15.useCallback((listener) => {
     if (!sessionId || typeof sessionsSvc?.list?.subscribe !== "function") return noopSub();
     let prevRow = sessionsSvc?.list?.getSnapshot?.()?.byId?.[sessionId];
     return sessionsSvc.list.subscribe(() => {
@@ -16449,7 +16847,7 @@ function useSessionMetaSlice(sessionsSvc, sessionId) {
       }
     });
   }, [sessionsSvc, sessionId]);
-  return React14.useSyncExternalStore(subscribeRow, readRow, () => void 0);
+  return React15.useSyncExternalStore(subscribeRow, readRow, () => void 0);
 }
 function resolveSelectorContext({
   isActiveConversation,
@@ -16550,12 +16948,12 @@ async function dispatchTargetMenuItem(itemId, ctx) {
   if (itemId === "manage-remote") openSettingsSection("remote-workspace");
 }
 function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSession, switchingDirection, env, envSubtitle, open, onToggleOpen, t }) {
-  const StateDotComp = Primitives11.StateDot;
+  const StateDotComp = Primitives12.StateDot;
   const isStateDot = typeof StateDotComp === "function" || typeof StateDotComp === "object" && StateDotComp !== null && "$$typeof" in StateDotComp;
   const busyForSwitch = isSwitchingThisSession || isConfirmingThisSession;
-  const triggerIconNode = busyForSwitch ? isStateDot ? h15(StateDotComp, { state: "ongoing", size: 12 }) : h15(CloudOutlineIcon, { size: 16 }) : env.triggerIcon;
+  const triggerIconNode = busyForSwitch ? isStateDot ? h16(StateDotComp, { state: "ongoing", size: 12 }) : h16(CloudOutlineIcon, { size: 16 }) : env.triggerIcon;
   const triggerDisplayLabel = isConfirmingThisSession ? t("sessionEnv.confirmingSwitch") : isSwitchingThisSession ? t(switchingDirection === "toLocal" ? "sessionEnv.switchingToLocal" : "sessionEnv.switchingToCloud") : env.triggerLabel;
-  return h15(
+  return h16(
     "button",
     {
       type: "button",
@@ -16575,9 +16973,9 @@ function renderMachineTriggerButton({ isSwitchingThisSession, isConfirmingThisSe
       }
     },
     triggerIconNode,
-    h15("span", { className: "dshc-machineName" }, triggerDisplayLabel),
-    busyForSwitch ? null : h15("span", { className: env.triggerDotClass, "aria-hidden": "true" }),
-    h15(ChevronUpIcon)
+    h16("span", { className: "dshc-machineName" }, triggerDisplayLabel),
+    busyForSwitch ? null : h16("span", { className: env.triggerDotClass, "aria-hidden": "true" }),
+    h16(ChevronUpIcon)
   );
 }
 function createHeroTargetSelector({
@@ -16593,27 +16991,27 @@ function createHeroTargetSelector({
   return function HeroTargetSelector({ t, sessionId, variant = "hero", openWithDraft, onOpenWorkspacePicker, useSession }) {
     const state = useCloudState();
     const hasDesktopShell = Boolean(getDesktopShell());
-    const [open, setOpen] = React14.useState(false);
-    const [sshError, setSshError] = React14.useState("");
-    const selectionSeqRef = React14.useRef(0);
-    const [boundSession, setBoundSession] = React14.useState(sessionId);
+    const [open, setOpen] = React15.useState(false);
+    const [sshError, setSshError] = React15.useState("");
+    const selectionSeqRef = React15.useRef(0);
+    const [boundSession, setBoundSession] = React15.useState(sessionId);
     if (boundSession !== sessionId) {
       setBoundSession(sessionId);
       setOpen(false);
       setSshError("");
     }
-    React14.useEffect(() => {
+    React15.useEffect(() => {
       selectionSeqRef.current += 1;
     }, [sessionId]);
     const sessionsSvc = typeof getSessions === "function" ? getSessions() : null;
     const sessionMeta = useSessionMetaSlice(sessionsSvc, sessionId);
     const peerState = usePeerOfflineState(sessionsSvc, sessionId, useSession, sessionMeta);
-    const controllerSnap = React14.useSyncExternalStore(
+    const controllerSnap = React15.useSyncExternalStore(
       (listener) => typeof sessionController?.subscribe === "function" ? sessionController.subscribe(listener) : noopSub(),
       () => typeof sessionController?.getSnapshot === "function" ? sessionController.getSnapshot() : null,
       () => null
     );
-    const remoteSnap = React14.useSyncExternalStore(
+    const remoteSnap = React15.useSyncExternalStore(
       remoteRegistry.subscribe,
       remoteRegistry.getSnapshot,
       remoteRegistry.getSnapshot
@@ -16628,12 +17026,12 @@ function createHeroTargetSelector({
     } = deriveSessionSwitchFlags(isActiveConversation, sessionId, controllerSnap);
     const canFetch = typeof fetch === "function" && Boolean(getWindowRef());
     const shouldFetchRemote = canFetch && (!isActiveConversation || !activeSessionDecoded);
-    React14.useEffect(() => {
+    React15.useEffect(() => {
       if (canFetch && !readDesktopHostname()) {
         remoteRegistry.ensurePresentHostName();
       }
     }, [canFetch]);
-    React14.useEffect(() => {
+    React15.useEffect(() => {
       if (open && shouldFetchRemote) {
         void remoteRegistry.refreshIfStale();
       }
@@ -16785,17 +17183,17 @@ function createHeroTargetSelector({
       onToggleOpen: handleToggleOpen,
       t
     });
-    return h15(
+    return h16(
       "div",
       { className: "dshc-heroTarget" },
-      sshError ? h15(SafeToast, {
+      sshError ? h16(SafeToast, {
         key: `ssh-err:${sshError}`,
         text: sshError,
         tone: "error",
         holdMs: 4e3,
         onDone: () => setSshError("")
       }) : null,
-      h15(Menu3, {
+      h16(Menu3, {
         open,
         side: "top",
         align: "start",
@@ -16882,29 +17280,24 @@ var SHARE_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dshc-launcherShareRow {
-  display: block;
+.dshc-launcherShareLabel {
   width: 100%;
-  padding: 2px 0 3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 16px;
-  text-align: left;
-  cursor: pointer;
+  min-width: 0;
+  gap: 12px;
+}
+.dshc-launcherShareLabel .dshc-menuRowTitle {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dshc-launcherShareRow:hover {
-  color: var(--dsw-alias-label-primary);
-}
-.dshc-launcherShareRow:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 1px;
+.dshc-launcherShareLabel .dshc-menuMeta {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 `;
 function installCloudShareStyles() {
@@ -16980,8 +17373,8 @@ function purgeCloudSessionsFromStorage(dispatchEventFallback) {
 function apply(ctx) {
   const cloudStore = createCloudStore();
   const deepseekStore = createDeepSeekAccountStore({ ctx });
-  const useCloudState = () => React15.useSyncExternalStore(cloudStore.subscribe, cloudStore.getSnapshot, cloudStore.getSnapshot);
-  const useDeepSeekState = () => React15.useSyncExternalStore(deepseekStore.subscribe, deepseekStore.getSnapshot, deepseekStore.getSnapshot);
+  const useCloudState = () => React16.useSyncExternalStore(cloudStore.subscribe, cloudStore.getSnapshot, cloudStore.getSnapshot);
+  const useDeepSeekState = () => React16.useSyncExternalStore(deepseekStore.subscribe, deepseekStore.getSnapshot, deepseekStore.getSnapshot);
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-cloud: dictionaries");
   ctx.effect(() => {
     const syncLocale = () => setActiveCloudLocale(ctx.locale?.current);
@@ -17032,7 +17425,7 @@ function apply(ctx) {
       connectionListeners.delete(listener);
     };
   };
-  const useConnectionState = () => React15.useSyncExternalStore(
+  const useConnectionState = () => React16.useSyncExternalStore(
     subscribeConnectionState,
     getConnectionSnapshot,
     getConnectionSnapshot
@@ -17260,7 +17653,7 @@ function apply(ctx) {
     getUiSession,
     getLayout
   });
-  const CloudContextMenuIcon = () => React15.createElement(CloudOutlineIcon, { size: 14 });
+  const CloudContextMenuIcon = () => React16.createElement(CloudOutlineIcon, { size: 14 });
   ctx.effect(() => ctx.slots.inject("settings.launcher", () => {
     const childDeclared = hasSlotSpec(ctx.slots, "settings.launcher.action");
     return ctx.slots.register({

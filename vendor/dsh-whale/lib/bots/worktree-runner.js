@@ -354,7 +354,7 @@ export async function inspectWorktreeDirectory(params) {
 /** @param {any} worktree */
 export function formatRetainedWorktreeNote(worktree) {
   if (!worktree?.retained || !worktree.worktreePath) return '';
-  return `\n已保留隔离 Worktree：\`${worktree.worktreePath}\`${worktree.summary ? `（${worktree.summary}）` : ''}`;
+  return `\n已保留隔离工作树：\`${worktree.worktreePath}\`${worktree.summary ? `（${worktree.summary}）` : ''}`;
 }
 
 /** @param {{ passed: boolean, verify: any, verifyCmd: string, verifyStatus?: string, turn: any, dispatchId: string, worktree: any }} info */
@@ -364,13 +364,13 @@ export function formatWorkerOutcomeComment({ passed, verify, verifyCmd, verifySt
   if (verifyStatus === 'not_run') return `验证未执行或缺少执行记录：${verifyCmd}。${turn?.error || ''}${worktreeNote}`;
   if (!passed) {
     const base = verify
-      ? `Worker 实证校验失败（exitCode=${verify.exitCode}，命令：\`${verifyCmd}\`）：\n${verify.tail || '(无输出)'}`
-      : `Worker 执行失败：${turn?.error || 'worker_turn_failed'}`;
+      ? `任务验证失败（退出码 ${verify.exitCode}，命令：\`${verifyCmd}\`）：\n${verify.tail || '(无输出)'}`
+      : '任务执行失败，请重试。';
     return `${base}${worktreeNote}`;
   }
   const base = verify
-    ? `Worker 实证校验通过（exitCode=0，命令：\`${verifyCmd}\`）。`
-    : `Worker 已完成执行（dispatchId=${dispatchId}）。`;
+    ? `任务验证通过（退出码 0，命令：\`${verifyCmd}\`）。`
+    : `任务已完成（执行编号：${dispatchId}）。`;
   return `${base}${worktreeNote}`;
 }
 

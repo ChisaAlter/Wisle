@@ -418,15 +418,15 @@ test('importProgressText formats mcp, settings, and credentials phases', () => {
   const { context } = loadLauncherPage({ api: {} });
   assert.equal(
     context.importProgressText({ phase: 'mcp', id: 'ctx7', done: 1, total: 2 }),
-    '正在导入MCP 1/2：ctx7',
+    '正在导入 MCP 1/2：ctx7',
   );
   assert.equal(
     context.importProgressText({ phase: 'settings', id: 'ui-theme', done: 1, total: 1 }),
-    '正在导入设置 1/1：ui-theme',
+    '正在导入 设置 1/1：ui-theme',
   );
   assert.equal(
     context.importProgressText({ phase: 'credentials', ref: 'ds-key', done: 1, total: 1 }),
-    '正在导入凭据引用 1/1：ds-key',
+    '正在导入 凭据引用 1/1：ds-key',
   );
 });
 

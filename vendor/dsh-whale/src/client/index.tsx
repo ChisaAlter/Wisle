@@ -1147,8 +1147,8 @@ export function apply(ctx: HarnessClientContext): void {
       const liveSessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions') ?? sessions;
       if (typeof liveSessions?.fork !== 'function') {
         const message = readLocaleActive(ctx.locale) === 'zh-CN'
-          ? '当前会话服务不可用，无法创建新对话。'
-          : 'Session service is unavailable; cannot branch into a new conversation.';
+          ? '无法创建新会话，请稍后重试。'
+          : 'Couldn’t create a new session. Try again shortly.';
         botsStore.pushToast({ message, tone: 'error' });
         return Promise.reject(new Error(message));
       }

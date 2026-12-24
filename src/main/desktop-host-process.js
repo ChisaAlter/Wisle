@@ -209,7 +209,7 @@ function formatHostFailureDetail(error) {
  * @param {string} [fallback]
  * @returns {string}
  */
-function formatPluginSkipReason(error, fallback = 'Harness 启动失败') {
+function formatPluginSkipReason(error, fallback = 'Wisle 服务启动失败') {
   if (error instanceof Error
     && !(error instanceof DesktopHostFatalError)
     && !(error instanceof DesktopHostUncleanExitError)

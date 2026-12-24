@@ -963,7 +963,7 @@ domTest('Sidebar bot tree omits Home Chat subrow, surfaces home workers, avoids 
   assert.ok(subrowMenu, 'subrow without chatId must open .dsh-bots-chat-row-menu on first click');
   assert.equal(workSubrow.getAttribute('data-menu-open'), 'true');
 
-  const openItem = [...subrowMenu.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.includes('打开对话'));
+  const openItem = [...subrowMenu.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.includes('打开会话'));
   assert.ok(openItem);
   await pressAndClick(openItem);
   assert.equal(doc.querySelector('.dsh-bots-chat-row-menu'), null);

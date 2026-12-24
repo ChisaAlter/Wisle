@@ -325,7 +325,7 @@ test('unreadable pet-ledger.json fails closed on ledger writes without clobberin
   fs.mkdirSync(petLedgerPath(), { recursive: true });
   await assert.rejects(
     savePetLedger({ growth: { points: 5 } }, { immediate: true }),
-    /桌宠账本文件暂时无法读取/,
+    /桌宠数据暂时无法读取/,
   );
   assert.equal(fs.statSync(petLedgerPath()).isDirectory(), true);
 });

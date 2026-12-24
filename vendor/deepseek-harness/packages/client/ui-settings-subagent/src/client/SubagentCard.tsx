@@ -3,7 +3,7 @@
 import { useId } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { InfoTip, SettingsForm, SettingsGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formLabels } from './locales.ts'
 import { SubagentLimitsFields } from './SubagentLimitsFields.tsx'
 import { SubagentModelSelectionFields } from './SubagentModelSelectionFields.tsx'
@@ -24,7 +24,7 @@ export function SubagentCard(props: SubagentCardProps) {
   const limits = props.useSubagentLimitsCard(snapshot => snapshot)
   const models = props.useSubagentModelSelectionCard(snapshot => snapshot)
   const headingId = useId()
-  if (props.view === 'summary') return t('subagentDescription')
+  if (props.view === 'summary') return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span>{t('subagentDescription')}</span><InfoTip content={t('subagentDescriptionInfo')} subject={t('subagentTitle')} /></span>
   const state = subagentCardShell(limits, models)
   return (
     <SettingsForm labels={formLabels(t)}

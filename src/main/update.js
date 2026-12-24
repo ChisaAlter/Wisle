@@ -4,6 +4,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
 const { downloadLatestViaUpdater, differentialAvailability, setDifferentialBaseHelpers } = require('./update-updater');
+const { normalizeDownloadError } = require('./download-error');
 const { UpdateJournal } = require('./update-journal');
 const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
 const { checkInstallSpace } = require('./install-space');
@@ -205,7 +206,7 @@ async function verifyFileChecksum(dest, expected, { signal } = {}) {
   }
   if (signal?.aborted) throw cancelledError();
   if (actual !== expected) {
-    throw Object.assign(new Error('安装包完整性校验失败（SHA-512 不匹配）'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+    throw Object.assign(new Error('安装包完整性验证失败，请重新下载。'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
   }
 }
 
@@ -273,7 +274,7 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
     });
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new Error(`GitHub 请求超时（${Math.round(timeoutMs / 1000)}s）`);
+      throw Object.assign(new Error('GitHub 请求超时，请检查网络后重试。'), { detail: `${Math.round(timeoutMs / 1000)}s` });
     }
     throw error;
   }
@@ -287,12 +288,13 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
       const reset = Number(response.headers?.get('x-ratelimit-reset'));
       const minutes = Math.ceil((reset * 1000 - Date.now()) / 60_000);
       const recovery = Number.isFinite(minutes) && minutes > 0 ? `，预计 ${minutes} 分钟后恢复` : '';
-      throw Object.assign(new Error(`GitHub 请求已限流（HTTP ${response.status}）${recovery}；请稍后重试，或配置 GitHub Token，或手动选择 CNB 线路`), {
+      throw Object.assign(new Error(`GitHub 请求已限流${recovery}，请稍后重试或切换下载线路。`), {
         code: 'GITHUB_RATE_LIMIT',
+        detail: `HTTP ${response.status}`,
       });
     }
     if (response.status === 403) {
-      throw Object.assign(new Error('GitHub 拒绝访问（HTTP 403）；请检查 GitHub Token 权限，或手动选择 CNB 线路'), {
+      throw Object.assign(new Error('GitHub 拒绝访问，请稍后重试或切换下载线路。'), {
         code: 'GITHUB_FORBIDDEN',
       });
     }
@@ -521,7 +523,7 @@ async function downloadFile(url, dest, onProgress, options = {}) {
     // keepPartial: a paused or failed transfer keeps its written bytes for a
     // later resume; the caller owns cleanup.
     if (!(options.keepPartial && resumeState?.offset > 0)) cleanupPartial(dest);
-    throw explainUpdateProxyFailure(error);
+    throw explainUpdateProxyFailure(normalizeDownloadError(error));
   }
 }
 
@@ -838,7 +840,7 @@ async function installFromAsset(info, onProgress, options = {}) {
         openedPage: false,
         unverified: true,
         declined: true,
-        message: '该版本未提供校验文件，已取消未校验安装',
+        message: '该版本缺少验证文件，已取消安装。',
       };
     }
   }
@@ -887,6 +889,7 @@ async function installFromAsset(info, onProgress, options = {}) {
         if (outcome.reason === 'cancelled') throw cancelledError();
         throw Object.assign(new Error(outcome.message || '增量更新未完成，请重新选择完整下载。'), {
           code: outcome.reason === 'timeout' ? 'ETIMEDOUT' : outcome.reason,
+          detail: outcome.detail,
         });
       }
       dest = outcome.installer;
@@ -935,13 +938,13 @@ async function commitPreparedInstaller(info, dest, onProgress, options = {}, ext
     throw cancelledError();
   }
   if ((options.platform || process.platform) === 'darwin') {
-    if (!/\.dmg$/i.test(info.assetName || dest)) throw new Error('该版本没有适用于 macOS 的安装映像');
+    if (!/\.dmg$/i.test(info.assetName || dest)) throw new Error('该版本没有适用于 macOS 的安装包。');
     const error = await (options.openPath || shell.openPath)(dest);
-    if (error) throw new Error(`无法打开安装映像：${error}`);
+    if (error) throw Object.assign(new Error('无法打开安装包，请重新下载后重试。'), { detail: error });
     onProgress?.({ phase: 'manual-install', percent: 100 });
     publishState({ phase: 'available', version: info.latest || info.version });
     return { ...info, ...extra, launched: false, installer: dest, openedInstaller: true, manualInstall: true,
-      message: '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新' };
+      message: '已打开安装包，请将 Wisle 拖入「应用程序」文件夹完成更新' };
   }
   onProgress?.({ phase: 'install', percent: 100, differential: extra.differential });
   // Caller-side gate (launcher runtime installs stop the managed desktop

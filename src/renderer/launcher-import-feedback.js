@@ -23,11 +23,11 @@ function importProgressText(payload) {
   if (!payload || typeof payload !== 'object') return '';
   if (payload.phase === 'done') return '导入完成。';
   if (payload.phase === 'cancelled') return '已取消。';
-  if (payload.phase === 'blocked') return '导入被阻止：存在未完成的数据导入任务需要恢复。';
+  if (payload.phase === 'blocked') return '导入被阻止：存在未完成的数据导入任务。请先完成导入恢复。';
   const label = IMPORT_PHASE_LABELS[payload.phase];
   if (!label) return '';
   const item = payload.rel || payload.id || payload.name || payload.ref || '';
-  return `正在导入${label} ${payload.done}/${payload.total}${item ? `：${item}` : ''}`;
+  return `正在导入 ${label} ${payload.done}/${payload.total}${item ? `：${item}` : ''}`;
 }
 
 /** @param {any} rows @param {string} label @param {string} verb @param {string} [copied] */
@@ -43,15 +43,15 @@ function summarizeCategory(rows, label, verb, copied = 'copied') {
 /** @type {Record<string,string>} */
 const IMPORT_FAILURE_LABELS = {
   'missing-from-source': '扫描后来源已变化，未找到此插件。',
-  'missing-installer': '当前环境不能重新安装插件。',
+  'missing-installer': '当前环境无法重新安装插件，请检查桌面端后重试。',
   'target-profile-unreadable': '无法读取桌面插件清单，未替换已有插件。',
-  'installer-no-result': '安装程序没有确认安装结果。',
+  'installer-no-result': '安装程序未确认安装结果，请检查安装是否完成。',
   'invalid-settings-yaml': '设置文件格式错误，未写入这组配置。',
-  'invalid-credentials-yaml': '密钥文件格式错误，未写入这组配置。',
+  'invalid-credentials-yaml': '凭据文件格式错误，未写入这组配置。',
   'unsupported-setting': '此设置含脚本、别名或不支持的格式。',
   'invalid-mcp-yaml': 'MCP 配置格式错误，未写入这组配置。',
   'import-destination-changed': '导入时目标文件有更新，已保留外部修改。',
-  'config-recovery-required': '配置写入尚未完成，需先恢复。',
+  'config-recovery-required': '配置写入尚未完成，请重启桌面端后重试。',
 };
 
 /** @param {any} result */
@@ -80,26 +80,26 @@ function importFailureLabel(error = '') {
   if (Object.hasOwn(IMPORT_FAILURE_LABELS, error)) return IMPORT_FAILURE_LABELS[error];
   if (/^(?:EPERM|EBUSY|EACCES)\b/.test(error)) {
     return error.includes('.credentials.yaml')
-      ? '密钥文件被占用或无权读写，本次配置未写入。'
+      ? '凭据文件被占用或无权读写，本次配置未写入。请关闭占用程序或检查权限后重试。'
       : '文件被占用或无权读写，请检查文件权限后重试。';
   }
-  if (/^ENOSPC\b/.test(error)) return '目标磁盘空间不足。';
+  if (/^ENOSPC\b/.test(error)) return '目标磁盘空间不足，请清理磁盘后重试。';
   return error || '失败';
 }
 
 /** @param {any} result */
 function summarizeImport(result) {
-  if (!result) return '没有返回结果。';
-  if (result.cancelled) return '导入已取消。已复制的内容将保留，下次可按原规则继续导入（已存在的项目会自动跳过）。';
+  if (!result) return '操作没有返回结果，请重试。';
+  if (result.cancelled) return '导入已取消，已复制内容会保留，下次继续导入将自动跳过已有项。';
   if (result.empty) return '未选择任何项，没有写入数据。';
   /** @type {Record<string, string>} */
   const refusalLabels = {
-    'slim-import-unsupported': '当前为精简启动器：无法安全地停止并隔离正在运行的桌面端，导入已拒绝。请打开完整桌面端启动器执行导入。',
-    'import-recovery-blocked': '检测到未完成的数据导入任务，已阻止本次导入以免破坏数据。请先重启桌面端让恢复流程完成，或检查导入目录中的残留任务。',
-    'ambiguous-destination': '所选技能存在同名目标目录且来自不同来源，必须每个目标只保留一个来源。请取消其中冲突项后重试。',
-    'transaction-needs-recovery': '导入过程中发生需要人工恢复的替换失败，已停止后续写入。请重启桌面端完成恢复后再导入。',
+    'slim-import-unsupported': '精简启动器无法在桌面端运行时导入，请打开完整版启动器操作。',
+    'import-recovery-blocked': '存在未完成的导入任务，已阻止导入以防损坏数据，请重启桌面端完成恢复或清理残留。',
+    'ambiguous-destination': '所选技能有同名文件夹冲突，每个名称只能保留一个来源，请取消冲突项后重试。',
+    'transaction-needs-recovery': '导入替换失败，已停止后续写入。请重启桌面端完成恢复后再导入。',
     'shutdown-committed': '应用正在退出，导入已取消。',
-    'import-in-progress': '已有导入任务进行中。',
+    'import-in-progress': '已有导入任务进行中，请等待完成后再试。',
   };
   const attachments = typeof result.attachments === 'string' ? result.attachments : '';
   const lines = [
@@ -118,14 +118,14 @@ function summarizeImport(result) {
   const missing = ['sessions', 'skills', 'mcp', 'settings', 'presets']
     .reduce((n, key) => n + countStatus(result[key], 'missing'), 0);
   const issues = [];
-  if (result.error) issues.push(refusalLabels[result.error] || '导入未完成。');
+  if (result.error) issues.push(refusalLabels[result.error] || '导入未完成，请重试。');
   if (totalFailed) {
     issues.push('共 ' + totalFailed + ' 项失败，来源文件未修改。', ...collectFailedImportItems(result));
     if (attachments.startsWith('failed:')) issues.push('附件：' + importFailureLabel(attachments.slice(7)));
   } else if (result.ok === false && !result.error) {
-    issues.push('导入未完成，来源文件未修改。');
+    issues.push('导入未完成，来源文件未修改，请重试。');
   }
-  if (missing) issues.push(`来源中已找不到 ${missing} 项，未导入。`);
+  if (missing) issues.push(`来源中已找不到 ${missing} 项，未导入。请重新扫描。`);
   const unresolved = (result.credentials || []).filter((/** @type {any} */ row) => row.status === 'missing' || row.status === 'unsupported');
   if (unresolved.length) {
     issues.push(`来源未提供可复制的凭据：${unresolved.map((/** @type {any} */ row) => row.ref).join('、')}。请在模型设置中检查连接。`);

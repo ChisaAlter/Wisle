@@ -120,6 +120,252 @@ var IconPlusOutline162 = primitives.IconPlusOutline16 ?? primitives.IconPlusOutl
 var IconRefreshOutline162 = primitives.IconRefreshOutline16 ?? primitives.IconRefreshOutlineRegular ?? EmptyIcon;
 var IconSettingsOutline162 = primitives.IconSettingsOutline16 ?? primitives.IconSettingsOutlineRegular ?? EmptyIcon;
 var IconTrashOutline162 = primitives.IconTrashOutline16 ?? primitives.IconTrashOutlineRegular ?? EmptyIcon;
+function IconInfoGlyph({ size = 13 }) {
+  return h(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.75,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      style: { flexShrink: 0, display: "block" }
+    },
+    h("circle", { cx: 12, cy: 12, r: 9 }),
+    h("path", { d: "M12 16v-4" }),
+    h("path", { d: "M12 8h.01" })
+  );
+}
+function defaultInfoAriaLabel(subject) {
+  if (!subject) return "\u8BF4\u660E";
+  return /[\u4e00-\u9fff]/.test(subject) ? `\u5173\u4E8E\u300C${subject}\u300D\u7684\u8BF4\u660E` : `About ${subject}`;
+}
+function renderInfoTipBlocks(content) {
+  if (typeof content !== "string") return content;
+  const blocks = [];
+  let list = null;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      list = null;
+      continue;
+    }
+    const bullet = /^(?:[•·●▪]|-)\s+(.+)$/.exec(line);
+    if (bullet) {
+      if (list === null) {
+        list = [];
+        blocks.push({ kind: "list", items: list });
+      }
+      list.push(bullet[1]);
+    } else {
+      list = null;
+      blocks.push({ kind: "p", text: line });
+    }
+  }
+  if (!blocks.length) return null;
+  return blocks.map(
+    (block, index) => block.kind === "list" ? h("ul", { key: index, className: "dsh-acp-infotip-list" }, block.items.map((item, itemIndex) => h("li", { key: itemIndex, className: "dsh-acp-infotip-list-item" }, item))) : h("p", { key: index, className: "dsh-acp-infotip-p" }, block.text)
+  );
+}
+function FallbackInfoTipPopover({ popoverRef, id, side, pinned, position, hover, scheduleClose, title, content }) {
+  return (0, import_react_dom.createPortal)(
+    h(
+      "div",
+      {
+        ref: popoverRef,
+        id,
+        role: "tooltip",
+        className: "dsh-acp-infotip-popover",
+        "data-side": side,
+        "data-pinned": pinned ? "true" : void 0,
+        style: { left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" },
+        onPointerEnter: () => {
+          hover.current.popover = true;
+        },
+        onPointerLeave: () => {
+          hover.current.popover = false;
+          if (!pinned) scheduleClose();
+        },
+        onClick: (event) => event.stopPropagation()
+      },
+      title ? h("div", { className: "dsh-acp-infotip-title" }, title) : null,
+      h("div", { className: "dsh-acp-infotip-body" }, renderInfoTipBlocks(content))
+    ),
+    document.body
+  );
+}
+function FallbackInfoTip({
+  content,
+  subject,
+  ariaLabel,
+  title,
+  side = "bottom",
+  align = "center",
+  className,
+  iconSize = 13,
+  disabled = false
+}) {
+  const id = useId();
+  const anchorRef = useRef(null);
+  const popoverRef = useRef(null);
+  const [visible, setVisible] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [position, setPosition] = useState(null);
+  const openTimer = useRef(null);
+  const closeTimer = useRef(null);
+  const hover = useRef({ anchor: false, popover: false, focus: false });
+  const clearTimers = useCallback(() => {
+    if (openTimer.current !== null) {
+      clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    if (closeTimer.current !== null) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+  const openNow = useCallback(() => {
+    if (disabled) return;
+    clearTimers();
+    setVisible(true);
+  }, [clearTimers, disabled]);
+  const dismiss = useCallback(() => {
+    clearTimers();
+    hover.current = { anchor: false, popover: false, focus: false };
+    setPinned(false);
+    setVisible(false);
+  }, [clearTimers]);
+  const scheduleClose = useCallback(() => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      if (!pinned && !hover.current.anchor && !hover.current.popover && !hover.current.focus) setVisible(false);
+    }, 160);
+  }, [pinned]);
+  useEffect(() => () => clearTimers(), [clearTimers]);
+  useEffect(() => {
+    if (!visible || typeof document === "undefined") return void 0;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dismiss();
+    };
+    const onPointerDown = (event) => {
+      const target = event.target;
+      if (target && (anchorRef.current?.contains(target) || popoverRef.current?.contains(target))) return;
+      dismiss();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("mousedown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mousedown", onPointerDown, true);
+    };
+  }, [dismiss, visible]);
+  useLayoutEffect(() => {
+    if (!visible) return void 0;
+    const fit = () => {
+      const anchor = anchorRef.current;
+      const popover2 = popoverRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = popover2?.offsetWidth ?? 320;
+      const height = popover2?.offsetHeight ?? 120;
+      const viewportW = typeof window !== "undefined" ? window.innerWidth : 1024;
+      const viewportH = typeof window !== "undefined" ? window.innerHeight : 768;
+      let left = align === "end" ? rect.right - width : rect.left + rect.width / 2 - width / 2;
+      left = Math.max(12, Math.min(left, viewportW - width - 12));
+      let top = side === "top" ? rect.top - height - 8 : rect.bottom + 8;
+      if (top + height > viewportH - 12) top = Math.max(12, rect.top - height - 8);
+      if (top < 12) top = Math.min(viewportH - height - 12, rect.bottom + 8);
+      setPosition({ left, top });
+    };
+    fit();
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", fit);
+      window.addEventListener("scroll", fit, true);
+    }
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("resize", fit);
+        window.removeEventListener("scroll", fit, true);
+      }
+    };
+  }, [visible, align, side, content]);
+  if (content == null || typeof content === "string" && content.trim() === "") return null;
+  const resolvedAriaLabel = ariaLabel ?? defaultInfoAriaLabel(subject ?? title);
+  const popover = visible && typeof document !== "undefined" ? h(FallbackInfoTipPopover, { popoverRef, id, side, pinned, position, hover, scheduleClose, title, content }) : null;
+  return h(
+    Fragment,
+    null,
+    h(
+      "button",
+      {
+        ref: anchorRef,
+        type: "button",
+        className: className ? `dsh-acp-infotip-trigger ${className}` : "dsh-acp-infotip-trigger",
+        "aria-label": resolvedAriaLabel,
+        "aria-expanded": visible,
+        "aria-describedby": visible ? id : void 0,
+        disabled,
+        onPointerEnter: (event) => {
+          if (disabled || event.pointerType === "touch") return;
+          hover.current.anchor = true;
+          if (visible) return;
+          if (openTimer.current !== null) clearTimeout(openTimer.current);
+          openTimer.current = setTimeout(() => {
+            openTimer.current = null;
+            openNow();
+          }, 220);
+        },
+        onPointerLeave: () => {
+          hover.current.anchor = false;
+          if (openTimer.current !== null) {
+            clearTimeout(openTimer.current);
+            openTimer.current = null;
+          }
+          if (!pinned) scheduleClose();
+        },
+        onClick: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (disabled) return;
+          clearTimers();
+          hover.current.focus = false;
+          if (pinned) {
+            setPinned(false);
+            setVisible(false);
+          } else {
+            setPinned(true);
+            openNow();
+          }
+        },
+        onFocus: () => {
+          if (!disabled) {
+            hover.current.focus = true;
+            openNow();
+          }
+        },
+        onBlur: () => {
+          hover.current.focus = false;
+          if (!pinned && !hover.current.anchor && !hover.current.popover) setVisible(false);
+        }
+      },
+      h(IconInfoGlyph, { size: iconSize })
+    ),
+    popover
+  );
+}
+var InfoTip2 = typeof primitives.InfoTip === "function" ? primitives.InfoTip : FallbackInfoTip;
 var FlipText2 = primitives.FlipText ?? (({ text, ...props }) => h("span", props, text));
 var usePresence2 = primitives.usePresence ?? ((open) => ({ mounted: open, state: open ? "open" : "closed" }));
 
@@ -367,17 +613,19 @@ var zh = {
   "delegate.cancelled": "\u5DF2\u505C\u6B62",
   "delegate.open": "\u67E5\u770B\u5B50\u4F1A\u8BDD",
   "subagent.label": "\u5141\u8BB8\u4F5C\u4E3A\u5B50\u667A\u80FD\u4F53",
-  "subagent.desc": "\u5141\u8BB8\u5176\u4ED6\u6A21\u578B\u59D4\u6D3E\u540E\u53F0\u4EFB\u52A1\u7ED9\u6B64\u667A\u80FD\u4F53\u3002",
+  "subagent.desc": "\u5141\u8BB8\u4F5C\u4E3A\u5B50\u667A\u80FD\u4F53",
+  "subagent.descInfo": "\u5F00\u542F\u540E\uFF0C\u5176\u4ED6\u6A21\u578B\u548C\u667A\u80FD\u4F53\u53EF\u4EE5\u5C06\u540E\u53F0\u5B50\u4EFB\u52A1\u59D4\u6D3E\u7ED9\u6B64\u5916\u90E8\u667A\u80FD\u4F53\u5B9E\u4F8B\u6267\u884C\u3002\u9700\u5148\u542F\u7528\u8BE5\u5B9E\u4F8B\u624D\u80FD\u5F00\u542F\u6B64\u9879\u3002",
   "subagent.descDisabled": "\u8BF7\u5148\u542F\u7528\u6B64\u667A\u80FD\u4F53\u3002",
   "subagent.badge": "\u5B50\u667A\u80FD\u4F53",
   "page.title": "\u667A\u80FD\u4F53\u4E0E\u8D26\u53F7",
-  "page.subtitle": "\u7BA1\u7406\u672C\u5730 CLI \u667A\u80FD\u4F53\u3001\u8D26\u53F7\u767B\u5F55\u4E0E\u53EF\u7528\u6A21\u578B\u3002",
+  "page.subtitle": "\u667A\u80FD\u4F53\u4E0E\u8D26\u53F7",
+  "page.subtitleInfo": "\u7BA1\u7406\u901A\u8FC7 ACP \u63A5\u5165\u7684\u5916\u90E8\u7F16\u7A0B\u667A\u80FD\u4F53\u5B9E\u4F8B\uFF08\u5982 Claude Code\u3001Codex\u3001Antigravity\u3001Devin \u7B49\uFF09\uFF1A\n\u2022 \u767B\u5F55\u5916\u90E8\u8D26\u53F7\u6216\u914D\u7F6E API \u5BC6\u94A5\n\u2022 \u9009\u62E9\u5728\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u5C55\u793A\u7684\u6A21\u578B\n\u2022 \u81EA\u5B9A\u4E49\u542F\u52A8\u547D\u4EE4\u3001\u73AF\u5883\u53D8\u91CF\u4E0E\u6743\u9650\u7B56\u7565\uFF0C\u5E76\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u4F5C\u4E3A\u5B50\u667A\u80FD\u4F53",
   "page.addInstance": "\u6DFB\u52A0\u5B9E\u4F8B",
   "page.refresh": "\u5237\u65B0",
   "status.authenticated": "\u5DF2\u767B\u5F55",
   "status.unauthenticated": "\u672A\u767B\u5F55",
   "status.acpAuthed": "\u5DF2\u8BA4\u8BC1",
-  "status.missing": "\u672A\u5B89\u88C5 CLI",
+  "status.missing": "\u672A\u68C0\u6D4B\u5230\u547D\u4EE4\u884C\u5DE5\u5177",
   "status.activeSessions": "{count} \u4E2A\u6D3B\u8DC3\u4F1A\u8BDD",
   "action.test": "\u6D4B\u8BD5\u5E76\u540C\u6B65",
   "action.testing": "\u8FDE\u63A5\u4E2D\u2026",
@@ -391,20 +639,22 @@ var zh = {
   "action.copied": "\u5DF2\u590D\u5236",
   "action.connect": "\u8FDE\u63A5",
   "action.continue": "\u7EE7\u7EED",
-  "action.saveCredentials": "\u4FDD\u5B58\u5BC6\u94A5",
+  "action.saveCredentials": "\u4FDD\u5B58\u51ED\u636E",
   "action.saveRuntime": "\u4FDD\u5B58\u914D\u7F6E",
   "action.addAccount": "\u65B0\u589E\u8D26\u53F7",
   "action.reset": "\u6062\u590D\u9ED8\u8BA4",
   "action.delete": "\u5220\u9664\u5B9E\u4F8B",
   "action.retry": "\u91CD\u8BD5",
   "section.account": "\u8D26\u53F7\u8BA4\u8BC1",
-  "section.accountDesc": "OAuth \u767B\u5F55\u3001\u8BBE\u5907\u7801\u6388\u6743\u4E0E API Key",
+  "section.accountDesc": "\u8D26\u53F7\u8BA4\u8BC1",
+  "section.accountDescInfo": "\u7BA1\u7406\u6B64\u667A\u80FD\u4F53\u5B9E\u4F8B\u7684\u767B\u5F55\u4E0E\u8BA4\u8BC1\u65B9\u5F0F\uFF0C\u652F\u6301\u6D4F\u89C8\u5668 OAuth \u767B\u5F55\u3001\u8BBE\u5907\u7801\u6388\u6743\u6216\u586B\u5199 API \u5BC6\u94A5\uFF1B\u51ED\u636E\u6309\u5B9E\u4F8B\u72EC\u7ACB\u4FDD\u5B58\u3002",
   "section.models": "\u53EF\u7528\u6A21\u578B",
-  "section.modelsDesc": "\u9009\u62E9\u5728\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u5C55\u793A\u7684\u6A21\u578B",
-  "section.runtime": "\u8FD0\u884C\u65F6\u4E0E\u6743\u9650",
-  "section.runtimeDesc": "\u542F\u52A8\u547D\u4EE4\u3001\u72EC\u7ACB\u914D\u7F6E\u76EE\u5F55\u4E0E\u6743\u9650\u7B56\u7565",
+  "section.modelsDesc": "\u53EF\u7528\u6A21\u578B",
+  "section.modelsDescInfo": "\u63A7\u5236\u6B64\u667A\u80FD\u4F53\u5728\u6A21\u578B\u9009\u62E9\u5668\u4E2D\u5C55\u793A\u7684\u6A21\u578B\uFF1A\u53EF\u5355\u72EC\u5F00\u5173\u3001\u7F6E\u9876\u5E38\u7528\u6A21\u578B\u3001\u624B\u52A8\u6DFB\u52A0\u81EA\u5B9A\u4E49\u6A21\u578B ID\uFF0C\u6216\u70B9\u51FB\u300C\u540C\u6B65\u6A21\u578B\u300D\u4ECE\u547D\u4EE4\u884C\u5DE5\u5177\u62C9\u53D6\u6700\u65B0\u5217\u8868\u3002",
+  "section.runtime": "\u8FD0\u884C\u65B9\u5F0F\u4E0E\u6743\u9650",
   "section.env": "\u73AF\u5883\u53D8\u91CF",
-  "section.envDesc": "\u81EA\u5B9A\u4E49\u7F51\u5173\u4E0E\u4EE3\u7406\u73AF\u5883\u53D8\u91CF",
+  "section.envDesc": "\u73AF\u5883\u53D8\u91CF",
+  "section.envDescInfo": "\u4E3A\u6B64\u5916\u90E8\u667A\u80FD\u4F53\u8FDB\u7A0B\u9644\u52A0\u81EA\u5B9A\u4E49\u73AF\u5883\u53D8\u91CF\uFF0C\u4F8B\u5982\u4EE3\u7406\u5730\u5740\uFF08HTTPS_PROXY\uFF09\u6216\u81EA\u5B9A\u4E49\u7F51\u5173\u5730\u5740\u3002",
   "account.profileDir": "\u72EC\u7ACB\u914D\u7F6E\u76EE\u5F55",
   "account.reveal": "\u663E\u793A/\u9690\u85CF\u90AE\u7BB1",
   "account.notLoggedIn": "\u672A\u767B\u5F55",
@@ -416,9 +666,9 @@ var zh = {
   "models.showAll": "\u5168\u90E8\u542F\u7528",
   "models.hideAll": "\u5168\u90E8\u5173\u95ED",
   "models.favorite": "\u7F6E\u9876",
-  "models.discovered": "CLI \u53D1\u73B0",
+  "models.discovered": "\u4ECE\u547D\u4EE4\u884C\u5DE5\u5177\u68C0\u6D4B",
   "field.name": "\u663E\u793A\u540D\u79F0",
-  "field.badge": "\u5382\u5546\u6807\u7B7E",
+  "field.badge": "\u63D0\u4F9B\u5546\u6807\u7B7E",
   "field.command": "\u542F\u52A8\u547D\u4EE4",
   "field.args": "\u542F\u52A8\u53C2\u6570",
   "field.profileDir": "\u72EC\u7ACB\u914D\u7F6E\u76EE\u5F55",
@@ -433,7 +683,7 @@ var zh = {
   "env.valPh": "\u53D8\u91CF\u503C",
   "env.empty": "\u6682\u672A\u914D\u7F6E\u989D\u5916\u73AF\u5883\u53D8\u91CF\u3002",
   "modal.addTitle": "\u6DFB\u52A0\u667A\u80FD\u4F53\u5B9E\u4F8B",
-  "modal.addType": "\u9009\u62E9\u7C7B\u578B",
+  "modal.addType": "\u9009\u62E9\u63D0\u4F9B\u5546\u7C7B\u578B",
   "modal.addName": "\u663E\u793A\u540D\u79F0",
   "modal.addNamePh": "\u4F8B\u5982\uFF1AClaude Code\uFF08\u5DE5\u4F5C\u53F7\uFF09/ Codex #2",
   "modal.commandPh": "\u4F8B\u5982\uFF1Amy-agent-binary",
@@ -449,24 +699,24 @@ var zh = {
   "modal.deleteTitle": "\u5220\u9664\u5B9E\u4F8B",
   "modal.resetTitle": "\u6062\u590D\u9ED8\u8BA4",
   "modal.deleteBody": "\u5C06\u6C38\u4E45\u5220\u9664\u5B9E\u4F8B\u300C{name}\u300D\u53CA\u5176\u5168\u90E8\u914D\u7F6E\u4E0E\u5DF2\u4FDD\u5B58\u51ED\u636E\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
-  "modal.resetBody": "\u5C06\u91CD\u7F6E\u300C{name}\u300D\u4E3A\u9ED8\u8BA4\u914D\u7F6E\uFF1A\u81EA\u5B9A\u4E49\u547D\u4EE4\u3001\u542F\u52A8\u53C2\u6570\u3001\u73AF\u5883\u53D8\u91CF\u3001\u6A21\u578B\u5217\u8868\u4E0E\u5DF2\u4FDD\u5B58\u51ED\u636E\u5C06\u5168\u90E8\u6E05\u9664\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
+  "modal.resetBody": "\u5C06\u628A\u300C{name}\u300D\u6062\u590D\u4E3A\u9ED8\u8BA4\u8BBE\u7F6E\uFF0C\u5E76\u6C38\u4E45\u6E05\u9664\u81EA\u5B9A\u4E49\u547D\u4EE4\u3001\u53C2\u6570\u3001\u73AF\u5883\u53D8\u91CF\u3001\u6A21\u578B\u5217\u8868\u53CA\u5DF2\u4FDD\u5B58\u51ED\u636E\uFF0C\u65E0\u6CD5\u6062\u590D\u3002",
   "test.ok": "{name} \u8FDE\u63A5\u6210\u529F\uFF08{binary}\uFF09",
   "test.okSynced": "{name} \u8FDE\u63A5\u6210\u529F\uFF08{binary}\uFF09\xB7 \u540C\u6B65 {found} \u4E2A\u6A21\u578B\uFF0C\u65B0\u589E {added} \u4E2A",
-  "test.failed": "{name} \u8FDE\u63A5\u5931\u8D25\uFF1A{error}",
-  "test.handshakeFailed": "\u63E1\u624B\u5931\u8D25",
+  "test.failed": "\u65E0\u6CD5\u8FDE\u63A5\u5230 {name}\uFF0C\u8BF7\u68C0\u67E5\u542F\u52A8\u547D\u4EE4\u4E0E\u914D\u7F6E\u540E\u91CD\u8BD5\u3002",
+  "test.handshakeFailed": "\u8FDE\u63A5\u521D\u59CB\u5316\u5931\u8D25",
   "action.savedDone": "\u4FDD\u5B58\u5B8C\u6210",
-  "saveFailed": "\u64CD\u4F5C\u5931\u8D25\uFF1A{message}",
-  "loadFailed": "\u8BFB\u53D6\u914D\u7F6E\u5931\u8D25\uFF1A{message}",
-  "storeIssue": "{file} \u65E0\u6CD5\u8BFB\u53D6\uFF08{reason}\uFF09\uFF0C\u539F\u6587\u4EF6\u5DF2\u4FDD\u7559\u4E3A {preservedAs}\u3002\u5F53\u524D\u4ECE\u7A7A\u914D\u7F6E\u5F00\u59CB\uFF1B\u8BF7\u9000\u51FA\u5E94\u7528\u540E\u4FEE\u590D\u8BE5\u6587\u4EF6\u5E76\u6062\u590D\u539F\u540D\u3002",
+  "saveFailed": "\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "loadFailed": "\u65E0\u6CD5\u8BFB\u53D6\u914D\u7F6E\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "storeIssue": "{file} \u65E0\u6CD5\u8BFB\u53D6\uFF0C\u5DF2\u5907\u4EFD\u4E3A {preservedAs}\uFF0C\u5F53\u524D\u4F7F\u7528\u7A7A\u914D\u7F6E\u3002\u8BF7\u9000\u51FA Wisle\uFF0C\u4FEE\u590D\u5907\u4EFD\u5E76\u6539\u56DE\u539F\u540D\u3002",
   "login.started": "\u5DF2\u53D1\u8D77\u767B\u5F55\u6D41\u7A0B\uFF0C\u8BF7\u5728\u6D4F\u89C8\u5668\u4E2D\u5B8C\u6210\u6388\u6743\u3002",
-  "login.callbackHint": "\u5982\u6D4F\u89C8\u5668\u4E2D\u7684 localhost \u9875\u9762\u65E0\u6CD5\u6253\u5F00\uFF0C\u8BF7\u5C06\u5B8C\u6574\u94FE\u63A5\u7C98\u8D34\u5230\u6B64\u5904\u3002",
+  "login.callbackHint": "\u5982\u6D4F\u89C8\u5668\u9875\u9762\u65E0\u6CD5\u6253\u5F00\uFF0C\u8BF7\u5C06\u5730\u5740\u680F\u4E2D\u7684\u5B8C\u6574\u94FE\u63A5\u7C98\u8D34\u5230\u6B64\u5904\u3002",
   "login.waitingBrowser": "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u6388\u6743\u2026",
   "login.openBrowser": "\u6253\u5F00\u6D4F\u89C8\u5668\u6388\u6743",
   "login.flowFailed": "\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u5F00\u59CB\u3002",
   "login.flowExpired": "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u5F00\u59CB\u3002",
   "login.terminalPh": "\u8F93\u5165\u5185\u5BB9\u540E\u56DE\u8F66\u53D1\u9001\u5230\u767B\u5F55\u7EC8\u7AEF\u2026",
   "logout.done": "\u5DF2\u9000\u51FA\u767B\u5F55\uFF1A{name}",
-  "logout.partial": "\u5DF2\u6E05\u9664\u672C\u5730 API \u51ED\u636E\uFF1B\u667A\u80FD\u4F53\u9000\u51FA\u767B\u5F55\u5931\u8D25\uFF1A{message}",
+  "logout.partial": "\u672C\u5730\u51ED\u636E\u5DF2\u6E05\u9664\uFF0C\u667A\u80FD\u4F53\u9000\u51FA\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "options.needsSession": "\u53D1\u9001\u9996\u6761\u6D88\u606F\u540E\uFF0C\u53EF\u4E3A\u6B64\u4F1A\u8BDD\u8BBE\u7F6E\u9009\u9879\u3002",
   "provider.account": "DeepSeek \u8D26\u53F7",
   "menu.agent": "\u667A\u80FD\u4F53",
@@ -474,7 +724,7 @@ var zh = {
   "menu.effort": "\u63A8\u7406\u7B49\u7EA7",
   "menu.aria": "\u667A\u80FD\u4F53\u3001\u6A21\u578B\u4E0E\u63A8\u7406\u7B49\u7EA7",
   "menu.manageAgents": "\u7BA1\u7406\u667A\u80FD\u4F53\u2026",
-  "menu.inlineHint": "\u60AC\u505C\u5207\u6362\u63A8\u7406\u7B49\u7EA7",
+  "menu.inlineHint": "\u5C06\u9F20\u6807\u60AC\u505C\u5728\u6A21\u578B\u4E0A\u53EF\u5207\u6362\u63A8\u7406\u7B49\u7EA7",
   "options.selectModelFirst": "\u9009\u4E2D\u6B64\u6A21\u578B\u540E\u53EF\u4FEE\u6539\u4F1A\u8BDD\u9009\u9879\u3002",
   "agent.defaultName": "Wisle \u5185\u7F6E",
   "agent.builtinShort": "\u5185\u7F6E",
@@ -488,22 +738,22 @@ var zh = {
   "trigger.ariaAgent": "\u9009\u62E9\u667A\u80FD\u4F53\u4E0E\u6A21\u578B\uFF0C\u5F53\u524D {agent} \xB7 {model}",
   "trigger.ariaAgentEffort": "\u9009\u62E9\u667A\u80FD\u4F53\u4E0E\u6A21\u578B\uFF0C\u5F53\u524D {agent} \xB7 {model}\uFF0C\u63A8\u7406\u7B49\u7EA7 {effort}",
   "effort.providerDefault": "\u9ED8\u8BA4",
-  "effort.shortDefault": "\u9ED8",
+  "effort.shortDefault": "\u9ED8\u8BA4",
   "search.placeholder": "\u641C\u7D22\u6A21\u578B\u6216\u667A\u80FD\u4F53\u2026",
   "search.clear": "\u6E05\u9664\u641C\u7D22",
   "search.empty": "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B\u3002",
   "empty.models": "\u5F53\u524D\u667A\u80FD\u4F53\u6682\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u524D\u5F80\u300C\u8BBE\u7F6E \u2192 \u667A\u80FD\u4F53\u300D\u68C0\u67E5\u914D\u7F6E\u3002",
-  "warning.groupLoad": "{name} \u52A0\u8F7D\u5931\u8D25\uFF1A{message}",
+  "warning.groupLoad": "{name} \u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.sessionInUse": "\u5F53\u524D\u4F1A\u8BDD\u6B63\u5728\u8FD0\u884C\u6216\u88AB\u5360\u7528\uFF0C\u8BF7\u7A0D\u540E\u5207\u6362\u6A21\u578B\u3002",
-  "error.action": "\u6A21\u578B\u5207\u6362\u5931\u8D25\uFF1A{message}",
+  "error.action": "\u6A21\u578B\u5207\u6362\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.settingsNav": "\u8BF7\u4ECE\u300C\u8BBE\u7F6E \u2192 \u667A\u80FD\u4F53\u300D\u6253\u5F00\u8D26\u53F7\u7BA1\u7406\u3002",
-  "error.rpc": "\u8BF7\u6C42\u5931\u8D25",
+  "error.rpc": "\u8BF7\u6C42\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
   "error.clipboard": "\u65E0\u6CD5\u590D\u5236\u5230\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u590D\u5236\u94FE\u63A5\u3002",
   "action.reload": "\u91CD\u65B0\u52A0\u8F7D",
   "action.back": "\u8FD4\u56DE",
-  "preset.desc.claude-code": "Claude OAuth / API Key / \u81EA\u5B9A\u4E49\u7F51\u5173",
-  "preset.desc.codex": "ChatGPT \u767B\u5F55 / \u8BBE\u5907\u7801 / API Key",
-  "preset.desc.antigravity": "Google OAuth / Gemini API Key",
+  "preset.desc.claude-code": "Claude OAuth\u3001API \u5BC6\u94A5\u4E0E\u81EA\u5B9A\u4E49\u7F51\u5173",
+  "preset.desc.codex": "ChatGPT \u767B\u5F55\u3001\u8BBE\u5907\u7801\u4E0E API \u5BC6\u94A5",
+  "preset.desc.antigravity": "Google OAuth \u4E0E Gemini API \u5BC6\u94A5",
   "preset.desc.devin": "Devin OAuth \xB7 130+ \u6A21\u578B",
   "cred.ANTHROPIC_API_KEY": "Anthropic API Key",
   "cred.ANTHROPIC_AUTH_TOKEN": "Anthropic \u8BA4\u8BC1\u4EE4\u724C",
@@ -529,19 +779,21 @@ var en = {
   "delegate.completed": "Completed",
   "delegate.failed": "Failed",
   "delegate.cancelled": "Stopped",
-  "delegate.open": "Open child conversation",
+  "delegate.open": "Open child session",
   "subagent.label": "Allow as subagent",
-  "subagent.desc": "Allow other models to delegate background tasks to this agent.",
+  "subagent.desc": "Allow as subagent",
+  "subagent.descInfo": "Allows other models and agents to delegate background tasks to this external agent instance. Enable the instance first to turn this on.",
   "subagent.descDisabled": "Enable this agent first.",
   "subagent.badge": "Subagent",
   "page.title": "Agents & accounts",
-  "page.subtitle": "Manage local CLI agents, sign-in, and available models.",
+  "page.subtitle": "Agents & accounts",
+  "page.subtitleInfo": "Manage external ACP coding agent instances (such as Claude Code, Codex, Antigravity, and Devin):\n\u2022 Sign in with accounts or configure API keys\n\u2022 Choose which models appear in the model picker\n\u2022 Customize launch commands, environment variables, permissions, and subagent delegation",
   "page.addInstance": "Add instance",
   "page.refresh": "Refresh",
   "status.authenticated": "Signed in",
   "status.unauthenticated": "Not signed in",
   "status.acpAuthed": "Authenticated",
-  "status.missing": "CLI not found",
+  "status.missing": "CLI not detected",
   "status.activeSessions": "Active sessions: {count}",
   "action.test": "Test & sync",
   "action.testing": "Testing\u2026",
@@ -562,13 +814,15 @@ var en = {
   "action.delete": "Delete instance",
   "action.retry": "Retry",
   "section.account": "Authentication",
-  "section.accountDesc": "OAuth, device code, and API key sign-in",
+  "section.accountDesc": "Authentication",
+  "section.accountDescInfo": "Manage how this agent instance signs in via browser OAuth, device code, or API key. Credentials are stored separately per instance.",
   "section.models": "Models",
-  "section.modelsDesc": "Choose models shown in the picker",
-  "section.runtime": "Runtime & permissions",
-  "section.runtimeDesc": "Binary path, profile directory, and permissions",
+  "section.modelsDesc": "Models",
+  "section.modelsDescInfo": "Control which models appear in the model picker: toggle individual models, pin favorites, add custom model IDs, or click Sync models to refresh from the CLI.",
+  "section.runtime": "Run settings & permissions",
   "section.env": "Environment variables",
-  "section.envDesc": "Custom gateway and proxy variables",
+  "section.envDesc": "Environment variables",
+  "section.envDescInfo": "Pass custom environment variables to this external agent process, such as proxy settings (HTTPS_PROXY) or a custom gateway URL.",
   "account.profileDir": "Profile directory",
   "account.reveal": "Show/hide email",
   "account.notLoggedIn": "Not signed in",
@@ -580,9 +834,9 @@ var en = {
   "models.showAll": "Enable all",
   "models.hideAll": "Disable all",
   "models.favorite": "Pin",
-  "models.discovered": "Discovered",
+  "models.discovered": "Detected from CLI",
   "field.name": "Display name",
-  "field.badge": "Vendor badge",
+  "field.badge": "Provider badge",
   "field.command": "Command / path",
   "field.args": "Arguments",
   "field.profileDir": "Profile directory",
@@ -613,32 +867,32 @@ var en = {
   "modal.deleteTitle": "Delete instance",
   "modal.resetTitle": "Reset to defaults",
   "modal.deleteBody": 'Permanently delete the "{name}" instance together with all of its configuration and saved credentials. This cannot be undone.',
-  "modal.resetBody": 'Reset "{name}" to defaults: custom command, launch arguments, environment variables, model lists, and saved credentials will be cleared. This cannot be undone.',
+  "modal.resetBody": "Resets \u201C{name}\u201D to defaults and permanently clears custom commands, arguments, environment variables, model lists, and saved credentials. This can\u2019t be undone.",
   "test.ok": "{name} connected ({binary})",
   "test.okSynced": "{name} connected ({binary}) \xB7 synced {found} models, {added} new",
-  "test.failed": "{name} connection failed: {error}",
-  "test.handshakeFailed": "Handshake failed",
+  "test.failed": "Couldn\u2019t connect to {name}. Check the command and settings, then try again.",
+  "test.handshakeFailed": "Connection setup failed",
   "action.savedDone": "Saved",
-  "saveFailed": "Operation failed: {message}",
-  "loadFailed": "Failed to load configuration: {message}",
-  "storeIssue": "{file} could not be read ({reason}). The original was preserved as {preservedAs}; this store started empty. Quit the app, repair the file, and restore its name.",
+  "saveFailed": "Couldn\u2019t complete this action. Try again.",
+  "loadFailed": "Couldn\u2019t load the configuration. Try again.",
+  "storeIssue": "Couldn\u2019t read {file}. Backed up as {preservedAs}; using an empty config. Quit Wisle, fix the backup, and rename it back.",
   "login.started": "Sign-in started. Complete authentication in your browser.",
-  "login.callbackHint": "If the final localhost page does not load, paste its full URL here.",
+  "login.callbackHint": "If the browser page doesn\u2019t open, paste the full URL from the address bar here.",
   "login.waitingBrowser": "Waiting for browser authorization\u2026",
   "login.openBrowser": "Authorize in browser",
   "login.flowFailed": "Sign-in failed. Start again.",
   "login.flowExpired": "Sign-in expired. Start again.",
   "login.terminalPh": "Type input and press Enter to send\u2026",
   "logout.done": "Signed out of {name}",
-  "logout.partial": "Local API credentials cleared; agent sign-out failed: {message}",
-  "options.needsSession": "Send the first message to configure options for this conversation.",
+  "logout.partial": "Local credentials cleared, but agent sign-out failed. Try again.",
+  "options.needsSession": "Send the first message to configure options for this session.",
   "provider.account": "DeepSeek account",
   "menu.agent": "Agent",
   "menu.model": "Model",
   "menu.effort": "Effort",
   "menu.aria": "Agent, model, and reasoning effort",
   "menu.manageAgents": "Manage agents\u2026",
-  "menu.inlineHint": "Hover to set effort",
+  "menu.inlineHint": "Hover over the model to set the reasoning effort",
   "options.selectModelFirst": "Select this model to edit its session options.",
   "agent.defaultName": "Wisle Built-in",
   "agent.builtinShort": "Built-in",
@@ -652,22 +906,22 @@ var en = {
   "trigger.ariaAgent": "Select agent and model, current {agent} \xB7 {model}",
   "trigger.ariaAgentEffort": "Select agent and model, current {agent} \xB7 {model}, reasoning effort {effort}",
   "effort.providerDefault": "Default",
-  "effort.shortDefault": "Def",
+  "effort.shortDefault": "Default",
   "search.placeholder": "Search models or agents\u2026",
   "search.clear": "Clear search",
   "search.empty": "No matching models.",
   "empty.models": "No models available for this agent. Check Settings \u2192 Agents.",
-  "warning.groupLoad": "{name} failed to load: {message}",
+  "warning.groupLoad": "Couldn\u2019t load {name}. Try again.",
   "error.sessionInUse": "This session is currently busy. Try switching models once the turn finishes.",
-  "error.action": "Model operation failed: {message}",
+  "error.action": "Couldn\u2019t switch models. Try again.",
   "error.settingsNav": "Open Settings \u2192 Agents to manage accounts.",
-  "error.rpc": "Request failed",
-  "error.clipboard": "Unable to copy to clipboard. Please copy the link manually.",
+  "error.rpc": "Request failed. Try again.",
+  "error.clipboard": "Couldn\u2019t copy to clipboard. Copy the link manually.",
   "action.reload": "Reload",
   "action.back": "Back",
-  "preset.desc.claude-code": "Claude OAuth, API key & custom gateway",
-  "preset.desc.codex": "ChatGPT sign-in, device code & API key",
-  "preset.desc.antigravity": "Google OAuth & Gemini API key",
+  "preset.desc.claude-code": "Claude OAuth, API key, and custom gateway",
+  "preset.desc.codex": "ChatGPT sign-in, device code, and API key",
+  "preset.desc.antigravity": "Google OAuth and Gemini API key",
   "preset.desc.devin": "Devin OAuth \xB7 130+ models",
   "cred.ANTHROPIC_API_KEY": "Anthropic API key",
   "cred.ANTHROPIC_AUTH_TOKEN": "Anthropic auth token",
@@ -681,6 +935,101 @@ var en = {
   "authMethod.gemini-api-key.label": "Gemini API key",
   "authMethod.gemini-api-key.desc": "Authenticate with API key"
 };
+
+// client-src/styles-info-tip.js
+var INFO_TIP_CSS = `
+/* ---- Progressive-disclosure InfoTip (\u24D8) ---- */
+.dsh-acp-infotip-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.dsh-acp-infotip-trigger[aria-expanded="true"] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+@media (hover: hover) {
+  .dsh-acp-infotip-trigger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+.dsh-acp-infotip-trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dsh-acp-infotip-popover {
+  position: fixed;
+  z-index: 1100;
+  -webkit-app-region: no-drag;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(360px, calc(100vh - 24px));
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 10px);
+  border: 0;
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-panel);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: break-word;
+  pointer-events: auto;
+}
+.dsh-acp-infotip-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-acp-infotip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-acp-infotip-p {
+  margin: 0;
+  white-space: pre-line;
+}
+.dsh-acp-infotip-list {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dsh-acp-infotip-list-item {
+  margin: 0;
+  padding: 0;
+}
+@media (max-width: 600px) {
+  .dsh-acp-infotip-popover {
+    max-width: calc(100vw - 24px);
+    max-height: min(60vh, calc(100vh - 32px));
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+}
+`;
 
 // client-src/styles-settings.js
 var SETTINGS_CSS = `
@@ -1439,7 +1788,7 @@ html[data-ds-theme-source="dark"] .dsh-acp-provider-icon img {
 .dsh-acp-session-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; }
 .dsh-acp-session-option > select { width: auto; max-width: 60%; }
 .dsh-acp-session-option > input { accent-color: var(--dsw-alias-state-business-primary); }
-`;
+` + INFO_TIP_CSS;
 
 // client-src/styles-picker.js
 var PICKER_CSS = `
@@ -3015,8 +3364,12 @@ function renderAccountAuthCard(props) {
       h(
         "div",
         { className: "dsh-acp-card-header-copy" },
-        h("h4", { className: "dsh-acp-card-title" }, t("section.account")),
-        h("p", { className: "dsh-acp-card-desc" }, t("section.accountDesc"))
+        h(
+          "div",
+          { className: "dsh-acp-card-title-row" },
+          h("h4", { className: "dsh-acp-card-title" }, t("section.account")),
+          h(InfoTip2, { subject: t("section.account"), content: t("section.accountDescInfo") })
+        )
       )
     ),
     renderAccountStatusBox(props),
@@ -3065,12 +3418,13 @@ function renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, 
     h(
       "div",
       { className: "dsh-acp-subagent-copy" },
-      h("span", { className: "dsh-acp-subagent-label" }, t("subagent.label")),
       h(
         "span",
-        { className: "dsh-acp-subagent-desc" },
-        subagentEnabled ? t("subagent.desc") : t("subagent.descDisabled")
-      )
+        { className: "dsh-acp-subagent-label", style: { display: "inline-flex", alignItems: "center", gap: 4 } },
+        h("span", null, t("subagent.label")),
+        h(InfoTip2, { subject: t("subagent.label"), content: t("subagent.descInfo") })
+      ),
+      subagentEnabled ? null : h("span", { className: "dsh-acp-subagent-desc" }, t("subagent.descDisabled"))
     ),
     h(Switch, {
       "aria-label": t("subagent.label"),
@@ -3237,9 +3591,9 @@ function renderModelsManagerCard({
           "div",
           { className: "dsh-acp-card-title-row" },
           h("h4", { className: "dsh-acp-card-title" }, t("section.models")),
+          h(InfoTip2, { subject: t("section.models"), content: t("section.modelsDescInfo") }),
           h("span", { className: "dsh-acp-badge" }, t("models.count", { enabled: String(enabledCount), total: String(allModels.length) }))
-        ),
-        h("p", { className: "dsh-acp-card-desc" }, t("section.modelsDesc"))
+        )
       ),
       h(
         "div",
@@ -3334,7 +3688,12 @@ function renderEnvRowsEditor({ runtimeDraft, setRuntimeDraft, t }) {
     h(
       "div",
       { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
-      h("span", { className: "dsh-acp-field-label" }, t("section.env")),
+      h(
+        "span",
+        { className: "dsh-acp-field-label", style: { display: "inline-flex", alignItems: "center", gap: 4 } },
+        h("span", null, t("section.env")),
+        h(InfoTip2, { subject: t("section.env"), content: t("section.envDescInfo") })
+      ),
       h(
         Button,
         {
@@ -3346,7 +3705,6 @@ function renderEnvRowsEditor({ runtimeDraft, setRuntimeDraft, t }) {
         t("env.addRow")
       )
     ),
-    h("p", { className: "dsh-acp-meta-line" }, t("section.envDesc")),
     runtimeDraft.envRows.length === 0 ? h("div", { className: "dsh-acp-meta-line" }, t("env.empty")) : h(
       "div",
       { className: "dsh-acp-env-list" },
@@ -3412,8 +3770,7 @@ function renderRuntimeEnvCard({
       h(
         "div",
         { className: "dsh-acp-card-header-copy" },
-        h("h4", { className: "dsh-acp-card-title" }, t("section.runtime")),
-        h("p", { className: "dsh-acp-card-desc" }, t("section.runtimeDesc"))
+        h("h4", { className: "dsh-acp-card-title" }, t("section.runtime"))
       )
     ),
     h(
@@ -4134,7 +4491,7 @@ function AgentsSettingsSection({ rpc, t }) {
     h(
       "div",
       { className: "dsh-acp-header" },
-      h("div", { className: "dsh-acp-header-copy" }, h("h3", { className: "dsh-acp-title" }, t("page.title")), h("p", { className: "dsh-acp-subtitle" }, t("page.subtitle"))),
+      h("div", { className: "dsh-acp-header-copy" }, h("div", { className: "dsh-acp-card-title-row" }, h("h3", { className: "dsh-acp-title" }, t("page.title")), h(InfoTip2, { subject: t("page.title"), content: t("page.subtitleInfo") }))),
       h(
         "div",
         { className: "dsh-acp-header-actions" },

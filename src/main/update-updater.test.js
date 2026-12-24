@@ -102,7 +102,7 @@ test('updater path refuses non-packaged runs before touching autoUpdater', async
   const result = await installLatestViaUpdater({}, null, { isPackaged: false, autoUpdater: fake });
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'not-packaged');
-  assert.match(result.message, /源码/);
+  assert.match(result.message, /当前运行方式不支持增量更新/);
   assert.equal(fake.calls.checkForUpdates, 0);
 });
 
@@ -221,8 +221,8 @@ test('updater path propagates download failures and stops the incremental action
   const result = await installLatestViaUpdater({ expectedCheck }, null, packagedDeps(fake));
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'updater-error');
-  assert.match(result.message, /download failed/);
-  assert.match(result.message, /下载已停止/);
+  assert.match(result.message, /增量下载已停止，请选择完整下载/);
+  assert.match(result.detail || '', /download failed/);
   assert.equal(fake.calls.quitAndInstall.length, 0, 'no install after a failed download');
   assert.equal(fake.listenerCount('download-progress'), 0);
 });
@@ -396,7 +396,8 @@ test('cache eligibility uses the updater helper directory and never a guessed pr
   fake.getOrCreateDownloadHelper = async () => { throw new Error('bad configuration'); };
   const result = await differentialAvailability(expectedCheck, packagedDeps(fake, { prepareDifferentialBase }));
   assert.equal(result.reason, 'updater-config-unavailable');
-  assert.match(result.message, /bad configuration/);
+  assert.match(result.message, /无法准备增量更新缓存/);
+  assert.match(result.detail || '', /bad configuration/);
 });
 
 async function baseFixture(t, { cached = 'wrong private build', source = 'official installed version' } = {}) {
@@ -487,7 +488,8 @@ test('an unverified full installer never overwrites the base and filesystem fail
   fake.getOrCreateDownloadHelper = async () => { throw Object.assign(new Error('cache access denied'), { code: 'EACCES' }); };
   const denied = await differentialAvailability(expectedCheck, packagedDeps(fake, { prepareDifferentialBase }));
   assert.equal(denied.reason, 'EACCES');
-  assert.match(denied.message, /cache access denied/);
+  assert.match(denied.message, /无法准备增量更新缓存/);
+  assert.match(denied.detail || '', /cache access denied/);
 });
 
 test('base preparation uses the existing checking indicator once and memoized choices do not flicker', async (t) => {
@@ -776,7 +778,7 @@ test('pinned NSIS updater rejects its internal whole-download fallback on incomp
     fixture.deps);
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'ERR_UPDATER_DIFFERENTIAL_FAILED');
-  assert.match(result.message, /增量更新失败/);
+  assert.match(result.message, /增量下载已停止，请选择完整下载/);
   assert.equal(fixture.fullDownloads(), 0);
   assert.equal(fixture.requests.some((entry) => entry.pathname.endsWith('.exe')), false,
     'a failed differential plan cannot start a full installer request');

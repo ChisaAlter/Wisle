@@ -38,7 +38,7 @@
    * @param {string} [fallback]
    * @returns {string}
    */
-  function normalizeError(error, fallback = tr('updateCenter.error.unknownReason', '未知原因')) {
+  function normalizeError(error, fallback = tr('updateCenter.error.unknownReason', '原因未知，请重试。')) {
     if (resilience && typeof resilience.normalizeIpcError === 'function') {
       return resilience.normalizeIpcError(error, fallback);
     }
@@ -97,8 +97,10 @@
   if (i18n) {
     if (typeof i18n.hydrate === 'function') i18n.hydrate(document);
     if (typeof i18n.watchLocale === 'function') i18n.watchLocale(api);
+    /** @type {any} */ (window).InfoTip?.refresh?.(document);
     if (typeof i18n.subscribe === 'function') {
       i18n.subscribe(() => {
+        /** @type {any} */ (window).InfoTip?.refresh?.(document);
         if (view) render(view);
       });
     }
@@ -168,7 +170,8 @@
     const cleaned = String(message || '').trim();
     proxyRejected = Boolean(cleaned);
     proxyInput.setAttribute('aria-invalid', String(proxyRejected));
-    proxyInput.setAttribute('aria-describedby', proxyRejected ? 'proxy-error proxy-hint' : 'proxy-hint');
+    if (proxyRejected) proxyInput.setAttribute('aria-describedby', 'proxy-error');
+    else proxyInput.removeAttribute('aria-describedby');
     if (proxyRejected) proxyInput.setAttribute('aria-errormessage', 'proxy-error');
     else proxyInput.removeAttribute('aria-errormessage');
     if (proxyError) {
@@ -176,7 +179,7 @@
       proxyError.textContent = proxyRejected
         ? (cleaned.startsWith(invalidPrefix)
           ? cleaned
-          : tr('updateCenter.proxyInvalidFormat', '代理设置无效：{message}', { message: cleaned }))
+          : tr('updateCenter.proxyInvalidFormat', '代理设置无效，请检查 HTTP 代理地址后重试。', { message: cleaned }))
         : '';
       proxyError.hidden = !proxyRejected;
     }
@@ -192,7 +195,7 @@
       showProxyError('');
       render(next);
     } catch (error) {
-      showProxyError(normalizeError(error, tr('updateCenter.error.unknownReason', '未知原因')));
+      showProxyError(normalizeError(error, tr('updateCenter.error.unknownReason', '原因未知，请重试。')));
     } finally {
       pending = false;
       if (view) render(view);
@@ -371,7 +374,7 @@
     if (badge) badge.hidden = true;
     const subline = $('subline');
     if (subline) {
-      subline.textContent = tr('updateCenter.startup.subline', '初始化更新服务失败');
+      subline.textContent = tr('updateCenter.startup.subline', '更新服务启动失败，请重试。');
       subline.hidden = false;
     }
     const progress = $('progress');
@@ -507,20 +510,20 @@
         startupLoading = loading;
         if (startupError && !view) renderStartupError(startupError);
       },
-      fallbackMessage: tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。'),
+      fallbackMessage: tr('updateCenter.startup.fallback', '无法连接到更新服务，请稍后重试。'),
     })
     : {
       load: () => Promise.resolve(api.state()).then(
         (/** @type {any} */ next) => { render(next); return true; },
         (/** @type {unknown} */ error) => {
-          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。')));
+          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请稍后重试。')));
           return false;
         },
       ),
       retry: () => Promise.resolve(api.state()).then(
         (/** @type {any} */ next) => { render(next); return true; },
         (/** @type {unknown} */ error) => {
-          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。')));
+          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请稍后重试。')));
           return false;
         },
       ),

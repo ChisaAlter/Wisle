@@ -1,7 +1,7 @@
 /** Session-owned Agent Teams summary and settings inside the model menu. */
 
-import { useCallback, useId, useState } from 'react'
-import { IconChevronRightOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useState } from 'react'
+import { IconChevronRightOutlineRegular, InfoTip, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
@@ -74,7 +74,6 @@ function RootTeamModePane({
   const mode = useProjection('agentTeam')
   const modelSelection = useProjection('modelSelection')
   const [pending, setPending] = useState(false)
-  const descriptionId = useId()
   const select = useCallback((enabled: boolean): void => {
     if (!enabled && modelSelection !== undefined && modelSelection.lastUsed !== null) {
       dismiss()
@@ -92,10 +91,12 @@ function RootTeamModePane({
   return (
     <div className={css.pane}>
       <div className={css.row}>
-        <span className={css.label}>{t('mode.label')}</span>
-        <Switch className={css.toggle} checked={mode.enabled} disabled={locked || pending || modelSelection === undefined} label={t('mode.label')} onChange={select} autoFocus describedBy={descriptionId} />
+        <span className={css.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span>{t('mode.label')}</span>
+          <InfoTip content={t('mode.descriptionInfo')} subject={t('mode.label')} />
+        </span>
+        <Switch className={css.toggle} checked={mode.enabled} disabled={locked || pending || modelSelection === undefined} label={t('mode.label')} onChange={select} autoFocus />
       </div>
-      <p id={descriptionId} className={css.description}>{t('mode.description')}</p>
     </div>
   )
 }

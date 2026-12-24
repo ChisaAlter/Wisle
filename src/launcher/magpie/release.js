@@ -21,20 +21,20 @@ function parseSha256Sums(text) {
     if (!line || line.startsWith('#')) continue;
     const match = /^([a-fA-F0-9]{64})\s+\*?(?:\.\/)?([\w.-]+)$/.exec(line);
     if (!match) {
-      throw new Error(`Magpie 校验文件格式无效：${line}`);
+      throw new Error('Magpie 验证文件无效，请稍后重试或切换下载线路。');
     }
     const name = match[2];
     if (name === '.' || name === '..') {
-      throw new Error(`Magpie 校验文件格式无效：${line}`);
+      throw new Error('Magpie 验证文件无效，请稍后重试或切换下载线路。');
     }
     const digest = match[1].toLowerCase();
     if (sums.has(name)) {
-      throw new Error(`Magpie 校验文件存在重复条目：${name}`);
+      throw new Error('Magpie 验证文件异常，请稍后重试或切换下载线路。');
     }
     sums.set(name, digest);
   }
   if (sums.size === 0) {
-    throw new Error('Magpie 校验文件为空');
+    throw new Error('Magpie 验证文件为空，请稍后重试。');
   }
   return sums;
 }
@@ -96,20 +96,20 @@ async function resolveGithubLatest({ asset, fetchImpl }) {
       version = extractTagVersion(await latestResp.text());
     }
   } else {
-    throw new Error(`检查 Magpie 最新版本失败：HTTP ${latestResp.status}`);
+    throw new Error('无法检查 Magpie 新版本，请检查网络后重试。');
   }
   if (!version) {
-    throw new Error('未能从 GitHub 发布页解析 Magpie 最新版本号');
+    throw new Error('无法从 GitHub 发布页获取 Magpie 最新版本号，请稍后重试。');
   }
   const tag = `v${version}`;
   const sumsResp = await httpGet(`${GITHUB_RELEASES}/download/${tag}/SHA256SUMS`, { fetchImpl });
   if (!sumsResp.ok) {
-    throw new Error(`下载 Magpie 校验文件失败：HTTP ${sumsResp.status}`);
+    throw new Error('下载 Magpie 验证文件失败，请稍后重试。');
   }
   const sums = parseSha256Sums(await sumsResp.text());
   const sha256 = sums.get(asset);
   if (!sha256) {
-    throw new Error(`Magpie ${tag} 校验文件缺少平台安装包 ${asset}`);
+    throw new Error('当前下载线路的 Magpie 验证文件不完整，请切换线路或稍后重试。');
   }
   return {
     id: 'magpie',
@@ -135,10 +135,10 @@ function assertHttpsUrl(rawUrl, label) {
   try {
     parsed = new URL(String(rawUrl || ''));
   } catch {
-    throw new Error(`CNB Magpie ${label}地址无效`);
+    throw new Error(`Magpie ${label}地址无效，请检查下载设置。`);
   }
   if (parsed.protocol !== 'https:') {
-    throw new Error(`CNB Magpie ${label}必须使用 HTTPS 协议`);
+    throw new Error(`Magpie ${label}地址必须使用 HTTPS，请修改下载设置。`);
   }
   return parsed.href;
 }
@@ -188,7 +188,7 @@ async function collectCnbCandidates(apiBase, fetchImpl) {
       headers: { Accept: 'application/vnd.cnb.api+json' },
     });
     if (!resp.ok) {
-      throw new Error(`查询 CNB Magpie 发布列表失败：HTTP ${resp.status}`);
+      throw new Error('无法获取 Magpie 版本列表，请稍后重试。');
     }
     const releases = await resp.json();
     const list = Array.isArray(releases) ? releases : [];
@@ -213,28 +213,28 @@ async function resolveCnbLatest({ asset, fetchImpl }) {
   const source = require('../release-source');
   const candidates = await collectCnbCandidates(source.ROUTES.cnb.apiBase, fetchImpl);
   if (candidates.length === 0) {
-    throw new Error('Magpie 组件尚未同步到当前 CNB 线路');
+    throw new Error('当前下载线路尚未提供 Magpie 组件，请稍后重试。');
   }
   const { release, version } = candidates[0];
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const sumsAsset = assets.find((/** @type {any} */ a) => a?.name === 'SHA256SUMS');
   const binAsset = assets.find((/** @type {any} */ a) => a?.name === asset);
   if (!sumsAsset || !binAsset) {
-    throw new Error(`CNB Magpie ${release.tag_name} 缺少校验文件或平台安装包 ${asset}`);
+    throw new Error('当前下载线路缺少 Magpie 安装文件，请切换线路或稍后重试。');
   }
   if (typeof binAsset.size === 'number' && (binAsset.size <= 0 || binAsset.size > MAX_BINARY_BYTES)) {
-    throw new Error(`CNB Magpie 安装包大小超出限制：${binAsset.size}`);
+    throw new Error('Magpie 安装包大小异常，请重新下载或切换线路。');
   }
   const sumsUrl = assertHttpsUrl(sumsAsset.browser_download_url || sumsAsset.download_url, '校验文件下载');
   const binUrl = assertHttpsUrl(binAsset.browser_download_url || binAsset.download_url, '安装包下载');
   const sumsResp = await httpGet(sumsUrl, { fetchImpl });
   if (!sumsResp.ok) {
-    throw new Error(`下载 CNB Magpie 校验文件失败：HTTP ${sumsResp.status}`);
+    throw new Error('下载 Magpie 验证文件失败，请稍后重试。');
   }
   const sums = parseSha256Sums(await sumsResp.text());
   const sha256 = sums.get(asset);
   if (!sha256) {
-    throw new Error(`CNB Magpie ${release.tag_name} 校验文件缺少 ${asset}`);
+    throw new Error('当前下载线路的 Magpie 验证文件不完整，请切换线路或稍后重试。');
   }
   return {
     id: 'magpie',
@@ -264,7 +264,7 @@ function resolveDevPackage({ devPackage, asset }) {
   const sums = parseSha256Sums(fs.readFileSync(sumsFile, 'utf8'));
   const sha256 = sums.get(asset);
   if (!sha256) {
-    throw new Error(`本地 Magpie 开发包缺少平台资产 ${asset}`);
+    throw new Error('本地 Magpie 开发包缺少文件，请重新获取开发包。');
   }
   const versionFile = path.join(devPackage, 'VERSION');
   const version = fs.existsSync(versionFile)
@@ -272,11 +272,11 @@ function resolveDevPackage({ devPackage, asset }) {
     : '0.0.0-dev';
   const binPath = path.join(devPackage, asset);
   if (!fs.existsSync(binPath)) {
-    throw new Error(`本地 Magpie 开发包缺少二进制文件 ${asset}`);
+    throw new Error('本地 Magpie 开发包不完整，请重新安装 Magpie。');
   }
   const size = fs.statSync(binPath).size;
   if (size <= 0 || size > MAX_BINARY_BYTES) {
-    throw new Error(`本地 Magpie 二进制大小无效：${size}`);
+    throw new Error('本地 Magpie 文件异常，请重新安装 Magpie。');
   }
   return {
     id: 'magpie',
@@ -298,7 +298,7 @@ function resolveDevPackage({ devPackage, asset }) {
 async function resolveLatestMagpieRelease(options = {}) {
   const asset = platformAssetName(options.platform, options.arch);
   if (!asset) {
-    throw new Error(`当前平台暂不支持 Magpie：${options.platform || process.platform}-${options.arch || process.arch}`);
+    throw new Error('当前系统暂不支持 Magpie。');
   }
   if (options.devPackage) {
     const dev = resolveDevPackage({ devPackage: options.devPackage, asset });

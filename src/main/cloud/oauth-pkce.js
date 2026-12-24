@@ -47,7 +47,7 @@ const ERROR_HTML = [
   '<!doctype html>',
   '<html lang="zh-CN">',
   `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wisle 账号授权未完成</title><style>${CALLBACK_PAGE_STYLE}</style></head>`,
-  '<body><main><div class="badge err">!</div><h1>授权未完成</h1><p>授权流程已取消或校验未通过，请返回 Wisle 桌面端查看详情并重试。</p></main></body>',
+  '<body><main><div class="badge err">!</div><h1>授权未完成</h1><p>授权流程已取消或验证未通过，请返回 Wisle 桌面端查看详情并重试。</p></main></body>',
   '</html>',
 ].join('');
 

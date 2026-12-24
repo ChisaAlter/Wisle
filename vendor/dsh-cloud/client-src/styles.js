@@ -313,6 +313,70 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary);
   cursor: help;
 }
+.dshc-infoTipTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: help;
+  vertical-align: middle;
+}
+.dshc-infoTipTrigger:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+.dshc-infoTipTrigger[aria-expanded='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-infoTipTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dshc-infoTipPopover {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsh-popover-shadow, var(--dsw-elevation-stroke, 0 4px 16px rgba(0, 0, 0, 0.16)));
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.dshc-infoTipTitle {
+  margin: 0 0 4px;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshc-infoTipBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshc-infoTipParagraph {
+  margin: 0;
+}
+.dshc-infoTipList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 14px;
+}
+.dshc-infoTipItem {
+  margin: 0;
+}
 .dshc-routingCard {
   margin-top: 4px;
 }

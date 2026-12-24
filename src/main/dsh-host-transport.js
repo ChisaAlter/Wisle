@@ -45,7 +45,7 @@ class LegacyCliExitError extends Error {
    * @param {string | null} signal
    */
   constructor(code, signal) {
-    super(`dsh 进程结束（code ${code ?? 'null'}, signal ${signal || 'none'}）`);
+    super('Wisle 服务意外退出，请重试或重启应用。');
     this.name = 'LegacyCliExitError';
     this.code = code;
     this.signal = signal;
@@ -325,7 +325,7 @@ class LegacyCliAdapter {
     while (true) {
       if (!stillCurrent()) throw this._params.cancelledError();
       if (child.exitCode !== null) {
-        throw new Error(this._lastError || `dsh 已退出（code ${child.exitCode}）`);
+        throw Object.assign(new Error(this._lastError || 'Wisle 服务已退出，请重试。'), { detail: `dsh exited (code ${child.exitCode})` });
       }
       const target = this._announcedUrl || expectedUrl;
       if (this._webReady && await this._params.isReachable(target, stillCurrent)) {
@@ -333,7 +333,7 @@ class LegacyCliAdapter {
         return target;
       }
       if (Date.now() - started >= READY_TIMEOUT_MS) {
-        throw new Error('启动超时。若本机已安装 dsh，检查端口占用；否则确认 npx 能运行 @deepseek-ai/dsh。');
+        throw new Error('启动超时。请检查端口是否被其他程序占用，或重新安装 Wisle。');
       }
       await this._sleepUntilReady(400);
     }

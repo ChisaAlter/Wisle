@@ -29,7 +29,7 @@ async function executableForPid(pid, platform, runTool) {
 function runExternalUpdater(exe, addr, onProgress) {
   return new Promise((resolve, reject) => {
     const child = execFile(exe, ['update', '--addr', addr], { windowsHide: true, encoding: 'utf8' }, (error) => {
-      if (error) reject(new Error('Magpie 官方更新器未完成更新。'));
+      if (error) reject(new Error('Magpie 更新未完成，请重试。'));
       else resolve(undefined);
     });
     let tail = '';
@@ -50,16 +50,16 @@ async function resolveExternalExecutable({ gateway, root, configDir, platform, r
   if (!Number.isSafeInteger(gateway.pid) || gateway.pid <= 0
     || listening?.pid !== gateway.pid || typeof listening?.addr !== 'string'
     || toLoopbackHostPort(listening.addr) !== gateway.addr) {
-    throw new Error('无法确认本机 Magpie 的安装位置，未启动更新。');
+    throw new Error('找不到本机 Magpie 安装位置，请重新安装。');
   }
   const candidate = await resolveExecutable(gateway.pid, platform, runTool);
   if (!path.isAbsolute(candidate) || !OFFICIAL_BINARY_NAME.test(path.basename(candidate))) {
-    throw new Error('当前 Magpie 安装不支持从启动器在线更新。');
+    throw new Error('当前 Magpie 安装不支持在线更新，请重新安装 Magpie。');
   }
   const exe = await fs.realpath(candidate);
   const relative = path.relative(root, exe);
   if (!relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
-    throw new Error('当前 Magpie 由启动器托管，未启动外部更新器。');
+    throw new Error('Magpie 由启动器管理，请通过启动器更新。');
   }
   return exe;
 }
@@ -75,16 +75,16 @@ async function updateExternalMagpie(ctx) {
   const exe = await resolveExternalExecutable({ ...ctx, resolveExecutable });
   const probe = () => probeGateway(gateway.addr, { fetchJson, fetchImpl });
   if ((await probe())?.pid !== gateway.pid) {
-    throw new Error('本机 Magpie 已切换进程，请刷新组件列表后再更新。');
+    throw new Error('Magpie 状态已变化，请刷新组件列表后再更新。');
   }
 
   report('check');
   await runUpdater(exe, gateway.addr, (/** @type {number} */ percent) => report('download', percent));
   const stdout = await runTool(exe, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: VERSION_CHECK_TIMEOUT_MS });
   const version = /^magpie v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)\s*$/m.exec(stdout)?.[1];
-  if (!version) throw new Error('无法确认本机 Magpie 的安装版本。');
+  if (!version) throw new Error('无法确认本机 Magpie 的安装版本，请重新安装 Magpie。');
   if (compareVersions(version, gateway.version) <= 0) {
-    return `Magpie 当前更新渠道没有比 v${gateway.version} 更新的版本。`;
+    return `Magpie v${gateway.version} 已是最新版本。`;
   }
 
   report('wait');
@@ -95,7 +95,7 @@ async function updateExternalMagpie(ctx) {
     if (Date.now() >= deadline) break;
     await delay(500);
   } while (Date.now() < deadline);
-  return `已安装 Magpie v${version}，尚未检测到网关切换到新版。`;
+  return `Magpie v${version} 已安装，但新版本尚未生效。请重启 Magpie 或稍后重试。`;
 }
 
 module.exports = { updateExternalMagpie };

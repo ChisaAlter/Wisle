@@ -744,10 +744,14 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   assert.equal(findAll(dualTree, (n) => n.props?.['data-avatar-badge'] !== undefined).length, 0);
 
   const dualIds = findAll(dualTree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
-  assert.deepEqual(dualIds, ['settings', 'action:remote', 'account-open']);
-  const statusLabel = findAll(dualTree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0];
-  assert.ok(statusLabel);
-  assert.equal(textOf(statusLabel), 'Wisle 云端 · 在线');
+  assert.deepEqual(dualIds, ['cloud-share-status', 'settings', 'action:remote', 'account-open']);
+  // Healthy online state shows no connection-status row.
+  assert.equal(findAll(dualTree, (n) => n.props?.['data-menu-label'] === 'connection-status').length, 0);
+  const shareItem = findAll(dualTree, (n) => n.props['data-menu-id'] === 'cloud-share-status')[0];
+  assert.match(textOf(shareItem), /云端共享/);
+  assert.match(textOf(shareItem), /未开启/);
+  assert.equal(textOf(findAll(dualTree, (n) => n.props['data-menu-id'] === 'action:remote')[0]), '远程连接');
+  assert.equal(textOf(findAll(dualTree, (n) => n.props['data-menu-id'] === 'account-open')[0]), '账号设置');
   findAll(dualTree, (n) => n.props['data-menu-id'] === 'account-open')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(deepseekSignOutCalls, 0);
@@ -917,24 +921,23 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   const syncSwitch = findAll(extrasTree, (n) => n.props.role === 'switch')[0];
   assert.equal(syncSwitch.props['aria-checked'], false);
   assert.equal(findAll(extrasTree, (n) => n.type === 'select' && n.props['aria-label'] === '路由策略').length, 0);
-  assert.equal(findAll(extrasTree, (n) => n.type === 'select' && n.props['aria-label'] === '同步作用域').length, 0);
+  assert.equal(findAll(extrasTree, (n) => n.type === 'select' && n.props['aria-label'] === '同步范围').length, 0);
 
   // Turning ON opens explicit secret form without firing setCredentialSync prematurely, and shows scope selector
   syncSwitch.props.onClick();
   assert.equal(h.apiCalls.some((c) => c[0] === 'setCredentialSync'), false);
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
   assert.ok(findAll(extrasTree, (n) => n.props['data-cloud-secret-form'] === 'deepseek-official')[0]);
-  assert.equal(findAll(extrasTree, (n) => n.type === 'select' && n.props['aria-label'] === '同步作用域').length, 1);
+  assert.equal(findAll(extrasTree, (n) => n.type === 'select' && n.props['aria-label'] === '同步范围').length, 1);
 
-  // Failure renders error Toast and does not falsely mark synced (and SecretUploadForm renders toggleDesc once)
+  // Failure renders error Toast and does not falsely mark synced; the sync title exposes the ⓘ detail trigger
+  assert.equal(
+    findAll(extrasTree, (n) => n.props?.['aria-label'] === '关于「模型凭据同步」的说明').length,
+    1,
+  );
   h.failNextSync('upload rejected');
   findAll(extrasTree, (n) => n.type === 'input' && n.props.type === 'password')[0].props.onChange({ target: { value: 'sk-wisle-test' } });
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
-  assert.equal(
-    findAll(extrasTree, (n) => n.props['data-cloud-secret-form'] === 'deepseek-official' && n.props.className === 'dshc-col')[0]
-      .children.filter((c) => textOf(c) === t('modelSync.toggleDesc')).length,
-    1,
-  );
   findAll(extrasTree, (n) => n.type === 'button' && textOf(n) === '加密同步')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
@@ -983,7 +986,7 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   const unconfirmedBadge = h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t });
   assert.equal(textOf(unconfirmedBadge), '');
   assert.equal(unconfirmedBadge.props['data-cloud-badge'], 'cloud-unconfirmed');
-  assert.equal(unconfirmedBadge.props.title, '云端 · 待确认 · 环境待确认');
+  assert.equal(unconfirmedBadge.props.title, '云端 · 待确认 · 需要确认运行环境');
   store.recordSessionTarget('cloud:sp-1:s-box', 'cloud-sandbox');
   const sandboxRowBadge = h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t });
   assert.equal(textOf(sandboxRowBadge), '');
@@ -1034,12 +1037,12 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   findAll(handoffTree, (n) => n.props['data-transfer-mode'] === 'live')[0].props.onClick();
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
   assert.equal(findAll(handoffTree, (n) => n.props['data-transfer-submit'] === 'true')[0].props.disabled, true);
-  findAll(handoffTree, (n) => n.props['aria-label'] === '快照编号' && n.type === 'input')[0].props.onChange({ target: { value: 'hnd-1' } });
+  findAll(handoffTree, (n) => n.props['aria-label'] === '版本编号' && n.type === 'input')[0].props.onChange({ target: { value: 'hnd-1' } });
   const repoInput = findAll(handoffTree, (n) => n.type === 'input' && n.props['aria-label'] === '本地仓库文件夹')[0];
   assert.equal(repoInput.props.variant, 'form');
   repoInput.props.onChange({ target: { value: 'D:\\repo' } });
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  await findAll(handoffTree, (n) => n.type === 'button' && textOf(n) === '恢复仓库快照')[0].props.onClick();
+  await findAll(handoffTree, (n) => n.type === 'button' && textOf(n) === '恢复仓库版本')[0].props.onClick();
   assert.equal(h.apiCalls.some((c) => c[0] === 'handoffToLocal' && c[1].targetRepoPath === 'D:\\repo' && c[1].sessionId === 's-box' && c[1].snapshotId === 'hnd-1'), true);
 
   store.dispose();
@@ -1186,7 +1189,7 @@ test('Phase 2 UI renders third-party OAuth providers, billing summary, session b
   overlayTree = h.renderTree(SessionOverlayHost, { t });
   const exportErr = findAll(overlayTree, (n) => n.props['data-toast-tone'] === 'error')[0];
   assert.ok(exportErr);
-  assert.match(textOf(exportErr), /quota exceeded/);
+  assert.match(textOf(exportErr), /无法传输，请重试。/);
   sharedController.closeTransfer();
 
   // Open unified transfer modal on a cloud session, switch to Copy session, expand Advanced options, and import an explicit cloud session ID
@@ -1903,7 +1906,7 @@ test('Machine Switcher renders desktop hostname while signed out, opens settings
   btn.props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
-  assert.match(textOf(tree), /机器/);
+  assert.match(textOf(tree), /设备/);
   assert.match(textOf(tree), /未登录/);
   assert.match(textOf(tree), /本机/);
   assert.equal(findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder').length, 0);
@@ -2087,7 +2090,7 @@ test('CloudLinkedServersPanel & cloud-store support directory CRUD, one-time sec
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(store.getSnapshot().lastLinkedServerSecret, null);
   tree = h.renderTree(AccountSection, { t });
-  assert.equal(textOf(findAll(tree, (n) => n.props['data-cloud-current-node-badge'])[0]), '已关联自建节点');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-cloud-current-node-badge'])[0]), '已关联自建服务器');
   assert.ok(findAll(tree, (n) => n.props['data-linked-cached-hint'] === 'true')[0]);
   assert.equal(findAll(tree, (n) => n.props['data-linked-server-form'] === 'true').length, 0);
   const officialSwitchBtn = findAll(tree, (n) => n.props['data-linked-action'] === 'switch-official')[0];
@@ -2559,7 +2562,7 @@ test('ModelSyncExtras rejects Space sync without activeSpaceId and binds explici
   findAll(tree, (n) => n.type === 'select')[0].props.onChange('space');
   tree = h.renderTree(Extras, { provider: { id: 'openai' }, t });
   assert.equal(findAll(tree, (n) => n.type === 'select')[0].props.value, 'personal');
-  assert.match(textOf(findAll(tree, (n) => n.props['data-toast-tone'] === 'error')[0]), /工作空间/);
+  assert.match(textOf(findAll(tree, (n) => n.props['data-toast-tone'] === 'error')[0]), /工作区/);
 
   // 2) After activeSpaceId loads ('sp-first'), switching to 'space' binds 'sp-first' explicitly even if background switches activeSpaceId to 'sp-second'.
   rawState = { ...rawState, activeSpaceId: 'sp-first', spaces: [{ spaceId: 'sp-first', name: 'First' }, { spaceId: 'sp-second', name: 'Second' }] };
@@ -2656,7 +2659,7 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   const noticeNode = h.renderTree(Notices, { openSettings: (sec) => { openedSection = sec; }, t });
   assert.equal(noticeNode.props['data-cloud-notice'], 'broken');
   assert.match(textOf(noticeNode), /本机连接凭据异常/);
-  assert.match(textOf(noticeNode), /服务端已拒绝本机旧设备凭据/);
+  assert.match(textOf(noticeNode), /服务器拒绝了本机设备凭据/);
   const detailsBtn = findAll(noticeNode, (n) => n.props?.['data-cloud-notice-action'] === 'details')[0];
   assert.ok(detailsBtn, 'expected details button on CloudNotices');
   detailsBtn.props.onClick();
@@ -2669,7 +2672,7 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   assert.match(wisleCard.props.className, /dshc-cardWarn/);
   const brokenBanner = findAll(wisleCard, (n) => n.props['data-cloud-device-banner'] === 'broken')[0];
   assert.ok(brokenBanner, 'expected top-level broken device banner on WisleAccountCard');
-  assert.match(textOf(brokenBanner), /服务端已拒绝本机旧设备凭据/);
+  assert.match(textOf(brokenBanner), /服务器拒绝了本机设备凭据/);
   const repairBtn = findAll(brokenBanner, (n) => n.props['data-cloud-action'] === 'repair-device')[0];
   assert.ok(repairBtn, 'expected repair-device action button');
   repairBtn.props.onClick();
@@ -2688,7 +2691,7 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   h.resetHooks();
   accTree = h.renderTree(AccountSection, { t });
   assert.ok(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'tombstone')[0]);
-  assert.match(textOf(accTree), /重新配对恢复连接/);
+  assert.match(textOf(accTree), /重新配对/);
 
   h.setState({ deviceState: { state: 'orphaned', canConnect: false, deviceId: 'dev-orphan', reason: 'device-not-found' }, tunnelConnected: false });
   await store.refreshDetails();
@@ -3172,9 +3175,9 @@ test('CloudLauncher avatar micro-badge stays absent when healthy, surfaces warn/
   trigger.props.ref.current = { focus: () => { focusCalls += 1; } };
   trigger.props.onClick();
   tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
-  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), 'Wisle 云端 · 重连中…');
+  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), 'Wisle 云端重连中…');
   let menuIds = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
-  assert.deepEqual(menuIds, ['connection-action', 'settings', 'action:remote', 'account-open']);
+  assert.deepEqual(menuIds, ['cloud-share-status', 'connection-action', 'settings', 'action:remote', 'account-open']);
   findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(focusCalls, 1);
@@ -3228,7 +3231,7 @@ test('CloudLauncher avatar micro-badge stays absent when healthy, surfaces warn/
   assert.equal(badge.props['data-avatar-badge'], 'warn');
   findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0].props.onClick();
   tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
-  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), '本地服务 · 未连接');
+  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), 'Wisle 服务未连接');
   findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
   assert.equal(localReconnectCalls, 1);
 
@@ -3259,7 +3262,7 @@ test('CloudNotices stays silent on transient offline, executes in-place repair/s
   // 2) WisleAccountCard distinguishes offline & reconnecting and provides inline reconnect button
   h.resetHooks();
   let accTree = h.renderTree(AccountSection, { t });
-  assert.match(textOf(accTree), /设备隧道未连接/);
+  assert.match(textOf(accTree), /设备未连接/);
   const reconnectBtn = findAll(accTree, (n) => n.props?.['data-wisle-action'] === 'reconnect')[0];
   assert.ok(reconnectBtn, 'expected inline reconnect button on WisleAccountCard when offline');
   reconnectBtn.props.onClick();
@@ -3282,7 +3285,7 @@ test('CloudNotices stays silent on transient offline, executes in-place repair/s
   h.resetHooks();
   let noticeTree = h.renderTree(Notices, { openSettings: () => {}, t });
   assert.equal(noticeTree.props['data-cloud-notice'], 'broken');
-  assert.match(textOf(noticeTree), /无法通过系统密钥链解密/);
+  assert.match(textOf(noticeTree), /无法通过系统密钥链读取设备凭据/);
 
   // Dismiss hides card for current state signature
   const dismissBtn = findAll(noticeTree, (n) => n.props?.['data-cloud-notice-action'] === 'dismiss')[0];
@@ -3329,7 +3332,6 @@ test('CloudNotices stays silent on transient offline, executes in-place repair/s
 
   // 6) Verify bilingual zh/en parity for all new launcher & account keys
   for (const key of [
-    'launcher.statusCloudOnline',
     'launcher.statusCloudReconnecting',
     'launcher.statusCloudOffline',
     'launcher.statusCloudAlert',
@@ -3570,7 +3572,7 @@ test('Unified bidirectional switch routes ordinary & managed bot sessions via st
   assert.equal(botCall[1].resourceKind, 'bot');
   assert.equal(botCall[1].resourceId, 'bot-duojiao');
   overlay = h.renderTree(OverlayHost, { t });
-  assert.match(textOf(findAll(overlay, (n) => n.props['data-toast-tone'] === 'error')[0]), /活跃群组/);
+  assert.match(textOf(findAll(overlay, (n) => n.props['data-toast-tone'] === 'error')[0]), /进行中的群聊/);
 
   // 4) UNKNOWN_PENDING_CONFIRMATION shows non-destructive confirming status and converges via getCloudSwitch
   switchOutcome = {
@@ -3700,8 +3702,8 @@ test('Capy-style HeroTargetSelector filters revoked devices, nests offline devic
     ['cloud-dev:dev-off-recent', 'cloud-dev:dev-off-old', 'cloud-dev:dev-off-notime'],
   );
   assert.equal(offlineButtons.every((b) => b.props.disabled === true), true);
-  assert.equal(textOf(offlineButtons[0]), 'chisa的Mac mini1天前');
-  assert.equal(textOf(offlineButtons[1]), 'Old Laptop3天前');
+  assert.equal(textOf(offlineButtons[0]), 'chisa的Mac mini1 天前');
+  assert.equal(textOf(offlineButtons[1]), 'Old Laptop3 天前');
   assert.equal(textOf(offlineButtons[2]), 'Dormant Box');
 
   // 5) SSH remotes are isolated under their own 'SSH 远程' label
@@ -3711,7 +3713,7 @@ test('Capy-style HeroTargetSelector filters revoked devices, nests offline devic
 
   // 6) English copy check for Hero + 3-level offline submenu + active Capy actions
   tree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
-  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-label'] === 'machine-label')[0]), 'Machine');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-label'] === 'machine-label')[0]), 'Devices');
   assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'local')[0]), 'AYASEThis computer');
   assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'other-offline')[0]), 'Offline3');
   assert.equal(textOf(findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-dev:dev-off-recent')[0]), 'chisa的Mac mini1d ago');
@@ -3719,6 +3721,64 @@ test('Capy-style HeroTargetSelector filters revoked devices, nests offline devic
   assert.equal(tEn('sessionEnv.moveToCloudAction'), 'Move to Cloud');
   assert.equal(tEn('sessionEnv.signInMoveToCloud'), 'Sign in to move to Cloud');
   assert.equal(tEn('sessionEnv.moveToLocalAction'), 'Move to Local');
+
+  store.dispose();
+});
+
+
+test('CloudInfoTip supports click-to-pin/second-click close, keyboard focus, Escape, multiline bullets, and accessible labels', async () => {
+  const h = createUiHarness({
+    signedIn: false,
+    officialAvailable: true,
+    serverMode: 'official',
+    serverOrigin: 'https://cloud.wisle.dev',
+    deviceState: { state: 'unpaired', canConnect: false, deviceId: null, reason: null },
+    tunnelConnected: false,
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const t = (k, v) => translateCloud('zh', k, v);
+  const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState: () => store.getSnapshot() });
+  let tree = h.renderTree(AccountSection, { t });
+  const trigger = findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0];
+  assert.ok(trigger, 'expected Wisle account info trigger');
+  assert.equal(trigger.props['aria-expanded'], false);
+
+  const anchor = { getBoundingClientRect: () => ({ left: 100, top: 80, bottom: 96, width: 16 }) };
+  const evt = { currentTarget: anchor, preventDefault() {}, stopPropagation() {} };
+  trigger.props.onClick(evt);
+  tree = h.renderTree(AccountSection, { t });
+  const pinnedTrigger = findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0];
+  assert.equal(pinnedTrigger.props['aria-expanded'], true);
+  const popover = findAll(tree, (n) => n.props?.role === 'tooltip')[0];
+  assert.ok(popover, 'expected pinned info popover');
+  assert.equal(popover.props['data-pinned'], 'true');
+  assert.match(textOf(popover), /免费注册并登录 Wisle 账号后/);
+  assert.ok(findAll(popover, (n) => n.type === 'ul').length >= 1);
+  assert.ok(findAll(popover, (n) => n.type === 'li').length >= 3);
+
+  // Second click on the pinned trigger closes it.
+  pinnedTrigger.props.onClick({ ...evt, currentTarget: anchor });
+  tree = h.renderTree(AccountSection, { t });
+  assert.equal(findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0].props['aria-expanded'], false);
+  assert.equal(findAll(tree, (n) => n.props?.role === 'tooltip').length, 0);
+
+  // Keyboard focus opens; Escape closes.
+  const focusTrigger = findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0];
+  focusTrigger.props.onFocus({ currentTarget: anchor });
+  tree = h.renderTree(AccountSection, { t });
+  assert.equal(findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0].props['aria-expanded'], true);
+  const openTrigger = findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0];
+  openTrigger.props.onKeyDown({ key: 'Escape', currentTarget: anchor, preventDefault() {}, stopPropagation() {} });
+  tree = h.renderTree(AccountSection, { t });
+  assert.equal(findAll(tree, (n) => n.props?.['aria-label'] === '关于「Wisle 账号」的说明')[0].props['aria-expanded'], false);
+
+  // English accessible label
+  const tEn = (k, v) => translateCloud('en', k, v);
+  h.resetHooks();
+  tree = h.renderTree(AccountSection, { t: tEn });
+  assert.ok(findAll(tree, (n) => n.props?.['aria-label'] === 'About Wisle account').length >= 1);
 
   store.dispose();
 });

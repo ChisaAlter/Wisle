@@ -17,7 +17,7 @@ function isEnglishDocument() {
 
 function startupErrorFallback() {
   return isEnglishDocument()
-    ? 'Unable to load dialog content. Please retry or close this window.'
+    ? 'Couldn’t load dialog content. Retry or close this window.'
     : '无法加载对话框内容，请重试或关闭窗口。';
 }
 
@@ -387,9 +387,9 @@ function renderNotes(state) {
 function renderStartupError(message) {
   startupError = message;
   const isEn = isEnglishDocument();
-  document.title = isEn ? 'Unable to load dialog' : '无法加载对话框';
+  document.title = isEn ? 'Couldn’t load dialog' : '无法加载对话框';
   const titleEl = document.getElementById('title');
-  if (titleEl) titleEl.textContent = isEn ? 'Unable to load content' : '无法加载内容';
+  if (titleEl) titleEl.textContent = isEn ? 'Couldn’t load content' : '无法加载内容';
   const dialog = document.getElementById('dialog');
   if (dialog) {
     dialog.dataset.kind = 'confirmation';

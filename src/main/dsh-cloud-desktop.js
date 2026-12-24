@@ -169,7 +169,7 @@ function resolveDshCloudEnsure(options) {
  */
 async function prepareDshCloudForStart(controller, startConfig, skipUserPlugins, checkCurrent, patchFiles) {
   const cloud = await controller.prepareOptionalBuiltin(
-    '云端工作台（dsh-cloud）',
+    '云端工作台',
     () => controller.ensureDshCloudPlugin({
       skipUserPlugins,
       disabledPlugins: startConfig.disabledPlugins,

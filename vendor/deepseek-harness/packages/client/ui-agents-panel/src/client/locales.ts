@@ -18,7 +18,7 @@ export const zh = {
   'jobs.status.running': '运行中',
   'jobs.status.stopping': '停止中',
   'jobs.status.completed': '已完成',
-  'jobs.status.killed': '已终止',
+  'jobs.status.killed': '已停止',
   'jobs.status.failed': '失败',
 } satisfies Record<string, string>
 
@@ -43,7 +43,7 @@ export const en = {
   'jobs.status.running': 'Running',
   'jobs.status.stopping': 'Stopping',
   'jobs.status.completed': 'Completed',
-  'jobs.status.killed': 'Killed',
+  'jobs.status.killed': 'Stopped',
   'jobs.status.failed': 'Failed',
 } satisfies Record<AgentsKey, string>
 

@@ -484,7 +484,7 @@ function watchPluginBoot(view, win) {
       if (!isCurrent()) return;
       const settled = Boolean(status.hasApp);
       const timedOut = !settled && !status.failed && Date.now() > deadline;
-      const error = status.error || (timedOut ? 'Web UI 插件加载超时，应用界面未就绪' : '');
+      const error = status.error || (timedOut ? '应用启动超时，请重试或重新安装 Wisle。' : '');
       const payload = {
         ready: status.ready,
         total: status.total,
@@ -499,7 +499,7 @@ function watchPluginBoot(view, win) {
         sendPluginBoot(payload);
       }
       if (status.failed || timedOut) {
-        finish(reject, new Error(error || '插件加载失败'));
+        finish(reject, new Error(error || '插件加载失败，请重试或重启应用。'));
         return;
       }
       if (settled) {

@@ -113,7 +113,8 @@ function classifyChecksumFetchError(error, signal, requestSignal) {
   const code = errObj?.code || errObj?.cause?.code;
   const timedOut = requestSignal.aborted || isTimeoutError(error)
     || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code);
-  return Object.assign(new Error(timedOut ? '校验清单下载超时' : `校验清单下载失败：${errObj?.message || String(error)}`), {
+  return Object.assign(new Error(timedOut ? '验证清单下载超时，请检查网络后重试。' : '验证清单下载失败，请检查网络后重试。'), {
+    detail: errObj?.message || String(error),
     code: timedOut ? 'ETIMEDOUT' : code || 'ERR_UPDATER_CHECKSUM_FETCH_FAILED',
     retryable: timedOut || RETRYABLE_NETWORK_CODES.has(code),
   });
@@ -142,7 +143,8 @@ async function readAssetChecksum(assetName, checksumUrl, {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw Object.assign(new Error(`校验清单下载失败（HTTP ${response.status}）`), {
+        throw Object.assign(new Error('验证清单下载失败，请稍后重试。'), {
+          detail: `HTTP ${response.status}`,
           code: `HTTP_ERROR_${response.status}`, retryable: RETRYABLE_HTTP_STATUSES.has(response.status),
         });
       }
@@ -154,7 +156,7 @@ async function readAssetChecksum(assetName, checksumUrl, {
     if (signal?.aborted) throw cancelledError();
     const expected = parseSha512Sums(text).get(assetName);
     if (!expected) {
-      throw Object.assign(new Error(`校验清单缺少 ${assetName} 的条目`), { code: 'ERR_UPDATER_CHECKSUM_ENTRY_MISSING' });
+      throw Object.assign(new Error('验证清单不完整，请重新检查更新。'), { code: 'ERR_UPDATER_CHECKSUM_ENTRY_MISSING', detail: assetName });
     }
     return expected;
   }, {

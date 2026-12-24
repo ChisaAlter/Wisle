@@ -89,7 +89,7 @@ function restoreSnapshot(snapshot) {
   const recorded = Array.isArray(snapshot) ? snapshot : (snapshot?.recorded || []);
   const createdPaths = Array.isArray(snapshot) ? [] : (snapshot?.createdPaths || []);
   const missing = recorded.find((item) => item.existed && (!item.dst || !fs.existsSync(item.dst)));
-  if (missing) throw new Error(`Magpie 迁移回滚缺少备份文件：${missing.dst}`);
+  if (missing) throw new Error('Magpie 迁移备份文件缺失，无法回滚，请重新配置。');
   for (const item of recorded) {
     if (!item.existed) continue;
     fs.mkdirSync(path.dirname(item.src), { recursive: true });

@@ -187,8 +187,8 @@
           "lib/vendor/agent-runtime.cjs",
           "lib/vendor/mcp-bridge.cjs"
         ],
-        "sourceHash": "81ccfe68237ed2066f4fa7e4f6a06f0d67b7b1809c88b67f5313e662a701f4fd",
-        "artifactHash": "0f41ad188d3476b5ab353e103ac0bf6e924d782927b148e94d927ddb3b224eed"
+        "sourceHash": "c0c5f088d573cbeb1213a9fe205a1dfce0373ec5e0d002182aef31731e197b8c",
+        "artifactHash": "5d7d2bfc2103ef4568b7c508024591ab7176a3168553baad56673313e6121fc2"
       },
       "recordCommands": [
         [

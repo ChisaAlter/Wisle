@@ -788,11 +788,11 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
   assert.equal(shared.t('zh-CN', 'bots.section.title'), '大肥鱼队友');
   assert.equal(shared.t('en-US', 'bots.section.title'), 'Whale Bots');
   assert.equal(shared.t('zh-CN', 'bots.section.emptyCardTitle'), '你的大肥鱼队友');
-  assert.equal(shared.t('zh-CN', 'bots.section.emptyCardSubtitle'), '常驻协作、自主巡视与多鱼联动');
+  assert.equal(shared.t('zh-CN', 'bots.section.emptyCardSubtitle'), '常驻协作、自主巡视与多队友联动');
   assert.equal(shared.t('zh-CN', 'bots.section.templates'), '模板库');
   assert.equal(shared.t('zh-CN', 'bots.section.newBot'), '新建队友');
-  assert.equal(shared.t('zh-CN', 'bots.section.newGroup'), '新建鱼群协作');
-  assert.equal(shared.t('zh-CN', 'bots.chats.home'), '主对话');
+  assert.equal(shared.t('zh-CN', 'bots.section.newGroup'), '新建群聊');
+  assert.equal(shared.t('zh-CN', 'bots.chats.home'), '主会话');
   assert.equal(shared.t('en-US', 'bots.chats.home'), 'Home Chat');
   assert.equal(shared.t('zh-CN', 'bots.items.tab'), '概览');
   assert.equal(shared.t('zh-CN', 'bots.panel.tabTitle'), '大肥鱼');

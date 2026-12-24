@@ -37,9 +37,9 @@ let componentsMounted = false;
 
 let lastConfig = /** @type {any} */ (null);
 /** @param {boolean} slim */
-const autoStartDesc = (slim) => (slim
-  ? lt('launcher.settings.autoStartDescSlim', '仅保存于启动器；启动时自动打开桌面端（有更新、待导入或异常时暂停）。')
-  : lt('launcher.settings.autoStartDescFull', '与桌面端设置同步；开启后直接启动桌面端（有更新、待导入或异常时暂停）。'));
+const autoStartInfoKey = (slim) => (slim
+  ? 'launcher.settings.autoStartInfoSlim'
+  : 'launcher.settings.autoStartInfoFull');
 
 /** @param {boolean} visible @param {any} [api] */
 function setVersionCancelVisible(visible, api = pageShell()) {
@@ -72,7 +72,7 @@ function renderInstallCard(status) {
   if (!missing) return;
   $('install-lede').textContent = launcherPackage
     ? lt('launcher.home.installLedeSlim', '未安装桌面端，选择线路后下载安装。')
-    : lt('launcher.home.installLedeSource', '未安装正式版，可下载安装或直接运行源码版。');
+    : lt('launcher.home.installLedeSource', '未安装正式版，可下载安装或运行开发版。');
   renderRouteControls(status);
 }
 
@@ -80,12 +80,12 @@ function installPhaseText(payload) {
   /** @type {Record<string, string>} */
   const phases = {
     resolve: '正在获取版本信息…',
-    verify: '正在校验安装包…',
+    verify: '正在验证安装包…',
     install: '正在启动安装程序…',
     'install-wait': `${payload?.installerDone ? '正在确认安装结果' : '请在安装向导中完成安装，并留意系统授权提示'}${payload?.elapsedMs ? `（已等待 ${Math.floor(payload.elapsedMs / 1000)} 秒）` : ''}…`,
     done: '安装完成',
     cancelled: '已取消',
-    error: errText(payload, '安装失败'),
+    error: errText(payload, '安装失败，请检查安装向导和系统授权后重试。'),
   };
   if (payload?.phase === 'download') {
     if (payload.retrying) return payload.received > 0
@@ -98,14 +98,14 @@ function installPhaseText(payload) {
   }
   if (payload?.stage === 'checksum' && payload.phase === 'resolve') {
     return payload.retrying
-      ? `校验清单请求中断，正在重试（${payload.attempt}/${payload.maxAttempts}）…`
-      : '正在获取安装包校验信息…';
+      ? `验证清单请求中断，正在重试（${payload.attempt}/${payload.maxAttempts}）…`
+      : '正在获取安装包验证信息…';
   }
   return phases[payload?.phase] || payload?.phase || '处理中';
 }
 
 const PHASE_STEPS = ['resolve', 'download', 'verify', 'install', 'install-wait'];
-const PHASE_LABELS = { resolve: '解析版本', download: '下载', verify: '校验', install: '安装', 'install-wait': '确认结果' };
+const PHASE_LABELS = { resolve: '获取版本', download: '下载', verify: '验证', install: '安装', 'install-wait': '确认结果' };
 const PHASE_FILL = { resolve: 8, verify: 72, install: 88, 'install-wait': 94, done: 100 };
 
 function phaseRank(phase) {
@@ -171,7 +171,7 @@ function setProgressLine(prefix, phase, text) {
 /** @param {string} prefix @param {any} result @param {string} waitFallback */
 function installWaitingLine(prefix, result, waitFallback) {
   if (result.message) return result.message;
-  const launchWait = '安装向导已启动。请完成向导并留意系统授权提示，完成后刷新状态；尚未确认安装完成。';
+  const launchWait = '安装向导已打开，请完成安装并留意系统授权，完成后刷新状态。';
   return prefix === 'update-progress' && (result.launched === true || result.status === 'quit-pending') ? launchWait : waitFallback;
 }
 
@@ -179,7 +179,7 @@ function installWaitingLine(prefix, result, waitFallback) {
 function applyInstallOutcome(prefix, result, { waitFallback = '安装结果待确认。请检查安装向导与系统授权，完成后刷新状态。' } = {}) {
   if (!result) return;
   if (result.manualInstall) {
-    setProgressLine(prefix, 'waiting', result.message || '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新，完成后重新打开应用。');
+    setProgressLine(prefix, 'waiting', result.message || '请将 Wisle 拖入「应用程序」完成更新，再重新打开应用。');
     return;
   }
   if (result.status === 'installed') {
@@ -198,7 +198,7 @@ function applyInstallOutcome(prefix, result, { waitFallback = '安装结果待�
     return;
   }
   if (prefix === 'install-progress' || result.status === 'error' || result.ok === false) {
-    const msg = errText(result, '安装失败');
+    const msg = errText(result, '安装失败，请检查安装向导和系统授权后重试。');
     setProgressLine(prefix, 'error', msg);
     hintUnlessShown(prefix, msg);
   }
@@ -220,10 +220,10 @@ async function installRuntime() {
   syncLauncherState();
   try {
     applyInstallOutcome('install-progress', await api.installRuntime({ route }), {
-      waitFallback: '安装结果待确认。请完成安装向导并留意系统授权提示，完成后刷新状态。',
+      waitFallback: '安装结果待确认，请完成向导并留意系统授权，完成后刷新状态。',
     });
   } catch (error) {
-    const msg = errText(error, '安装失败');
+    const msg = errText(error, '安装失败，请检查安装向导和系统授权后重试。');
     setProgressLine('install-progress', 'error', msg);
     hintUnlessShown('install-progress', msg);
   } finally {
@@ -284,8 +284,11 @@ function syncSettingsControls(status, config) {
   if (quitRow) quitRow.hidden = slim;
   const quitEl = /** @type {HTMLInputElement | null} */ ($('opt-quit'));
   if (quitEl) quitEl.checked = config.quitAfterStart !== false;
-  const autoDesc = $('opt-auto')?.closest('.switch-row')?.querySelector('.switch-desc');
-  if (autoDesc) autoDesc.textContent = autoStartDesc(slim);
+  const autoTip = $('opt-auto')?.closest('.switch-row')?.querySelector('[data-info-tip]');
+  if (autoTip) {
+    autoTip.setAttribute('data-info-tip-text-key', autoStartInfoKey(slim));
+    /** @type {any} */ (window).InfoTip?.refresh?.(document);
+  }
   const autoEl = /** @type {HTMLInputElement | null} */ ($('opt-auto'));
   if (autoEl) autoEl.checked = config.autoStartDesktop !== false;
   const askEl = /** @type {HTMLInputElement | null} */ ($('opt-ask'));
@@ -348,7 +351,7 @@ async function runDesktopAction(method, kind = 'starting', ...args) {
   try {
     result = await api[method](...args);
     if (result?.ok === false) {
-      desktopActionError = String(result.message || result.error || result.code || '操作未完成');
+      desktopActionError = String(result.message || result.error || result.code || '操作未完成，请重试。');
     } else if (method === 'disableSuspectsAndStart' && result?.harnessRestarted === false) {
       desktopActionError = `插件已禁用，但启动未完成：${errText(result.error)}`;
     }
@@ -400,7 +403,7 @@ async function askPluginRecovery(guidance) {
     if (guidance.kind !== 'disable' || !result) return;
     if (result.ok === false || result.harnessRestarted === false) return;
     if ((result.forensics?.recovery || lastStatus?.recovery || lastStatus?.desktop?.pluginRecovery)?.skipUserPlugins) {
-      await appNotice({ title: '插件已禁用，仍需排查', body: `已禁用 ${guidance.names.join('、')}，Wisle 仍以跳过用户插件模式启动。还有插件加载失败，请查看最新诊断；不会自动继续禁用其他插件。` });
+      await appNotice({ title: '插件已禁用，仍需排查', body: `已禁用 ${guidance.names.join('、')}，仍有插件失败，当前以安全模式启动。请查看最新诊断（不会自动继续禁用）。` });
     } else {
       await appNotice({ title: '已禁用并启动 Wisle', body: `已禁用 ${guidance.names.join('、')}。未卸载插件或清理用户数据，可在「插件排查」中重新启用。` });
     }
@@ -488,7 +491,7 @@ function centerNotice(view) {
     available: ['launcher.center.available', '可更新至 {version}（当前 v{current}）', { version, current: view.current }, 'launcher.home.updateNow', '立即更新'],
     downloading: ['launcher.center.downloading', '正在下载 {version}{percent}', { version, percent }, 'launcher.center.actionProgress', '查看进度'],
     paused: ['launcher.center.paused', '{version} 下载已暂停{percent}', { version, percent }, 'updateCenter.action.resume', '继续下载'],
-    verifying: ['launcher.center.verifying', '正在校验 {version}', { version }, 'launcher.center.actionView', '查看'],
+    verifying: ['launcher.center.verifying', '正在验证 {version}', { version }, 'launcher.center.actionView', '查看'],
     ready: ['launcher.center.ready', '{version} 可安装', { version }, 'updateCenter.action.installNow', '安装并重启'],
     installing: ['launcher.center.installing', '正在安装 {version}', { version }, 'launcher.center.actionView', '查看'],
     error: ['launcher.center.error', '{version} 更新未完成', { version }, 'launcher.center.actionReason', '查看原因'],
@@ -526,7 +529,7 @@ async function openUpdateCenter(action, arg) {
     await center.open();
     if (action) await center.command(action, arg);
   } catch (error) {
-    setHint(errText(error, '无法打开更新'));
+    setHint(errText(error, '无法打开更新，请稍后重试。'));
   }
   return true;
 }
@@ -625,9 +628,9 @@ function syncDesktopControls() {
   if (stop) {
     stop.hidden = !running && !stopping;
     stop.disabled = busy;
-    const stopCaption = lt('launcher.home.stopDesktop', '关闭桌面端');
-    syncDesktopButton(stop, stopCaption, stopping ? lt('launcher.home.stoppingBusy', '关闭中…') : '');
-    stop.setAttribute('aria-label', stopping ? lt('launcher.home.stoppingAria', '正在关闭桌面端…') : stopCaption);
+    const stopCaption = lt('launcher.home.stopDesktop', '停止桌面端');
+    syncDesktopButton(stop, stopCaption, stopping ? lt('launcher.home.stoppingBusy', '停止中…') : '');
+    stop.setAttribute('aria-label', stopping ? lt('launcher.home.stoppingAria', '正在停止桌面端…') : stopCaption);
   }
   for (const id of ['btn-skip', 'btn-retry-full', 'btn-disable-suspects', 'btn-recover-plugins']) {
     const btn = /** @type {HTMLButtonElement | null} */ ($(id));
@@ -674,8 +677,7 @@ function mountComponents() {
   }
   mount(host,
     h('header', { class: 'page-head' }, h('h2', {}, '组件')),
-    h('p', { class: 'lede lede-block' }, '组件列表由组件模块提供。'),
-    h('div', { class: 'card' }, h('p', { class: 'row-meta' }, '组件模块尚未加载，暂无可用内容。')));
+    h('div', { class: 'card' }, h('p', { class: 'row-meta' }, '组件尚未加载，暂无可用内容。')));
 }
 
 function activateTab(name) {
@@ -739,7 +741,7 @@ async function installTag(tag, kind, button) {
   try {
     applyInstallOutcome('update-progress', await api.installRelease(tag));
   } catch (error) {
-    const msg = errText(error, '安装失败');
+    const msg = errText(error, '安装失败，请检查安装向导和系统授权后重试。');
     setProgressLine('update-progress', 'error', msg);
     hintUnlessShown('update-progress', msg);
   } finally {
@@ -778,11 +780,11 @@ async function installDelta(tag, button) {
       return;
     }
     paintProgress('update-progress', { phase: 'error', mode: 'delta' });
-    $('update-progress').textContent = `${errText(result, '增量更新失败')}。可返回版本列表选择完整下载。`;
+    $('update-progress').textContent = `${errText(result, '增量更新失败，请返回版本列表选择完整下载。')}。可返回版本列表选择完整下载。`;
     hintUnlessShown('update-progress', $('update-progress').textContent);
   } catch (error) {
     paintProgress('update-progress', { phase: 'error' });
-    $('update-progress').textContent = errText(error, '增量更新失败');
+    $('update-progress').textContent = errText(error, '增量更新失败，请返回版本列表选择完整下载。');
     hintUnlessShown('update-progress', $('update-progress').textContent);
   } finally {
     updateBusy = false;

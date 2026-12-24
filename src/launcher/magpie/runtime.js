@@ -143,17 +143,13 @@ async function waitForMagpieReady(child, ctx) {
   const assertAlive = () => {
     if (failure) throw failure;
     if (child.exitCode !== null && child.exitCode !== undefined) {
-      const tail = logTail(logFile, logStart);
-      throw new Error(`Magpie 启动退出（${child.exitCode}）${tail ? `：${tail}` : ''}`);
+      throw new Error('Magpie 启动失败，请重试或查看日志。');
     }
     if (child.signalCode !== null && child.signalCode !== undefined) {
-      const tail = logTail(logFile, logStart);
-      throw new Error(`Magpie 启动被信号终止（${child.signalCode}）${tail ? `：${tail}` : ''}`);
+      throw new Error('Magpie 启动意外中断，请重试或查看日志。');
     }
     if (exitInfo) {
-      const reason = exitInfo.signal ? `信号 ${exitInfo.signal}` : `${exitInfo.code ?? '?'}`;
-      const tail = logTail(logFile, logStart);
-      throw new Error(`Magpie 启动退出（${reason}）${tail ? `：${tail}` : ''}`);
+      throw new Error('Magpie 启动失败，请重试或查看日志。');
     }
   };
 
@@ -174,7 +170,7 @@ async function waitForMagpieReady(child, ctx) {
         assertAlive();
         if (gw) {
           if (gw.pid && child.pid && gw.pid !== child.pid) {
-            throw new Error(`Magpie 网关端口已被其他进程（PID ${gw.pid}）占用`);
+            throw new Error(`Magpie 网关端口已被其他进程（PID ${gw.pid}）占用，请关闭该进程后重试。`);
           }
           const record = {
             pid: child.pid,
@@ -192,8 +188,7 @@ async function waitForMagpieReady(child, ctx) {
       await delay(100);
       assertAlive();
     }
-    const tail = logTail(logFile, logStart);
-    throw new Error(`Magpie 启动超时${tail ? `：${tail}` : ''}`);
+    throw new Error('Magpie 启动超时，请稍后重试。');
   } finally {
     child.removeListener?.('error', onError);
     child.removeListener?.('exit', onExit);
@@ -212,7 +207,7 @@ async function spawnMagpieWeb(ctx) {
   const versionDir = path.join(root, 'versions', version);
   const bin = path.join(versionDir, assetName);
   assertNoPortableMarkers(versionDir);
-  if (!fs.existsSync(bin)) throw new Error(`Magpie 程序不存在（${version}），请重新安装`);
+  if (!fs.existsSync(bin)) throw new Error(`Magpie ${version} 文件缺失，请重新安装 Magpie。`);
   await ensureDshWebProfileExists(dshHome);
 
   const webPort = await ctx.selectPort(DEFAULT_WEB_PORT);
@@ -325,10 +320,10 @@ async function stageMagpieBinary(ctx) {
     emit(progress, 'verify', 60);
     const stat = fs.statSync(stagedBin);
     if (stat.size <= 0 || stat.size > MAX_BINARY_BYTES) {
-      throw new Error(`Magpie 文件大小异常：${stat.size}`);
+      throw new Error('Magpie 文件大小异常，请重新下载或重新安装。');
     }
     if (await sha256File(stagedBin) !== rel.sha256) {
-      throw new Error('Magpie 文件 SHA-256 校验失败');
+      throw new Error('Magpie 文件完整性验证失败，请重新下载。');
     }
     if (platform !== 'win32') fs.chmodSync(stagedBin, 0o755);
     writeJsonSafe(path.join(stagingDir, 'manifest.json'), rel);
@@ -488,13 +483,13 @@ function buildUnsupportedRow(platform, arch) {
   return {
     id: MAGPIE_ID,
     name: 'Magpie',
-    description: '多提供商模型网关与路由服务',
+    description: 'Magpie',
     version: '', installedVersion: '', latest: '', previousVersion: '',
     state: 'unsupported', ownership: 'managed', source: 'official', kind: 'service',
     enabled: false,
     pid: null, url: '', updateAvailable: false, configurable: false,
-    message: `Magpie 暂不支持当前平台（${platform}-${arch}）。`,
-    actionLabels: { start: '开启', stop: '关闭' },
+    message: 'Magpie 暂不支持当前系统。',
+    actionLabels: { start: '启动', stop: '停止' },
     capabilities: buildCapabilities({ detected: {}, supported: false }),
   };
 }
@@ -531,7 +526,7 @@ function resolveRowPresentation(ctx, isExternal, integrationEnabled) {
     companionPid: detected.companionPid ?? null,
     url,
     message,
-    actionLabels: isExternal ? { start: '开启接入', stop: '停用接入' } : { start: '开启', stop: '关闭' },
+    actionLabels: isExternal ? { start: '开启连接', stop: '停用连接' } : { start: '启动', stop: '停止' },
   };
 }
 
@@ -548,7 +543,7 @@ function buildComponentRow(ctx) {
   return {
     id: MAGPIE_ID,
     name: 'Magpie',
-    description: '多提供商模型网关与路由服务',
+    description: 'Magpie',
     version: currentVersion || latestVersion || '0.0.0',
     installedVersion: currentVersion,
     latest: latestVersion,

@@ -125,7 +125,7 @@ test('describeBootFailure classifies missing module, required plugins (dotted/(r
     message: 'dsh: startup failed: 3 required plugins did not activate',
     detail: "Failed plugins (3):\n  web-startup (required)\n    Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\\\\app\\\\public-url-D_dMK-yI.js'\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1:1)",
   });
-  assert.match(mod.summary, /public-url-D_dMK-yI\.js/);
+  assert.match(mod.summary, /组件文件缺失，请重新安装 Wisle/);
   assert.ok(mod.summary.length < 160);
   assert.match(mod.detail, /ERR_MODULE_NOT_FOUND/);
 

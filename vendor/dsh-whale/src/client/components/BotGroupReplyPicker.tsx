@@ -127,7 +127,7 @@ export function BotGroupReplyPicker({
     ? (zh ? '回复对象：' : 'Replies: ')
     : isAddressed
       ? (zh ? '本次回复：' : 'This turn: ')
-      : (zh ? '回复模式：' : 'Replies: ');
+      : (zh ? '回复模式：' : 'Reply mode:');
 
   return (
     <div ref={wrapRef} className="dsh-bots-reply-picker" data-dsh-bots-reply-picker="true">
@@ -181,8 +181,8 @@ export function BotGroupReplyPicker({
           {isAddressed && (
             <div className="dsh-bots-reply-override-hint">
               {zh
-                ? `当前草稿已通过 @提及 指定「${audienceLabel}」，以下设置决定未 @提及 时的默认回复对象。`
-                : `Draft @mentions override this message (${audienceLabel}). Choose default behavior below.`}
+                ? `当前消息将回复「${audienceLabel}」；下方仅修改未 @ 时的默认规则。`
+                : `This message targets ${audienceLabel}. Settings below apply when no one is @mentioned.`}
             </div>
           )}
 
@@ -258,7 +258,7 @@ export function BotGroupReplyPicker({
               <div className="dsh-bots-menu-section">
                 {replyMode.kind === 'coordinator'
                   ? (zh ? '指定协调者队友' : 'Select coordinator teammate')
-                  : (zh ? '指定默认回复队友' : 'Default specific teammate')}
+                  : (zh ? '指定默认回复队友' : 'Default teammate to reply')}
               </div>
               {memberBots.map((bot) => {
                 const selected = replyMode.kind === 'coordinator'

@@ -718,7 +718,7 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     assert.notEqual(failPayload.exitCode, 0);
     assert.equal(rt.itemsStore.get(failItem.uid).status, 'needs_you');
     const failEvents = rt.itemsStore.events(failItem.uid).events;
-    assert.ok(failEvents.some((e) => e.kind === 'commented' && new RegExp(`exitCode=${failPayload.exitCode}`).test(e.data?.text || '') && /AssertionError/.test(e.data?.text || '')));
+    assert.ok(failEvents.some((e) => e.kind === 'commented' && new RegExp(`退出码 ${failPayload.exitCode}`).test(e.data?.text || '') && /AssertionError/.test(e.data?.text || '')));
     const failTsv = readDecisionTsv(bot.homePath, failItem.uid);
     assert.equal(failTsv.rows.length, 1);
     assert.equal(failTsv.rows[0].decision, 'failed');

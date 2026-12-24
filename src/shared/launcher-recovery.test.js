@@ -21,9 +21,9 @@ test('skipped built-ins come only from a successful start and are named in the v
   assert.deepEqual(skippedBuiltins({ ok: true }), []);
   assert.deepEqual(skippedBuiltins(null), []);
   assert.match(skippedBuiltinsVerdict(lastStart), /用量统计（missing-zod）、插件市场。/);
-  assert.match(skippedBuiltinsVerdict(lastStart), /其余功能不受影响/);
+  assert.match(skippedBuiltinsVerdict(lastStart), /其余功能正常/);
   assert.equal(recoveryVerdict(lastStart, null, null), skippedBuiltinsVerdict(lastStart));
-  assert.match(recoveryVerdict({ ok: false, error: 'boom', skipped: lastStart.skipped }, null, null), /上次启动失败：boom/);
+  assert.match(recoveryVerdict({ ok: false, error: 'boom', skipped: lastStart.skipped }, null, null), /上次启动失败，请查看日志或重试/);
 });
 
 test('shouldShowRecovery covers sticky skip, last failure, suspects, and generic causes', () => {
@@ -72,7 +72,7 @@ test('in-box runtime damage outranks sticky skip and blames no plugin', () => {
   assert.match(verdict, /@deepseek-ai\/dsh-client-ui-settings-market/);
   assert.doesNotMatch(verdict, /ghost-pack/);
   assert.doesNotMatch(verdict, /恢复完整插件/);
-  assert.match(verdict, /重新安装 Wisle 桌面端/);
+  assert.match(verdict, /重装 Wisle/);
   assert.equal(desktopRuntimeDamageVerdict(forensics), verdict);
 
   const rows = sortPluginRows([
@@ -89,8 +89,8 @@ test('pluginErrorLabel maps known codes', () => {
 
 test('session cache diagnosis outranks sticky skip without recommending plugin removal', () => {
   const verdict = recoveryVerdict(null, { skipUserPlugins: true }, { genericCause: 'session-cache' });
-  assert.match(verdict, /会话缓存/);
-  assert.match(verdict, /不要删除/);
+  assert.match(verdict, /历史会话数据不兼容/);
+  assert.match(verdict, /勿删原始会话数据/);
   assert.doesNotMatch(verdict, /恢复完整插件/);
 });
 
@@ -125,7 +125,7 @@ test('startup guidance names only installed disableable users and asks before ch
   assert.equal(guidance.kind, 'disable');
   assert.deepEqual(guidance.names, ['dsh-tavern']);
   assert.equal(guidance.confirmText, '禁用并启动 Wisle');
-  assert.match(guidance.body, /不会卸载.*删除/);
+  assert.match(guidance.body, /不删插件或会话数据/);
 });
 
 test('automatic skip retains the targeted recommendation even after successful boot', () => {
@@ -160,9 +160,8 @@ test('recoveryVerdict summarizes verbose multi-line lastStart errors and appends
     '        at finalizeResolution (node:internal/modules/esm/resolve:274:11)',
   ].join('\n');
   const verdict = recoveryVerdict({ ok: false, error: verboseError }, null, null);
-  assert.match(verdict, /^上次启动失败：/);
-  assert.match(verdict, /public-url-D_dMK-yI\.js/);
-  assert.match(verdict, /完整诊断请查看日志/);
+  assert.match(verdict, /^上次启动失败，请查看日志或重试。$/);
+  assert.doesNotMatch(verdict, /public-url-D_dMK-yI\.js/);
   assert.doesNotMatch(verdict, /at finalizeResolution/);
   assert.equal(verdict.includes('\n'), false);
 
@@ -171,5 +170,5 @@ test('recoveryVerdict summarizes verbose multi-line lastStart errors and appends
     null,
     null,
   );
-  assert.equal(withSeparateDetail, '上次启动失败：plugin boot failed（完整诊断请查看日志）');
+  assert.equal(withSeparateDetail, '上次启动失败，请查看日志或重试。');
 });

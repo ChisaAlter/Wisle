@@ -161,12 +161,12 @@ function toLoopbackHostPort(addr) {
   try {
     parsed = new URL(`http://${normalized}`);
   } catch {
-    throw new Error(`非法 Magpie 网关地址：${raw}`);
+    throw new Error('Magpie 地址无效，请检查网关配置后重试。');
   }
   const host = parsed.hostname.toLowerCase();
   const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
   if (!isLoopback || parsed.username || parsed.password || (parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
-    throw new Error(`拒绝非回环 Magpie 网关地址：${raw}`);
+    throw new Error('Magpie 网关地址必须为本机地址，请修改配置后重试。');
   }
   const port = parsed.port || String(DEFAULT_GATEWAY_PORT);
   const formattedHost = (host === '::1' || host === '[::1]') ? '[::1]' : host;

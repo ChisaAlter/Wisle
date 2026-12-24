@@ -1,7 +1,7 @@
 /** User controls for the default subagent route and model-selectable delegation in every session. */
 
 import { useCallback, useId, useState } from 'react'
-import { Button, Checkbox, IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Checkbox, IconChevronDownOutlineRegular, InfoTip, Menu, type MenuEntry, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   SubagentModelCandidate,
@@ -128,8 +128,10 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
     <>
       <div className={css.toggleRow}>
         <div className={css.permission}>
-          <label id={`${defaultId}-label`} htmlFor={defaultId}>{t('subagentDefaultModel')}</label>
-          <p className={css.hint} id={`${defaultId}-hint`}>{t('subagentDefaultModelHint')}</p>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <label id={`${defaultId}-label`} htmlFor={defaultId}>{t('subagentDefaultModel')}</label>
+            <InfoTip content={t('subagentDefaultModelHintInfo')} subject={t('subagentDefaultModel')} />
+          </span>
         </div>
         <Menu
           className={fieldCss.anchor}
@@ -140,7 +142,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           anchor={(
             <button type="button" id={defaultId} className={fieldCss.select} disabled={disabled}
               aria-haspopup="menu" aria-expanded={open}
-              aria-labelledby={`${defaultId}-label ${defaultId}-value`} aria-describedby={`${defaultId}-hint`}
+              aria-labelledby={`${defaultId}-label ${defaultId}-value`} 
               onClick={() => { setOpen(!open) }}>
               <span id={`${defaultId}-value`} className={fieldCss.value}>{defaultLabel}</span>
               <IconChevronDownOutlineRegular size={12} className={fieldCss.chevron} />
@@ -151,7 +153,10 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
       {!state.enabled && catalogFeedback}
       <div className={css.permission}>
         <div className={css.toggleRow}>
-          <span className={css.toggleLabel}>{t('subagentModelSelectionToggle')}</span>
+          <span className={css.toggleLabel} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span>{t('subagentModelSelectionToggle')}</span>
+            <InfoTip content={t('subagentModelSelectionChooseInfo')} subject={t('subagentModelSelectionToggle')} />
+          </span>
           <Switch
             checked={state.enabled}
             label={t('subagentModelSelectionToggle')}
@@ -160,9 +165,6 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
             onChange={props.toggleEnabled}
           />
         </div>
-        <p className={css.hint}>
-          {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
-        </p>
       </div>
       {state.enabled
         ? (

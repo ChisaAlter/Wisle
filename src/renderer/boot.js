@@ -33,18 +33,18 @@ const saveLogEl = $id('save-log');
 const BOOT_FALLBACK_ZH = {
   'boot.failure.showDetails': '详情', 'boot.failure.hideDetails': '收起详情', 'boot.failure.copyDetails': '复制诊断',
   'boot.failure.copied': '已复制', 'boot.failure.back': '返回', 'boot.failure.dismiss': '关闭',
-  'boot.failure.moduleNotFound': '运行组件文件缺失（{target}），请重新构建或重新安装 Wisle。',
-  'boot.failure.moduleNotFoundGeneric': '运行组件文件缺失，请重新构建或重新安装 Wisle。',
-  'boot.failure.pluginsNotActivated': '核心插件未能启动（{plugins}），请检查安装完整性或重试。',
+  'boot.failure.moduleNotFound': 'Wisle 组件文件缺失，请重新安装 Wisle。',
+  'boot.failure.moduleNotFoundGeneric': '运行组件文件缺失，请重新安装 Wisle。',
+  'boot.failure.pluginsNotActivated': '核心插件未能启动，请重试或重新安装 Wisle。',
   'boot.failure.pluginsNotActivatedCount': '{count} 个核心插件未能启动，请查看诊断详情或日志。',
-  'boot.failure.hostExited': '桌面服务进程异常退出，可重试或查看诊断详情。',
+  'boot.failure.hostExited': '桌面端服务异常退出，请重试或查看诊断详情。',
   'boot.ticker.viewAllTitle': '查看全部日志', 'boot.ticker.allLogs': '全部日志', 'boot.ticker.collapse': '收起',
   'boot.ticker.expand': '展开', 'boot.ticker.warning': '警告', 'boot.drawer.lineCount': '{count} 行',
   'boot.drawer.copyLogs': '复制日志', 'boot.drawer.copied': '已复制', 'boot.busy.saving': '保存中…',
-  'boot.busy.restarting': '正在重启…', 'boot.busy.cancelling': '正在取消…', 'boot.busy.opening': '打开中…',
-  'boot.notice.logSaved': '日志已保存：{path}', 'boot.error.saveLogFailed': '保存日志失败：{message}',
-  'boot.error.restartRejected': '重启失败，请稍后重试', 'boot.error.cancelFailed': '取消自动重启失败：{message}',
-  'boot.error.openLauncherFailed': '打开启动器失败：{message}', 'boot.error.unknown': '未知错误',
+  'boot.busy.restarting': '重启中…', 'boot.busy.cancelling': '取消中…', 'boot.busy.opening': '打开中…',
+  'boot.notice.logSaved': '日志已保存：{path}', 'boot.error.saveLogFailed': '保存日志失败，请重试或更换保存位置。',
+  'boot.error.restartRejected': '重启失败，请稍后重试', 'boot.error.cancelFailed': '取消自动重启失败，请重试。',
+  'boot.error.openLauncherFailed': '无法打开启动器，请稍后重试。', 'boot.error.unknown': '操作失败，请重试或查看日志。',
 };
 
 /**

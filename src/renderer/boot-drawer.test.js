@@ -403,7 +403,7 @@ test('boot.js routes startup and action errors into the unified bottom ticker wi
   // Action error routes into the same bottom popup with back/dismiss button.
   byId.get('open-launcher').dispatch('click');
   await new Promise((r) => setImmediate(r));
-  assert.match(byId.get('failure').textContent, /打开启动器失败：launcher missing/);
+  assert.match(byId.get('failure').textContent, /无法打开启动器，请稍后重试/);
   assert.equal(byId.get('failure-dismiss').hidden, false);
   byId.get('failure-dismiss').dispatch('click');
   assert.equal(byId.get('failure').textContent, 'startup boom');

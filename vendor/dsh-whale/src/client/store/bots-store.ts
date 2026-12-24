@@ -714,45 +714,45 @@ export function mergeHostBotLists(
 }
 
 const BOT_SWITCH_ERROR_ZH: Record<string, string> = {
-  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: '该队友仍关联活跃群组，请先暂停或移出群组后再切换',
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: '该队友仍在进行中的群聊里，请先暂停或移出群聊后再切换',
   BOT_SWITCH_BLOCKED_ACTIVE_WORKER: '该队友有进行中的后台任务，请等待完成或停止后再切换',
-  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: '该队友存在未关闭的支线对话，请先关闭后再切换',
-  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: '该队友绑定了暂不支持跨端迁移的渠道消费者，请先解绑后再切换',
-  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: '检测到未加密密钥内容，已阻止本次切换以保护安全',
-  IDEMPOTENCY_DIGEST_MISMATCH: '切换请求摘要冲突，请重试',
-  STALE_LEASE_EPOCH: '运行宿主状态已变化，已自动刷新路由，请稍后重试',
-  VERIFICATION_FAILED: '目标宿主验真未通过，已留在原宿主继续运行',
-  APPROVAL_ALREADY_CONSUMED: '该一次性审批已被消费，无法重复执行',
-  APPROVAL_ACTION_DIGEST_MISMATCH: '待执行动作与审批摘要不一致，已拒绝执行',
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: '该队友存在未关闭的支线会话，请先关闭后再切换',
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: '该队友连接了暂不支持跨端迁移的消息渠道，请先断开后再切换',
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: '检测到未加密敏感信息，已阻止切换。请移除明文密钥后重试。',
+  IDEMPOTENCY_DIGEST_MISMATCH: '切换请求校验不一致，请重试',
+  STALE_LEASE_EPOCH: '运行环境已变化，已自动刷新，请稍后重试',
+  VERIFICATION_FAILED: '目标环境验证未通过，已留在原环境继续运行，请稍后重试。',
+  APPROVAL_ALREADY_CONSUMED: '该一次性授权已使用，无法重复执行',
+  APPROVAL_ACTION_DIGEST_MISMATCH: '待执行操作与已批准内容不一致，已拒绝执行',
   APPROVAL_EXPIRED: '审批已过期，请重新确认',
-  STANDING_GRANT_REVOKED: '持久授权已撤销，已停止后续写入',
-  GROUP_DELIVERY_DUPLICATE: '重复的群组投递已自动去重',
-  FAILOVER_DISABLED: '未启用云端自动接管',
-  FAILOVER_GRACE_NOT_ELAPSED: '离线宽限期尚未结束，暂不可接管',
-  FAILOVER_POLICY_CONFLICT: '自动接管与断网本机权威执行不可同时开启',
-  CHANNEL_NOT_TAKEOVER_ELIGIBLE: '存在未接入受控网关的长连接渠道，无法启用自动接管',
-  OUTBOUND_PENDING_RECONCILE: '存在结果未知的外部消息发送，已暂停自动重发等待对账',
+  STANDING_GRANT_REVOKED: '授权已撤销，已停止后续写入。',
+  GROUP_DELIVERY_DUPLICATE: '重复的群组消息已自动合并',
+  FAILOVER_DISABLED: '未启用云端自动接管，请先在设置中开启。',
+  FAILOVER_GRACE_NOT_ELAPSED: '本机离线尚未超过宽限期，暂不可由云端接管，请稍后再试。',
+  FAILOVER_POLICY_CONFLICT: '自动接管与离线本机执行不能同时开启，请先关闭其中一项。',
+  CHANNEL_NOT_TAKEOVER_ELIGIBLE: '有消息渠道不支持云端接管，请先断开后再开启自动接管。',
+  OUTBOUND_PENDING_RECONCILE: '有外部消息发送结果未知，已暂停自动重发，需人工确认。',
 };
 
 const BOT_SWITCH_ERROR_EN: Record<string, string> = {
-  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: 'This teammate belongs to an active group. Pause or remove it from the group before switching.',
+  BOT_SWITCH_BLOCKED_ACTIVE_GROUP: 'This teammate is in an active group chat. Pause or remove it from the group chat before switching.',
   BOT_SWITCH_BLOCKED_ACTIVE_WORKER: 'This teammate has active background workers. Wait for completion or stop them before switching.',
-  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: 'This teammate has active side chats. Close them before switching.',
-  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: 'This teammate has an active channel consumer that cannot migrate yet. Disconnect it before switching.',
-  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: 'Plaintext secret material was detected. Switch blocked for safety.',
-  IDEMPOTENCY_DIGEST_MISMATCH: 'Switch request digest mismatch. Please retry.',
-  STALE_LEASE_EPOCH: 'Host placement epoch changed. Routing refreshed automatically; please try again.',
-  VERIFICATION_FAILED: 'Target host verification failed. Remaining on the source host.',
-  APPROVAL_ALREADY_CONSUMED: 'This one-time approval was already consumed.',
-  APPROVAL_ACTION_DIGEST_MISMATCH: 'Action digest does not match the approved request.',
-  APPROVAL_EXPIRED: 'Approval expired. Please confirm again.',
-  STANDING_GRANT_REVOKED: 'Standing grant was revoked; further writes were stopped.',
-  GROUP_DELIVERY_DUPLICATE: 'Duplicate group delivery was deduplicated.',
-  FAILOVER_DISABLED: 'Cloud auto-failover is disabled.',
-  FAILOVER_GRACE_NOT_ELAPSED: 'Offline grace period has not elapsed yet.',
-  FAILOVER_POLICY_CONFLICT: 'Auto-failover cannot be enabled alongside offline local authoritative execution.',
-  CHANNEL_NOT_TAKEOVER_ELIGIBLE: 'A persistent channel lacks managed gateway or exclusive consumer support for takeover.',
-  OUTBOUND_PENDING_RECONCILE: 'External send outcome is unknown. Automatic retry is paused pending manual reconciliation.',
+  BOT_SWITCH_BLOCKED_ACTIVE_SIDE_CHAT: 'This teammate has active side sessions. Close them before switching.',
+  BOT_SWITCH_BLOCKED_UNSUPPORTED_CONSUMER: 'This teammate is connected to a message channel that can’t migrate yet. Disconnect it before switching',
+  BOT_SWITCH_BLOCKED_PLAINTEXT_SECRET: 'Unencrypted sensitive data detected; switch blocked. Remove plaintext secrets and try again.',
+  IDEMPOTENCY_DIGEST_MISMATCH: 'The switch request doesn’t match. Try again',
+  STALE_LEASE_EPOCH: 'The runtime environment changed. Routing refreshed automatically; try again later',
+  VERIFICATION_FAILED: 'Target environment verification failed; staying on the current host. Try again later.',
+  APPROVAL_ALREADY_CONSUMED: 'This one-time approval was already used',
+  APPROVAL_ACTION_DIGEST_MISMATCH: 'The action doesn’t match the approved request. Execution was denied',
+  APPROVAL_EXPIRED: 'Approval expired. Confirm again.',
+  STANDING_GRANT_REVOKED: 'Authorization was revoked, so further writes stopped.',
+  GROUP_DELIVERY_DUPLICATE: 'Duplicate group messages were merged automatically',
+  FAILOVER_DISABLED: 'Cloud auto-failover is disabled. Turn it on in settings first.',
+  FAILOVER_GRACE_NOT_ELAPSED: 'Offline grace period hasn’t ended yet. Wait and try again later.',
+  FAILOVER_POLICY_CONFLICT: 'Auto-failover and offline local execution can’t both be on. Turn off one first.',
+  CHANNEL_NOT_TAKEOVER_ELIGIBLE: 'A connected channel doesn’t support cloud takeover. Disconnect it before enabling auto-failover.',
+  OUTBOUND_PENDING_RECONCILE: 'Some external messages have unknown outcomes. Auto-retry is paused pending manual confirmation.',
 };
 
 interface DesktopCloudBridgeLike {
@@ -1514,8 +1514,8 @@ class BotsStore {
       this.staleToastAtByBot.set(toastKey, now);
       this.pushToast({
         message: takenOver
-          ? (zh ? '本机离线后该队友已由云端接管，已自动切换到最新宿主' : 'Teammate was taken over by cloud while offline; switched to the authoritative host.')
-          : (zh ? '运行宿主代次已更新，已自动收敛到最新宿主' : 'Host placement epoch updated; converged to the authoritative host.'),
+          ? (zh ? '本机离线后该队友已由云端接管，已自动切换到云端运行。' : 'The teammate was taken over by the cloud while this computer was offline and is now running in the cloud.')
+          : (zh ? '运行位置已更新，已自动切换到最新设备。' : 'The run host was updated and the teammate switched to the latest host.'),
         tone: 'info',
       }, 5000);
     }
@@ -1539,8 +1539,8 @@ class BotsStore {
     }
     this.pushToast({
       message: zh
-        ? '外部消息发送结果未知，已暂停自动重发，请稍后人工对账'
-        : 'External send outcome is unknown; automatic retry paused pending manual reconciliation.',
+        ? '外部消息发送结果未知，已暂停自动重发，请稍后人工确认。'
+        : 'Some external messages have unknown outcomes. Auto-retry is paused pending manual confirmation.',
       tone: 'info',
     }, 6000);
   }
@@ -1909,7 +1909,7 @@ class BotsStore {
       if (fallbackMessage.includes(code)) return text;
     }
     if (fallbackMessage) return fallbackMessage;
-    return zh ? '切换失败，请稍后重试' : 'Switch failed. Please try again.';
+    return zh ? '切换失败，请稍后重试' : 'Switch failed. Try again.';
   }
 
   private clearBotSwitchProgress(botId: string): void {
@@ -2007,8 +2007,8 @@ class BotsStore {
 
     this.pushToast({
       message: zh
-        ? (direction === 'toCloud' ? `已将「${bot.name}」切换到云端沙箱` : `已将「${bot.name}」切换回本机`)
-        : (direction === 'toCloud' ? `Switched ${bot.name} to cloud sandbox` : `Switched ${bot.name} back to local`),
+        ? (direction === 'toCloud' ? `已将「${bot.name}」切换到云端` : `已将「${bot.name}」切换回本机`)
+        : (direction === 'toCloud' ? `Switched ${bot.name} to the cloud` : `Switched ${bot.name} back to local`),
       tone: 'success',
     }, 4000);
 
@@ -2021,7 +2021,7 @@ class BotsStore {
         }, bot.id, 'dsh-bots:home'));
       } catch {
         this.pushToast({
-          message: zh ? '切换已完成，请重新点击队友打开对话' : 'Switch completed; click the teammate to open chat.',
+          message: zh ? '切换已完成，请重新点击队友打开会话。' : 'Switch completed; click the teammate to open the session.',
           tone: 'info',
         }, 4000);
       }
@@ -2050,7 +2050,7 @@ class BotsStore {
     const cloudBridge = getDesktopCloudBridge();
     if (!cloudBridge || typeof cloudBridge.startCloudSwitch !== 'function') {
       this.pushToast({
-        message: zh ? '当前桌面环境未启用统一切换通道' : 'Unified switch bridge is unavailable',
+        message: zh ? '当前桌面环境不支持切换运行位置。' : 'Switching hosts is unavailable in this desktop environment.',
         tone: 'error',
       });
       return { ok: false, state: 'ABORTED' };
@@ -2059,7 +2059,7 @@ class BotsStore {
     const spaceId = bot.spaceId ?? this.state.activeCloudSpaceId ?? getBotCloudProxyConfig().activeSpaceId ?? '';
     if (!spaceId) {
       this.pushToast({
-        message: zh ? '请先在账号设置中登录并选择云端工作空间' : 'Sign in and select a cloud workspace first',
+        message: zh ? '请先在账号设置中登录并选择云端工作区' : 'Sign in and select a cloud workspace first',
         tone: 'error',
       });
       return { ok: false, state: 'ABORTED' };

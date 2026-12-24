@@ -1189,7 +1189,6 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   await openSubpage('connectors');
   const channelRows = dom.window.document.querySelectorAll('[data-dsh-bots-channel]');
   assert.equal(channelRows.length, 9, 'Connectors subpage must render all 9 IM channels');
-  assert.match(dom.window.document.body.textContent, /设置 › 远程 › 消息渠道/);
   assert.doesNotMatch(dom.window.document.body.textContent, /远程与 IM/);
   const qqRoute = dom.window.document.querySelector('[data-dsh-bots-channel-route="qq"]');
   assert.ok(qqRoute);
@@ -1200,7 +1199,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   });
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.connectors.setRoute' && c.params?.channel === 'qq' && c.params?.botId === 'bot-whale'));
-  assert.match(dom.window.document.querySelector('[data-dsh-bots-webhook="wh-1"]').textContent, /HMAC 已签名/);
+  assert.match(dom.window.document.querySelector('[data-dsh-bots-webhook="wh-1"]').textContent, /已设密钥/);
 
   await openSubpage('谁可以提问');
   const whoChannelSelect = dom.window.document.querySelector('.dsh-bots-who-channel-select');
@@ -1263,7 +1262,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   await flush();
   assert.ok(rpcCalls.some((c) => c.method === 'bots.prompt.diff'));
 
-  await openSubpage('费用预算与峰谷策略');
+  await openSubpage('预算与低峰策略');
   assert.ok(dom.window.document.querySelector('[data-dsh-bots-subpage="budget"]'));
   assert.match(dom.window.document.body.textContent, /64%/);
   assert.match(dom.window.document.body.textContent, /1 小时 (29|30) 分钟后切换/);
@@ -3285,7 +3284,7 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
   const crumbBack = dom.window.document.querySelector('.dsh-bots-settings-crumb-link');
   await act(async () => { crumbBack.click(); });
   await flush();
-  const soulRow = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes('灵魂'));
+  const soulRow = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes('人设'));
   await act(async () => { soulRow.click(); });
   await flush();
   const editModeBtn = [...dom.window.document.querySelectorAll('.dsh-bots-picker-seg-btn')].find((b) => b.textContent?.includes('编辑'));
@@ -3312,7 +3311,7 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
   const saveSoulBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '保存');
   await act(async () => { saveSoulBtn.click(); });
   await flush();
-  assert.match(dom.window.document.querySelector('.dsh-bots-toast')?.textContent || '', /灵魂设定已更新并生效/);
+  assert.match(dom.window.document.querySelector('.dsh-bots-toast')?.textContent || '', /人设已更新并生效/);
 
   // 4. P1-5 GroupRoomView: quietWake hidden, durationMs formatted, item chip opens floating workbench popover, rename calls bots.groups.rename, scope dropdown removed.
   await act(async () => {
@@ -4219,7 +4218,7 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
 
   const parkedBadge = doc.querySelector('[data-dsh-bots-parked-badge]');
   assert.ok(parkedBadge, 'parked item must render [已挂起] badge');
-  assert.match(parkedBadge.textContent || '', /\[已挂起\]/);
+  assert.match(parkedBadge.textContent || '', /已挂起/);
 
   const expandReview1Btn = doc.querySelector('#delegate-review-1 .dsh-td-card-action-accent');
   assert.ok(expandReview1Btn, 'completed worktree bot_delegate must render Review toggle button');
@@ -4802,7 +4801,7 @@ domTest('Kickoff error UX: non-blocking dock, quota details, model switch retry,
   assert.match(firstCard.textContent || '', /当前模型额度已用尽/, 'quota failure must show quota title');
   assert.match(firstCard.textContent || '', /openKodo 7 天额度已用尽/, 'errorMessage must be displayed');
   assert.equal(firstCard.querySelector('[data-dsh-bots-first-error-code]')?.textContent, 'RATE_LIMIT');
-  assert.equal(firstCard.querySelector('[data-dsh-bots-first-retry-after]')?.textContent, '约 6 天后重置', 'retryAfterMs must format cleanly without extra space');
+  assert.equal(firstCard.querySelector('[data-dsh-bots-first-retry-after]')?.textContent, '6 天后重置', 'retryAfterMs must format cleanly without extra space');
 
   // Toggle technical details disclosure.
   const detailsToggle = firstCard.querySelector('[data-dsh-bots-first-details-toggle]');
@@ -5176,7 +5175,7 @@ domTest('multi-host deduplication shows one avatar badge per bot in the sidebar 
   const switchMenuItem = doc.querySelector('[data-bot-action="switch-host"]');
   assert.ok(switchMenuItem, 'context menu must expose unified host switch item');
   assert.equal(switchMenuItem.getAttribute('data-target-host'), 'cloud-sandbox');
-  assert.match(switchMenuItem.textContent, /切换到云端沙箱/);
+  assert.match(switchMenuItem.textContent, /切换到云端/);
 
   await act(async () => { switchMenuItem.click(); });
   await flush(60);
@@ -5346,7 +5345,7 @@ domTest('Phase 3 BotSidebarCard renders restrained takeover and reconcile status
   assert.match(takenOverCard.textContent, /云端接管/);
 
   assert.equal(reconcileCard.querySelector('[data-reconcile-state]')?.getAttribute('data-reconcile-state'), 'reconcile_pending');
-  assert.match(reconcileCard.textContent, /外发结果待对账/);
+  assert.match(reconcileCard.textContent, /外发待确认/);
 
   assert.equal(cleanLocalCard.querySelector('[data-host-badge="cloud"]'), null);
   assert.equal(cleanLocalCard.querySelector('[data-reconcile-state]'), null);
@@ -5562,7 +5561,7 @@ domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and pr
 
     const alertDialog = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
     assert.ok(alertDialog, 'DeleteBotConfirmDialog must open');
-    assert.match(alertDialog.textContent, /存在未保存的草稿，已阻止删除/);
+    assert.match(alertDialog.textContent, /有未保存草稿，无法删除/);
 
     // Verify modal background inert excludes shell controls, window decoration, and toast stack while hiding #app-root.
     assert.equal(appRoot.getAttribute('aria-hidden'), 'true');
@@ -5579,7 +5578,7 @@ domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and pr
     assert.equal(getConfirmBtn()?.disabled, true, 'Delete confirm button must be disabled while drafts exist');
 
     // Click "打开主对话": closes modal, opens bot home, and focuses main composer via conversation.input.focus().
-    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主对话/.test(b.textContent || ''));
+    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主会话/.test(b.textContent || ''));
     assert.ok(openHomeBtn, 'Open Home Chat button must exist');
     await act(async () => { openHomeBtn.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
@@ -5600,7 +5599,7 @@ domTest('DeleteBotConfirmDialog discards live conversation/storage drafts and pr
 
     const alertDialog2 = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
     assert.ok(alertDialog2);
-    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃这些本地草稿/.test(b.textContent || ''));
+    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃本地草稿/.test(b.textContent || ''));
     assert.ok(discardBtn, 'Discard local drafts button must exist');
     await act(async () => { discardBtn.click(); });
     await settle();
@@ -5761,10 +5760,10 @@ domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and foc
 
     const alertDialog = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
     assert.ok(alertDialog);
-    assert.match(alertDialog.textContent, /主对话输入框存在未发送草稿/);
+    assert.match(alertDialog.textContent, /主会话输入框存在未发送草稿/);
 
     // Click Open Home Chat -> closes modal and focuses the DOM composer.
-    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主对话/.test(b.textContent || ''));
+    const openHomeBtn = [...alertDialog.querySelectorAll('button')].find((b) => /打开主会话/.test(b.textContent || ''));
     await act(async () => { openHomeBtn.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     await settle();
@@ -5780,7 +5779,7 @@ domTest('DeleteBotConfirmDialog falls back to DOM composer draft discard and foc
     await settle();
 
     const alertDialog2 = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
-    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃这些本地草稿/.test(b.textContent || ''));
+    const discardBtn = [...alertDialog2.querySelectorAll('button')].find((b) => /放弃本地草稿/.test(b.textContent || ''));
     await act(async () => { discardBtn.click(); });
     await settle();
     assert.equal(composer.textContent, '', 'DOM fallback discard must clear composer text');

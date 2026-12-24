@@ -35,11 +35,11 @@ function installMaintenanceBlocker(/** @type {string | undefined} */ userDataDir
   try {
     const importGuard = require('../import-guard');
     if (importGuard.isMaintenanceHeld()) {
-      return Object.assign(new Error('当前正在执行维护操作，请完成后再安装更新'), { code: 'maintenance-in-progress' });
+      return Object.assign(new Error('Wisle 正在执行维护操作，请完成后再安装更新。'), { code: 'maintenance-in-progress' });
     }
     const { readImportJournal, journalIsBlocked } = require('../data-import');
     if (userDataDir && journalIsBlocked(readImportJournal(userDataDir))) {
-      return Object.assign(new Error('数据导入恢复尚未完成，请先处理导入阻塞后再安装更新'), { code: 'import-recovery-blocked' });
+      return Object.assign(new Error('数据导入尚未恢复完成，请先完成数据导入恢复后再安装更新。'), { code: 'import-recovery-blocked' });
     }
   } catch { /* Maintenance modules optional in isolated unit tests. */ }
   return null;
@@ -471,7 +471,7 @@ function createUpdateCenter(deps) {
     const outcome = await downloadDelta(target, onProgress(0), { signal });
     if (signal.aborted) throw Object.assign(new Error('下载已取消'), { name: 'AbortError' });
     if (!outcome?.ok) {
-      throw Object.assign(new Error(outcome?.message || '增量下载未完成'), { code: outcome?.reason || 'delta-failed' });
+      throw Object.assign(new Error(outcome?.message || '增量下载未完成，请选择完整下载。'), { code: outcome?.reason || 'delta-failed' });
     }
     const expected = await readChecksum(target.assetName, target.checksumUrl, { signal });
     set({ phase: 'verifying' });
@@ -561,7 +561,7 @@ function createUpdateCenter(deps) {
         set({ phase: 'ready', error: { operation: 'install', message: result.message || '', manual: true } });
         return { launched: false, view: snapshot() };
       }
-      return { launched: false, view: fail('install', Object.assign(new Error(result?.message || result?.code || '未能启动安装程序'), { code: result?.code })) };
+      return { launched: false, view: fail('install', Object.assign(new Error(result?.message || result?.code || '未能启动安装程序，请重试或重新下载安装包。'), { code: result?.code })) };
     } catch (error) {
       return { launched: false, view: fail('install', error) };
     }
@@ -602,7 +602,7 @@ function createUpdateCenter(deps) {
         return fail('check', error, { route: error.route });
       }
       if (!resolved.release?.assetUrl) return fail('check', new Error(`版本 ${tag} 没有适用于本机的安装包`));
-      if (!resolved.release?.checksumUrl) return fail('check', new Error(`版本 ${tag} 缺少校验文件，无法安全安装`));
+      if (!resolved.release?.checksumUrl) return fail('check', new Error(`版本 ${tag} 缺少验证文件，无法安全安装，请稍后重试或前往发布页下载。`));
       const target = toTarget(resolved.release, resolved.route);
       if (!sameArtifact(saved.target, target)) discardJob();
       saved.target = target;

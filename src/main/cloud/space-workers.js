@@ -10,14 +10,14 @@ const OFFLINE = new Set(['SERVER_UNREACHABLE', 'RUNTIME_UNAVAILABLE', 'SESSION_C
 
 /** @type {Record<string, string>} */
 const START_ISSUES = {
-  runner_entry_missing: '未找到运行入口',
+  runner_entry_missing: '运行程序缺失',
   spawn_failed: '启动失败',
   readiness_timeout: '启动超时',
   runner_exited: '服务意外退出',
-  stop_failed: '未确认停止',
-  settlement_pending: '正在结算',
+  stop_failed: '停止结果未确认',
+  settlement_pending: '正在结束任务',
   runtime_interrupted: '服务已中断',
-  runtime_unconfirmed: '状态未确认',
+  runtime_unconfirmed: '无法确认任务状态',
 };
 
 /** A reachable node may have only the projection service. Do not call it
@@ -25,7 +25,7 @@ const START_ISSUES = {
  * @param {any} status
  */
 function unavailableReason(status) {
-  if (status.state === 'running') return '不支持委派';
+  if (status.state === 'running') return '无法接收任务';
   if (status.state === 'starting') return status.statusReason === 'recovering' ? '正在恢复' : '正在启动';
   if (status.state === 'sleeping') return '已休眠';
   return START_ISSUES[status.statusReason] || (status.state === 'stopped' ? '已停止' : '运行异常');
@@ -36,7 +36,7 @@ function runtimeFailureReason(err) {
   const http = /** @type {{ status?: number }} */ (err)?.status;
   if (http === 404 || http === 501) return '暂不支持状态查询';
   if (http === 403) return '无访问权限';
-  return errorCodeOf(err) === 'INVALID_RESPONSE' ? '空间未确认' : '无法连接';
+  return errorCodeOf(err) === 'INVALID_RESPONSE' ? '无法确认空间状态' : '无法连接到云端';
 }
 
 /** @param {any} status */
@@ -54,7 +54,7 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
     function check() {
       const current = getContext();
       if (!current || current.epoch !== ctx.epoch || current.spaceId !== ctx.spaceId) {
-        throw createCloudError('SESSION_CHANGED', '账号或工作空间已切换。');
+        throw createCloudError('SESSION_CHANGED', '账号或工作区已切换，请重新操作。');
       }
     }
     let result;
@@ -75,7 +75,7 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
   /** @param {any} ctx */
   async function runtime(ctx) {
     const status = await bound(ctx, apiClient.getSpaceRuntime);
-    if (!status || status.spaceId !== ctx.spaceId) throw createCloudError('INVALID_RESPONSE', '节点未返回当前工作空间的运行状态。');
+    if (!status || status.spaceId !== ctx.spaceId) throw createCloudError('INVALID_RESPONSE', '云端未返回当前工作区的运行状态，请稍后重试。');
     return status;
   }
 
@@ -91,7 +91,7 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
     }
     const online = acceptsWork(status);
     if (!online && !includeOffline) return [LOCAL_MACHINE];
-    const node = !status ? '云端节点' : status.executionMode === 'cloud_sandbox' ? '云端沙箱' : '自建节点';
+    const node = !status ? '云端' : status.executionMode === 'cloud_sandbox' ? '云端沙箱' : '自建服务器';
     if (status && !online) reason = unavailableReason(status);
     return [LOCAL_MACHINE, {
       kind: 'cloud', machineRef: 'cloud:' + ctx.spaceId, online,
@@ -106,9 +106,9 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
     const { action, machineRef, dispatchId, requestId, prompt, workspaceRef, verifyArgv, checkpoint } = payload;
     const ctx = getContext();
     if (!ctx || machineRef !== 'cloud:' + ctx.spaceId || (payload.spaceId && payload.spaceId !== ctx.spaceId)) {
-      return { ok: false, offline: action !== 'start', code: 'SESSION_CHANGED', error: '请切回发起任务时的账号和工作空间。' };
+      return { ok: false, offline: action !== 'start', code: 'SESSION_CHANGED', error: '请切回发起任务时的账号和工作区。' };
     }
-    if (!dispatchId || ctx.role === 'viewer') return { ok: false, code: 'INVALID_DISPATCH', error: '需要任务编号和工作空间写入权限。' };
+    if (!dispatchId || ctx.role === 'viewer') return { ok: false, code: 'INVALID_DISPATCH', error: '需要任务编号和工作区写入权限。' };
     try {
       if (action === 'start') {
         const target = await runtime(ctx);
@@ -116,13 +116,13 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
           return { ok: false, code: 'WORKER_UNAVAILABLE', error: unavailableReason(target) + '。' };
         }
         if (payload.machineSize && payload.machineSize !== target.machineSize) {
-          return { ok: false, code: 'MACHINE_SIZE_CHANGED', error: '运行节点的规格与所选规格不一致。' };
+          return { ok: false, code: 'MACHINE_SIZE_CHANGED', error: '云端运行规格与所选规格不一致，请重新选择。' };
         }
       }
       const result = await bound(ctx, (/** @type {any} */ session, /** @type {string} */ spaceId) =>
         apiClient.dispatchSpaceWorker(session, spaceId, { action, dispatchId, requestId, prompt, workspaceRef, verifyArgv, checkpoint }));
       if (result?.dispatchId !== dispatchId || (action !== 'fetch-diff' && result.spaceId !== ctx.spaceId)) {
-        throw createCloudError('INVALID_RESPONSE', '节点回执与任务编号或工作空间不匹配。');
+        throw createCloudError('INVALID_RESPONSE', '云端返回的结果与任务编号或工作区不匹配，请重试。');
       }
       return { ...result, ok: true };
     } catch (err) {
@@ -138,9 +138,9 @@ function createSpaceWorkers({ apiClient, withFreshAuth, getContext }) {
     const machineRef = run.machineRef || 'cloud:' + ctx.spaceId;
     const command = async (/** @type {string} */ action) => {
       const result = await cloudSpaceSession({ machineRef, dispatchId, requestId: 'cap:' + action + ':' + dispatchId, action });
-      if (!result.ok) throw createCloudError(result.code, result.error || '无法确认任务是否已停止。');
+      if (!result.ok) throw createCloudError(result.code, result.error || '无法确认任务是否已停止，请稍后重试。');
       if (run.sessionId && run.sessionId !== result.sessionId) {
-        throw createCloudError('WORKER_SESSION_CHANGED', '计费记录与当前会话不匹配。');
+        throw createCloudError('WORKER_SESSION_CHANGED', '计费记录与当前会话不匹配，请刷新后重试。');
       }
       return result;
     };

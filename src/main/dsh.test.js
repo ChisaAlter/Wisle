@@ -415,13 +415,14 @@ test('运行期退出：结构化 failure phase=runtime，清 child 与 PID', as
 
   assert.equal(h.manager.state, 'error');
   assert.equal(h.manager.child, null);
-  assert.ok(h.manager.error.includes('code 1'));
+  assert.match(h.manager.error, /服务已退出/);
   const failure = h.manager.failure;
   assert.ok(failure, '应记录结构化 failure');
   assert.equal(failure.phase, 'runtime');
   assert.equal(failure.code, 1);
   assert.equal(failure.signal, 'SIGTERM');
-  assert.ok(failure.message.includes('code 1'));
+  assert.match(failure.message, /服务已退出/);
+  assert.match(failure.detail || '', /code 1/);
   assert.equal(typeof failure.occurredAt, 'string');
   assert.ok(!Number.isNaN(Date.parse(failure.occurredAt)), 'occurredAt 应为合法时间戳');
   assert.ok(h.calls.clearPid > clearBefore, '当前 child 退出应清 PID');
@@ -480,7 +481,7 @@ test('启动期 exit 快速失败：phase=startup、保留退出码、清 PID', 
 
   const result = await outcome;
   assert.equal(result.ok, false);
-  assert.ok(result.error.message.includes('code 3'));
+  assert.match(result.error.message, /服务意外退出/);
   assert.ok(Date.now() - started < 5000, '启动期 exit 应快速失败而不是等 180 秒');
   assert.equal(h.manager.state, 'error');
   assert.equal(h.manager.failure.phase, 'startup');
@@ -1060,9 +1061,9 @@ test('source launch refuses when in-box desktop fork packages are missing', () =
   assert.throws(
     () => manager.buildLaunch({ host: '127.0.0.1', port: 3080 }),
     (error) => {
-      assert.match(String(error.message), /dsh-client-ui-settings-market/);
+      assert.match(String(error.message), /Wisle 缺少必要组件/);
       assert.match(String(error.message), /setup:harness/);
-      assert.match(String(error.message), /跳过用户插件/);
+      assert.match(String(error.detail || ''), /dsh-client-ui-settings-market/);
       return true;
     },
   );
@@ -1130,7 +1131,7 @@ test('source launch refuses when Ghostty assets are incomplete', () => {
   assert.throws(
     () => manager.buildLaunch({ host: '127.0.0.1', port: 3080 }),
     (error) => {
-      assert.match(String(error.message), /Ghostty/);
+      assert.match(String(error.message), /终端组件不完整/);
       assert.match(String(error.message), /setup:harness/);
       assert.match(String(error.message), /missing source/);
       return true;
@@ -1514,7 +1515,8 @@ test('ensureOwnedPort 不把无效绑定地址误归因于系统保留端口', a
     }),
     (error) => {
       assert.equal(error.code, 'EADDRNOTAVAIL');
-      assert.match(error.message, /EADDRNOTAVAIL/);
+      assert.match(error.message, /无法启动本地服务/);
+      assert.match(error.detail || '', /EADDRNOTAVAIL/);
       return true;
     },
   );

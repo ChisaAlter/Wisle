@@ -323,8 +323,8 @@ function historyFromRecords(records) {
     const ev = rec?.event ?? rec;
     if (ev?.type === 'turn/end' && ev.data?.reason?.kind !== 'completed') {
       const kind = ev.data?.reason?.kind;
-      const text = kind === 'aborted' ? '这轮已中止' : kind === 'error' ? '这轮出错' : '这轮没有完成';
-      out.push({ role: 'err', text: `${text}——点击 ↗ 前往对话查看详情`, seq: Number(ev.seq) || 0 });
+      const text = kind === 'aborted' ? '当前轮次已停止' : kind === 'error' ? '当前轮次出错' : '当前轮次未完成';
+      out.push({ role: 'err', text: `${text}——点击 ↗ 前往会话查看详情`, seq: Number(ev.seq) || 0 });
       continue;
     }
     if (ev?.type !== 'user/message' && ev?.type !== 'assistant/message') continue;
@@ -515,7 +515,7 @@ async function petLook(ctx, scope, { provider, model, image }) {
   }
   if (modelInfo && Array.isArray(modelInfo.inputModalities)
     && !modelInfo.inputModalities.includes('image')) {
-    return { ok: false, error: 'model-no-vision', detail: '所选模型不支持图像输入' };
+    return { ok: false, error: 'model-no-vision', detail: '所选模型不支持图像输入，请切换支持图像输入的模型。' };
   }
   let ref;
   try {
@@ -572,8 +572,8 @@ async function petLook(ctx, scope, { provider, model, image }) {
     // burned the whole budget thinking — name that instead of a bare
     // 'empty-reply' the user cannot act on.
     return assembler.finish?.kind === 'max-tokens'
-      ? { ok: false, error: 'model-error', detail: '输出 token 用尽（模型可能在思考中耗尽）', code: 'OUTPUT_TRUNCATED' }
-      : { ok: false, error: 'empty-reply', detail: '模型返回了空内容' };
+      ? { ok: false, error: 'model-error', detail: '回复超出长度上限，请重试或切换其他模型。', code: 'OUTPUT_TRUNCATED' }
+      : { ok: false, error: 'empty-reply', detail: '模型返回了空内容，请重试。' };
   }
   // Bound the wait, not the write — the RPC caller holds a ~60s envelope
   // and a slow session resume must not turn a finished glance into a
@@ -627,7 +627,7 @@ async function lookInSession(ctx, scope, imageBase64, route) {
   });
   if (outcome.admission) return null;
   if (outcome.ok === true && !outcome.reply) {
-    return { ok: false, error: 'empty-reply', detail: '模型返回了空内容' };
+    return { ok: false, error: 'empty-reply', detail: '模型返回了空内容，请重试。' };
   }
   return outcome;
 }

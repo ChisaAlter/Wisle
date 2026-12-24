@@ -115,6 +115,7 @@ main#center #notes { white-space: pre-wrap; font-size: 13px; line-height: 21px; 
 }
 .pref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pref-label { font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.pref-label-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .segmented {
   display: inline-flex;
   padding: 4px;

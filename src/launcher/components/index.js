@@ -31,6 +31,9 @@ function createComponentsService(deps = {}) {
   // cheap sync read for the shared status contributor.
   const cache = { loaded: false, data: /** @type {{ components: Record<string, any> }} */ ({ components: {} }) };
 
+  /** @param {string} message */
+  function logDiagnostic(message) { if (typeof deps.log === 'function') { try { deps.log(message); } catch { /* diagnostics must never break supervision */ } } }
+
   function readRegistry() {
     if (!cache.loaded) {
       cache.data = store.loadRegistry(root, deps);
@@ -96,7 +99,7 @@ function createComponentsService(deps = {}) {
         continue;
       }
       if (lifecycle.isComponentPidAlive(rec, deps)) continue;
-      clearRecordRuntime(rec, 'stopped', '进程已退出（启动器重启或外部终止）。');
+      clearRecordRuntime(rec, 'stopped', '组件已停止，如需使用请重新启动。');
       dirty = true;
     }
     if (dirty) writeRegistry();
@@ -241,7 +244,7 @@ function createComponentsService(deps = {}) {
         current.state = 'error';
         current.pid = null;
         current.startTime = '';
-        current.lastError = '组件文件缺失，无法重启。';
+        current.lastError = '组件文件缺失，无法重启。请重新安装 Wisle。';
         writeRegistry();
       }
       return;
@@ -301,14 +304,13 @@ function createComponentsService(deps = {}) {
       rec.pid = null;
       rec.startTime = '';
       rec.url = '';
-      rec.lastError = `组件进程反复退出（退出码 ${code ?? '?'}），已达重试上限。`;
-      writeRegistry();
+      logDiagnostic(`component ${id} exited repeatedly (code ${code ?? '?'}), restart limit reached`); rec.lastError = '组件反复退出，请重试或重装 Wisle。'; writeRegistry();
       emit(onProgress, { id, op: 'supervise', phase: 'error', percent: 100, message: rec.lastError });
       return;
     }
     proc.attempts += 1;
     const delay = (deps.restartBaseMs ?? 500) * 2 ** (proc.attempts - 1);
-    emit(onProgress, { id, op: 'supervise', phase: 'retry', percent: 0, message: `进程退出（退出码 ${code ?? '?'}），${delay} ms 后重启` });
+    logDiagnostic(`component ${id} exited (code ${code ?? '?'}), restarting in ${delay} ms`); emit(onProgress, { id, op: 'supervise', phase: 'retry', percent: 0, message: '组件已退出，正在重启…' });
     proc.timer = setTimeout(() => {
       if (shuttingDown || proc.expectedExit) {
         procs.delete(id);
@@ -319,7 +321,7 @@ function createComponentsService(deps = {}) {
       } catch (error) {
         procs.delete(id);
         const current = recordFor(id);
-        const msg = `重启失败：${error instanceof Error ? error.message : String(error)}`;
+        logDiagnostic(`component ${id} restart failed: ${error instanceof Error ? error.message : String(error)}`); const msg = '重启失败，请重新打开启动器。';
         if (current) {
           current.state = 'error';
           current.pid = null;
@@ -366,8 +368,7 @@ function createComponentsService(deps = {}) {
         if (proc) {
           proc.expectedExit = false;
         }
-        rec.lastError = `无法结束组件进程（PID ${pid} 仍在运行），请关闭后重试。`;
-        writeRegistry();
+        logDiagnostic(`component ${id} process ${pid} still alive after stop attempt`); rec.lastError = `无法停止组件（PID ${pid}），请手动关闭后重试。`; writeRegistry();
         return { ok: false, error: 'stop-failed', state: rec.state, id, pid, message: rec.lastError };
       }
     }
@@ -448,7 +449,7 @@ function createComponentsService(deps = {}) {
     }
     const payload = activePayload(id, rec);
     if (!payload) {
-      clearRecordRuntime(rec, 'error', '组件文件缺失（版本目录已被移除或损坏）。');
+      clearRecordRuntime(rec, 'error', '组件文件缺失，请重新安装 Wisle。');
       writeRegistry();
       return { ok: false, error: 'payload-missing', id, state: 'error' };
     }
@@ -466,8 +467,7 @@ function createComponentsService(deps = {}) {
         version: rec.version,
       }, deps);
     } catch (error) {
-      clearRecordRuntime(rec, 'error', `启动失败：${error instanceof Error ? error.message : String(error)}`);
-      writeRegistry();
+      logDiagnostic(`component ${id} spawn failed: ${error instanceof Error ? error.message : String(error)}`); clearRecordRuntime(rec, 'error', '启动失败，请重试或重新安装 Wisle。'); writeRegistry();
       emit(onProgress, { id, op, phase: 'error', percent: 100, message: rec.lastError });
       return { ok: false, error: 'spawn-failed', id, state: 'error', message: rec.lastError };
     }
@@ -589,9 +589,10 @@ function createComponentsService(deps = {}) {
       await lifecycle.removeDir(store.versionDir(root, id, failedVersion), deps);
     }
     const reason = restarted.message || restarted.error || '启动失败';
+    logDiagnostic(`component ${id} update rollback (${recovered.ok ? 'restored' : 'failed'}): ${reason}`);
     const message = recovered.ok
-      ? `更新未生效，已恢复原版本：${reason}`
-      : `更新失败且恢复原版本失败：${reason}`;
+      ? '更新未生效，已恢复原版本，请稍后重试。'
+      : '更新失败且无法恢复原版本，请重新安装 Wisle。';
     rec.lastError = recovered.ok ? '' : message;
     writeRegistry();
     emit(onProgress, { id, op: 'update', phase: 'error', percent: 100, message });
@@ -727,7 +728,7 @@ function createComponentsService(deps = {}) {
       emit(onProgress, { id, op: 'uninstall', phase: 'remove', percent: 60 });
       const removed = await lifecycle.removeDir(store.versionsDir(root, id), deps);
       if (!removed) {
-        const msg = '无法删除组件文件，可能有文件被占用，请关闭相关程序后重试。';
+        const msg = '组件文件被占用无法删除，请关闭相关程序后重试。';
         rec.lastError = msg;
         writeRegistry();
         emit(onProgress, { id, op: 'uninstall', phase: 'error', percent: 100, message: msg });

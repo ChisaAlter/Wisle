@@ -27,10 +27,10 @@ async function saveSettings(control) {
       patch.closeToTray = /** @type {HTMLInputElement} */ ($('opt-tray')).checked;
     }
     const result = await api.saveLauncherConfig(patch);
-    if (result?.ok === false) throw new Error(result.message || result.error || '设置保存被拒绝');
+    if (result?.ok === false) throw new Error(result.message || result.error || '设置未能保存，请重试。');
   } catch (error) {
     control.checked = !nextChecked;
-    setHint(errText(error, '设置保存失败'));
+    setHint(errText(error, '设置保存失败，请重试。'));
   } finally {
     controls.forEach((node) => { node.disabled = false; });
     control.removeAttribute('aria-busy');
@@ -100,17 +100,17 @@ function bindRuntimeCancelButton(button, progressId) {
   if (!button) return;
   button.addEventListener('click', async () => {
     const apiNow = pageShell();
-    const restore = launcherButtonBusy(button, '正在请求取消…', '取消中…');
+    const restore = launcherButtonBusy(button, '正在取消…', '取消中…');
     try {
       const result = await apiNow?.cancelRuntimeInstall?.();
       if (result?.ok === false) {
-        setHint(errText(result, '取消安装被拒绝'));
+        setHint(errText(result, '无法取消安装，请稍后重试。'));
         return;
       }
       const progress = $(progressId);
       if (progress) progress.textContent = '正在取消…';
     } catch (error) {
-      setHint(errText(error, '取消安装失败'));
+      setHint(errText(error, '取消安装失败，请重试。'));
     } finally {
       restore();
     }
@@ -229,7 +229,7 @@ function bind() {
           ? '已打开「设置 → 应用」，请在列表中卸载 Wisle。'
           : ''), { fade: true });
       } catch (error) {
-        setHint(errText(error, '无法启动卸载程序'));
+        setHint(errText(error, '无法启动卸载程序，请在系统应用管理中卸载 Wisle。'));
       } finally {
         restore();
       }
@@ -369,7 +369,8 @@ function bind() {
       }
     } catch (error) {
       if (opSeq === importOpSeq) {
-        importResult.textContent = `导入失败：${errText(error, '调用被拒绝')}`;
+        console.warn('[launcher] import failed', error);
+        importResult.textContent = '导入失败，请重试。';
         hintUnlessShown('import-result', importResult.textContent);
       }
     } finally {
@@ -385,7 +386,7 @@ function bind() {
     }
   });
   importCancelBtn.addEventListener('click', async () => {
-    restoreImportCancel = launcherButtonBusy(importCancelBtn, '正在请求取消…', '取消中…');
+    restoreImportCancel = launcherButtonBusy(importCancelBtn, '正在取消…', '取消中…');
     // Capture the op we're cancelling BEFORE awaiting. `activeImportOpId`
     // is shared mutable state the run handler clears on completion — reading
     // it after an await could name a different (or no) operation.
@@ -404,7 +405,8 @@ function bind() {
       // declined to abort (wrong owner, already done, or non-import work).
       // Surface it instead of silently showing a cancel that did nothing.
       if (reply && reply.ok === false && stillOwns()) {
-        importResult.textContent = `取消被拒绝：${errText(reply.error, '无法取消')}`;
+        console.warn('[launcher] cancel import rejected', reply.error);
+        importResult.textContent = '无法取消导入，请稍后重试。';
         hintUnlessShown('import-result', importResult.textContent);
         clearImportCancelFeedback();
       }
@@ -412,7 +414,8 @@ function bind() {
       // A rejected cancellation is itself a terminal diagnostic — surface it
       // instead of leaving an unhandled rejection and a stuck-looking state.
       if (stillOwns()) {
-        importResult.textContent = `取消请求被拒绝：${errText(error, '无法取消')}`;
+        console.warn('[launcher] cancel import failed', error);
+        importResult.textContent = '无法取消导入，请稍后重试。';
         hintUnlessShown('import-result', importResult.textContent);
         clearImportCancelFeedback();
       }
@@ -451,7 +454,7 @@ function bind() {
   }
   if (api?.onDesktopFailed) {
     api.onDesktopFailed((payload) => {
-      desktopActionError = payload?.error || '桌面端启动失败。';
+      desktopActionError = payload?.error || '桌面端启动失败，请查看启动诊断或重试。';
       activateTab('home');
       setHint('');
       void refreshStatus();
@@ -477,7 +480,7 @@ function bind() {
   if (api?.onLauncherHint) {
     api.onLauncherHint((payload) => {
       if (payload?.importResume) {
-        setHint('上次导入中断，未完成的临时文件已清理。可重新导入；已存在的内容将按规则跳过。');
+        setHint('上次导入已中断，临时文件已清理，可重新导入（已有项将跳过）。');
       } else {
         // Cold-start gate outcome (failed/incomplete update flow): hints are
         // shown verbatim, everything else falls back to the shared rendering.
@@ -535,8 +538,10 @@ document.addEventListener('DOMContentLoaded', () => {
   if (i18n) {
     if (typeof i18n.hydrate === 'function') i18n.hydrate(document);
     if (typeof i18n.watchLocale === 'function') i18n.watchLocale(pageShell());
+    /** @type {any} */ (window).InfoTip?.refresh?.(document);
     if (typeof i18n.subscribe === 'function') {
       i18n.subscribe(() => {
+        /** @type {any} */ (window).InfoTip?.refresh?.(document);
         const g = /** @type {any} */ (globalThis);
         if (lastStatus) {
           renderHomeStatus(lastStatus);

@@ -5,7 +5,7 @@
   "type": "module",
   "main": "lib/index.js",
   "license": "MIT",
-  "description": "Wisle Cloud account launcher, server switcher, paired devices and .seal trust settings, opt-in credential sync, hybrid execution UI, and client transport multiplexer.",
+  "description": "Wisle Cloud account launcher, server switcher, paired devices, and cloud connection settings.",
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
   },

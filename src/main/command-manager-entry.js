@@ -81,7 +81,7 @@ async function main() {
       code: error instanceof CommandInstallationError
         ? error.code
         : (typeof err?.code === 'string' ? err.code : 'EIO'),
-      message: error instanceof Error ? error.message : 'Command management failed.',
+      message: error instanceof Error ? error.message : 'Couldn’t update the command. Try again.',
     })}\n`);
   }
 }

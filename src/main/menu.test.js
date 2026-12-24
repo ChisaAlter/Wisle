@@ -218,7 +218,7 @@ test('buildMenu localizes application, platform, and macOS dock menus for Englis
   assert.ok(enMac.applicationMenu.some(i => i.label === 'Run'));
   assert.ok(enMac.applicationMenu.some(i => i.label === 'View'));
   assert.ok(enMac.applicationMenu.some(i => i.label === 'Help'));
-  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open Workspace…', 'Open Launcher']);
+  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open workspace…', 'Open launcher']);
 
   const jaWin = loadMenu('win32', undefined, 'ja');
   const jaFile = jaWin.applicationMenu.find(i => i.label === 'ファイル');

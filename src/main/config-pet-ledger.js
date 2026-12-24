@@ -352,7 +352,14 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     const cfg = readConfigFile(getConfigFile(), false);
     const state = readState(cfg.stored, { fresh: true, readOnly: false, configUnreadable: cfg.unreadable });
     if (state.unreadable) {
-      return { base: null, exists: true, error: new Error(`桌宠账本文件暂时无法读取，未保存：${errorDetail(state.unreadable)}`) };
+      return {
+        base: null,
+        exists: true,
+        error: Object.assign(new Error('桌宠数据暂时无法读取，未保存更改，请稍后重试。'), {
+          detail: errorDetail(state.unreadable),
+          cause: state.unreadable,
+        }),
+      };
     }
     return { base: state.ledger, exists: state.exists, error: null };
   }

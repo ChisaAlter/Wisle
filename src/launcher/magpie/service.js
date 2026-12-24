@@ -288,7 +288,7 @@ function createMagpieService(deps = {}) {
   async function assertIdleBeforeStop(gatewayAddr) {
     const busy = await probeConcurrency(gatewayAddr, { fetchJson: deps.fetchJson, fetchImpl: deps.fetchImpl });
     if (!busy) {
-      throw new Error('无法确认 Magpie 并发状态（探测超时或异常），已拒绝停机');
+      throw new Error('无法确认 Magpie 是否正在处理任务，已取消停止操作。请稍后重试。');
     }
     if (busy.requests > 0 || busy.waiting > 0 || busy.tools > 0) {
       throw new Error('Magpie 正在处理请求或等待工具结果，请稍后再试');
@@ -300,7 +300,7 @@ function createMagpieService(deps = {}) {
     const { release: rel, error } = await fetchLatestCatalog();
     if (error) throw new Error(error);
     if (!rel?.version || !rel?.asset || !/^[a-f0-9]{64}$/.test(rel.sha256 || '')) {
-      throw new Error('Magpie 发布清单无效');
+      throw new Error('Magpie 版本信息无效，请稍后重试。');
     }
     const rec = installed();
     if (!options.allowSameOrOlder && rec && compareVersions(rel.version, rec.version) <= 0) {
@@ -378,7 +378,7 @@ function createMagpieService(deps = {}) {
         await killTree(spawnedPid, { graceMs: 1500 }).catch(() => { /* Preserve original DSH sync error if kill cleanup fails. */ });
       }
       await inspect();
-      throw new Error(`${prefix}：${msg}`);
+      throw Object.assign(new Error(prefix), { detail: msg, code: 'MAGPIE_DSH_SYNC_FAILED' });
     }
   }
 
@@ -401,7 +401,7 @@ function createMagpieService(deps = {}) {
   function install(progress) {
     return locked(async () => {
       if (installed()) throw new Error('Magpie 已安装');
-      if (!supported) throw new Error(`Magpie 暂不支持当前平台（${platform}-${arch}）`);
+      if (!supported) throw new Error('Magpie 暂不支持当前系统。');
       const pre = await inspect();
       const preSharedConfig = Boolean(pre.sharedConfig || hasSharedUserConfig(configDir));
       const migration = await runPendingMigrationIfNeeded(pre);
@@ -413,10 +413,9 @@ function createMagpieService(deps = {}) {
       if (post.ownership === 'external' || post.ownership === 'external-ui-companion') {
         try {
           await syncDshAndRemap(post.gateway.addr, migration);
-        } catch (syncError) {
-          const msg = syncError instanceof Error ? syncError.message : String(syncError);
+        } catch {
           await inspect();
-          throw new Error(`Magpie 已安装，但桌面端模型渠道同步失败：${msg}`);
+          throw new Error('Magpie 已安装，但同步模型配置失败，请重启后重试。');
         }
         await reconcileLegacyDirSafe();
         emit(progress, 'done', 100);
@@ -427,7 +426,7 @@ function createMagpieService(deps = {}) {
         rec.gatewayAddr || '',
         migration,
         rec.pid,
-        'Magpie 已安装，但桌面端模型渠道同步失败（已停止刚启动的进程，请重试启动）',
+        'Magpie 已安装，但同步模型配置失败，请重新启动。',
       );
       await inspect();
       await reconcileLegacyDirSafe();
@@ -483,7 +482,7 @@ function createMagpieService(deps = {}) {
         started.gatewayAddr || '',
         migration,
         started.pid,
-        'Magpie 桌面端模型渠道同步失败（已停止刚启动的进程，请重试启动）',
+        '同步 Magpie 模型配置失败，请重新启动。',
       );
       const latest = await inspect();
       return finishStart(started.webUrl, latest.ownership, rec.version);
@@ -505,9 +504,9 @@ function createMagpieService(deps = {}) {
       let message = '';
       try {
         await detachMagpieDshChannels(dshHome);
-      } catch (error) {
-        const prefix = isExternal ? '已停用 Magpie 接入' : 'Magpie 已停止';
-        message = `${prefix}，但未能清理桌面端模型渠道：${error instanceof Error ? error.message : String(error)}`;
+      } catch {
+        const prefix = isExternal ? '已停用 Magpie 连接' : 'Magpie 已停止';
+        message = `${prefix}，但未能恢复桌面端模型配置，请手动检查设置。`;
       }
       await inspect();
       emit(progress, 'done', 100);
@@ -537,8 +536,8 @@ function createMagpieService(deps = {}) {
       const restored = await spawnWeb(oldRec.version, true);
       await syncDshAndRemap(restored.gatewayAddr || '', null);
       return '';
-    } catch (rollbackError) {
-      return `（恢复原版本失败：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}）`;
+    } catch {
+      return '（恢复原版本失败）';
     }
   }
 
@@ -558,10 +557,10 @@ function createMagpieService(deps = {}) {
         const started = await spawnWeb(nextVersion, true, progress);
         await syncDshAndRemap(started.gatewayAddr || '', null);
       }
-    } catch (error) {
+    } catch {
       const rollbackNote = await restoreSwitchFallback(oldRec, wasRunning);
       await inspect();
-      throw new Error(`${opLabel}未生效，已恢复原版本${rollbackNote}：${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`${opLabel}未生效，已恢复原版本${rollbackNote}，请稍后重试。`);
     }
     pruneVersions(root, [nextVersion, ...(previousVersion ? [previousVersion] : [])]);
     await inspect();
@@ -574,7 +573,7 @@ function createMagpieService(deps = {}) {
     return locked(async () => {
       const current = await inspect();
       if (current.ownership === 'external' || current.ownership === 'external-ui-companion') {
-        if (!supported || !current.gateway?.version) throw new Error('无法更新当前本机 Magpie。');
+        if (!supported || !current.gateway?.version) throw new Error('无法更新本机 Magpie，请确认 Magpie 正常运行后重试。');
         await assertIdleBeforeStop(current.gateway.addr);
         const message = await updateExternalMagpie({
           ...deps, gateway: current.gateway, root, configDir, platform, runTool,
@@ -596,13 +595,13 @@ function createMagpieService(deps = {}) {
     return locked(async () => {
       const current = await inspect();
       if (current.ownership === 'external' || current.ownership === 'external-ui-companion') {
-        throw new Error('正在复用本机外部 Magpie，无法回滚外部进程');
+        throw new Error('外部安装的 Magpie 无法通过启动器回滚。');
       }
       const rec = installed();
       if (!rec?.previous) throw new Error('没有可回滚版本');
       const prevDir = path.join(root, 'versions', rec.previous);
       if (!fs.existsSync(path.join(prevDir, assetName)) || !fs.existsSync(path.join(prevDir, 'manifest.json'))) {
-        throw new Error(`回滚版本 ${rec.previous} 文件缺失，无法回滚`);
+        throw new Error(`回滚版本 ${rec.previous} 文件缺失，无法回滚。请重新安装 Magpie。`);
       }
       return switchManagedVersion(rec.previous, rec.version, progress, 'rollback');
     });
@@ -614,7 +613,7 @@ function createMagpieService(deps = {}) {
     return locked(async () => {
       const current = await inspect();
       if (current.ownership === 'external' || current.ownership === 'external-ui-companion') {
-        throw new Error('正在复用本机外部 Magpie，不能从启动器卸载外部应用');
+        throw new Error('Magpie 为外部安装，请通过系统卸载。');
       }
       const rec = installed();
       if (!rec) throw new Error('Magpie 未安装');
@@ -730,12 +729,12 @@ async function ensureMagpieRuntime(svc = magpieService()) {
   const detected = await svc.inspect();
   if (detected.ownership === 'external' || detected.ownership === 'external-ui-companion') {
     const result = await svc.syncExternalDsh();
-    if (!result.ok) throw new Error(result.message || 'Magpie 接入失败');
+    if (!result.ok) throw new Error(result.message || '无法连接 Magpie，请确认其正在运行后重试。');
     return;
   }
   if (svc.installed()) {
     const result = await svc.start();
-    if (!result.ok) throw new Error(result.message || 'Magpie 启动失败');
+    if (!result.ok) throw new Error(result.message || 'Magpie 启动失败，请查看诊断日志或重新安装 Magpie。');
   }
 }
 

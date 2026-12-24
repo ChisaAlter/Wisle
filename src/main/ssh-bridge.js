@@ -497,7 +497,7 @@ function createSshBridge(deps = {}) {
   async function openEphemeralForward(binding, { url, sessionId = null }) {
     const target = parseLoopbackForwardTarget(url);
     if (!target) {
-      return { ok: false, forwarded: false, message: 'URL is not a loopback HTTP(S) address.' };
+      return { ok: false, forwarded: false, message: 'Only local HTTP(S) URLs are supported.' };
     }
     const { forwards, machine } = await getMachineEntry(binding.machine);
     const m = await mods();
@@ -508,7 +508,7 @@ function createSshBridge(deps = {}) {
       sessionId,
     });
     if (!res || !res.ok) {
-      return { ok: false, forwarded: false, message: (res && res.error) || 'Failed to open SSH port forward.' };
+      return { ok: false, forwarded: false, message: (res && res.error) || 'Couldn’t open the SSH port forward. Check your connection and try again.' };
     }
     const localUrl = rewriteForwardedUrl(target.parsed, res.listenPort);
     forwardOwners.set(res.id, { forwards, key, host: machine.host, username: machine.username });

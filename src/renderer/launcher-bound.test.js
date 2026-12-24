@@ -112,7 +112,7 @@ test('component feedback stays on its buttons, shows one result, and restores fo
   assert.equal(r.failed.notices.length, 0, 'a failed start raises no popup');
   assert.equal(r.failed.noticeVisible, false);
   assert.ok(r.failed.failureLines.length > 0, 'the failure stays on the component row');
-  assert.match(r.failed.failureLines[0], /^操作未完成：.*组件进程启动失败/);
+  assert.match(r.failed.failureLines[0], /^操作未完成：.*组件启动失败/);
   assert.equal(r.failed.modalVisible, false, 'failure result keeps confirmation free');
 
   for (const progress of [r.installing, r.downloading, r.verifying, r.updating]) {
@@ -143,8 +143,8 @@ test('component feedback stays on its buttons, shows one result, and restores fo
   assert.equal(r.reducedMotion.caption, '下载 42%');
   assert.match(r.downloading.loadingLabel, /正在下载组件 42%/);
   assert.equal(r.downloading.caption, '下载 42%', 'download progress keeps its verb and percentage');
-  assert.match(r.verifying.loadingLabel, /正在校验组件 60%/);
-  assert.equal(r.verifying.caption, '校验 60%', 'verification progress keeps its verb and percentage');
+  assert.match(r.verifying.loadingLabel, /正在验证组件 60%/);
+  assert.equal(r.verifying.caption, '验证 60%', 'verification progress keeps its verb and percentage');
   assert.equal(r.installed.noticeVisible, false, 'the refreshed row reports a plain install');
   assert.equal(r.installed.progressVisible, false);
   assert.equal(r.installed.modalVisible, false);
@@ -153,14 +153,14 @@ test('component feedback stays on its buttons, shows one result, and restores fo
   assert.ok(r.updateFailed.failureLines.includes('操作未完成：fixture package refused'));
 
   assert.equal(r.persistentErrorInline, false, 'catalog error stays available without a raw inline message');
-  assert.equal(r.statusDetails.noticeTitle, 'Magpie状态');
-  assert.equal(r.statusDetails.noticeBody, 'Magpie状态：fixture catalog is unavailable');
+  assert.equal(r.statusDetails.noticeTitle, 'Magpie 状态');
+  assert.equal(r.statusDetails.noticeBody, 'Magpie 状态：fixture catalog is unavailable');
   assert.equal(r.statusDetails.modalVisible, false);
   assert.equal(r.refreshed.busy, null);
   assert.equal(r.refreshed.sameButton, true, 'refresh keeps its static control');
   assert.equal(r.calls.filter(call => call.op === 'component-list' && call.refresh).length, 1, 'duplicate refresh is not issued');
 
-  assert.match(r.uninstallReading.loadingLabel, /读取Magpie状态/);
+  assert.match(r.uninstallReading.loadingLabel, /读取 Magpie 状态/);
   assert.equal(r.uninstallReading.noticeVisible, false);
   assert.equal(r.uninstallReading.controls.every(button => button.disabled), true, 'preflight locks conflicting actions before confirmation');
   assert.equal(r.uninstallConfirm.modalVisible, true);
@@ -169,7 +169,7 @@ test('component feedback stays on its buttons, shows one result, and restores fo
   assert.equal(r.uninstallCancelled.modalVisible, false);
   assert.equal(r.uninstallCancelled.controls.every(button => !button.disabled), true);
   assert.equal(r.keepDataConfirm.modalVisible, true);
-  assert.equal(r.keepDataConfirm.confirmTitle, '是否同时删除 Magpie 配置？');
+  assert.equal(r.keepDataConfirm.confirmTitle, '同时删除 Magpie 的配置？');
   assert.equal(r.keepDataConfirm.cancelHidden, false);
   const uninstall = r.calls.filter(call => call.op === 'component-uninstall');
   assert.equal(uninstall.length, 1);
@@ -226,7 +226,7 @@ test('home uses one guarded start action and hides stale diagnostics throughout 
   assert.equal(r.stopping.stopDisabled, true);
   assert.match(r.stopping.stopText, /^关闭(中…?)?$/, 'the stop button shows its pending step');
   assert.equal(r.stopping.stopBusy, 'true');
-  assert.match(r.stopping.stopLabel, /正在关闭/);
+  assert.match(r.stopping.stopLabel, /正在停止/);
   assert.equal(r.stopping.startHidden, true);
   assert.equal(r.stopped.startDisabled, false);
   assert.equal(r.stopped.startHidden, false);
@@ -236,14 +236,14 @@ test('home uses one guarded start action and hides stale diagnostics throughout 
   }
   assert.ok(r.layouts[1].width < r.layouts[0].width, 'zoom changes actual viewport geometry');
   assert.equal(r.degraded.stopHidden, false, 'a start that skipped a built-in is still running');
-  assert.match(r.degraded.status, /部分组件未加载，详见启动诊断/);
+  assert.match(r.degraded.status, /部分组件未加载，详见诊断/);
   assert.equal(r.degraded.diagnosticsHidden, false);
   assert.equal(r.degraded.diagnosticsOpen, false);
   assert.deepEqual(r.degraded.errorToasts, [], 'a skipped built-in raises no popup');
   assert.equal(r.degraded.modalHidden, true);
   assert.doesNotMatch(r.degraded.homeVisibleText, /missing-source/, 'the reason stays in the folded diagnostics');
   assert.match(r.degradedOpen.detail, /用量统计（missing-source:node_modules:zod）/);
-  assert.match(r.degradedOpen.detail, /其余功能不受影响/);
+  assert.match(r.degradedOpen.detail, /其余功能正常/);
   assert.equal(r.degradedOpen.recoveryListHidden, true, 'no user-plugin list for a built-in skip');
 });
 

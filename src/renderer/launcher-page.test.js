@@ -184,7 +184,7 @@ test('plugin import distinguishes a retained target, local paths and unconfirmed
   assert.equal(items.querySelectorAll('input').filter(b => b.disabled).length, 2);
   const text = context.summarizeImport({ ok: false, credentials: [{ ref: 'LAB', status: 'missing' }],
     plugins: [{ name: 'another', status: 'failed', error: 'installer-no-result' }] });
-  assert.match(text, /another：安装程序没有确认安装结果/);
+  assert.match(text, /another：安装程序未确认安装结果，请检查安装是否完成/);
   assert.match(text, /可复制的凭据：LAB/);
 });
 
@@ -197,8 +197,8 @@ test('import result shows the blocking cause once before counts, not a private p
     credentials: [{ ref: 'LAB', status: 'failed', error }],
   });
   assert.match(summary, /^共 2 项失败/);
-  assert.equal(summary.split('密钥文件被占用').length, 2);
-  assert.ok(summary.indexOf('密钥文件') < summary.indexOf('会话 已复制'));
+  assert.equal(summary.split('凭据文件被占用').length, 2);
+  assert.ok(summary.indexOf('凭据文件') < summary.indexOf('会话 已复制'));
   assert.match(summary, /附件：已合并/);
   assert.doesNotMatch(summary, /EPERM|.credentials|copied/);
 });
@@ -354,7 +354,7 @@ test('summarizeImport and importProgressText keep their user-facing shapes', () 
   assert.match(summary, /会话 已复制 1 · 跳过 1/);
   assert.match(summary, /共 1 项失败/);
   assert.match(summary, /p：denied/);
-  assert.equal(context.importProgressText({ phase: 'sessions', done: 2, total: 5, rel: 'a/b' }), '正在导入会话 2/5：a/b');
+  assert.equal(context.importProgressText({ phase: 'sessions', done: 2, total: 5, rel: 'a/b' }), '正在导入 会话 2/5：a/b');
   assert.equal(context.importProgressText({ phase: 'done' }), '导入完成。');
 });
 
@@ -739,9 +739,9 @@ test('Slim mode hides #opt-quit, updates #opt-auto copy, and omits quitAfterStar
   fireDOMContentLoaded();
   await flush();
   const quitRow = doc.getElementById('opt-quit').closest('.switch-row');
-  const autoDesc = doc.getElementById('opt-auto').closest('.switch-row').querySelector('.switch-desc');
+  const autoTip = doc.getElementById('opt-auto').closest('.switch-row').querySelector('[data-info-tip]');
   assert.equal(quitRow.hidden, true);
-  assert.match(autoDesc.textContent, /仅保存于启动器/);
+  assert.equal(autoTip.getAttribute('data-info-tip-text-key'), 'launcher.settings.autoStartInfoSlim');
   assert.equal(doc.getElementById('row-opt-tray').hidden, false);
 
   doc.getElementById('opt-auto').checked = false;

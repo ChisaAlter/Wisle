@@ -270,7 +270,7 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
           }`}
           data-bot-live-strip-deck-trigger="true"
           aria-expanded={deckOpen}
-          title={zh ? '切换任务面板' : 'Toggle Task Deck'}
+          title={zh ? '切换任务面板' : 'Toggle task deck'}
           onClick={toggleDeck}
         >
           <span
@@ -332,7 +332,7 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
               className="dsh-td-ws-dropdown-item"
               onClick={() => void handleSelectWorkspace(null)}
             >
-              <span className="dsh-td-ellipsis">{zh ? '取消默认工作区绑定' : 'Unbind default workspace'}</span>
+              <span className="dsh-td-ellipsis">{zh ? '取消默认绑定' : 'Clear default'}</span>
             </button>
           )}
           <div className="dsh-td-ws-dropdown-sep" role="separator" />
@@ -346,7 +346,7 @@ export function BotLiveStrip({ sessionId, botId, ctx }: BotLiveStripProps) {
             }}
           >
             <IconSettings size={13} />
-            <span className="dsh-td-ellipsis">{zh ? '管理授权工作区…' : 'Manage workspaces…'}</span>
+            <span className="dsh-td-ellipsis">{zh ? '管理工作区…' : 'Manage workspaces…'}</span>
           </button>
         </div>,
         document.body,

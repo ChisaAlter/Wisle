@@ -170,7 +170,7 @@ export function BotContextMenu({
       ? (zh ? '正在切换运行环境…' : 'Switching host…')
       : isCloudBot
         ? (zh ? '切换回本机' : 'Switch back to local')
-        : (zh ? '切换到云端沙箱' : 'Switch to cloud sandbox');
+        : (zh ? '切换到云端' : 'Switch to cloud');
 
   return (
     <AccessibleMenu
@@ -248,7 +248,7 @@ export function BotContextMenu({
             </span>
           </div>
           <div className="dsh-bots-menu-info-hint">
-            {tr('bots.row.peerManageHint', zh ? '仅可在源设备切换宿主或移除' : 'Host switch & remove are managed on the source device')}
+            {tr('bots.row.peerManageHint', zh ? '仅可在来源设备切换运行位置或移除' : 'Switch run location or remove only on the source device')}
           </div>
         </div>
       )}
@@ -337,7 +337,7 @@ export function BotContextMenu({
             void botsStore.copyToClipboard(bot.homePath).then((ok) => {
               if (ok) {
                 botsStore.pushToast({
-                  message: zh ? '已复制队友路径' : 'Copied bot path',
+                  message: zh ? '已复制队友路径' : 'Copied teammate path',
                   tone: 'success',
                 }, 2500);
               }
@@ -435,24 +435,24 @@ export function BotSidebarCard({
     if (pendingReconcileOutboundCount > 0) {
       return {
         text: zh
-          ? `${pendingReconcileOutboundCount} 条外发结果待对账（已暂停重发）`
-          : `${pendingReconcileOutboundCount} outbound send(s) pending reconcile (retry paused)`,
+          ? `${pendingReconcileOutboundCount} 条外发待确认（已暂停重发）`
+          : `${pendingReconcileOutboundCount} outbound sends pending (retry paused)`,
         tone: 'attention' as const,
       };
     }
     if (pendingDraftCount > 0 && pendingConflictCount > 0) {
       return {
         text: zh
-          ? `${pendingDraftCount} 条草稿待同步 · ${pendingConflictCount} 处冲突待和解`
-          : `${pendingDraftCount} draft(s) · ${pendingConflictCount} conflict(s) to reconcile`,
+          ? `${pendingDraftCount} 条草稿待同步 · ${pendingConflictCount} 处冲突`
+          : `${pendingDraftCount} drafts to sync · ${pendingConflictCount} conflicts`,
         tone: 'attention' as const,
       };
     }
     if (pendingConflictCount > 0) {
       return {
         text: zh
-          ? `${pendingConflictCount} 处内容冲突待和解`
-          : `${pendingConflictCount} conflict(s) to reconcile`,
+          ? `${pendingConflictCount} 处内容冲突待解决`
+          : `${pendingConflictCount} content conflicts to resolve`,
         tone: 'attention' as const,
       };
     }
@@ -466,7 +466,7 @@ export function BotSidebarCard({
     }
     if (isReconcilePending) {
       return {
-        text: zh ? '离线改动待和解' : 'Offline changes pending reconcile',
+        text: zh ? '离线改动待处理' : 'Offline changes pending resolution',
         tone: 'attention' as const,
       };
     }
@@ -835,7 +835,7 @@ export function BotSidebarCard({
                 data-collapsed={collapsed ? 'true' : 'false'}
                 data-has-signal={foldSignal ? 'true' : 'false'}
                 aria-expanded={!collapsed}
-                aria-label={collapsed ? (zh ? '展开对话' : 'Expand chats') : (zh ? '收起对话' : 'Collapse chats')}
+                aria-label={collapsed ? (zh ? '展开会话' : 'Expand sessions') : (zh ? '收起会话' : 'Collapse sessions')}
                 onClick={(e) => {
                   e.stopPropagation();
                   botsStore.toggleBotCollapsed(bot.id);

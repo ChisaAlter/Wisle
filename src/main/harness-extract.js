@@ -135,11 +135,14 @@ function packagedPinPath() {
 function readPackagedPin() {
   const file = packagedPinPath();
   if (!fs.existsSync(file)) {
-    throw new Error('安装包缺少 vendor/harness-upstream.json');
+    throw Object.assign(new Error('安装包不完整，请重新下载安装包。'), { detail: `missing ${file}` });
   }
-  const pin = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let pin;
+  try { pin = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
+    throw Object.assign(new Error('安装包不完整，请重新下载安装包。'), { detail: `${file}: ${error instanceof Error ? error.message : String(error)}`, cause: error });
+  }
   if (!pin || typeof pin.sha !== 'string' || !pin.sha || typeof pin.npm !== 'string' || !pin.npm) {
-    throw new Error('安装包 harness-upstream.json 无效');
+    throw Object.assign(new Error('安装包不完整，请重新下载安装包。'), { detail: `invalid ${file}` });
   }
   return pin;
 }
@@ -181,7 +184,7 @@ async function readPackagedRuntimeIdentity(pin, archive, signal) {
   const archiveBytes = (await fsp.stat(archive)).size;
   const manifest = await readRuntimeArchiveIdentity(archive);
   if (manifest && manifest.archiveBytes !== archiveBytes) {
-    throw new Error('运行时归档大小与摘要不一致，请重新下载安装包');
+    throw new Error('安装包文件已损坏，请重新下载安装包。');
   }
   // Modern builds carry a tiny build-time digest. Legacy layouts stream the
   // archive; their old stamps lack the digest and refresh once before reuse.
@@ -239,7 +242,7 @@ function tarCommand(platform = process.platform) {
 }
 
 function extractionCancelled() {
-  return Object.assign(new Error('已取消运行时准备'), { code: 'DSH_CANCELLED' });
+  return Object.assign(new Error('已取消启动准备'), { code: 'DSH_CANCELLED' });
 }
 
 function runTar(args, { signal, log = () => {}, spawn: spawnChild = spawn,
@@ -260,7 +263,7 @@ function runTar(args, { signal, log = () => {}, spawn: spawnChild = spawn,
       child.kill('SIGKILL');
     };
     const onAbort = () => stop(extractionCancelled());
-    const deadline = setTimeout(() => stop(Object.assign(new Error('运行时解压超时。请检查磁盘空间和系统安全软件提示，再重试；现有运行时已保留。'), { code: 'ETIMEDOUT' })), timeoutMs);
+    const deadline = setTimeout(() => stop(Object.assign(new Error('启动组件解压超时。请检查磁盘空间和安全软件提示后重试；现有组件已保留。'), { code: 'ETIMEDOUT' })), timeoutMs);
     const heartbeat = setInterval(() => log(`正在解压运行时，已用时 ${Math.floor((Date.now() - started) / 1000)} 秒；大量文件在慢速磁盘上可能需要数分钟…`), heartbeatMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) onAbort();
@@ -277,7 +280,7 @@ function runTar(args, { signal, log = () => {}, spawn: spawnChild = spawn,
         resolve();
         return;
       }
-      reject(new Error(stderr.trim() || `tar 退出码 ${code}`));
+      reject(Object.assign(new Error('解压失败，请重试或重新安装 Wisle。'), { detail: stderr.trim() || `tar exit code ${code}` }));
     });
   });
 }
@@ -311,7 +314,7 @@ async function prepareRuntimeLinks(root, { signal, log, remove = false }) {
   let completed = 0;
   let total = 0;
   const started = Date.now();
-  const label = remove ? '正在清理临时运行时链接' : '正在检查并恢复运行时链接';
+  const label = remove ? '正在清理临时启动文件' : '正在检查并恢复启动文件';
   const heartbeat = setInterval(() => {
     log(`${label}：${completed}/${total}，已用时 ${Math.floor((Date.now() - started) / 1000)} 秒…`);
   }, 5000);
@@ -361,10 +364,10 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
       return fallbackInstalled;
     }
     if (hasBuiltHarness(dest)) {
-      log('安装包缺少运行时归档 deepseek-harness.tar，降级复用已解压的运行时。建议重新安装。');
+      log('安装包不完整，请重新下载安装包。降级复用已解压的运行时。');
       return dest;
     }
-    throw new Error('安装包缺少运行时归档 deepseek-harness.tar');
+    throw Object.assign(new Error('安装包不完整，请重新下载安装包。'), { detail: `missing ${archive}` });
   }
   const builtInstalled = installedPackagedHarnessRoot();
   if (builtInstalled) {
@@ -377,7 +380,7 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
   if (packaged.needsVerification) {
     log('正在校验安装包运行时归档…');
     if (await hashRuntimeArchive(archive, { signal }) !== identity.archiveSha256) {
-      throw new Error('运行时归档校验失败，请重新下载安装包');
+      throw Object.assign(new Error('安装包文件验证失败，请重新下载安装包。'), { detail: `digest mismatch: ${archive}` });
     }
   }
   log(`正在准备运行时到 ${dest}（首次或更新后需要解压）…`);
@@ -389,7 +392,7 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
     if (signal?.aborted) throw extractionCancelled();
     log('解压完成，正在恢复运行时链接并校验文件…');
     await prepareRuntimeLinks(staging, { signal, log });
-    if (!hasBuiltHarness(staging)) throw new Error('运行时解压不完整，请重新下载安装包');
+    if (!hasBuiltHarness(staging)) throw new Error('启动组件解压不完整，请重新下载安装包。');
     // Windows junctions contain absolute paths: validate in staging, remove,
     // then recreate at the final location before stamping the runtime.
     await prepareRuntimeLinks(staging, { signal, log, remove: true });

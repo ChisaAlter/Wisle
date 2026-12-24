@@ -122,7 +122,7 @@ test('an update proxy must be a bare plain HTTP host and port', () => {
   assert.deepEqual(parseUpdateProxy('[::1]:7890'), { host: '::1', port: 7890, url: 'http://[::1]:7890' });
   for (const bad of ['socks5://127.0.0.1:1080', 'https://proxy.lan:443', 'http://user:pass@proxy.lan:8080',
     '127.0.0.1', 'http://proxy.lan:0', 'http://proxy.lan:8080/path', 'http://proxy.lan:8080?x=1', '::::', 'http://']) {
-    assert.throws(() => normalizeUpdateProxy(bad), /更新代理/, bad);
+    assert.throws(() => normalizeUpdateProxy(bad), /更新代理|主机和端口/, bad);
   }
 });
 
@@ -135,7 +135,7 @@ test('an update proxy replaces the system decision and an invalid one changes no
   assert.ok(agent instanceof TunnelAgent);
   assert.deepEqual({ host: agent.proxy.host, port: agent.proxy.port }, { host: '127.0.0.1', port: 7890 });
   assert.equal(await agentFor('http://plain.example.test/x'), null, 'only https goes through the tunnel');
-  await assert.rejects(setUpdateProxy('socks5://127.0.0.1:1080'), /仅支持普通 HTTP/);
+  await assert.rejects(setUpdateProxy('socks5://127.0.0.1:1080'), /更新代理仅支持 HTTP 代理/);
   assert.equal(hasUpdateProxy(), true, 'the previous proxy stays in force');
   assert.equal((await agentFor('https://github.com/x')).proxy.port, 7890);
   await setUpdateProxy('');
@@ -172,7 +172,7 @@ test('inside Electron the update proxy is set on the updater session and its fai
   netError = 'net::ERR_PROXY_CONNECTION_FAILED';
   await assert.rejects(systemFetch('https://example.test/a'), (error) => {
     assert.equal(error.code, 'ERR_UPDATE_PROXY');
-    assert.match(error.message, /无法通过更新代理 http:\/\/127\.0\.0\.1:7890 连接/);
+    assert.match(error.message, /无法连接更新代理 http:\/\/127\.0\.0\.1:7890/);
     assert.doesNotMatch(error.message, /net::/);
     return true;
   });

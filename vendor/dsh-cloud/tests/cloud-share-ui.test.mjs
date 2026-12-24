@@ -597,13 +597,36 @@ test('bundled UI renders WorkspaceRowBadge, duplicate device suffix, workspace e
   const triggerBtn = findAll(closedLauncher, (n) => n.props?.['data-cloud-launcher'])[0];
   triggerBtn.props.onClick();
   const openLauncher = renderTree(Launcher, { wide: true, openSettings: (sec) => openedSections.push(sec), t }, { preserveHooks: true });
-  const shareStatusBtn = findAll(openLauncher, (n) => n.props?.['data-cloud-launcher-share'] === 'true')[0];
-  assert.ok(shareStatusBtn, 'expected compact cloud share status row in launcher');
-  assert.equal(textOf(shareStatusBtn), '本机云端共享：已开启 · 1 台设备在线');
+  const shareMenuItem = findAll(openLauncher, (n) => n.props?.role === 'menuitem' && n.props['data-menu-id'] === 'cloud-share-status')[0];
+  assert.ok(shareMenuItem, 'expected clickable cloud share item in launcher');
+  assert.match(textOf(shareMenuItem), /云端共享/);
+  assert.match(textOf(shareMenuItem), /已开启/);
+  assert.equal(findAll(openLauncher, (n) => n.props['data-menu-id'] === 'cloud-share-status').length, 1);
+  // Current device is excluded and there are no other online devices -> no extra device count line.
+  assert.equal(findAll(openLauncher, (n) => n.props['data-menu-label'] === 'cloud-share-other-devices').length, 0);
   const menuItemIds = findAll(openLauncher, (n) => n.props?.role === 'menuitem').map((n) => n.props['data-menu-id']);
-  assert.deepEqual(menuItemIds, ['settings', 'account-open']);
-  shareStatusBtn.props.onClick();
+  assert.deepEqual(menuItemIds, ['cloud-share-status', 'settings', 'account-open']);
+  shareMenuItem.props.onClick();
   assert.deepEqual(openedSections, ['account']);
+
+  // Other online devices (current device excluded) append a device line only while sharing is enabled.
+  cloudState.devices = [
+    ...duplicateDevices,
+    { deviceId: 'dev-3', machineId: 'mch_0000000000000000000000000000c4f0', name: 'Office Mac', online: true },
+  ];
+  cloudState.cloudShare.enabled = true;
+  const reopenTrigger = findAll(openLauncher, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
+  reopenTrigger.props.onClick();
+  const openWithOther = renderTree(Launcher, { wide: true, openSettings: (sec) => openedSections.push(sec), t }, { preserveHooks: true });
+  const otherLine = findAll(openWithOther, (n) => n.props['data-menu-label'] === 'cloud-share-other-devices')[0];
+  assert.ok(otherLine, 'expected other-online-devices line');
+  assert.equal(textOf(otherLine), '其他 1 台设备在线');
+  assert.equal(textOf(findAll(openWithOther, (n) => n.props['data-menu-id'] === 'cloud-share-status')[0]), '云端共享已开启');
+
+  cloudState.cloudShare.enabled = false;
+  const openShareOff = renderTree(Launcher, { wide: true, openSettings: (sec) => openedSections.push(sec), t }, { preserveHooks: true });
+  assert.equal(findAll(openShareOff, (n) => n.props['data-menu-label'] === 'cloud-share-other-devices').length, 0);
+  assert.equal(textOf(findAll(openShareOff, (n) => n.props['data-menu-id'] === 'cloud-share-status')[0]), '云端共享未开启');
 });
 
 test('mergeCloudState ingests Wave 1B cloudShareState / preventSuspendWhenSharing / online aliases', () => {

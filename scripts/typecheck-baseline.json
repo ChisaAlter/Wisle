@@ -3475,7 +3475,7 @@
         "Property 'isPackaged' does not exist on type '{}'.": 2,
         "Property 'loadConfig' does not exist on type '{}'.": 2,
         "Property 'message' does not exist on type 'never'.": 2,
-        "Property 'message' does not exist on type '{ fired: boolean; code: null; failed: boolean; }'.": 2,
+        "Property 'message' does not exist on type '{ fired: boolean; code: null; failed: boolean; }'.": 1,
         "Property 'message' does not exist on type '{}'.": 1,
         "Property 'name' does not exist on type '{}'.": 1,
         "Property 'peerBody' does not exist on type '{}'.": 1,
@@ -5832,8 +5832,7 @@
         "'before' is possibly 'null'.": 1
       },
       "TS2322": {
-        "Type 'number' is not assignable to type 'null'.": 1,
-        "Type '{ ok: boolean; reason: string; message: string; }' is not assignable to type '{ ok: true; installer: string; differential: boolean; version: string; } | { ok: false; reason: string; }'.": 4
+        "Type 'number' is not assignable to type 'null'.": 1
       },
       "TS2339": {
         "Property 'CancellationToken' does not exist on type 'object'.": 1,
@@ -5857,8 +5856,7 @@
         "Property 'signal' does not exist on type '{}'.": 2
       },
       "TS2353": {
-        "Object literal may only specify known properties, and 'downloadPercent' does not exist in type '{ ok: true; installer: string; differential: boolean; version: string; }'.": 1,
-        "Object literal may only specify known properties, and 'message' does not exist in type '{ ok: false; reason: string; }'.": 5
+        "Object literal may only specify known properties, and 'downloadPercent' does not exist in type '{ ok: true; installer: string; differential: boolean; version: string; }'.": 1
       },
       "TS2739": {
         "Type '{}' is missing the following properties from type '{ expectedCheck: object; timeoutMs: number; }': expectedCheck, timeoutMs": 1
@@ -5931,7 +5929,6 @@
         "Property 'expectedCheck' does not exist on type '{}'.": 1,
         "Property 'keepPartial' does not exist on type '{}'.": 1,
         "Property 'maxAttempts' does not exist on type '{}'.": 1,
-        "Property 'message' does not exist on type '{ ok: false; reason: string; }'.": 1,
         "Property 'onInstallerLaunch' does not exist on type '{}'.": 2,
         "Property 'openPath' does not exist on type '{}'.": 1,
         "Property 'platform' does not exist on type '{}'.": 1,
@@ -7948,9 +7945,6 @@
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 'text' implicitly has an 'any' type.": 1,
         "Parameter 'uploadTarget' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'label' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/SafeToast.js": {
@@ -8078,8 +8072,7 @@
     "vendor/dsh-cloud/client-src/harness-rpc-backend.js": {
       "TS7006": {
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'channel' implicitly has an 'any' type.": 4,
-        "Parameter 'cleanEndpoint' implicitly has an 'any' type.": 1,
+        "Parameter 'channel' implicitly has an 'any' type.": 3,
         "Parameter 'code' implicitly has an 'any' type.": 1,
         "Parameter 'endpoint' implicitly has an 'any' type.": 4,
         "Parameter 'envelope' implicitly has an 'any' type.": 1,

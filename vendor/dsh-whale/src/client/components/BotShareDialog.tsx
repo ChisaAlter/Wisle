@@ -79,8 +79,8 @@ const FALLBACK_RULES: Array<{
     rule: 'hidden-control-chars',
     severity: 'block',
     re: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u,
-    zhReason: '检测到不可见控制字符或双向文本混淆字符（可能用于隐藏恶意指令）',
-    enReason: 'Hidden control or bidi override characters detected',
+    zhReason: '检测到不可见或双向混淆字符，可能用于隐藏恶意指令。',
+    enReason: 'Hidden control or bidi override characters detected; may hide malicious instructions.',
   },
   {
     rule: 'private-key-block',
@@ -93,15 +93,15 @@ const FALLBACK_RULES: Array<{
     rule: 'secret-token',
     severity: 'block',
     re: /\b(sk-[\w-]{12,}|sk-ant-[\w-]{12,}|xox[abprs]-[\w-]{10,}|gh[opsu]_[\w]{16,}|github_pat_\w{16,}|AKIA[0-9A-Z]{16}|AIza[\w-]{28,})/,
-    zhReason: '检测到疑似明文 API Key / Token 凭据',
-    enReason: 'Plaintext API key or token detected',
+    zhReason: '检测到疑似明文 API 密钥或访问令牌',
+    enReason: 'Plaintext API key or access token detected',
   },
   {
     rule: 'pipe-to-shell',
     severity: 'warn',
     re: /\b(curl|wget|fetch|iwr|irm)\b[^\n|]{0,200}\|\s*(sh|bash|zsh|fish|pwsh|powershell|python|node)\b/i,
-    zhReason: '包含从远程下载并直接通过管道执行脚本的命令',
-    enReason: 'Downloads and pipes remote content straight into a shell',
+    zhReason: '包含从远程下载并直接执行脚本的命令',
+    enReason: 'Downloads and runs remote scripts directly in a shell',
   },
   {
     rule: 'sudo-privilege',
@@ -310,7 +310,7 @@ export function SecurityScanPanel({ report }: { report: SecurityScanReport }) {
       {report.blockers.length > 0 && (
         <div className="dsh-bots-scan-group">
           <div className="dsh-bots-scan-group-title" data-severity="block">
-            {zh ? '阻断项（必须先处理才可继续）' : 'Blockers (must be resolved)'}
+            {zh ? '阻断项（需先处理）' : 'Blockers (must resolve first)'}
           </div>
           <ul className="dsh-bots-scan-list">
             {report.blockers.map((item) => (
@@ -332,7 +332,7 @@ export function SecurityScanPanel({ report }: { report: SecurityScanReport }) {
       {report.warnings.length > 0 && (
         <div className="dsh-bots-scan-group">
           <div className="dsh-bots-scan-group-title" data-severity="warn">
-            {zh ? '风险警告（请逐条审阅确认）' : 'Risk warnings (review carefully)'}
+            {zh ? '风险警告（请逐条审阅）' : 'Risk warnings (review each)'}
           </div>
           <ul className="dsh-bots-scan-list">
             {report.warnings.map((item) => (
@@ -437,7 +437,7 @@ function tryParsePackageText(rawText: string, locale: 'zh-CN' | 'en-US'): {
       review: null,
       error: locale === 'zh-CN'
         ? '无效的队友分享包 JSON 格式，请检查粘贴内容。'
-        : 'Invalid bot package JSON. Check the pasted package content.',
+        : 'Invalid teammate package JSON. Check the pasted package content.',
     };
   }
 }
@@ -579,7 +579,7 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
         {loading ? (
           <div style={{ padding: 32, display: 'flex', justifyContent: 'center', gap: 8, color: 'var(--dsw-alias-label-tertiary)', fontSize: 13, lineHeight: '20px' }}>
             <IconSpinner size={15} />
-            <span>{zh ? '正在生成脱敏分享包并执行安全扫描…' : 'Preparing redacted share package…'}</span>
+            <span>{zh ? '正在生成分享包并扫描…' : 'Preparing and scanning package…'}</span>
           </div>
         ) : error ? (
           <div className="dsh-bots-error-text">{error}</div>
@@ -598,8 +598,8 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
                 <div style={{ fontSize: 14, lineHeight: '22px', fontWeight: 600 }}>{bot.name}</div>
                 <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' }}>
                   {zh
-                    ? '仅包含灵魂、技能、定时与工具声明，自动排除隐私记忆与密钥。'
-                    : 'Includes soul, skills, schedules, and tool specs; private memories and secrets are stripped.'}
+                    ? '仅包含人设、技能、定时与工具声明，自动排除隐私记忆与密钥。'
+                    : 'Includes persona, skills, schedules, and tool specs; private memories and secrets are stripped.'}
                 </div>
               </div>
             </div>
@@ -835,7 +835,7 @@ function ImportShareBody({
       <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' }}>
-            {zh ? '粘贴队友分享包 JSON 或选择 .json 文件' : 'Paste a bot package JSON or choose a .json file'}
+            {zh ? '粘贴队友分享包 JSON 或选择 .json 文件' : 'Paste a teammate package JSON or choose a .json file'}
           </span>
           <input
             ref={fileRef}
@@ -876,12 +876,12 @@ function ImportShareBody({
           <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">
             <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
               <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
-              <span>{zh ? '分享包内容已变更，请重新审阅' : 'Package content changed — please review again'}</span>
+              <span>{zh ? '分享包已变更，请重新审阅' : 'Package changed; review again'}</span>
             </div>
             <div className="dsh-bots-muted">
               {zh
-                ? '检测到正文或配置与上次审阅不一致，请展开检查下方文件并重新勾选确认。'
-                : 'The package changed since your last review. Inspect the files below and confirm again.'}
+                ? '正文或配置与上次审阅不同，请检查下方文件并重新确认。'
+                : 'Contents or settings changed since your last review. Check the files below and confirm again.'}
             </div>
           </div>
         )}
@@ -899,7 +899,7 @@ function ImportShareBody({
                 <input
                   type="text"
                   className="dsh-bots-input"
-                  aria-label={zh ? '导入队友名称' : 'Imported bot name'}
+                  aria-label={zh ? '导入队友名称' : 'Imported teammate name'}
                   value={customName}
                   maxLength={64}
                   onChange={(e) => setCustomName(e.target.value)}
@@ -918,7 +918,7 @@ function ImportShareBody({
             {review.files.length > 0 && (
               <div className="dsh-bots-file-review-list">
                 <div className="dsh-bots-field-label" style={{ marginBottom: 4 }}>
-                  {zh ? '将写入的人设、技能与记忆正文（点击展开审阅）' : 'Files to be written (click to inspect)'}
+                  {zh ? '将写入的文件（点击审阅）' : 'Files to be written (click to inspect)'}
                 </div>
                 {review.files.map((file) => {
                   const open = Boolean(expandedFiles[file.path]);
@@ -949,7 +949,7 @@ function ImportShareBody({
             {review.manifest.tools.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: 12, lineHeight: '18px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' }}>
-                  {zh ? '审核外部工具（需单独填写认证密钥）' : 'Review external tools (keys configured separately)'}
+                  {zh ? '外部工具（密钥需单独配置）' : 'External tools (keys configured separately)'}
                 </div>
                 {review.manifest.tools.map((tool) => {
                   const checked = selectedTools.includes(tool.id);
@@ -975,8 +975,8 @@ function ImportShareBody({
 
             <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' }}>
               {zh
-                ? `技能 ${review.manifest.skills.length} 项 · 定时计划 ${review.manifest.schedules.length} 项（默认关闭）`
-                : `${review.manifest.skills.length} skills · ${review.manifest.schedules.length} schedules (off by default)`}
+                ? `技能 ${review.manifest.skills.length} · 定时任务 ${review.manifest.schedules.length}（默认关闭）`
+                : `${review.manifest.skills.length} skills · ${review.manifest.schedules.length} scheduled tasks (off by default)`}
             </div>
 
             {!hasBlockers && currentDigest && (
@@ -1054,8 +1054,8 @@ export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotS
               <IconShare size={16} />
               <span id={titleId} className="dsh-bots-modal-title">
                 {mode === 'export'
-                  ? (locale === 'zh-CN' ? '分享大肥鱼队友' : 'Share bot')
-                  : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import bot package')}
+                  ? (locale === 'zh-CN' ? '分享大肥鱼队友' : 'Share teammate')
+                  : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import teammate package')}
               </span>
             </div>
             <button type="button" className="dsh-bots-icon-btn" disabled={busy} onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>

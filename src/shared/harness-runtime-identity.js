@@ -15,7 +15,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
  */
 
 function cancelled() {
-  return Object.assign(new Error('已取消运行时准备'), { code: 'DSH_CANCELLED' });
+  return Object.assign(new Error('已取消启动准备'), { code: 'DSH_CANCELLED' });
 }
 
 /**
@@ -51,7 +51,7 @@ async function readRuntimeArchiveIdentity(archive) {
   const manifest = JSON.parse(contents);
   if (!manifest || manifest.version !== 1 || !Number.isSafeInteger(manifest.archiveBytes)
       || manifest.archiveBytes < 0 || !SHA256.test(manifest.archiveSha256)) {
-    throw new Error('运行时归档摘要无效，请重新下载安装包');
+    throw new Error('安装包不完整或已损坏，请重新下载。');
   }
   return manifest;
 }

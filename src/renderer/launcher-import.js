@@ -61,11 +61,11 @@ const IMPORT_CATS = {
 
 /** @type {Record<string, string>} */
 const SETTING_LABELS = {
-  'invalid-settings': '设置文件无法解析',
+  'invalid-settings': '设置文件无法读取',
   'llm-deepseek': 'DeepSeek 模型与提供商',
   'llm-pi-ai': '自定义模型提供商',
   'agent-default-model': '默认模型',
-  'vision-fallback': '视觉回退模型',
+  'vision-fallback': '视觉备用模型',
   'ui-theme': '主题与外观',
   'agents-md': '全局指令 AGENTS.md',
 };
@@ -131,7 +131,7 @@ function syncImportSlimState() {
   if (lede) {
     lede.textContent = slim
       ? lt('launcher.import.previewLede', '仅预览 · 请在完整桌面端执行导入')
-      : lt('launcher.import.lede', '选择导入项（不修改原文件，不复制工作区）');
+      : lt('launcher.import.lede', '勾选导入项（不修改原文件）');
   }
   const note = $('import-slim-note');
   if (note) {
@@ -255,7 +255,7 @@ function sessionRowMeta(row) {
     notes.push('暂不支持');
   }
   if (row.compressedLog) {
-    notes.push('未解析压缩记录');
+    notes.push('部分压缩记录无法读取');
   }
   return notes.join(' · ');
 }
@@ -599,7 +599,7 @@ async function refreshImport(options = {}) {
         const base = skillSourceLabel(row.source);
         if (Array.isArray(row.sourceCollision) && row.sourceCollision.length > 1) {
           const peers = row.sourceCollision.filter((/** @type {any} */ id) => id !== row.id).join('、');
-          return `${base} · 同名冲突：与 ${peers} 写入同一目录，二者选其一`;
+          return `${base} · 与 ${peers} 同名冲突，请二选一`;
         }
         return base;
       },
@@ -618,7 +618,7 @@ async function refreshImport(options = {}) {
       meta: (/** @type {any} */ row) => {
         if (row.skipped) return pluginSkipLabel(row.reason);
         if (row.targetUnreadable) return IMPORT_FAILURE_LABELS['target-profile-unreadable'];
-        if (slimPackage) return '在完整桌面端中按名单重装';
+        if (slimPackage) return '请在完整桌面端重新安装所选插件';
         if (row.alreadyInstalled) {
           const dest = row.installedSpec ? `桌面：${row.installedSpec} · ` : '';
           return `${dest}来源：${row.spec} · 未勾选覆盖时保留桌面版本`;
@@ -640,9 +640,9 @@ async function refreshImport(options = {}) {
         row.transport || '',
         row.id,
         row.endpoint,
-        row.hasSecrets ? '含密钥（预览已遮罩）' : '',
+        row.hasSecrets ? '含密钥（预览中已隐藏）' : '',
       ].filter(Boolean).join(' · '),
-      marks: (/** @type {any} */ row) => (row.hasSecrets ? h('span', { class: 'badge' }, '密钥已遮罩') : null),
+      marks: (/** @type {any} */ row) => (row.hasSecrets ? h('span', { class: 'badge' }, '密钥已隐藏') : null),
       disabled: () => slimPackage,
       skipLabel: () => '',
       selections: savedSelections,

@@ -1181,6 +1181,13 @@ details.comp-manage[open] > summary svg,
   padding-right: 48px;
 }
 
+.switch-title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .switch-title {
   font-size: 14px;
   font-weight: 400;

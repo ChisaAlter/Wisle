@@ -80,14 +80,14 @@ function parseUpdateProxy(value) {
   try {
     url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
   } catch {
-    throw new Error('更新代理地址无效，请填写 http://主机:端口，例如 http://127.0.0.1:7890');
+    throw new Error('更新代理无效，请填 http://主机:端口（如 http://127.0.0.1:7890）。');
   }
-  if (url.protocol !== 'http:') throw new Error('更新代理仅支持普通 HTTP 代理（暂不支持 SOCKS 或 HTTPS 代理）');
+  if (url.protocol !== 'http:') throw new Error('更新代理仅支持 HTTP 代理，不支持 SOCKS 或 HTTPS。');
   if (url.username || url.password) throw new Error('更新代理暂不支持用户名和密码');
-  if (url.pathname !== '/' || url.search || url.hash) throw new Error('更新代理仅需填写主机和端口，例如 http://127.0.0.1:7890');
+  if (url.pathname !== '/' || url.search || url.hash) throw new Error('仅需填主机和端口，如 http://127.0.0.1:7890。');
   // URL drops the scheme's default port, so ":80" must be recognised from the text.
   const port = url.port || (/:0*80\/?$/.test(text) ? '80' : '');
-  if (!url.hostname || !port || Number(port) < 1) throw new Error('更新代理需要同时填写主机和端口，例如 http://127.0.0.1:7890');
+  if (!url.hostname || !port || Number(port) < 1) throw new Error('请同时填主机和端口，如 http://127.0.0.1:7890。');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   return { host, port: Number(port), url: `http://${host.includes(':') ? `[${host}]` : host}:${port}` };
 }
@@ -138,7 +138,7 @@ function explainUpdateProxyFailure(error) {
   const detail = /** @type {Error & {code?: string, proxyFailure?: boolean}} */ (error);
   if (detail.code === 'ERR_UPDATE_PROXY') return error;
   if (!detail.proxyFailure && !PROXY_NET_ERROR.test(String(error.message || ''))) return error;
-  return Object.assign(new Error(`无法通过更新代理 ${updateProxy.url} 连接，请确认代理正在运行且无需登录，或清空「更新代理」以跟随系统代理`),
+  return Object.assign(new Error(`无法连接更新代理 ${updateProxy.url}，请确认代理已运行且免密，或清空以使用系统代理。`),
     { code: 'ERR_UPDATE_PROXY', cause: error });
 }
 
@@ -188,14 +188,15 @@ class TunnelAgent extends https.Agent {
       agent: false,
     });
     connect.setTimeout(CONNECT_TIMEOUT_MS, () => {
-      connect.destroy(Object.assign(new Error('代理连接超时'), { code: 'ETIMEDOUT' }));
+      connect.destroy(Object.assign(new Error('代理连接超时，请检查代理后重试。'), { code: 'ETIMEDOUT' }));
     });
     connect.once('connect', (response, socket) => {
       connect.setTimeout(0);
       if (response.statusCode !== 200) {
         socket.destroy();
-        finish(Object.assign(new Error(`代理拒绝建立连接（HTTP ${response.statusCode}）`), {
+        finish(Object.assign(new Error('代理拒绝连接，请检查代理配置。'), {
           code: response.statusCode === 407 ? 'ERR_PROXY_AUTH' : 'ERR_PROXY_TUNNEL',
+          detail: `HTTP ${response.statusCode}`,
         }));
         return;
       }

@@ -34,7 +34,7 @@ test('an absent legacy manifest is supported and malformed identities are reject
     { version: 1, archiveBytes: -1, archiveSha256: 'a'.repeat(64) },
     { version: 1, archiveBytes: 10, archiveSha256: 'not-a-sha256' }]) {
     fs.writeFileSync(path.join(root, RUNTIME_ARCHIVE_IDENTITY), JSON.stringify(manifest));
-    await assert.rejects(readRuntimeArchiveIdentity(archive), /归档摘要无效/);
+    await assert.rejects(readRuntimeArchiveIdentity(archive), /安装包不完整或已损坏/);
   }
 });
 

@@ -100,11 +100,11 @@ nodeTest('bot-host-display resolves restrained cloud badges, 4-char duplicate ho
   assert.equal(display.formatBotHomePathDisplay(localBot, localBot.homePath, [localBot], [], 'zh-CN'), '/Users/me/.dsh/bots/local');
   assert.equal(routing.botHostScopeOf(localBot), 'local');
 
-  // Cloud-sandbox bot renders `云端` (tooltip `云端沙箱`) and prefixed path
+  // Cloud-runtime bot renders `云端` (tooltip `云端运行`) and prefixed path
   const sandboxBadge = display.resolveBotSourceBadge(sandboxBot, [sandboxBot], [], 'zh-CN');
   assert.equal(sandboxBadge?.label, '云端');
-  assert.equal(sandboxBadge?.tooltip, '云端沙箱');
-  assert.equal(display.formatBotHomePathDisplay(sandboxBot, sandboxBot.homePath, [sandboxBot], [], 'zh-CN'), '云端沙箱: /home/sandbox/.dsh/bots/cloud');
+  assert.equal(sandboxBadge?.tooltip, '云端运行');
+  assert.equal(display.formatBotHomePathDisplay(sandboxBot, sandboxBot.homePath, [sandboxBot], [], 'zh-CN'), '云端运行: /home/sandbox/.dsh/bots/cloud');
   assert.equal(routing.botHostScopeOf(sandboxBot), 'cloud-sandbox:spc_hub');
 
   // Single unique peer hostname renders `云端 · MacBook Pro` (no suffix needed)
@@ -658,7 +658,7 @@ domTest('compiled client bundle renders host badges on all 3 missing surfaces, p
     const frameHost = document.getElementById('frame-host');
     const frameOfflineBanner = frameHost.querySelector('[data-dsh-bots-offline-banner="true"]');
     assert.ok(frameOfflineBanner, 'BotConversationFrame must show non-destructive offline banner');
-    assert.match(frameOfflineBanner.textContent || '', /已离线，上线后自动恢复/);
+    assert.match(frameOfflineBanner.textContent || '', /已离线，重新上线后会自动恢复连接/);
 
     // Peer A reconnects -> sidebar shows bot again, offline banner auto-clears, AND open peer/offline Bot session resyncs!
     hubPeerOnline = true;

@@ -47,7 +47,7 @@ function resolvePnpmEntry(options = {}) {
  */
 function desktopCliArgs(cli, args) {
   const pnpm = resolvePnpmEntry();
-  if (!pnpm) throw new Error('未找到桌面内置 pnpm。源码运行请安装项目依赖；安装包请重新安装当前版本。');
+  if (!pnpm) throw new Error('未找到桌面端内置的 pnpm。请重新安装当前版本；源码运行请先安装项目依赖。');
   const runner = path.join(__dirname, 'dsh-cli-runner.mjs')
     .replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
   return [runner, cli, pnpm, ...args];
@@ -194,7 +194,7 @@ function sleepLockWait(ms, signal) {
     return new Promise(resolve => setTimeout(() => resolve(undefined), ms));
   }
   if (signal.aborted) {
-    return Promise.reject(Object.assign(new Error('等待包锁已取消'), { name: 'AbortError' }));
+    return Promise.reject(Object.assign(new Error('已取消等待安装队列'), { name: 'AbortError' }));
   }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -203,7 +203,7 @@ function sleepLockWait(ms, signal) {
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
-      reject(Object.assign(new Error('等待包锁已取消'), { name: 'AbortError' }));
+      reject(Object.assign(new Error('已取消等待安装队列'), { name: 'AbortError' }));
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
@@ -302,7 +302,7 @@ async function withProfilePackageLock(profileDir, operation, options = {}) {
   let acquired = false;
   while (!acquired) {
     if (options.signal?.aborted) {
-      throw Object.assign(new Error('等待包锁已取消'), { name: 'AbortError' });
+      throw Object.assign(new Error('已取消等待安装队列'), { name: 'AbortError' });
     }
     let handle = null;
     try {
@@ -324,7 +324,7 @@ async function withProfilePackageLock(profileDir, operation, options = {}) {
         continue;
       }
       if (Date.now() >= deadline) {
-        throw Object.assign(new Error(`等待配置文件锁超时（${lockFile}）`), { code: 'FILE_LOCK_TIMEOUT' });
+        throw Object.assign(new Error('等待配置文件解锁超时，请关闭其他 Wisle 窗口后重试。'), { code: 'FILE_LOCK_TIMEOUT', detail: lockFile });
       }
       await sleepLockWait(Math.min(delayMs, Math.max(1, deadline - Date.now())), options.signal);
       delayMs = Math.min(maxDelayMs, delayMs * 2);

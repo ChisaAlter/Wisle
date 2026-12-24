@@ -297,7 +297,7 @@ export function HandToBotDialog({
 
             {bots.length === 0 ? (
               <div className="dsh-bots-empty" style={{ padding: '12px 8px' }}>
-                {zh ? '还没有已创建的大肥鱼队友，点击下方新建一位来接管此工作区。' : 'No teammates yet. Create one below to take over this workspace.'}
+                {zh ? '还没有大肥鱼队友，点击下方新建一位接管此工作区。' : 'No Whale Bots yet. Create one below to take over this workspace.'}
               </div>
             ) : filteredBots.length === 0 ? (
               <div className="dsh-bots-empty" style={{ padding: '12px 8px' }}>
@@ -383,7 +383,7 @@ export function HandToBotDialog({
                   {zh ? '新建大肥鱼队友来接管…' : 'Create a new teammate for this workspace…'}
                 </div>
                 <div className="dsh-bots-muted">
-                  {zh ? '自动带入当前工作区路径与目标说明' : 'Pre-fills this workspace path and goal'}
+                  {zh ? '自动带入工作区路径与目标说明' : 'Pre-fills this workspace path and goal'}
                 </div>
               </div>
             </button>}
@@ -396,7 +396,7 @@ export function HandToBotDialog({
           {/* Chat destination choice */}
           <div>
             <label className="dsh-bots-field-label">
-              {zh ? '承接会话方式' : 'Conversation'}
+              {zh ? '承接会话方式' : 'Session'}
             </label>
             <div className="dsh-bots-seg-group" role="group">
               <button
@@ -406,7 +406,7 @@ export function HandToBotDialog({
                 aria-pressed={chatTarget === 'home'}
                 onClick={() => setChatTarget('home')}
               >
-                {zh ? '在主对话中承接' : 'Use Home Chat'}
+                {zh ? '在主会话中承接' : 'Use main session'}
               </button>
               <button
                 type="button"
@@ -415,7 +415,7 @@ export function HandToBotDialog({
                 aria-pressed={chatTarget === 'new'}
                 onClick={() => setChatTarget('new')}
               >
-                {zh ? '新建支线对话' : 'Start new side chat'}
+                {zh ? '新建支线会话' : 'Start new side session'}
               </button>
             </div>
           </div>
@@ -433,8 +433,8 @@ export function HandToBotDialog({
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
               placeholder={zh
-                ? '例如：先检查当前未提交改动与测试状态，梳理风险点并给出下一步建议…'
-                : 'e.g. Inspect current changes, run tests, and report next steps…'}
+                ? '例如：检查未提交改动与测试状态，梳理风险并给出下一步建议…'
+                : 'e.g. Check uncommitted changes and tests, list risks, and suggest next steps…'}
             />
           </div>
 
@@ -445,8 +445,8 @@ export function HandToBotDialog({
               <IconSpinner size={14} />
               <span>
                 {zh
-                  ? `正在将工作区移交给「${selectedBot.name}」并发送首条交接指令…`
-                  : `Handing workspace to ${selectedBot.name} and starting session…`}
+                  ? `正在移交给「${selectedBot.name}」…`
+                  : `Handing over to ${selectedBot.name}…`}
               </span>
             </div>
           )}
@@ -457,7 +457,7 @@ export function HandToBotDialog({
               <IconAlertTriangle size={14} style={{ marginTop: 2, flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>
-                  {workspace.sessionId ? (zh ? '关联失败' : 'Could not link conversation') : (zh ? '移交失败，工作区未发生改动（已保持原样）' : 'Hand-off failed; workspace remains unchanged')}
+                  {workspace.sessionId ? (zh ? '关联会话失败' : 'Couldn’t link session') : (zh ? '移交失败，工作区未改动' : 'Hand-off failed; workspace unchanged')}
                 </div>
                 <div style={{ marginTop: 2, wordBreak: 'break-word' }}>{error}</div>
               </div>

@@ -52,7 +52,7 @@ test('paused offers resume; ready offers install now or later', () => {
   const ready = describe({ ...base, phase: 'ready' });
   assert.equal(ready.headline, 'v0.3.13 已准备好');
   assert.deepEqual(ready.actions.map((a) => a.label), ['稍后', '安装并重启']);
-  assert.equal(describe({ ...base, phase: 'ready', platform: 'darwin' }).actions[1].label, '打开安装映像');
+  assert.equal(describe({ ...base, phase: 'ready', platform: 'darwin' }).actions[1].label, '打开安装包');
 });
 
 test('a network failure explains itself and offers the other route and a resume', () => {
@@ -322,10 +322,10 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
-  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error');
   assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
-  assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
+  assert.equal(proxyError.textContent, '代理设置无效，请检查 HTTP 代理地址后重试。');
   assert.equal(notices.length, 0, 'proxy validation error uses persistent inline text instead of auto-dismissing toast');
 
   rejectProxy = false;
@@ -333,7 +333,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
-  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-describedby'), null);
   assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   assert.equal(proxyError.textContent, '');
@@ -354,7 +354,7 @@ test('describeCommandError cleans IPC prefixes and maps all commands to accurate
     ['install', undefined, 'install', /^未能启动安装程序：/, 'install', undefined],
     ['installVersion', 'v0.3.13', 'install', /^未能启动安装程序：/, 'installVersion', 'v0.3.13'],
     ['setRoute', 'github', 'setRoute', /^切换线路失败：/, 'setRoute', 'github'],
-    ['setAutoDownload', false, 'setAutoDownload', /^更新自动下载设置失败：/, 'setAutoDownload', false],
+    ['setAutoDownload', false, 'setAutoDownload', /^自动下载设置保存失败：/, 'setAutoDownload', false],
     ['pause', undefined, 'pause', /^暂停下载失败：/, 'pause', undefined],
     ['cancel', undefined, 'cancel', /^取消下载失败：/, 'cancel', undefined],
   ];
@@ -521,7 +521,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   assert.equal(byId.get('actions').children[0].disabled, true, 'keeps controls disabled during live push while pending');
 
   onPush({ ...initial, phase: 'verifying' });
-  assert.equal(byId.get('headline').textContent, '正在校验 v0.3.13');
+  assert.equal(byId.get('headline').textContent, '正在验证 v0.3.13');
 
   // If the command rejects after a push, the error still paints with the mapped 'download' operation and retry command.
   deferred.shift().reject(new Error("Error invoking remote method 'shell:update-center-command': Error: 下载连接中断"));
@@ -570,17 +570,17 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   assert.equal(proxy.disabled, false);
   assert.equal(proxy.value, 'socks5://127.0.0.1:1080', 'preserves rejected proxy value so the user can edit it');
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
-  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error');
   assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
-  assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
+  assert.equal(proxyError.textContent, '代理设置无效，请检查 HTTP 代理地址后重试。');
 
   // Clearing the invalid value while focused clears inline error without overwriting input on background push.
   proxy.focus();
   proxy.value = '';
   proxy.dispatch('input');
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
-  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-describedby'), null);
   assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   onPush({ ...initial, phase: 'checking' });
@@ -819,6 +819,6 @@ test('describe() and formatEta() render English copy with zero Chinese character
   );
   assert.deepEqual(
     describe({ ...base, phase: 'ready', platform: 'darwin' }, 'en').actions.map((a) => a.label),
-    ['Later', 'Open disk image'],
+    ['Later', 'Open installer'],
   );
 });

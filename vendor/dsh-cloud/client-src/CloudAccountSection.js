@@ -73,7 +73,6 @@ export function createCloudAccountSection({
         'div',
         null,
         h('h2', null, t('account.title')),
-        h('p', null, t('account.summary')),
         h('span', null, t('account.wisleTitle')),
         h('span', null, t('deepseek.title')),
         h('span', null, t('launcher.selfHosted')),
@@ -95,12 +94,11 @@ export function createCloudAccountSection({
     const SettingsPageHeader = Primitives.SettingsPageHeader;
 
     const headerEl = isComponentType(SettingsPageHeader)
-      ? h(SettingsPageHeader, { title: t('account.title'), description: t('account.summary') })
+      ? h(SettingsPageHeader, { title: t('account.title') })
       : h(
         'div',
         { className: 'dshc-pageHeader' },
         h('h2', { className: 'dshc-pageTitle' }, t('account.title')),
-        h('div', { className: 'dshc-pageSub' }, t('account.summary')),
       );
 
     const content = [

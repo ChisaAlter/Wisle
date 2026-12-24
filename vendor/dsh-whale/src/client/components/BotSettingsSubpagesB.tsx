@@ -17,7 +17,7 @@ import {
 import { BotConnectorsTab } from './BotConnectorsTab';
 import type { SubpageProps } from './BotSettingsSubpagesA';
 import { IconFileText, IconPlus, IconSearch, IconTrash } from './Icons';
-import { Button, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
+import { Button, InfoTip, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
 import { isImeComposing } from './bot-ui-helpers';
 
 export {
@@ -143,7 +143,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           }}
         />
         <SettingsSelect
-          aria-label={zh ? '记忆检索作用域' : 'Memory search scope'}
+          aria-label={zh ? '记忆搜索范围' : 'Memory search range'}
           variant="inline"
           size="sm"
           align="end"
@@ -152,7 +152,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
           value={searchScope}
           options={[
             { id: 'all', label: zh ? '全部' : 'All' },
-            { id: 'bot', label: zh ? '队友' : 'Bot' },
+            { id: 'bot', label: zh ? '队友' : 'Teammate' },
             { id: 'team', label: zh ? '团队' : 'Team' },
             { id: 'project', label: zh ? '项目' : 'Project' },
           ]}
@@ -188,7 +188,7 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
             </button>
           </div>
           {searchHits.length === 0 ? (
-            <div className="dsh-bots-muted">{zh ? '未命中相关记忆条目。' : 'No matching memories.'}</div>
+            <div className="dsh-bots-muted">{zh ? '没有找到匹配的记忆条目。' : 'No matching memories.'}</div>
           ) : (
             searchHits.map((hit, idx) => (
               <div key={hit.entryId ?? idx} className="dsh-bots-timeline-entry">
@@ -205,9 +205,14 @@ export function BotMemorySubpage({ bot }: SubpageProps) {
 
       <div className="dsh-bots-psection">
         <div className="dsh-bots-row">
-          <span className="dsh-bots-section-title">{zh ? '长期笔记' : 'Notes'}</span>
-          <span className="dsh-bots-muted">
-            {zh ? '长期笔记 · 上下文压缩后自动回读' : 'Durable notes · auto-reloaded after compaction'}
+          <span className="dsh-bots-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span>{zh ? '长期笔记' : 'Notes'}</span>
+            <InfoTip
+              subject={zh ? '长期笔记' : 'Notes'}
+              content={zh
+                ? '记录需要该队友长期记住的偏好、背景和规则（保存在本地 NOTES.md）。\n• 即使对话变长触发历史摘要，这里的内容也会自动重新载入，不会遗忘。'
+                : 'Store preferences, background, and rules this teammate should remember long-term (saved in NOTES.md).\n• Even when long conversations are summarized, these notes are reloaded automatically.'}
+            />
           </span>
         </div>
         <SettingsTextarea
@@ -371,7 +376,7 @@ export function BotWhoCanAskSubpage({ bot }: SubpageProps) {
                     }
                   }}
                 >
-                  {zh ? '批准加入白名单' : 'Approve'}
+                  {zh ? '批准加入' : 'Approve'}
                 </Button>
                 <Button
                   variant="outline"

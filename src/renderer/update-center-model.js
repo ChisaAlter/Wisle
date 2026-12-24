@@ -151,7 +151,7 @@
     const retry = arg !== undefined ? { id: commandId, arg } : { id: commandId };
     return {
       operation,
-      message: cleanErrorMessage(error) || '未知原因',
+      message: cleanErrorMessage(error) || '原因未知，请重试。',
       retry,
     };
   }
@@ -178,7 +178,7 @@
     if (error.operation === 'download') {
       const retryId = error.retry?.id || 'resume';
       const retryLabel = retryId === 'downloadFull'
-        ? tr('updateCenter.action.redownloadFull', '重新完整下载', undefined, locale)
+        ? tr('updateCenter.action.redownloadFull', '重新下载完整包', undefined, locale)
         : (error.canResume
           ? tr('updateCenter.action.resume', '继续下载', undefined, locale)
           : tr('updateCenter.action.redownload', '重新下载', undefined, locale));
@@ -229,17 +229,17 @@
       download: ['updateCenter.error.download', '下载未完成'],
       install: ['updateCenter.error.install', '未能启动安装程序'],
       setRoute: ['updateCenter.error.setRoute', '切换线路失败'],
-      setAutoDownload: ['updateCenter.error.setAutoDownload', '更新自动下载设置失败'],
+      setAutoDownload: ['updateCenter.error.setAutoDownload', '自动下载设置保存失败'],
       pause: ['updateCenter.error.pause', '暂停下载失败'],
       cancel: ['updateCenter.error.cancel', '取消下载失败'],
     });
     const leadEntry = leadMap[String(error.operation || '')] || ['updateCenter.error.generic', '更新失败'];
     const lead = tr(leadEntry[0], leadEntry[1], undefined, locale);
-    const message = String(error.message || tr('updateCenter.error.unknownReason', '未知原因', undefined, locale)).trim();
+    const message = String(error.message || tr('updateCenter.error.unknownReason', '原因未知，请重试。', undefined, locale)).trim();
     const effectiveLocale = locale || (i18n && typeof i18n.getLocale === 'function' ? i18n.getLocale() : 'zh');
     let networkHint = '';
     if (error.network) {
-      const hintBody = tr('updateCenter.error.networkHint', '网络异常或线路不可达。', undefined, locale)
+      const hintBody = tr('updateCenter.error.networkHint', '网络异常或线路不可达，请检查网络或切换线路。', undefined, locale)
         .replace(/^[。.]+/, '')
         .trim();
       if (hintBody) {
@@ -302,14 +302,14 @@
         ];
         return true;
       case 'verifying':
-        out.headline = tr('updateCenter.headline.verifying', '正在校验 v{version}', { version: target?.version || '' }, locale);
+        out.headline = tr('updateCenter.headline.verifying', '正在验证 v{version}', { version: target?.version || '' }, locale);
         out.subline = versionLine;
         out.progress = {
           percent: null,
-          text: tr('updateCenter.progress.verifying', '正在校验安装包…', undefined, locale),
+          text: tr('updateCenter.progress.verifying', '正在验证安装包…', undefined, locale),
           state: 'indeterminate',
         };
-        out.actions = [{ id: 'install', label: tr('updateCenter.action.verifying', '正在校验…', undefined, locale), kind: 'primary', disabled: true }];
+        out.actions = [{ id: 'install', label: tr('updateCenter.action.verifying', '正在验证…', undefined, locale), kind: 'primary', disabled: true }];
         return true;
       case 'ready':
         out.headline = tr('updateCenter.headline.ready', 'v{version} 已准备好', { version: target.version }, locale);
@@ -320,7 +320,7 @@
           {
             id: 'install',
             label: view.platform === 'darwin'
-              ? tr('updateCenter.action.openDmg', '打开安装映像', undefined, locale)
+              ? tr('updateCenter.action.openDmg', '打开安装包', undefined, locale)
               : tr('updateCenter.action.installNow', '安装并重启', undefined, locale),
             kind: 'primary',
           },
@@ -328,14 +328,14 @@
         if (view.error?.manual) {
           out.problem = {
             tone: 'info',
-            text: view.error.message || tr('updateCenter.error.manualInstall', '请在打开的安装映像中完成更新。', undefined, locale),
+            text: view.error.message || tr('updateCenter.error.manualInstall', '请在打开的安装包中完成更新。', undefined, locale),
             actions: [],
           };
         }
         return true;
       case 'installing':
         out.headline = tr('updateCenter.headline.installing', '正在安装 v{version}', { version: target?.version || '' }, locale);
-        out.subline = tr('updateCenter.subline.installing', '正在启动安装程序，Wisle 将自动重启更新。', undefined, locale);
+        out.subline = tr('updateCenter.subline.installing', '正在启动安装程序，Wisle 将自动重启并完成更新。', undefined, locale);
         out.progress = {
           percent: null,
           text: tr('updateCenter.progress.launchingInstaller', '正在启动安装程序…', undefined, locale),
