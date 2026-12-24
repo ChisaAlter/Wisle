@@ -3,13 +3,11 @@ import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatNodeHookContext, ChatNodeOwnerProps, ChatFlowSlotProps, UsePresentation } from '../contract/slots.ts'
-import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import type { ChatNodeStore } from '../contract/snapshot.ts'
-import { isAtOrOutside } from '../contract/group-tree.ts'
-import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
 import { turnProcessOpen } from '../stores.ts'
 import { hiddenOrCollapsing } from './flow-motion.ts'
+import { foldWindowReady, isKeptReply, isProcessMember, processStaysOpen } from './folded-rows.ts'
 import { stepRunsGrouped } from './step-process.ts'
 import css from './ChatView.module.css'
 
@@ -66,7 +64,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     && turnProcessOpen(state, processSpec, bottom === true && deferCollapse))
   const liveProcess = processPresentation !== undefined && !processPresentation.turnClosed
   const interleavedInput = processPresentation?.hasInterleavedInput === true
-  const alwaysOpen = liveProcess || interleavedInput || turnProcessAlwaysOpen(routedNode)
+  const alwaysOpen = processStaysOpen(routedNode, processPresentation)
   const processOpen = alwaysOpen || storedOpen
   const setOpen = useCallback((open: boolean) => {
     if (processSpec !== undefined && !alwaysOpen) {
@@ -75,31 +73,15 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   }, [actions, processSpec, alwaysOpen])
   const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
   const keepReplies = usePresentation(policy => policy.foldedReplies === 'all')
-  // A loaded end makes a partial historical Turn eligible without its start.
-  const processWindowReady = processSpec !== undefined
-    && processPresentation !== undefined
-    && foldCompleted
-    && processPresentation.turn === processSpec.turn
-    && (processPresentation.turnStarted || processPresentation.turnClosed)
-  // With every reply kept, an Assistant reply stays outside whole-Turn folding; its reasoning remains process content.
-  const replyRow = keepReplies
-    && routedNode?.kind === 'assistant-step'
-    && groupPart !== 'reasoning'
-    && hasAssistantReplyContent(routedNode.data.blocks)
-  const processMember = routedNode !== undefined
-    && processWindowReady
-    && routedNode.processVisibility !== 'independent'
-    && !replyRow
-    && !isAtOrOutside(routedNode, 'turn')
-    && routedNode.anchorSeq >= processSpec.processStartSeq
-    && (liveProcess || processSpec.answerAnchorSeq === null || routedNode.anchorSeq < processSpec.answerAnchorSeq
-      || (groupPart === 'reasoning' && routedNode.kind === 'assistant-step' && routedNode.data.step === processSpec.answerStep))
+  const processWindowReady = foldWindowReady(processPresentation, foldCompleted)
+  const replyRow = isKeptReply(routedNode, groupPart, keepReplies)
+  const processMember = isProcessMember(routedNode, groupPart, processPresentation, { foldCompleted, keepReplies })
   const processAnswer = routedNode !== undefined
     && processWindowReady
     && !liveProcess
     && groupPart !== 'reasoning'
     && routedNode.kind === 'assistant-step'
-    && routedNode.data.step === processSpec.answerStep
+    && routedNode.data.step === processSpec?.answerStep
   const ownsDisclosure = routedNode?.kind === 'turn-process' || processAnswer || replyRow
   const foldable = processWindowReady
     && (liveProcess || processMember || ownsDisclosure)

@@ -5516,7 +5516,8 @@ describe('ChatView', () => {
     }
   })
 
-  it('normalizes a semantic restore clamped to the bottom before an immediate remount', () => {
+  it('follows the tail for a restore clamped to the bottom only once the layout settles', () => {
+    vi.useFakeTimers()
     const layout = observeHostLayout()
     const host = document.createElement('div')
     host.setAttribute('data-conversation-scroll', '')
@@ -5541,13 +5542,85 @@ describe('ChatView', () => {
       h.chatScroll.save({ anchorKey: 'fixture:user:1', anchorTop: 80, scrollTop: 1_400 })
       const view = render(<h.ChatView {...h.props} />, { container: host })
       expect(host.scrollTop).toBe(1_500)
-      expect(h.chatScroll.read()).toBeNull()
+      // The composer reserve and row heights can still move this floor, so the saved position survives a remount.
+      expect(h.chatScroll.read()?.anchorKey).toBe('fixture:user:1')
       view.rerender(<div />)
       host.scrollTop = 0
       view.rerender(<h.ChatView {...h.props} />)
       layout(host)
       expect(host.scrollTop).toBe(1_500)
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(h.chatScroll.read()).toBeNull()
+      expect(host.scrollTop).toBe(1_500)
     } finally {
+      rect.mockRestore()
+      host.remove()
+      vi.useRealTimers()
+    }
+  })
+
+  it('realigns a saved position when a provisional floor grows after the restore', () => {
+    const layout = observeHostLayout()
+    vi.useFakeTimers()
+    const host = document.createElement('div')
+    host.setAttribute('data-conversation-scroll', '')
+    let floor = 1_500
+    Object.defineProperty(host, 'scrollHeight', { get: () => floor + 500, configurable: true })
+    Object.defineProperty(host, 'clientHeight', { value: 500, writable: true, configurable: true })
+    let scrollTop = 0
+    Object.defineProperty(host, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = Math.min(value, floor) },
+    })
+    document.body.appendChild(host)
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.dataset.chatAnchorKey === 'fixture:user:1' ? 1_700 - host.scrollTop : 0
+      return new DOMRect(0, top, 800, top === 0 ? 500 : 40)
+    })
+    try {
+      const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
+      h.chatScroll.save({ anchorKey: 'fixture:user:1', anchorTop: 180, scrollTop: 1_520 })
+      const view = render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      expect(host.scrollTop).toBe(1_500)
+      floor = 1_700
+      layout(host)
+      expect(host.scrollTop).toBe(1_520)
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(host.scrollTop).toBe(1_520)
+      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:1', anchorTop: 180 })
+      expect(view.queryByLabelText('回到底部')).not.toBeNull()
+    } finally {
+      rect.mockRestore()
+      host.remove()
+      vi.useRealTimers()
+    }
+  })
+
+  it('saves where the anchor row ends up when late layout moves it after the reader stopped', () => {
+    const layout = observeHostLayout()
+    const host = document.createElement('div')
+    host.setAttribute('data-conversation-scroll', '')
+    installScrollMetrics(host, 2_000, 500)
+    document.body.appendChild(host)
+    let shift = 0
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === host) return new DOMRect(0, 0, 800, 500)
+      const offset = this.dataset.chatAnchorKey === 'fixture:user:1' ? 180 : 1_000
+      return new DOMRect(0, offset + shift - host.scrollTop, 800, 200)
+    })
+    try {
+      const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
+      render(<h.ChatView {...h.props} />, { container: host })
+      layout(host)
+      readerScroll(host, 100)
+      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:1', anchorTop: 80 })
+      shift = 17
+      layout(host)
+      expect(h.chatScroll.read()).toMatchObject({ anchorKey: 'fixture:user:1', anchorTop: 97 })
+    } finally {
+      cleanup()
       rect.mockRestore()
       host.remove()
     }

@@ -13,6 +13,7 @@ export interface VirtualViewportBridge {
   readonly onBlocksResize?: (measurements: readonly { readonly flowKey: string; readonly height: number }[]) => void
   readonly onTailLanding?: () => void
   readonly onAnchorAligned?: () => void
+  readonly floorEstimated?: () => boolean
   readonly onContentCommit?: () => void
   readonly revealTurn?: (turn: number, preferAnchorKey?: string) => number | null
   readonly revealKey?: (key: string, alignTo?: 'top' | 'center') => number | null
@@ -36,6 +37,8 @@ interface ViewportEvents {
   scroll: (event: ViewportScroll) => void
   scrollEnd: (outer: boolean) => void
   resize: () => void
+  /** Mounted rows were measured without a structural resize. */
+  measured?: () => void
   interact: () => void
   /** Any reading gesture, before paging ownership is consulted. */
   intent?: () => void
@@ -135,9 +138,14 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 export class ChatViewport {
   private elements: ViewportElements | null = null
   private observer: ResizeObserver | null = null
+  private leadRow: Element | null = null
+  private readonly heldLeadRows: HTMLElement[] = []
   private readonly observedVirtualBlocks = new Map<HTMLElement, string>()
   private virtualizer: VirtualViewportBridge | null = null
+  /** Reading policy awaits settled geometry and wants every measurement batch, not only structural resizes. */
+  restoreHeld = false
   private events: ViewportEvents | null = null
+  private focused: HTMLElement | null = null
   private turns: ReturnType<ChatSnapshot['navigation']['items']> = []
   private observation: { top: number; landing: ViewportLanding | null } = { top: 0, landing: null }
   private paging: PagingPosition | null = null
@@ -203,6 +211,7 @@ export class ChatViewport {
       scroller.ownerDocument.addEventListener(type, this.onHistoryRelease, true)
     }
     scroller.addEventListener('scroll', this.onScroll, { passive: true })
+    scroller.addEventListener('focusin', this.onFocusIn, { passive: true })
     scroller.addEventListener('scrollend', this.onScrollEnd, { passive: true, capture: true })
     for (const type of READING_INTENTS) scroller.addEventListener(type, this.onIntent, { passive: true, capture: true })
     if (typeof ResizeObserver !== 'undefined') {
@@ -244,7 +253,11 @@ export class ChatViewport {
         if (nextViewportHeight > 0 || nextColumnWidth > 0) {
           this.virtualizer?.onViewportResize?.(nextViewportHeight, nextColumnWidth)
         }
-        if (!structuralEntry) return
+        // A held restore retries after every measurement batch.
+        if (!structuralEntry && !this.restoreHeld) {
+          this.events?.measured?.()
+          return
+        }
         this.clearDeferredLayout()
         this.settledContent = elements.scroller.scrollHeight - this.spacerHeight()
         this.keepAboveClosing()
@@ -283,11 +296,14 @@ export class ChatViewport {
     this.historyPointer = false
     this.historyTouch = false
     this.elements?.scroller.removeEventListener('scroll', this.onScroll)
+    this.elements?.scroller.removeEventListener('focusin', this.onFocusIn)
+    this.focused = null
     this.elements?.scroller.removeEventListener('scrollend', this.onScrollEnd, true)
     for (const type of READING_INTENTS) this.elements?.scroller.removeEventListener(type, this.onIntent, true)
     this.observer?.disconnect()
     this.observer = null
     this.observedVirtualBlocks.clear()
+    this.leadRow = null
     this.elements = null
     this.events = null
     this.tailRequested = false
@@ -432,10 +448,31 @@ export class ChatViewport {
     return this.isSharedHost && this.pendingInitialLayout
   }
 
+  /** Whether the scroll floor can still move without reader or content changes: unmeasured rows, or a composer beside the list. */
+  get floorProvisional(): boolean {
+    return this.isSharedHost || this.virtualizer?.floorEstimated?.() === true
+  }
+
   /** Connect the Fenwick-tree virtualizer bridge without changing DOM listener ownership. */
   bindVirtualizer(bridge: VirtualViewportBridge): () => void {
     this.virtualizer = bridge
     return () => { if (this.virtualizer === bridge) this.virtualizer = null }
+  }
+
+  /** Whether the browser itself keeps visible rows still when rows above them change height. */
+  get nativelyAnchored(): boolean {
+    return this.elements !== null && this.elements.scroller.style.overflowAnchor !== 'none'
+      && typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('overflow-anchor', 'auto')
+  }
+
+  /** Whether a fold batch owns the scroller and its closing rows. */
+  get folding(): boolean {
+    return this.motion.foldActive()
+  }
+
+  /** @param listener - callback after the last fold. @returns cancellation for a pending callback. */
+  onFoldIdle(listener: () => void): () => void {
+    return this.motion.onFoldIdle(listener)
   }
 
   /** Read the attached scroller's actual scrollTop without forcing layout, or null when detached. */
@@ -477,6 +514,96 @@ export class ChatViewport {
     }
     this.observedVirtualBlocks.clear()
     for (const [el, key] of nextObserved) this.observedVirtualBlocks.set(el, key)
+  }
+
+  /**
+   * Move focus to the scrollport after the focused row scrolled out of the mounted window.
+   * Otherwise focus falls back to the page, and scrolling keys stop reaching the transcript.
+   */
+  retainFocus(): void {
+    const focused = this.focused
+    if (focused === null || focused.isConnected || this.elements === null) return
+    this.focused = null
+    const { scroller } = this.elements
+    const active = scroller.ownerDocument.activeElement
+    if (active !== null && active !== scroller.ownerDocument.body) return
+    if (!scroller.hasAttribute('tabindex')) {
+      scroller.tabIndex = -1
+      scroller.style.outline = 'none'
+    }
+    scroller.focus({ preventScroll: true })
+  }
+
+  private readonly onFocusIn = (event: FocusEvent): void => {
+    this.focused = event.target instanceof HTMLElement && this.elements?.column.contains(event.target) === true
+      ? event.target : null
+  }
+
+  /** Read the laid-out heights of mounted rows whose ResizeObserver delivery is still ahead. */
+  measureVirtualBlocks(flowKeys: ReadonlySet<string>): Array<{ readonly flowKey: string; readonly height: number }> {
+    const measured: Array<{ readonly flowKey: string; readonly height: number }> = []
+    for (const [element, flowKey] of this.observedVirtualBlocks) {
+      if (flowKeys.has(flowKey)) measured.push({ flowKey, height: element.getBoundingClientRect().height })
+    }
+    return measured
+  }
+
+  /** @returns a mounted row's top on screen, or null when it is not mounted. */
+  rowTop(flowKey: string): number | null {
+    for (const [element, key] of this.observedVirtualBlocks) {
+      if (key === flowKey) return element.getBoundingClientRect().top
+    }
+    return null
+  }
+
+  /**
+   * Read the margin above each mounted row, skipping one below the top spacer, whose margin the spacer supplies.
+   * Offsets ignore transforms, so rows in motion report their settled layout.
+   */
+  virtualBlockGaps(): Map<string, number> {
+    const gaps = new Map<string, number>()
+    let previousBottom: number | null = null
+    for (const [element, flowKey] of this.observedVirtualBlocks) {
+      const height = element.offsetHeight
+      if (height === 0) continue
+      const top = element.offsetTop
+      if (previousBottom !== null) gaps.set(flowKey, Math.max(0, top - previousBottom))
+      else if (element.previousElementSibling?.hasAttribute('data-chat-virtual-spacer') !== true) {
+        gaps.set(flowKey, Number.parseFloat(getComputedStyle(element).marginTop) || 0)
+      }
+      previousBottom = top + height
+    }
+    return gaps
+  }
+
+  /**
+   * Keep margins that a moved window boundary changes from sliding the rows below. The first mounted row gives its
+   * margin to the top spacer, and the column transitions margins for folding rows. Runs before anything reads the
+   * new layout; {@link releaseLeadRow} ends it.
+   */
+  holdLeadRow(): void {
+    const column = this.elements?.column
+    let lead = column === undefined ? null
+      : flowRoot(column).querySelector(':scope > [data-chat-virtual-spacer="top"]')?.nextElementSibling ?? null
+    while (lead !== null && lead.matches('[hidden], [data-chat-empty], :empty')) lead = lead.nextElementSibling
+    const rows = [this.leadRow, lead]
+    this.leadRow = lead
+    if (rows[0] === rows[1] || column?.hasAttribute('data-chat-motion') !== true) return
+    for (const row of rows) {
+      if (!(row instanceof HTMLElement) || !row.isConnected || row.hasAttribute('data-chat-motion')) continue
+      row.style.transition = 'none'
+      this.heldLeadRows.push(row)
+    }
+  }
+
+  /** Let the rows held by {@link holdLeadRow} transition again, now that their margins are applied. */
+  releaseLeadRow(): void {
+    for (const row of this.heldLeadRows.splice(0)) {
+      // A fold that started in this commit owns the row's transition.
+      if (row.hasAttribute('data-chat-motion')) continue
+      void getComputedStyle(row).marginTop
+      row.style.transition = ''
+    }
   }
 
   /** Return the mounted flow root element holding top-level transcript rows, when attached. */
@@ -571,7 +698,10 @@ export class ChatViewport {
     let growth = 0
     let initialHeight = 0
     let finalRoom = 0
-    let previousColumnHeight = 0
+    let previousExtent = 0
+    // Sending empties the composer, whose reserve pads the list below the column.
+    const extent = (): number => elements.column.offsetHeight
+      + (Number.parseFloat(getComputedStyle(elements.list).paddingBottom) || 0)
     let previousProgress = 0
     let segmentProgress = 0
     let segmentTop = 0
@@ -653,7 +783,7 @@ export class ChatViewport {
         base = Math.max(0, start - above)
         segmentTop = start
         written = start
-        previousColumnHeight = elements.column.offsetHeight
+        previousExtent = extent()
         aim()
         // This reserve only prevents an intermediate clamp; the final frame installs the exact deficit.
         this.setSpacer(Math.max(originalRoom, finalRoom, removed))
@@ -689,7 +819,7 @@ export class ChatViewport {
             aim()
           }
         }
-        const added = elements.column.offsetHeight - previousColumnHeight
+        const added = extent() - previousExtent
         if (added !== 0) {
           initialHeight += added
           aim()
@@ -708,7 +838,7 @@ export class ChatViewport {
         // Earlier frames keep the reference still; only its final position is compared at finish.
         if (reference !== null && progress === 1) referenceTop = screenTop(reference)
         if (automatic(cancelled)) this.observation = { top: written, landing: null }
-        previousColumnHeight = elements.column.offsetHeight
+        previousExtent = extent()
         previousProgress = progress
         return written - start
       },
@@ -902,6 +1032,19 @@ export class ChatViewport {
     if (scroller.scrollTop !== top) scroller.scrollTop = top
     const metrics = scrollMetrics(scroller)
     this.observation = { top: metrics.top, landing: { metrics, position: null, turn: this.latestTurn } }
+  }
+
+  /**
+   * Re-read a saved anchor that is still mounted.
+   * @param position - reading position captured before the latest measurement.
+   * @returns the anchor's current place, or null when it is unmounted or has not moved.
+   */
+  refreshPosition(position: ChatScrollPosition): ChatScrollPosition | null {
+    const row = this.anchor(position.anchorKey)
+    if (row === null || this.elements === null) return null
+    const anchorTop = row.getBoundingClientRect().top - this.elements.scroller.getBoundingClientRect().top
+    return Math.abs(anchorTop - position.anchorTop) <= 0.5 ? null
+      : { ...position, anchorTop, scrollTop: this.elements.scroller.scrollTop }
   }
 
   /** Clear fold reservations after a display-mode change, allowing the scroll range to shrink. */

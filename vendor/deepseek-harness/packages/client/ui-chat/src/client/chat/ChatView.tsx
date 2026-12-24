@@ -21,6 +21,7 @@ import { markdownLabels } from '../markdown-labels.ts'
 import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { ChatProgressiveMountContext } from './ChatFlow.tsx'
+import { foldedRowKeys } from './folded-rows.ts'
 import { TranscriptFindBar, TranscriptSelectAllBar } from './TranscriptOverlays.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
@@ -73,12 +74,12 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot, actions,
   sessionId, active = true, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
+  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt, useStore,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: Pick<ChatViewSlotProps,
   | 'useSession' | 'useChat' | 'useConversation' | 'useSessions' | 'renderSlot' | 'actions'
   | 'sessionId' | 'openFile' | 'openExternalLink' | 'resolveFilePath' | 'useContextMenu'
-  | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt'
+  | 'loadOlder' | 'consumeOlder' | 'loadThrough' | 'loadImage' | 'inspectCall' | 'inspectRequest' | 'chatScroll' | 'forkAt' | 'useStore'
   | 'usePresentation' | 'useProjection' | 'useInteractionIds' | 'dispatchInteraction' | 't' | 'fileDrag'
 > & { readonly active?: boolean }) {
   const frameRef = useRef<HTMLDivElement>(null)
@@ -106,6 +107,8 @@ export function ChatView({
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
   const foldedReplies = usePresentation(policy => policy.foldedReplies)
+  const foldCompleted = usePresentation(policy => policy.foldCompletedTurns)
+  const turnProcesses = useStore(state => state.turnProcesses)
   const layoutMode = `${transcriptView}:${foldedReplies}`
   // The rail's items are accumulated in the Chat snapshot, so this selector is
   // both the data and its change signal: the array identity moves only when a
@@ -269,9 +272,13 @@ export function ChatView({
     transcriptView,
   })
 
+  const foldedRows = useMemo(() => foldedRowKeys({
+    entries, nodeStore, groupedView, turnProcesses, foldCompleted, keepReplies: foldedReplies === 'all', deferCollapse,
+  }), [entries, nodeStore, groupedView, turnProcesses, foldCompleted, foldedReplies, deferCollapse, running])
   const virtualizer = useTranscriptVirtualizer({
     sessionId,
     entries,
+    foldedRows,
     nodeStore,
     groupedView,
     layoutMode,
@@ -292,6 +299,7 @@ export function ChatView({
       onBlocksResize: measurements => { virtualizerRef.current.onBlocksResize(measurements) },
       onTailLanding: () => { virtualizerRef.current.onTailLanding() },
       onAnchorAligned: () => { virtualizerRef.current.onAnchorAligned() },
+      floorEstimated: () => virtualizerRef.current.floorEstimated(),
       onContentCommit: () => { virtualizerRef.current.settlePrepend() },
       revealTurn: (turn, key) => virtualizerRef.current.revealTurn(turn, key),
       revealKey: (key, align) => virtualizerRef.current.revealKey(key, align),

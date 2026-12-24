@@ -96,6 +96,7 @@ const CLIENT_FILES = [
   'packages/client/ui-chat/src/client/chat/bot-quiet.ts',
   'packages/client/ui-chat/src/client/chat/document-text-index.ts',
   'packages/client/ui-chat/src/client/chat/flow-motion.ts',
+  'packages/client/ui-chat/src/client/chat/folded-rows.ts',
   'packages/client/ui-chat/src/client/chat/height-index.ts',
   'packages/client/ui-chat/src/client/chat/searchable-hidden.ts',
   'packages/client/ui-chat/src/client/chat/stat-dialog.module.css',

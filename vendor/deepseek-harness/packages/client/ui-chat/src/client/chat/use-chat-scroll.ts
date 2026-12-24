@@ -172,6 +172,9 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
         cancelPendingFollow()
         reading.interruptFollow()
       },
+      measured: () => {
+        if (content.current.opened && !navigation.awaitingRestore) reading.onMeasured()
+      },
       resize: () => {
         if (!content.current.opened) return
         navigation.requestHistoryCheck()

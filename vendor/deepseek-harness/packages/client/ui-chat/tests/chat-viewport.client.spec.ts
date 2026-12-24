@@ -809,3 +809,44 @@ it('releases a removed paging row without navigating to unrelated content', () =
   expect(h.viewport.preserving).toBe(false)
   expect(h.scroller.scrollTop).toBe(80)
 })
+
+it('keeps the margins of both boundary rows from sliding when the mounted window moves', () => {
+  const h = fixture()
+  h.column.dataset.chatMotion = ''
+  const spacer = document.createElement('div')
+  spacer.dataset.chatVirtualSpacer = 'top'
+  h.column.append(spacer)
+  const hidden = h.row(h.column, 'folded', 0)
+  hidden.hidden = true
+  const first = h.row(h.column, 'first', 0)
+  const second = h.row(h.column, 'second', 60)
+  h.viewport.holdLeadRow()
+  expect([hidden, first, second].map(row => row.style.transition)).toEqual(['', 'none', ''])
+  h.viewport.releaseLeadRow()
+  expect(first.style.transition).toBe('')
+
+  // A row mounts above: the previous lead gets its own margin back while the new one gives its margin away.
+  const above = h.row(h.column, 'above', -60)
+  spacer.after(above)
+  h.viewport.holdLeadRow()
+  expect([above, first].map(row => row.style.transition)).toEqual(['none', 'none'])
+  h.viewport.releaseLeadRow()
+  expect([above, first].map(row => row.style.transition)).toEqual(['', ''])
+
+  // Nothing slides outside a running or folding Turn, so nothing needs holding.
+  delete h.column.dataset.chatMotion
+  above.remove()
+  h.viewport.holdLeadRow()
+  expect(first.style.transition).toBe('')
+})
+
+it('moves focus to the transcript when the focused row leaves the mounted window', () => {
+  const h = fixture()
+  h.column.tabIndex = -1
+  const row = h.row(h.column, 'focused', 0)
+  row.tabIndex = 0
+  row.focus()
+  row.remove()
+  h.viewport.retainFocus()
+  expect(document.activeElement).toBe(h.column)
+})

@@ -33,6 +33,7 @@ import type { ResidentChatSessionBinding, ResidentChatViewSlotProps } from '../s
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 function makeNode(seq: number, kind: 'user' | 'assistant-step', text: string, turn: number): ChatConversationViewNode {
@@ -772,16 +773,23 @@ describe('scrolling away from the tail keeps the visible range mounted', () => {
     nodeStore: ChatNodeStore,
     viewport: ChatViewport,
     initialFollowing: boolean,
+    sessionId = 'sess-prepend',
   ) {
     const renders: Array<{ count: number; window: ReturnType<typeof useTranscriptVirtualizer>['window'] }> = []
     const hook = renderHook(
-      ({ entries, followingTail }: { entries: readonly RenderEntry[]; followingTail: boolean }) => {
+      ({ entries, followingTail, foldedRows, layoutMode = 'standard:all' }: {
+        entries: readonly RenderEntry[]
+        followingTail: boolean
+        foldedRows?: ReadonlySet<string>
+        layoutMode?: string
+      }) => {
         const handle = useTranscriptVirtualizer({
-          sessionId: 'sess-prepend',
+          sessionId,
           entries,
+          ...foldedRows === undefined ? {} : { foldedRows },
           nodeStore,
           groupedView: undefined,
-          layoutMode: 'standard:all',
+          layoutMode,
           followingTail,
           viewport,
         })
@@ -826,6 +834,7 @@ describe('scrolling away from the tail keeps the visible range mounted', () => {
   })
 
   it('keeps the native anchor position when the layout flush already compensated the prepend', () => {
+    vi.stubGlobal('CSS', { supports: () => true })
     const fixture = createAttachedViewport()
     try {
       const { nodeStore, entriesBefore, entriesAfter } = makePrependFixtures()
@@ -854,6 +863,7 @@ describe('scrolling away from the tail keeps the visible range mounted', () => {
       expectCoversViewport(result, 300 + nativeShift)
     } finally {
       cleanup()
+      vi.unstubAllGlobals()
       fixture.dispose()
     }
   })
@@ -1040,6 +1050,214 @@ describe('scrolling away from the tail keeps the visible range mounted', () => {
     )
     expect(window.start).toBeLessThanOrEqual(95)
     expect(window.end).toBeGreaterThan(95)
+  })
+
+  describe('late row measurements', () => {
+    let sessions = 0
+    function renderRows(rowHeight?: number) {
+      const fixture = createAttachedViewport()
+      const nodes = Array.from({ length: 120 }, (_, i) => makeNode(i + 1, 'user', `row ${i + 1}`, i + 1))
+      const entries: RenderEntry[] = nodes.map(node => ({ kind: 'node', key: node.key as NodeKey }))
+      const hook = renderDynamicHook(entries, makeFakeNodeStore(nodes), fixture.viewport, false,
+        // Measured heights outlive a Session's view; a fresh Session starts from estimates.
+        `sess-late-${++sessions}`)
+      act(() => { hook.result.current.onViewportResize(viewportHeight, 720) })
+      if (rowHeight !== undefined) {
+        act(() => { hook.result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: rowHeight }))) })
+      }
+      const scrollTo = (top: number) => {
+        fixture.scroller.scrollTop = top
+        act(() => { hook.result.current.onScrollTop(top, true) })
+      }
+      const mounted = () => entries.slice(hook.result.current.window.start, hook.result.current.window.end)
+      const rowKeys = (start: number, end: number): Set<string> =>
+        new Set(entries.slice(start, end).map((_, offset) => hook.result.current.index.keyAt(start + offset)!))
+      return { ...hook, fixture, entries, scrollTo, mounted, rowKeys }
+    }
+
+    function nativeAnchoring() {
+      vi.stubGlobal('CSS', { supports: () => true })
+    }
+
+    it('fills the viewport before paint when mounted rows measure shorter than estimated', () => {
+      const { result, scrollTo, mounted, fixture } = renderRows()
+      scrollTo(Math.round(result.current.index.totalHeight * 0.5))
+      // Outside act: a deferred commit would leave the window uncovered here.
+      result.current.onBlocksResize(mounted().map(entry => ({ flowKey: entry.key, height: 12 })))
+      expectCoversViewport(result, fixture.scroller.scrollTop)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('fills the viewport before paint when the real viewport arrives', () => {
+      const { result, scrollTo, fixture } = renderRows(20)
+      scrollTo(1000)
+      const taller = 2000
+      result.current.onViewportResize(taller, 720)
+      const { window, index } = result.current
+      expect(index.offsetOf(window.end)).toBeGreaterThanOrEqual(Math.min(1000 + taller, index.totalHeight))
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('does not repeat the shift native anchoring already applied for a newly mounted row', () => {
+      nativeAnchoring()
+      const { result, scrollTo, mounted, fixture } = renderRows()
+      const top = Math.round(result.current.index.offsetOf(60))
+      scrollTo(top)
+      act(() => { result.current.onBlocksResize([{ flowKey: mounted()[0]!.key, height: 1500 }]) })
+      expect(fixture.scroller.scrollTop).toBe(top)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('keeps the visible row mounted when the anchoring scroll precedes the measurement', () => {
+      nativeAnchoring()
+      const { result, scrollTo, mounted, entries, fixture } = renderRows()
+      const top = Math.round(result.current.index.offsetOf(60))
+      scrollTo(top)
+      const first = mounted()[0]!.key
+      const estimate = result.current.index.heightOf(result.current.window.start)
+      vi.spyOn(fixture.viewport, 'measureVirtualBlocks').mockImplementation(keys =>
+        [...keys].filter(key => key === first).map(flowKey => ({ flowKey, height: 6000 })))
+      const visible = entries[60]!.key
+      const anchoredTop = top + 6000 - estimate
+      fixture.scroller.scrollTop = anchoredTop
+      act(() => { result.current.onScrollTop(anchoredTop, false) })
+      expect(mounted().map(entry => entry.key)).toContain(visible)
+      expectCoversViewport(result, anchoredTop)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('only adds rows for a measurement and trims them on the next scroll', () => {
+      nativeAnchoring()
+      const { result, scrollTo, mounted, fixture } = renderRows()
+      const top = Math.round(result.current.index.offsetOf(60))
+      scrollTo(top)
+      const before = mounted().map(entry => entry.key)
+      act(() => { result.current.onBlocksResize([{ flowKey: before[0]!, height: 6000 }]) })
+      expect(mounted().map(entry => entry.key)).toEqual(expect.arrayContaining(before))
+      scrollTo(result.current.index.offsetOf(100))
+      expect(mounted().map(entry => entry.key)).not.toContain(before[0])
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('counts row margins in offsets and gives the first mounted row its missing margin', () => {
+      const { result, scrollTo, entries, fixture } = renderRows()
+      vi.spyOn(fixture.viewport, 'virtualBlockGaps')
+        .mockReturnValue(new Map(entries.slice(1).map(entry => [entry.key, 16])))
+      act(() => { result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 100 }))) })
+      const { index } = result.current
+      expect(index.totalHeight).toBe(100 + 119 * 116)
+      scrollTo(index.offsetOf(60))
+      const { window } = result.current
+      expect(window.start).toBeGreaterThan(0)
+      expect(window.topSpacer).toBe(index.offsetOf(window.start) + 16)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('reports an estimated floor until the rows down to the tail are measured', () => {
+      const { result, entries, fixture } = renderRows()
+      expect(result.current.floorEstimated()).toBe(true)
+      act(() => { result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 100 }))) })
+      act(() => { result.current.onScrollTop(result.current.index.totalHeight - viewportHeight, true) })
+      expect(result.current.window.end).toBe(entries.length)
+      expect(result.current.floorEstimated()).toBe(false)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('restores the heights a display mode had when the reader returns to it', () => {
+      const { result, rerender, entries, fixture } = renderRows(100)
+      const measured = result.current.index.totalHeight
+      rerender({ entries, followingTail: false, layoutMode: 'verbose:all' })
+      act(() => { result.current.onBlocksResize(entries.map(entry => ({ flowKey: entry.key, height: 300 }))) })
+      expect(result.current.index.totalHeight).toBe(120 * 300)
+      rerender({ entries, followingTail: false, layoutMode: 'standard:all' })
+      expect(result.current.index.totalHeight).toBe(measured)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('takes unmounted rows of a folded Turn out of the layout and puts them back when it opens', () => {
+      const { result, rerender, entries, scrollTo, rowKeys, fixture } = renderRows(100)
+      scrollTo(8_000)
+      expect(result.current.window.start).toBeGreaterThan(20)
+      const foldedRows = rowKeys(5, 15)
+      const spacer = result.current.window.topSpacer
+      rerender({ entries, followingTail: false, foldedRows })
+      expect(result.current.window.topSpacer).toBe(spacer - 1_000)
+      expect(fixture.scroller.scrollTop).toBe(7_000)
+      rerender({ entries, followingTail: false, foldedRows: new Set() })
+      expect(result.current.window.topSpacer).toBe(spacer)
+      expect(fixture.scroller.scrollTop).toBe(8_000)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('does not mistake the browser clamping to a shorter floor for native anchoring', () => {
+      const { result, rerender, entries, scrollTo, rowKeys, fixture } = renderRows(100)
+      scrollTo(11_200)
+      const foldedRows = rowKeys(5, 45)
+      let top = 11_200
+      let reads = 0
+      Object.defineProperty(fixture.scroller, 'scrollTop', {
+        configurable: true,
+        // The second read follows the commit: 4000px left and a new row kept the floor above the right position.
+        get: () => { if (++reads === 2) top = 7_600; return top },
+        set: (next: number) => { top = next },
+      })
+      rerender({ entries, followingTail: false, foldedRows })
+      expect(top).toBe(7_200)
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('mounts the rows a fold uncovers and leaves the window alone until every fold of it ends', () => {
+      const { result, rerender, entries, scrollTo, mounted, rowKeys, fixture } = renderRows(100)
+      scrollTo(6_000)
+      const idle: Array<() => void> = []
+      let folding = true
+      vi.spyOn(fixture.viewport, 'folding', 'get').mockImplementation(() => folding)
+      vi.spyOn(fixture.viewport, 'onFoldIdle').mockImplementation((listener) => {
+        idle.push(listener)
+        return () => { idle.splice(idle.indexOf(listener), 1) }
+      })
+      const before = mounted().map(entry => entry.key)
+      const closing = before.slice(0, -2) as string[]
+      const { start } = result.current.window
+      const folded = rowKeys(start, start + closing.length)
+      rerender({ entries, followingTail: false, foldedRows: folded })
+      const during = mounted().map(entry => entry.key)
+      expect(during).toEqual(expect.arrayContaining(before))
+      // The closing rows end at zero height, so the reading line lands on rows above them.
+      expect(during.length).toBeGreaterThan(before.length)
+      // The boxes shrink on the fold's clock: neither their sizes nor its scrolling may move the window or the scroller.
+      const top = fixture.scroller.scrollTop
+      act(() => { result.current.onBlocksResize(closing.map(flowKey => ({ flowKey, height: 40 }))) })
+      expect(fixture.scroller.scrollTop).toBe(top)
+      // Another row folds before the first ones come to rest.
+      rerender({ entries, followingTail: false, foldedRows: new Set([...folded, ...rowKeys(0, 1)]) })
+      expect(idle).toHaveLength(1)
+      expect(mounted().map(entry => entry.key)).toEqual(expect.arrayContaining(before))
+      folding = false
+      act(() => { idle.splice(0).forEach((listener) => { listener() }) })
+      scrollTo(0)
+      expect(mounted().map(entry => entry.key)).not.toContain(before.at(-1))
+      cleanup()
+      fixture.dispose()
+    })
+
+    it('leads the window with the nearest row that has height above the visible one', () => {
+      const index = new TranscriptHeightIndex()
+      index.syncKeys(Array.from({ length: 10 }, (_, i) => `row-${i}`), () => 100)
+      for (const hidden of [4, 5]) index.updateHeight(hidden, 0)
+      expect(index.leadIndexAt(index.offsetOf(6) + 10)).toBe(3)
+      expect(index.leadIndexAt(0)).toBe(0)
+    })
   })
 
   it('disables native scroll anchoring on virtual spacers only', () => {

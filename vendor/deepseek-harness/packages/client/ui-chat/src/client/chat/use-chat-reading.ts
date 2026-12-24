@@ -6,6 +6,8 @@ import { useScrollFollow, type ScrollFollow } from './use-scroll-follow.ts'
 
 const FOLLOW_THRESHOLD = 24
 const SCROLL_SAMPLE_INTERVAL_MS = 500
+/** Quiet time after the last resize before a restored position at the floor counts as following the tail. */
+const RESTORE_SETTLE_MS = 150
 
 /** Reading facts that affect Chat chrome and initial rail placement. */
 export interface ChatReadingState {
@@ -27,6 +29,9 @@ type PositionStore = ChatViewSlotProps['chatScroll']
 export class ChatReading {
   private sampleTimer: number | null = null
   private probeFrame: number | null = null
+  private settleTimer: number | null = null
+  /** Floor when the current reader gesture began; its native animation aims here even if new rows move the floor. */
+  private gestureFloor: number | null = null
   private sampled: ((sample: ReadingSample) => void) | null = null
   /** Saved position deferred until the host scrollport's ResizeObserver delivers natural layout before paint. */
   private deferredRestore: ChatScrollPosition | null = null
@@ -115,6 +120,10 @@ export class ChatReading {
       this.store.save(null)
       return
     }
+    if (this.deferredRestore !== null) {
+      this.store.save(this.deferredRestore)
+      return
+    }
     // A settled reader position is already in memory. By the time an outgoing view on a shared scrollport
     // detaches, that scrollport can hold the incoming Session, whose geometry must not replace it.
     if (this.viewport.isSharedHost && !this.pending && !this.viewport.hasReaderIntent && this.lastSavedPosition !== null) {
@@ -177,8 +186,11 @@ export class ChatReading {
     this.viewport.interruptFollow(this.follow)
   }
 
-  /** Restore the Session's semantic position, or follow the tail when none is saved. */
-  restore(): void {
+  /**
+   * Restore the Session's semantic position, or follow the tail when none is saved.
+   * @param settled - whether the floor stopped moving, so a landing there means following the tail.
+   */
+  restore(settled = false): void {
     this.deferredRestore = null
     const saved = this.store.read()
     if (saved === null) { this.followTail(); return }
@@ -186,6 +198,15 @@ export class ChatReading {
     if (landing === null) return
     this.cancelPending()
     const following = this.follow.nearBottom(landing.metrics)
+    if (following && !settled && this.viewport.floorProvisional) {
+      // Row heights and the composer reserve arrive over the next frames and move this floor; reaching it now is
+      // not the reader's choice. Each resize retries the saved position until the geometry stays quiet.
+      this.lastSavedPosition = saved
+      this.scheduleRestore(saved)
+      this.viewport.restoreHeld = true
+      this.settleTimer = window.setTimeout(() => { this.restore(true) }, RESTORE_SETTLE_MS)
+      return
+    }
     this.commit(landing, following, following ? this.viewport.latestTurn : this.state.activeTurn, following)
     if (!this.state.followingTail && landing.position === null) {
       const position = this.viewport.capturePosition()
@@ -223,12 +244,15 @@ export class ChatReading {
   readonly onScroll = (scroll: ViewportScroll): void => {
     // Native follow animation progress is not reader movement; scrollend settles it.
     if (this.follow.animating) return
+    if (scroll.movedByReader) this.releaseRestore()
+    else if (this.deferredRestore !== null) return
     if ((!scroll.movedByReader && this.state.followingTail)
       || (scroll.movedByReader && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1)) {
       this.followTail()
       this.sampled?.({ position: null, movedByReader: scroll.movedByReader, followingTail: true })
       return
     }
+    if (scroll.movedByReader) this.gestureFloor ??= scroll.metrics.floor
     this.sampleTimer ??= window.setTimeout(this.flushSample, SCROLL_SAMPLE_INTERVAL_MS)
   }
 
@@ -251,6 +275,25 @@ export class ChatReading {
       return
     }
     this.flushSample()
+    if (!outer) return
+    const gestureFloor = this.gestureFloor
+    this.gestureFloor = null
+    if (gestureFloor === null || !this.state.followingTail) return
+    // The gesture reached the floor it aimed at, while rows measured on the way moved the floor further down.
+    const metrics = this.viewport.readScroll()?.metrics
+    if (metrics !== undefined && metrics.floor - gestureFloor >= 1 && metrics.floor - metrics.top >= 1) {
+      this.resumeTail()
+    }
+  }
+
+  /** Keep the saved position on the row the reader stopped at when late layout moved it. */
+  onMeasured(): void {
+    if (this.pending || this.state.followingTail || this.deferredRestore !== null || this.viewport.hasReaderIntent
+      || this.lastSavedPosition === null) return
+    const position = this.viewport.refreshPosition(this.lastSavedPosition)
+    if (position === null) return
+    this.lastSavedPosition = position
+    this.store.save(position)
   }
 
   /** Reconcile a layout change without overriding unsampled reader input. */
@@ -261,8 +304,9 @@ export class ChatReading {
       this.restore()
       return
     }
-    if (this.state.followingTail) this.followTail()
-    else this.refreshActiveTurn()
+    if (this.state.followingTail) { this.followTail(); return }
+    this.onMeasured()
+    this.refreshActiveTurn()
   }
 
   /** Resolve the active turn from tail ownership or a coalesced reading-line probe. */
@@ -306,7 +350,15 @@ export class ChatReading {
     this.onChange(state)
   }
 
+  private releaseRestore(): void {
+    this.deferredRestore = null
+    this.viewport.restoreHeld = false
+    if (this.settleTimer !== null) window.clearTimeout(this.settleTimer)
+    this.settleTimer = null
+  }
+
   private cancelPending(): void {
+    this.releaseRestore()
     if (this.sampleTimer !== null) window.clearTimeout(this.sampleTimer)
     if (this.probeFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.probeFrame)
     this.sampleTimer = null
@@ -322,6 +374,11 @@ export class ChatReading {
     this.publish({ ...this.state, initialized: true, activeTurn })
   }
 
+  /** Return to the tail; rows folding right now move it themselves, and a jump would cut across their animation. */
+  private resumeTail(): void {
+    if (!this.viewport.followInputFold(this.follow, false)) this.followTail()
+  }
+
   private readonly flushSample = (): void => {
     if (!this.pending) return
     this.cancelPending()
@@ -329,7 +386,7 @@ export class ChatReading {
     if (scroll === null) return
     const followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
     let position: ChatScrollPosition | null = null
-    if (!scroll.movedByReader && followingTail) this.followTail()
+    if (!scroll.movedByReader && followingTail) this.resumeTail()
     else {
       position = followingTail ? null : this.viewport.capturePosition()
       this.viewport.acknowledge(scroll.metrics)

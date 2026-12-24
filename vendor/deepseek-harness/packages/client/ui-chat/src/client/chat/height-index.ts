@@ -331,6 +331,16 @@ export class TranscriptHeightIndex {
   }
 
   /**
+   * First row a window must mount for a scroll offset: the nearest row with height above the first visible one.
+   * A row's top gap depends on its previous sibling, so mounting that sibling later would move the visible row.
+   */
+  leadIndexAt(offset: number): number {
+    let index = this.findIndexAtOffset(offset) - 1
+    while (index > 0 && this.heightOf(index) === 0) index--
+    return Math.max(0, index)
+  }
+
+  /**
    * Compute the bounded visible slice `[start, end)` and top/bottom spacers in O(log M).
    * `maxMountedBlocks` (default 64) trims overscan around the visible rows; when the real
    * viewport itself spans more rows than the budget, those visible rows are all included.
@@ -411,7 +421,7 @@ export class TranscriptHeightIndex {
         && pinnedOffset + pinnedHeight >= effectiveScrollTop - viewportHeight
         && pinnedOffset <= effectiveScrollTop + viewportHeight * 2
       if (pinNearViewport) {
-        const visibleStart = this.findIndexAtOffset(effectiveScrollTop)
+        const visibleStart = this.leadIndexAt(effectiveScrollTop)
         const visibleEnd = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight) + 1)
         const mandatoryStart = Math.min(visibleStart, pinned)
         const mandatoryEnd = Math.max(visibleEnd, pinned + 1)
@@ -437,7 +447,7 @@ export class TranscriptHeightIndex {
       }
     } else if (hasRealViewport) {
       // Compute the true visible range first, then let maxBlocks trim only overscan.
-      const visibleStart = this.findIndexAtOffset(effectiveScrollTop)
+      const visibleStart = this.leadIndexAt(effectiveScrollTop)
       const visibleEnd = Math.min(n, this.findIndexAtOffset(effectiveScrollTop + viewportHeight) + 1)
       const topBound = Math.max(0, effectiveScrollTop - overscanPx)
       const bottomBound = effectiveScrollTop + viewportHeight + overscanPx

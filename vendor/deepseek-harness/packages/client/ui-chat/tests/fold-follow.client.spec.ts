@@ -282,3 +282,21 @@ it('does not measure geometry to interrupt an idle follow controller', () => {
   h.viewport.interruptFollow(h.follow)
   for (const read of reads) expect(read).not.toHaveBeenCalled()
 })
+
+it('leaves the tail to a running fold when an earlier scroll settles during it', async () => {
+  const h = fixture(VISIBLE_ROW)
+  h.scroll(1_999)
+  expect(h.reading.pending).toBe(true)
+  h.viewport.motion.collapse(h.row, () => { h.row.hidden = true; h.grow(600) })
+  expect(h.reading.followInputFold(true)).toBe(true)
+  await Promise.resolve()
+  runFrameCount(1)
+  const during = h.list.scrollTop
+  // The last delivery of the reader's scroll arrives now; it settles once the fold has written the scroller.
+  h.reading.onScroll({ metrics: { top: during, floor: during + 400, height: 400 }, movedByReader: true })
+  h.list.dispatchEvent(new Event('scrollend'))
+  expect(h.list.scrollTop).toBe(during)
+  runFrames()
+  expect(h.list.scrollTop).toBe(600)
+  expect(h.reading.followingTail).toBe(true)
+})

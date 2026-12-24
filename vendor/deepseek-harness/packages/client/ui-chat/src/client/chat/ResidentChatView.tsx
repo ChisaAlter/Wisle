@@ -204,6 +204,7 @@ const ResidentChatSlotBody = memo(function ResidentChatSlotBody(props: ResidentC
   const useSession = useDynamicSnapshotHook(resolved.session)
   const useChat = useDynamicSnapshotHook(resolved.chat)
   const useConversation = useDynamicSnapshotHook(resolved.conversation)
+  const useStore = useDynamicSnapshotHook(resolved.store)
   const useProjection = useDynamicProjectionHook(resolved.projection)
 
   return (
@@ -215,6 +216,7 @@ const ResidentChatSlotBody = memo(function ResidentChatSlotBody(props: ResidentC
       useChat={useChat}
       useConversation={useConversation}
       useProjection={useProjection}
+      useStore={useStore}
     />
   )
 })
